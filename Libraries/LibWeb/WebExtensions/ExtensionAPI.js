@@ -12,10 +12,11 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript) {
+(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
+    const ArrayPrototypePush = Array.prototype.push;
     const ErrorConstructor = Error;
     const JSONParse = JSON.parse;
     const JSONStringify = JSON.stringify;
@@ -26,6 +27,8 @@
     const MapPrototypeGetSize = Object.getOwnPropertyDescriptor(Map.prototype, "size").get;
     const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
+    const NumberIsInteger = Number.isInteger;
+    const NumberMaxSafeInteger = Number.MAX_SAFE_INTEGER;
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
@@ -76,8 +79,15 @@
     const pendingRequests = new MapConstructor();
 
     function request(namespaceName, functionName, args) {
+        return requestWithJSON(namespaceName, functionName, () => serialize(args));
+    }
+
+    // Sends a request whose arguments the function serializes, or gives serialized already. The promise rejects with
+    // what serializing them throws.
+    function requestWithJSON(namespaceName, functionName, argumentsJSON) {
         return new PromiseConstructor((resolve, reject) => {
-            const requestId = send(namespaceName, functionName, serialize(args));
+            const json = typeof argumentsJSON === "function" ? argumentsJSON() : argumentsJSON;
+            const requestId = send(namespaceName, functionName, json);
             call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject });
         });
     }
@@ -177,11 +187,11 @@
             add(listener, argumentsOf) {
                 if (call(MapPrototypeHas, ids, listener)) return;
                 const id = nextHubListenerId++;
-                // NB: The arguments are serialized before the listener counts as added, as serializing them runs code of
-                //     the extension, which may remove the listener again. Their copy has no such code left to run.
-                let argumentsCopy;
+                // NB: The arguments are serialized once, before the listener counts as added, as serializing them runs
+                //     code of the extension, which may remove the listener again.
+                let argumentsJSON;
                 try {
-                    argumentsCopy = JSONParse(serialize(argumentsOf(id)));
+                    argumentsJSON = serialize(argumentsOf(id));
                 } catch (error) {
                     call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
                     return;
@@ -189,14 +199,23 @@
                 if (call(MapPrototypeHas, ids, listener)) return;
                 call(MapPrototypeSet, ids, listener, id);
                 call(MapPrototypeSet, listenersById, id, listener);
-                call(PromisePrototypeThen, request(namespaceName, "addListener", argumentsCopy), undefined, error => {
-                    // NB: The listener is not added, unless it was removed and added again since.
-                    if (call(MapPrototypeGet, ids, listener) === id) {
-                        call(MapPrototypeDelete, ids, listener);
-                        call(MapPrototypeDelete, listenersById, id);
+                call(
+                    PromisePrototypeThen,
+                    requestWithJSON(namespaceName, "addListener", argumentsJSON),
+                    undefined,
+                    error => {
+                        // NB: The listener is not added, unless it was removed and added again since.
+                        if (call(MapPrototypeGet, ids, listener) === id) {
+                            call(MapPrototypeDelete, ids, listener);
+                            call(MapPrototypeDelete, listenersById, id);
+                        }
+                        call(
+                            consoleError,
+                            console,
+                            `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`
+                        );
                     }
-                    call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
-                });
+                );
             },
             remove(listener) {
                 const id = call(MapPrototypeGet, ids, listener);
@@ -581,7 +600,8 @@
         const info = connectInfo ?? null;
         const name = info === null ? undefined : info.name;
         const frameId = info === null ? undefined : info.frameId;
-        return connect("tabs", [tabId, { name, frameId }], name);
+        const documentId = info === null ? undefined : info.documentId;
+        return connect("tabs", [tabId, { name, frameId, documentId }], name);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
@@ -1004,6 +1024,9 @@
                 onButtonClicked: makeEvent().event,
                 onClosed: makeEvent().event,
                 onShown: makeEvent().event,
+                // NB: The browser asks for no permission level, and has no settings for notifications.
+                onPermissionLevelChanged: makeEvent().event,
+                onShowSettings: makeEvent().event,
             };
         }
 
@@ -1093,6 +1116,8 @@
             onCreated: makeEvent().event,
             onRemoved: makeEvent().event,
             onFocusChanged: makeEvent().event,
+            // NB: The bounds of the one window are not told of.
+            onBoundsChanged: makeEvent().event,
         };
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
@@ -1209,16 +1234,51 @@
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
             // NB: The browser does not update extensions, so this never fires.
             runtime.onUpdateAvailable = makeEvent().event;
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime#events
+            // NB: These never fire: the background page runs from the load of the extension until it unloads, nothing
+            //     restarts or updates the browser for an extension, and no other extension or website can message
+            //     this one.
+            // FIXME: Fire onStartup as the browser starts with the extension installed.
+            const inertRuntimeEvents = [
+                "onStartup",
+                "onSuspend",
+                "onSuspendCanceled",
+                "onRestartRequired",
+                "onBrowserUpdateAvailable",
+                "onPerformanceWarning",
+                "onMessageExternal",
+                "onConnectExternal",
+            ];
+            for (let i = 0; i < inertRuntimeEvents.length; ++i) runtime[inertRuntimeEvents[i]] = makeEvent().event;
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
         }
-        ObjectDefineProperty(runtime, "lastError", {
+        const lastErrorDescriptor = {
             get() {
                 lastErrorWasChecked = true;
                 return lastError === null ? undefined : lastError;
             },
             enumerable: true,
             configurable: true,
-        });
+        };
+        ObjectDefineProperty(runtime, "lastError", lastErrorDescriptor);
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension
+        const extension = { inIncognitoContext: false };
+        if (bootstrap.manifest.manifest_version === 2) {
+            extension.getURL = runtime.getURL;
+            // NB: These never fire, as no extension.sendRequest() reaches the extension.
+            extension.onRequest = makeEvent().event;
+            extension.onRequestExternal = makeEvent().event;
+            ObjectDefineProperty(extension, "lastError", lastErrorDescriptor);
+        }
+        if (!isContentScript) {
+            extension.getViews = getViews;
+            extension.getBackgroundPage = getBackgroundPage;
+            // NB: The browser runs no extension in private sessions, and none on files.
+            extension.isAllowedIncognitoAccess = stubFunction(takesCallbacks, () => false);
+            extension.isAllowedFileSchemeAccess = stubFunction(takesCallbacks, () => false);
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBackgroundPage
+            runtime.getBackgroundPage = stubFunction(takesCallbacks, getBackgroundPage);
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
         // NB: Only the browser namespace of extension pages has it, as in the browsers that have it at all.
         if (!takesCallbacks && !isContentScript) {
@@ -1260,11 +1320,28 @@
         };
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
-        const api = { runtime, i18n };
+        // NB: These never fire: a tab keeps its ID, its window and its place, no tab is highlighted but the active one,
+        //     and pages are not zoomed by extensions.
+        const inertTabsEvents = ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted", "onZoomChange"];
+        if (bootstrap.manifest.manifest_version === 2)
+            call(ArrayPrototypePush, inertTabsEvents, "onActiveChanged", "onHighlightChanged", "onSelectionChanged");
+        for (let i = 0; i < inertTabsEvents.length; ++i) tabs[inertTabsEvents[i]] = makeEvent().event;
+        const api = { runtime, i18n, extension };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) return api;
         api.tabs = tabs;
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
+        // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
+        const permissionsArgument = args => [args[0] ?? null];
+        api.permissions = {
+            contains: asyncFunction("permissions", "contains", takesCallbacks, permissionsArgument),
+            getAll: asyncFunction("permissions", "getAll", takesCallbacks, () => []),
+            request: asyncFunction("permissions", "request", takesCallbacks, permissionsArgument),
+            remove: asyncFunction("permissions", "remove", takesCallbacks, permissionsArgument),
+            onAdded: makeEvent().event,
+            onRemoved: makeEvent().event,
+        };
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
         addStubs(api, takesCallbacks);
@@ -1297,8 +1374,78 @@
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
             api.webRequest = webRequest;
         }
+        // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
+        if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         return api;
     }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getViews
+    // NB: Only the pages of the extension in this process are seen, which are all of them in the browser, as they all
+    //     have the process of the extension.
+    function getViews(fetchProperties) {
+        // NB: The types are those of Web::WebExtensions::ExtensionViewType.
+        let type = 0;
+        let tabId = -1;
+        let inWindow = false;
+        if (fetchProperties !== undefined && fetchProperties !== null) {
+            if (typeof fetchProperties !== "object") throw new TypeErrorConstructor("The properties are not an object");
+            const viewType = fetchProperties.type;
+            if (viewType !== undefined && viewType !== null) {
+                if (viewType !== "tab" && viewType !== "popup")
+                    throw new TypeErrorConstructor(`${viewType} is not a view type`);
+                type = viewType === "tab" ? 1 : 2;
+            }
+            const id = fetchProperties.tabId;
+            if (id !== undefined && id !== null) {
+                if (!NumberIsInteger(id)) throw new TypeErrorConstructor("The tab ID is not an integer");
+                // NB: TAB_ID_NONE asks for views of any tab, and no tab has an ID above the largest safe integer.
+                if ((id < 0 && id !== -1) || id > NumberMaxSafeInteger) return [];
+                tabId = id;
+            }
+            const window = fetchProperties.windowId;
+            if (window !== undefined && window !== null) {
+                if (!NumberIsInteger(window)) throw new TypeErrorConstructor("The window ID is not an integer");
+                // NB: WINDOW_ID_NONE asks for views of any window.
+                if (window !== -1) {
+                    if (window !== windowId && window !== windowIdCurrent) return [];
+                    inWindow = true;
+                }
+            }
+        }
+        return views(type, tabId, inWindow);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getBackgroundPage
+    function getBackgroundPage() {
+        const pages = views(3, -1, false);
+        return pages.length > 0 ? pages[0] : null;
+    }
+
+    // The publicSuffix API, whose functions answer at once, as the page has the Public Suffix List itself.
+    function publicSuffixQuery(query, hostname, options) {
+        if (typeof hostname !== "string") throw new TypeErrorConstructor("The hostname is not a string");
+        const result = publicSuffix(query, hostname, options);
+        if (result === undefined) throw new ErrorConstructor(`Invalid hostname: ${hostname}`);
+        return result;
+    }
+
+    const publicSuffixAPI = {
+        isKnownSuffix: hostname => publicSuffixQuery(0, hostname, 0),
+        getKnownSuffix: hostname => publicSuffixQuery(1, hostname, 0),
+        getDomain(hostname, options) {
+            let bits = 0;
+            if (options !== undefined && options !== null) {
+                if (typeof options !== "object") throw new TypeErrorConstructor("The options are not an object");
+                const encoding = options.encoding;
+                if (encoding !== undefined && encoding !== "punycode" && encoding !== "display")
+                    throw new TypeErrorConstructor(`${encoding} is not an encoding`);
+                if (options.allowIPAddress === true) bits |= 1;
+                if (options.allowPlainSuffix === true) bits |= 2;
+                if (options.allowUnknownSuffix === true) bits |= 4;
+            }
+            return publicSuffixQuery(2, hostname, bits);
+        },
+    };
 
     const namespaces = [
         ["browser", false],

@@ -987,6 +987,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
             web_navigation: extension.web_navigation.as_mut(),
+            permissions: &extension.extension.manifest.permissions,
+            optional_permissions: &extension.extension.manifest.optional_permissions,
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, port_id, string) = match answer {

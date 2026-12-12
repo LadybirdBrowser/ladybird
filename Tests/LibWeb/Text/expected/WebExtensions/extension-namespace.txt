@@ -1,0 +1,18 @@
+chrome.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError, onRequest, onRequestExternal
+browser.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError, onRequest, onRequestExternal
+inIncognitoContext: false
+lastError: undefined
+getURL: true
+isAllowedIncognitoAccess: false
+isAllowedFileSchemeAccess: false
+getBackgroundPage(): /_generated_background_page.html
+runtime.getBackgroundPage(): true
+getViews() has the background page: true
+getViews() has this frame: false
+getViews({ windowId: -2 }) has the background page: false
+getViews({ type: "sidebar" }): error: sidebar is not a view type
+tab views: /war/views-tab.html
+views of the tab: /war/views-tab.html
+popups of the tab: 0
+views of another window: 0
+views of a tab ID above any: 0

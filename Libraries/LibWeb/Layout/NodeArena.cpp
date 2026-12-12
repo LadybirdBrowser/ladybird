@@ -51,6 +51,17 @@ static CSSPixelPoint far_edges_of_positioned_box(NodeWithStyle const& box, Node 
     return { clipped_right, clipped_bottom };
 }
 
+// Whether the box is a fixed box that the viewport contains, or is in one.
+static bool is_in_viewport_fixed_box(NodeWithStyle const& box, Node const& root)
+{
+    for (auto const* ancestor = &box; ancestor && ancestor != &root; ancestor = ancestor->containing_block()) {
+        auto const* containing_block = ancestor->containing_block();
+        if (ancestor->is_fixed_position() && containing_block && containing_block->is_viewport())
+            return true;
+    }
+    return false;
+}
+
 Optional<CSSPixelSize> NodeArena::size_of_content() const
 {
     if (!m_document)
@@ -79,32 +90,11 @@ Optional<CSSPixelSize> NodeArena::size_of_content() const
     root->for_each_in_inclusive_subtree([&](Node const& node) {
         auto const* box = as_if<NodeWithStyle>(node);
         if (box && box->is_absolutely_positioned() && Painting::has_committed_box(*box)) {
+            // NB: A fixed box that the viewport contains is placed in the viewport, whose size this is to give, so
+            //     neither it nor what it contains is part of the content, as in the document's scrollable overflow.
+            if (is_in_viewport_fixed_box(*box, *root))
+                return TraversalDecision::Continue;
             auto edges = far_edges_of_positioned_box(*box, *root);
-            // NB: A fixed box that the viewport contains is placed in the viewport, whose size this is to give, so it
-            //     counts by where it would be in a viewport of no size: by its own size, after an inset at the top or
-            //     the left that does not depend on the size of the viewport. One held at the bottom or the right only
-            //     counts by its own size, and one held at both sides by nothing, as it grows with the viewport. Any
-            //     other place would feed the size of the viewport back into the size of the popup, which could then
-            //     never shrink, or grow with each resize.
-            auto const* containing_block = box->containing_block();
-            if (box->is_fixed_position() && containing_block && containing_block->is_viewport()) {
-                auto const& inset = box->style_group<CSS::ComputedValues::SurroundValues>().inset;
-                auto const& margin = Painting::box_model(*box).margin;
-                auto border_box = Painting::absolute_border_box_rect(*box);
-                auto const* element = as_if<DOM::Element>(box->dom_node());
-                auto style_depends_on_viewport = !element || element->style_depends_on_viewport_metrics();
-                auto extent = [&](auto const& start, auto const& end, CSSPixels own_size, CSSPixels far_edge) -> CSSPixels {
-                    if (start.is_auto)
-                        return end.is_auto ? far_edge : own_size;
-                    if (!end.is_auto)
-                        return 0;
-                    if (style_depends_on_viewport)
-                        return own_size;
-                    return max(CSSPixels(0), CSS::LengthPercentage::view(start.value).to_px(0)) + own_size;
-                };
-                edges.set_y(extent(inset.top, inset.bottom, margin.top + border_box.height() + margin.bottom, edges.y()));
-                edges.set_x(extent(inset.left, inset.right, margin.left + border_box.width() + margin.right, edges.x()));
-            }
             width = max(width, edges.x());
             bottom = max(bottom, edges.y());
         }

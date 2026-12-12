@@ -25,6 +25,9 @@ addEventListener("message", async event => {
     port.postMessage("hello");
     lines.push(`port to the top frame: ${JSON.stringify(await answer)}`);
     port.disconnect();
+    const toDocument = browser.tabs.connect(tabId, { documentId: "A", frameId: 0 });
+    await new Promise(resolve => toDocument.onDisconnect.addListener(resolve));
+    lines.push(`port to a document: ${toDocument.error?.message}`);
     if (ownTab) {
         const nowhere = browser.tabs.connect(ownTab.id);
         await new Promise(resolve => nowhere.onDisconnect.addListener(resolve));

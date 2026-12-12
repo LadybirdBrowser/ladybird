@@ -6,7 +6,7 @@ not JSON: [null]
 page globals: ["undefined"]
 result that navigates: [1]
 set testId: [null]
-file: ["top.executescript.localhost: i18n, runtime, storage"]
+file: ["top.executescript.localhost: extension, i18n, runtime, storage"]
 message from the injected script: top.executescript.localhost
 message to the injected script: "pong from top.executescript.localhost"
 insertCSS: undefined, color ["rgb(1, 2, 3)"]

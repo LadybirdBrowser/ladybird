@@ -4703,8 +4703,12 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
     page.async_set_window_handle(m_window_handle);
     if (m_is_extension_background_page)
         page.async_set_top_level_traversable_is_closable_by_script(false);
-    if (m_is_extension_popup)
-        page.async_set_is_extension_popup(true);
+    if (m_is_extension_background_page)
+        page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::BackgroundPage, {});
+    else if (m_is_extension_popup)
+        page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Popup, {});
+    else if (ExtensionTabs::is_tab(*this))
+        page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Tab, view_id());
     Application::the().update_compositor_context_scales_frames_to_fit(page.compositor_context_id(), m_scales_frames_to_fit);
     page.async_set_viewport(viewport_size(), m_device_pixel_ratio, m_is_fullscreen);
     Application::the().update_compositor_viewport(page.compositor_context_id(), viewport_size().to_type<int>(), m_device_pixel_ratio);

@@ -1,0 +1,14 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page of an extension finds the windows of the extension's other pages in its process, which it can reach.
+    promiseTest(async () => {
+        const report = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const iframe = document.createElement("iframe");
+        iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/extension-page.html";
+        document.body.appendChild(iframe);
+        for (const line of await report) println(line);
+    });
+</script>

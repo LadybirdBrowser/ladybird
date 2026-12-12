@@ -12,10 +12,12 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Value, Vm, call,
+    Array, ErrorKind, MarkedVec, NativeFunction, Object, PrimitiveString, PropertyKey, ThrowCompletionOr, Value, Vm,
+    call,
 };
 
 use crate::bindings::callback::CallbackFunction;
+use crate::bindings::conversions::window_proxy_of_realm;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::current_settings_object;
 use crate::html::exception_reporting::report_the_exception;
@@ -46,7 +48,36 @@ unsafe extern "C" {
 
     /// Makes the callback the handler of the context.
     fn web_extensions_set_handler(context: *mut c_void, handler: *mut c_void);
+
+    /// Answers a query of the publicSuffix API about the hostname, which the caller gives up, with the options of
+    /// getDomain() as bits. Gives a string, which the callee gives up, through `result` for an answer that has one.
+    fn web_extensions_public_suffix(query: u8, hostname: usize, options: u8, result: *mut usize) -> u8;
+
+    /// Calls `on_view` with each main-world HTML::WindowProxy of the top-level pages of the extension that the
+    /// context's document can reach, of the type, in the tab, if it is not negative, and in the window of tabs, if
+    /// asked for. See LibWeb/WebExtensions/ExtensionAPI.cpp.
+    fn web_extensions_views(
+        context: *mut c_void,
+        view_type: u8,
+        tab_id: i64,
+        in_window: bool,
+        ctx: *mut c_void,
+        on_view: unsafe extern "C" fn(*mut c_void, *mut c_void),
+    );
 }
+
+/// The types of views that web_extensions_views() takes, as Web::WebExtensions::ExtensionViewType: 0 is any.
+const MAX_VIEW_TYPE: f64 = 3.0;
+
+/// The largest integer that a Number holds exactly, 2^53 - 1.
+const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;
+
+/// The answers of web_extensions_public_suffix(), see LibWeb/WebExtensions/ExtensionAPI.cpp. Any other is that the
+/// hostname is not one.
+const PUBLIC_SUFFIX_NULL: u8 = 1;
+const PUBLIC_SUFFIX_FALSE: u8 = 2;
+const PUBLIC_SUFFIX_TRUE: u8 = 3;
+const PUBLIC_SUFFIX_STRING: u8 = 4;
 
 fn send(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     let namespace_name = vm.argument(0).to_utf16_string(vm)?;
@@ -124,6 +155,89 @@ fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     Ok(Value::UNDEFINED)
 }
 
+// publicSuffix(query, hostname, options): the query is 0 for isKnownSuffix(), 1 for getKnownSuffix() and 2 for
+// getDomain(), whose options are bits. Gives undefined for a hostname that is not one, which the script throws for.
+fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    let query = vm.argument(0).to_double(vm)?;
+    let options = vm.argument(2).to_double(vm)?;
+    let hostname = vm.argument(1).to_utf16_string(vm)?;
+    if !(0.0..=2.0).contains(&query)
+        || query.fract() != 0.0
+        || !(0.0..=7.0).contains(&options)
+        || options.fract() != 0.0
+    {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The query is not one of the publicSuffix API"),
+        );
+    }
+    let mut result: usize = 0;
+    // SAFETY: The hostname is given up, and the result is a string that the callee gives up, or none.
+    let answer =
+        unsafe { web_extensions_public_suffix(query as u8, hostname.into_raw(), options as u8, &raw mut result) };
+    match answer {
+        PUBLIC_SUFFIX_NULL => Ok(Value::NULL),
+        PUBLIC_SUFFIX_FALSE => Ok(Value::from_bool(false)),
+        PUBLIC_SUFFIX_TRUE => Ok(Value::from_bool(true)),
+        PUBLIC_SUFFIX_STRING => {
+            // SAFETY: The callee gave up the string.
+            let string = unsafe { Utf16String::from_raw_owned(result) };
+            Ok(Value::from_string(PrimitiveString::create(vm, string)))
+        }
+        _ => Ok(Value::UNDEFINED),
+    }
+}
+
+// views(type, tabId, inWindow): the Windows of the extension's pages for extension.getViews() and getBackgroundPage(),
+// with the type as an ExtensionViewType and a negative tab ID for any tab.
+fn views(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
+    let view_type = vm.argument(0).to_double(vm)?;
+    let tab_id = vm.argument(1).to_double(vm)?;
+    let in_window = vm.argument(2).to_boolean();
+    // NB: A tab ID of -1 asks for the views of any tab.
+    if !(0.0..=MAX_VIEW_TYPE).contains(&view_type) || view_type.fract() != 0.0 || tab_id.fract() != 0.0 || tab_id < -1.0
+    {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::TypeError,
+            Utf16String::from_utf8("The view type or the tab ID is not one"),
+        );
+    }
+    let realm = vm.current_realm().expect("a native function runs in a realm");
+    let values = MarkedVec::new(vm);
+    // NB: No tab has an ID above the largest safe integer.
+    if tab_id > MAX_SAFE_INTEGER {
+        return Ok(Value::from_object(
+            Array::create_from(vm, realm, &values.values()).upcast::<Object>(),
+        ));
+    }
+    let mut add_view = |window_proxy: *mut c_void| {
+        // SAFETY: LibWeb passes a live WindowProxy, which it keeps rooted for the call.
+        if let Some(window_proxy) = unsafe { window_proxy_of_realm(window_proxy, realm) } {
+            values.push(Value::from_object(window_proxy.wrapper()));
+        }
+    };
+    let mut add_view: &mut dyn FnMut(*mut c_void) = &mut add_view;
+    unsafe extern "C" fn on_view(ctx: *mut c_void, window_proxy: *mut c_void) {
+        // SAFETY: ctx is the add_view below.
+        let add_view = unsafe { &mut *ctx.cast::<&mut dyn FnMut(*mut c_void)>() };
+        add_view(window_proxy);
+    }
+    // SAFETY: The function keeps the context alive, and add_view outlives the call.
+    unsafe {
+        web_extensions_views(
+            context.as_ptr(),
+            view_type as u8,
+            tab_id as i64,
+            in_window,
+            (&raw mut add_view).cast(),
+            on_view,
+        );
+    }
+    Ok(Value::from_object(
+        Array::create_from(vm, realm, &values.values()).upcast::<Object>(),
+    ))
+}
+
 /// Runs the surface script, an HTML::ClassicScript of the realm of the running execution context, or of the realm of a
 /// wrapper world for content scripts, and calls the function that it evaluates to with the native functions of the
 /// context, the bootstrap data, which the caller gives up, the global object of that realm, and whether it builds the
@@ -178,7 +292,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(reply.upcast::<Object>()));
         let set_handler = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             set_handler,
             1,
             &PropertyKey::from_utf8("setHandler"),
@@ -190,6 +304,28 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_string(PrimitiveString::create(vm, bootstrap_json)));
         arguments.push(Value::from_object(realm.global_object()));
         arguments.push(Value::from_bool(is_content_script));
+        let public_suffix = NativeFunction::create(
+            vm,
+            context.clone(),
+            public_suffix,
+            3,
+            &PropertyKey::from_utf8("publicSuffix"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(public_suffix.upcast::<Object>()));
+        let views = NativeFunction::create(
+            vm,
+            context,
+            views,
+            3,
+            &PropertyKey::from_utf8("views"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(views.upcast::<Object>()));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {

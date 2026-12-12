@@ -40,6 +40,15 @@
             for (const waiter of waiters.splice(0)) waiter();
         }, filter);
     }
+    // NB: The events of about:blank documents, which the filter above leaves out.
+    const blankEvents = [];
+    for (const name of names) {
+        browser.webNavigation[name].addListener(details => {
+            if (details.url !== "about:blank") return;
+            blankEvents.push({ name, details });
+            for (const waiter of waiters.splice(0)) waiter();
+        });
+    }
     let unmatched = 0;
     browser.webNavigation.onCommitted.addListener(() => ++unmatched, {
         url: [{ hostEquals: "other.webnavigation.localhost" }],
@@ -133,10 +142,24 @@
     );
     opened.close();
 
-    // A tab that the page opens without a URL does not tell of its opener again as it navigates later.
-    const blank = window.open();
-    blank.location.href = second;
+    // A tab that the page opens without a URL tells of the load of its about:blank document, and does not tell of its
+    // opener again as it navigates later.
     const isOtherTab = tabId => tabId !== first.tabId && tabId !== created.tabId;
+    const blank = window.open();
+    // NB: Other tabs may load about:blank too, so the events are those of the tab that this page opened.
+    const blankTab = () =>
+        blankEvents.find(
+            event => event.name === "onCreatedNavigationTarget" && event.details.sourceTabId === first.tabId
+        );
+    await until(() => blankTab() !== undefined);
+    const blankTabEvents = () => blankEvents.filter(event => event.details.tabId === blankTab().details.tabId);
+    await until(() => blankTabEvents().some(event => event.name === "onCompleted"));
+    report(
+        `blank tab, about:blank: ${blankTabEvents()
+            .map(event => event.name)
+            .join(", ")}`
+    );
+    blank.location.href = second;
     await until(() => events.some(event => event.name === "onCommitted" && isOtherTab(event.details.tabId)));
     report(`blank tab, navigation targets: ${count("onCreatedNavigationTarget")}`);
     blank.close();
@@ -154,6 +177,10 @@
         events.filter(event => event.name === name && path(event.details.url) === "rewritten").length;
     report(
         `rewritten document: DOMContentLoaded ${loadsOfRewritten("onDOMContentLoaded")}, completed ${loadsOfRewritten("onCompleted")}`
+    );
+    // NB: The frames of this page, which all have a URL, tell of no about:blank document.
+    report(
+        `about:blank in frames with a URL: ${blankEvents.filter(event => event.details.tabId === first.tabId).length}`
     );
     parent.postMessage(lines, "*");
 })();

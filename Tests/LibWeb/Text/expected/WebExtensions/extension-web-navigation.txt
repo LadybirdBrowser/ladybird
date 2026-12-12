@@ -26,5 +26,7 @@ onBeforeNavigate: refused
 onErrorOccurred: refused, net::ERR_FAILED
 failed frame: true, error occurred true
 onCreatedNavigationTarget: second, source tab true, source frame true, new tab true
+blank tab, about:blank: onCreatedNavigationTarget, onBeforeNavigate, onCommitted, onDOMContentLoaded, onCompleted
 blank tab, navigation targets: 1
 rewritten document: DOMContentLoaded 1, completed 1
+about:blank in frames with a URL: 0

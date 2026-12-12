@@ -1,0 +1,37 @@
+chrome.publicSuffix: function
+browser.dns: undefined, chrome.dns: undefined
+browser.declarativeNetRequest: undefined
+isKnownSuffix(com): true
+isKnownSuffix(COM): true
+isKnownSuffix(co.uk): true
+isKnownSuffix(foo.co.uk): false
+isKnownSuffix(github.io): true
+isKnownSuffix(foo.github.io): false
+isKnownSuffix(localhost): false
+isKnownSuffix(192.168.2.1): false
+getKnownSuffix(foo.com): "com"
+getKnownSuffix(www.example.co.uk): "co.uk"
+getKnownSuffix(foo.github.io): "github.io"
+getKnownSuffix(localhost): null
+getKnownSuffix([::1]): null
+getDomain(sub.domain.com): "domain.com"
+getDomain(www.mail.example.co.uk): "example.co.uk"
+getDomain(co.uk): null
+getDomain(github.io): null
+getDomain(localhost): null
+getDomain(192.168.2.1): null
+getDomain(foo.sub.localhost, {"allowUnknownSuffix":true}): "sub.localhost"
+getDomain(localhost, {"allowUnknownSuffix":true}): null
+getDomain(localhost, {"allowUnknownSuffix":true,"allowPlainSuffix":true}): "localhost"
+getDomain(co.uk, {"allowPlainSuffix":true}): "co.uk"
+getDomain(192.168.2.1, {"allowIPAddress":true}): "192.168.2.1"
+getDomain([::1], {"allowIPAddress":true}): "[::1]"
+getDomain(www.example.com, {"encoding":"display"}): "example.com"
+getDomain(www.example.com, {"encoding":"ascii"}): error: ascii is not an encoding
+getDomain(""): error: Invalid hostname: 
+getDomain("*.com"): error: Invalid hostname: *.com
+getDomain("%2A.com"): error: Invalid hostname: %2A.com
+getDomain("a b.com"): error: Invalid hostname: a b.com
+getDomain("::1"): error: Invalid hostname: ::1
+getDomain() of 253 bytes: a.com
+getDomain() of 254 bytes: invalid

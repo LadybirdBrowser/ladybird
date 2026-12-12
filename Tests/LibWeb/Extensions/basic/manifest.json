@@ -11,9 +11,12 @@
     "permissions": [
         "alarms",
         "contextMenus",
+        "declarativeNetRequest",
+        "dns",
         "idle",
         "notifications",
         "privacy",
+        "publicSuffix",
         "storage",
         "webNavigation",
         "webRequest",
