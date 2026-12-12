@@ -1,0 +1,12 @@
+Ladybird merges queued wheel steps only when their modifiers match,
+and never merges a step that zooms the browser, so the page answers
+every such step and the browser zooms once for each one it doesn’t
+cancel. Blink, WebKit, and Gecko also merge wheel steps only when their
+modifiers match: Blink’s WebMouseWheelEvent::CanCoalesce(), WebKit’s
+WebWheelEventCoalescer::canCoalesce(), and Gecko’s
+CoalescedWheelData::CanCoalesce(). But they do merge Ctrl+wheel steps,
+and let the page’s answer to the merged event decide for all of them,
+so under load the browser zooms once for a whole batch: Chrome when
+the renderer acknowledges the merged event as not consumed, Firefox in
+EventStateManager’s default action for the event it dispatched. That
+comparison comes from reading their source, not from runs.
