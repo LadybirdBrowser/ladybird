@@ -1,34 +1,68 @@
 Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children: not-inline
   BlockContainer <html> at [0,0] [0+0+0 800 0+0+0] [0+0+0 42 0+0+0] [BFC] children: not-inline
     BlockContainer <body> at [8,8] [8+0+0 784 0+0+8] [8+0+0 26 0+0+8] children: inline
-      frag 0 from TextInputBox start: 0, length: 0, rect: [13,11 240x20] baseline: 19
-      TextInputBox <input> at [13,11] inline-block [0+2+3 240 3+2+0] [0+2+1 20 1+2+0] [BFC] children: not-inline
-        Box <div> at [13,11] flex-container(row) [0+0+0 240 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
-          Box <div> at [13,11] flex-container(row) flex-item [0+0+0 216 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
-            BlockContainer <div> at [13,11] flex-item [0+0+0 216 0+0+0] [0+0+0 20 0+0+0] [BFC] children: inline
-              frag 0 from TextNode start: 0, length: 1, rect: [29.21875,11 4.734375x20] baseline: 16
-                  ":"
-              frag 1 from TextNode start: 0, length: 1, rect: [50.171875,11 10x20] baseline: 16
-                  " "
-              InlineNode <span> at [13,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
-                frag 0 from TextNode start: 0, length: 2, rect: [13,11 16.21875x20] baseline: 16
-                    "--"
+      frag 0 from TextInputBox start: 0, length: 0, rect: [13,11 119.265625x20] baseline: 19
+      TextInputBox <input> at [13,11] inline-block [0+2+3 119.265625 3+2+0] [0+2+1 20 1+2+0] [BFC] children: not-inline
+        Box <div> at [13,11] flex-container(row) [0+0+0 119.265625 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+          Box <div> at [13,11] flex-container(row) flex-item [0+0+0 95.265625 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+            BlockContainer <div> at [13,11] flex-item [0+0+0 95.265625 0+0+0] [0+0+0 20 0+0+0] [BFC] children: not-inline
+              BlockContainer <(anonymous)> at [13,11] [0+0+0 95.265625 0+0+0] [0+0+0 20 0+0+0] children: inline
+                frag 0 from TextNode start: 0, length: 1, rect: [29.21875,11 4.734375x20] baseline: 16
+                    ":"
+                frag 1 from TextNode start: 0, length: 1, rect: [50.171875,11 10x20] baseline: 16
+                    " "
+                InlineNode <span> at [13,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
+                  frag 0 from TextNode start: 0, length: 2, rect: [13,11 16.21875x20] baseline: 16
+                      "--"
+                  TextNode <#text> (not painted)
                 TextNode <#text> (not painted)
-              TextNode <#text> (not painted)
-              InlineNode <span> at [33.953125,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
-                frag 0 from TextNode start: 0, length: 2, rect: [33.953125,11 16.21875x20] baseline: 16
-                    "--"
+                InlineNode <span> at [33.953125,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
+                  frag 0 from TextNode start: 0, length: 2, rect: [33.953125,11 16.21875x20] baseline: 16
+                      "--"
+                  TextNode <#text> (not painted)
                 TextNode <#text> (not painted)
-              TextNode <#text> (not painted)
-              InlineNode <span> at [60.171875,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
-                frag 0 from TextNode start: 0, length: 2, rect: [60.171875,11 16.21875x20] baseline: 16
-                    "--"
+                InlineNode <span> at [60.171875,11] [0+0+0 16.21875 0+0+0] [0+0+0 20 0+0+0]
+                  frag 0 from TextNode start: 0, length: 2, rect: [60.171875,11 16.21875x20] baseline: 16
+                      "--"
+                  TextNode <#text> (not painted)
+              BlockContainer <div> at [13,31] [0+0+0 95.265625 0+0+0] [0+0+0 0 0+0+0] [BFC] children: inline overflow: [13,31 95.265625x60]
+                frag 0 from Box start: 0, length: 0, rect: [13,31 24x40] baseline: 16
+                frag 1 from TextNode start: 0, length: 1, rect: [37,31 4.734375x20] baseline: 16
+                    ":"
+                frag 2 from Box start: 0, length: 0, rect: [41.734375,31 24x40] baseline: 16
+                frag 3 from TextNode start: 0, length: 1, rect: [65.734375,31 10x20] baseline: 16
+                    " "
+                frag 4 from Box start: 0, length: 0, rect: [75.734375,31 32.53125x60] baseline: 16
+                Box <span> at [13,31] flex-container(column) [0+0+0 24 0+0+0] [0+0+0 40 0+0+0] [FFC] children: not-inline
+                  BlockContainer <(anonymous)> at [13,31] flex-item [0+0+0 24 0+0+0] [0+0+0 40 0+0+0] [BFC] children: inline
+                    frag 0 from TextNode start: 0, length: 2, rect: [13,31 16.21875x20] baseline: 16
+                        "--"
+                    frag 1 from TextNode start: 3, length: 2, rect: [13,51 24x20] baseline: 16
+                        "00"
+                    TextNode <#text> (not painted)
                 TextNode <#text> (not painted)
-          Box <div> at [233,11] flex-container(row) flex-item [0+0+4 20 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
-            SVGSVGBox <svg> at [233,11] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] viewport-transform=[0.8333333 0 0 0.8333333 0 0] [SVG] children: not-inline
+                Box <span> at [41.734375,31] flex-container(column) [0+0+0 24 0+0+0] [0+0+0 40 0+0+0] [FFC] children: not-inline
+                  BlockContainer <(anonymous)> at [41.734375,31] flex-item [0+0+0 24 0+0+0] [0+0+0 40 0+0+0] [BFC] children: inline
+                    frag 0 from TextNode start: 0, length: 2, rect: [41.734375,31 16.21875x20] baseline: 16
+                        "--"
+                    frag 1 from TextNode start: 3, length: 2, rect: [41.734375,51 24x20] baseline: 16
+                        "00"
+                    TextNode <#text> (not painted)
+                TextNode <#text> (not painted)
+                Box <span> at [75.734375,31] flex-container(column) [0+0+0 32.53125 0+0+0] [0+0+0 60 0+0+0] [FFC] children: not-inline
+                  BlockContainer <(anonymous)> at [75.734375,31] flex-item [0+0+0 32.53125 0+0+0] [0+0+0 60 0+0+0] [BFC] children: inline
+                    frag 0 from TextNode start: 0, length: 2, rect: [75.734375,31 16.21875x20] baseline: 16
+                        "--"
+                    frag 1 from TextNode start: 3, length: 2, rect: [75.734375,51 32.53125x20] baseline: 16
+                        "AM"
+                    frag 2 from TextNode start: 6, length: 2, rect: [75.734375,71 29.125x20] baseline: 16
+                        "PM"
+                    TextNode <#text> (not painted)
+          Box <div> at [112.265625,11] flex-container(row) flex-item [0+0+4 20 0+0+0] [0+0+0 20 0+0+0] [FFC] children: not-inline
+            SVGSVGBox <svg> at [112.265625,11] flex-item [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] viewport-transform=[0.8333333 0 0 0.8333333 0 0] [SVG] children: not-inline
               SVGGeometryBox <path> at [2,2] [0+0+0 20 0+0+0] [0+0+0 20 0+0+0] children: not-inline
       TextNode <#text> (not painted)
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x42] (z-index: auto)
-  SC for Box<DIV> [233,11 20x20] (z-index: auto)
+  SC for Box<DIV> [112.265625,11 20x20] (z-index: auto)

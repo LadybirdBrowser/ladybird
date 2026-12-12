@@ -1,0 +1,8 @@
+time narrower than date: true
+date narrower than a text field: true
+date narrower than datetime-local: true
+date keeps its width with a value: true
+time keeps its width with a value: true
+date keeps its width with a six-digit year: true
+block-level date fits its fields: true
+block-level date without appearance fits its fields: true

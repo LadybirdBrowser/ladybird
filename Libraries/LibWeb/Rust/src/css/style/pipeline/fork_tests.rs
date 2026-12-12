@@ -39,6 +39,7 @@ fn styled_document(count: usize) -> StyleEngine {
                     is_text_entry: true,
                     include_number_stepper: false,
                     applies_middle_ellipsis: false,
+                    is_sized_by_its_fields: false,
                 },
             );
         }
