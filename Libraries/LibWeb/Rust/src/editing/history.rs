@@ -62,6 +62,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{BorrowedString, units_equal, units_slice};
 use crate::dom::trace::WrappableMember;
 use crate::editing::command_values::Command;
+use crate::editing::formatting::attribute_value;
 use crate::html::text_area;
 use crate::html::text_control::{self, SelectionMode, SelectionSource};
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
@@ -1516,18 +1517,6 @@ pub(crate) fn remove_attribute(main_thread: &mut MainThread<'_>, element: NodeRe
             new_value: None,
         });
     }
-}
-
-/// The value of the attribute of `element` whose qualified name is `name`, if it has one.
-fn attribute_value(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    name: &ak::Utf16FlyString,
-) -> Option<ak::Utf16String> {
-    // SAFETY: The name lives for the call.
-    let qualified_name = unsafe { BorrowedString::from_raw(name.raw_identity()) };
-    let index = crate::dom::attributes::get_an_attribute_by_name(main_thread, element, qualified_name)?;
-    Some(crate::dom::attributes::attribute_value_at(element, index))
 }
 
 /// Removes the attribute `name` of `element`, a clone that is not in the tree yet, as staging content: the eventual

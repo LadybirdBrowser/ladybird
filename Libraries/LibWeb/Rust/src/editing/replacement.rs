@@ -14,23 +14,24 @@ use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation, InlineStyleRedundancy};
+use crate::dom::hooks::{self, InlineStyleRedundancy};
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
+use crate::dom::range::{RangeCell, StartOrEnd};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::{units_equal, units_equal_ascii};
+use crate::dom::strings::units_equal;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, active_range, block_node_of_node, canonicalize_whitespace,
-    child_at_index, editing_ignores_content, end_boundary_of_node, has_visible_children, index_of, is_block_node,
-    is_br, is_collapsed_block_prop, is_img, is_inline_node, is_li, is_modifiable_element,
-    is_non_list_single_line_container, is_prohibited_paragraph_child, is_text, length_of, local_name,
-    move_node_preserving_ranges, next_in_pre_order, previous_in_pre_order,
-    remove_extraneous_line_breaks_at_the_end_of_node, unwrap_node_preserving_ranges,
+    child_at_index, create_html_element, editing_ignores_content, end_boundary_of_node, has_class, has_local_name,
+    has_visible_children, index_of, is_ascii_space, is_block_node, is_br, is_collapsed_block_prop, is_img,
+    is_inline_node, is_li, is_list, is_modifiable_element, is_non_list_single_line_container,
+    is_prohibited_paragraph_child, is_text, is_void_element, length_of, local_name, move_node_preserving_ranges,
+    next_in_pre_order, offset_u32, previous_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node,
+    unwrap_node_preserving_ranges,
 };
 use crate::editing::formatting::{
-    boundary_points_of, child_count, fix_disallowed_ancestors_of_node, set_range_boundary,
+    boundary_points_of, child_count, fix_disallowed_ancestors_of_node, is_before_in_tree_order, set_range_boundary,
 };
 use crate::editing::history;
 use crate::editing::visible_position::VisiblePosition;
@@ -43,9 +44,6 @@ use crate::stage::MainThread;
 const NO_BREAK_SPACE: u16 = 0xa0;
 
 // NB: Matches AK's is_ascii_space(), which counts U+000B LINE TABULATION as a space too.
-fn is_ascii_space(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09..=0x0d | 0x20)
-}
 
 fn is_space_or_no_break_space(code_unit: u16) -> bool {
     is_ascii_space(code_unit) || code_unit == NO_BREAK_SPACE
@@ -65,51 +63,8 @@ fn data_of(main_thread: &MainThread<'_>, text: NodeRef) -> Utf16String {
     text.read(main_thread).data().to_utf16_string()
 }
 
-fn is_list(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLUListElement) || node.class_id().is_a(NodeClassId::HTMLOListElement)
-}
-
-/// Whether `node` is an element whose local name is one of `names`, in any namespace.
-fn has_local_name(node: NodeRef, names: &[&str]) -> bool {
-    local_name(&node).is_some_and(|name| names.iter().any(|candidate| units_equal_ascii(name, candidate)))
-}
-
-fn is_void_element(node: NodeRef) -> bool {
-    has_local_name(
-        node,
-        &[
-            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track",
-            "wbr",
-        ],
-    )
-}
-
-fn has_class(node: NodeRef, class_name: &str) -> bool {
-    node.element_core().is_some_and(|element| {
-        element
-            .classes()
-            .iter()
-            .any(|class| units_equal_ascii(class.units(), class_name))
-    })
-}
-
 fn attribute_count(node: NodeRef) -> usize {
     node.element_core().map_or(0, |element| element.attributes().len())
-}
-
-fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
-    a != b
-        && position_of_boundary_point((a.read(main_thread), 0), (b.read(main_thread), 0))
-            == RelativeBoundaryPointPosition::Before
-}
-
-fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
-    hooks::create_element_named(
-        main_thread,
-        document,
-        &Utf16FlyString::from_utf8(local_name),
-        ElementCreation::HtmlNamespace,
-    )
 }
 
 fn active_range_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NonNull<RangeCell>> {
@@ -129,10 +84,6 @@ fn unwrap_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef) {
 /// The block node of `node`, if it has one, as the editing specification has it.
 fn block_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     block_node_of_node(main_thread, node)
-}
-
-fn offset_u32(offset: usize) -> u32 {
-    u32::try_from(offset).expect("an offset fits in an unsigned long")
 }
 
 // A live DOM range whose boundary points also participate in editing's preserving-ranges move operation. Script ranges

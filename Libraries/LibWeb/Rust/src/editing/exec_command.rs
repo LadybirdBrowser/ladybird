@@ -30,8 +30,8 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use crate::dom::tree_version::{character_data_version, dom_tree_version};
 use crate::editing::algorithms::{
-    BoundaryPoint, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_whitespace_node,
-    next_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node,
+    BoundaryPoint, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_text,
+    is_whitespace_node, next_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node,
 };
 use crate::editing::command_table::{
     EditingCommand, is_indeterminate, state as command_state, take_the_action, value as command_value,
@@ -418,11 +418,6 @@ pub(crate) fn insert_text_for_the_user(
 /// An "InvalidStateError" DOMException: the document is not an HTML document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct NotAnHtmlDocument;
-
-/// Whether `node` is a Text node.
-fn is_text(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::Text)
-}
 
 /// Whether an element that is a descendant of `fragment` has the class `class_name`, as getElementsByClassName() on
 /// `fragment` would find it.

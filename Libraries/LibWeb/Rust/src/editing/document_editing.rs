@@ -192,7 +192,7 @@ pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: No
     }
     let selection = selection_core::get_selection(document)?;
     let (focus_node, focus_offset) = selection.focus_point(main_thread)?;
-    if !spelling::is_text(focus_node) {
+    if !crate::editing::algorithms::is_text(focus_node) {
         return None;
     }
     Some(CaretTextPosition {

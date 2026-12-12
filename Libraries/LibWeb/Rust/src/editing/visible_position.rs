@@ -10,7 +10,7 @@
 use crate::css::css_pixels::CssPixels;
 use crate::dom::hooks;
 use crate::dom::node_ref::NodeRef;
-use crate::editing::algorithms::{BoundaryPoint, block_node_of_node};
+use crate::editing::algorithms::{BoundaryPoint, block_node_of_node, offset_u32};
 use crate::selection::caret_navigation::{
     AdjacentContent, EditingCaretLocation, SelectionAlteration, SelectionDirection, SelectionGranularity,
     adjacent_content_for_editing, canonical_location_for_extension_for_editing, deep_equivalent_location_for_editing,
@@ -18,10 +18,6 @@ use crate::selection::caret_navigation::{
     move_caret_location_by_character_for_editing,
 };
 use crate::stage::MainThread;
-
-fn offset_u32(offset: usize) -> u32 {
-    u32::try_from(offset).expect("an offset fits in an unsigned long")
-}
 
 // A rendered editing position keeps the script-visible DOM boundary separate from its canonical caret equivalent.
 // Structural editing decisions use the former to retain explicit br boundaries, while caret painting can use the
