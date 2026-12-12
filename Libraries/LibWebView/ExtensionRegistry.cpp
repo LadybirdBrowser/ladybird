@@ -215,6 +215,37 @@ ErrorOr<InstalledExtensionChange, String> ExtensionRegistry::remove_installed(St
     return change_of(change, move(error));
 }
 
+ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load_with_new_id_for_testing(StringView directory)
+{
+    String error;
+    auto* ffi_extension = FFI::web_extensions_registry_load_with_new_id_for_testing(m_registry, bytes_of(directory), &error, set_error);
+    if (!ffi_extension)
+        return error;
+
+    auto extension = Extension::create({}, ffi_extension);
+    m_extensions.append(extension);
+    return extension;
+}
+
+void ExtensionRegistry::unload(Extension& extension)
+{
+    auto index = m_extensions.find_first_index_if([&](auto const& candidate) { return candidate.ptr() == &extension; });
+    if (!index.has_value())
+        return;
+    NonnullRefPtr protector = m_extensions.take(*index);
+    FFI::web_extensions_registry_did_unload(m_registry, bytes_of(extension.id().bytes_as_string_view()));
+    extension.did_unload({});
+}
+
+RefPtr<Extension> ExtensionRegistry::find_by_id(StringView id) const
+{
+    for (auto const& extension : m_extensions) {
+        if (extension->id() == id)
+            return extension;
+    }
+    return nullptr;
+}
+
 RefPtr<Extension> ExtensionRegistry::find_by_uuid(StringView uuid) const
 {
     for (auto const& extension : m_extensions) {

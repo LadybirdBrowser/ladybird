@@ -48,6 +48,8 @@ public:
     ErrorOr<void> load_test_extensions();
     // Waits until the background pages of the test extensions have loaded, or until the callback says to stop.
     ErrorOr<void> wait_for_test_extensions(Function<bool()> const& should_stop);
+    // The directory in Tests/LibWeb/Extensions with the name, for tests that load an extension of their own.
+    virtual Optional<ByteString> test_extension_directory(StringView name) const override;
     ErrorOr<void> create_service_worker_store();
 
     static constexpr u8 VERBOSITY_LEVEL_LOG_TEST_OUTPUT = 1;

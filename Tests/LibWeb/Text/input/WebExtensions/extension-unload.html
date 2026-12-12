@@ -1,0 +1,79 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension that unloads closes its ports, fails the messages that wait for its answer, and forgets its
+    // listeners. Its content scripts stay in their documents, but their calls of its API fail.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const loaded = await internals.loadTestExtension("unload");
+        const { id, uuid } = JSON.parse(loaded);
+
+        const reports = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            if (event.data?.id !== id) return;
+            reports.set(event.data.step, event.data.value);
+            waiters.get(event.data.step)?.(event.data.value);
+        });
+        const report = step =>
+            new Promise(resolve => {
+                if (reports.has(step)) resolve(reports.get(step));
+                else waiters.set(step, resolve);
+            });
+
+        const server = httpTestServer();
+        const url = async (name, contentType, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/unload-${name}-${id}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                    body,
+                })
+            );
+            url.hostname = "page.unload.localhost";
+            return url;
+        };
+        // NB: The page fetches the URL that it is sent, as the extension may see only the requests of its sites.
+        const fetchUrl = await url("fetch", "text/plain", "fetched");
+        fetchUrl.searchParams.set("cancel", id);
+        const pageUrl = await url(
+            "page",
+            "text/html",
+            `<!DOCTYPE html><script>
+                addEventListener("message", async event => {
+                    let result;
+                    try {
+                        result = \`\${(await fetch(event.data.fetch)).status}\`;
+                    } catch {
+                        result = "cancelled";
+                    }
+                    opener.postMessage({ id: event.data.id, step: event.data.step, value: result }, "*");
+                });
+            <\/script>`
+        );
+        let fetches = 0;
+        const describeFetch = () => {
+            const step = `fetch ${++fetches}`;
+            popup.postMessage({ id, step, fetch: fetchUrl.href }, "*");
+            return report(step);
+        };
+
+        const popup = window.open(pageUrl.href);
+        println(`port message: ${await report("port message")}`);
+        println(`fetch before unload: ${await describeFetch()}`);
+        // NB: A page of the extension in a tab of its own closes, even if it asks to stay open.
+        const extensionPage = window.open(`moz-extension://${uuid}/war/beforeunload.html`);
+        println(`beforeunload page: ${await report("beforeunload page")}`);
+
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+        println(`disconnected: ${await report("disconnected")}`);
+        while (!extensionPage.closed) await new Promise(resolve => setTimeout(resolve, 0));
+        println("beforeunload page closed");
+        println(`hold: ${await report("hold")}`);
+        println(`echo: ${await report("echo")}`);
+        println(`storage: ${await report("storage")}`);
+        println(`fetch after unload: ${await describeFetch()}`);
+        println(`unload again: "${await internals.unloadExtension(id)}"`.replace(id, "<id>"));
+        popup.close();
+    });
+</script>

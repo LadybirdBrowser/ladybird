@@ -67,6 +67,14 @@ static HashMap<Web::HTML::CrossProcessId, HashTable<String>>& injected_documents
     return *documents;
 }
 
+void extension_did_unload(String const& extension_uuid)
+{
+    injected_documents().remove_all_matching([&](auto const&, auto& extension_uuids) {
+        extension_uuids.remove(extension_uuid);
+        return extension_uuids.is_empty();
+    });
+}
+
 // NB: The document has the content scripts that matched the URL it was created with, so that URL decides.
 bool run_in(Extension const& extension, WebContentPage const& page, CanonicalNavigable const& navigable)
 {

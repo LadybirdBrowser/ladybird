@@ -2133,6 +2133,8 @@ void WebContentPage::for_each_extension_document(Extension const& extension, IsP
 // A message that an extension page or a content script sent with runtime.sendMessage(), or an extension page with
 // tabs.sendMessage(), which waits for the answer of the documents it went to.
 struct PendingExtensionMessage {
+    // The UUID of the extension whose message it is.
+    String extension_uuid;
     RefPtr<WebContentPage> sender_page;
     Web::HTML::CrossProcessId sender_document_id;
     // The UUID of the extension whose content scripts sent the message, or none for an extension page.
@@ -2198,6 +2200,17 @@ static void forget_extension_message_receivers_of(WebContentPage& page)
     }
 }
 
+void WebContentPage::extension_did_unload(String const& extension_uuid)
+{
+    pending_extension_messages().remove_all_matching([&](u64 token, auto const& message) {
+        if (message.extension_uuid != extension_uuid)
+            return false;
+        retire_extension_message(token, message);
+        answer_extension_message(message, MUST(String::from_utf8(Extension::no_message_receiver_error)), {});
+        return true;
+    });
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/sendMessage
 // NB: The message goes to the runtime.onMessage listeners of every other active document of the extension's origin.
 //     The first that answers decides the result.
@@ -2240,7 +2253,7 @@ void WebContentPage::send_extension_message(Extension const& extension, Web::HTM
     auto token = Extension::allocate_event_token();
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { this, sender_document_id, sender_content_script_extension_uuid, request_id, {}, {}, false };
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, sender_content_script_extension_uuid, request_id, {}, {}, false };
     for_each_extension_document(extension, client().is_private(), [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         if (document_id == sender_document_id && !sender_content_script_extension_uuid.has_value())
             return;
@@ -2266,7 +2279,7 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
     sender.set("url"sv, sender_url.serialize());
     auto arguments_json = MUST(String::formatted("[{},{}]", message_json, sender.serialized()));
 
-    PendingExtensionMessage message { this, sender_document_id, {}, request_id, extension.uuid(), {}, false };
+    PendingExtensionMessage message { extension.uuid(), this, sender_document_id, {}, request_id, extension.uuid(), {}, false };
     ExtensionContentScripts::for_each_document(extension, [&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (&page.traversable() != &traversable || (frame_id.has_value() && navigable.extension_frame_id() != *frame_id))
             return;

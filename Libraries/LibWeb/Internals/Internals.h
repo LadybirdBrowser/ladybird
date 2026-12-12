@@ -332,6 +332,8 @@ public:
     GC::Ref<WebIDL::Promise> open_extension_popup(Utf16String const& extension_id);
     String extension_popup_state();
     GC::Ref<WebIDL::Promise> extension_popup_state_change(Utf16String const& state);
+    GC::Ref<WebIDL::Promise> load_test_extension(Utf16String const& name);
+    GC::Ref<WebIDL::Promise> unload_extension(Utf16String const& id);
     String virtual_authenticator_command_for_testing(Utf16String const& command, Utf16String const& parameters);
     void click_notification_for_testing(NotificationsAPI::Notification&);
     void click_notification_by_id_for_testing(WebIDL::UnsignedLongLong browser_notification_id);

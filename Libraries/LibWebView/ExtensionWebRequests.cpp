@@ -227,6 +227,25 @@ void page_did_close(WebContentPage& page)
         decide(token);
 }
 
+void extension_did_unload(Extension const& extension)
+{
+    Vector<u64> decided_tokens;
+    for (auto& [token, pending] : pending_events()) {
+        pending->awaited_documents.remove_all_matching([&](auto document_id, auto const& awaited) {
+            if (awaited.extension.ptr() != &extension)
+                return false;
+            if (awaited.page->is_open())
+                awaited.page->async_retire_extension_event(document_id, {}, token);
+            return true;
+        });
+        if (pending->awaited_documents.is_empty())
+            decided_tokens.append(token);
+    }
+    for (auto token : decided_tokens)
+        decide(token);
+    listeners_may_have_changed();
+}
+
 // NB: A document answers each event that it got once, from the page that the event went to.
 bool did_reply_to_event(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, bool has_response, Optional<String> const& response_json)
 {

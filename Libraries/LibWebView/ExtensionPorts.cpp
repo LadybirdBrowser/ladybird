@@ -243,4 +243,16 @@ void page_did_close(WebContentPage& page)
     close_ends([&](PortEnd const& end) { return end.page == &page; });
 }
 
+void extension_did_unload(String const& extension_uuid)
+{
+    ports().remove_all_matching([&](u64 port_id, Port const& port) {
+        if (port.extension_uuid != extension_uuid)
+            return false;
+        tell_of_disconnect(port.opener, port_id, false);
+        for (auto const& receiver : port.receivers)
+            tell_of_disconnect(receiver.end, port_id, false);
+        return true;
+    });
+}
+
 }

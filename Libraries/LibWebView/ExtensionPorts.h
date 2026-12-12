@@ -54,4 +54,7 @@ bool did_reply_to_connect(WebContentPage&, Web::HTML::CrossProcessId, Optional<S
 void document_did_go_away(Web::HTML::CrossProcessId);
 void page_did_close(WebContentPage&);
 
+// The extension with the UUID unloaded, so its ports close, and the documents at their ends that stay learn that.
+void extension_did_unload(String const& extension_uuid);
+
 }

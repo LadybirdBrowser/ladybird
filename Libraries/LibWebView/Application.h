@@ -126,6 +126,16 @@ public:
     static ExtensionRegistry& extension_registry() { return *the().m_extension_registry; }
     // Loads the extension in the directory, which must be an absolute path, and starts its background page.
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension(StringView directory);
+    // Stops the extension with the ID: its popups and the tabs that show its pages close, without a prompt to unload,
+    // its ports, messages and listeners go away, and requests that wait for it go on as if it had none. A tab that is
+    // still on its way to a page of the extension stays, and the load of that page fails, as for any page of an
+    // extension that is not loaded. Its pages in frames of other pages stay, as do its content scripts in their
+    // documents, but none of them can use its API any more. Its UUID and the storage it keeps stay.
+    ErrorOr<void, String> unload_extension(StringView id);
+    // The directory of the extension with the name that tests load, if this browser runs tests.
+    virtual Optional<ByteString> test_extension_directory(StringView) const { return {}; }
+    // Loads the extension in the directory as a new one, see ExtensionRegistry::load_with_new_id_for_testing().
+    ErrorOr<NonnullRefPtr<Extension>, String> load_extension_with_new_id_for_testing(StringView directory);
 
     // Installs the extension in the packed file at the path, which the user picked, once the user accepts the prompt
     // that this has the UI show. Nothing is copied into the profile for good or loaded before then.
