@@ -157,6 +157,8 @@ static constexpr int VERTICAL_TAB_BAR_END_ROOM = 2;
 // Between the cards on either side of it, the line has as much room above it as below it.
 static constexpr int PINNED_TABS_SEPARATOR_ROOM = TAB_CARD_SHAPE_BOTTOM_INSET + PINNED_TABS_SEPARATOR_HEIGHT + TAB_CARD_SHAPE_TOP_INSET;
 static_assert(PINNED_TABS_SEPARATOR_ROOM % 2 == 1);
+// The rows of pinned tiles are as far apart as their columns.
+static constexpr int PINNED_TILE_ROW_PITCH = VERTICAL_TAB_HEIGHT - TAB_CARD_SHAPE_BOTTOM_INSET + (2 * TAB_CARD_SHAPE_HORIZONTAL_INSET);
 // With everything in the sidebar, the toolbar's rows and footer keep this far from the sidebar's edges, like its tabs.
 static constexpr int SIDEBAR_CONTENT_INSET = 8;
 // The gap between the address field's row and the sidebar's tabs below it.
@@ -2829,13 +2831,16 @@ TabBar::PinnedRegion TabBar::pinned_region_for(int pinned_count) const
     if (!pinned_tabs_are_tiles()) {
         region.columns = 1;
         region.tile_width = bar_width;
+        region.row_pitch = VERTICAL_TAB_HEIGHT;
     } else {
         // The tiles stretch to fill each row.
         region.columns = PINNED_TAB_COLUMNS;
         region.tile_width = bar_width / region.columns;
+        region.row_pitch = PINNED_TILE_ROW_PITCH;
     }
 
     auto rows = (region.count + region.columns - 1) / region.columns;
+    auto grid_height = ((rows - 1) * region.row_pitch) + VERTICAL_TAB_HEIGHT;
     // NB: The sidebar keeps its open layout while it closes, and takes it at once as it opens, so the tiles move
     //     between their grid at the open sidebar's width and the column at the collapsed sidebar's width as it toggles.
     //     A tile that followed the sidebar's width on the way would grow before it shrinks.
@@ -2843,9 +2848,9 @@ TabBar::PinnedRegion TabBar::pinned_region_for(int pinned_count) const
         region.collapsedness = m_tab_widget->vertical_tabs_toggle_collapsedness();
         region.tile_width = m_tab_widget->vertical_tabs_toggle_open_tab_width() / region.columns;
         region.collapsed_row_width = m_tab_widget->vertical_tabs_toggle_collapsed_tab_width();
-        region.height = qRound(((rows + ((region.count - rows) * region.collapsedness)) * VERTICAL_TAB_HEIGHT)) + PINNED_TABS_SEPARATOR_HEIGHT;
+        region.height = qRound(grid_height + (((region.count * VERTICAL_TAB_HEIGHT) - grid_height) * region.collapsedness)) + PINNED_TABS_SEPARATOR_HEIGHT;
     } else {
-        region.height = (rows * VERTICAL_TAB_HEIGHT) + PINNED_TABS_SEPARATOR_HEIGHT;
+        region.height = grid_height + PINNED_TABS_SEPARATOR_HEIGHT;
     }
     region.scrolls = region.height > height() / 2;
     return region;
@@ -2873,7 +2878,7 @@ QRect TabBar::vertical_tab_rect(int index, PinnedRegion const& region) const
         auto row = index / region.columns;
         auto column = index % region.columns;
         auto scroll_offset = region.scrolls ? m_scroll_offset : 0;
-        QRect tile { vertical_tabs_left() + (column * region.tile_width), VERTICAL_TAB_BAR_END_ROOM + (row * VERTICAL_TAB_HEIGHT) - scroll_offset, region.tile_width, VERTICAL_TAB_HEIGHT };
+        QRect tile { vertical_tabs_left() + (column * region.tile_width), VERTICAL_TAB_BAR_END_ROOM + (row * region.row_pitch) - scroll_offset, region.tile_width, VERTICAL_TAB_HEIGHT };
         if (region.collapsedness <= 0)
             return tile;
         QRect row_in_column { vertical_tabs_left(), VERTICAL_TAB_BAR_END_ROOM + (index * VERTICAL_TAB_HEIGHT) - scroll_offset, region.collapsed_row_width, VERTICAL_TAB_HEIGHT };
@@ -2924,7 +2929,9 @@ int TabBar::tab_index_at(QPoint const& position) const
         auto x = position.x() - vertical_tabs_left();
         if (x < 0 || x >= region.columns * region.tile_width)
             return -1;
-        auto row = pinned_y / VERTICAL_TAB_HEIGHT;
+        auto row = pinned_y / region.row_pitch;
+        if (pinned_y - (row * region.row_pitch) >= VERTICAL_TAB_HEIGHT)
+            return -1;
         auto column = min(x / region.tile_width, region.columns - 1);
         auto index = (row * region.columns) + column;
         return index < region.count ? index : -1;
@@ -2994,7 +3001,7 @@ void TabBar::ensure_tab_visible(int index)
 
     // Where the tab sits in the part of the bar that scrolls.
     auto tab_top = index < region.count
-        ? (index / region.columns) * VERTICAL_TAB_HEIGHT
+        ? (index / region.columns) * region.row_pitch
         : region.height + ((index - region.count) * VERTICAL_TAB_HEIGHT) - region.fixed_height();
     auto tab_bottom = tab_top + VERTICAL_TAB_HEIGHT;
     auto visible_height = height() - (2 * VERTICAL_TAB_BAR_END_ROOM) - region.fixed_height();
