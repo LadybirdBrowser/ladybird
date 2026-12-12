@@ -1453,8 +1453,8 @@ fn fake_object_layout() -> RuntimeLayout {
         keyed_lookup_cache_dictionary_generation: 8,
         keyed_lookup_cache_shape: 16,
         keyed_lookup_cache_name: 40,
-        keyed_lookup_cache_prototype: 0,
-        keyed_lookup_cache_prototype_chain_validity: 0,
+        keyed_lookup_cache_prototype: 24,
+        keyed_lookup_cache_prototype_chain_validity: 32,
         keyed_lookup_cache_new_shape: 0,
         property_lookup_cache_polymorphic_tag: 1,
         property_lookup_cache_polymorphic_entry_count: 4,
@@ -2998,6 +2998,7 @@ struct FakeCachedObject {
     /// Whether the snapshot says cache 1 is megamorphic, which compiles
     /// lookups that start in its hash tables.
     megamorphic_in_snapshot: std::cell::Cell<bool>,
+    property_key_name: u64,
     /// The entries of the VM's keyed lookup cache the code looks in, or 0.
     keyed_lookup_cache: std::cell::Cell<u64>,
     /// The entries of the VM's keyed store cache the code looks in, or 0.
@@ -3017,6 +3018,7 @@ impl FakeCachedObject {
             caches: vec![0; 2],
             executable: vec![0; 4],
             megamorphic_in_snapshot: std::cell::Cell::new(false),
+            property_key_name: 0,
             keyed_lookup_cache: std::cell::Cell::new(0),
             keyed_store_cache: std::cell::Cell::new(0),
         });
@@ -3073,6 +3075,7 @@ impl FakeCachedObject {
                 snapshot.runtime.layout.keyed_lookup_cache_entries = self.keyed_lookup_cache.get();
                 snapshot.runtime.layout.keyed_store_cache_entries = self.keyed_store_cache.get();
                 if self.megamorphic_in_snapshot.get() {
+                    snapshot.executables[0].property_key_names = snapshot.add(&[self.property_key_name]);
                     snapshot.executables[0].property_caches = snapshot.add(&[
                         crate::snapshot::PropertyCacheSnapshot::default(),
                         crate::snapshot::PropertyCacheSnapshot {
@@ -4224,17 +4227,22 @@ fn typeof_of_every_kind_of_value() {
     assert_eq!(type_of(fake_function(None)), strings.function);
 }
 
+fn keyed_cache_index(shape: u64, name: u64) -> usize {
+    let mixed = (shape ^ name ^ (name >> 32)) as u32;
+    (mixed.wrapping_mul(0x9e37_79b9) >> 21) as usize
+}
+
 #[test]
-fn get_by_value_through_the_vm_keyed_lookup_cache() {
+fn named_and_keyed_loads_through_the_vm_keyed_lookup_cache() {
     const ENTRY_WORDS: usize = 8;
-    const NAME: u64 = 0x5001;
+    const NAME: u64 = 0x1234_5678_0000_5001;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
     // The access's own cache has nothing.
     fake.caches[1] = 0;
     let mut cache = vec![0u64; ENTRY_WORDS << 11];
     fake.keyed_lookup_cache.set(cache.as_ptr() as u64);
     let shape = fake.shape.as_ptr() as u64;
-    let index = ((shape as u32 ^ NAME as u32).wrapping_mul(0x9e37_79b9) >> 21) as usize;
+    let index = keyed_cache_index(shape, NAME);
     let (key, other_key) = (FakeKeyString::new(NAME), FakeKeyString::new(0x6001));
     let get = |fake: &FakeCachedObject, key: u64| {
         let (result, _) = fake.run(
@@ -4258,6 +4266,14 @@ fn get_by_value_through_the_vm_keyed_lookup_cache() {
     entry[2] = shape;
     entry[5] = NAME;
     assert_eq!(get(&fake, key.value()), value::int32(11));
+    // A named load that misses both megamorphic tables must find the same VM entry.
+    let tables = vec![0u64; ENTRY_WORDS * (1 + 2 * 16)];
+    fake.caches[1] = tables.as_ptr() as u64 | 2;
+    fake.megamorphic_in_snapshot.set(true);
+    fake.property_key_name = NAME;
+    assert_eq!(fake.get(fake.value()), value::int32(11));
+    fake.megamorphic_in_snapshot.set(false);
+    fake.caches[1] = 0;
     // Other names, keys that are not strings, other generations and other
     // kinds of entries miss.
     assert_eq!(get(&fake, other_key.value()), MARKER);
@@ -4273,14 +4289,14 @@ fn get_by_value_through_the_vm_keyed_lookup_cache() {
 #[test]
 fn put_by_value_through_the_vm_keyed_store_cache() {
     const ENTRY_WORDS: usize = 8;
-    const NAME: u64 = 0x5001;
+    const NAME: u64 = 0x1234_5678_0000_5001;
     let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
     // The access's own cache has nothing.
     fake.caches[1] = 0;
     let mut cache = vec![0u64; ENTRY_WORDS << 11];
     fake.keyed_store_cache.set(cache.as_ptr() as u64);
     let shape = fake.shape.as_ptr() as u64;
-    let index = ((shape as u32 ^ NAME as u32).wrapping_mul(0x9e37_79b9) >> 21) as usize;
+    let index = keyed_cache_index(shape, NAME);
     let (key, other_key) = (FakeKeyString::new(NAME), FakeKeyString::new(0x6001));
     // Returns how often the slow path ran.
     let put = |fake: &FakeCachedObject, key: u64, value: u64| {

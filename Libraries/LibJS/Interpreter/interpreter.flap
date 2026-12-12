@@ -3597,7 +3597,7 @@ handler GetByValue(
         let keyed_name: u64 = alias(name_string.utf16_data);
         let keyed_shape = keyed_object.shape;
         let keyed_shape_bits: u64 = alias(keyed_shape);
-        let keyed_mixed = u32(keyed_shape_bits ^ keyed_name);
+        let keyed_mixed = u32(keyed_shape_bits ^ keyed_name ^ (keyed_name >> 32));
         let keyed_hash: u32 = keyed_mixed * KEYED_PROPERTY_LOOKUP_CACHE_HASH_MULTIPLIER;
         let keyed_index: u64 = alias(keyed_hash >> KEYED_PROPERTY_LOOKUP_CACHE_INDEX_SHIFT);
         let keyed_vm = current_vm();

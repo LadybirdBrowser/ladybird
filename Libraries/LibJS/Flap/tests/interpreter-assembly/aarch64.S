@@ -5954,7 +5954,7 @@ asm_handler_GetByValue:
     lsr x9, x0, #48
     mov w10, #65530
     cmp x9, x10
-    b.ne .Lasm_GetByValue.assert_predicate_failure_298
+    b.ne .Lasm_GetByValue.assert_predicate_failure_300
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #8]
@@ -5977,7 +5977,7 @@ asm_handler_GetByValue:
     add x2, x2, x24
     cmp x1, #3
     b.eq .Lasm_GetByValue.ssa_block_6
-    cbz x0, .Lasm_GetByValue.assert_predicate_failure_232
+    cbz x0, .Lasm_GetByValue.assert_predicate_failure_234
     ldr x0, [x0, #152]
     cbz x0, .Lasm_GetByValue.assert_failure_3
     ldrh w1, [x21, #6]
@@ -15040,6 +15040,9 @@ asm_handler_GetByValue_cold:
     add x0, x24, w0, uxtw #3
     mov x1, x0
     eor x1, x1, x3
+    mov x4, x3
+    lsr x4, x4, #32
+    eor x1, x1, x4
     mov w4, w1
     movz x9, #0x79b9, lsl #0
     movk x9, #0x9e37, lsl #16
@@ -21457,11 +21460,11 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetByValue.assert_failure_0:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_298:
+.Lasm_GetByValue.assert_predicate_failure_300:
     brk #0
 .Lasm_GetByValue.assert_failure_2:
     brk #0
-.Lasm_GetByValue.assert_predicate_failure_232:
+.Lasm_GetByValue.assert_predicate_failure_234:
     brk #0
 .Lasm_GetByValue.assert_failure_3:
     brk #0

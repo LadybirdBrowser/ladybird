@@ -515,7 +515,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The entry: the top bits of the Fibonacci hash of the shape and the name.
         let entry_size_log2 = layout.keyed_lookup_cache_entry_size.trailing_zeros();
         let bits = layout.keyed_lookup_cache_index_bits;
-        self.masm.move_imm64(scratch, u64::from(name as u32));
+        // Fold the constant name at compile time as the keyed probe does at runtime.
+        let folded_name = (name ^ (name >> 32)) as u32;
+        self.masm.move_imm64(scratch, u64::from(folded_name));
         self.masm.xor32(scratch, scratch, shape);
         self.masm.mul32_imm(
             scratch,

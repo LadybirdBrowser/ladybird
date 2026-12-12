@@ -1054,15 +1054,17 @@ impl KeyedPropertyLookupCache {
         }
     }
 
-    /// The index of the one entry that may hold the lookup of `property_name` on `shape`: the top bits of the
-    /// Fibonacci hash of the low 32 bits of the shape's address and the name's identity, which the interpreter computes
-    /// the same way. Fly strings are interned, so the identity of the name stands in for the hash of its contents.
+    /// The index of the one entry that may hold the lookup of `property_name` on `shape`. The interpreter
+    /// and JIT compute the same Fibonacci hash from the shape address and the fly string's identity.
     pub fn entry_index_for(shape: Gc<Shape>, property_name: &Utf16FlyString) -> usize {
         Self::entry_index_for_name_identity(shape, property_name.raw_identity())
     }
 
     fn entry_index_for_name_identity(shape: Gc<Shape>, name_identity: usize) -> usize {
-        let hash = (shape.as_ptr().addr() as u32) ^ (name_identity as u32);
+        // Short ASCII names store up to seven characters inline. Without the high half, names
+        // of equal length sharing their first three characters all collide on little-endian hosts.
+        let name = name_identity as u64;
+        let hash = (shape.as_ptr().addr() as u32) ^ (name as u32) ^ ((name >> 32) as u32);
         (hash.wrapping_mul(MEGAMORPHIC_HASH_MULTIPLIER) >> (32 - KEYED_PROPERTY_LOOKUP_CACHE_INDEX_BITS)) as usize
     }
 
