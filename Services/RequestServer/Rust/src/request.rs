@@ -404,6 +404,9 @@ pub struct Request {
     web_request_client_headers: Option<HeaderList>,
     /// The URL that a webRequest listener redirects the request to.
     web_request_redirect: Option<Vec<u8>>,
+    /// The If-None-Match and If-Modified-Since headers that the disk cache added to the request to revalidate the
+    /// stored response. They belong to the cache, and leave the request when it stops revalidating.
+    cache_validator_headers: Vec<Header>,
     cookie_request_id: Option<u64>,
     appended_cookie_header: bool,
     /// The Set-Cookie and Strict-Transport-Security headers of a 304 that freshened the stored response, which the
@@ -727,6 +730,19 @@ fn from_wire_headers(headers: Vec<HTTP_Header>) -> HeaderList {
         .into()
 }
 
+/// Removes, for each of these headers, the first header that has its name and its value.
+fn remove_headers(headers: &mut HeaderList, to_remove: &[Header]) {
+    for removed in to_remove {
+        let mut is_removed = false;
+        headers.delete_all_matching(|header| {
+            let matches =
+                !is_removed && header.name.eq_ignore_ascii_case(&removed.name) && header.value == removed.value;
+            is_removed |= matches;
+            matches
+        });
+    }
+}
+
 /// The same-site context of a request that carries no page's cookies.
 const CROSS_SITE_CONTEXT: HTTP_Cookie_SameSiteContext = HTTP_Cookie_SameSiteContext {
     status: HTTP_Cookie_SameSiteStatus::CrossSite,
@@ -956,6 +972,7 @@ impl Request {
                 cookie_request_id: None,
                 appended_cookie_header: false,
                 not_modified_storage_headers: Vec::new(),
+                cache_validator_headers: Vec::new(),
                 response_storage_state: ResponseStorageState::NotStarted,
                 response_storage_request_id: None,
                 response_storage_continuation: None,
@@ -2022,10 +2039,7 @@ impl Request {
         // The client did not request this unmatched 304. Retry without the cache's validators and replace the entry.
         if is_not_modified && self.kind == RequestType::Fetch {
             self.free_curl_structs();
-            self.request_headers.delete_all_matching(|header| {
-                header.name.eq_ignore_ascii_case(b"If-None-Match")
-                    || header.name.eq_ignore_ascii_case(b"If-Modified-Since")
-            });
+            self.remove_cache_validator_headers();
             self.reset_for_retry();
             self.transition_to_state(State::Init);
             return true;
@@ -2196,6 +2210,10 @@ impl Request {
         self.web_request_sent_headers = None;
         self.web_request_headers_state = WebRequestHeadersState::NotAsked;
         self.web_request_client_headers = None;
+        // NB: The retried request adds the validators of the cache again if it still revalidates a stored response.
+        if !self.is_revalidation_request() {
+            self.remove_cache_validator_headers();
+        }
         self.response_headers.clear();
         self.reason_phrase = None;
         self.status_code = None;
@@ -2744,7 +2762,10 @@ impl Request {
                     .map(from_wire_headers)
                     .filter(|headers| *headers != self.request_headers);
                 if self.web_request_sent_headers.is_some() {
-                    // NB: The response is to headers that the cache keys and validators know nothing of.
+                    // NB: The response is to headers that the cache keys and validators know nothing of. The request
+                    //     no longer revalidates, so the validators that the cache added go, unless the listener
+                    //     changed them, which makes them its own.
+                    self.remove_cache_validator_headers();
                     self.close_disk_cache_entry(DiskCacheEntryOutcome::Incomplete);
                     self.set_cache_entry_reader(None);
                     self.cache_status = CacheStatus::NotCached;
@@ -3284,6 +3305,8 @@ impl Request {
     }
 
     fn handle_fetch_state(&mut self) {
+        // NB: The webRequest listeners of extensions see the request with the validators that the cache adds.
+        self.add_cache_validator_headers();
         if self.waits_for_web_request_send_headers_decision() {
             return;
         }
@@ -3353,18 +3376,6 @@ impl Request {
             self.set_long_option(CURLOPT_VERBOSE, 1);
         }
 
-        // Persist revalidation validators so Vary can match them.
-        if is_revalidation_request && let Some(cache_entry_reader) = &self.cache_entry_reader {
-            let revalidation_attributes = RevalidationAttributes::create(cache_entry_reader.response_headers());
-            if let Some(etag) = revalidation_attributes.etag {
-                self.request_headers.set(Header::new(b"If-None-Match", etag));
-            }
-            if let Some(last_modified) = revalidation_attributes.last_modified {
-                self.request_headers
-                    .set(Header::new(b"If-Modified-Since", last_modified));
-            }
-        }
-
         self.set_request_body_and_headers();
 
         if self.alternative_service.is_some() {
@@ -3390,6 +3401,38 @@ impl Request {
         self.set_transfer_callbacks();
         self.set_connection_target();
         self.add_easy_handle_to_multi();
+    }
+
+    /// Adds the validators of the stored response that the request revalidates to its headers. They stay in the
+    /// request headers, so that Vary can match them once the response is stored.
+    fn add_cache_validator_headers(&mut self) {
+        if !self.is_revalidation_request() {
+            return;
+        }
+        let Some(cache_entry_reader) = &self.cache_entry_reader else {
+            return;
+        };
+        let revalidation_attributes = RevalidationAttributes::create(cache_entry_reader.response_headers());
+        let mut validators = Vec::new();
+        if let Some(etag) = revalidation_attributes.etag {
+            validators.push(Header::new(b"If-None-Match", etag));
+        }
+        if let Some(last_modified) = revalidation_attributes.last_modified {
+            validators.push(Header::new(b"If-Modified-Since", last_modified));
+        }
+        for validator in &validators {
+            self.request_headers.set(validator.clone());
+        }
+        self.cache_validator_headers = validators;
+    }
+
+    /// Takes the validators that the cache added out of the request, which no longer revalidates a stored response.
+    fn remove_cache_validator_headers(&mut self) {
+        let validators = std::mem::take(&mut self.cache_validator_headers);
+        remove_headers(&mut self.request_headers, &validators);
+        if let Some(sent_headers) = &mut self.web_request_sent_headers {
+            remove_headers(sent_headers, &validators);
+        }
     }
 
     fn set_request_body_and_headers(&mut self) {
