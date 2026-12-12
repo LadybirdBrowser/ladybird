@@ -273,13 +273,9 @@ void NetworkLoader::load_extension_resource(Web::Fetch::Engine::NetworkLoadReque
         }
     }
     auto requester = m_extension_access.requester;
-    // INTEROP: A load that a redirect led to, which a server or a webRequest listener of an extension can make, may
-    //          load only the web-accessible files of extensions, whoever started the navigation, and only those that
-    //          web_accessible_resources gives the origin of the URL that redirected.
-    if (access.has_value() && request.url_that_redirected().has_value()) {
-        access = ExtensionResourceAccess::WebAccessibleOnly;
-        requester.origin = request.url_that_redirected()->origin();
-    }
+    // NB: A navigation that a redirect led here gets only the web-accessible files of extensions, whoever started it.
+    if (access.has_value() && request.url_that_redirected().has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *request.url_that_redirected(), *access, requester))
+        access = {};
     if (!access.has_value()) {
         Core::deferred_invoke([on_complete = move(on_complete)] {
             on_complete(false, {}, "The extension has no such file"sv, {});

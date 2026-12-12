@@ -48,7 +48,7 @@ public:
     virtual void close_worker() override;
 
     void request_file(Web::FileRequest);
-    void request_extension_resource(URL::URL const&, Web::PageClient::ExtensionResourceCallback);
+    void request_extension_resource(URL::URL const&, Optional<URL::URL> const& url_that_redirected, Web::PageClient::ExtensionResourceCallback);
 
     DedicatedWorkerThreadLink* dedicated_worker_thread_link() { return m_dedicated_worker_thread_link.ptr(); }
     NonnullRefPtr<Web::HTML::ScriptAbortHandle> script_abort_handle() const { return m_script_abort_handle; }

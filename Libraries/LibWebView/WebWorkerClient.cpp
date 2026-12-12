@@ -265,7 +265,7 @@ Messages::WebWorkerClient::DidRequestBlobUrlEntryResponse WebWorkerClient::did_r
 // A worker of a process that hosts an extension's pages may load each of the extension's files. Any other worker may
 // load only the web-accessible files of extensions. The response does not tell a file the worker may not load from
 // one that does not exist.
-void WebWorkerClient::did_request_extension_resource(URL::URL url, i32 request_id)
+void WebWorkerClient::did_request_extension_resource(URL::URL url, Optional<URL::URL> url_that_redirected, i32 request_id)
 {
     if (!m_inside_settings)
         return;
@@ -278,6 +278,11 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, i32 request_i
     }
     auto access = m_host && m_host->hosted_extension() == extension ? ExtensionResourceAccess::All : ExtensionResourceAccess::WebAccessibleOnly;
     ExtensionResourceRequester requester { .origin = m_inside_settings->origin() };
+    // NB: The process can only narrow what it loads by naming the URL that redirected, as a page's can.
+    if (url_that_redirected.has_value() && !extension->narrow_access_after_redirect(url.serialize_path(), *url_that_redirected, access, requester)) {
+        async_handle_extension_resource_return(request_id, {}, {});
+        return;
+    }
     extension->read_resource_in_background(url.serialize_path(), access, requester, [client = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
         if (!client->is_open())
             return;

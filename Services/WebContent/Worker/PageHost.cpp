@@ -172,10 +172,9 @@ void PageHost::request_file(Web::FileRequest request)
 }
 
 // NB: The Hub knows the worker that asks, so it needs no document.
-// FIXME: Keep a request that a redirect led here to what the origin of the URL that redirected may load.
-void PageHost::request_extension_resource(URL::URL const& url, Optional<Web::HTML::CrossProcessId>, Optional<URL::URL> const&, ExtensionResourceCallback on_complete)
+void PageHost::request_extension_resource(URL::URL const& url, Optional<Web::HTML::CrossProcessId>, Optional<URL::URL> const& url_that_redirected, ExtensionResourceCallback on_complete)
 {
-    m_client.request_extension_resource(url, move(on_complete));
+    m_client.request_extension_resource(url, url_that_redirected, move(on_complete));
 }
 
 Web::FileSystem::Response PageHost::page_did_request_file_system_operation(Web::HTML::EnvironmentSettingsObject const& environment, Web::FileSystem::Request const& request)
