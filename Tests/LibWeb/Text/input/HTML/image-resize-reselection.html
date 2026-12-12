@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<iframe width="900"></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        const win = frame.contentWindow;
+        const url = new URL("../../../Assets/120.png", location.href);
+        const images = Array.from({ length: 10 }, () => win.document.body.appendChild(new win.Image()));
+
+        function replaceSources(image, tag) {
+            return new Promise((resolve, reject) => {
+                image.onload = () => {
+                    if (image.currentSrc.endsWith(tag))
+                        resolve();
+                };
+                image.onerror = reject;
+                image.sizes = "40vw";
+                image.srcset = `${url}?big-${tag} 800w, ${url}?small-${tag} 200w`;
+                image.src = `${url}?big-${tag}`;
+            });
+        }
+
+        await Promise.all(images.map((image, i) => replaceSources(image, `initial-${i}`)));
+        for (const width of [300, 900]) {
+            const resized = new Promise(resolve => win.addEventListener("resize", resolve, { once: true }));
+            frame.width = width;
+            await resized;
+            await Promise.all(images.map(async (image, i) => {
+                await timeout(i);
+                await replaceSources(image, `${width}-${i}`);
+            }));
+            println(images.every(image => image.complete && image.naturalWidth > 0));
+        }
+    });
+</script>
