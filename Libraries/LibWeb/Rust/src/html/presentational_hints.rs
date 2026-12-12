@@ -385,12 +385,7 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
     for (name, value) in attributes(element) {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-hr-element-2
         if units_equal_ascii(name, "color") || units_equal_ascii(name, "noshade") {
-            for property in [
-                property_id::BORDER_TOP_STYLE,
-                property_id::BORDER_RIGHT_STYLE,
-                property_id::BORDER_BOTTOM_STYLE,
-                property_id::BORDER_LEFT_STYLE,
-            ] {
+            for property in BORDER_STYLES {
                 hints.set(property, keyword_value(keyword::SOLID));
             }
         }
@@ -429,12 +424,7 @@ fn hr_presentational_hints(element: Element<'_>, hints: &mut PresentationalHints
         if units_equal_ascii(name, "size") && has_color_or_noshade {
             if let Some(size) = parse_non_negative_integer(&code_units(value)) {
                 let width = px_value(f64::from(size) / 2.0);
-                for property in [
-                    property_id::BORDER_TOP_WIDTH,
-                    property_id::BORDER_RIGHT_WIDTH,
-                    property_id::BORDER_BOTTOM_WIDTH,
-                    property_id::BORDER_LEFT_WIDTH,
-                ] {
+                for property in BORDER_WIDTHS {
                     hints.set(property, width.clone());
                 }
             }
@@ -729,6 +719,22 @@ fn ulist_presentational_hints(element: Element<'_>, hints: &mut PresentationalHi
         }
     }
 }
+
+/// The border width properties of the four sides, in the order top, right, bottom, left.
+const BORDER_WIDTHS: [u16; 4] = [
+    property_id::BORDER_TOP_WIDTH,
+    property_id::BORDER_RIGHT_WIDTH,
+    property_id::BORDER_BOTTOM_WIDTH,
+    property_id::BORDER_LEFT_WIDTH,
+];
+
+/// The border style properties of the four sides, in the order top, right, bottom, left.
+const BORDER_STYLES: [u16; 4] = [
+    property_id::BORDER_TOP_STYLE,
+    property_id::BORDER_RIGHT_STYLE,
+    property_id::BORDER_BOTTOM_STYLE,
+    property_id::BORDER_LEFT_STYLE,
+];
 
 const VALUE_LIST_SEPARATOR_COMMA: u8 = 1;
 
@@ -1176,20 +1182,10 @@ fn embedded_content_border_hint(hints: &mut PresentationalHints, value: Utf16Str
         return;
     };
     let width = px_value(f64::from(border));
-    for property in [
-        property_id::BORDER_TOP_WIDTH,
-        property_id::BORDER_RIGHT_WIDTH,
-        property_id::BORDER_BOTTOM_WIDTH,
-        property_id::BORDER_LEFT_WIDTH,
-    ] {
+    for property in BORDER_WIDTHS {
         hints.set(property, width.clone());
     }
-    for property in [
-        property_id::BORDER_TOP_STYLE,
-        property_id::BORDER_RIGHT_STYLE,
-        property_id::BORDER_BOTTOM_STYLE,
-        property_id::BORDER_LEFT_STYLE,
-    ] {
+    for property in BORDER_STYLES {
         hints.set(property, keyword_value(keyword::SOLID));
     }
 }
@@ -1292,12 +1288,7 @@ fn iframe_presentational_hints(element: Element<'_>, hints: &mut PresentationalH
         && parse_integer(&code_units(frameborder.units())).is_none_or(|frameborder| frameborder == 0)
     {
         let zero = px_value(0.0);
-        for property in [
-            property_id::BORDER_TOP_WIDTH,
-            property_id::BORDER_RIGHT_WIDTH,
-            property_id::BORDER_BOTTOM_WIDTH,
-            property_id::BORDER_LEFT_WIDTH,
-        ] {
+        for property in BORDER_WIDTHS {
             hints.set(property, zero.clone());
         }
     }
