@@ -502,8 +502,17 @@ impl LayoutStyle {
         });
         // INTEROP: Like other engines, transform the table wrapper box, so the captions move with the table and
         //          the transform origin is relative to the wrapper.
+        // NB: The perspective stays with the table box, whose rows it applies to, and so does transform-style: the
+        //     wrapper takes it as well, so that a 3D rendering context carries through both boxes into the rows.
         let transform = source.group::<TransformValues>();
-        self.edit::<TransformValues>(|target| *target = transform.clone());
+        self.edit::<TransformValues>(|target| {
+            let own = target.clone();
+            *target = transform.clone();
+            target.has_perspective = own.has_perspective;
+            target.perspective_px = own.perspective_px;
+            target.perspective_origin_x = own.perspective_origin_x;
+            target.perspective_origin_y = own.perspective_origin_y;
+        });
         self.edit::<EffectsValues>(|target| {
             let source = source.group::<EffectsValues>();
             target.clip_is_rect = source.clip_is_rect;
@@ -527,7 +536,9 @@ impl LayoutStyle {
             target.vertical_align = initial.vertical_align.clone();
             target.baseline_source = initial.baseline_source;
         });
+        let transform_style = self.group::<TransformValues>().transform_style;
         self.copy_table_properties(&defaults);
+        self.edit::<TransformValues>(|target| target.transform_style = transform_style);
     }
 
     pub(crate) fn anonymous(
