@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	All the scrollers affected by scrollIntoView should land on a snap position if one exists. Otherwise, land according to the specified alignment

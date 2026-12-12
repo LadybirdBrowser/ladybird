@@ -138,6 +138,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/PageHoverLink.h>
 #include <LibWeb/Painting/BoxViews.h>
+#include <LibWeb/Painting/ScrollSnap.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/PointerLock/PointerLock.h>
@@ -3345,7 +3346,11 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
         //         the outermost scrolling box, so its own scroll cannot affect a later iteration.
         if (!scrolling_box.is_document()) {
             if (auto const* layout_node = scrolling_box.layout_node(read); layout_node && Painting::has_committed_box(*layout_node)) {
-                target_bounding_border_box.translate_by(Painting::presented_scroll_offset(*layout_node, Painting::scroll_offset(*layout_node)) - Painting::clamp_scroll_offset(*layout_node, position));
+                // https://drafts.csswg.org/css-scroll-snap-1/#re-snap
+                // NB: The scroll below selects a snap position from this same position, so the outer scrolling boxes
+                //     bring the target into view where it ends up after snapping.
+                auto snapped_position = Painting::adjust_scroll_destination_for_snapping(*layout_node, position).position;
+                target_bounding_border_box.translate_by(Painting::presented_scroll_offset(*layout_node, Painting::scroll_offset(*layout_node)) - Painting::clamp_scroll_offset(*layout_node, snapped_position));
                 auto scrollport_rect = Painting::rect_to_viewport(*layout_node, Painting::absolute_padding_box_rect(*layout_node), Layout::RustFFI::ViewportSpace::LayoutViewport);
                 auto visible_rect = target_bounding_border_box.intersected(scrollport_rect);
                 if (!visible_rect.is_empty())
