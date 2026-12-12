@@ -31,6 +31,7 @@
         "onCompleted",
         "onReferenceFragmentUpdated",
         "onHistoryStateUpdated",
+        "onErrorOccurred",
     ];
     for (const name of names) {
         browser.webNavigation[name].addListener(details => {
@@ -106,5 +107,15 @@
     } catch (error) {
         report(`missing tab: ${error.message}`);
     }
+
+    // A navigation of a frame that fails ends with an error.
+    // NB: Nothing listens on port 2.
+    const refusedURL = `http://${url.hostname}:2/refused`;
+    const failures = () => events.filter(event => event.details.url === refusedURL);
+    const failingFrame = document.createElement("iframe");
+    failingFrame.src = refusedURL;
+    document.body.appendChild(failingFrame);
+    await until(() => failures().some(event => event.name === "onErrorOccurred"));
+    for (const { name, details } of failures()) report(`${name}: refused${details.error ? `, ${details.error}` : ""}`);
     parent.postMessage(lines, "*");
 })();

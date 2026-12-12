@@ -82,6 +82,12 @@ static bool is_javascript_url_evaluation(URL::URL const& url)
     return url.scheme() == "javascript"sv;
 }
 
+// Whether the navigable shows the page that tells of a navigation that failed, whose URL is the one that failed.
+static bool shows_error_document(CanonicalNavigable const& navigable)
+{
+    return navigable.active_document().creation_url() == URL::about_error();
+}
+
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onBeforeNavigate
 void navigation_did_start(CanonicalNavigable const& navigable, URL::URL const& url)
 {
@@ -110,6 +116,14 @@ void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& 
     StringView event_name;
     switch (commit) {
     case Commit::NewDocument:
+        // NB: A navigation that failed commits the page that tells of it, which ends the navigation with an error.
+        if (shows_error_document(navigable)) {
+            fire("onErrorOccurred"sv, navigable, url, [](ExtensionNavigation& navigation) {
+                // FIXME: Tell what made the navigation fail.
+                navigation.error = "net::ERR_FAILED"sv;
+            });
+            return;
+        }
         event_name = "onCommitted"sv;
         break;
     case Commit::Traversal:
@@ -134,12 +148,16 @@ void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onDOMContentLoaded
 void active_document_did_dispatch_dom_content_loaded(CanonicalNavigable const& navigable)
 {
+    if (shows_error_document(navigable))
+        return;
     fire("onDOMContentLoaded"sv, navigable, navigable.active_document_url());
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onCompleted
 void active_document_did_complete(CanonicalNavigable const& navigable)
 {
+    if (shows_error_document(navigable))
+        return;
     fire("onCompleted"sv, navigable, navigable.active_document_url());
 }
 
