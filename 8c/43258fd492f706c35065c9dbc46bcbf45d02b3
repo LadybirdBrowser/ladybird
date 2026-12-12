@@ -1,0 +1,17 @@
+Ladybird now presents a WebGL canvas’s drawing buffer at the next
+rendering update only after a draw call or clear into it, i.e. while
+no framebuffer object is bound as the draw framebuffer (or, for an
+invalidation, to its target). Blink does the same: Its function
+WebGLRenderingContextBase::MarkContextChanged() marks the bound
+framebuffer object’s contents changed rather than the canvas. Gecko’s
+ClientWebGLContext::AfterDrawCall() marks the canvas dirty only when no
+draw framebuffer is bound, and WebKit’s WebGLRenderingContextBase::
+willUpdateDrawingBufferContents() returns early when one is. Run in
+Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5, a canvas that
+draws only into a framebuffer object after its first frame keeps
+showing that frame, as it now does in Ladybird.
+
+WebKit also leaves the canvas unchanged for a draw call made with
+RASTERIZER_DISCARD on. Ladybird doesn’t: Chrome keeps the last frame
+then too, but Firefox presents the cleared drawing buffer, as Ladybird
+does, which is how the spec’s list of draw operations reads.
