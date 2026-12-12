@@ -1217,8 +1217,6 @@ static void apply_display_contents_style_to_text_boxes(Element& element, CSS::Re
 void Element::apply_computed_style_to_layout_node_if_needed(Layout::BegunRead const& read, CSS::RequiredInvalidationAfterStyleChange const& invalidation)
 {
     auto* layout_node = unsafe_layout_node(read);
-    if (auto* svg_element = as_if<SVG::SVGElement>(*this))
-        svg_element->note_svg_paint_resource_description_may_have_changed();
     if (invalidation.needs_layout_tree_rebuild()) {
         // NB: A build of only the pseudo-elements of a `display: contents` element keeps the boxes of its texts, which
         //     take its new style as they do where nothing is built again.
@@ -1637,9 +1635,13 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
             if (Layout::publish_svg_style_references(*this, old_style))
                 set_needs_layout_tree_rebuild(read, SetNeedsLayoutTreeUpdateReason::SVGResourceReferenceChange, CSS::LayoutTreeRebuildRoot::Self);
         }
+    }
+
+    if (has_any_flag(effects, CSS::MainEffects::SvgReferences | CSS::MainEffects::HostBoxFacts)) {
         if (auto* svg_element = as_if<SVG::SVGElement>(*this)) {
             svg_element->note_svg_paint_resource_description_may_have_changed();
-            svg_element->update_boxes_clipped_by_enclosing_clip_path_after_style_change(read, old_style, m_installed_style);
+            if (has_flag(effects, CSS::MainEffects::SvgReferences))
+                svg_element->update_boxes_clipped_by_enclosing_clip_path_after_style_change(read, old_style, m_installed_style);
         }
     }
 
