@@ -1,0 +1,7 @@
+at 0,0 with insets 0px 30px 15px 0px
+at 0,0 with insets 0px 30px 15px 0px
+at 170,85 with insets 0px 30px 15px 0px
+at 10,5 with insets 5px 190px 95px 10px
+at 170,15 with insets 15px 30px 15px 30px
+at 30,50 with insets 50px 30px 50px 30px
+at 40,20 with insets 0px 20px 10px 0px

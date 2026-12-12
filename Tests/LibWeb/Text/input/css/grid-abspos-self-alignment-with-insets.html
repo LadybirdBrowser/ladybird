@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .grid {
+        display: grid;
+        position: relative;
+        width: 300px;
+        height: 150px;
+        place-items: center;
+    }
+    .grid > * {
+        position: absolute;
+        inset: 0;
+    }
+    .grid > div {
+        width: 100px;
+        height: 200px;
+    }
+</style>
+<div class="grid">
+    <div></div>
+    <div style="top: 50%"></div>
+    <div style="align-self: unsafe center"></div>
+    <div style="align-self: safe center"></div>
+    <div style="height: 50px"></div>
+    <div style="height: 50px; align-self: center"></div>
+    <div style="height: 50px; inset-block: auto"></div>
+    <div style="align-self: center"></div>
+    <div style="inset-inline: auto"></div>
+    <div style="justify-self: end; bottom: auto"></div>
+    <img width="300" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='200'/%3E">
+</div>
+<script>
+    promiseTest(async () => {
+        await document.images[0].decode();
+        const grid = document.querySelector(".grid");
+        const origin = grid.getBoundingClientRect();
+        for (const item of grid.children) {
+            const rect = item.getBoundingClientRect();
+            println(`${rect.left - origin.left} ${rect.top - origin.top}`);
+        }
+    });
+</script>
