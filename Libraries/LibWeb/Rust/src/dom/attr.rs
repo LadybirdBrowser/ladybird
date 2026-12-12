@@ -433,7 +433,6 @@ pub(super) fn set_an_existing_attribute_value(
 }
 
 /// How setting an attribute ends.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SetAnAttributeResult {
     /// It returned the old attribute, or null.

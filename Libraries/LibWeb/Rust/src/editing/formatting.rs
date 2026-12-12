@@ -2162,7 +2162,6 @@ pub(crate) fn attribute_value(
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#selection's-list-state
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionsListState {
     Ol,

@@ -76,7 +76,6 @@ const MAXIMUM_UNDO_STACK_DEPTH: usize = 1000;
 
 /// The kind of user action that created (or was merged into) an undo step, used to decide which subsequent actions may
 /// coalesce into it.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum UndoStepCategory {
     Insertion,

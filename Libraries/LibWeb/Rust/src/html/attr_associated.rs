@@ -30,7 +30,6 @@ use crate::stage::MainThread;
 
 /// A content attribute that an IDL attribute of type Element? reflects, for which the element keeps an explicitly set
 /// attr-element.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReflectedElementAttribute {
     /// https://html.spec.whatwg.org/multipage/popover.html#attr-popovertarget

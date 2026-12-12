@@ -89,7 +89,6 @@ pub(crate) enum SequentialFocusDirection {
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#selection-mechanism
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SelectionMechanism {
     Dom,

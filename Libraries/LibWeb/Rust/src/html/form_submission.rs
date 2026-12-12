@@ -64,7 +64,6 @@ use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
 
 /// How the Rust bindings serialize an entry list, see EntryListOps::serialize.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EntryListSerialization {
     /// The result of running the application/x-www-form-urlencoded serializer with the list of name-value pairs that

@@ -1181,7 +1181,6 @@ pub unsafe extern "C" fn rust_dom_range_intersects_node(range: &RangeCell, node:
 
 /// Which boundary point setStartBefore(), setStartAfter(), setEndBefore() and setEndAfter() set, and to which side of
 /// the node.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BoundaryPointBesideNode {
     StartBefore,

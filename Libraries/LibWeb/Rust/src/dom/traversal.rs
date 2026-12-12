@@ -268,7 +268,6 @@ fn filter(
 }
 
 /// Whether a NodeIterator traverses to the next node or the previous one.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeIteratorDirection {
     Next,
@@ -518,7 +517,6 @@ fn run_node_iterator_pre_remove_steps_slow(main_thread: &MainThread<'_>, node: N
 }
 
 /// The child traversals of a TreeWalker.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ChildTraversalType {
     First,
@@ -526,7 +524,6 @@ pub enum ChildTraversalType {
 }
 
 /// The sibling traversals of a TreeWalker.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SiblingTraversalType {
     Next,
@@ -534,7 +531,6 @@ pub enum SiblingTraversalType {
 }
 
 /// The TreeWalker method that tree_walker_traverse() runs.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TreeWalkerTraversal {
     ParentNode,

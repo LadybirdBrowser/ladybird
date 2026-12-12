@@ -494,7 +494,6 @@ fn ask_for_a_reset(main_thread: &mut MainThread<'_>, option: NodeRef) {
 }
 
 /// A string member of HTMLOptionElement.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OptionMember {
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label

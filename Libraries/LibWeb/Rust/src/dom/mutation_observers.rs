@@ -849,7 +849,6 @@ pub unsafe extern "C" fn rust_dom_queue_an_attribute_mutation_record(element: &N
 }
 
 /// Which registered observers remove_registered_observers_of() removes.
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RegisteredObserversToRemove {
     /// Every registered observer whose observer is the observer.
