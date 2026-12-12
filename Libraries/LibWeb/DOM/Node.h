@@ -209,7 +209,6 @@ public:
     bool is_comment() const { return type() == NodeType::COMMENT_NODE; }
     bool is_document_fragment() const { return type() == NodeType::DOCUMENT_FRAGMENT_NODE; }
     bool is_attribute() const { return type() == NodeType::ATTRIBUTE_NODE; }
-    bool is_cdata_section() const { return type() == NodeType::CDATA_SECTION_NODE; }
     bool is_shadow_root() const { return fast_is<ShadowRoot>(); }
 
     bool is_svg_element() const { return fast_is<SVG::SVGElement>(); }
