@@ -301,7 +301,7 @@ bool style_record_installed_by_render_state(NodeWithStyle const& node, CSS::Styl
 // already passed its own check.
 bool NodeWithStyle::keeps_style_until_rebuilt(CSS::StyleRecordID style_record_identity, CSS::InstalledStyle const* known_style)
 {
-    if (!m_style_record || m_has_layout_derived_style || style_record_installed_by_render_state(*this, style_record_identity))
+    if (!m_style_record || m_has_layout_derived_style)
         return false;
     // OPTIMIZATION: A caller that holds the style of the record hands it over, sparing a round trip to the engine for
     //               each element whose style changes, as each animated element's does in each frame.
@@ -314,11 +314,11 @@ bool NodeWithStyle::keeps_style_until_rebuilt(CSS::StyleRecordID style_record_id
 
 void NodeWithStyle::apply_style(CSS::StyleRecordID style_record_identity)
 {
-    if (keeps_style_until_rebuilt(style_record_identity))
-        return;
     // The render side installed the record in this node's row ahead of the host, with everything below that follows
     // from it in the layout tree: the node adopts it as its own.
     bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
+    if (!installed_by_render_state && keeps_style_until_rebuilt(style_record_identity))
+        return;
     bool const changes_published_record = m_style_record_identity != style_record_identity || m_has_layout_derived_style;
     m_background_images.clear();
     m_mask_images.clear();
@@ -452,7 +452,8 @@ void NodeWithStyle::set_style_record_identity(CSS::InstalledStyle const& style)
         return;
     }
 
-    if (keeps_style_until_rebuilt(style_record_identity, &style))
+    bool const installed_by_render_state = style_record_installed_by_render_state(*this, style_record_identity);
+    if (!installed_by_render_state && keeps_style_until_rebuilt(style_record_identity, &style))
         return;
 
     bool should_repin_style_record = m_style_record_pinned_for_cxx_consumers;
@@ -462,7 +463,7 @@ void NodeWithStyle::set_style_record_identity(CSS::InstalledStyle const& style)
     m_mask_border_source.clear();
     m_list_style_image.clear();
     m_style_record_identity = style_record_identity;
-    if (style_record_installed_by_render_state(*this, style_record_identity))
+    if (installed_by_render_state)
         adopt_style_record_installed_by_render_state(&style);
     else
         publish_style_record_to_node_data(&style);
