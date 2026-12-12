@@ -579,17 +579,31 @@ const CLOSED_ACCESS_LEVELS: [Option<AccessLevel>; 3] = [Some(AccessLevel::Truste
 /// The access levels in the file, and its stamp. An area that the file has no level for has none. A file that cannot be
 /// read, or that is not valid, which the browser never writes, keeps every area from content scripts.
 fn read_access_levels(file: &Path) -> ([Option<AccessLevel>; 3], Option<FileStamp>) {
-    let Ok(stamp) = file_stamp(file) else {
-        return (CLOSED_ACCESS_LEVELS, None);
-    };
+    try_read_access_levels(file).unwrap_or((CLOSED_ACCESS_LEVELS, None))
+}
+
+/// The access levels in the file, and its stamp, as `read_access_levels()` reads them, or an error if the file exists
+/// but cannot be read.
+fn try_read_access_levels(file: &Path) -> Result<([Option<AccessLevel>; 3], Option<FileStamp>), String> {
+    let read_error = |error: std::io::Error| format!("{} could not be read: {error}", file.display());
+    let stamp = file_stamp(file).map_err(read_error)?;
     if stamp.is_none() {
-        return ([None; 3], None);
+        return Ok(([None; 3], None));
     }
-    let Ok(text) = resource_path::read_at_most(file, 4096) else {
-        return (CLOSED_ACCESS_LEVELS, None);
+    let text = match resource_path::read_at_most(file, 4096) {
+        Ok(text) => text,
+        // NB: The browser never writes a file this large, so it is not valid.
+        Err(ResourcePathError::TooLarge) => return Ok((CLOSED_ACCESS_LEVELS, None)),
+        // NB: Only a file that is gone is missing: a link that leads nowhere is one that cannot be read.
+        Err(ResourcePathError::NotFound)
+            if std::fs::symlink_metadata(file).is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(([None; 3], None));
+        }
+        Err(_) => return Err(format!("{} could not be read", file.display())),
     };
     let Ok(Value::Object(object)) = serde_json::from_slice::<Value>(&text) else {
-        return (CLOSED_ACCESS_LEVELS, None);
+        return Ok((CLOSED_ACCESS_LEVELS, None));
     };
     let mut levels = [None; 3];
     for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
@@ -600,7 +614,7 @@ fn read_access_levels(file: &Path) -> ([Option<AccessLevel>; 3], Option<FileStam
                 .unwrap_or(AccessLevel::TrustedContexts)
         });
     }
-    (levels, stamp)
+    Ok((levels, stamp))
 }
 
 impl ExtensionStorage {
@@ -659,7 +673,9 @@ impl ExtensionStorage {
         // NB: Other processes of the profile may set the levels of other areas, so the file is read again under its
         //     lock, and written with the one level changed.
         let _lock = profile_files::lock(&lock_path(&file), MissingDirectory::Fail)?;
-        let (mut levels, _) = read_access_levels(&file);
+        // NB: A file that cannot be read stays as it is, so that its levels come back once it can be read again. One that
+        //     is not valid is replaced, with every other area kept from content scripts.
+        let (mut levels, _) = try_read_access_levels(&file)?;
         levels[index_of(area)] = Some(level);
         let mut object = Map::new();
         for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
@@ -770,6 +786,40 @@ mod tests {
             storage.access_level(AreaName::Session),
             AccessLevel::TrustedAndUntrustedContexts
         );
+    }
+
+    #[test]
+    fn access_levels_file_that_cannot_be_read_is_not_replaced() {
+        let directory = TemporaryDirectory::new("extension-storage-access-levels-unreadable");
+        let file = directory.path.join(ACCESS_LEVELS_FILE);
+        // NB: A directory in place of the file is one that cannot be read, whoever runs the test.
+        std::fs::create_dir(&file).unwrap();
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        assert_eq!(storage.access_level(AreaName::Local), AccessLevel::TrustedContexts);
+        assert!(
+            storage
+                .set_access_level(AreaName::Session, AccessLevel::TrustedAndUntrustedContexts)
+                .is_err()
+        );
+        assert!(file.is_dir());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn access_levels_file_that_links_nowhere_keeps_every_area_closed() {
+        let directory = TemporaryDirectory::new("extension-storage-access-levels-dangling");
+        let file = directory.path.join(ACCESS_LEVELS_FILE);
+        std::os::unix::fs::symlink(directory.path.join("missing.json"), &file).unwrap();
+        let mut storage = ExtensionStorage::new(Some(directory.path.clone()), false);
+        for area in [AreaName::Local, AreaName::Sync, AreaName::Session] {
+            assert_eq!(storage.access_level(area), AccessLevel::TrustedContexts);
+        }
+        assert!(
+            storage
+                .set_access_level(AreaName::Session, AccessLevel::TrustedAndUntrustedContexts)
+                .is_err()
+        );
+        assert!(std::fs::symlink_metadata(&file).unwrap().file_type().is_symlink());
     }
 
     #[test]
