@@ -408,20 +408,24 @@ impl PrimitiveString {
             return Ok(lhs);
         }
 
+        Ok(Self::concatenate_non_empty(vm, lhs, rhs))
+    }
+
+    /// The concatenation of non-empty strings whose lengths add up to less than `u32::MAX`.
+    pub(crate) fn concatenate_non_empty(
+        vm: &Vm,
+        lhs: Gc<PrimitiveString>,
+        rhs: Gc<PrimitiveString>,
+    ) -> Gc<PrimitiveString> {
         if let Some(short_flat_string) = Self::try_create_short_flat_concatenated_string(vm, &lhs, &rhs) {
-            return Ok(short_flat_string);
+            return short_flat_string;
         }
 
         // OPTIMIZATION: Copying a few ASCII characters is cheaper than making a rope and resolving it later.
         if let Some(inline_string) = Self::try_create_inline_concatenated_string(vm, &lhs, &rhs) {
-            return Ok(inline_string);
+            return inline_string;
         }
 
-        Ok(Self::create_rope(vm, lhs, rhs))
-    }
-
-    /// The rope string of the non-empty strings `lhs` and `rhs`, whose lengths add up to less than `u32::MAX`.
-    pub(crate) fn create_rope(vm: &Vm, lhs: Gc<PrimitiveString>, rhs: Gc<PrimitiveString>) -> Gc<PrimitiveString> {
         vm.heap().allocate(|_| RopeString::new(lhs, rhs)).upcast()
     }
 

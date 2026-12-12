@@ -1564,8 +1564,9 @@ impl ObjectAllocationInfo {
 /// no fast path. Where there is no local free cell or the heap wants to
 /// collect garbage, JIT code calls
 /// `PrimitiveString* slow_path(VM*, PrimitiveString* lhs, PrimitiveString* rhs)`
-/// instead, which returns the rope string; if `slow_path` is 0, the
-/// interpreter's slow path concatenates the strings.
+/// instead. This returns the concatenation and also handles short strings
+/// missing from the fly string cache. If `slow_path` is 0, the interpreter
+/// concatenates the strings.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct RopeAllocationInfo {
     /// The `GC::CellAllocator` of rope strings.
