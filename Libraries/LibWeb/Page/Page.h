@@ -115,6 +115,7 @@
 #include <LibWebCommon/StorageAPI/StorageEndpoint.h>
 #include <LibWebCommon/UIEvents/KeyCode.h>
 #include <LibWebCommon/WebAuthentication/AuthenticatorMessages.h>
+#include <LibWebCommon/WebExtensions/ExtensionViewType.h>
 #include <LibWebCommon/WebView/StorageSetResult.h>
 
 namespace Web {
@@ -290,8 +291,16 @@ public:
 
     // The popup of a WebExtension's toolbar button is browser UI, which script of the popup can always close, and
     // which the browser sizes to fit its content, as the page tells it.
-    bool is_extension_popup() const { return m_is_extension_popup; }
-    void set_is_extension_popup(bool is_extension_popup) { m_is_extension_popup = is_extension_popup; }
+    bool is_extension_popup() const { return m_extension_view_type == WebExtensions::ExtensionViewType::Popup; }
+
+    // What the browser shows the page in, as the pages of an extension see it, and the ID of the tab, if it is one.
+    WebExtensions::ExtensionViewType extension_view_type() const { return m_extension_view_type; }
+    Optional<u64> extension_tab_id() const { return m_extension_tab_id; }
+    void set_extension_view(WebExtensions::ExtensionViewType type, Optional<u64> tab_id)
+    {
+        m_extension_view_type = type;
+        m_extension_tab_id = tab_id;
+    }
 
     bool should_block_pop_ups() const { return m_should_block_pop_ups; }
     void set_should_block_pop_ups(bool b) { m_should_block_pop_ups = b; }
@@ -730,7 +739,8 @@ private:
 
     bool m_is_scripting_enabled { true };
     bool m_top_level_traversable_is_closable_by_script { true };
-    bool m_is_extension_popup { false };
+    WebExtensions::ExtensionViewType m_extension_view_type { WebExtensions::ExtensionViewType::None };
+    Optional<u64> m_extension_tab_id;
     bool m_should_block_pop_ups { true };
     bool m_enable_autoscroll { true };
     bool m_enable_primary_paste { true };

@@ -1,7 +1,7 @@
 page: browser undefined, chrome undefined
-browser: i18n, runtime, storage
+browser: extension, i18n, runtime, storage
 runtime: connect, getManifest, getURL, id, lastError, onConnect, onMessage, sendMessage
-chrome: i18n, runtime, storage
+chrome: extension, i18n, runtime, storage
 getURL: moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html
 i18n: Hello, content script!
 echo: hello

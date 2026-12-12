@@ -12,7 +12,7 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix) {
+(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -26,6 +26,8 @@
     const MapPrototypeGetSize = Object.getOwnPropertyDescriptor(Map.prototype, "size").get;
     const MapPrototypeHas = Map.prototype.has;
     const MapPrototypeSet = Map.prototype.set;
+    const NumberIsInteger = Number.isInteger;
+    const NumberMaxSafeInteger = Number.MAX_SAFE_INTEGER;
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
@@ -1211,14 +1213,30 @@
             runtime.onUpdateAvailable = makeEvent().event;
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
         }
-        ObjectDefineProperty(runtime, "lastError", {
+        const lastErrorDescriptor = {
             get() {
                 lastErrorWasChecked = true;
                 return lastError === null ? undefined : lastError;
             },
             enumerable: true,
             configurable: true,
-        });
+        };
+        ObjectDefineProperty(runtime, "lastError", lastErrorDescriptor);
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension
+        const extension = { inIncognitoContext: false };
+        if (bootstrap.manifest.manifest_version === 2) {
+            extension.getURL = runtime.getURL;
+            ObjectDefineProperty(extension, "lastError", lastErrorDescriptor);
+        }
+        if (!isContentScript) {
+            extension.getViews = getViews;
+            extension.getBackgroundPage = getBackgroundPage;
+            // NB: The browser runs no extension in private sessions, and none on files.
+            extension.isAllowedIncognitoAccess = stubFunction(takesCallbacks, () => false);
+            extension.isAllowedFileSchemeAccess = stubFunction(takesCallbacks, () => false);
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBackgroundPage
+            runtime.getBackgroundPage = stubFunction(takesCallbacks, getBackgroundPage);
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getBrowserInfo
         // NB: Only the browser namespace of extension pages has it, as in the browsers that have it at all.
         if (!takesCallbacks && !isContentScript) {
@@ -1260,7 +1278,7 @@
         };
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
-        const api = { runtime, i18n };
+        const api = { runtime, i18n, extension };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) return api;
@@ -1300,6 +1318,48 @@
         // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
         if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
         return api;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getViews
+    // NB: Only the pages of the extension in this process are seen, which are all of them in the browser, as they all
+    //     have the process of the extension.
+    function getViews(fetchProperties) {
+        // NB: The types are those of Web::WebExtensions::ExtensionViewType.
+        let type = 0;
+        let tabId = -1;
+        let inWindow = false;
+        if (fetchProperties !== undefined && fetchProperties !== null) {
+            if (typeof fetchProperties !== "object") throw new TypeErrorConstructor("The properties are not an object");
+            const viewType = fetchProperties.type;
+            if (viewType !== undefined && viewType !== null) {
+                if (viewType !== "tab" && viewType !== "popup")
+                    throw new TypeErrorConstructor(`${viewType} is not a view type`);
+                type = viewType === "tab" ? 1 : 2;
+            }
+            const id = fetchProperties.tabId;
+            if (id !== undefined && id !== null) {
+                if (!NumberIsInteger(id)) throw new TypeErrorConstructor("The tab ID is not an integer");
+                // NB: TAB_ID_NONE asks for views of any tab, and no tab has an ID above the largest safe integer.
+                if ((id < 0 && id !== -1) || id > NumberMaxSafeInteger) return [];
+                tabId = id;
+            }
+            const window = fetchProperties.windowId;
+            if (window !== undefined && window !== null) {
+                if (!NumberIsInteger(window)) throw new TypeErrorConstructor("The window ID is not an integer");
+                // NB: WINDOW_ID_NONE asks for views of any window.
+                if (window !== -1) {
+                    if (window !== windowId && window !== windowIdCurrent) return [];
+                    inWindow = true;
+                }
+            }
+        }
+        return views(type, tabId, inWindow);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getBackgroundPage
+    function getBackgroundPage() {
+        const pages = views(3, -1, false);
+        return pages.length > 0 ? pages[0] : null;
     }
 
     // The publicSuffix API, whose functions answer at once, as the page has the Public Suffix List itself.

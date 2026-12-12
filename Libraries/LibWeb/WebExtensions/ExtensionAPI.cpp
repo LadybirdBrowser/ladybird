@@ -13,11 +13,14 @@
 #include <LibURL/Parser.h>
 #include <LibURL/PublicSuffixData.h>
 #include <LibWeb/DOM/Document.h>
+#include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
+#include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/HTML/WindowProxy.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/WebExtensions/ExtensionAPI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
@@ -183,6 +186,7 @@ double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, Fl
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
+void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*));
 }
 
 double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json)
@@ -284,6 +288,45 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
         return (options & public_suffix_allow_plain_suffix) ? answer_string(host->serialize()) : answer(Null);
     }
     return answer(InvalidHostname);
+}
+
+// https://developer.chrome.com/docs/extensions/reference/api/extension#method-getViews
+// The Windows of the top-level pages of the extension in this process that are of the type, and in the tab, if it is
+// not negative, or in the window of tabs, if asked for, which the context's document can reach. A type of None is any.
+void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*))
+{
+    using enum ExtensionViewType;
+    auto type = static_cast<ExtensionViewType>(raw_type);
+    VERIFY(type == None || type == Tab || type == Popup || type == BackgroundPage);
+    if (context.content_script_extension_uuid().has_value())
+        return;
+    auto const& origin = context.document().origin();
+    GC::RootVector<GC::Ref<HTML::WindowProxy>> views;
+    for (auto const& it : contexts()) {
+        for (auto const& weak_context : it.value) {
+            auto view_context = weak_context.ptr();
+            if (!view_context || view_context->content_script_extension_uuid().has_value())
+                continue;
+            auto& document = view_context->document();
+            auto navigable = document.navigable();
+            if (!document.is_fully_active() || !navigable || !navigable->is_top_level_traversable() || !document.browsing_context())
+                continue;
+            auto& page = document.page();
+            auto view_type = page.extension_view_type();
+            if (view_type == None || (type != None && view_type != type))
+                continue;
+            if (tab_id >= 0 && page.extension_tab_id() != static_cast<u64>(tab_id))
+                continue;
+            if (in_window && view_type == BackgroundPage)
+                continue;
+            if (!document.origin().is_same_origin(origin))
+                continue;
+            if (auto* window_proxy = document.browsing_context()->window_proxy())
+                views.append(*window_proxy);
+        }
+    }
+    for (auto view : views)
+        on_view(ctx, view.ptr());
 }
 
 void set_hosted_extension(String uuid, String bootstrap_json)
