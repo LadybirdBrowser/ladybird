@@ -316,12 +316,12 @@ impl<O: Observer> PaintRecorder<'_, O> {
         content_identity: u64,
         has_active_view_box: bool,
         dest_rect: libgfx_rust::FloatRect,
-        accumulated_scale: libgfx_rust::FloatSize,
         blend: ImageBlend,
     ) {
         use libgfx_rust::CompositingAndBlendingOperator;
         // NB: The destination is in device pixels, and the accumulated scale doesn't include the device pixel ratio.
         let device_scale = self.inputs.device_pixels_per_css_pixel as f32;
+        let accumulated_scale = self.accumulated_2d_scale_at(self.recorder.accumulated_visual_context().spatial);
         let geometry = vector_images::vector_image_render_geometry(
             libgfx_rust::FloatRect::new(
                 0.0,
