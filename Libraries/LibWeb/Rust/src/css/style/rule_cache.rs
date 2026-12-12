@@ -19,7 +19,7 @@ use crate::animations::keyframes::{KeyframeSet, ResourceContext};
 use crate::css::declaration_block::SharedDeclarationBlock;
 use crate::css::ffi_support::OwnedBox;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
-use crate::css::rule::read::NativeRuleView;
+use crate::css::rule::read::{NativeRuleView, RuleRef};
 use crate::css::rule::{CompiledFunction, FfiRuleTraversalOrder, NativeRuleType};
 use crate::css::style_sheet::NativeStyleSheet;
 use crate::render_state::{BegunRead, DocumentHost};
@@ -43,6 +43,7 @@ pub struct StyleRuleCache {
     position_try: HashMap<Box<[u16]>, Vec<CachedPositionTry>>,
     functions: Vec<CachedFunction>,
     has_starting_style_rules: bool,
+    has_size_dependent_starting_style: bool,
 }
 
 #[derive(Clone)]
@@ -121,7 +122,11 @@ impl StyleRuleCache {
         sheet.visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, containers| {
             let name = || Box::from(rule.definition_name().expect("the rule has a name").units());
             match rule.rule_type() {
-                NativeRuleType::StartingStyle => self.has_starting_style_rules = true,
+                NativeRuleType::StartingStyle => {
+                    self.has_starting_style_rules = true;
+                    self.has_size_dependent_starting_style |=
+                        containers.iter().any(|query| query.contains_size_feature()) || contains_size_query(rule);
+                }
                 NativeRuleType::Function => self.functions.push(CachedFunction {
                     function: Arc::new(CompiledFunction::compile(&NativeRuleView { rule, containers })),
                     qualified_layer_name: layer_prefix.into(),
@@ -173,7 +178,20 @@ impl StyleRuleCache {
         }
         self.functions.extend_from_slice(&other.functions);
         self.has_starting_style_rules |= other.has_starting_style_rules;
+        self.has_size_dependent_starting_style |= other.has_size_dependent_starting_style;
     }
+}
+
+fn contains_size_query(rule: RuleRef<'_>) -> bool {
+    use std::ops::ControlFlow;
+    rule.visit_children(&mut |child| {
+        if child.container().is_some_and(|query| query.contains_size_feature()) || contains_size_query(child) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    })
+    .is_break()
 }
 
 #[unsafe(no_mangle)]
@@ -189,6 +207,11 @@ pub extern "C" fn style_engine_rule_cache_has_functions(cache: Option<&StyleRule
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_rule_cache_has_starting_style_rules(cache: Option<&StyleRuleCache>) -> bool {
     cache.is_some_and(|cache| cache.has_starting_style_rules)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn style_engine_rule_cache_has_size_dependent_starting_style(cache: Option<&StyleRuleCache>) -> bool {
+    cache.is_some_and(|cache| cache.has_size_dependent_starting_style)
 }
 
 fn queue_animation_keyframes(host: &DocumentHost, tree_scope: u32, row: KeyframesRow) {

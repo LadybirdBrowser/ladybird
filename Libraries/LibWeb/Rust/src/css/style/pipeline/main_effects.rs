@@ -209,6 +209,7 @@ impl RetainedState {
             && is_rendered(new)
             && self.record_declares_transitions(new);
         let owes_a_transition_step = starts_from_starting_style
+            || (underlying == Some(new) && is_rendered(new) && self.rechecks_starting_style(node, kind, new))
             || underlying.is_some_and(|underlying| {
                 underlying != new
                     && self.decide_transition_step(

@@ -24,6 +24,7 @@ pub(super) struct SizeContainerQueryFacts {
     queried_containers: HashSet<StyleNodeID>,
     /// Elements whose style some size query or container-relative unit decided.
     dependents: HashSet<StyleNodeID>,
+    pub(super) invalidated_starting_styles: HashSet<StyleNodeID>,
     /// Containers a style computation asked about before they had a committed box. The layout
     /// that gives them one is where their dependents move.
     needing_evaluation_after_layout: HashSet<StyleNodeID>,
@@ -94,6 +95,7 @@ impl SizeContainerQueryFacts {
     pub(super) fn retire(&mut self, node: StyleNodeID) {
         self.queried_containers.remove(&node);
         self.dependents.remove(&node);
+        self.invalidated_starting_styles.remove(&node);
         self.needing_evaluation_after_layout.remove(&node);
         self.awaiting_box.remove(&node);
         self.font_moves.remove(&node);
@@ -179,7 +181,7 @@ impl StyleEngine {
                 .is_some_and(|row| row.has_committed_box)
         });
         if read_a_box_given_since {
-            self.record_container_query_input(node);
+            self.invalidate_size_query_dependent(node);
         }
         Some(verdict)
     }
@@ -272,8 +274,18 @@ impl StyleEngine {
         };
         self.retained.size_container_queries.scan_visits += visits;
         for node in changed {
-            self.record_container_query_input(node);
+            self.invalidate_size_query_dependent(node);
         }
+    }
+
+    fn invalidate_size_query_dependent(&mut self, node: StyleNodeID) {
+        if self.has_starting_style_rules() {
+            self.retained
+                .size_container_queries
+                .invalidated_starting_styles
+                .insert(node);
+        }
+        self.record_container_query_input(node);
     }
 }
 

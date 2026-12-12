@@ -384,6 +384,7 @@ pub enum FfiFlightBlocker {
     ViewTransition,
     /// Scroll-state container queries read the scroll state the update snapshots after layout.
     ScrollStateContainer,
+    SizeDependentStartingStyle,
     /// An element's `content-visibility: auto` is determined after layout, and styles it again.
     ContentVisibilityAuto,
     /// A scroll-driven timeline takes its time from the layout of the update it is stale in.

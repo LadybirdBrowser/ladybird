@@ -964,9 +964,6 @@ InstalledStyle StyleComputer::starting_style(Layout::BegunRead const& read, DOM:
     if (!m_style_engine.has_starting_style_rules())
         return {};
 
-    // FIXME: Size container queries inside @starting-style read the containers as the last layout sized them. Where
-    //        this update resizes a container, a later pass of the epoch should start the transitions again from the
-    //        starting style the new size gives.
     auto const node = abstract_element.element().style_node_id();
     if (auto pseudo_element = abstract_element.pseudo_element(); pseudo_element.has_value()) {
         auto demanded = StyleEngine::demanded_pseudo_element(*pseudo_element);

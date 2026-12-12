@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    section { container-type: inline-size; }
+    #ancestor, #descendant { transition: color 100s steps(2, start); }
+    #ancestor { color: green; }
+    #descendant { color: lime; }
+    @starting-style {
+        #ancestor { color: black; }
+        @container (width > 0px) {
+            #descendant { color: inherit; }
+        }
+    }
+</style>
+<section><div id="ancestor" hidden><div><div id="descendant"></div></div></div></section>
+<script>
+asyncTest(async done => {
+    document.body.offsetWidth;
+    ancestor.hidden = false;
+    await animationFrame();
+    await animationFrame();
+    println(getComputedStyle(descendant).color);
+    done();
+});
+</script>

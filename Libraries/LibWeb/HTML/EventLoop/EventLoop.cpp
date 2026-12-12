@@ -1601,6 +1601,8 @@ Layout::RustFFI::FfiFlightBlocker EventLoop::style_flight_blocker(DOM::Document&
         return Blocker::ViewTransition;
     if (document.has_scroll_state_query_containers())
         return Blocker::ScrollStateContainer;
+    if (document.style_computer().style_engine().has_size_dependent_starting_style())
+        return Blocker::SizeDependentStartingStyle;
     if (document.has_boxes_with_auto_content_visibility())
         return Blocker::ContentVisibilityAuto;
     if (Animations::RustFFI::animations_document_animations_query(&document.document_animations(), Animations::RustFFI::DocumentAnimationsQuery::AnyScrollTimeline))

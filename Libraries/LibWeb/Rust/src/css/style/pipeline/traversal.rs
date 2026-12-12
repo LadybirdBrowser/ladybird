@@ -2509,18 +2509,19 @@ fn gate_verdict(
     pseudo_kind: Option<u8>,
 ) -> ContainerVerdict {
     let gate = context.index.gate(gate);
-    if gate.in_starting_style && context.starting_style_of != Some((subject, pseudo_kind)) {
-        return ContainerVerdict::default();
-    }
+    let applies = !gate.in_starting_style || context.starting_style_of == Some((subject, pseudo_kind));
     let subject_is_pseudo_element = pseudo_kind.is_some();
     let conditions = &gate.containers[..];
+    if !applies && !conditions.iter().any(|condition| condition.contains_size_feature()) {
+        return ContainerVerdict::default();
+    }
     if conditions.is_empty() {
         return ContainerVerdict {
-            matches: true,
+            matches: applies,
             ..Default::default()
         };
     }
-    context
+    let mut verdict = context
         .state
         .container_conditions_verdict_with(
             &PassContainerRecords(context),
@@ -2528,7 +2529,9 @@ fn gate_verdict(
             subject,
             subject_is_pseudo_element,
         )
-        .unwrap_or_else(|| undecided_verdict(conditions))
+        .unwrap_or_else(|| undecided_verdict(conditions));
+    verdict.matches &= applies;
+    verdict
 }
 
 /// What a pseudo-element inherits from its originating element.
