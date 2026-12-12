@@ -187,9 +187,8 @@ void HTMLParser::run(StopAtInsertionPoint stop_at_insertion_point)
     Parser::rust_html_parser_run(m_rust_parser, stop_at_insertion_point == StopAtInsertionPoint::Yes);
 }
 
-void HTMLParser::run(URL::URL const& url, StopAtInsertionPoint stop_at_insertion_point)
+void HTMLParser::run_and_record_source(StopAtInsertionPoint stop_at_insertion_point)
 {
-    m_document->set_url(url);
     m_document->set_source(m_source);
     run_until_completion(stop_at_insertion_point);
 }

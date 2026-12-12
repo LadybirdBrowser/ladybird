@@ -10215,7 +10215,7 @@ void Document::parse_html_from_a_string(Utf16View html, HTML::SanitizerConfigura
         parser->set_sanitizer_configuration(*configuration);
 
     // 4. Start parser and let it run until it has consumed all the characters just inserted into the input stream.
-    parser->run(url());
+    parser->run_and_record_source();
 }
 
 InputEventsTarget* Document::active_input_events_target(Node const* for_node)

@@ -1,0 +1,3 @@
+before the rest of the body: document URL is the pushed URL, readyState loading
+at load: document URL is the pushed URL, current entry is the pushed URL
+last line: child

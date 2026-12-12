@@ -83,7 +83,7 @@ public:
         Yes,
     };
     void run(StopAtInsertionPoint = StopAtInsertionPoint::No);
-    void run(URL::URL const&, StopAtInsertionPoint = StopAtInsertionPoint::No);
+    void run_and_record_source(StopAtInsertionPoint = StopAtInsertionPoint::No);
     void run_until_completion(StopAtInsertionPoint = StopAtInsertionPoint::No);
 
     struct ParserlessCompletionToken {

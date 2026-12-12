@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent changes the URL of the iframe's text document after it's activated, but before all of its body has
+    // arrived, and the URL stays changed once the document is parsed. A navigation commits only once it has read some
+    // of the body, so the response holds back just its last part.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const id = crypto.randomUUID();
+        const url = await server.createEcho("GET", `/history-url-update-survives-parser-start-${id}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
+            body: `${"x".repeat(2048)}\nchild`,
+        });
+        const pushedURL = `${url}?pushed`;
+        const describe = documentURL => (documentURL === pushedURL ? "the pushed URL" : documentURL === url ? "the response URL" : documentURL);
+
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        iframe.src = `${url}?chunks=2048&chunk_unblock_tokens=${id}`;
+
+        const waitForEntries = () => {
+            const doc = iframe.contentDocument;
+            if (!doc || !doc.URL.startsWith(url) || iframe.contentWindow.navigation.entries().length === 0) {
+                setTimeout(waitForEntries, 0);
+                return;
+            }
+            const win = iframe.contentWindow;
+            win.history.pushState(null, "", pushedURL);
+            println(`before the rest of the body: document URL is ${describe(doc.URL)}, readyState ${doc.readyState}`);
+            iframe.onload = () => {
+                println(`at load: document URL is ${describe(doc.URL)}, current entry is ${describe(win.navigation.currentEntry.url)}`);
+                println(`last line: ${doc.body.textContent.trim().split("\n").pop()}`);
+                done();
+            };
+            fetch(`${server.baseURL}/unblock/${id}`);
+        };
+        waitForEntries();
+    });
+</script>
