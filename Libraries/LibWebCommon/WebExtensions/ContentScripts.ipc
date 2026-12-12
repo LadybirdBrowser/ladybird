@@ -5,9 +5,16 @@
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
 
 [ExistingCpp]
+enum Web::WebExtensions::ContentScriptWorld : u8 {
+    Isolated,
+    Main,
+}
+
+[ExistingCpp]
 struct Web::WebExtensions::ContentScriptFile {
     String url;
     String source;
+    Web::WebExtensions::ContentScriptWorld world;
 }
 
 [ExistingCpp]

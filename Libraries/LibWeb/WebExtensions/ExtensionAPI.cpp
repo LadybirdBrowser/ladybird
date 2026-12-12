@@ -434,10 +434,15 @@ void load_reached_document(DOM::Document& document, String const& extension_uuid
     existing->tear_down(PendingRequests::Reject);
 }
 
-bool create_content_script_context(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm)
+bool content_script_load_is_current(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial)
 {
     load_reached_document(document, extension_uuid, extension_load_serial);
-    if (extension_load_serial < latest_load_serials().get(document.id())->get(extension_uuid).value())
+    return extension_load_serial >= latest_load_serials().get(document.id())->get(extension_uuid).value();
+}
+
+bool create_content_script_context(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm)
+{
+    if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
         return false;
     if (auto existing = find_context(document.id(), extension_uuid))
         return true;

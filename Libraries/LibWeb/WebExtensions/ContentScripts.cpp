@@ -101,13 +101,25 @@ void document_has_content_scripts(DOM::Document& document, Vector<ContentScripts
     documents().set(document.id(), { document, move(scripts), Ran::Nothing });
 }
 
-// Makes the script of the extension with the file, to run in the extension's wrapper world of the document, or nothing
-// if the document is no longer fully active.
+// Makes the script of the extension with the file, to run in the extension's wrapper world of the document, or in the
+// page's own world, or nothing if the document is no longer fully active.
 static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, String const& extension_uuid, u64 extension_load_serial, String const& api_bootstrap_json, ContentScriptFile const& file)
 {
     auto window = document.window();
     if (!window || !document.is_fully_active())
         return {};
+    auto& settings = document.relevant_settings_object();
+    // INTEROP: The base URL of a content script is the URL of its own file, or the extension's for code, so that what
+    //          it imports resolves against the extension's URL. The URLs that it parses, as for fetch(), still resolve
+    //          against the document's.
+    auto base_url = URL::Parser::basic_parse(file.url).value_or(settings.api_base_url());
+    if (file.world == ContentScriptWorld::Main) {
+        // NB: A script in the page's world gets nothing of the extension, so the page, which can see and change all
+        //     that it does, gains nothing from it. Those of a load that was replaced do not run.
+        if (!content_script_load_is_current(document, extension_uuid, extension_load_serial))
+            return {};
+        return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No);
+    }
     // NB: Each load of the extension has a world of its own, so that the scripts of a load that was replaced share no
     //     object with those of the load that replaced it.
     auto world_name = Utf16String::formatted("{}/{}", extension_uuid, extension_load_serial);
@@ -117,11 +129,6 @@ static GC::Ptr<HTML::ClassicScript> create_script(DOM::Document& document, Strin
     //     in the document do not run.
     if (!create_content_script_context(document, extension_uuid, extension_load_serial, api_bootstrap_json, *world_realm))
         return {};
-    auto& settings = document.relevant_settings_object();
-    // INTEROP: The base URL of a content script is the URL of its own file, or the extension's for code, so that what
-    //          it imports resolves against the extension's URL. The URLs that it parses, as for fetch(), still resolve
-    //          against the document's.
-    auto base_url = URL::Parser::basic_parse(file.url).value_or(settings.api_base_url());
     return HTML::ClassicScript::create(file.url.to_byte_string(), Utf16String::from_utf8(file.source), settings, move(base_url), 1, HTML::ClassicScript::MutedErrors::No, HTML::ScriptRegistry::IsInlineSource::No, world_realm);
 }
 
@@ -145,7 +152,7 @@ static void inject_now(DOM::Document& document, ContentInjection const& injectio
 {
     switch (injection.kind) {
     case ContentInjectionKind::Script: {
-        auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, { injection.url, injection.source });
+        auto script = create_script(document, injection.extension_uuid, injection.extension_load_serial, injection.api_bootstrap_json, { injection.url, injection.source, ContentScriptWorld::Isolated });
         if (!script) {
             callback(ContentInjectionOutcome::Done, {});
             return;

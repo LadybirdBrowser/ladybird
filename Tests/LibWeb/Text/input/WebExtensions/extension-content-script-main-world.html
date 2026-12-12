@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The content scripts that the manifest puts in the page's world run there, in the order of the manifest among
+    // those of the extension's own world, share their globals with the page, and get nothing of the extension.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        // NB: Other copies of this test may run at the same time, so each copy names its page with an ID of its own.
+        const id = crypto.randomUUID();
+        const url = new URL(
+            await server.createEcho("GET", `/main-world-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    document.documentElement.dataset.order += "page ";
+                    window.pageSaw = window.mainWorldGlobal;
+                <\/script>`,
+            })
+        );
+        url.hostname = "main-world.contentscript.localhost";
+        const report = new Promise(resolve =>
+            addEventListener("message", event => {
+                if (event.data?.mainWorld) resolve(event.data.mainWorld);
+            })
+        );
+        const frame = document.createElement("iframe");
+        frame.src = url.href;
+        document.body.appendChild(frame);
+        const { order, mainWorldSaw, pageSaw } = await report;
+        println(`order: ${order}`);
+        println(`main world saw: ${mainWorldSaw}`);
+        println(`page saw: ${pageSaw}`);
+    });
+</script>

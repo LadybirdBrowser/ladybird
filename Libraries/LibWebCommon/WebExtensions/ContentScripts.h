@@ -11,11 +11,21 @@
 
 namespace Web::WebExtensions {
 
+// The world that a content script runs in.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts#world
+enum class ContentScriptWorld : u8 {
+    // The extension's own wrapper world of the document, with the API of content scripts.
+    Isolated,
+    // The page's own world, with nothing of the extension, where the page can see and change what the script does.
+    Main,
+};
+
 // A file of a content script.
 struct ContentScriptFile {
     // The extension URL of the file, which names the script in its errors.
     String url;
     String source;
+    ContentScriptWorld world;
 };
 
 // The files of the content scripts of an extension that go into a document, which the Hub chose for it, each list in

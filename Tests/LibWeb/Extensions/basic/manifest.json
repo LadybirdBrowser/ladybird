@@ -97,6 +97,26 @@
             "matches": ["*://*.contentscript.localhost/*api*"],
             "js": ["content/api.js"],
             "all_frames": true
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*main-world*"],
+            "js": ["content/main-world-isolated.js"],
+            "run_at": "document_start",
+            "all_frames": true
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*main-world*"],
+            "js": ["content/main-world-start.js"],
+            "run_at": "document_start",
+            "world": "MAIN",
+            "all_frames": true
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*main-world*"],
+            "js": ["content/main-world-end.js"],
+            "run_at": "document_end",
+            "world": "MAIN",
+            "all_frames": true
         }
     ]
 }
