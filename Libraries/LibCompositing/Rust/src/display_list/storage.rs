@@ -888,7 +888,7 @@ mod tests {
             &sliding,
             &spaces,
             RasterSpaceIndex::VIEWPORT,
-            &[],
+            Arc::default(),
             &WhatEverySpaceOfTreeShares::of(&sliding),
         );
         let list = TileKeyingOfList::new(&storage, &sliding, &stack, NO_FRAME_STATE);

@@ -2176,7 +2176,7 @@ mod tests {
             tree,
             &spaces,
             raster_space_index,
-            &[],
+            Arc::default(),
             &WhatEverySpaceOfTreeShares::of(tree),
         )
     }

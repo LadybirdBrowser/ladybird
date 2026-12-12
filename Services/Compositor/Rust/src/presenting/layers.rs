@@ -406,6 +406,8 @@ impl StackOfFrames {
                 .as_ref()
                 .filter(|_| !stack.space_holds_content_that_moves_within_it(raster_space_index))
                 .map(|layer_plan| &*layer_plan.nodes_whose_scroll_offset_plan_reads);
+            let offsets_in_space = || raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets);
+            let mut compared_offsets = None;
             if let Some(cached) = cached_geometry
                 && (cached.tree_copy_number == tree.copy.number()
                     || (nodes_whose_scroll_offset_geometry_readers_read.is_some()
@@ -420,8 +422,7 @@ impl StackOfFrames {
                         })
                     }
                     None => {
-                        *cached.geometry.raster_scroll_offsets()
-                            == *raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets)
+                        cached.geometry.raster_scroll_offsets() == compared_offsets.insert(offsets_in_space()).as_ref()
                     }
                 }
             {
@@ -445,8 +446,7 @@ impl StackOfFrames {
                         .1
                 }
             };
-            let raster_scroll_offsets: Arc<[FloatPoint]> =
-                raster_scroll_offsets(&stack.spaces, raster_space_index, scroll_offsets).into();
+            let raster_scroll_offsets = compared_offsets.unwrap_or_else(offsets_in_space);
             let world = Rc::new(WorldTransformsWorkedOutAsRead::new(
                 tree.clone(),
                 raster_scroll_offsets.clone(),

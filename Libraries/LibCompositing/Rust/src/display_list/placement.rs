@@ -272,10 +272,11 @@ pub fn raster_scroll_offsets(
     spaces: &[RasterSpace],
     space: RasterSpaceIndex,
     scroll_offsets: &[FloatPoint],
-) -> Vec<FloatPoint> {
-    let mut offsets = scroll_offsets.to_vec();
+) -> Arc<[FloatPoint]> {
+    let mut offsets = Arc::<[FloatPoint]>::from(scroll_offsets);
+    let values = Arc::make_mut(&mut offsets);
     for space in space_and_ancestors_below_viewport(spaces, space) {
-        if let Some(offset) = offsets.get_mut(spaces[space.0].anchor.0 as usize) {
+        if let Some(offset) = values.get_mut(spaces[space.0].anchor.0 as usize) {
             *offset = FloatPoint::default();
         }
     }
@@ -395,22 +396,7 @@ pub(crate) fn spatial_nodes_that_move_on_their_own_relative_to_spaces_at(
 /// Per spatial node, whether placing a list among the spaces at `anchors` leaves out the node's scroll offset: the
 /// node is one of the anchors, a scroller in use, or it moves on its own in those spaces. What moves with such a
 /// node is placed in a space that follows it, or wherever the node can take it.
-pub fn spatial_nodes_whose_scroll_offset_placement_leaves_out(
-    tree: &VisualContextTree,
-    scrollers_in_use: &[SpatialNodeIndex],
-    anchors: &[SpatialNodeIndex],
-) -> Vec<bool> {
-    spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_moving(
-        tree,
-        scrollers_in_use,
-        anchors,
-        spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, scrollers_in_use, anchors),
-    )
-}
-
-/// As `spatial_nodes_whose_scroll_offset_placement_leaves_out`, from whether each spatial node moves on its own
-/// relative to the spaces at `anchors`.
-pub(crate) fn spatial_nodes_whose_scroll_offset_placement_leaves_out_of_nodes_moving(
+pub(crate) fn spatial_nodes_whose_scroll_offset_placement_leaves_out(
     tree: &VisualContextTree,
     scrollers_in_use: &[SpatialNodeIndex],
     anchors: &[SpatialNodeIndex],
@@ -1036,15 +1022,14 @@ impl RasterSpaceGeometrySnapshot {
 }
 
 impl<'a> RasterSpaceGeometry<'a> {
+    /// The offsets already put the space's anchor and its ancestors at the origin.
     pub fn new(
         tree: &'a VisualContextTree,
         spaces: &RasterSpaces,
         space: RasterSpaceIndex,
-        scroll_offsets: &[FloatPoint],
+        raster_scroll_offsets: Arc<[FloatPoint]>,
         what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
     ) -> Self {
-        let raster_scroll_offsets: Arc<[FloatPoint]> =
-            raster_scroll_offsets(spaces.spaces(), space, scroll_offsets).into();
         let world = WorldTransformsWorkedOutAsRead::new(
             tree,
             raster_scroll_offsets.clone(),

@@ -282,6 +282,16 @@ impl InputsOfLayerPlan {
         &self.list
     }
 
+    /// The nodes whose scroll offsets affect the plan, in tree index order.
+    pub fn nodes_whose_scroll_offset_plan_reads(&self) -> impl Iterator<Item = u32> {
+        self.anchors_of_tree
+            .leaves_out_scroll_offset_of_node
+            .iter()
+            .enumerate()
+            .filter(|&(_, &leaves_out)| !leaves_out)
+            .map(|(index, _)| index as u32)
+    }
+
     /// Compares the offsets a plan would read without allocating another input snapshot.
     pub fn reads_same_offsets(&self, scroll_offsets: &[FloatPoint]) -> bool {
         let leaves_out = &self.anchors_of_tree.leaves_out_scroll_offset_of_node;

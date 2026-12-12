@@ -10,7 +10,6 @@ use crate::core::messages::display_list_timing_enabled;
 use libcompositing_rust::display_list::commands::{CanvasId, SpatialNodeIndex};
 use libcompositing_rust::display_list::layers::LayerStack;
 use libcompositing_rust::display_list::layers::planning::InputsOfLayerPlan;
-use libcompositing_rust::display_list::placement::spatial_nodes_whose_scroll_offset_placement_leaves_out;
 use libcompositing_rust::display_list::storage::DisplayListStorage;
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::visual_context::VisualContextTree;
@@ -128,10 +127,11 @@ impl PreparedLayerPlan {
         let planned = inputs.plan();
         let note_lines = planned.note_lines_for_layers_overlay().into();
         let stack = Arc::new(planned.stack);
-        // The extra spaces are at the anchors the planner chose for the tree. Frames of one layer do not use
-        // this shortcut for keeping geometries.
-        let nodes_whose_scroll_offset_plan_reads =
-            nodes_read_by_stack(&stack, inputs.tree(), inputs.scrollers_in_use()).into();
+        let nodes_whose_scroll_offset_plan_reads = if stack.replays_whole_list() {
+            Arc::default()
+        } else {
+            inputs.nodes_whose_scroll_offset_plan_reads().collect()
+        };
         let duration = started_at.elapsed();
         let timing = display_list_timing_enabled().then(|| LayerPlanTiming {
             inputs: inputs.clone(),
@@ -157,23 +157,6 @@ impl PreparedLayerPlan {
         }
         self.plan
     }
-}
-
-fn nodes_read_by_stack(
-    stack: &LayerStack,
-    tree: &VisualContextTree,
-    scrollers_in_use: &[SpatialNodeIndex],
-) -> Vec<u32> {
-    if stack.replays_whole_list() {
-        return Vec::new();
-    }
-    let anchors: Vec<SpatialNodeIndex> = stack.spaces.iter().skip(1).map(|space| space.anchor).collect();
-    spatial_nodes_whose_scroll_offset_placement_leaves_out(tree, scrollers_in_use, &anchors)
-        .into_iter()
-        .enumerate()
-        .filter(|&(_, leaves_out)| !leaves_out)
-        .map(|(node_index, _)| node_index as u32)
-        .collect()
 }
 
 /// Publishes to the context's result slot and reports whether it needs a wake.
