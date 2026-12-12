@@ -69,6 +69,7 @@
         println(`disconnected: ${await report("disconnected")}`);
         while (!extensionPage.closed) await new Promise(resolve => setTimeout(resolve, 0));
         println("beforeunload page closed");
+        println(`beforeunload prompt: ${await internals.beforeUnloadPromptRequested(`moz-extension://${uuid}`)}`);
         println(`hold: ${await report("hold")}`);
         println(`echo: ${await report("echo")}`);
         println(`storage: ${await report("storage")}`);

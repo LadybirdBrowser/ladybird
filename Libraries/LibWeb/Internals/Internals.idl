@@ -426,6 +426,8 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
+    Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
 
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, with its
     // parameters as JSON, and returns {"value": ...} or {"error": a WebDriver error code} as JSON.

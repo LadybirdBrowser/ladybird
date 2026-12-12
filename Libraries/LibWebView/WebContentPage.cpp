@@ -4793,8 +4793,21 @@ void WebContentPage::did_request_alert(Utf16String message)
         view().on_request_alert(message);
 }
 
+static HashTable<String>& origins_with_before_unload_prompts_for_testing()
+{
+    static NeverDestroyed<HashTable<String>> origins;
+    return *origins;
+}
+
+bool WebContentPage::has_requested_before_unload_prompt_for_testing(StringView origin)
+{
+    return origins_with_before_unload_prompts_for_testing().contains(origin);
+}
+
 void WebContentPage::did_request_before_unload(String source)
 {
+    if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
+        origins_with_before_unload_prompts_for_testing().set(source);
     did_open_dialog(Web::PendingDialog::BeforeUnload, {});
     auto weak_traversable = m_traversable;
     auto origin_page_id = id();

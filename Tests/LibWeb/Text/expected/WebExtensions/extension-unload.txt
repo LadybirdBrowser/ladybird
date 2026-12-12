@@ -4,6 +4,7 @@ beforeunload page: ready
 unload: ""
 disconnected: true
 beforeunload page closed
+beforeunload prompt: false
 hold: rejected: Could not establish connection. Receiving end does not exist.
 echo: rejected: The content scripts of the document cannot use the API of the extension
 storage: rejected: The content scripts of the document cannot use the API of the extension
