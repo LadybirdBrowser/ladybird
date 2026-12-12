@@ -10,7 +10,6 @@
 #include <AK/Array.h>
 #include <AK/Optional.h>
 #include <AK/Utf16FlyString.h>
-#include <LibWeb/CSS/ColorFunctionDescriptor.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
 #include <LibWeb/Export.h>
