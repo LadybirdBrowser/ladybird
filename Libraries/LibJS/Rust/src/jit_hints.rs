@@ -262,8 +262,19 @@ impl JitHint {
     /// The tier-up budget that a function with this hint collects feedback with, where `regular_budget` is the one it
     /// has without the hint and an invocation costs `invocation_cost`. The hint never makes it larger, also when the
     /// "random-thresholds" option of LIBJS_JIT made it a part of the threshold.
-    pub fn profiling_budget(&self, warmup: u32, threshold: u32, regular_budget: i32, invocation_cost: i32) -> i32 {
-        i32::try_from(self.first_compile_after(warmup, threshold))
+    pub fn profiling_budget(
+        &self,
+        warmup: u32,
+        callee_boost: u32,
+        threshold: u32,
+        regular_budget: i32,
+        invocation_cost: i32,
+    ) -> i32 {
+        // Entry charges the budget before executing the body. Leave room for a profiling call
+        // even when a compiled caller spends the whole boost at once. Otherwise the first
+        // snapshot can lack feedback even for the first instruction after Enter.
+        let minimum = warmup.max(callee_boost.saturating_add(1));
+        i32::try_from(self.first_compile_after(minimum, threshold))
             .unwrap_or(i32::MAX)
             .saturating_mul(invocation_cost)
             .min(regular_budget)
@@ -877,9 +888,12 @@ mod tests {
         hint.note_discard_of_early_code(MAX_COMPILE_FLOOR, LARGE_THRESHOLD);
         assert_eq!(hint.compile_floor(), u32::MAX, "a floor that does not fit saturates");
         assert_eq!(hint.first_compile_after(WARMUP, LARGE_THRESHOLD), LARGE_THRESHOLD);
-        assert_eq!(hint.profiling_budget(WARMUP, LARGE_THRESHOLD, regular, COST), regular);
         assert_eq!(
-            hint.profiling_budget(WARMUP, LARGE_THRESHOLD, 25 * COST, COST),
+            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, regular, COST),
+            regular
+        );
+        assert_eq!(
+            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, 25 * COST, COST),
             25 * COST,
             "also a random part of the threshold"
         );
@@ -887,7 +901,10 @@ mod tests {
         hint.note_compiled(20);
         hint.note_discard_of_early_code(30, LARGE_THRESHOLD);
         assert_eq!(hint.compile_floor(), u32::MAX, "and stays");
-        assert_eq!(hint.profiling_budget(WARMUP, LARGE_THRESHOLD, regular, COST), regular);
+        assert_eq!(
+            hint.profiling_budget(WARMUP, 16, LARGE_THRESHOLD, regular, COST),
+            regular
+        );
         let mut table = JitHintTable::new();
         assert!(table.update(5, LARGE_THRESHOLD, |stored| *stored = hint));
         assert_eq!(table.find(5).map(|stored| stored.compile_floor()), Some(u32::MAX));
@@ -969,14 +986,28 @@ mod tests {
     }
 
     #[test]
+    fn a_boosted_call_can_collect_feedback_before_the_hinted_compile() {
+        const COST: i32 = 100;
+        let regular = THRESHOLD as i32 * COST;
+        let mut hint = JitHint::new(1);
+        hint.note_compiled(0);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, THRESHOLD, regular, COST), 17 * COST);
+        assert_eq!(hint.profiling_budget(WARMUP, 1, THRESHOLD, regular, COST), 10 * COST);
+        assert_eq!(
+            hint.profiling_budget(WARMUP, u32::MAX, THRESHOLD, regular, COST),
+            regular
+        );
+    }
+
+    #[test]
     fn a_hint_only_makes_the_profiling_budget_smaller() {
         const COST: i32 = 100;
         let regular = THRESHOLD as i32 * COST;
         let mut hint = JitHint::new(1);
         hint.note_compiled(20);
-        assert_eq!(hint.profiling_budget(WARMUP, THRESHOLD, regular, COST), 30 * COST);
+        assert_eq!(hint.profiling_budget(WARMUP, 16, THRESHOLD, regular, COST), 30 * COST);
         assert_eq!(
-            hint.profiling_budget(WARMUP, THRESHOLD, 25 * COST, COST),
+            hint.profiling_budget(WARMUP, 16, THRESHOLD, 25 * COST, COST),
             25 * COST,
             "a random part of the threshold that is smaller stays"
         );

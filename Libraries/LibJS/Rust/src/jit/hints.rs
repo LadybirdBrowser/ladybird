@@ -298,6 +298,7 @@ fn read(vm: &Vm, executable: &Executable, hint: &ExecutableHint, stored: &JitHin
     let unhinted_budget = executable.head.tier_up_budget.get();
     let budget = stored.profiling_budget(
         options.warmup,
+        options.callee_boost,
         options.threshold,
         unhinted_budget,
         tier_up_costs::FUNCTION_ENTRY,
