@@ -15,6 +15,7 @@ use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, dom_exception, hook_exception};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::node::node_of;
 
 /// The element whose attribute list the map is, https://dom.spec.whatwg.org/#concept-namednodemap-element
 #[inline(always)]
@@ -22,13 +23,6 @@ fn element(this: &CppInterface) -> &NodeCell {
     let map = wrappable_of(&this.wrapper()).expect("a wrapper of a NamedNodeMap wraps one");
     // SAFETY: The wrapper keeps the map alive, and the bindings run on the main thread.
     unsafe { dom_bindings::named_node_map_element(map) }
-}
-
-/// The Attr node that the cell is, which the element's NamedNodeMap keeps alive.
-#[inline(always)]
-fn attr_node(cell: &NodeCell) -> DomNode {
-    // SAFETY: The entry points of libweb_rust return live nodes.
-    unsafe { DomNode::from_cell(cell) }
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-length
@@ -42,7 +36,7 @@ pub(crate) fn length(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlR
 /// https://dom.spec.whatwg.org/#dom-namednodemap-item
 pub(crate) fn item(this: &CppInterface, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The element is live and has the map, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::named_node_map_item(element(this), index) }.map(attr_node))
+    Ok(unsafe { dom_bindings::named_node_map_item(element(this), index) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-getnameditem
@@ -54,7 +48,7 @@ pub(crate) fn get_named_item(
     // The getNamedItem(qualifiedName) method steps are to return the result of getting an attribute given qualifiedName
     // and element.
     // SAFETY: The element is live and has the map, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_attribute_node(element(this), &qualified_name) }.map(attr_node))
+    Ok(unsafe { dom_bindings::get_attribute_node(element(this), &qualified_name) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-getnameditemns
@@ -67,7 +61,7 @@ pub(crate) fn get_named_item_ns(
     // The getNamedItemNS(namespace, localName) method steps are to return the result of getting an attribute given
     // namespace, localName, and element.
     // SAFETY: The element is live and has the map, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_attribute_node_ns(element(this), namespace.as_ref(), &local_name) }.map(attr_node))
+    Ok(unsafe { dom_bindings::get_attribute_node_ns(element(this), namespace.as_ref(), &local_name) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-setnameditem
@@ -82,7 +76,7 @@ pub(crate) fn set_named_item(
     // SAFETY: The nodes are live, the element has the map, the slot holds no exception, and the bindings run on the
     //         main thread.
     match unsafe { dom_bindings::set_attribute_node(element(this), attr.cell(), &mut exception) } {
-        Ok(old_attr) => Ok(old_attr.map(attr_node)),
+        Ok(old_attr) => Ok(old_attr.map(node_of)),
         Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
             "InUseAttributeError",
             "Attribute must not already be in use",
@@ -120,7 +114,7 @@ pub(crate) fn remove_named_item(
     };
 
     // 3. Return attr.
-    Ok(attr_node(attr))
+    Ok(node_of(attr))
 }
 
 /// https://dom.spec.whatwg.org/#dom-namednodemap-removenameditemns
@@ -150,5 +144,5 @@ pub(crate) fn remove_named_item_ns(
     };
 
     // 3. Return attr.
-    Ok(attr_node(attr))
+    Ok(node_of(attr))
 }

@@ -20,7 +20,6 @@ use ak::Utf16String;
 use libjs_rust::api::Trace;
 use libweb_rust::dom::bindings::{RangeCell, RangeException, RangeInterface};
 use libweb_rust::dom::node::NodeCell;
-use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::selection::core::{
     self as selection_core, SELECTION_CORE_OFFSET, SelectionCore, SelectionDirection, SelectionError,
     SelectionException, SelectionResult,
@@ -33,6 +32,7 @@ use crate::bindings::dom_range::{DomRange, range_exception};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, Wrapped, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::node_iterator::node_of_wrapper;
 
 unsafe extern "C" {
     /// Writes the selected text of the text control the selection of the document is within to `text`, and answers
@@ -122,10 +122,6 @@ fn into_outcome(result: SelectionResult) -> SelectionOutcome {
 
 /// A boundary point, https://dom.spec.whatwg.org/#concept-range-bp, whose node the range or the caller keeps alive.
 type BoundaryPoint<'a> = (&'a NodeCell, u32);
-
-fn node_of(node: CppInterface) -> DomNode {
-    DomNode::of_wrapper(&node.wrapper(), NodeClassId::Node).expect("the bindings converted the value to a Node")
-}
 
 // https://w3c.github.io/selection-api/#selection-interface
 #[derive(Trace)]
@@ -289,7 +285,7 @@ impl Selection {
         node: Option<CppInterface>,
         offset: u32,
     ) -> WebIdlResult<()> {
-        let node = node.map(node_of);
+        let node = node.map(node_of_wrapper);
         into_webidl(this.collapse_steps(node.as_ref().map(DomNode::cell), offset))
     }
 
@@ -301,7 +297,7 @@ impl Selection {
         offset: u32,
     ) -> WebIdlResult<()> {
         // The method must be an alias, and behave identically, to collapse().
-        let node = node.map(node_of);
+        let node = node.map(node_of_wrapper);
         into_webidl(this.collapse_steps(node.as_ref().map(DomNode::cell), offset))
     }
 
@@ -327,7 +323,7 @@ impl Selection {
         node: CppInterface,
         offset: u32,
     ) -> WebIdlResult<()> {
-        let node = node_of(node);
+        let node = node_of_wrapper(node);
         // SAFETY: The selection and the node are live, and the bindings run on the main thread.
         into_webidl(unsafe { selection_core::extend(&this.core, node.cell(), offset) })
     }
@@ -341,7 +337,7 @@ impl Selection {
         focus_node: CppInterface,
         focus_offset: u32,
     ) -> WebIdlResult<()> {
-        let (anchor_node, focus_node) = (node_of(anchor_node), node_of(focus_node));
+        let (anchor_node, focus_node) = (node_of_wrapper(anchor_node), node_of_wrapper(focus_node));
         // SAFETY: The selection and the nodes are live, and the bindings run on the main thread.
         into_webidl(unsafe {
             selection_core::set_base_and_extent(
@@ -358,7 +354,7 @@ impl Selection {
         _: &BrandedCallContext<'_>,
         node: CppInterface,
     ) -> WebIdlResult<()> {
-        let node = node_of(node);
+        let node = node_of_wrapper(node);
         // SAFETY: The selection and the node are live, and the bindings run on the main thread.
         into_webidl(unsafe { selection_core::select_all_children(&this.core, node.cell()) })
     }
@@ -441,7 +437,7 @@ impl Selection {
         node: CppInterface,
         allow_partial_containment: bool,
     ) -> WebIdlResult<bool> {
-        let node = node_of(node);
+        let node = node_of_wrapper(node);
         // SAFETY: The selection and the node are live, and the bindings run on the main thread.
         Ok(unsafe { selection_core::contains_node(&self.core, node.cell(), allow_partial_containment) })
     }

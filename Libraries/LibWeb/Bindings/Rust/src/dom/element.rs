@@ -515,13 +515,6 @@ pub(crate) fn attributes(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlR
     Ok(unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, map)) })
 }
 
-/// The Attr node that the cell is, which its element's NamedNodeMap keeps alive.
-#[inline(always)]
-fn attr_node(cell: &NodeCell) -> DomNode {
-    // SAFETY: The entry points of libweb_rust return live nodes.
-    unsafe { DomNode::from_cell(cell) }
-}
-
 /// https://dom.spec.whatwg.org/#dom-element-getattributenode
 pub(crate) fn get_attribute_node(
     this: &DomNode,
@@ -536,7 +529,7 @@ pub(crate) fn get_attribute_node(
     }
     attribute_map(this);
     // SAFETY: The node is a live element with a NamedNodeMap, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_attribute_node(this.cell(), &qualified_name) }.map(attr_node))
+    Ok(unsafe { dom_bindings::get_attribute_node(this.cell(), &qualified_name) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenodens
@@ -553,7 +546,7 @@ pub(crate) fn get_attribute_node_ns(
     }
     attribute_map(this);
     // SAFETY: The node is a live element with a NamedNodeMap, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_attribute_node_ns(this.cell(), namespace.as_ref(), &local_name) }.map(attr_node))
+    Ok(unsafe { dom_bindings::get_attribute_node_ns(this.cell(), namespace.as_ref(), &local_name) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-setattributenode
@@ -569,7 +562,7 @@ pub(crate) fn set_attribute_node(
     // SAFETY: The nodes are live, the element has a NamedNodeMap, the slot holds no exception, and the bindings run on
     //         the main thread.
     match unsafe { dom_bindings::set_attribute_node(this.cell(), attr.cell(), &mut exception) } {
-        Ok(old_attr) => Ok(old_attr.map(attr_node)),
+        Ok(old_attr) => Ok(old_attr.map(node_of)),
         Err(SetAnAttributeResult::InUseAttribute) => Err(dom_exception(
             "InUseAttributeError",
             "Attribute must not already be in use",

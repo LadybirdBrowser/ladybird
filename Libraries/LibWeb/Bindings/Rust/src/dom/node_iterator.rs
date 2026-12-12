@@ -32,7 +32,7 @@ use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 
 /// The node that the wrapper of a Node, which the bindings converted the value to, wraps.
-pub(super) fn node_of_wrapper(node: CppInterface) -> DomNode {
+pub(crate) fn node_of_wrapper(node: CppInterface) -> DomNode {
     DomNode::of_wrapper(&node.wrapper(), NodeClassId::Node).expect("the bindings converted the value to a Node")
 }
 
