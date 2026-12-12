@@ -827,12 +827,12 @@ pub fn init_object_literal_property(
     let property_slot = instruction.property_slot as usize;
 
     let cached_shape = cache.shape.get();
-    let cached_property_offset = cache.property_offsets.borrow().get(property_slot).copied();
+    let property_offsets = &cache.property_offsets;
     if let Some(cached_shape) = cached_shape
         && object.shape() == cached_shape
-        && let Some(property_offset) = cached_property_offset
+        && property_slot < property_offsets.size()
     {
-        object.initialize_direct(property_offset, value);
+        object.initialize_direct(property_offsets.get(property_slot), value);
         return SlowPathControl::continue_at(pc + op::InitObjectLiteralProperty::LENGTH);
     }
 
@@ -847,11 +847,10 @@ pub fn init_object_literal_property(
     if !object.shape().is_dictionary()
         && let Some(metadata) = object.shape().lookup(property_key)
     {
-        let mut property_offsets = cache.property_offsets.borrow_mut();
-        if property_slot >= property_offsets.len() {
-            property_offsets.resize(property_slot + 1, 0);
+        while property_offsets.size() <= property_slot {
+            property_offsets.append(0);
         }
-        property_offsets[property_slot] = metadata.offset;
+        property_offsets.set(property_slot, metadata.offset);
     }
 
     SlowPathControl::continue_at(pc + op::InitObjectLiteralProperty::LENGTH)

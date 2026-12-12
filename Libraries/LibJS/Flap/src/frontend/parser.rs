@@ -581,7 +581,6 @@ impl<'a> Parser<'a> {
             "EnvironmentShapeCacheIndex"
                 | "IdentifierTableIndex"
                 | "ObjectPropertyIteratorCacheIndex"
-                | "ObjectShapeCacheIndex"
                 | "PropertyKeyTableIndex"
                 | "StringTableIndex"
                 | "TemplateObjectCacheIndex"

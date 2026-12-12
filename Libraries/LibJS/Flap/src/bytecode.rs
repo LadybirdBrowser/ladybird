@@ -170,7 +170,6 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         | "EnvironmentShapeCacheIndex"
         | "IdentifierTableIndex"
         | "ObjectPropertyIteratorCacheIndex"
-        | "ObjectShapeCacheIndex"
         | "PropertyKeyTableIndex"
         | "StringTableIndex"
         | "TemplateObjectCacheIndex"
@@ -186,6 +185,7 @@ fn bytecode_field_type_matches(field: &crate::metadata::Field, parameter_type: &
         "Label" | "Optional<Label>" => *parameter_type == Type::BytecodeOffset,
         "EnvironmentCoordinate" => *parameter_type == Type::EnvironmentCoordinate,
         "EnvironmentCoordinateCacheIndex" => *parameter_type == Type::EnvironmentCoordinateCacheIndex,
+        "ObjectShapeCacheIndex" => *parameter_type == Type::ObjectShapeCacheIndex,
         "GlobalVariableCacheIndex" => *parameter_type == Type::GlobalVariableCacheIndex,
         "PropertyLookupCacheIndex" => *parameter_type == Type::PropertyLookupCacheIndex,
         "ProfiledPropertyLookupCacheIndex" => *parameter_type == Type::ProfiledPropertyLookupCacheIndex,

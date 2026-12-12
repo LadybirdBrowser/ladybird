@@ -65,11 +65,17 @@ describe("correct behavior", () => {
     });
 
     test("duplicate keys", () => {
-        const o = {
-            duplicate: "hello",
-            duplicate: "world",
-        };
-        expect(o.duplicate).toBe("world");
+        // Repeat the literal so the cached shape has to map both writes to
+        // the same slot and the following property to the next slot.
+        for (let i = 0; i < 3; ++i) {
+            const o = {
+                duplicate: "hello",
+                duplicate: "world",
+                after: i,
+            };
+            expect(o.duplicate).toBe("world");
+            expect(o.after).toBe(i);
+        }
     });
 
     test("assigning after creation", () => {

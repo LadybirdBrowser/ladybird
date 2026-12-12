@@ -37,6 +37,7 @@ use crate::layout::buffer::{BlockSlice, InterpreterBuffer, ThinSlice};
 use crate::layout::cell::{CellHeader, CellHeaderTail, Gc};
 use crate::layout::executable::{
     CALL_CACHE_EMPTY_CALLEE, CALL_CACHE_TARGET_EXECUTABLE, CALL_CACHE_TARGET_TAG_MASK, CallCache, ExecutableHead,
+    ObjectShapeCache,
 };
 use crate::layout::feedback::ExecutableFeedbackHead;
 use crate::layout::function_object::FunctionObject;
@@ -1189,17 +1190,19 @@ impl TemplateObjectCache {
     }
 }
 
-// Cache for object literal shapes.
-// When an object literal like {a: 1, b: 2} is instantiated, we cache the final shape
-// so that subsequent instantiations can allocate the object with the correct shape directly,
-// avoiding repeated shape transitions.
-// We also cache the property offsets so that subsequent property writes can bypass
-// shape lookups and write directly to the correct storage slot.
-/// The shape is not kept alive; the VM's sweep callback forgets it when it dies.
-#[derive(Default)]
-pub struct ObjectShapeCache {
-    pub shape: Cell<Option<Gc<Shape>>>,
-    pub property_offsets: RefCell<Vec<u32>>,
+impl Default for ObjectShapeCache {
+    fn default() -> Self {
+        Self {
+            shape: Cell::new(None),
+            property_offsets: InterpreterBuffer::new(),
+        }
+    }
+}
+
+impl Drop for ObjectShapeCache {
+    fn drop(&mut self) {
+        self.property_offsets.clear();
+    }
 }
 
 /// The parts of an ObjectPropertyIteratorCacheData the interpreter does not read.
@@ -1378,7 +1381,6 @@ pub struct Executable {
     pub head: ExecutableHead,
     /// What this executable runs, which other executables of the same code share.
     code: Arc<ExecutableData>,
-    object_shape_caches: BlockSlice<ObjectShapeCache>,
     /// What the interpreter observed running the bytecode, for the optimizing JIT. Only executables that left the
     /// plain tier collect feedback, so it is made when the executable first does, and the part that only the profiling
     /// tier collects when the executable gets there.
@@ -1477,11 +1479,11 @@ impl Executable {
     }
 
     pub fn object_shape_caches(&self) -> &[ObjectShapeCache] {
-        &self.object_shape_caches
+        &self.head.object_shape_caches
     }
 
     pub fn object_shape_cache(&self, index: u32) -> &ObjectShapeCache {
-        &self.object_shape_caches[index as usize]
+        &self.head.object_shape_caches[index as usize]
     }
 
     pub fn object_property_iterator_cache(&self, index: u32) -> &ObjectPropertyIteratorCache {
@@ -1537,7 +1539,7 @@ impl Executable {
                 cache.clear();
             }
         }
-        for cache in &self.object_shape_caches {
+        for cache in &self.head.object_shape_caches {
             if cache.shape.get().is_some_and(|shape| sweep.is_dead_or_moving(shape)) {
                 cache.shape.set(None);
             }
@@ -1591,11 +1593,10 @@ impl Executable {
             environment_coordinate_caches,
             call_caches: Cell::new(core::ptr::null()),
             call_metadata: Cell::new(0),
+            object_shape_caches: tables.slice((0..cache_counts.object_shape).map(|_| ObjectShapeCache::default())),
         };
-        let object_shape_caches = tables.slice((0..cache_counts.object_shape).map(|_| ObjectShapeCache::default()));
         Self {
             head,
-            object_shape_caches,
             feedback: OnceCell::new(),
             jit: OnceCell::new(),
             rare_data: OnceCell::new(),
@@ -1699,7 +1700,7 @@ impl Executable {
             + size_of_val(&*self.head.property_lookup_caches)
             + size_of_val(&*self.head.global_variable_caches)
             + size_of_val(&*self.head.environment_coordinate_caches)
-            + size_of_val(&*self.object_shape_caches)
+            + size_of_val(&*self.head.object_shape_caches)
             + size_of_val(&*self.property_keys)
             + size_of_val(&*self.shared_function_data)
     }

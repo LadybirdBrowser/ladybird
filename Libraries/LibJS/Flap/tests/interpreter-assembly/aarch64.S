@@ -7047,6 +7047,42 @@ asm_handler_IteratorNextUnpack:
 asm_handler_IteratorNextUnpack_hot_end:
 
 .p2align 4
+asm_handler_InitObjectLiteralProperty:
+    ldurh w1, [x21, #5]
+    ldr x0, [x28, #88]
+    ldr x0, [x0, #240]
+    cbz x0, .Lasm_InitObjectLiteralProperty.assert_failure_0
+    mov w9, #24
+    mul x1, x1, x9
+    adds x0, x0, x1
+    ldrb w1, [x21, #1]
+    ldr x2, [x27, x1, lsl #3]
+    and x2, x2, #0x7ffffffff
+    add x2, x2, x24
+    ldr w1, [x2, #20]
+    cbz x1, .Lasm_InitObjectLiteralProperty.assert_failure_1
+    add x1, x24, w1, uxtw #3
+    ldr x9, [x0]
+    cmp x9, x1
+    b.ne .Lasm_InitObjectLiteralProperty.ssa_block_1
+    ldurh w1, [x21, #7]
+    ldr w3, [x0, #16]
+    cmp x1, x3
+    b.hs .Lasm_InitObjectLiteralProperty.ssa_block_1
+    ldr x2, [x2, #24]
+    cbz x2, .Lasm_InitObjectLiteralProperty.assert_failure_2
+    ldr x0, [x0, #8]
+    ldr w0, [x0, x1, lsl #2]
+    ldrb w1, [x21, #4]
+    ldr x1, [x27, x1, lsl #3]
+    str x1, [x2, x0, lsl #3]
+    ldrb w9, [x21, #9]
+    add x21, x21, #9
+    ldr x10, [x19, x9, lsl #3]
+    br x10
+asm_handler_InitObjectLiteralProperty_hot_end:
+
+.p2align 4
 asm_handler_IsCallable:
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
@@ -17411,39 +17447,46 @@ asm_handler_CacheObjectShape_hot_end:
 asm_handler_CacheObjectShape_cold:
 asm_handler_CacheObjectShape_cold_end:
 
-.p2align 4
-asm_handler_InitObjectLiteralProperty:
+asm_handler_InitObjectLiteralProperty_cold:
+// Cold paths for InitObjectLiteralProperty
+.Lasm_InitObjectLiteralProperty.ssa_block_1:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
     ldrb w9, [x21, #1]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_InitObjectLiteralProperty.scalar_value_ready_0:
+.Lasm_InitObjectLiteralProperty.scalar_value_ready_3:
     mov x3, x10
     ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_InitObjectLiteralProperty.scalar_value_ready_1:
+.Lasm_InitObjectLiteralProperty.scalar_value_ready_4:
     mov x4, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_init_object_literal_property)
-    tbnz x0, #63, .Lasm_InitObjectLiteralProperty.scalar_result_done_2
-    tbz x0, #32, .Lasm_InitObjectLiteralProperty.scalar_result_done_2
+    tbz x0, #63, 1f
+    b .Lasm_InitObjectLiteralProperty.scalar_result_done_5
+1:
+    tbnz x0, #32, 1f
+    b .Lasm_InitObjectLiteralProperty.scalar_result_done_5
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_InitObjectLiteralProperty.scalar_result_done_2:
+.Lasm_InitObjectLiteralProperty.scalar_result_done_5:
     tbz x0, #63, 1f
     b .Lexit
 1:
-    tbz x0, #32, .Lasm_InitObjectLiteralProperty.slow_path_transfer_3
+    tbnz x0, #32, 1f
+    b .Lasm_InitObjectLiteralProperty.slow_path_transfer_6
+1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_InitObjectLiteralProperty.slow_path_transfer_3:
+.Lasm_InitObjectLiteralProperty.slow_path_transfer_6:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -17452,10 +17495,7 @@ asm_handler_InitObjectLiteralProperty:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-asm_handler_InitObjectLiteralProperty_hot_end:
-asm_handler_InitObjectLiteralProperty_cold:
 asm_handler_InitObjectLiteralProperty_cold_end:
-
 .p2align 4
 asm_handler_NewArray:
     mov x0, x20
@@ -21960,6 +22000,12 @@ asm_assertion_failure_traps:
 .Lasm_ObjectPropertyIteratorNext.assert_predicate_failure_66:
     brk #0
 .Lasm_IteratorClose.assert_failure_0:
+    brk #0
+.Lasm_InitObjectLiteralProperty.assert_failure_0:
+    brk #0
+.Lasm_InitObjectLiteralProperty.assert_failure_1:
+    brk #0
+.Lasm_InitObjectLiteralProperty.assert_failure_2:
     brk #0
 .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3:
     brk #0

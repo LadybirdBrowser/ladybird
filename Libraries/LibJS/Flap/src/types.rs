@@ -214,6 +214,7 @@ define_named_types! {
         EnvironmentShape => "EnvironmentShape", Some(8), true;
         DeclarativeEnvironmentRareData => "DeclarativeEnvironmentRareData", Some(8), true;
         GlobalVariableCache => "GlobalVariableCache", Some(8), true;
+        ObjectShapeCache => "ObjectShapeCache", Some(8), true;
         CallCache => "CallCache", Some(8), true;
         PropertyLookupCache => "PropertyLookupCache", Some(8), true;
         KeyedPropertyLookupCacheEntry => "KeyedPropertyLookupCacheEntry", Some(8), true;
@@ -239,6 +240,7 @@ define_named_types! {
         SlotIndex => "SlotIndex", Some(4), false;
         BytecodeOffset => "BytecodeOffset", Some(4), false;
         EnvironmentCoordinateCacheIndex => "EnvironmentCoordinateCacheIndex", Some(2), false;
+        ObjectShapeCacheIndex => "ObjectShapeCacheIndex", Some(2), false;
         GlobalVariableCacheIndex => "GlobalVariableCacheIndex", Some(2), false;
         PropertyLookupCacheIndex => "PropertyLookupCacheIndex", Some(2), false;
         ProfiledPropertyLookupCacheIndex => "ProfiledPropertyLookupCacheIndex", Some(2), false;

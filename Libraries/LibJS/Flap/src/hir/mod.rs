@@ -1405,6 +1405,7 @@ impl<'a> Checker<'a> {
             if matches!(
                 symbol.ty,
                 Type::EnvironmentCoordinateCacheIndex
+                    | Type::ObjectShapeCacheIndex
                     | Type::GlobalVariableCacheIndex
                     | Type::PropertyLookupCacheIndex
                     | Type::ProfiledPropertyLookupCacheIndex
@@ -3054,6 +3055,7 @@ fn field_width(ty: &Type, allow_pointer: bool) -> Option<FieldWidth> {
         | Type::EnvironmentShape
         | Type::DeclarativeEnvironmentRareData
         | Type::GlobalVariableCache
+        | Type::ObjectShapeCache
         | Type::CallCache
         | Type::PropertyLookupCache
         | Type::ObjectPropertyIteratorCacheData
