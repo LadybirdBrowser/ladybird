@@ -1830,3 +1830,43 @@ pub unsafe extern "C" fn render_state_focused_area_outline(
         None => no_outline,
     }
 }
+
+/// The flex layout the paintable recorded, as the devtools protocol serializes it, which names each flex item by its
+/// DOM node's unique id while the row that recorded the item names it by its style node.
+///
+/// # Safety
+///
+/// `host` must be the live document host of the live document `document`, on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn render_state_paintable_flex_layout_json(
+    document: &crate::dom::node::NodeCell,
+    host: &DocumentHost,
+    paintable: NodeSlotId,
+    container_node_id: i64,
+    context: *mut c_void,
+    consume: unsafe extern "C" fn(*mut c_void, *const u8, usize),
+) {
+    let data = {
+        read_arena(host, node_read(), paintable, |arena, paintable| {
+            if !arena.paintable_row_is_populated(paintable) {
+                return None;
+            }
+            crate::painting::paintable_geometry::committed_flex_layout_data(arena, paintable)
+        })
+    };
+    let Some(data) = data else {
+        return;
+    };
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread(host) };
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let main_thread = core::cell::RefCell::new(main_thread);
+    let json = crate::painting::devtools_layout::serialize_flex_layout(&data, container_node_id, |style_node| {
+        let main_thread = &mut *main_thread.borrow_mut();
+        let node = crate::dom::hooks::node_for_style_node(main_thread, document, style_node.raw())?;
+        Some(crate::dom::node_directory::unique_id(main_thread, node))
+    });
+    // SAFETY: The caller copies the bytes synchronously.
+    unsafe { consume(context, json.as_ptr(), json.len()) };
+}

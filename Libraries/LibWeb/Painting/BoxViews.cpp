@@ -390,24 +390,13 @@ Optional<String> grid_layout_json(Layout::Node const& node, UniqueNodeID contain
     return result;
 }
 
-// The devtools protocol names a flex item by its DOM node's unique id, while the layout row that
-// recorded the item names it by its style node.
-static i64 devtools_node_id_for_style_node(void const* context, u32 style_node)
-{
-    auto const& document = *static_cast<DOM::Document const*>(context);
-    auto dom_node = document.style_computer().node_for_style_node(CSS::StyleNodeID { style_node });
-    return dom_node ? dom_node->unique_id().value() : -1;
-}
-
 Optional<String> flex_layout_json(Layout::Node const& node, UniqueNodeID container_node_id)
 {
     Optional<String> result;
-    Layout::RustFFI::render_state_paintable_flex_layout_json(
-        node.document_host(), committed_row_slot(node), container_node_id.value(), &result,
+    Layout::RustFFI::render_state_paintable_flex_layout_json(&node.document(), node.document_host(), committed_row_slot(node), container_node_id.value(), &result,
         [](void* context, u8 const* bytes, size_t length) {
             *static_cast<Optional<String>*>(context) = MUST(String::from_utf8(StringView { bytes, length }));
-        },
-        &node.document(), devtools_node_id_for_style_node);
+        });
     return result;
 }
 
