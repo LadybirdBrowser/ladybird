@@ -197,18 +197,6 @@ Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const& node)
     return geometry;
 }
 
-// The glyph cells a text content element's box committed for its own characters, one per code unit, copied out
-// before any later commit can replace them.
-Vector<Layout::RustFFI::FfiSvgTextCharacterCell> svg_text_character_cells(Layout::Node const& node)
-{
-    auto result = Layout::RustFFI::render_state_paintable_svg_text_character_cells(node.document_host(), committed_row_slot(node));
-    Vector<Layout::RustFFI::FfiSvgTextCharacterCell> cells;
-    cells.ensure_capacity(result.count);
-    for (size_t index = 0; index < result.count; ++index)
-        cells.unchecked_append(result.cells[index]);
-    return cells;
-}
-
 CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const& node, CSS::PropertyID property)
 {
     VERIFY(property == CSS::PropertyID::GridTemplateColumns || property == CSS::PropertyID::GridTemplateRows);

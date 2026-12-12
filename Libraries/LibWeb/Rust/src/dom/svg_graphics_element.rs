@@ -18,9 +18,11 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::layout::node_data::NodeKind;
 use crate::layout::svg_formatting_context::FfiAffineTransform;
+pub use crate::layout::svg_formatting_context::FfiSvgTextCharacterCell;
 use crate::painting::paint_read::GeometryRead as _;
 use crate::painting::paintable_geometry::{
-    absolute_rect_or_default, committed_svg_geometry, committed_svg_viewport_transform,
+    absolute_rect_or_default, committed_svg_geometry, committed_svg_text_character_cells,
+    committed_svg_viewport_transform,
 };
 use crate::painting::viewport_mapping::{ViewportSpace, resolved_viewport_mapping};
 use crate::stage::MainThread;
@@ -316,6 +318,30 @@ pub fn svg_graphics_element_get_screen_ctm(cx: impl OnMainThread, element: &Node
 pub fn svg_graphics_element_get_ctm(cx: impl OnMainThread, element: &NodeCell) -> Option<AffineTransform> {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     ctm(&mut main_thread, element)
+}
+
+/// The glyph cell of every addressable character within the text content element `element`, one per code unit of the
+/// character data in its subtree, in document order, as layout committed them. An element that isn't rendered has no
+/// committed box, and so no cells at all.
+/// https://svgwg.org/svg2-draft/text.html#TermAddressableCharacter
+pub fn svg_text_content_element_character_cells(
+    cx: impl OnMainThread,
+    element: &NodeCell,
+) -> Vec<FfiSvgTextCharacterCell> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
+    hooks::prepare_geometry_read(&mut main_thread, element, GeometryRead::SVGTextContentElementTextQuery);
+    let Some(host) = host_of(&main_thread, element) else {
+        return Vec::new();
+    };
+    let Some(slot) = layout_node(&main_thread, host, element) else {
+        return Vec::new();
+    };
+    host.read_rows(forced_read(), false, |rows| {
+        rows.paintable_row_is_populated(slot)
+            .then(|| committed_svg_text_character_cells(rows, slot))
+            .flatten()
+            .map_or_else(Vec::new, |cells| cells.to_vec())
+    })
 }
 
 /// Writes the matrix that getCTM() answers for `element` to `out`, for C++, if it answers one.

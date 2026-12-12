@@ -4830,6 +4830,8 @@ pub enum GeometryRead {
     HTMLImageElementX,
     /// Brings layout up to date for the element, as y of an image element reads it.
     HTMLImageElementY,
+    /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
+    SVGTextContentElementTextQuery,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
