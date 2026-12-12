@@ -38,15 +38,45 @@ extern "C" {
 #include <core/SkImage.h>
 
 #ifdef USE_DIRECTX
+#    include <LibCore/Handle.h>
 #    include <LibGfx/D3DSharedTexture.h>
 #    include <LibGfx/Direct3DContext.h>
-#    include <d3d11_1.h>
+#    include <d3d11_4.h>
+#    include <d3d12.h>
 #    include <wrl/client.h>
 #endif
 
 namespace Compositor {
 
 using namespace Compositing::WebGL;
+
+#ifdef USE_DIRECTX
+struct D3DDrawingBufferSync {
+    struct SharedFence {
+        Microsoft::WRL::ComPtr<ID3D11Fence> d3d11;
+        Microsoft::WRL::ComPtr<ID3D12Fence> d3d12;
+
+        bool initialize(ID3D11Device5& device11, ID3D12Device& device12)
+        {
+            if (FAILED(device12.CreateFence(0, D3D12_FENCE_FLAG_SHARED, IID_PPV_ARGS(&d3d12))))
+                return false;
+            HANDLE handle = nullptr;
+            if (FAILED(device12.CreateSharedHandle(d3d12.Get(), nullptr, GENERIC_ALL, nullptr, &handle)))
+                return false;
+            auto shared_handle = Core::Handle::adopt(handle);
+            return SUCCEEDED(device11.OpenSharedFence(shared_handle.native(), IID_PPV_ARGS(&d3d11)));
+        }
+    };
+
+    static Optional<D3DDrawingBufferSync> create(EGLDisplay, ID3D12Device&);
+    bool synchronize(ID3D12CommandQueue&);
+
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext4> angle_context;
+    SharedFence drawing_finished;
+    SharedFence compositing_finished;
+    u64 value { 0 };
+};
+#endif
 
 struct OpenGLContext::ColorBuffer {
     RefPtr<Gfx::PaintingSurface> painting_surface;
@@ -97,6 +127,10 @@ struct OpenGLContext::Impl {
     size_t drawing_color_buffer_index { 0 };
     Optional<size_t> presented_color_buffer_index {};
 
+#ifdef USE_DIRECTX
+    Optional<D3DDrawingBufferSync> drawing_buffer_sync {};
+#endif
+
 #ifdef USE_VULKAN_DMABUF_IMAGES
     struct {
         PFNEGLQUERYDMABUFFORMATSEXTPROC query_dma_buf_formats { nullptr };
@@ -111,6 +145,10 @@ OpenGLContext::OpenGLContext(RefPtr<Gfx::SkiaBackendContext> skia_backend_contex
     , m_webgl_version(webgl_version)
     , m_drawing_buffer_options(drawing_buffer_options)
 {
+#ifdef USE_DIRECTX
+    if (!m_impl->uses_cpu_painting_surface)
+        m_impl->drawing_buffer_sync = D3DDrawingBufferSync::create(m_impl->display, *m_skia_backend_context->direct3d_context().device());
+#endif
 }
 
 OpenGLContext::~OpenGLContext()
@@ -235,6 +273,41 @@ static Microsoft::WRL::ComPtr<ID3D11Device1> get_d3d11_device(EGLDisplay display
     if (FAILED(reinterpret_cast<ID3D11Device*>(d3d11_device)->QueryInterface(IID_PPV_ARGS(&d3d11_device1))))
         return {};
     return d3d11_device1;
+}
+
+Optional<D3DDrawingBufferSync> D3DDrawingBufferSync::create(EGLDisplay display, ID3D12Device& skia_device)
+{
+    auto device = get_d3d11_device(display);
+    Microsoft::WRL::ComPtr<ID3D11Device5> angle_device;
+    if (!device || FAILED(device.As(&angle_device)))
+        return {};
+
+    Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
+    angle_device->GetImmediateContext(&context);
+    D3DDrawingBufferSync sync;
+    if (FAILED(context.As(&sync.angle_context)))
+        return {};
+    if (!sync.drawing_finished.initialize(*angle_device.Get(), skia_device))
+        return {};
+    if (!sync.compositing_finished.initialize(*angle_device.Get(), skia_device))
+        return {};
+    return sync;
+}
+
+bool D3DDrawingBufferSync::synchronize(ID3D12CommandQueue& skia_queue)
+{
+    glFlush();
+    ++value;
+    if (FAILED(angle_context->Signal(drawing_finished.d3d11.Get(), value)))
+        return false;
+    angle_context->Flush();
+
+    if (FAILED(skia_queue.Signal(compositing_finished.d3d12.Get(), value)))
+        return false;
+    if (FAILED(skia_queue.Wait(drawing_finished.d3d12.Get(), value)))
+        return false;
+
+    return SUCCEEDED(angle_context->Wait(compositing_finished.d3d11.Get(), value));
 }
 #endif
 
@@ -836,6 +909,16 @@ void OpenGLContext::flush_drawing_buffer()
         glFinish();
     else
         eglWaitUntilWorkScheduledANGLE(m_impl->display);
+#    elif defined(USE_DIRECTX)
+    if (!m_impl->uses_cpu_painting_surface && m_impl->drawing_buffer_sync.has_value()) {
+        if (m_impl->drawing_buffer_sync->synchronize(*m_skia_backend_context->direct3d_context().queue()))
+            return;
+        glFinish();
+        m_skia_backend_context->flush_and_submit(*drawing_buffer_surface());
+        m_impl->drawing_buffer_sync.clear();
+        return;
+    }
+    glFinish();
 #    else
     // FIXME: CPU sync for now, but it would be better to export a fence and have Skia wait for it before reading from a
     //        shared surface
