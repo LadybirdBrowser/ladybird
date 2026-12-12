@@ -296,7 +296,7 @@ static GC::Ref<Web::DOM::Document> parse_html(Web::Page& page, Web::DOM::Documen
     document->set_custom_element_registry(Web::HTML::CustomElementRegistry::create_global(*document));
 
     auto parser = Web::HTML::HTMLParser::create_from_byte_string(document, input, Web::HTML::ParserScriptingMode::Disabled, "UTF-8"sv);
-    parser->run(URL::about_blank());
+    parser->run_and_record_source();
     return document;
 }
 

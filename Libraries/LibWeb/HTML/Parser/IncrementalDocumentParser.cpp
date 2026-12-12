@@ -94,7 +94,6 @@ void IncrementalDocumentParser::set_allow_declarative_shadow_roots(HTMLParser::A
 
 Parser::HtmlParser const* IncrementalDocumentParser::create_html_parser()
 {
-    m_document->set_url(m_url);
     m_parser = HTMLParser::create_with_open_input_stream(m_document, EncodingConfidence::Tentative);
     m_parser->set_allow_declarative_shadow_roots(m_allow_declarative_shadow_roots);
     return m_parser->rust_parser();

@@ -326,7 +326,7 @@ DOM::Document* web_xhr_create_document_response(HTML::EnvironmentSettingsObject&
         auto scripting_mode = document->is_scripting_enabled() ? HTML::ParserScriptingMode::Normal : HTML::ParserScriptingMode::Disabled;
         auto charset_for_parser = charset->to_utf8();
         auto parser = HTML::HTMLParser::create_from_byte_string(*document, received_bytes, scripting_mode, charset_for_parser);
-        parser->run(document->url());
+        parser->run_and_record_source();
 
         // 5.5. Flag document as an HTML document.
         document->set_document_type(DOM::Document::Type::HTML);

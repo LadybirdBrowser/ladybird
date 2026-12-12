@@ -147,11 +147,10 @@ static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> docum
     else if (auto source = navigation_params.response->body_source();
         source.has_value() && document->url() == URL::about_srcdoc()) {
         auto mime_type = Fetch::Infrastructure::extract_mime_type(navigation_params.response->header_list());
-        auto url = navigation_params.response->url().value();
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, source->bytes(), mime_type);
         parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-        document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser, url), [](auto& parser, auto& url) {
-            parser->run(url);
+        document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
+            parser->run_and_record_source();
         }));
     }
 
@@ -319,7 +318,7 @@ static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> docum
             parser->switch_the_tokenizer_to_the_plaintext_state();
             parser->insert_input_at_insertion_point(decoded);
             parser->insert_eof();
-            parser->run(url);
+            parser->run_and_record_source();
 
             document->set_encoding(Utf16String::from_ascii_without_validation(encoding.bytes()));
             HTML::HTMLLinkElement::process_link_headers(document, response_header_list, url, HTML::HTMLLinkElement::LinkHeaderPhase::Media);
@@ -460,10 +459,8 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-ua-inline
 // NB: Steps 1 to 4 ran when navigationParams was created. The bundled pdf.js viewer renders the PDF response.
-static void load_pdf_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
+static void load_pdf_document(GC::Ref<DOM::Document> document, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
-    auto pdf_url = navigation_params.response->url().value();
-
     static NeverDestroyed<ByteBuffer> viewer_bytes { MUST(Core::Resource::load_from_uri("resource://ladybird/pdfjs/web/viewer.html"sv))->clone_data() };
 
     document->set_is_pdf_viewer();
@@ -473,13 +470,13 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, HTML::NavigationP
     //    rules, or mutate document until it represents the content the user agent wants to render.
     // 7. Act as if the user agent had stopped parsing document.
     // NB: Parsing the viewer's markup runs both steps, once the document can run scripts.
-    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document, pdf_url), [](auto& document, auto& pdf_url) {
+    Platform::EventLoopPlugin::the().deferred_invoke(GC::create_function(GC::Heap::the(), GC::captures(document), [](auto& document) {
         auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, *viewer_bytes);
         if (document->ready_to_run_scripts()) {
-            parser->run(pdf_url);
+            parser->run_and_record_source();
         } else {
-            document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser, pdf_url), [](auto& parser, auto& pdf_url) {
-                parser->run(pdf_url);
+            document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
+                parser->run_and_record_source();
             }));
         }
     }));
@@ -487,8 +484,8 @@ static void load_pdf_document(GC::Ref<DOM::Document> document, HTML::NavigationP
 
 GC::Ref<HTML::PendingDocument> load_pdf_viewer(GC::Ref<HTML::NavigationParams> navigation_params, GC::Ref<Fetch::Infrastructure::ResponseView> pdf_response)
 {
-    return HTML::PendingDocument::create(navigation_params, HTML::DocumentLoadingAlgorithm::PDF, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-        load_pdf_document(document, navigation_params, pdf_response);
+    return HTML::PendingDocument::create(navigation_params, HTML::DocumentLoadingAlgorithm::PDF, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), GC::captures(pdf_response), [](auto& pdf_response, GC::Ref<DOM::Document> document, HTML::NavigationParams const&) {
+        load_pdf_document(document, pdf_response);
     }),
         pdf_response);
 }
