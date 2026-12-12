@@ -20,7 +20,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use crate::editing::algorithms::JustifyAlignment;
 use crate::editing::algorithms::{
-    BoundaryPoint, NodeOrName, active_range, block_extend_a_range, is_additional_formattable_block_name,
+    BoundaryPoint, NodeOrName, active_range, ascii, block_extend_a_range, is_additional_formattable_block_name,
     is_allowed_child_of_node, is_br, is_formattable_block_name, is_html_element, is_in_same_editing_host,
     is_non_list_single_line_container, is_prohibited_paragraph_child, is_single_line_container, is_visible_node,
     local_name, next_in_pre_order, remove_node_preserving_its_descendants, split_the_parent_of_nodes,
@@ -192,10 +192,6 @@ impl EditingCommand {
             _ => return None,
         })
     }
-}
-
-fn ascii(string: &str) -> Utf16StringUnits<'_> {
-    Utf16StringUnits::Ascii(string.as_bytes())
 }
 
 /// Whether `node` is an element whose local name is "dd" or "dt".

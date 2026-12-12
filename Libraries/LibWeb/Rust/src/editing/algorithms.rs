@@ -147,6 +147,10 @@ pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: No
     )
 }
 
+pub(crate) fn ascii(string: &str) -> Utf16StringUnits<'_> {
+    Utf16StringUnits::Ascii(string.as_bytes())
+}
+
 pub(crate) fn offset_u32(offset: usize) -> u32 {
     u32::try_from(offset).expect("an offset fits in an unsigned long")
 }
