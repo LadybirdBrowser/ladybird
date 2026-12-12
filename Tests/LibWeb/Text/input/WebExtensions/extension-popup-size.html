@@ -69,21 +69,22 @@
             `Not clipped by a box outside its containing blocks: ${sizeOf(await popupState(state => sizeOf(state) === "150x200"))}`
         );
 
+        // NB: A fixed box that the viewport contains is not part of the content, nor is what it contains, so a
+        //     popup whose content is only that is as small as a popup can be, and any other content sizes it alone.
         send({ type: "fixed clip" });
-        println(`Clipped by a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "100x100"))}`);
-        // NB: A fixed box at the bottom of the popup does not keep it from shrinking.
+        println(`Only a fixed box: ${sizeOf(await popupState(state => state.width < 100))}`);
+        send({ type: "fixed centred" });
+        println(`Under fixed boxes that cover it: ${sizeOf(await popupState(state => sizeOf(state) === "120x40"))}`);
         send({ type: "fixed bottom", height: 300 });
         println(`Above a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x300"))}`);
-        send({ type: "fixed bottom", height: 40 });
-        println(`Shrunk above a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x40"))}`);
-
         send({ type: "fixed top" });
-        println(`Below a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x120"))}`);
-        // NB: A box placed by the size of the viewport counts by its own size, so that the popup does not grow with it.
-        send({ type: "fixed centred" });
-        println(`Around a centred fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x100"))}`);
+        println(
+            `Above a fixed box below the content: ${sizeOf(await popupState(state => sizeOf(state) === "120x40"))}`
+        );
         send({ type: "fixed in transform" });
-        println(`Clipped by the containing block of a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "100x100"))}`);
+        println(
+            `Clipped by the containing block of a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "100x100"))}`
+        );
 
         // A popup that shows an SVG document is as big as its svg element.
         send({ type: "svg" });

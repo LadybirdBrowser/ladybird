@@ -10,11 +10,10 @@ Clipped: 200x100
 Below a margin: 100x80
 Right of a margin: 330x40
 Not clipped by a box outside its containing blocks: 150x200
-Clipped by a fixed box: 100x100
+Only a fixed box: 25x25
+Under fixed boxes that cover it: 120x40
 Above a fixed box: 120x300
-Shrunk above a fixed box: 120x40
-Below a fixed box: 120x120
-Around a centred fixed box: 120x100
+Above a fixed box below the content: 120x40
 Clipped by the containing block of a fixed box: 100x100
 An SVG document: 150x70
 Closed by its script: null
