@@ -171,10 +171,11 @@ impl WebSocketWebRequest {
         awaited_web_request_id: u64,
     ) {
         // NB: Whether or not the UI process hears of it, the request finishes once, so that a connection that opened
-        //     reports no failure later on.
+        //     reports no failure later on. The UI process hears of the end of a request whose decision it awaits even
+        //     with no listener of its end, so that it tells no listener of a later step.
         if std::mem::replace(&mut self.is_finish_reported, true)
             || (was_stopped && !self.was_seen)
-            || !server.web_request_interception().finished
+            || (!server.web_request_interception().finished && awaited_web_request_id == 0)
         {
             return;
         }

@@ -2897,9 +2897,12 @@ impl Request {
     }
 
     fn report_web_request_finish(&mut self, network_error: Option<Requests_NetworkError>, was_stopped: bool) {
+        // NB: The UI process hears of the end of a request whose decision it awaits even with no listener of its end,
+        //     so that it tells no listener of a later step.
+        let awaited_web_request_id = self.awaited_web_request_id();
         if std::mem::replace(&mut self.web_request_finish_reported, true)
             || self.kind != RequestType::Fetch
-            || !self.server.web_request_interception().finished
+            || (!self.server.web_request_interception().finished && awaited_web_request_id == 0)
         {
             return;
         }
@@ -2926,7 +2929,7 @@ impl Request {
                 response_headers: to_wire_headers(self.client_response_headers()),
                 network_error,
                 was_stopped,
-                awaited_web_request_id: self.awaited_web_request_id(),
+                awaited_web_request_id,
             });
     }
 
