@@ -32,7 +32,7 @@ use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_equal_a
 use crate::editing::algorithms::{
     BoundaryPoint, EffectivelyContainedFilter, JustifyAlignment, NodeOrName, active_range, alignment_value_of_node,
     block_extend_a_range, declared_value, for_each_node_effectively_contained, index_of, is_allowed_child_of_node,
-    is_block_node, is_br, is_html_element, is_in_same_editing_host, is_inline_node, is_invisible_node, is_list,
+    is_block_node, is_br, is_html_element, is_in_same_editing_host, is_inline_node, is_invisible_node, is_li, is_list,
     is_modifiable_element, is_prohibited_paragraph_child, is_visible_node, length_of, local_name,
     move_node_preserving_ranges, next_in_pre_order, normalize_sublists_in_node, property_in_style_attribute,
     remove_extraneous_line_breaks_at_the_end_of_node, remove_extraneous_line_breaks_before_node,
@@ -127,7 +127,7 @@ pub(crate) fn child_count(node: NodeRef) -> u32 {
 }
 
 /// Whether `a` is before `b` in tree order.
-fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
+pub(crate) fn is_before_in_tree_order(main_thread: &MainThread<'_>, a: NodeRef, b: NodeRef) -> bool {
     a != b
         && position_of_boundary_point((a.read(main_thread), 0), (b.read(main_thread), 0))
             == RelativeBoundaryPointPosition::Before
@@ -2151,7 +2151,7 @@ pub(crate) fn has_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, 
 }
 
 /// The value of the attribute of `element` whose qualified name is `name`, if it has one.
-fn attribute_value(
+pub(crate) fn attribute_value(
     main_thread: &mut MainThread<'_>,
     element: NodeRef,
     name: &ak::Utf16FlyString,
@@ -2180,10 +2180,6 @@ fn is_ol(node: NodeRef) -> bool {
 
 fn is_ul(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLUListElement)
-}
-
-fn is_li(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLLIElement)
 }
 
 /// Whether `node` is an ol or ul, or the child of an ol or ul, or an allowed child of "li", as the selection's list

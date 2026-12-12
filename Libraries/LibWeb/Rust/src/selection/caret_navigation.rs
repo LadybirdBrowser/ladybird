@@ -34,7 +34,7 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
 use crate::dom::strings::units_slice;
 use crate::editing::algorithms::{
-    child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
+    child_at_index, is_ascii_space, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
     previous_in_pre_order, resolved_keyword,
 };
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
@@ -253,10 +253,6 @@ fn units_len(units: &Utf16StringUnits<'_>) -> usize {
         Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.len(),
         Utf16StringUnits::Utf16(units) => units.len(),
     }
-}
-
-fn is_ascii_space(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09..=0x0d | 0x20)
 }
 
 /// A segmenter that a text node keeps of its data, see hooks::cached_text_segmenter(), which nothing can change while

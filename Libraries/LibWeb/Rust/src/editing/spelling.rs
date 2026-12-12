@@ -31,12 +31,12 @@ use crate::dom::element_core::{
 use crate::dom::hooks::{self, TextSegmenterGranularity};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeType};
+use crate::dom::node_core::DOCUMENT_STYLE_HAS_SPELLING_MARKERS;
 use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{units_equal, units_slice};
-use crate::editing::algorithms::paragraph_bounds_containing;
+use crate::editing::algorithms::{is_character_data, is_html_element, is_text, paragraph_bounds_containing};
 use crate::editing::document_editing::{
     CaretTextPosition, EDITING_SERVICE_INPUT_METHOD_COMPOSING, EDITING_SERVICE_SPELL_CHECKING,
     EDITING_SERVICE_TRANSIENT_ACTIVATION, EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK,
@@ -307,24 +307,6 @@ impl Spelling {
     pub(crate) fn follows_caret(&self) -> bool {
         self.controller.borrow().exempt_word.is_some()
     }
-}
-
-pub(crate) fn is_text(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::Text)
-}
-
-fn is_character_data(node: NodeRef) -> bool {
-    matches!(
-        node.node_type(),
-        NodeType::TEXT_NODE
-            | NodeType::CDATA_SECTION_NODE
-            | NodeType::PROCESSING_INSTRUCTION_NODE
-            | NodeType::COMMENT_NODE
-    )
-}
-
-fn is_html_element(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLElement)
 }
 
 fn is_input(node: NodeRef) -> bool {

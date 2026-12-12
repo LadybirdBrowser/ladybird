@@ -27,11 +27,11 @@ use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::units_equal_ascii;
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
-    BoundaryPoint, child_at_index, is_br, is_html_element, is_inline_node, is_li, is_prohibited_paragraph_child,
-    is_text, local_name, resolved_keyword, resolved_value,
+    BoundaryPoint, child_at_index, create_html_element, has_class, has_local_name, is_ascii_space, is_br,
+    is_character_data, is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text,
+    is_void_element, resolved_keyword, resolved_value,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::formatting::child_count;
@@ -58,46 +58,8 @@ const TAB: u16 = b'\t' as u16;
 const LINE_FEED: u16 = b'\n' as u16;
 const CARRIAGE_RETURN: u16 = b'\r' as u16;
 
-/// Whether `code_unit` is ASCII whitespace as AK::is_ascii_space() has it, which includes the vertical tab.
-fn is_ascii_space(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09..=0x0d | 0x20)
-}
-
 fn units_all(units: Utf16StringUnits<'_>, predicate: impl Fn(u16) -> bool) -> bool {
     (0..units.len()).all(|index| predicate(units.code_unit_at(index)))
-}
-
-fn is_character_data(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::CharacterData)
-}
-
-fn is_list(node: NodeRef) -> bool {
-    node.class_id().is_a(NodeClassId::HTMLUListElement) || node.class_id().is_a(NodeClassId::HTMLOListElement)
-}
-
-/// Whether `node` is an element whose local name is `name`, in any namespace.
-fn has_local_name(node: NodeRef, name: &str) -> bool {
-    local_name(&node).is_some_and(|local_name| units_equal_ascii(local_name, name))
-}
-
-fn is_void_element(node: NodeRef) -> bool {
-    local_name(&node).is_some_and(|name| {
-        [
-            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track",
-            "wbr",
-        ]
-        .iter()
-        .any(|candidate| units_equal_ascii(name, candidate))
-    })
-}
-
-fn has_class(node: NodeRef, class_name: &str) -> bool {
-    node.element_core().is_some_and(|element| {
-        element
-            .classes()
-            .iter()
-            .any(|class| units_equal_ascii(class.units(), class_name))
-    })
 }
 
 fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
@@ -603,7 +565,7 @@ impl RangeTextSerializer<'_, '_> {
                 || display.is_table_caption()
                 || (self.destination == TextDestination::Selection && node.class_id().is_a(NodeClassId::SVGTextElement))
             {
-                block_line_breaks = if is_html_element(node) && has_local_name(node, "p") {
+                block_line_breaks = if is_html_element(node) && has_local_name(node, &["p"]) {
                     2
                 } else {
                     1
@@ -815,15 +777,6 @@ fn is_empty_or_clipped_paragraph(main_thread: &MainThread<'_>, node: NodeRef) ->
         descendant = current.next_in_subtree(node);
     }
     true
-}
-
-fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
-    crate::dom::hooks::create_element_named(
-        main_thread,
-        document,
-        &Utf16FlyString::from_utf8(local_name),
-        crate::dom::hooks::ElementCreation::HtmlNamespace,
-    )
 }
 
 fn create_interchange_newline(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
@@ -1226,7 +1179,7 @@ impl StyledMarkupAccumulator<'_, '_> {
             && !source.is_inclusive_ancestor_of(self.range.start.0)
             && is_character_data(self.range.end.0)
             && is_element
-            && has_local_name(source, "div");
+            && has_local_name(source, &["div"]);
         if coverage == SelectionCoverage::Partial
             && is_element
             && !is_atomic_content
@@ -1251,7 +1204,7 @@ impl StyledMarkupAccumulator<'_, '_> {
         let visible_start = VisiblePosition::create(main_thread, self.range.start);
         let visible_end = VisiblePosition::create(main_thread, self.range.end);
         if let Some(block) = block
-            && has_local_name(block, "div")
+            && has_local_name(block, &["div"])
         {
             // INTEROP: A leading interchange newline is selected boundary content, so the following div is not a lone
             //          transport wrapper. This differs from list serialization, where boundary markers may surround the
@@ -1266,7 +1219,7 @@ impl StyledMarkupAccumulator<'_, '_> {
             }
 
             let source_block = core::iter::successors(Some(self.range.end.0), |node| node.parent())
-                .find(|&node| node.is_element() && has_local_name(node, "div"));
+                .find(|&node| node.is_element() && has_local_name(node, &["div"]));
             let start_text = Some(self.range.start.0).filter(|&node| is_text(node));
             if let Some(source_block) = source_block
                 && let Some(start_text) = start_text
@@ -1333,7 +1286,7 @@ fn single_list_transport_wrapper(main_thread: &MainThread<'_>, fragment: NodeRef
     let mut list = None;
     let mut child = fragment.first_child();
     while let Some(current) = child {
-        if current.is_element() && (has_local_name(current, "ul") || has_local_name(current, "ol")) {
+        if current.is_element() && (has_local_name(current, &["ul"]) || has_local_name(current, &["ol"])) {
             if list.is_some() {
                 return None;
             }

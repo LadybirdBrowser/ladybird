@@ -12,7 +12,6 @@
 use hashbrown::HashSet;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
@@ -21,7 +20,7 @@ use crate::dom::range::{RangeCell, StartOrEnd, range_boundary_points};
 use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
-    BoundaryPoint, EffectivelyContainedFilter, active_range, child_at_index,
+    BoundaryPoint, EffectivelyContainedFilter, active_range, child_at_index, create_html_element,
     for_each_formattable_node_effectively_contained, for_each_node_effectively_contained, index_of, is_block_node,
     is_br, is_in_same_editing_host, is_remove_format_candidate, legacy_font_size_for, length_of,
     move_node_preserving_ranges, split_the_parent_of_nodes,
@@ -931,30 +930,16 @@ pub(crate) fn canonicalize_collapsed_selection_for_editing(main_thread: &mut Mai
     //     deleted content.
     let overrides = record_current_overrides(document);
     let offset = u32::try_from(offset).expect("an offset fits in an unsigned long");
-    collapse_selection(main_thread, document, (node, offset));
+    selection_core::collapse_selection(main_thread, document, (node, offset));
     restore_overrides_that_add_formatting(document, &overrides);
-}
-
-/// Calls collapse(`point`) on the selection of `document`, and answers false where it throws.
-fn collapse_selection(main_thread: &mut MainThread<'_>, document: NodeRef, point: BoundaryPoint) -> bool {
-    selection_core::collapse_selection(main_thread, document, point)
 }
 
 /// Collapses the selection of `document` after `node`, at its parent and one plus its index.
 fn collapse_selection_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
     if let Some(parent) = node.parent() {
         let index = index_of(main_thread, node);
-        collapse_selection(main_thread, document, (parent, index + 1));
+        selection_core::collapse_selection(main_thread, document, (parent, index + 1));
     }
-}
-
-fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &str) -> NodeRef {
-    hooks::create_element_named(
-        main_thread,
-        document,
-        &ak::Utf16FlyString::from_utf8(name),
-        ElementCreation::HtmlNamespace,
-    )
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-inserthorizontalrule-command
@@ -984,7 +969,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
     // 4. Call collapse(start node, start offset) on the context object's selection.
     // NB: Collapsing can run script, which can change the nodes so that a boundary point is no longer valid. Nothing
     //     is deleted then, so the command fails.
-    if !collapse_selection(main_thread, document, start) {
+    if !selection_core::collapse_selection(main_thread, document, start) {
         return false;
     }
 
@@ -1012,7 +997,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
         && let Some(parent) = start.0.parent()
     {
         let index = index_of(main_thread, start.0);
-        collapse_selection(main_thread, document, (parent, index));
+        selection_core::collapse_selection(main_thread, document, (parent, index));
     }
 
     // 9. If the active range's start node is a Text node and its start offset is the length of its start node, call

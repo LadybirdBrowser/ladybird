@@ -101,6 +101,61 @@ fn is_one_of(name: Utf16StringUnits<'_>, names: &[&str]) -> bool {
     names.iter().any(|candidate| units_equal_ascii(name, candidate))
 }
 
+/// Whether `node` is an element whose local name is one of `names`, in any namespace.
+pub(crate) fn has_local_name(node: NodeRef, names: &[&str]) -> bool {
+    local_name(&node).is_some_and(|name| is_one_of(name, names))
+}
+
+pub(crate) fn is_void_element(node: NodeRef) -> bool {
+    has_local_name(
+        node,
+        &[
+            "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track",
+            "wbr",
+        ],
+    )
+}
+
+pub(crate) fn is_li_dt_or_dd(node: NodeRef) -> bool {
+    has_local_name(node, &["li", "dt", "dd"])
+}
+
+pub(crate) fn has_class(node: NodeRef, class_name: &str) -> bool {
+    node.element_core().is_some_and(|element| {
+        element
+            .classes()
+            .iter()
+            .any(|class| units_equal_ascii(class.units(), class_name))
+    })
+}
+
+pub(crate) fn is_character_data(node: NodeRef) -> bool {
+    node.class_id().is_a(NodeClassId::CharacterData)
+}
+
+/// Whether some ancestor of `node` is an a element.
+pub(crate) fn has_anchor_ancestor(node: NodeRef) -> bool {
+    core::iter::successors(node.parent(), |ancestor| ancestor.parent()).any(is_anchor)
+}
+
+pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
+    hooks::create_element_named(
+        main_thread,
+        document,
+        &ak::Utf16FlyString::from_utf8(local_name),
+        hooks::ElementCreation::HtmlNamespace,
+    )
+}
+
+pub(crate) fn offset_u32(offset: usize) -> u32 {
+    u32::try_from(offset).expect("an offset fits in an unsigned long")
+}
+
+/// Whether `code_unit` is ASCII whitespace as AK::is_ascii_space() has it, which includes the vertical tab.
+pub(crate) fn is_ascii_space(code_unit: u16) -> bool {
+    matches!(code_unit, 0x09..=0x0d | 0x20)
+}
+
 /// Whether `node` is an HTML element whose local name is one of `names`.
 fn is_html_element_named(node: NodeRef, names: &[&str]) -> bool {
     is_html_element(node) && local_name(&node).is_some_and(|name| is_one_of(name, names))
@@ -1505,7 +1560,7 @@ fn length_of_usize(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
 }
 
-fn is_anchor(node: NodeRef) -> bool {
+pub(crate) fn is_anchor(node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLAnchorElement)
 }
 
