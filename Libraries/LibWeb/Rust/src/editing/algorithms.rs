@@ -148,6 +148,10 @@ pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: No
     )
 }
 
+pub(crate) fn string(ascii: &str) -> ak::Utf16String {
+    ak::Utf16String::from_ascii(ascii.as_bytes())
+}
+
 pub(crate) fn ascii(string: &str) -> Utf16StringUnits<'_> {
     Utf16StringUnits::Ascii(string.as_bytes())
 }

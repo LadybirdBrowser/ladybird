@@ -24,7 +24,7 @@ use crate::editing::algorithms::{
     BoundaryPoint, EffectivelyContainedFilter, active_range, child_at_index, create_html_element,
     for_each_formattable_node_effectively_contained, for_each_node_effectively_contained, index_of, is_block_node,
     is_br, is_in_same_editing_host, is_remove_format_candidate, legacy_font_size_for, length_of,
-    move_node_preserving_ranges, split_the_parent_of_nodes,
+    move_node_preserving_ranges, split_the_parent_of_nodes, string,
 };
 use crate::editing::command_values::{
     Command, effective_command_value, standard_inline_indeterminate, standard_inline_value,
@@ -58,10 +58,6 @@ pub(crate) enum OverrideValue {
 pub(crate) struct RecordedOverride {
     pub(crate) command: Command,
     pub(crate) value: OverrideValue,
-}
-
-fn string(ascii: &str) -> ak::Utf16String {
-    ak::Utf16String::from_ascii(ascii.as_bytes())
 }
 
 fn is_one_of(value: &ak::Utf16String, candidates: &[&str]) -> bool {
