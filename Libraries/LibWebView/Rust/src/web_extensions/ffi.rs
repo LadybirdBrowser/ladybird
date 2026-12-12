@@ -25,6 +25,7 @@ use super::registry::{
     self, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership, ResourceAccess,
     ResourceSource, UndeclaredId, new_undeclared_id,
 };
+use super::resource_path;
 use super::storage::{self, ExtensionStorage};
 use super::tabs::{self, TabAccess};
 use super::toolbar;
@@ -1548,17 +1549,31 @@ pub struct FfiTabsAction {
     /// The tabs that Remove closes.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
-    /// The JSON of a Result, the message of an Error, the JSON of the message that SendMessage sends, or the text of
-    /// the script or the style sheet of ExecuteScript, InsertCss and RemoveCss.
+    /// The JSON of a Result, the message of an Error, or the JSON of the message that SendMessage sends.
     pub string: FfiBytes,
-    /// Whether ExecuteScript, InsertCss and RemoveCss go into every frame of the tab, and into about:blank and
-    /// about:srcdoc frames, when they go in, and whether their style sheet is of the user origin. Their URL is that of
-    /// their file, or empty for code.
+    /// The scripts or the style sheets of ExecuteScript, InsertCss and RemoveCss, and the frames that they go into,
+    /// see tabs::Injection.
+    pub files: *const FfiInjectionFile,
+    pub file_count: usize,
+    pub frame_ids: *const u64,
+    pub frame_id_count: usize,
     pub all_frames: bool,
     pub match_about_blank: bool,
     pub run_at: ContentScriptInjection,
+    pub is_in_main_world: bool,
     pub is_user_style_sheet: bool,
+    pub is_of_scripting_api: bool,
 }
+
+/// A script or a style sheet of an injection: the URL of its file, or empty for code, and its text.
+#[repr(C)]
+pub struct FfiInjectionFile {
+    pub url: FfiBytes,
+    pub source: FfiBytes,
+}
+
+/// The most bytes of the files that one injection reads.
+const MAX_INJECTION_LENGTH: u64 = resource_path::MAX_RESOURCE_LENGTH;
 
 /// Runs a request of the tabs API of a page of the extension, see tabs::TabAccess::handle(), given the tabs and the ID
 /// of the page's tab, or 0, and calls `on_action` with what to do.
@@ -1597,16 +1612,45 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut answer = extension
             .tabs
             .handle_request(&function, &arguments_json, &tabs, sender_tab);
-        // NB: The file of an injection is read here, as the Hub does it.
-        let mut file_contents = None;
-        if let Ok(tabs::Action::Inject { injection, .. }) = &answer
-            && let tabs::InjectionSource::File { url, path } = &injection.source
-        {
-            match extension.extension.read_resource(path, ResourceAccess::All) {
-                Ok(resource) => file_contents = Some(String::from_utf8_lossy(&resource.contents).into_owned()),
-                Err(_) => answer = Err(format!("The file {url} could not be read")),
+        // NB: The files of an injection are read here, as the Hub does it.
+        let mut file_contents = Vec::new();
+        if let Ok(tabs::Action::Inject { injection, .. }) = &answer {
+            let mut length = 0u64;
+            for source in &injection.sources {
+                let tabs::InjectionSource::File { url, path } = source else {
+                    file_contents.push(String::new());
+                    continue;
+                };
+                let Ok(resource) = extension.extension.read_resource(path, ResourceAccess::All) else {
+                    answer = Err(format!("The file {url} could not be read"));
+                    break;
+                };
+                length = length.saturating_add(resource.contents.len() as u64);
+                if length > MAX_INJECTION_LENGTH {
+                    answer = Err("The files are too long".to_owned());
+                    break;
+                }
+                file_contents.push(String::from_utf8_lossy(&resource.contents).into_owned());
             }
         }
+        let files: Vec<FfiInjectionFile> = match &answer {
+            Ok(tabs::Action::Inject { injection, .. }) => injection
+                .sources
+                .iter()
+                .zip(&file_contents)
+                .map(|(source, contents)| match source {
+                    tabs::InjectionSource::Code(code) => FfiInjectionFile {
+                        url: FfiBytes::from_slice(&[]),
+                        source: FfiBytes::from_slice(code.as_bytes()),
+                    },
+                    tabs::InjectionSource::File { url, .. } => FfiInjectionFile {
+                        url: FfiBytes::from_slice(url.as_bytes()),
+                        source: FfiBytes::from_slice(contents.as_bytes()),
+                    },
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
         let mut action = FfiTabsAction {
             kind: FfiTabsActionKind::Result,
             tab_id: 0,
@@ -1617,10 +1661,16 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
             string: FfiBytes::from_slice(&[]),
+            files: std::ptr::null(),
+            file_count: 0,
+            frame_ids: std::ptr::null(),
+            frame_id_count: 0,
             all_frames: false,
             match_about_blank: false,
             run_at: ContentScriptInjection::DocumentIdle,
+            is_in_main_world: false,
             is_user_style_sheet: false,
+            is_of_scripting_api: false,
         };
         let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
         match &answer {
@@ -1677,14 +1727,10 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     tabs::InjectionKind::RemoveStyleSheet => FfiTabsActionKind::RemoveCss,
                 };
                 action.tab_id = *tab_id;
-                action.frame_id = injection.frame_id.map_or(-1, |id| id as i64);
-                match &injection.source {
-                    tabs::InjectionSource::Code(code) => action.string = FfiBytes::from_slice(code.as_bytes()),
-                    tabs::InjectionSource::File { url, .. } => {
-                        action.url = FfiBytes::from_slice(url.as_bytes());
-                        action.string = FfiBytes::from_slice(file_contents.as_deref().unwrap_or_default().as_bytes());
-                    }
-                }
+                action.files = files.as_ptr();
+                action.file_count = files.len();
+                action.frame_ids = injection.frame_ids.as_ptr();
+                action.frame_id_count = injection.frame_ids.len();
                 action.all_frames = injection.all_frames;
                 action.match_about_blank = injection.match_about_blank;
                 action.run_at = match injection.run_at {
@@ -1692,7 +1738,9 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                     RunAt::DocumentEnd => ContentScriptInjection::DocumentEnd,
                     RunAt::DocumentIdle => ContentScriptInjection::DocumentIdle,
                 };
+                action.is_in_main_world = injection.world == ContentScriptWorld::Main;
                 action.is_user_style_sheet = injection.is_user_style_sheet;
+                action.is_of_scripting_api = injection.is_of_scripting_api;
             }
         }
         // SAFETY: The caller passes a callback for `ctx`.

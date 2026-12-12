@@ -42,12 +42,14 @@ bool run_in(Extension const&, WebContentPage const&, CanonicalNavigable const&, 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
 // Does what the action of the request of the document of the extension, which the page hosts, asks for in the frames
 // of the traversable, and answers the request.
 void inject(WebContentPage&, Extension const&, Web::HTML::CrossProcessId document_id, u64 request_id, CanonicalTraversable const&, ExtensionTabsAction const&);
 
-// The document, which the page hosts, did the injection with the token, see inject().
-void did_inject(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome, Optional<String> result_json);
+// The document, which the page hosts, did the injection with the token, see inject(). The result is the JSON of the
+// result of the scripts, or the message of what they threw.
+void did_inject(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjectionOutcome, Optional<String> result);
 
 // The documents of the page that closes do none of the injections that they did not do yet.
 void page_did_close(WebContentPage&);

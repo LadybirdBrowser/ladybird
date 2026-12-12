@@ -3787,9 +3787,9 @@ void ConnectionFromClient::retire_extension_event(Web::PageId, Web::HTML::CrossP
 
 void ConnectionFromClient::inject_extension_content(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::HTML::CrossProcessId document_id, u64 token, Web::WebExtensions::ContentInjection injection)
 {
-    auto reply = [weak_this = make_weak_ptr<ConnectionFromClient>(), page_id, document_id, token](Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result_json) {
+    auto reply = [weak_this = make_weak_ptr<ConnectionFromClient>(), page_id, document_id, token](Web::WebExtensions::ContentInjectionOutcome outcome, Optional<String> result) {
         if (weak_this)
-            weak_this->async_did_inject_extension_content(page_id, document_id, token, outcome, move(result_json));
+            weak_this->async_did_inject_extension_content(page_id, document_id, token, outcome, move(result));
     };
 
     auto page = this->page(page_id);

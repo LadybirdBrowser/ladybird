@@ -17,6 +17,7 @@
         "notifications",
         "privacy",
         "publicSuffix",
+        "scripting",
         "storage",
         "webNavigation",
         "webRequest",

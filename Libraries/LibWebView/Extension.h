@@ -217,8 +217,8 @@ struct ExtensionTabsAction {
         // Opens a port with the name in the string, as JSON, to the content scripts of the extension in the tab, or in
         // its frame with the ID, and resolves with the ID of the port.
         Connect,
-        // Put the script or the style sheet in the string into the frames of the tab, or take the style sheet out of
-        // them, and resolve: with the result of the script in each frame for ExecuteScript.
+        // Put the scripts or the style sheets into the frames of the tab, or take the style sheets out of them, and
+        // resolve: with the result of the scripts in each frame for ExecuteScript.
         ExecuteScript,
         InsertCSS,
         RemoveCSS,
@@ -232,13 +232,18 @@ struct ExtensionTabsAction {
     bool bypass_cache { false };
     Optional<u64> frame_id;
     Vector<u64> tab_ids;
-    // For ExecuteScript, InsertCSS and RemoveCSS: whether they go into every frame of the tab, and into about:blank
-    // and about:srcdoc frames, when they go in, and whether their style sheet is of the user origin. Their URL is that
-    // of their file, if they have one.
+    // For ExecuteScript, InsertCSS and RemoveCSS: the scripts or the style sheets, with the extension's URL for code,
+    // and the frames that they go into. With all_frames, they go into every frame of the tab that the extension has the host
+    // permission for, and frame_ids names the frame that they need it for, if any. With match_about_blank, they go into
+    // about:blank and about:srcdoc frames, as the document that those inherit their origin from. The injections of the
+    // scripting API name the frame of each result and take a throw as a result.
+    Vector<Web::WebExtensions::ContentScriptFile> files;
+    Vector<u64> frame_ids;
     bool all_frames { false };
     bool match_about_blank { false };
     Web::WebExtensions::ContentInjectionTime run_at { Web::WebExtensions::ContentInjectionTime::DocumentIdle };
     bool is_user_style_sheet { false };
+    bool is_of_scripting_api { false };
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.

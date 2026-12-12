@@ -19,6 +19,7 @@
     const ArrayPrototypePush = Array.prototype.push;
     const ArrayPrototypeIncludes = Array.prototype.includes;
     const ErrorConstructor = Error;
+    const FunctionPrototypeToString = Function.prototype.toString;
     const JSONParse = JSON.parse;
     const JSONStringify = JSON.stringify;
     const MapConstructor = Map;
@@ -954,6 +955,56 @@
         };
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/executeScript
+    // The details go to the Hub with func as the source text of a script that calls it with args. The arguments are in
+    // the script as the text of their JSON, which it parses, so that no argument is ever part of the source text.
+    function scriptInjectionDetails(details) {
+        if (typeof details !== "object" || details === null) return details ?? null;
+        const { func, args, ...hubDetails } = details;
+        const hasArgs = args !== undefined && args !== null;
+        if (hubDetails.files !== undefined && hubDetails.files !== null && hasArgs)
+            throw new ErrorConstructor("'args' may not be used with file injections.");
+        if (hasArgs && !ArrayIsArray(args)) throw new TypeErrorConstructor("'args' must be an array.");
+        hubDetails.func = null;
+        if (func !== undefined && func !== null) {
+            let argsJSON = "[]";
+            try {
+                if (hasArgs) argsJSON = JSONStringify(args);
+            } catch {
+                throw new ErrorConstructor("Unserializable arguments.");
+            }
+            const source = call(FunctionPrototypeToString, func);
+            hubDetails.func = `(${source}).apply(undefined, JSON.parse(${JSONStringify(argsJSON)}));`;
+        }
+        return hubDetails;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/InjectionResult
+    // NB: The Hub gives the message of what the scripts of a frame threw, which its result has as an Error.
+    function scriptingResults(results) {
+        for (let i = 0; i < results.length; ++i) {
+            if (typeof results[i].error === "string") results[i].error = new ErrorConstructor(results[i].error);
+        }
+        return results;
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
+    function buildScripting(takesCallbacks) {
+        const detailsArgument = args => [args[0] ?? null];
+        const nothing = () => undefined;
+        return {
+            executeScript: promiseFunction(takesCallbacks, args => {
+                const details = new PromiseConstructor(resolve => resolve(scriptInjectionDetails(args[0])));
+                const results = call(PromisePrototypeThen, details, details =>
+                    request("scripting", "executeScript", [details])
+                );
+                return call(PromisePrototypeThen, results, scriptingResults);
+            }),
+            insertCSS: asyncFunction("scripting", "insertCSS", takesCallbacks, detailsArgument, nothing),
+            removeCSS: asyncFunction("scripting", "removeCSS", takesCallbacks, detailsArgument, nothing),
+        };
+    }
+
     // The keys of storage.*.get() and storage.*.getBytesInUse(): a key, a list of keys, an object of keys with their
     // defaults, or nothing for every key.
     function normalizeStorageKeysArguments(args) {
@@ -1497,6 +1548,8 @@
         };
         // NB: Only an extension with the alarms permission has the alarms API.
         if (bootstrap.alarms === true) api.alarms = buildAlarms(takesCallbacks);
+        // NB: Only an extension with the scripting permission has the scripting API.
+        if (hasPermission("scripting")) api.scripting = buildScripting(takesCallbacks);
         addStubs(api, takesCallbacks);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {

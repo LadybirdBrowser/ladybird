@@ -664,7 +664,20 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             break;
         }
         action.is_user_style_sheet = ffi_action->is_user_style_sheet;
+        action.is_of_scripting_api = ffi_action->is_of_scripting_api;
+        if (ffi_action->frame_id_count > 0)
+            action.frame_ids.append(ffi_action->frame_ids, ffi_action->frame_id_count);
+        auto world = ffi_action->is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated;
+        for (size_t index = 0; index < ffi_action->file_count; ++index) {
+            auto const& file = ffi_action->files[index];
+            action.files.append({ string_of(file.url), string_of(file.source), world });
+        }
     });
+    // NB: The URL of code is the extension's own, against which what it imports resolves.
+    for (auto& file : action.files) {
+        if (file.url.is_empty())
+            file.url = m_base_url.serialize();
+    }
     return action;
 }
 
