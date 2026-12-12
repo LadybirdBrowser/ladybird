@@ -1118,11 +1118,13 @@ void ViewImplementation::load(Web::HTML::PreparedNavigationDescriptor navigation
 
 Optional<ViewImplementation&> ViewImplementation::open_blank_new_tab_for_extension(Web::HTML::ActivateTab activate_tab)
 {
-    // NB: A background page is in no window, so the tabs it opens go to the active one.
+    // NB: A background page is in no window, so the tabs it opens go to the active one, unless that is private, as an
+    //     extension never opens a private tab.
+    // FIXME: Let extensions run in private sessions once the user can allow them to.
     auto const* related_view = is_extension_background_page() ? nullptr : this;
-    if (auto view = Application::the().open_blank_new_tab(activate_tab, related_view); view.has_value())
+    if (auto view = Application::the().open_blank_new_tab(activate_tab, related_view, Application::MayBePrivate::No); view.has_value())
         return view;
-    if (auto* view = create_view_for_new_tab_or_window(is_private()))
+    if (auto* view = create_view_for_new_tab_or_window(IsPrivate::No))
         return *view;
     return {};
 }
