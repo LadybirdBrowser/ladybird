@@ -291,6 +291,9 @@ pub struct Request<E: Embedder> {
     /// https://fetch.spec.whatwg.org/#concept-request-use-url-credentials-flag
     pub use_url_credentials: bool,
 
+    /// AD-HOC: Whether the end user may be prompted for the credentials that a response to the request asks for.
+    pub prompts_for_credentials: bool,
+
     /// https://fetch.spec.whatwg.org/#concept-request-cache-mode
     pub cache_mode: CacheMode,
 
@@ -368,6 +371,7 @@ impl<E: Embedder> Request<E> {
             use_cors_preflight: false,
             credentials_mode: CredentialsMode::SameOrigin,
             use_url_credentials: false,
+            prompts_for_credentials: true,
             cache_mode: CacheMode::Default,
             redirect_mode: RedirectMode::Follow,
             integrity_metadata: Utf16String::default(),
@@ -434,6 +438,7 @@ impl<E: Embedder> Request<E> {
             use_cors_preflight: self.use_cors_preflight,
             credentials_mode: self.credentials_mode,
             use_url_credentials: self.use_url_credentials,
+            prompts_for_credentials: self.prompts_for_credentials,
             cache_mode: self.cache_mode,
             redirect_mode: self.redirect_mode,
             integrity_metadata: self.integrity_metadata.clone(),

@@ -27,6 +27,9 @@ public:
 
     virtual void look_up(Infrastructure::FetchParams const&, URL::URL const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer) = 0;
 
+    // Returns steps that close the prompt, after which the given steps do not run.
+    virtual Function<void()> prompt(Infrastructure::FetchParams const&, URL::URL const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_complete) = 0;
+
     virtual void store_url_credentials(Infrastructure::FetchParams const&, URL::URL const&, ByteString const& realm) = 0;
 };
 

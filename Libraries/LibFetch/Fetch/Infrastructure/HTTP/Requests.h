@@ -300,6 +300,9 @@ public:
     [[nodiscard]] Authentication const& authentication() const { return m_authentication; }
     void set_authentication(Authentication authentication) { m_authentication = move(authentication); }
 
+    [[nodiscard]] bool prompts_for_credentials() const { return m_prompts_for_credentials; }
+    void set_prompts_for_credentials(bool prompts_for_credentials) { m_prompts_for_credentials = prompts_for_credentials; }
+
     [[nodiscard]] HTTP::CacheMode cache_mode() const { return m_cache_mode; }
     void set_cache_mode(HTTP::CacheMode cache_mode) { m_cache_mode = cache_mode; }
 
@@ -553,6 +556,9 @@ private:
     // AD-HOC: The credentials that the request sends once a 401 response has challenged it. The spec keeps them in
     //         the request's current URL, where every process would see them.
     Authentication m_authentication;
+
+    // AD-HOC: Whether the end user may be prompted for the credentials that a response to the request asks for.
+    bool m_prompts_for_credentials { true };
 
     // https://fetch.spec.whatwg.org/#concept-request-cache-mode
     // A request has an associated cache mode, which is "default", "no-store", "reload", "no-cache", "force-cache", or

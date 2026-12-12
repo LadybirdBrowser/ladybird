@@ -130,6 +130,7 @@ InfrastructureRequest* web_fetch_request_materialize(FfiRequest const* ffi_reque
     request->set_use_cors_preflight(from.use_cors_preflight);
     request->set_credentials_mode(static_cast<InfrastructureRequest::CredentialsMode>(from.credentials_mode));
     request->set_use_url_credentials(from.use_url_credentials);
+    request->set_prompts_for_credentials(from.prompts_for_credentials);
     request->set_cache_mode(static_cast<HTTP::CacheMode>(from.cache_mode));
     request->set_redirect_mode(static_cast<InfrastructureRequest::RedirectMode>(from.redirect_mode));
     request->set_integrity_metadata(Utf16String::from_raw(from.integrity_metadata));
@@ -229,6 +230,7 @@ void web_fetch_request_describe(InfrastructureRequest const* request, void* cont
                 .use_cors_preflight = from.use_cors_preflight(),
                 .credentials_mode = static_cast<FFI::CredentialsMode>(from.credentials_mode()),
                 .use_url_credentials = from.use_url_credentials(),
+                .prompts_for_credentials = from.prompts_for_credentials(),
                 .cache_mode = to_underlying(from.cache_mode()),
                 .redirect_mode = static_cast<FFI::RedirectMode>(from.redirect_mode()),
                 .integrity_metadata = from.integrity_metadata().raw_identity(),
