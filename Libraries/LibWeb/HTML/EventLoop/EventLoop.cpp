@@ -1112,7 +1112,7 @@ void EventLoop::update_the_rendering()
     for (auto& document : docs) {
         auto navigable = document->navigable();
         if (navigable && navigable->is_top_level_traversable())
-            document->flush_autofocus_candidates();
+            DOM::RustFFI::rust_html_flush_autofocus_candidates(document.ptr());
     }
 
     // 8. For each doc of docs, run the resize steps for doc. [CSSOMVIEW]

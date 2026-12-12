@@ -577,6 +577,11 @@ pub struct DocumentCore {
     /// The custom element registry of the document, in what was padding after the selection.
     /// https://dom.spec.whatwg.org/#document-custom-element-registry
     custom_element_registry: CustomElementRegistryMember,
+    /// The focused area of the document, or null where its viewport is focused, see html/focus.rs.
+    /// https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
+    focused_area: NodeMember,
+    /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
+    sequential_focus_navigation_starting_point: NodeMember,
     /// The tree positions of the document's elements, see element_tree_positions.rs.
     #[gc(untraced = "the positions hold no cells")]
     element_tree_positions: ElementTreePositionsField,
@@ -621,6 +626,8 @@ impl DocumentCore {
             editing: DocumentEditingField::null(),
             selection: SelectionMember(WrappableMember::null()),
             custom_element_registry: CustomElementRegistryMember::null(),
+            focused_area: NodeMember::null(),
+            sequential_focus_navigation_starting_point: NodeMember::null(),
             element_tree_positions: ElementTreePositionsField::empty(),
         }
     }
@@ -855,6 +862,32 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn set_current_script(&self, script: Option<NodeRef>) {
         self.current_script.set(script.map(|script| script.pointer()));
+    }
+
+    /// The focused area of the document, or none where its viewport is focused.
+    #[inline(always)]
+    pub(crate) fn focused_area(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its focused area alive.
+        unsafe { NodeRef::from_member(&self.focused_area) }
+    }
+
+    /// Sets the focused area of the document, without the steps of html::focus::set_focused_area().
+    #[inline(always)]
+    pub(crate) fn set_focused_area(&self, focused_area: Option<NodeRef>) {
+        self.focused_area.set(focused_area.map(NodeRef::pointer));
+    }
+
+    /// The sequential focus navigation starting point of the document, if it has one.
+    #[inline(always)]
+    pub(crate) fn sequential_focus_navigation_starting_point(&self) -> Option<NodeRef> {
+        // SAFETY: The document keeps its starting point alive.
+        unsafe { NodeRef::from_member(&self.sequential_focus_navigation_starting_point) }
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_sequential_focus_navigation_starting_point(&self, node: Option<NodeRef>) {
+        self.sequential_focus_navigation_starting_point
+            .set(node.map(NodeRef::pointer));
     }
 
     #[inline(always)]

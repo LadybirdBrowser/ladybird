@@ -177,7 +177,7 @@ pub(crate) struct CaretTextPosition {
 
 /// Where the user's caret is in text: The focused text control's selection end, or else the selection's focus.
 pub(crate) fn caret_text_position(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<CaretTextPosition> {
-    let focused = focused_area(main_thread, document);
+    let focused = focused_area(document);
     if let Some(control) = focused
         && text_control::is_text_control(&control)
     {

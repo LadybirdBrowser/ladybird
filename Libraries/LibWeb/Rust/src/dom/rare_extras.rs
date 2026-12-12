@@ -38,6 +38,7 @@ use crate::html::custom_element_reactions::CustomElementReactionQueueField;
 use crate::html::custom_element_registry::CustomElementFields;
 use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
+use crate::html::focus::DocumentFocusField;
 use crate::html::form_owner::FormAssociation;
 use crate::html::form_owner::FormListsField;
 use crate::html::hyperlink::HyperlinkUrlField;
@@ -118,6 +119,8 @@ pub(crate) struct RarerExtras {
     pub(crate) svg_script_core: SvgScriptCoreField,
     /// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
     pub(crate) document_scripts: DocumentScriptsField,
+    /// The autofocus candidates of a document, and whether its focused container was focused itself.
+    pub(crate) document_focus: DocumentFocusField,
 }
 
 impl RareExtras {
@@ -156,6 +159,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.smil.trace(visitor);
                 rarer.svg_script_core.trace(visitor);
                 rarer.document_scripts.trace(visitor);
+                rarer.document_focus.trace(visitor);
             }
         }
     }

@@ -321,8 +321,8 @@ fn remove_open_attribute(main_thread: &mut MainThread<'_>, dialog: NodeRef) {
 }
 
 /// The focused area of the node document of `dialog`, or null for the viewport.
-fn focused_area(main_thread: &mut MainThread<'_>, dialog: NodeRef) -> Option<NodeRef> {
-    focus::focused_area(main_thread, dialog.document())
+fn focused_area(dialog: NodeRef) -> Option<NodeRef> {
+    focus::focused_area(dialog.document())
 }
 
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dom-dialog-show
@@ -356,7 +356,7 @@ pub(crate) fn show(main_thread: &mut MainThread<'_>, this: NodeRef) -> Result<()
     add_open_attribute(main_thread, this);
 
     // 7. Set this's previously focused element to the focused element.
-    let focused_element = focused_area(main_thread, this);
+    let focused_element = focused_area(this);
     dialog_core(&this)
         .previously_focused_element
         .set(focused_element.map(NodeRef::pointer));
@@ -460,7 +460,7 @@ fn show_a_modal_dialog(
     }
 
     // 16. Set subject's previously focused element to the focused element.
-    let focused_element = focused_area(main_thread, subject);
+    let focused_element = focused_area(subject);
     dialog_core(&subject)
         .previously_focused_element
         .set(focused_element.map(NodeRef::pointer));
@@ -632,7 +632,7 @@ pub(crate) fn close_the_dialog(
         // 3. If subject's node document's focused area of the document's DOM anchor is a shadow-including inclusive
         //    descendant of subject, or wasModal is true, then run the focusing steps for element; the viewport should
         //    not be scrolled by doing this step.
-        let focused_element = focused_area(main_thread, subject);
+        let focused_element = focused_area(subject);
         let is_focus_within_dialog =
             focused_element.is_some_and(|focused| is_shadow_including_inclusive_descendant_of(focused, subject));
         if is_focus_within_dialog || was_modal {

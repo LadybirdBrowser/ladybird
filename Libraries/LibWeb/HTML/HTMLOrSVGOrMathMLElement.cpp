@@ -256,11 +256,7 @@ void HTMLOrSVGOrMathMLElement<ElementBase>::inserted()
 
         // 7. If topDocument's autofocus processed flag is false, then remove the element from topDocument's autofocus
         //    candidates, and append the element to topDocument's autofocus candidates.
-        if (!top_document->autofocus_processed_flag()) {
-            auto& candidates = top_document->autofocus_candidates();
-            candidates.remove_first_matching([&element](auto const& other) { return other.ptr() == &element; });
-            candidates.append(GC::Ref { element });
-        }
+        DOM::RustFFI::rust_html_add_autofocus_candidate(top_document.ptr(), &element);
     }
 }
 

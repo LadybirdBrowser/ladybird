@@ -153,8 +153,8 @@ fn mapped_value(command: EditingCommand) -> &'static str {
 
 // INTEROP: The editing commands act on the selection, but when a text control has focus, browsers apply the commands
 //          that make sense for plain text to that text control instead, and disable the other commands.
-fn focused_text_control(main_thread: &mut MainThread<'_>, document: NodeRef) -> Option<NodeRef> {
-    let focused_area = focused_area(main_thread, document)?;
+fn focused_text_control(document: NodeRef) -> Option<NodeRef> {
+    let focused_area = focused_area(document)?;
     match focused_area.class_id() {
         NodeClassId::HTMLInputElement
             if input_state::facts(input_state::type_state(focused_area)) & INPUT_FACT_HAS_SELECTABLE_TEXT != 0 =>
@@ -206,7 +206,7 @@ fn query_command_enabled_in_text_control(
     document: NodeRef,
     command: EditingCommand,
 ) -> Option<bool> {
-    let control = focused_text_control(main_thread, document)?;
+    let control = focused_text_control(document)?;
 
     // NB: These commands only change editing state, which only makes sense if the text control is in editable
     //     content.
@@ -234,7 +234,7 @@ fn query_command_enabled_in_text_control(
 
 // Whether the copy or cut command has selected content to act on.
 fn clipboard_command_is_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, is_cut: bool) -> bool {
-    if let Some(control) = focused_text_control(main_thread, document) {
+    if let Some(control) = focused_text_control(document) {
         if control.class_id() == NodeClassId::HTMLInputElement
             && input_state::type_state(control) == INPUT_TYPE_STATE_PASSWORD
         {
@@ -324,7 +324,7 @@ pub fn exec_command<E>(
 
     // NB: See the INTEROP note at focused_text_control(). exec_command_internal() checks whether the command is
     //     enabled for the active range only, so check whether it is enabled for the text control here.
-    if let Some(control) = focused_text_control(main_thread, document)
+    if let Some(control) = focused_text_control(document)
         && is_html_document(document)
         && !has_editing_flag(document, DOCUMENT_EDITING_INSIDE_EXEC_COMMAND)
     {

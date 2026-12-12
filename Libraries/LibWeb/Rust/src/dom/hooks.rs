@@ -1999,13 +1999,9 @@ pub enum FocusStep {
     /// Gives the currently focused area of the top-level traversable of the node, a document, or the area that would
     /// be focused with system focus, or null.
     CurrentlyFocusedAreaOfFocusRoot,
-    /// Takes steps 7 to 10 of the dialog focusing steps, which the popover focusing steps share, given the node as
-    /// control: empties the autofocus candidates of its top-level traversable's active document, where that has the
-    /// same origin, and sets its autofocus processed flag.
-    /// https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
-    ClearAutofocusCandidatesOfTopDocument,
-    /// Gives the focused area of the node, a document, or null where its viewport is focused.
-    FocusedArea,
+    /// Gives the active document of the top-level traversable of the node, where that has the same origin as the node's
+    /// node document, or null.
+    SameOriginTopDocument,
     /// Answers whether the node, a navigable container, has a content navigable, and gives that navigable's active
     /// document, or null, where the navigable is in this process, and the container where another process hosts it.
     ContentNavigableActiveDocument,
@@ -2026,9 +2022,6 @@ pub enum FocusStep {
     /// Makes the navigable of the node, a focused area, the focused navigable of its page: the content navigable of a
     /// navigable container another process hosts, and the node navigable of the node otherwise.
     SetFocusedNavigable,
-    /// Answers whether the focused area of the node, a document, is a navigable container that was focused itself
-    /// rather than through focus in its contents.
-    FocusedContainerHasExplicitFocus,
     /// Answers whether the node, an element, indicates focus.
     ShouldIndicateFocus,
     /// Answers whether a listener for blur or focusout events can run as they are dispatched at the node, an element:
@@ -2038,9 +2031,6 @@ pub enum FocusStep {
     /// traversable, and gives the currently focused area that the focused navigable of the page shows below that
     /// local root.
     FocusedAreaBelowLocalRoot,
-    /// Gives the sequential focus navigation starting point of the node, a document, or null where it has none.
-    /// https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
-    SequentialFocusNavigationStartingPoint,
     /// Answers whether the node, an element, meets the rendering requirements of a focusable area: whether it is being
     /// rendered, as its style has it once updated.
     /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
@@ -2051,11 +2041,6 @@ pub enum FocusStep {
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FocusAction {
-    /// Designates the other node as the focused area of the node, a document, or its viewport where the other node is
-    /// null. The focus pseudo-classes are invalidated where the value is 1.
-    SetFocusedArea,
-    /// Records that the focused area of the node, a document, a navigable container, was focused itself.
-    SetFocusedContainerHasExplicitFocus,
     /// Sets the focus changed during ongoing navigation flag of the navigation API of the relevant global object of
     /// the node to the value, 0 or 1.
     SetFocusChangedDuringOngoingNavigation,
@@ -2082,11 +2067,6 @@ pub enum FocusAction {
     PublishFocusState,
     /// Has the style engine hear that :focus and :focus-visible moved from the node, an element, to the other node.
     InvalidateFocusPseudoClasses,
-    /// Unsets the sequential focus navigation starting point of the node, a document.
-    UnsetSequentialFocusNavigationStartingPoint,
-    /// Moves the sequential focus navigation starting point of the node, a document, to the other node, or unsets it
-    /// where the other node is null.
-    MoveSequentialFocusNavigationStartingPoint,
     /// Notes that the user interacted with the node, a text control, as a web authentication field.
     UserInteractedWithWebAuthenticationField,
 }

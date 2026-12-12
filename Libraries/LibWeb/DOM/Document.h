@@ -790,20 +790,14 @@ public:
     Utf16FlyString compat_mode() const;
 
     // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
-    GC::Ptr<Node> focused_area() { return m_focused_area; }
-    GC::Ptr<Node const> focused_area() const { return m_focused_area; }
-    enum class InvalidateFocusPseudoClasses {
-        Yes,
-        No,
-    };
-    void set_focused_area(GC::Ptr<Node>, InvalidateFocusPseudoClasses = InvalidateFocusPseudoClasses::Yes);
-
-    bool focused_container_has_explicit_focus() const { return m_focused_container_has_explicit_focus; }
-    void set_focused_container_has_explicit_focus(bool value) { m_focused_container_has_explicit_focus = value; }
+    GC::Ptr<Node> focused_area() { return m_document_core.focused_area; }
+    GC::Ptr<Node const> focused_area() const { return m_document_core.focused_area; }
+    void set_focused_area(GC::Ptr<Node>);
+    void will_change_focused_area();
+    void did_change_focused_area(GC::Ptr<Node>);
 
     // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
-    GC::Ptr<Node> sequential_focus_navigation_starting_point() { return m_sequential_focus_navigation_starting_point; }
-    void move_sequential_focus_navigation_starting_point_to(GC::Ptr<Node> node) { m_sequential_focus_navigation_starting_point = node; }
+    void move_sequential_focus_navigation_starting_point_to(GC::Ptr<Node> node) { m_document_core.sequential_focus_navigation_starting_point = node; }
 
     HTML::FocusTrigger last_focus_trigger() const { return m_last_focus_trigger; }
     void set_last_focus_trigger(HTML::FocusTrigger trigger) { m_last_focus_trigger = trigger; }
@@ -839,11 +833,6 @@ public:
 
     Element const* target_element() const { return m_target_element.ptr(); }
     void set_target_element(GC::Ptr<Element>);
-
-    Vector<GC::Ref<Element>>& autofocus_candidates() { return m_autofocus_candidates; }
-    bool autofocus_processed_flag() const { return m_autofocus_processed_flag; }
-    void set_autofocus_processed_flag(bool value) { m_autofocus_processed_flag = value; }
-    void flush_autofocus_candidates();
 
     Element const* accessibility_focus_target() const { return m_accessibility_focus_target.ptr(); }
     void set_accessibility_focus_target(GC::Ptr<Element>);
@@ -2054,13 +2043,6 @@ private:
 
     bool m_parser_cannot_change_the_mode { false };
 
-    // https://html.spec.whatwg.org/multipage/interaction.html#focused-area-of-the-document
-    GC::Ptr<Node> m_focused_area;
-    bool m_focused_container_has_explicit_focus { false };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
-    GC::Ptr<Node> m_sequential_focus_navigation_starting_point;
-
     HTML::FocusTrigger m_last_focus_trigger { HTML::FocusTrigger::Other };
     bool m_last_user_focus_was_by_pointer { false };
     GC::Ptr<Node> m_focus_visibility_request_target;
@@ -2082,12 +2064,6 @@ private:
     struct AccessibilityRecordCache;
     mutable OwnPtr<AccessibilityRecordCache> m_accessibility_record_cache;
     bool m_accessibility_caches_bypassed { false };
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#autofocus-candidates
-    Vector<GC::Ref<Element>> m_autofocus_candidates;
-
-    // https://html.spec.whatwg.org/multipage/interaction.html#autofocus-processed-flag
-    bool m_autofocus_processed_flag { false };
 
     HashMap<CSS::StyleNodeID, u64> m_animated_custom_property_changes_in_stabilization_epoch;
     u64 m_animated_custom_property_moves_in_stabilization_epoch { 0 };

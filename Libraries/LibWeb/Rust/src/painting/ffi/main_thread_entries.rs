@@ -1787,10 +1787,10 @@ pub unsafe extern "C" fn render_state_focused_area_outline(
         area: 0,
     };
     // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread(host) };
+    let main_thread = unsafe { main_thread(host) };
     // SAFETY: Guaranteed by the caller.
     let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
-    let Some(area) = crate::html::focus::focused_area(&mut main_thread, document)
+    let Some(area) = crate::html::focus::focused_area(document)
         .filter(|area| area.class_id() == crate::dom::node_class::NodeClassId::HTMLAreaElement)
     else {
         return no_outline;

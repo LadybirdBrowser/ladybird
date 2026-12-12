@@ -3787,10 +3787,7 @@ public:
                     : root->focused_area_shown_by_focused_navigable_regardless_of_system_focus().ptr();
             }
             return false;
-        case RustFFI::FocusStep::ClearAutofocusCandidatesOfTopDocument: {
-            // https://html.spec.whatwg.org/multipage/interactive-elements.html#dialog-focusing-steps
-            // 7. Let topDocument be control's node navigable's top-level traversable's active document.
-            // NB: A focus event handler can move control into a document without a navigable.
+        case RustFFI::FocusStep::SameOriginTopDocument: {
             auto navigable = node->navigable();
             if (!navigable)
                 return false;
@@ -3798,21 +3795,10 @@ public:
             if (!top_level_traversable)
                 return false;
             auto top_document = top_level_traversable->active_document();
-
-            // 8. If control's node document's origin is not the same as the origin of topDocument, then return.
-            if (!top_document || !node->document().origin().is_same_origin(top_document->origin()))
-                return false;
-
-            // 9. Empty topDocument's autofocus candidates.
-            top_document->autofocus_candidates().clear();
-
-            // 10. Set topDocument's autofocus processed flag to true.
-            top_document->set_autofocus_processed_flag(true);
+            if (top_document && node->document().origin().is_same_origin(top_document->origin()))
+                *result = top_document.ptr();
             return false;
         }
-        case RustFFI::FocusStep::FocusedArea:
-            *result = as<Document>(*node).focused_area().ptr();
-            return false;
         case RustFFI::FocusStep::CurrentlyFocusedAreaOfTopLevelTraversable: {
             auto root = focus_root(as<Document>(*node));
             if (!root)
@@ -3845,8 +3831,6 @@ public:
             if (auto navigable = navigable_of_focused_area(*node))
                 navigable->page().set_focused_navigable(*navigable);
             return false;
-        case RustFFI::FocusStep::FocusedContainerHasExplicitFocus:
-            return as<Document>(*node).focused_container_has_explicit_focus();
         case RustFFI::FocusStep::ShouldIndicateFocus:
             return as<Element>(*node).should_indicate_focus();
         case RustFFI::FocusStep::AHandlerMayReadStyleDuringBlur: {
@@ -3869,9 +3853,6 @@ public:
             *result = local_root->currently_focused_area_shown_by_focused_navigable().ptr();
             return true;
         }
-        case RustFFI::FocusStep::SequentialFocusNavigationStartingPoint:
-            *result = as<Document>(*node).sequential_focus_navigation_starting_point().ptr();
-            return true;
         case RustFFI::FocusStep::MeetsFocusableAreaRenderingRequirements:
             return as<Element>(*node).meets_focusable_area_rendering_requirements();
         }
@@ -3886,12 +3867,6 @@ public:
         static_assert(to_underlying(HTML::FocusTrigger::Other) == to_underlying(RustFFI::FocusTrigger::Other));
 
         switch (action) {
-        case RustFFI::FocusAction::SetFocusedArea:
-            as<Document>(*node).set_focused_area(other, value ? Document::InvalidateFocusPseudoClasses::Yes : Document::InvalidateFocusPseudoClasses::No);
-            return;
-        case RustFFI::FocusAction::SetFocusedContainerHasExplicitFocus:
-            as<Document>(*node).set_focused_container_has_explicit_focus(true);
-            return;
         case RustFFI::FocusAction::SetFocusChangedDuringOngoingNavigation:
             HTML::relevant_window(*node).navigation()->set_focus_changed_during_ongoing_navigation(value != 0);
             return;
@@ -3952,12 +3927,6 @@ public:
         case RustFFI::FocusAction::InvalidateFocusPseudoClasses:
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, node, other);
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, node, other);
-            return;
-        case RustFFI::FocusAction::UnsetSequentialFocusNavigationStartingPoint:
-            as<Document>(*node).move_sequential_focus_navigation_starting_point_to(nullptr);
-            return;
-        case RustFFI::FocusAction::MoveSequentialFocusNavigationStartingPoint:
-            as<Document>(*node).move_sequential_focus_navigation_starting_point_to(other);
             return;
         case RustFFI::FocusAction::UserInteractedWithWebAuthenticationField:
             as<HTML::FormAssociatedTextControlElement>(*node).user_interacted_with_web_authentication_field();

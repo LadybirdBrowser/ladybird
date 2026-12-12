@@ -582,7 +582,7 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
         return;
     };
 
-    let is_focused = focused_area(main_thread, input.document()) == Some(input);
+    let is_focused = focused_area(input.document()) == Some(input);
     let mut index = 0;
     let mut child = container.first_child();
     while let Some(element) = child {

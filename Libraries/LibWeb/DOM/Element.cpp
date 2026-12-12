@@ -5266,6 +5266,12 @@ bool Element::is_potentially_render_blocking()
     return value.has_value() && blocking_tokens_contain_render(value->utf16_view());
 }
 
+// NB: What setting the focused area asks of elements, see Rust/src/html/focus.rs.
+void RustFFI::web_dom_element_did_lose_focus(Node* element)
+{
+    as<Element>(*element).did_lose_focus();
+}
+
 // NB: What the script elements ask of elements, see Rust/src/html/script.rs.
 bool RustFFI::web_dom_element_is_potentially_render_blocking(Node* element)
 {
