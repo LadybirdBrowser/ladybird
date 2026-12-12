@@ -59,8 +59,22 @@
     report(`windows.getAll(): ${(await browser.windows.getAll()).length}`);
     report(`windows.create(): ${await settle(browser.windows.create({}))}`);
     report(
-        `windows events: ${["onCreated", "onRemoved", "onFocusChanged"].every(name => isEvent(browser.windows[name]))}`
+        `windows events: ${["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"].every(name => isEvent(browser.windows[name]))}`
     );
+    // NB: Events that never fire take listeners.
+    const listener = () => {};
+    chrome.tabs.onReplaced.addListener(listener);
+    report(`tabs.onReplaced has the listener: ${chrome.tabs.onReplaced.hasListener(listener)}`);
+    const inert = {
+        tabs: ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted", "onZoomChange", "onActiveChanged"],
+        runtime: ["onStartup", "onSuspend", "onRestartRequired", "onMessageExternal", "onConnectExternal"],
+        extension: ["onRequest", "onRequestExternal"],
+        notifications: ["onPermissionLevelChanged", "onShowSettings"],
+    };
+    for (const [namespace, names] of Object.entries(inert))
+        report(
+            `${namespace} events: ${names.every(name => isEvent(chrome[namespace][name]) && isEvent(browser[namespace][name]))}`
+        );
 
     report(`idle.queryState(): ${await settle(browser.idle.queryState(60))}`);
     report(`idle.setDetectionInterval(): ${browser.idle.setDetectionInterval(60)}`);

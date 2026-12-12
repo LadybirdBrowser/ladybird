@@ -1,5 +1,5 @@
-chrome.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError
-browser.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError
+chrome.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError, onRequest, onRequestExternal
+browser.extension: getBackgroundPage, getURL, getViews, inIncognitoContext, isAllowedFileSchemeAccess, isAllowedIncognitoAccess, lastError, onRequest, onRequestExternal
 inIncognitoContext: false
 lastError: undefined
 getURL: true

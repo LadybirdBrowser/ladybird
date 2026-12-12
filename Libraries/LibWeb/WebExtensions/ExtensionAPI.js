@@ -16,6 +16,7 @@
     "use strict";
 
     const ArrayIsArray = Array.isArray;
+    const ArrayPrototypePush = Array.prototype.push;
     const ErrorConstructor = Error;
     const JSONParse = JSON.parse;
     const JSONStringify = JSON.stringify;
@@ -1006,6 +1007,9 @@
                 onButtonClicked: makeEvent().event,
                 onClosed: makeEvent().event,
                 onShown: makeEvent().event,
+                // NB: The browser asks for no permission level, and has no settings for notifications.
+                onPermissionLevelChanged: makeEvent().event,
+                onShowSettings: makeEvent().event,
             };
         }
 
@@ -1095,6 +1099,8 @@
             onCreated: makeEvent().event,
             onRemoved: makeEvent().event,
             onFocusChanged: makeEvent().event,
+            // NB: The bounds of the one window are not told of.
+            onBoundsChanged: makeEvent().event,
         };
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
@@ -1211,6 +1217,22 @@
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
             // NB: The browser does not update extensions, so this never fires.
             runtime.onUpdateAvailable = makeEvent().event;
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime#events
+            // NB: These never fire: the background page runs from the load of the extension until it unloads, nothing
+            //     restarts or updates the browser for an extension, and no other extension or website can message
+            //     this one.
+            // FIXME: Fire onStartup as the browser starts with the extension installed.
+            const inertRuntimeEvents = [
+                "onStartup",
+                "onSuspend",
+                "onSuspendCanceled",
+                "onRestartRequired",
+                "onBrowserUpdateAvailable",
+                "onPerformanceWarning",
+                "onMessageExternal",
+                "onConnectExternal",
+            ];
+            for (let i = 0; i < inertRuntimeEvents.length; ++i) runtime[inertRuntimeEvents[i]] = makeEvent().event;
             runtime.reload = () => requestWithoutAnswer("reload", "[]");
         }
         const lastErrorDescriptor = {
@@ -1226,6 +1248,9 @@
         const extension = { inIncognitoContext: false };
         if (bootstrap.manifest.manifest_version === 2) {
             extension.getURL = runtime.getURL;
+            // NB: These never fire, as no extension.sendRequest() reaches the extension.
+            extension.onRequest = makeEvent().event;
+            extension.onRequestExternal = makeEvent().event;
             ObjectDefineProperty(extension, "lastError", lastErrorDescriptor);
         }
         if (!isContentScript) {
@@ -1278,6 +1303,12 @@
         };
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
+        // NB: These never fire: a tab keeps its ID, its window and its place, no tab is highlighted but the active one,
+        //     and pages are not zoomed by extensions.
+        const inertTabsEvents = ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted", "onZoomChange"];
+        if (bootstrap.manifest.manifest_version === 2)
+            call(ArrayPrototypePush, inertTabsEvents, "onActiveChanged", "onHighlightChanged", "onSelectionChanged");
+        for (let i = 0; i < inertTabsEvents.length; ++i) tabs[inertTabsEvents[i]] = makeEvent().event;
         const api = { runtime, i18n, extension };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);

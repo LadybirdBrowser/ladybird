@@ -28,6 +28,11 @@ windows.get(7): rejects Invalid window ID: 7
 windows.getAll(): 1
 windows.create(): rejects windows.create() is not supported
 windows events: true
+tabs.onReplaced has the listener: true
+tabs events: true
+runtime events: true
+extension events: true
+notifications events: true
 idle.queryState(): resolves "active"
 idle.setDetectionInterval(): undefined
 idle.onStateChanged: true
