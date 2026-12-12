@@ -1,0 +1,14 @@
+In a private window, Ladybird keeps per-site force dark and zoom choices
+in memory, layered over the profile’s saved choices, and forgets them
+when the private session ends.
+
+Chrome does the same for every content setting: Its
+content_settings::PrefProvider keeps an off-the-record profile’s rules
+in memory, and an Incognito window inherits the regular profile’s rules.
+Firefox layers ContentPrefService2’s in-memory private-browsing store
+over its database, the way its per-site zoom works in private windows.
+WebKit has no per-site force dark setting. (Both from reading their
+sources, not from running them.)
+
+Chrome and Firefox keep a private window’s per-site zoom in memory the
+same way, apart from the profile’s saved zoom levels.
