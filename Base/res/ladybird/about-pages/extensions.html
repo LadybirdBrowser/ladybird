@@ -41,6 +41,27 @@
                 color: var(--secondary-text-color);
             }
 
+            .extension-permissions {
+                margin-top: 6px;
+                font-size: 12px;
+            }
+
+            .extension-permissions summary {
+                cursor: default;
+            }
+
+            .extension-permissions h3 {
+                margin: 8px 0 2px;
+                font-size: 12px;
+                font-weight: 500;
+            }
+
+            .extension-permissions ul {
+                margin: 0;
+                padding-left: 20px;
+                overflow-wrap: anywhere;
+            }
+
             .hidden {
                 display: none;
             }
@@ -66,6 +87,10 @@
                     <div class="extension-name"></div>
                     <div class="extension-detail"></div>
                     <div class="extension-detail extension-state"></div>
+                    <details class="extension-permissions">
+                        <summary class="extension-permissions-summary">Permissions</summary>
+                        <div class="extension-permission-groups"></div>
+                    </details>
                 </div>
                 <label><input type="checkbox" class="extension-enabled" /> Enabled</label>
                 <button class="secondary-button extension-remove">Remove</button>
@@ -95,8 +120,8 @@
                 const control = document.activeElement;
                 const row = control?.closest(".extension");
                 if (!row) return null;
-                const className = ["extension-enabled", "extension-remove"].find(name =>
-                    control.classList.contains(name)
+                const className = ["extension-enabled", "extension-remove", "extension-permissions-summary"].find(
+                    name => control.classList.contains(name)
                 );
                 return className ? { id: row.dataset.id, className } : null;
             }
@@ -112,6 +137,45 @@
                 (control && !control.disabled ? control : fallback).focus();
             }
 
+            // The rows whose permissions are shown, by the IDs of their extensions, so that they stay shown once the list
+            // is made anew.
+            const openPermissions = new Set();
+
+            // NB: What an extension may do is in the browser's words, and names what its manifest asks for, so all of it
+            //     is set as text.
+            function renderPermissions(row, extension) {
+                const details = row.querySelector(".extension-permissions");
+                const container = row.querySelector(".extension-permission-groups");
+                details.open = openPermissions.has(extension.id);
+                details.addEventListener("toggle", () => {
+                    if (details.open) openPermissions.add(extension.id);
+                    else openPermissions.delete(extension.id);
+                });
+                if (!extension.permissions) {
+                    const error = document.createElement("p");
+                    error.textContent = "Permissions unavailable.";
+                    container.append(error);
+                    return;
+                }
+                if (extension.permissions.length === 0) {
+                    const none = document.createElement("p");
+                    none.textContent = "No permissions needed.";
+                    container.append(none);
+                    return;
+                }
+                for (const group of extension.permissions) {
+                    const heading = document.createElement("h3");
+                    heading.textContent = group.heading;
+                    const list = document.createElement("ul");
+                    for (const line of group.lines) {
+                        const item = document.createElement("li");
+                        item.textContent = line;
+                        list.append(item);
+                    }
+                    container.append(heading, list);
+                }
+            }
+
             function render(extensions) {
                 const focused = focusedControl();
                 extensionsElement.replaceChildren();
@@ -124,6 +188,7 @@
                     row.querySelector(".extension-detail").textContent =
                         `Version ${extension.version} · ${extension.id}`;
                     row.querySelector(".extension-state").textContent = describeState(extension);
+                    renderPermissions(row, extension);
 
                     const enabled = row.querySelector(".extension-enabled");
                     enabled.checked = extension.enabled;

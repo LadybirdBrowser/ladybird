@@ -415,6 +415,29 @@ pub unsafe extern "C" fn web_extensions_registry_answer_install(
     })
 }
 
+/// Calls `on_groups` with what the installed extension with the ID may do, in plain words, as a JSON array of groups
+/// with their headings and lines, or `on_error` with why that cannot be told.
+///
+/// # Safety
+/// `registry` must be live, `id` must lend its bytes for the call, and the callbacks must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_installed_permissions(
+    registry: &ExtensionRegistry,
+    id: FfiBytes,
+    ctx: *mut c_void,
+    on_groups: OnString,
+    on_error: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let id = unsafe { id.to_string_lossy() };
+        match registry.installed_permissions(&id) {
+            Ok(groups) => report(ctx, on_groups, &permission_text::groups_json(&groups).to_string()),
+            Err(error) => report(ctx, on_error, &terminal_text(&error)),
+        }
+    });
+}
+
 /// Calls `on_list` with the installed extensions, as a JSON array.
 ///
 /// # Safety

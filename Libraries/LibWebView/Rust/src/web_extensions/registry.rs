@@ -1301,6 +1301,15 @@ impl ExtensionRegistry {
         Ok(groups)
     }
 
+    /// What the installed extension with the ID may do, in plain words, as its package in the profile tells.
+    pub fn installed_permissions(&self, id: &str) -> Result<Vec<PermissionGroup>, String> {
+        let installed = self
+            .installed
+            .find(id)
+            .ok_or_else(|| format!("No extension with the ID {id} is installed"))?;
+        self.permissions_of_installed(installed)
+    }
+
     /// Installs the extension of the request if the user accepted it, or drops it. Now is the time in milliseconds
     /// since the epoch. Returns nothing for a request that is not pending.
     pub fn answer_install(
@@ -2142,6 +2151,7 @@ mod tests {
             registry.answer_install(request, true, 20).unwrap().unwrap().1,
             InstalledChange::ReloadNow
         );
+        assert_eq!(registry.installed_permissions(&id).unwrap(), prompt.kept_groups);
         registry.did_unload(&id);
         let reloaded = registry.load_installed(&id).unwrap();
         assert_eq!(reloaded.manifest.version, "2");
