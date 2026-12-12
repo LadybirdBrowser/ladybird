@@ -47,22 +47,6 @@ static Utf16String const& first_contentful_paint_name()
     return *name;
 }
 
-// NB: The client rect of a text box is the union of the rects of its fragments.
-CSSPixelRect client_rect_of_text_row(Layout::RustFFI::DocumentHost* host, Compositing::RustFFI::NodeSlotId text_row, Layout::RustFFI::FfiViewportMapping const& viewport_mapping)
-{
-    CSSPixelRect united_rect;
-    Layout::RustFFI::layout_script_text_range_rects(
-        host, text_row,
-        to_underlying(Painting::SelectionState::Full), 0, 0, 0, NumericLimits<size_t>::max(),
-        viewport_mapping, &united_rect, [](void* context, CSSPixelRect rect) {
-            auto& united_rect = *static_cast<CSSPixelRect*>(context);
-            if (rect.is_empty())
-                return;
-            united_rect = united_rect.is_empty() ? rect : united_rect.united(rect);
-        });
-    return united_rect;
-}
-
 // NB: Largest contentful paint is the only user of the images pending rendering and of the text nodes that are
 //     painted, and it reports nothing once the window has dispatched a scroll event or an input event.
 // FIXME: Keep tracking these for element timing, once it is implemented.
@@ -195,7 +179,7 @@ void mark_paint_timing(DOM::Document& document)
         auto const* layout_node = record.element->layout_node(read);
         image_rows.append(layout_node ? Optional<size_t> { rows.size() } : OptionalNone {});
         if (layout_node)
-            rows.append({ .row = Layout::Node::slot_id(layout_node), .state = {} });
+            rows.append({ .row = Layout::Node::slot_id(layout_node), .state = {}, .client_rect = {} });
     }
 
     // NB: The text layout nodes the layout node arena noted since the last frame join the ones that were not paintable
@@ -234,7 +218,7 @@ void mark_paint_timing(DOM::Document& document)
         if (!element || element->is_in_set_of_elements_with_rendered_text())
             return true;
         text_box_elements.append(*element);
-        rows.append({ .row = slot, .state = {} });
+        rows.append({ .row = slot, .state = {}, .client_rect = {} });
         return false;
     });
 
@@ -266,7 +250,7 @@ void mark_paint_timing(DOM::Document& document)
     // NB: This is when the user agent paints a Text node for the first time.
     size_t text_box_index = 0;
     auto first_text_row = rows.size() - text_box_elements.size();
-    text_boxes.remove_all_matching([&](Compositing::RustFFI::NodeSlotId slot) {
+    text_boxes.remove_all_matching([&](Compositing::RustFFI::NodeSlotId) {
         auto index = text_box_index++;
         switch (rows[first_text_row + index].state) {
         case Layout::RustFFI::FfiPaintTimingRowState::NotPaintable:
@@ -288,8 +272,8 @@ void mark_paint_timing(DOM::Document& document)
 
         // - Append text to element's set of owned text nodes.
         // NB: The set of owned text nodes is only read for the elements that are appended to paintedTextNodes below,
-        //     in this frame, so only their text nodes are kept.
-        painted_text_nodes.ensure(text_box_elements[index]).append(slot);
+        //     in this frame, by largest contentful paint, which only reads the union of their client rects.
+        painted_text_nodes.ensure(text_box_elements[index]).unite(rows[first_text_row + index].client_rect);
         return true;
     });
 

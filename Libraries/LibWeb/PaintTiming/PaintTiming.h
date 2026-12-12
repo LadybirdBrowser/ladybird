@@ -25,9 +25,6 @@ void mark_paint_timing(DOM::Document&);
 // https://w3c.github.io/paint-timing/#report-paint-timing
 void report_paint_timing(DOM::Document&, Utf16String const& paint_type, PaintTimingInfo const&);
 
-// NB: The client rect of a text box, which is the union of the rects of its fragments.
-CSSPixelRect client_rect_of_text_row(Layout::RustFFI::DocumentHost*, Compositing::RustFFI::NodeSlotId, Layout::RustFFI::FfiViewportMapping const&);
-
 // https://w3c.github.io/paint-timing/#exposed-for-paint-timing
 bool is_exposed_for_paint_timing(DOM::Element const&, GC::Ptr<DOM::Document const>);
 

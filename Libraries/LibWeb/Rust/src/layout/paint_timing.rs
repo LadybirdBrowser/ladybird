@@ -12,7 +12,7 @@
 
 use super::node_data::{NodeKind, NodeSlotId};
 use super::node_facts::kind_is_text;
-use super::used_values::FfiCssPixelPoint;
+use super::used_values::{FfiCssPixelPoint, FfiCssPixelRect};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{line_style, visibility};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
@@ -51,12 +51,13 @@ pub enum FfiPaintTimingRowState {
     NotPaintableEmptyText,
 }
 
-/// A box paint timing asks about, and what it answers.
+/// A box paint timing asks about, and what it answers, with the client rect of a paintable box.
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiPaintTimingRow {
     pub row: NodeSlotId,
     pub state: FfiPaintTimingRowState,
+    pub client_rect: FfiCssPixelRect,
 }
 
 /// https://w3c.github.io/paint-timing/#non-empty
@@ -373,10 +374,10 @@ struct PaintableCheck<'a> {
 }
 
 impl PaintableCheck<'_> {
-    /// Whether the paintable bounding rect of the box `row` intersects with the scrolling area of the document, which
-    /// with the box's visibility and opacity makes it paintable.
+    /// The client rect of the box `row` where its paintable bounding rect intersects with the scrolling area of the
+    /// document, which with the box's visibility and opacity makes it paintable.
     /// https://w3c.github.io/paint-timing/#paintable-bounding-rect
-    fn bounding_rect_intersects_scrolling_area(&mut self, row: NodeSlotId) -> bool {
+    fn client_rect_if_in_scrolling_area(&mut self, row: NodeSlotId) -> Option<CssPixelRect> {
         // OPTIMIZATION: Preparing the mapping brings the paint properties up to date, which a frame whose boxes all drop
         //               out before their rects are read does not need, so it is prepared at first use. A frame that
         //               paints prepares them anyway, and the preparation done here stays current for it.
@@ -386,12 +387,12 @@ impl PaintableCheck<'_> {
         });
         self.host.read_rows(self.read, false, |rows| {
             // 1. Let boundingRect be the result of running the getBoundingClientRect() on target.
-            let bounding_rect =
-                client_rect(rows, row, &mapping.mapping()).translated(self.scroll_offset.x, self.scroll_offset.y);
+            let client_rect = client_rect(rows, row, &mapping.mapping());
+            let bounding_rect = client_rect.translated(self.scroll_offset.x, self.scroll_offset.y);
             // 2. Clip boundingRect with the document's scrolling area.
             // 3. Return boundingRect.
             // NB: The clipped rect is not empty only if the rect intersects with the scrolling area.
-            bounding_rect.intersects(self.scrolling_area)
+            bounding_rect.intersects(self.scrolling_area).then_some(client_rect)
         })
     }
 }
@@ -485,11 +486,13 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             mapping: None,
         };
         // - el's paintable bounding rect intersects with the scrolling area of the document.
-        for asked in rows_asked.iter_mut() {
-            if asked.state == FfiPaintTimingRowState::Paintable
-                && !check.bounding_rect_intersects_scrolling_area(asked.row)
-            {
-                asked.state = FfiPaintTimingRowState::NotPaintable;
+        for asked in rows_asked
+            .iter_mut()
+            .filter(|asked| asked.state == FfiPaintTimingRowState::Paintable)
+        {
+            match check.client_rect_if_in_scrolling_area(asked.row) {
+                Some(client_rect) => asked.client_rect = client_rect.into(),
+                None => asked.state = FfiPaintTimingRowState::NotPaintable,
             }
         }
         for candidate in candidates {
@@ -498,7 +501,7 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
             }
             let is_contentful = resolve_contentful(&mut main_thread, host, read, document, &candidate);
             if (!is_contentful && (painted_content.has_non_default_content || !candidate.paints_non_default_content))
-                || !check.bounding_rect_intersects_scrolling_area(candidate.row)
+                || check.client_rect_if_in_scrolling_area(candidate.row).is_none()
             {
                 continue;
             }
