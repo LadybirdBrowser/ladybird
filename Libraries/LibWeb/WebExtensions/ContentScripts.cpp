@@ -5,7 +5,9 @@
  */
 
 #include <AK/HashMap.h>
+#include <AK/HashTable.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/ScopeGuard.h>
 #include <LibGC/Weak.h>
 #include <LibURL/Parser.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -278,6 +280,13 @@ static void run_declared_content_scripts_whose_time_came(DOM::Document& document
 {
     if (documents().is_empty())
         return;
+
+    // NB: A script can change the readiness of the document as it runs, as window.stop() does. The scripts of the next
+    //     run_at then wait for the other scripts of this one, which the loop below runs first.
+    static NeverDestroyed<HashTable<HTML::CrossProcessId>> documents_running_scripts;
+    if (documents_running_scripts->set(document.id()) != HashSetResult::InsertedNewEntry)
+        return;
+    ScopeGuard stop_running_scripts = [id = document.id()] { documents_running_scripts->remove(id); };
 
     // NB: The scripts that run can change the readiness of the document, or make it go away, so each round looks the
     //     document up again, and takes the files that it runs out of the entry first.
