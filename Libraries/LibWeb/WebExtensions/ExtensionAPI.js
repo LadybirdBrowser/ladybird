@@ -143,6 +143,7 @@
     const onInstalled = makeEvent();
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
+    const onActionClicked = makeEvent();
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // The Hub sends the events of tabs only to the documents that listen to them.
@@ -795,6 +796,10 @@
             dispatchEvent(onInstalled, JSONParse(json));
             return;
         }
+        if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
+            dispatchEvent(onActionClicked, JSONParse(json));
+            return;
+        }
         if (text === "alarms.onAlarm") {
             dispatchEvent(onAlarm, JSONParse(json));
             return;
@@ -1285,25 +1290,22 @@
             };
         }
 
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
-        // NB: A stub. The toolbar button shows what the manifest gives it, so setting what it shows does nothing, and
-        //     onClicked never fires.
-        const browserAction = manifest.browser_action;
-        if (browserAction !== null && typeof browserAction === "object") {
+        // NB: The Hub keeps the popup of the toolbar button and tells of clicks on it. The rest is a stub: the toolbar
+        //     button shows what the manifest gives it, so setting what it shows does nothing.
+        const actionName = bootstrap.action;
+        if (actionName !== null) {
+            const manifestAction = actionName === "action" ? manifest.action : manifest.browser_action;
             const title =
-                localizedManifestString(browserAction.default_title) || localizedManifestString(manifest.name);
-            // NB: The popup is the one that the Hub found, with its query and fragment, if the manifest names a file.
-            const popupPath = bootstrap.popupPath;
-            const popup =
-                typeof popupPath === "string"
-                    ? new URLConstructor(bootstrap.baseURL + call(StringPrototypeSlice, popupPath, 1)).href
-                    : "";
-            api.browserAction = {
+                localizedManifestString(manifestAction.default_title) || localizedManifestString(manifest.name);
+            const firstArgument = args => [args[0] ?? null];
+            api[actionName] = {
                 setIcon: stubFunction(takesCallbacks, nothing),
                 setTitle: stubFunction(takesCallbacks, nothing),
                 getTitle: stubFunction(takesCallbacks, () => title),
-                setPopup: stubFunction(takesCallbacks, nothing),
-                getPopup: stubFunction(takesCallbacks, () => popup),
+                setPopup: asyncFunction(actionName, "setPopup", takesCallbacks, firstArgument, nothing),
+                getPopup: asyncFunction(actionName, "getPopup", takesCallbacks, firstArgument),
                 setBadgeText: stubFunction(takesCallbacks, nothing),
                 getBadgeText: stubFunction(takesCallbacks, () => ""),
                 setBadgeBackgroundColor: stubFunction(takesCallbacks, nothing),
@@ -1314,8 +1316,9 @@
                 disable: stubFunction(takesCallbacks, nothing),
                 isEnabled: stubFunction(takesCallbacks, () => true),
                 getUserSettings: stubFunction(takesCallbacks, () => ({ isOnToolbar: false })),
-                openPopup: stubFunction(takesCallbacks, notSupported("browserAction.openPopup")),
-                onClicked: makeEvent().event,
+                // NB: Only the user opens the popup of an extension.
+                openPopup: stubFunction(takesCallbacks, notSupported(`${actionName}.openPopup`)),
+                onClicked: onActionClicked.event,
             };
         }
     }

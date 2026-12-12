@@ -1,0 +1,16 @@
+click: ""
+onClicked: tab true, button 0
+popup: ""
+popup of the tab: "<base>/war/action-page.html?popup"
+global popup: ""
+outside popup: error: The popup is not a file of the extension
+missing tab: error: No tab with ID 1000000000
+window: error: windowId is not supported
+click with a popup: ""
+popup opened: ?popup
+popup: ""
+click: ""
+onClicked: tab true, button 0
+other tab: "<base>/war/action-page.html?other"
+after navigation: ""
+after close: error: No tab with ID <id>

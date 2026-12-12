@@ -34,6 +34,7 @@
 #include <LibWebView/CanonicalSessionHistoryEntry.h>
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/HelperProcess.h>
@@ -157,6 +158,7 @@ ViewImplementation::ViewImplementation(IsPrivate is_private)
 ViewImplementation::~ViewImplementation()
 {
     ExtensionTabs::view_will_close(*this);
+    ExtensionActions::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());

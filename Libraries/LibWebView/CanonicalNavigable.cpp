@@ -25,6 +25,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionWebNavigation.h>
@@ -1935,6 +1936,12 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
         ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
     if (document != previous_document && document->is_completely_loaded())
         tell_extensions_of_completion(*this, *document);
+
+    // NB: What extensions set their toolbar buttons to show for a tab lasts until it shows another document.
+    if (document != previous_document && is_top_level_traversable()) {
+        if (auto view = top_level_traversable().view(); view.has_value())
+            ExtensionActions::tab_did_change_document(view->view_id());
+    }
 
     // The displaced document is gone, and its child navigables with it. When another page hosts the activated
     // document, the page that hosted the displaced one holds the navigable remotely from now on.

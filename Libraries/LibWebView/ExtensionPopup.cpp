@@ -187,7 +187,7 @@ ErrorOr<URL::URL, String> Application::extension_popup_url(ViewImplementation co
     if (owner_view.is_private() == IsPrivate::Yes)
         return "The extension does not run in private browsing"_string;
 
-    return extension->popup_url();
+    return extension->popup_url(owner_view.view_id());
 }
 
 ErrorOr<void, String> Application::open_extension_popup(ViewImplementation& owner_view, StringView extension_id)

@@ -131,7 +131,6 @@ struct Hub::ExtensionAction {
     String title;
     // The icon of the button, once it is decoded, if the extension has one.
     Optional<Gfx::ShareableBitmap> icon;
-    bool has_popup;
     // Whether the button shows in the toolbar, rather than only in the extensions menu.
     bool pinned;
 }

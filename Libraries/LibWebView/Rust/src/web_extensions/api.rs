@@ -9,10 +9,10 @@
 
 use serde_json::{Value, json};
 
+use super::action;
 use super::alarms::{self, ExtensionAlarms};
 use super::manifest::Permissions;
 use super::permissions;
-use super::popup;
 use super::registry::Extension;
 use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
 use super::web_navigation::WebNavigationListeners;
@@ -38,6 +38,9 @@ const MAX_ALARMS_ARGUMENTS_LENGTH: usize = 16 * 1024;
 
 /// The longest JSON of the arguments of runtime.connect() and tabs.connect(), whose port has a name.
 const MAX_CONNECT_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
+/// The longest JSON of the arguments of the functions of the action API that take a path.
+const MAX_ACTION_ARGUMENTS_LENGTH: usize = 64 * 1024;
 
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
@@ -74,8 +77,6 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         // NB: The browser has no build ID to give.
         "browserInfo": { "name": browser.name, "vendor": browser.name, "version": browser.version },
         "manifest": extension.manifest_json,
-        // NB: The path of the popup that the browser opens, which a popup that names no file of the extension has none.
-        "popupPath": popup::popup_url_path(extension).ok(),
         "messages": extension.messages.bootstrap_catalog(),
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
@@ -84,6 +85,8 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "webNavigation": has_permission(extension, "webNavigation"),
         "publicSuffix": has_permission(extension, "publicSuffix"),
         "nativeMessaging": has_permission(extension, "nativeMessaging"),
+        // NB: The name of the API of the extension's toolbar button, if it has one.
+        "action": action::namespace_of(&extension.manifest),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
     })
     .to_string()
@@ -233,6 +236,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("action" | "browserAction", "setPopup") => Some(MAX_ACTION_ARGUMENTS_LENGTH),
+        ("action" | "browserAction", "getPopup") => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
     }
 }

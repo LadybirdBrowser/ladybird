@@ -10,6 +10,7 @@
 #include <AK/Optional.h>
 #include <AK/String.h>
 #include <AK/StringView.h>
+#include <AK/Vector.h>
 #include <LibURL/Forward.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Forward.h>
@@ -25,6 +26,12 @@ namespace WebView::ExtensionTabs {
 
 // Whether extensions see the view as a tab.
 bool is_tab(ViewImplementation const&);
+
+// The IDs of the tabs, in their order.
+Vector<u64> tab_ids();
+
+// The JSON of the tab, as the extension sees it.
+String tab_json(Extension const&, ViewImplementation const& tab);
 
 // The JSON of the tab that the page is part of, as the extension sees it, if the page is part of a tab.
 Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);

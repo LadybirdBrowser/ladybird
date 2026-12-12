@@ -117,7 +117,7 @@ public:
     void show_update_check_result_popover(QString const& title, QString const& text, Optional<MessagePopover::Action> dismiss);
 
 private:
-    void open_extension_popup(String const& extension_id);
+    void click_extension_action(String const& extension_id);
     void show_extension_button_menu(String const& extension_id);
     void show_extensions_menu();
     void open_extensions_page();

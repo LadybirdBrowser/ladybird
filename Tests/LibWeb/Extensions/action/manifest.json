@@ -1,0 +1,12 @@
+{
+    "manifest_version": 3,
+    "name": "Action test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "action": {
+        "default_title": "Action"
+    },
+    "web_accessible_resources": [{ "resources": ["war/*"], "matches": ["<all_urls>"] }]
+}

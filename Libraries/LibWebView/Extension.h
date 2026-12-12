@@ -80,6 +80,23 @@ struct ExtensionAPIAnswer {
     u64 port_id { 0 };
 };
 
+// What the Hub answers a request of the action API, see LibWebView/Rust/src/web_extensions/action.rs.
+struct ExtensionActionAnswer {
+    bool is_error { false };
+    // Whether what the extension's toolbar button shows may have changed.
+    bool changed { false };
+    // The JSON of the result, or the error.
+    String value;
+};
+
+// What a click on the toolbar button of an extension does for a tab.
+struct ExtensionActionState {
+    // The path of the extension URL of the popup that a click opens, if one does.
+    Optional<String> popup_url_path;
+    // Whether the popup is one that the extension set, rather than that of the manifest.
+    bool popup_is_set { false };
+};
+
 // A navigation, or a change of a frame's document, that the webNavigation listeners of extensions may see.
 struct ExtensionNavigation {
     u64 tab_id { 0 };
@@ -247,9 +264,19 @@ public:
     String const& action_title() const { return m_action_title; }
     // The path of the extension URL of the icon of the extension's toolbar button, if it has one.
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
-    // The URL of the page that the extension's toolbar button opens in a popup, if the manifest names a file of the
-    // extension for it, or why it has none.
-    ErrorOr<URL::URL, String> popup_url() const;
+    // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
+    // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
+    ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id = {}) const;
+
+    // Runs the function of the action API that a page of the extension called, with its arguments as a JSON array. The
+    // tabs are those that the extension sees.
+    ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids);
+    // The name of the API of the extension's toolbar button, if it has one: action, browserAction or pageAction.
+    Optional<String> action_namespace() const;
+    // What a click on the extension's toolbar button does for the tab, or for any tab without values of its own.
+    Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
+    // Forgets what the extension set its toolbar button to do for the tab. Returns whether it set anything.
+    bool clear_action_tab(u64 tab_id);
 
     // The longest file of an extension that the browser reads.
     static constexpr size_t maximum_resource_size = 64 * MiB;

@@ -35,6 +35,7 @@ set(SOURCES
     DownloadSegmentation.cpp
     DownloadStore.cpp
     Extension.cpp
+    ExtensionActions.cpp
     ExtensionBackgroundPage.cpp
     ExtensionContentScripts.cpp
     ExtensionPopup.cpp

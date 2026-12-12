@@ -1,0 +1,40 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/Error.h>
+#include <AK/String.h>
+#include <AK/StringView.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+
+// The Hub's side of the action API of extensions, which Manifest V2 calls browserAction.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
+//
+// The Hub keeps what a click on the toolbar button of each extension does, globally and for each tab, see
+// LibWebView/Rust/src/web_extensions/action.rs, and tells the UI when it changes. What an extension set for a tab lasts
+// until the tab navigates to another document, or closes.
+namespace WebView::ExtensionActions {
+
+// Runs the function of the action API that the document of the extension called, with its arguments as a JSON array,
+// and answers the page.
+void handle_request(WebContentPage&, Extension&, Web::HTML::CrossProcessId document_id, u64 request_id, StringView namespace_name, StringView function_name, StringView arguments_json);
+
+// The user clicked the toolbar button of the extension in the tab: it opens the popup, or fires onClicked in the pages
+// of the extension.
+WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id);
+
+// What the test of the tab asked for: a click on the toolbar button of the extension, which answers with the empty string
+// or why it did nothing.
+String click_for_testing(ViewImplementation& tab, StringView extension_id);
+
+// The tab navigated to another document, or closes, which ends what extensions set its toolbar buttons to show.
+void tab_did_change_document(u64 tab_id);
+void view_will_close(ViewImplementation const&);
+
+}
