@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+.container { width: 400px; }
+.float { float: left; width: 200px; height: 20px; }
+.control { display: block; font: 16px monospace; }
+</style>
+<div class="container"><div class="float"></div><button id="button" class="control">xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx</button></div>
+<div class="container"><div class="float"></div><select id="select" class="control"><option>xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx</option></select></div>
+<div class="container"><div class="float"></div><textarea id="textarea" class="control" style="field-sizing: content">xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx xxxxxxxxxx</textarea></div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const id of ["button", "select", "textarea"]) {
+            const control = document.getElementById(id).getBoundingClientRect();
+            const float = document.getElementById(id).previousElementSibling.getBoundingClientRect();
+            println(`${id} beside the float: ${control.left === float.right && control.top === float.top}`);
+        }
+    });
+</script>
