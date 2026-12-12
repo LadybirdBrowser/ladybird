@@ -8,10 +8,16 @@
 #include <UI/Qt/ExtensionInstall.h>
 #include <UI/Qt/StringUtils.h>
 
+#include <QDialog>
+#include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QLabel>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QToolButton>
+#include <QVBoxLayout>
 
 namespace Ladybird {
 
@@ -29,63 +35,104 @@ void choose_extension_to_install()
         hub->async_install_extension_from_file(ak_byte_string_from_qstring(path));
 }
 
-static QString lines_of(Vector<String> const& items)
+static QLabel* plain_label(QString const& text, QWidget* parent)
 {
-    QStringList lines;
-    for (auto const& item : items)
-        lines.append(qstring_from_ak_string(item));
-    return lines.join('\n');
+    auto* label = new QLabel(parent);
+    label->setTextFormat(Qt::PlainText);
+    label->setWordWrap(true);
+    label->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    label->setText(text);
+    return label;
 }
 
-// NB: Everything that the prompt shows of the extension comes from its package, so all of it is plain text, which is
-//     never read as markup.
+// Adds the groups to the layout, each with its heading and then its lines.
+static void add_permission_groups(QVBoxLayout& layout, QWidget* parent, Vector<Hub::ExtensionPermissionGroup> const& groups)
+{
+    for (auto const& group : groups) {
+        auto* heading = plain_label(qstring_from_ak_string(group.heading), parent);
+        auto font = heading->font();
+        font.setBold(true);
+        heading->setFont(font);
+        layout.addWidget(heading);
+        for (auto const& line : group.lines) {
+            auto* label = plain_label(QString("\u2022 %1").arg(qstring_from_ak_string(line)), parent);
+            label->setContentsMargins(12, 0, 0, 0);
+            layout.addWidget(label);
+        }
+    }
+}
+
+// NB: Everything that the prompt shows comes from the Hub, which words it and names what the package asks for in it, so
+//     all of it is plain text, which is never read as markup.
 void show_extension_install_prompt(Hub::ExtensionInstallPrompt const& prompt)
 {
     auto request_id = prompt.request_id;
-    auto name = qstring_from_ak_string(prompt.name);
-    auto is_update = prompt.installed_version.has_value();
 
-    QStringList lines;
-    if (prompt.all_websites)
-        lines.append("It can read and change your data on all websites.");
-    if (is_update)
-        lines.append(QString("Update from version %1 to version %2.").arg(qstring_from_ak_string(*prompt.installed_version), qstring_from_ak_string(prompt.version)));
-    else
-        lines.append(QString("Version %1.").arg(qstring_from_ak_string(prompt.version)));
-    if (!prompt.hosts.is_empty())
-        lines.append(QString("It can read and change your data on the sites that match %1 patterns, all listed in the details.").arg(prompt.hosts.size()));
-    if (!prompt.api_permissions.is_empty())
-        lines.append(QString("It can use %1 browser features, all listed in the details.").arg(prompt.api_permissions.size()));
-    if (prompt.hosts.is_empty() && prompt.api_permissions.is_empty())
-        lines.append("It asks for no permissions.");
-    if (prompt.replaces_folder_copy)
-        lines.append("Replaces the copy loaded from a folder. Its data is deleted.");
-    lines.append("Ladybird does not check who made this extension. Only add extensions from files that you trust.");
-
-    QStringList details;
-    if (!prompt.hosts.is_empty())
-        details.append(QString("Sites, the broadest first:\n%1").arg(lines_of(prompt.hosts)));
-    if (!prompt.api_permissions.is_empty())
-        details.append(QString("Browser features:\n%1").arg(lines_of(prompt.api_permissions)));
-
-    auto* dialog = new QMessageBox(dialog_parent());
+    auto* dialog = new QDialog(dialog_parent());
     dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setIcon(QMessageBox::Question);
-    dialog->setWindowTitle(is_update ? "Update Extension" : "Add Extension");
-    dialog->setTextFormat(Qt::PlainText);
-    dialog->setText(is_update ? QString("Update “%1”?").arg(name) : QString("Add “%1”?").arg(name));
-    dialog->setInformativeText(lines.join("\n\n"));
-    if (!details.isEmpty())
-        dialog->setDetailedText(details.join("\n\n"));
-    auto* accept_button = dialog->addButton(is_update ? "Update" : "Add", QMessageBox::AcceptRole);
-    auto* cancel_button = dialog->addButton(QMessageBox::Cancel);
-    // NB: The default answer installs nothing, so that a key pressed by mistake as the prompt appears adds nothing.
-    dialog->setDefaultButton(cancel_button);
-    dialog->setEscapeButton(cancel_button);
+    dialog->setWindowTitle(prompt.is_update ? "Update Extension" : "Add Extension");
+    dialog->setMinimumWidth(440);
+    dialog->setMaximumSize(640, 720);
 
-    QObject::connect(dialog, &QMessageBox::finished, dialog, [dialog, accept_button, request_id](int) {
-        if (dialog->clickedButton() != accept_button)
-            return;
+    auto* layout = new QVBoxLayout(dialog);
+    auto* title = plain_label(qstring_from_ak_string(prompt.title), dialog);
+    auto title_font = title->font();
+    title_font.setBold(true);
+    title_font.setPointSizeF(title_font.pointSizeF() * 1.2);
+    title->setFont(title_font);
+    layout->addWidget(title);
+    layout->addWidget(plain_label(qstring_from_ak_string(prompt.version_line), dialog));
+
+    // NB: What the extension may do is listed in full, and long lists scroll.
+    auto* scroll_area = new QScrollArea(dialog);
+    scroll_area->setWidgetResizable(true);
+    scroll_area->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    auto* content = new QWidget(scroll_area);
+    auto* content_layout = new QVBoxLayout(content);
+    content_layout->addWidget(plain_label(qstring_from_ak_string(prompt.intro), content));
+    add_permission_groups(*content_layout, content, prompt.groups);
+    if (prompt.kept_intro.has_value()) {
+        // NB: What an update keeps was accepted before, so it is shown once asked for, after what is new.
+        auto* toggle = new QToolButton(content);
+        toggle->setText(qstring_from_ak_string(*prompt.kept_intro));
+        toggle->setCheckable(true);
+        toggle->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        toggle->setArrowType(Qt::RightArrow);
+        toggle->setAutoRaise(true);
+        content_layout->addWidget(toggle);
+        auto* kept = new QWidget(content);
+        auto* kept_layout = new QVBoxLayout(kept);
+        kept_layout->setContentsMargins(0, 0, 0, 0);
+        add_permission_groups(*kept_layout, kept, prompt.kept_groups);
+        kept->setVisible(false);
+        content_layout->addWidget(kept);
+        QObject::connect(toggle, &QToolButton::toggled, kept, [toggle, kept](bool checked) {
+            toggle->setArrowType(checked ? Qt::DownArrow : Qt::RightArrow);
+            kept->setVisible(checked);
+        });
+    }
+    content_layout->addStretch();
+    scroll_area->setWidget(content);
+    layout->addWidget(scroll_area, 1);
+
+    if (prompt.replaces_folder_copy)
+        layout->addWidget(plain_label("Replaces the copy loaded from a folder. Its data is deleted.", dialog));
+    layout->addWidget(plain_label(qstring_from_ak_string(prompt.notice), dialog));
+
+    auto* buttons = new QDialogButtonBox(dialog);
+    auto* cancel_button = buttons->addButton(QDialogButtonBox::Cancel);
+    auto* accept_button = buttons->addButton(prompt.is_update ? "Update" : "Add", QDialogButtonBox::AcceptRole);
+    // NB: The default answer installs nothing, so that a key pressed by mistake as the prompt appears adds nothing.
+    //     Escape declines, as it rejects the dialog.
+    accept_button->setAutoDefault(false);
+    cancel_button->setAutoDefault(true);
+    cancel_button->setDefault(true);
+    cancel_button->setFocus();
+    QObject::connect(buttons, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
+    QObject::connect(buttons, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+
+    QObject::connect(dialog, &QDialog::accepted, dialog, [request_id] {
         if (auto* hub = HubConnection::the_if_connected())
             hub->async_answer_extension_install(request_id, true);
     });

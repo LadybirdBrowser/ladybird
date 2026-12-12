@@ -27,15 +27,26 @@ namespace WebView {
 
 // What the user is asked before an extension is installed from a file. The text comes from the package, made fit to
 // show in the browser's UI.
+// A group of what an extension may do, with its heading, in plain words that the UI shows as plain text.
+struct ExtensionPermissionGroup {
+    String heading;
+    Vector<String> lines;
+};
+
+// What the user is asked before an extension is installed, all of it in words that the UI lays out as plain text.
 struct ExtensionInstallPrompt {
     u64 request_id { 0 };
-    String id;
-    String name;
-    String version;
-    Vector<String> api_permissions;
-    Vector<String> hosts;
-    bool all_websites { false };
-    Optional<String> installed_version;
+    // Whether the extension updates one that is installed.
+    bool is_update { false };
+    String title;
+    String version_line;
+    // What comes before the groups, which are what the extension may do, or what an update adds.
+    String intro;
+    Vector<ExtensionPermissionGroup> groups;
+    // What comes before the groups of what an update keeps, if it keeps anything.
+    Optional<String> kept_intro;
+    Vector<ExtensionPermissionGroup> kept_groups;
+    String notice;
     // Whether the extension replaces one with the same ID that is loaded from a folder, whose data is deleted.
     bool replaces_folder_copy { false };
 };

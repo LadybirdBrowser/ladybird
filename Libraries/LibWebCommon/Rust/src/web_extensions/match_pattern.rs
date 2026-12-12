@@ -390,6 +390,52 @@ impl MatchPattern {
     }
 }
 
+/// The schemes that a match pattern names, as the browser tells the user.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PatternSchemes {
+    /// "<all_urls>": every URL of a scheme that a pattern may name.
+    AllUrls,
+    /// "*": the schemes of websites.
+    Websites,
+    One(&'static str),
+}
+
+/// The hosts that a match pattern names, as the browser tells the user.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PatternHosts<'a> {
+    Any,
+    DomainAndSubdomains(&'a str),
+    Exact(&'a str),
+}
+
+impl MatchPattern {
+    pub fn schemes(&self) -> PatternSchemes {
+        match self.schemes {
+            Schemes::AllUrls => PatternSchemes::AllUrls,
+            Schemes::Wildcard => PatternSchemes::Websites,
+            Schemes::One(scheme) => PatternSchemes::One(scheme),
+        }
+    }
+
+    pub fn hosts(&self) -> PatternHosts<'_> {
+        match &self.host {
+            HostPattern::Any => PatternHosts::Any,
+            HostPattern::DomainAndSubdomains { domain, .. } => PatternHosts::DomainAndSubdomains(domain),
+            HostPattern::Exact(host) => PatternHosts::Exact(host),
+        }
+    }
+
+    /// Whether the pattern matches URLs of one port only.
+    pub fn has_port(&self) -> bool {
+        self.port.is_some()
+    }
+
+    /// Whether the pattern matches every path of the hosts that it matches.
+    pub fn matches_every_path(&self) -> bool {
+        self.path.is_none()
+    }
+}
+
 /// A list of match patterns, which matches a URL that any of them matches.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MatchPatternSet {

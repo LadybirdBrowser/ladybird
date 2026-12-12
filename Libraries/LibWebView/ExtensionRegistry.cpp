@@ -137,6 +137,22 @@ static Vector<String> strings_of(JsonObject const& object, StringView key)
     return strings;
 }
 
+static Vector<ExtensionPermissionGroup> permission_groups_of(JsonObject const& object, StringView key)
+{
+    Vector<ExtensionPermissionGroup> groups;
+    if (auto array = object.get_array(key); array.has_value()) {
+        array->for_each([&](JsonValue const& value) {
+            if (!value.is_object())
+                return;
+            groups.append({
+                .heading = value.as_object().get_string("heading"sv).value_or({}),
+                .lines = strings_of(value.as_object(), "lines"sv),
+            });
+        });
+    }
+    return groups;
+}
+
 ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install(StringView path)
 {
     struct Answer {
@@ -160,14 +176,15 @@ ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install
     auto const& object = json.as_object();
     ExtensionInstallPrompt prompt;
     prompt.request_id = object.get_u64("requestId"sv).value_or(0);
-    prompt.id = object.get_string("id"sv).value_or({});
-    prompt.name = object.get_string("name"sv).value_or({});
-    prompt.version = object.get_string("version"sv).value_or({});
-    prompt.api_permissions = strings_of(object, "apiPermissions"sv);
-    prompt.hosts = strings_of(object, "hosts"sv);
-    prompt.all_websites = object.get_bool("allWebsites"sv).value_or(false);
-    if (auto installed_version = object.get_string("installedVersion"sv); installed_version.has_value())
-        prompt.installed_version = *installed_version;
+    prompt.is_update = object.get_bool("isUpdate"sv).value_or(false);
+    prompt.title = object.get_string("title"sv).value_or({});
+    prompt.version_line = object.get_string("versionLine"sv).value_or({});
+    prompt.intro = object.get_string("intro"sv).value_or({});
+    prompt.groups = permission_groups_of(object, "groups"sv);
+    if (auto kept_intro = object.get_string("keptIntro"sv); kept_intro.has_value())
+        prompt.kept_intro = *kept_intro;
+    prompt.kept_groups = permission_groups_of(object, "keptGroups"sv);
+    prompt.notice = object.get_string("notice"sv).value_or({});
     prompt.replaces_folder_copy = object.get_bool("replacesFolderCopy"sv).value_or(false);
     return prompt;
 }
