@@ -1,0 +1,5 @@
+none: block size 50
+container: block size 50
+contained: block size 50
+native: block size 50
+vertical: block size 50
