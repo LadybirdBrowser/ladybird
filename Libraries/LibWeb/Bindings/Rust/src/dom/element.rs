@@ -310,7 +310,7 @@ pub(crate) fn toggle_attribute(
     force: Option<bool>,
 ) -> WebIdlResult<bool> {
     // 1. If qualifiedName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if !dom_bindings::is_valid_attribute_local_name(&qualified_name) {
+    if !is_valid_attribute_local_name(&qualified_name) {
         return Err(invalid_attribute_name());
     }
     // SAFETY: The node is a live element, and the bindings run on the main thread.
@@ -426,7 +426,7 @@ pub(crate) fn set_attribute(
     value: TrustedTypeOrDOMString,
 ) -> WebIdlResult<()> {
     // 1. If qualifiedName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
-    if !dom_bindings::is_valid_attribute_local_name(&qualified_name) {
+    if !is_valid_attribute_local_name(&qualified_name) {
         return Err(invalid_attribute_name());
     }
 
