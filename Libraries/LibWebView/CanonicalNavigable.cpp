@@ -391,7 +391,7 @@ void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest star
 {
     auto retry = prepare_navigation_to_retry(start_request);
     if (source.has_value())
-        retry.source_page_id = source->page->id();
+        retry.source_page_id = source->page_id;
     auto url = start_request.url;
     auto navigation_id = start_request.navigation_id;
 

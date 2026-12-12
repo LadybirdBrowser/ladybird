@@ -37,6 +37,45 @@
 
 namespace {
 
+// Holds the source of a navigation opened in a new tab, as the Hub does, and leaves the navigation for the test to load.
+class TestApplication : public Test::HeadlessApplication {
+    WEB_VIEW_APPLICATION(TestApplication)
+
+public:
+    explicit TestApplication(Optional<ByteString> ladybird_binary_path)
+        : Test::HeadlessApplication(move(ladybird_binary_path))
+    {
+    }
+
+    mutable Optional<Web::HTML::PreparedNavigationDescriptor> background_tab_navigation;
+
+private:
+    virtual void open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab, WebView::ViewImplementation const*) const override
+    {
+        WebView::WebContentPage::hold_source_of_navigation(navigation);
+        background_tab_navigation = move(navigation);
+    }
+};
+
+// A view that leaves its new tabs to the application, as a view in the Hub does.
+class ViewOpeningTabsInTheApplication final : public WebView::HeadlessWebView {
+public:
+    static NonnullOwnPtr<ViewOpeningTabsInTheApplication> create(Core::AnonymousBuffer theme)
+    {
+        auto view = adopt_own(*new ViewOpeningTabsInTheApplication(move(theme)));
+        MUST(view->initialize_tab(Web::HTML::VisibilityState::Visible));
+        return view;
+    }
+
+private:
+    explicit ViewOpeningTabsInTheApplication(Core::AnonymousBuffer theme)
+        : WebView::HeadlessWebView(move(theme), { 800, 600 })
+    {
+    }
+
+    virtual WebView::ViewImplementation* create_view_for_new_tab_or_window(WebView::IsPrivate) override { return nullptr; }
+};
+
 enum class AfterPause : u8 {
     SendRest,
     Close,
@@ -1069,6 +1108,24 @@ void expect_context_menu_saves_a_link_under_its_download_name(Core::AnonymousBuf
     EXPECT_EQ(name_after(WebView::ContextMenuNavigationAction::SaveAs), "statement (1).bin"sv);
 }
 
+// A link opened from its context menu in a background tab still loads after the process of its page has exited.
+void expect_held_link_loads_after_its_source_process_exited(Core::AnonymousBuffer const& theme)
+{
+    TestHttpServer page_server { {}, {}, {} };
+    TestHttpServer link_server { "Content-Type: text/html\r\n"sv, MUST(ByteBuffer::copy("<p>Linked</p>"sv.bytes())), {} };
+    auto view = ViewOpeningTabsInTheApplication::create(theme);
+    load_page(*view, page_server.page_url());
+    show_link(*view, link_server.page_url());
+
+    auto menu = open_context_menu(*view, { 50, 50 });
+    view->do_context_menu_navigation_action(menu.id, WebView::ContextMenuNavigationTarget::Link, WebView::ContextMenuNavigationAction::OpenInNewTab);
+    auto navigation = TestApplication::the().background_tab_navigation.release_value();
+    kill_page_process(*view);
+
+    auto background_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    load_page(*background_view, link_server.page_url(), [&] { background_view->load(move(navigation)); });
+}
+
 void expect_navigation_renders_sniffed_html(Core::AnonymousBuffer const& theme)
 {
     // The bytes that identify the document as HTML arrive in two parts, a second apart.
@@ -1093,7 +1150,7 @@ TEST_CASE(navigation_downloads)
     VERIFY(setenv("XDG_DOWNLOAD_DIR", test_directory.characters(), 1) == 0);
     signal(SIGPIPE, SIG_IGN);
 
-    auto app = TRY_OR_FAIL(environment.create_application());
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
 
     auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
     auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
@@ -1146,6 +1203,7 @@ TEST_CASE(navigation_downloads)
     expect_context_menu_saves_local_images(theme);
     expect_context_menu_saves_images_as_their_elements_fetch_them(theme);
     expect_context_menu_saves_a_link_under_its_download_name(theme);
+    expect_held_link_loads_after_its_source_process_exited(theme);
 
     outln("PASS: navigation responses and hyperlinks download byte for byte");
 }
