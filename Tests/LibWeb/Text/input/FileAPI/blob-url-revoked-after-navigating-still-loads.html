@@ -33,6 +33,19 @@
             frame.remove();
         }
 
+        {
+            const contents = '<!doctype html><script>opener.postMessage("loaded", "*");<\/script>';
+            const url = URL.createObjectURL(new Blob([contents], { type: 'text/html' }));
+            let message = nextMessage();
+            const popup = window.open(url);
+            URL.revokeObjectURL(url);
+            println('opened in a window then revoked: ' + await message);
+            message = nextMessage();
+            popup.location.reload();
+            println('window reloaded after revoke: ' + await message);
+            popup.close();
+        }
+
         done();
     });
 </script>

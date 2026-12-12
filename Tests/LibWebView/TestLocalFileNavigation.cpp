@@ -12,8 +12,11 @@
 #include <LibFileSystem/FileSystem.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
+#include <LibURL/Parser.h>
 #include <LibURL/URL.h>
+#include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
 
@@ -80,4 +83,43 @@ TEST_CASE(local_file_navigation)
     view->run_javascript(MUST(String::formatted("location.href = '{}';", outside_page_url.serialize())));
     wait_for_load_of(outside_page_url);
     VERIFY(title == "elsewhere"sv);
+}
+
+// A blob made by local file content loads local files in a tab of its own, as it does in the tab that made it.
+TEST_CASE(blob_of_a_local_file_page_in_another_tab_loads_local_files)
+{
+    Test::HeadlessTestEnvironment environment { "TestLocalFileBlob"sv };
+
+    auto app = TRY_OR_FAIL(environment.create_application<TestApplication>());
+
+    auto theme_path = LexicalPath::join(WebView::s_ladybird_resource_root, "themes"sv, "Default.ini"sv);
+    auto theme = TRY_OR_FAIL(Gfx::load_system_theme(theme_path.string()));
+
+    auto directory = TRY_OR_FAIL(FileSystem::real_path(environment.directory()));
+    auto write_file = [&](StringView name, StringView contents) {
+        auto path = LexicalPath::join(directory, name).string();
+        auto file = MUST(Core::File::open(path, Core::File::OpenMode::Write));
+        MUST(file->write_until_depleted(contents));
+        return URL::create_with_file_scheme(path).release_value();
+    };
+    auto script_url = write_file("script.js"sv, "document.title = 'local script ran';"sv);
+    auto page_url = write_file("page.html"sv, ByteString::formatted(R"(<script>
+        document.title = URL.createObjectURL(new Blob(['<script src="{}" onerror="document.title = \'local script failed\'"><\/script>'], {{ type: "text/html" }}));
+    </script>)",
+                                                  script_url));
+
+    auto view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    view->load_from_browser_ui(page_url);
+    Core::EventLoop::current().spin_until([&] { return view->title().starts_with(u"blob:"sv); });
+
+    // The URL names its entry, as that of a link the page opens in another tab does.
+    auto blob_url = URL::Parser::basic_parse(view->title().to_utf8()).release_value();
+    auto entry = view->session().blob_url_store->resolve(view->title(), {}).release_value();
+    auto token = entry.object.get<Web::FileAPI::SerializedBlobURLEntry::Blob>().token;
+    blob_url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = token, .object = nullptr }, .environment = { .origin = entry.origin } });
+
+    auto other_view = WebView::HeadlessWebView::create(theme, { 800, 600 });
+    other_view->load_from_browser_ui(blob_url);
+    Core::EventLoop::current().spin_until([&] { return other_view->title().starts_with(u"local script"sv); });
+    EXPECT_EQ(other_view->title(), "local script ran"sv);
 }
