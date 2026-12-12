@@ -253,12 +253,16 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
         GeometryRead::ScrollHeight
     };
     let facts = hooks::prepare_geometry_read(main_thread, element, read);
+    let scrolling_element = element_for_scrolling(main_thread, element);
     let host = host_of(main_thread, element).expect("an active document has a render state");
     let viewport_slot = host
         .row_identities(forced_read())
         .bound_viewport_row()
         .expect("an active document has a viewport box");
     let element_slot = layout_node(main_thread, host, element);
+    let scrolling_slot = (scrolling_element != element)
+        .then(|| layout_node(main_thread, host, scrolling_element))
+        .flatten();
     let size_of = |rect: CssPixelRect| if is_width { rect.width } else { rect.height };
     let (viewport_scrollable_overflow_rect, element_scrolling_area) = host.read_rows(forced_read(), true, |rows| {
         assert!(rows.paintable_row_is_populated(viewport_slot));
@@ -267,6 +271,15 @@ fn scroll_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
         let element_scrolling_area = element_slot
             .filter(|&slot| rows.paintable_row_is_populated(slot))
             .map(|slot| {
+                // INTEROP: A text field's scrolling area is that of the box its text scrolls in, grown by the field's
+                //          padding and anything else beside that box.
+                if let Some(scrolling_slot) = scrolling_slot.filter(|&inner| rows.paintable_row_is_populated(inner)) {
+                    let padding_box_size =
+                        |slot| size_of(paintable_geometry::first_fragment_padding_box_rect(rows, slot));
+                    let beside = padding_box_size(slot) - padding_box_size(scrolling_slot);
+                    return paintable_geometry::scrollable_overflow_rect(rows, scrolling_slot)
+                        .map(|rect| unscaled(size_of(rect) + beside, effective_zoom(rows, slot)));
+                }
                 paintable_geometry::scrollable_overflow_rect(rows, slot)
                     .map(|rect| unscaled(size_of(rect), effective_zoom(rows, slot)))
             });

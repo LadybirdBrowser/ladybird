@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    input, span { font: 18px sans-serif; }
+    input { width: 20px; padding: 2px 6px; border: 1px solid; }
+    span { white-space: pre; }
+</style>
+<input id="long" value="Untitled spreadsheet">
+<input id="empty">
+<span id="text">Untitled spreadsheet</span>
+<script>
+    test(() => {
+        const long = document.getElementById("long");
+        const empty = document.getElementById("empty");
+        const textWidth = document.getElementById("text").getBoundingClientRect().width;
+        println(`long: overflows its client width by the text that doesn't fit: ${Math.abs(long.scrollWidth - long.clientWidth - (textWidth - 20)) <= 2}`);
+        println(`long: scrollHeight equals clientHeight: ${long.scrollHeight === long.clientHeight}`);
+        println(`empty: scrollWidth equals clientWidth: ${empty.scrollWidth === empty.clientWidth}`);
+        println(`empty: scrollHeight equals clientHeight: ${empty.scrollHeight === empty.clientHeight}`);
+    });
+</script>

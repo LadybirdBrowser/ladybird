@@ -5044,10 +5044,10 @@ void WebContentPage::did_close_select_dropdown()
         view->did_close_select_dropdown({}, *this);
 }
 
-void WebContentPage::did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, i32 minimum_width, Vector<Web::HTML::SelectItem> items)
+void WebContentPage::did_request_select_dropdown(u64 request_id, Web::HTML::CrossProcessId local_root_id, Gfx::IntPoint content_position, i32 minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> items)
 {
     if (auto target = view_position(local_root_id, content_position); target.has_value())
-        target->view.did_request_select_dropdown({}, *this, request_id, target->position, minimum_width, move(items));
+        target->view.did_request_select_dropdown({}, *this, request_id, target->position, minimum_width, item_font_size, move(items));
 }
 
 void WebContentPage::did_request_primary_paste()

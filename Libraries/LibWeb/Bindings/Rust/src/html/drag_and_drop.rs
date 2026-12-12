@@ -20,7 +20,6 @@ use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Vm}
 use libweb_rust::dom::bindings as dom_bindings;
 use libweb_rust::dom::node_class::NodeClassId;
 use libweb_rust::html::drag_and_drop as dom_steps;
-use libwebcommon_rust::mime_sniff::resource::{SniffingContext, sniff};
 
 use super::drag_data_store::{DragDataStore, FileBytes, NativeDragImage, NativeFileBytes};
 use super::drag_event::DragEvent;
@@ -707,14 +706,14 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
     //        File
     //    The actual data
     //        The file's contents and name.
+    // AD-HOC: A dropped file's type is the one its name stands for, as for a file picked in a file input, and empty
+    //         rather than application/octet-stream when the name doesn't say, since sites check it against the name.
     for file in files {
-        let mime_type = sniff(file.contents.as_slice(), SniffingContext::None, "", None, false);
+        let mime_type = crate::file_system::entry::type_of_file_name(&String::from_utf16_lossy(
+            &file.name.to_utf16_string().to_utf16(),
+        ));
         drag_data_store.add_file_data(
-            Utf16FlyString::from_utf8(&format!(
-                "{}/{}",
-                mime_type.essence().type_,
-                mime_type.essence().subtype
-            )),
+            Utf16FlyString::from_utf8(&mime_type),
             FileBytes::Native(file.contents),
             file.name.to_utf16_string(),
         );

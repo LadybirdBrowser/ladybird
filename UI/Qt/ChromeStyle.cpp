@@ -2089,6 +2089,7 @@ static constexpr int MENU_PADDING = 6;
 static constexpr int MENU_RADIUS = 10;
 static constexpr int MENU_ROW_HEIGHT = 26;
 static constexpr int SELECT_DROPDOWN_ROW_HEIGHT = 22;
+static constexpr int SELECT_DROPDOWN_ROW_VERTICAL_INSET = 3;
 static constexpr int MENU_ROW_INSET = 10;
 static constexpr int MENU_ROW_RADIUS = 6;
 static constexpr int MENU_SEPARATOR_HEIGHT = 11;
@@ -2314,7 +2315,12 @@ public:
                     width += MENU_CHEVRON_SIZE + MENU_SHORTCUT_GAP;
                 if (auto const* menu = as_if<WidthLimitedMenu>(widget))
                     width = qMin(width, menu->maximum_row_width());
-                return { width, is_select_dropdown ? SELECT_DROPDOWN_ROW_HEIGHT : MENU_ROW_HEIGHT };
+                if (is_select_dropdown) {
+                    // A select's options take its font size, so a large font needs taller rows.
+                    auto const text_height = QFontMetrics(widget->font()).height() + (2 * SELECT_DROPDOWN_ROW_VERTICAL_INSET);
+                    return { width, qMax(SELECT_DROPDOWN_ROW_HEIGHT, text_height) };
+                }
+                return { width, MENU_ROW_HEIGHT };
             }
         }
         return QProxyStyle::sizeFromContents(type, option, contents_size, widget);

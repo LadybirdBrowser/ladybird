@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/range-centered-in-a-flex-row-that-centers-its-items-ref.html">
+<style>
+    body { margin: 10px; }
+    input { margin: 0; }
+    .row { display: flex; align-items: center; height: 40px; gap: 8px; margin-bottom: 8px; outline: 1px solid gray; }
+    .grid { display: grid; grid-template-columns: auto; align-items: center; height: 40px; margin-bottom: 8px; outline: 1px solid gray; }
+</style>
+<div class="row"><input type="range" value="80"></div>
+<div class="row" style="align-items: start"><input type="range" value="20"></div>
+<div class="row" style="align-items: end"><input type="range" value="50"></div>
+<div class="row" style="align-items: baseline"><input type="range" value="50"></div>
+<div class="grid"><input type="range" value="80"></div>

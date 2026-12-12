@@ -5,9 +5,11 @@
  */
 
 #include <LibTest/TestCase.h>
+#include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/SelectDropdown.h>
 
 #include <QApplication>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QListWidget>
 #include <QPointer>
@@ -59,7 +61,7 @@ void open_and_interact(Ladybird::SelectDropdown& dropdown, Vector<Web::HTML::Sel
         EXPECT(dropdown.isVisible());
         interaction();
     });
-    dropdown.open(1, QPoint { 10, 10 }, 100, items);
+    dropdown.open(1, QPoint { 10, 10 }, 100, 13, items);
     EXPECT(interacted);
     EXPECT(!dropdown.isVisible());
 }
@@ -227,7 +229,7 @@ TEST_CASE(an_open_that_follows_a_close_waits_for_the_closed_menu_to_return)
 
     open_and_interact(dropdown, three_options(), [&] {
         dropdown.close_without_reporting();
-        dropdown.open(2, QPoint { 10, 10 }, 100, three_options());
+        dropdown.open(2, QPoint { 10, 10 }, 100, 13, three_options());
         EXPECT_EQ(report.calls, 0);
     });
     EXPECT(reopened);
@@ -253,7 +255,7 @@ TEST_CASE(deleting_the_dropdown_while_it_is_open_reports_nothing)
         dropdown->setActiveAction(dropdown->actions()[1]);
         dropdown->deleteLater();
     });
-    dropdown->open(1, QPoint { 10, 10 }, 100, three_options());
+    dropdown->open(1, QPoint { 10, 10 }, 100, 13, three_options());
 
     EXPECT(guard.isNull());
     EXPECT_EQ(report.calls, 0);
@@ -466,7 +468,7 @@ TEST_CASE(opening_the_showing_menu_again_shows_the_new_items_in_place)
 
     open_and_interact(dropdown, three_options(), [&] {
         dropdown.setActiveAction(dropdown.actions()[1]);
-        dropdown.open(1, QPoint { 10, 10 }, 100, four_options);
+        dropdown.open(1, QPoint { 10, 10 }, 100, 13, four_options);
         EXPECT(dropdown.isVisible());
         EXPECT_EQ(dropdown.actions().size(), 4);
         EXPECT(dropdown.activeAction());
@@ -511,7 +513,7 @@ TEST_CASE(long_dropdown_keeps_its_highlight_only_while_its_options_change)
             return;
         }
         list->setCurrentRow(4);
-        dropdown.open(1, QPoint { 10, 10 }, 100, options(41));
+        dropdown.open(1, QPoint { 10, 10 }, 100, 13, options(41));
         EXPECT(dropdown.isVisible());
         list = dropdown.findChild<QListWidget*>();
         EXPECT(list && list->count() == 41);
@@ -538,7 +540,7 @@ TEST_CASE(actions_replaced_while_the_menu_shows_live_until_it_closes)
     QPointer<QAction> replaced;
     open_and_interact(dropdown, three_options(), [&] {
         replaced = dropdown.actions().first();
-        dropdown.open(1, QPoint { 10, 10 }, 100, three_options());
+        dropdown.open(1, QPoint { 10, 10 }, 100, 13, three_options());
         EXPECT(replaced);
         EXPECT(!dropdown.actions().contains(replaced.data()));
         dropdown.close();
@@ -572,7 +574,7 @@ TEST_CASE(a_search_in_a_scrollable_list_continues_across_a_refresh)
 
     open_and_interact(dropdown, options(30), [&] {
         type(Qt::Key_N, "n");
-        dropdown.open(1, QPoint { 10, 10 }, 100, options(31));
+        dropdown.open(1, QPoint { 10, 10 }, 100, 13, options(31));
         type(Qt::Key_E, "e");
         type(Qt::Key_Return, "\r");
         if (dropdown.isVisible())
@@ -580,4 +582,59 @@ TEST_CASE(a_search_in_a_scrollable_list_continues_across_a_refresh)
     });
     EXPECT_EQ(report.calls, 1);
     EXPECT_EQ(report.selected_item_id.value_or(0), 3u);
+}
+
+TEST_CASE(options_take_the_font_size_of_the_select)
+{
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    auto height_at_font_size = [&](float item_font_size, int expected_pixel_size) {
+        int height = 0;
+        QTimer::singleShot(0, &dropdown, [&] {
+            EXPECT_EQ(dropdown.font().pixelSize(), expected_pixel_size);
+            height = dropdown.height();
+            send_key(dropdown, Qt::Key_Escape);
+        });
+        dropdown.open(1, QPoint { 10, 10 }, 100, item_font_size, three_options());
+        return height;
+    };
+    auto const height_at_13px = height_at_font_size(13, 13);
+    auto const height_at_26px = height_at_font_size(26, 26);
+    EXPECT(height_at_26px > height_at_13px);
+    height_at_font_size(12.4375f, 12);
+    height_at_font_size(12.5625f, 13);
+    EXPECT_EQ(report.calls, 4);
+}
+
+TEST_CASE(option_rows_fit_a_large_font_in_the_application_style)
+{
+    auto const previous_style = QApplication::style()->name();
+    Ladybird::ChromeStyle::install_application_style();
+
+    QWidget web_view;
+    web_view.resize(800, 600);
+    web_view.show();
+
+    Ladybird::SelectDropdown dropdown(&web_view);
+    Report report;
+    record_reports(dropdown, report);
+
+    int row_height = 0;
+    int text_height = 0;
+    QTimer::singleShot(0, &dropdown, [&] {
+        row_height = dropdown.actionGeometry(dropdown.actions().first()).height();
+        text_height = QFontMetrics(dropdown.font()).height();
+        send_key(dropdown, Qt::Key_Escape);
+    });
+    dropdown.open(1, QPoint { 10, 10 }, 100, 48, three_options());
+    EXPECT(row_height >= text_height);
+    EXPECT(text_height > 22);
+
+    QApplication::setStyle(previous_style);
 }

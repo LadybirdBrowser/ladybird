@@ -1601,7 +1601,7 @@ void Page::file_picker_closed(Span<HTML::SelectedFile> selected_files)
     }
 }
 
-bool Page::did_request_select_dropdown(GC::Weak<HTML::HTMLSelectElement> target, HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Vector<Web::HTML::SelectItem> items)
+bool Page::did_request_select_dropdown(GC::Weak<HTML::HTMLSelectElement> target, HTML::CrossProcessId local_root_id, Web::CSSPixelPoint content_position, Web::CSSPixels minimum_width, Web::CSSPixels item_font_size, Vector<Web::HTML::SelectItem> items)
 {
     // A picker left pending by a select that's gone, or by one in a document that's no longer fully active, blocks
     // nothing: That select can't take the choice.
@@ -1625,7 +1625,7 @@ bool Page::did_request_select_dropdown(GC::Weak<HTML::HTMLSelectElement> target,
     m_pending_non_blocking_dialog = PendingNonBlockingDialog::Select;
     m_pending_non_blocking_dialog_target = move(target);
     m_select_dropdown_items = items;
-    m_client->page_did_request_select_dropdown(m_select_dropdown_request_id, local_root_id, content_position, minimum_width, move(items));
+    m_client->page_did_request_select_dropdown(m_select_dropdown_request_id, local_root_id, content_position, minimum_width, item_font_size, move(items));
     return true;
 }
 

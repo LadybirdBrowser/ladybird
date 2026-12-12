@@ -1,0 +1,5 @@
+input fits its text: true
+primitive fits its text: true
+textarea fits its text: true
+a width of 100% still fills the container: true
+a stretched flex item still fills the container: true

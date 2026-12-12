@@ -4622,7 +4622,9 @@ public:
         CSSPixelRect rect;
         RustFFI::rust_dom_element_bounding_client_rect(&element, &rect);
         auto position = navigable->to_page_position(CSSPixelPoint { rect.x(), rect.bottom() });
-        return element.document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), move(items));
+        auto style = element.computed_style();
+        auto item_font_size = style ? style->font_size() : CSS::InitialValues::font_size();
+        return element.document().page().did_request_select_dropdown(weak_element, navigable->local_root()->id(), position, rect.width(), item_font_size, move(items));
     }
 
     static i64 select_type_ahead(Node* select, u32 code_point, size_t count, i64 current, RustFFI::TypeAheadLabelAt label_at, void const* context)
