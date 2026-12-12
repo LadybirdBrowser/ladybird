@@ -298,9 +298,7 @@ pub enum EventBoolean {
 #[inline(always)]
 pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     let core = event.core();
     match which {
         // The cancelBubble getter steps are to return true if this's stop propagation flag is set; otherwise false.
@@ -326,9 +324,7 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
 #[inline(always)]
 pub unsafe fn event_type(this: &EventCell) -> Utf16FlyString {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The event holds a reference to its type, which this takes one of its own of.
     unsafe { Utf16FlyString::from_raw_borrowed(event.type_raw()) }
 }
@@ -341,9 +337,7 @@ pub unsafe fn event_type(this: &EventCell) -> Utf16FlyString {
 #[inline(always)]
 pub unsafe fn event_time_stamp(this: &EventCell) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    unsafe { EventRef::from_cell(this, &main_thread) }.time_stamp()
+    unsafe { event(this) }.time_stamp()
 }
 
 /// The steps of an event that its methods and attribute setters run.
@@ -369,9 +363,7 @@ pub enum EventSteps {
 #[inline(always)]
 pub unsafe fn run_event_steps(this: &EventCell, which: EventSteps) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     let core = event.core();
     match which {
         // The stopPropagation() method steps are to set this's stop propagation flag.
@@ -428,9 +420,7 @@ pub enum EventState {
 #[inline(always)]
 pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     let core = event.core();
     match which {
         EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
@@ -450,11 +440,9 @@ pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
 #[inline(always)]
 pub unsafe fn set_event_target(this: &EventCell, target: Option<&EventTargetCell>) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The target is live.
-    let target = target.map(|target| unsafe { EventTargetRef::from_cell(target, &main_thread) });
+    let target = target.map(|target| unsafe { event_target(target) });
     event.core().set_target(target);
 }
 
@@ -467,9 +455,7 @@ pub unsafe fn set_event_target(this: &EventCell, target: Option<&EventTargetCell
 #[inline(always)]
 pub unsafe fn event_related_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The event is live, and keeps its related target alive.
     let related_target = unsafe { event.core().related_target() }?;
     NonNull::new(related_target.as_ptr().cast_mut())
@@ -484,11 +470,9 @@ pub unsafe fn event_related_target(this: &EventCell) -> Option<NonNull<EventTarg
 #[inline(always)]
 pub unsafe fn set_event_related_target(this: &EventCell, related_target: Option<&EventTargetCell>) {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The related target is live.
-    let related_target = related_target.map(|target| unsafe { EventTargetRef::from_cell(target, &main_thread) });
+    let related_target = related_target.map(|target| unsafe { event_target(target) });
     event.core().set_related_target(related_target);
 }
 
@@ -509,9 +493,7 @@ pub enum DispatchEventError {
 #[inline(always)]
 pub unsafe fn prepare_to_dispatch_event_for_bindings(event: &EventCell) -> Result<(), DispatchEventError> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(event, &main_thread) };
+    let event = unsafe { self::event(event) };
     let core = event.core();
 
     // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
@@ -579,9 +561,7 @@ pub unsafe fn ui_event_detail(this: &EventCell) -> i32 {
 #[inline(always)]
 pub unsafe fn event_phase(this: &EventCell) -> u16 {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     u16::from(event.core().event_phase())
 }
 
@@ -593,9 +573,7 @@ pub unsafe fn event_phase(this: &EventCell) -> u16 {
 #[inline(always)]
 pub unsafe fn event_target_attribute(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The event is live, and keeps its target alive.
     let target = unsafe { event.core().target() }?;
     NonNull::new(target.as_ptr().cast_mut())
@@ -625,9 +603,7 @@ pub unsafe fn event_composed_path(this: &EventCell) -> Vec<NonNull<EventTargetCe
 #[inline(always)]
 pub unsafe fn event_current_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(this, &main_thread) };
+    let event = unsafe { event(this) };
     // SAFETY: The event is live, and keeps its current target alive.
     let current_target = unsafe { event.core().current_target() }?;
     NonNull::new(current_target.as_ptr().cast_mut())
@@ -814,6 +790,19 @@ unsafe fn event_target(this: &EventTargetCell) -> EventTargetRef {
     let main_thread = unsafe { main_thread() };
     // SAFETY: The event target is live.
     unsafe { EventTargetRef::from_cell(this, &main_thread) }
+}
+
+/// The event, as the steps of a member of Event hold it.
+///
+/// # Safety
+///
+/// The event must be live, and the call must be made on the main thread.
+#[inline(always)]
+unsafe fn event(this: &EventCell) -> EventRef {
+    // SAFETY: Guaranteed by the caller.
+    let main_thread = unsafe { main_thread() };
+    // SAFETY: The event is live.
+    unsafe { EventRef::from_cell(this, &main_thread) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has
