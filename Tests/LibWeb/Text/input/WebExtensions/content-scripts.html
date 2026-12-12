@@ -94,8 +94,12 @@
         }
 
         // NB: The frame of the page loads at no set time, so what the scripts tell is sorted.
-        const srcdocUrl = await page("srcdoc", "frame.contentscript.localhost", `<iframe srcdoc="srcdoc"></iframe>`);
-        println("frame with an about:srcdoc frame:");
+        const srcdocUrl = await page(
+            "srcdoc",
+            "frame.contentscript.localhost",
+            `<iframe srcdoc="srcdoc<iframe srcdoc=nested></iframe>"></iframe>`
+        );
+        println("frame with an about:srcdoc frame, which has one too:");
         for (const message of (await inFrame(srcdocUrl)).sort()) println(`    ${message}`);
     });
 </script>
