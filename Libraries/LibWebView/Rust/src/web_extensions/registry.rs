@@ -808,7 +808,7 @@ pub struct ExtensionRegistry {
     /// Which extensions the user took off the toolbar, which are listed next to the file of UUIDs.
     toolbar_pins: ToolbarPins,
     /// What each installed extension was granted, by ID, with the package that it was read from, so that its package
-    /// is not read again each time that it is shown.
+    /// is not read again each time that it is shown. An entry goes as this registry installs or removes its ID.
     installed_grants: RefCell<HashMap<String, InstalledGrants>>,
 }
 
@@ -837,6 +837,8 @@ struct PendingInstall {
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct InstallState {
     installed_version: Option<String>,
+    /// When the installed package was installed, as another package of the same version can replace it.
+    installed_update_time: Option<u64>,
     binding: Option<(String, Option<Vec<u8>>)>,
     runs_folder_copy: bool,
 }
@@ -1266,12 +1268,10 @@ impl ExtensionRegistry {
     }
 
     fn install_state(&self, id: &str) -> InstallState {
+        let installed = self.installed.find(id).filter(|installed| !installed.removed);
         InstallState {
-            installed_version: self
-                .installed
-                .find(id)
-                .filter(|installed| !installed.removed)
-                .map(|installed| installed.version.clone()),
+            installed_version: installed.map(|installed| installed.version.clone()),
+            installed_update_time: installed.map(|installed| installed.update_time),
             binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
             runs_folder_copy: self.loaded_ids.contains(id) && !self.loaded_installed.contains_key(id),
         }
@@ -1280,7 +1280,8 @@ impl ExtensionRegistry {
     // What the installed extension was granted, as its package in the profile tells, read as it loads but with its
     // UUID kept in memory only.
     fn grants_of_installed(&self, installed: &InstalledExtension) -> Result<Grants, String> {
-        // NB: A package in the profile changes only as it is installed again, which gives it another update time.
+        // NB: A package in the profile changes only as it is installed again. Another browser of the profile that does
+        //     that gives it another update time.
         if let Some(known) = self.installed_grants.borrow().get(&installed.id)
             && known.uuid == installed.uuid
             && known.version == installed.version
@@ -1389,6 +1390,7 @@ impl ExtensionRegistry {
             }
             self.load_sources.remove(&id);
         }
+        self.installed_grants.borrow_mut().remove(&pending.prompt.id);
         let path = match self.installed.install(&pending.staged_package, &pending.prompt, now) {
             Ok((_, path)) => path,
             Err(error) => {
@@ -1456,6 +1458,7 @@ impl ExtensionRegistry {
         let storage_root = self.storage_root.as_ref();
         let toolbar_pins = &mut self.toolbar_pins;
         let is_loaded = self.loaded_ids.contains(id);
+        self.installed_grants.borrow_mut().remove(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
         //     the UUID and the storage for the next install of the ID. So does a toolbar file that cannot be written,
         //     as the next install of the ID is to start in the toolbar.
@@ -3046,6 +3049,47 @@ mod tests {
         assert_eq!(registry.installed().len(), 1);
         let uuids = registry.uuids.as_ref().unwrap();
         assert_eq!(uuids.binding(id).unwrap().0, installed.uuid);
+    }
+
+    #[test]
+    fn a_prompt_goes_stale_once_another_package_of_its_version_is_installed() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let with_tabs = INSTALLED_V2.replace(r#"["storage"]"#, r#"["storage", "tabs"]"#);
+        let (request, _) = registry
+            .begin_install(&write_package(&downloads, "tabs.xpi", &with_tabs))
+            .unwrap();
+        let (id, _) = registry.answer_install(request, true, 10).unwrap().unwrap();
+
+        // Two prompts for packages of the installed version are open. Once the first is accepted, the second is stale.
+        let (first, _) = registry
+            .begin_install(&write_package(&downloads, "storage.xpi", INSTALLED_V2))
+            .unwrap();
+        let (second, _) = registry
+            .begin_install(&write_package(&downloads, "tabs.xpi", &with_tabs))
+            .unwrap();
+        registry.answer_install(first, true, 20).unwrap().unwrap();
+        assert!(matches!(
+            registry.answer_install(second, true, 30),
+            Err(InstallError::Changed(_))
+        ));
+        assert_eq!(
+            registry.installed_permissions(&id).unwrap()[0].lines,
+            ["Save its own data"]
+        );
+
+        // NB: What the installed version may do is read again once another package is installed, even in the same
+        //     millisecond.
+        let (third, prompt) = registry
+            .begin_install(&write_package(&downloads, "tabs.xpi", &with_tabs))
+            .unwrap();
+        assert_eq!(prompt.groups[0].lines, ["See your open tabs"]);
+        registry.answer_install(third, true, 20).unwrap().unwrap();
+        assert_eq!(
+            registry.installed_permissions(&id).unwrap()[0].lines,
+            ["See your open tabs"]
+        );
     }
 
     #[test]
