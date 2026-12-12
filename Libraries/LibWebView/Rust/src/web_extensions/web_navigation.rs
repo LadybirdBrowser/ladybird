@@ -338,11 +338,13 @@ pub struct Frame<'a> {
     pub frame_id: u64,
     pub parent_frame_id: i64,
     pub url: &'a str,
+    /// Whether the frame shows the page that tells of a navigation that failed.
+    pub error_occurred: bool,
 }
 
 fn frame_json(frame: &Frame) -> Value {
     json!({
-        "errorOccurred": false,
+        "errorOccurred": frame.error_occurred,
         "frameId": frame.frame_id,
         "parentFrameId": frame.parent_frame_id,
         "url": frame.url,
@@ -532,12 +534,14 @@ mod tests {
                 frame_id: 0,
                 parent_frame_id: -1,
                 url: "https://example.com/",
+                error_occurred: false,
             },
             Frame {
                 tab_id: 1,
                 frame_id: 4,
                 parent_frame_id: 0,
                 url: "https://example.org/",
+                error_occurred: true,
             },
         ];
         let request = |function: &str, details: &str| {
@@ -545,7 +549,7 @@ mod tests {
         };
         assert_eq!(
             request("getFrame", r#"{"tabId":1,"frameId":4}"#),
-            Ok(r#"{"errorOccurred":false,"frameId":4,"parentFrameId":0,"url":"https://example.org/"}"#.to_owned())
+            Ok(r#"{"errorOccurred":true,"frameId":4,"parentFrameId":0,"url":"https://example.org/"}"#.to_owned())
         );
         assert_eq!(request("getFrame", r#"{"tabId":1,"frameId":9}"#), Ok("null".to_owned()));
         assert_eq!(

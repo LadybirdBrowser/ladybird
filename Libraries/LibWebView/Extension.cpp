@@ -432,6 +432,7 @@ ExtensionAPIAnswer Extension::handle_web_navigation_frames_request(StringView fu
             .frame_id = frame.frame_id,
             .parent_frame_id = frame.parent_frame_id.has_value() ? static_cast<i64>(*frame.parent_frame_id) : -1,
             .url = bytes_of(frame.url),
+            .error_occurred = frame.error_occurred,
         });
     }
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
