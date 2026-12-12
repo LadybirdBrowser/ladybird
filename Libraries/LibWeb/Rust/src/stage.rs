@@ -92,6 +92,26 @@ pub(crate) unsafe fn from_hostless_ffi_entry(_: &impl FfiEntry) -> MainThread<'s
     }
 }
 
+/// A type whose values exist only on the main thread of the agent whose DOM they reach, such as a reference to the
+/// context of a call of the WebIDL bindings, which borrows the agent's VM. Holding one proves the call runs on that
+/// thread, so the entry points for the bindings take one in place of minting a main thread token on the caller's word.
+///
+/// # Safety
+///
+/// A value of the type must never exist on any other thread.
+pub unsafe trait OnMainThread: Copy {}
+
+impl MainThread<'static> {
+    /// The main thread token of a call made with `_on_main_thread`, which reaches no document host.
+    #[inline(always)]
+    pub(crate) fn of(_on_main_thread: impl OnMainThread) -> Self {
+        Self {
+            host: None,
+            not_send_or_sync: PhantomData,
+        }
+    }
+}
+
 /// Defines `MainThreadFfiEntry`, the marker of a module whose FFI entry points mint main thread tokens, which only that
 /// module can make, and `main_thread()`, which mints the token with it. The module's marker is listed below.
 /// With `without_host`, `main_thread()` takes no host and mints a token without one.
@@ -282,7 +302,6 @@ ffi_entry!(crate::dom::element_core::MainThreadFfiEntry);
 ffi_entry!(crate::dom::attr::MainThreadFfiEntry);
 ffi_entry!(crate::dom::node_objects::MainThreadFfiEntry);
 ffi_entry!(crate::dom::element_objects::MainThreadFfiEntry);
-ffi_entry!(crate::dom::bindings::MainThreadFfiEntry);
 
 #[cfg(test)]
 mod tests {

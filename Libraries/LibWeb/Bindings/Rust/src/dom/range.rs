@@ -9,8 +9,8 @@
 use ak::Utf16String;
 use libjs_rust::api::MarkedVec;
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, BoundaryPointBesideNode, HookException, RangeCell, RangeContentsMethod, RangeException,
-    SetBoundaryPoints,
+    self as dom_bindings, BoundaryPointBesideNode, HookException, OnMainThread, RangeCell, RangeContentsMethod,
+    RangeException, SetBoundaryPoints,
 };
 use libweb_rust::dom::cssom_view::ClientRect;
 use libweb_rust::dom::node::NodeCell;
@@ -335,19 +335,19 @@ pub(crate) fn create_contextual_fragment(
         true,
     )?;
 
-    create_contextual_fragment_from_compliant_input(&node, &compliant_string, trusted_options, true)
+    create_contextual_fragment_from_compliant_input(&node, cx, &compliant_string, trusted_options, true)
 }
 
 /// The createContextualFragment() method steps that follow the get trusted type compliant input algorithm, given node,
 /// and runScripts for the SetHTMLUnsafeOptions dictionary of compliantOptions.
 fn create_contextual_fragment_from_compliant_input(
     node: &DomNode,
+    cx: impl OnMainThread,
     compliant_string: &Utf16String,
     trusted_options: Option<Ref<TrustedHTMLParserOptions>>,
     run_scripts: bool,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    let node_is_a = |class| unsafe { dom_bindings::node_is_a(node.cell(), class) };
+    let node_is_a = |class| dom_bindings::node_is_a(cx, node.cell(), class);
 
     // 3. Let element be null.
     // 4. If node implements Element, set element to node.
@@ -358,8 +358,8 @@ fn create_contextual_fragment_from_compliant_input(
     let element = if node_is_a(NodeClassId::Element) {
         Some(*node)
     } else if is_text_or_comment {
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::parent_element(node.cell()) }.map(node_of)
+        // SAFETY: The node is wrapped before anything calls into C++.
+        unsafe { dom_bindings::parent_element(cx, node.cell()) }.map(node_of)
     } else {
         None
     };
@@ -372,12 +372,7 @@ fn create_contextual_fragment_from_compliant_input(
     //    namespace.
     // NB: LibWeb checks that element is an html element, which it also is in an XML document.
     let element = match element {
-        Some(element)
-            // SAFETY: The node is live, and the bindings run on the main thread.
-            if !unsafe { dom_bindings::node_is_a(element.cell(), NodeClassId::HTMLHtmlElement) } =>
-        {
-            element
-        }
+        Some(element) if !dom_bindings::node_is_a(cx, element.cell(), NodeClassId::HTMLHtmlElement) => element,
         _ => create_body_element(node)?,
     };
 
@@ -406,10 +401,12 @@ pub unsafe extern "C" fn web_rust_dom_range_create_contextual_fragment(
 ) -> *const NodeCell {
     // SAFETY: C++ gives its reference to the string.
     let string = unsafe { Utf16String::from_raw_owned(string) };
+    // SAFETY: Guaranteed by the caller.
+    let cx = unsafe { dom_bindings::OnMainThreadByContract::new() };
     // 1. Let node be this's start node.
     // SAFETY: The range is live, and the call is made on the main thread.
     let node = node_of(unsafe { dom_bindings::range_start_container(range) });
-    match create_contextual_fragment_from_compliant_input(&node, &string, None, run_scripts) {
+    match create_contextual_fragment_from_compliant_input(&node, cx, &string, None, run_scripts) {
         Ok(fragment) => fragment.cell(),
         Err(_) => core::ptr::null(),
     }

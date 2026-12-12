@@ -26,6 +26,7 @@ use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent};
 use crate::bindings::interface::{InterfaceCell, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::on_main_thread;
 use crate::html::text_track::{ReadinessState, TextTrack, TextTrackKind, TextTrackMode, TrackListEvent};
 use crate::html::text_track_cue::AnyTextTrackCue;
 
@@ -152,6 +153,7 @@ impl TextTrackList {
     }
 
     pub(crate) fn add_track(&self, vm: &Vm, track: Ref<TextTrack>) {
+        let cx = on_main_thread(vm);
         // https://html.spec.whatwg.org/multipage/media.html#list-of-text-tracks
         // The text tracks are sorted as follows:
         // 1. The text tracks corresponding to track element children of the media element, in tree order.
@@ -163,12 +165,11 @@ impl TextTrackList {
             Some(track_element) => tracks
                 .iter()
                 .position(|entry| match entry.track_element() {
-                    // SAFETY: The track elements are live nodes, and this runs on the main thread.
-                    Some(entry_element) => unsafe {
-                        compare_document_position(node_cell(track_element), node_cell(entry_element))
+                    Some(entry_element) => {
+                        compare_document_position(cx, node_cell(track_element), node_cell(entry_element))
                             & DOCUMENT_POSITION_FOLLOWING
                             != 0
-                    },
+                    }
                     None => true,
                 })
                 .unwrap_or(tracks.len()),

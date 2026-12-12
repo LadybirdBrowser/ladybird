@@ -59,7 +59,7 @@ fn set_script_text(this: &DomNode, setter: ScriptTextSetter, value: &Utf16String
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-pub(crate) fn r#async(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+pub(crate) fn r#async(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
     // 1. If this's force async is true, then return true.
     // SAFETY: The node is a live HTML script element.
     if unsafe { dom_bindings::script_element_force_async(this.cell()) } {
@@ -68,36 +68,34 @@ pub(crate) fn r#async(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResul
 
     // 2. If this's async content attribute is present, then return true.
     // 3. Return false.
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::has_attribute(this.cell(), &async_name()) })
+    Ok(dom_bindings::has_attribute(cx, this.cell(), &async_name()))
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-async
-pub(crate) fn set_async(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+pub(crate) fn set_async(this: &DomNode, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     // 1. Set this's force async to false.
     // SAFETY: The node is a live HTML script element.
     unsafe { dom_bindings::set_script_element_force_async(this.cell(), false) };
 
     // 2. If the given value is true, then set this's async content attribute to the empty string.
     // 3. Otherwise, remove this's async content attribute.
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe {
+    {
         if value {
-            dom_bindings::set_reflected_attribute(this.cell(), async_attribute(), Utf16String::default());
+            dom_bindings::set_reflected_attribute(cx, this.cell(), async_attribute(), Utf16String::default());
         } else {
-            dom_bindings::remove_attribute(this.cell(), &async_name());
+            dom_bindings::remove_attribute(cx, this.cell(), &async_name());
         }
     }
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-text
-pub(crate) fn text(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<TrustedScriptOrDOMString> {
+pub(crate) fn text(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<TrustedScriptOrDOMString> {
     // The text attribute's getter must return this script element's child text content.
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(TrustedScriptOrDOMString::DOMString(unsafe {
-        dom_bindings::child_text_content(this.cell())
-    }))
+    Ok(TrustedScriptOrDOMString::DOMString(dom_bindings::child_text_content(
+        cx,
+        this.cell(),
+    )))
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-text-idl-attribute
@@ -170,19 +168,17 @@ pub(crate) fn set_src(
     )?;
 
     // 2. Set this’s src content attribute to value.
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_reflected_attribute(this.cell(), src_attribute(), value) };
+    dom_bindings::set_reflected_attribute(cx, this.cell(), src_attribute(), value);
     Ok(())
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
 pub(crate) fn text_content(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Option<TrustedScriptOrDOMString>> {
     // 1. Return the result of running get text content with this.
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::text_content(this.cell()) }.map(TrustedScriptOrDOMString::DOMString))
+    Ok(dom_bindings::text_content(cx, this.cell()).map(TrustedScriptOrDOMString::DOMString))
 }
 
 /// https://w3c.github.io/trusted-types/dist/spec/#the-textContent-idl-attribute
@@ -241,8 +237,8 @@ pub(crate) fn set_inner_text(
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-blocking
-pub(crate) fn blocking(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    reflected_token_list(this, TokenListAttribute::Blocking)
+pub(crate) fn blocking(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    reflected_token_list(this, cx, TokenListAttribute::Blocking)
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-script-supports

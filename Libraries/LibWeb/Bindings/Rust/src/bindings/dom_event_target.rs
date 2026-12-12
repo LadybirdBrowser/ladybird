@@ -19,6 +19,7 @@ use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
 
 use crate::bindings::conversions::{window_proxy_cell, window_proxy_from_object};
 use crate::bindings::interface::{SecurityCheckType, perform_a_security_check};
+use crate::bindings::world::on_main_thread;
 
 unsafe extern "C" {
     /// The Window of the HTML::WindowProxy, or null if it has none in this process.
@@ -67,6 +68,7 @@ pub(crate) fn this_event_target(
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    let cx = on_main_thread(vm);
     let mut this_value = vm.this_value();
     if this_value.is_nullish() {
         let current_realm = vm.current_realm().expect("a native function runs in a realm");
@@ -76,8 +78,7 @@ pub(crate) fn this_event_target(
         let object = this_value.as_object();
         if let Some(target) = DomEventTarget::of_wrapper(&object) {
             // NB: Of the event targets, only a Window is an object the security check checks.
-            // SAFETY: The target is live, and the bindings run on the main thread.
-            if unsafe { dom_bindings::event_target_is_window(target.cell()) } {
+            if dom_bindings::event_target_is_window(cx, target.cell()) {
                 perform_a_security_check(vm, this_value, identifier, check_type)?;
             }
             return Ok((target, object.shape().realm()));
@@ -151,6 +152,7 @@ pub(crate) fn window_of_this_value(
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<Option<(DomEventTarget, Gc<Realm>)>> {
+    let cx = on_main_thread(vm);
     let current_realm = vm.current_realm().expect("a native function runs in a realm");
     let mut this_value = vm.this_value();
     if this_value.is_nullish() {
@@ -159,8 +161,7 @@ pub(crate) fn window_of_this_value(
     if this_value.is_object() {
         let object = this_value.as_object();
         if let Some(target) = DomEventTarget::of_wrapper(&object)
-            // SAFETY: The target is live, and the bindings run on the main thread.
-            && unsafe { dom_bindings::event_target_is_window(target.cell()) }
+            && dom_bindings::event_target_is_window(cx, target.cell())
         {
             let realm = object.shape().realm();
             // OPTIMIZATION: The relevant settings object of a Window of the current realm is the current settings
@@ -180,6 +181,7 @@ pub(crate) fn window_of_this_value(
 /// stands for the global object of the current realm. https://webidl.spec.whatwg.org/#implementation-check-an-object
 #[inline(always)]
 pub(crate) fn this_global_scope(vm: &Vm, flag: u8, interface: &str) -> ThrowCompletionOr<(DomEventTarget, Gc<Realm>)> {
+    let cx = on_main_thread(vm);
     let mut this_value = vm.this_value();
     if this_value.is_nullish() {
         let current_realm = vm.current_realm().expect("a native function runs in a realm");
@@ -188,8 +190,7 @@ pub(crate) fn this_global_scope(vm: &Vm, flag: u8, interface: &str) -> ThrowComp
     if this_value.is_object() {
         let object = this_value.as_object();
         if let Some(target) = DomEventTarget::of_wrapper(&object)
-            // SAFETY: The target is live, and the bindings run on the thread of its agent.
-            && unsafe { dom_bindings::event_target_has_flag(target.cell(), flag) }
+            && dom_bindings::event_target_has_flag(cx, target.cell(), flag)
         {
             return Ok((target, object.shape().realm()));
         }
@@ -229,6 +230,7 @@ pub(crate) fn this_window_or_remote_window(
     identifier: &str,
     check_type: SecurityCheckType,
 ) -> ThrowCompletionOr<(WindowOrRemoteWindow, Gc<Realm>)> {
+    let cx = on_main_thread(vm);
     let current_realm = vm.current_realm().expect("a native function runs in a realm");
     let mut this_value = vm.this_value();
     if this_value.is_nullish() {
@@ -237,8 +239,7 @@ pub(crate) fn this_window_or_remote_window(
     if this_value.is_object() {
         let object = this_value.as_object();
         if let Some(target) = DomEventTarget::of_wrapper(&object)
-            // SAFETY: The target is live, and the bindings run on the main thread.
-            && unsafe { dom_bindings::event_target_is_window(target.cell()) }
+            && dom_bindings::event_target_is_window(cx, target.cell())
         {
             let realm = object.shape().realm();
             // OPTIMIZATION: See window_of_this_value().

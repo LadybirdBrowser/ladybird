@@ -15,6 +15,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use libjs_rust::api::{EmbedderCell, Gc, Realm, Trace, Vm, wrappable_of};
 use libweb_rust::dom::bindings::{self as dom_bindings, EventTargetCell};
@@ -53,7 +54,10 @@ pub(crate) unsafe fn is_window(wrappable: NonNull<c_void>) -> bool {
     // SAFETY: Guaranteed by the caller, and an event target starts with its EventTargetCell.
     unsafe {
         dom_bindings::wrappable_is_event_target(wrappable)
-            && dom_bindings::event_target_is_window(wrappable.cast::<EventTargetCell>().as_ref())
+            && dom_bindings::event_target_is_window(
+                OnMainThreadByContract::new(),
+                wrappable.cast::<EventTargetCell>().as_ref(),
+            )
     }
 }
 

@@ -27,6 +27,7 @@ use crate::bindings::interface::report_an_exception_to_global_object;
 use crate::bindings::lent_string::LentUtf16FlyString;
 use crate::bindings::promise::exception_value;
 use crate::bindings::world;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
 use crate::html::custom_element_registry::{CustomElementDefinition, definition_from_abi};
 
@@ -173,6 +174,7 @@ fn upgrade_an_element(
     definition_ptr: *mut c_void,
     definition: &CustomElementDefinition,
 ) -> ThrowCompletionOr<()> {
+    let cx = on_main_thread(vm);
     let element_ptr = cell_ptr(element);
 
     // 1. If element's custom element state is not "undefined" or "uncustomized", then return.
@@ -205,8 +207,8 @@ fn upgrade_an_element(
         //    "NotSupportedError" DOMException.
         // SAFETY: An element is a live node.
         let element_node = unsafe { DomNode::from_ptr(element_ptr) }.expect("an element is a node");
-        // SAFETY: The element is live, and the bindings run on the main thread.
-        if definition.disable_shadow() && unsafe { dom_bindings::shadow_root(element_node.cell()) }.is_some() {
+        // SAFETY: Only whether the element has a shadow root is read.
+        if definition.disable_shadow() && unsafe { dom_bindings::shadow_root(cx, element_node.cell()) }.is_some() {
             // SAFETY: The element is a live node.
             let realm = document_relevant_realm(unsafe { web_html_node_document(element_ptr) });
             return Err(not_supported_error(

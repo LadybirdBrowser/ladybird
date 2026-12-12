@@ -13,7 +13,7 @@ use std::sync::Arc;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, TreeLink, XmlSerializationException,
+    self as dom_bindings, ElementNamePart, HookException, OnMainThread, TreeLink, XmlSerializationException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -139,33 +139,30 @@ impl InsertionOptions {
     }
 }
 
-fn is_element(node: &DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::node_is_a(node.cell(), NodeClassId::Element) }
+fn is_element(node: &DomNode, cx: impl OnMainThread) -> bool {
+    dom_bindings::node_is_a(cx, node.cell(), NodeClassId::Element)
 }
 
-fn is_html_html_element(node: &DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::node_is_a(node.cell(), NodeClassId::HTMLHtmlElement) }
+fn is_html_html_element(node: &DomNode, cx: impl OnMainThread) -> bool {
+    dom_bindings::node_is_a(cx, node.cell(), NodeClassId::HTMLHtmlElement)
 }
 
-fn is_template_element(node: &DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::node_is_a(node.cell(), NodeClassId::HTMLTemplateElement) }
+fn is_template_element(node: &DomNode, cx: impl OnMainThread) -> bool {
+    dom_bindings::node_is_a(cx, node.cell(), NodeClassId::HTMLTemplateElement)
 }
 
 /// The host of a DocumentFragment node.
-fn host(fragment: &DomNode) -> Option<DomNode> {
-    // SAFETY: The node is a live DocumentFragment node, and the bindings run on the main thread.
-    unsafe { dom_bindings::document_fragment_host(fragment.cell()) }.map(node_of)
+fn host(fragment: &DomNode, cx: impl OnMainThread) -> Option<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    unsafe { dom_bindings::document_fragment_host(cx, fragment.cell()) }.map(node_of)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#target-for-html-insertion
-pub(crate) fn target_for_html_insertion(element: &DomNode) -> DomNode {
+pub(crate) fn target_for_html_insertion(element: &DomNode, cx: impl OnMainThread) -> DomNode {
     // 1. If element is a template element, then return element's template contents.
-    if is_template_element(element) {
-        // SAFETY: The node is a live template element, and the bindings run on the main thread.
-        return node_of(unsafe { dom_bindings::template_contents(element.cell()) });
+    if is_template_element(element, cx) {
+        // SAFETY: The node is wrapped before anything calls into C++.
+        return node_of(unsafe { dom_bindings::template_contents(cx, element.cell()) });
     }
 
     // 2. Return element.
@@ -173,10 +170,10 @@ pub(crate) fn target_for_html_insertion(element: &DomNode) -> DomNode {
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parent-for-html-insertion
-pub(crate) fn parent_for_html_insertion(node: &DomNode) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn parent_for_html_insertion(node: &DomNode, cx: impl OnMainThread) -> WebIdlResult<Option<DomNode>> {
     // 1. Let parent be node's parent.
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    let parent = unsafe { dom_bindings::tree_link(node.cell(), TreeLink::Parent) }.map(node_of);
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let parent = unsafe { dom_bindings::tree_link(cx, node.cell(), TreeLink::Parent) }.map(node_of);
 
     // 2. If parent is null, then return null.
     let Some(parent) = parent else {
@@ -184,7 +181,7 @@ pub(crate) fn parent_for_html_insertion(node: &DomNode) -> WebIdlResult<Option<D
     };
 
     // 3. If parent is a template element, then throw a "HierarchyRequestError" DOMException.
-    if is_template_element(&parent) {
+    if is_template_element(&parent, cx) {
         return Err(dom_exception(
             "HierarchyRequestError",
             "Cannot insert HTML into the children of a template element",
@@ -192,11 +189,10 @@ pub(crate) fn parent_for_html_insertion(node: &DomNode) -> WebIdlResult<Option<D
     }
 
     // 4. If parent is an Element, or a DocumentFragment with a non-null host, then return parent.
-    if is_element(&parent) {
+    if is_element(&parent, cx) {
         return Ok(Some(parent));
     }
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    if unsafe { dom_bindings::node_is_a(parent.cell(), NodeClassId::DocumentFragment) } && host(&parent).is_some() {
+    if dom_bindings::node_is_a(cx, parent.cell(), NodeClassId::DocumentFragment) && host(&parent, cx).is_some() {
         return Ok(Some(parent));
     }
 
@@ -210,28 +206,29 @@ pub(crate) fn parent_for_html_insertion(node: &DomNode) -> WebIdlResult<Option<D
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#set-and-filter-html
 pub(crate) fn filter_and_set_html(
     target: &DomNode,
+    cx: impl OnMainThread,
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
 ) -> WebIdlResult<()> {
-    filter_and_set_html_with_fast_path(target, html, options, mode, FragmentFastPath::Allow)
+    filter_and_set_html_with_fast_path(target, cx, html, options, mode, FragmentFastPath::Allow)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#set-and-filter-html
 pub(crate) fn filter_and_set_html_with_fast_path(
     target: &DomNode,
+    cx: impl OnMainThread,
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
     fast_path: FragmentFastPath,
 ) -> WebIdlResult<()> {
     // 1. Let fragment be the result of parsing HTML for insertion given target, html, options, and mode.
-    let fragment = parse_html_for_insertion(target, html, options, mode, fast_path)?;
+    let fragment = parse_html_for_insertion(target, cx, html, options, mode, fast_path)?;
 
     // 2. If fragment is non-null, then replace all with fragment within target.
     if let Some(fragment) = fragment {
-        // SAFETY: The nodes are live, and the bindings run on the main thread.
-        unsafe { dom_bindings::replace_all(target.cell(), Some(fragment.cell())) };
+        dom_bindings::replace_all(cx, target.cell(), Some(fragment.cell()));
     }
 
     Ok(())
@@ -240,13 +237,14 @@ pub(crate) fn filter_and_set_html_with_fast_path(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#filter-and-pre-insert-html
 pub(crate) fn filter_and_pre_insert_html(
     parent: &DomNode,
+    cx: impl OnMainThread,
     child: Option<&DomNode>,
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
 ) -> WebIdlResult<()> {
     // 1. If parent is an html element, then throw a "HierarchyRequestError" DOMException.
-    if is_html_html_element(parent) {
+    if is_html_html_element(parent, cx) {
         return Err(dom_exception(
             "HierarchyRequestError",
             "Cannot insert HTML into an html element",
@@ -254,12 +252,16 @@ pub(crate) fn filter_and_pre_insert_html(
     }
 
     // 2. Let fragment be the result of parsing HTML for insertion given parent, html, options, and mode.
-    let fragment = parse_html_for_insertion(parent, html, options, mode, FragmentFastPath::Allow)?;
+    let fragment = parse_html_for_insertion(parent, cx, html, options, mode, FragmentFastPath::Allow)?;
 
     // 3. If fragment is non-null, then pre-insert fragment into parent before child.
     if let Some(fragment) = fragment {
-        // SAFETY: The nodes are live, and the bindings run on the main thread.
-        check_validity(unsafe { dom_bindings::pre_insert(parent.cell(), fragment.cell(), child.map(DomNode::cell)) })?;
+        check_validity(dom_bindings::pre_insert(
+            cx,
+            parent.cell(),
+            fragment.cell(),
+            child.map(DomNode::cell),
+        ))?;
     }
 
     Ok(())
@@ -268,13 +270,14 @@ pub(crate) fn filter_and_pre_insert_html(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#filter-and-replace-with-html
 pub(crate) fn filter_and_replace_with_html(
     parent: &DomNode,
+    cx: impl OnMainThread,
     node: &DomNode,
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
 ) -> WebIdlResult<()> {
     // 1. If parent is an html element, then throw a "HierarchyRequestError" DOMException.
-    if is_html_html_element(parent) {
+    if is_html_html_element(parent, cx) {
         return Err(dom_exception(
             "HierarchyRequestError",
             "Cannot insert HTML into an html element",
@@ -282,12 +285,16 @@ pub(crate) fn filter_and_replace_with_html(
     }
 
     // 2. Let fragment be the result of parsing HTML for insertion given parent, html, options, and mode.
-    let fragment = parse_html_for_insertion(parent, html, options, mode, FragmentFastPath::Allow)?;
+    let fragment = parse_html_for_insertion(parent, cx, html, options, mode, FragmentFastPath::Allow)?;
 
     // 3. If fragment is non-null, then replace node with fragment within parent.
     if let Some(fragment) = fragment {
-        // SAFETY: The nodes are live, and the bindings run on the main thread.
-        check_validity(unsafe { dom_bindings::replace_child(parent.cell(), fragment.cell(), node.cell()) })?;
+        check_validity(dom_bindings::replace_child(
+            cx,
+            parent.cell(),
+            fragment.cell(),
+            node.cell(),
+        ))?;
     }
 
     Ok(())
@@ -296,6 +303,7 @@ pub(crate) fn filter_and_replace_with_html(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-for-insertion
 fn parse_html_for_insertion(
     target: &DomNode,
+    cx: impl OnMainThread,
     html: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
@@ -304,18 +312,17 @@ fn parse_html_for_insertion(
     // 1. If mode is Safe:
     if mode == FragmentParserMode::Safe {
         // 1. Let context be the parser context element given target.
-        let context = determine_the_parser_context_element(target);
+        let context = determine_the_parser_context_element(target, cx);
 
         // 2. If all of the following are true:
         //    - context's local name is "script"; and
         //    - context's namespace is the HTML namespace or the SVG namespace,
         //    then return null.
-        // SAFETY: The node is a live element, and the bindings run on the main thread.
-        let (local_name, namespace) = unsafe {
+        let (local_name, namespace) = {
             (
-                dom_bindings::element_name_part(context.cell(), ElementNamePart::LocalName)
+                dom_bindings::element_name_part(cx, context.cell(), ElementNamePart::LocalName)
                     .expect("an element has a local name"),
-                dom_bindings::element_name_part(context.cell(), ElementNamePart::Namespace),
+                dom_bindings::element_name_part(cx, context.cell(), ElementNamePart::Namespace),
             )
         };
         if Utf16View::of_fly_string(&local_name) == "script"
@@ -333,9 +340,9 @@ fn parse_html_for_insertion(
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#determine-the-parser-context-element
-fn determine_the_parser_context_element(target: &DomNode) -> DomNode {
+fn determine_the_parser_context_element(target: &DomNode, cx: impl OnMainThread) -> DomNode {
     // 1. If target is an Element, then return target.
-    if is_element(target) {
+    if is_element(target, cx) {
         return *target;
     }
 
@@ -343,7 +350,7 @@ fn determine_the_parser_context_element(target: &DomNode) -> DomNode {
     // NOTE: Container methods are only exposed on Element and ShadowRoot, and child-node methods validate the parent
     //       via parent for HTML insertion or parent for HTML streaming.
     // 3. Return target's host.
-    host(target).expect("the target is an element or has a host")
+    host(target, cx).expect("the target is an element or has a host")
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parsing-algorithm-steps
@@ -501,6 +508,7 @@ pub(crate) fn get_trusted_type_compliant_input_for_legacy_sink(
 ///     is node.
 pub(crate) fn fragment_serializing_algorithm_steps(
     node: &DomNode,
+    cx: impl OnMainThread,
     require_well_formed: bool,
     outer: bool,
 ) -> WebIdlResult<Utf16String> {
@@ -508,14 +516,18 @@ pub(crate) fn fragment_serializing_algorithm_steps(
     // 2. If context document is an HTML document, return the result of HTML fragment serialization algorithm with
     //    node, false, and « ».
     if !is_in_xml_document(node) {
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        return Ok(unsafe { dom_bindings::html_fragment_serialization(node.cell(), false, &[], outer) });
+        return Ok(dom_bindings::html_fragment_serialization(
+            cx,
+            node.cell(),
+            false,
+            &[],
+            outer,
+        ));
     }
 
     // 3. Return the XML serialization of node given require well-formed.
     // NB: Without outer, LibWeb concatenates the XML serializations of the children of node.
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::fragment_xml_serialization(node.cell(), require_well_formed, !outer) }
+    dom_bindings::fragment_xml_serialization(cx, node.cell(), require_well_formed, !outer)
         .map_err(xml_serialization_exception)
 }
 
@@ -569,6 +581,7 @@ fn xml_serialization_exception(exception: XmlSerializationException) -> Exceptio
 /// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
 pub(crate) fn html_fragment_serialization(
     node: &DomNode,
+    cx: impl OnMainThread,
     serializable_shadow_roots: bool,
     shadow_roots: &[CppInterface],
 ) -> Utf16String {
@@ -578,6 +591,5 @@ pub(crate) fn html_fragment_serialization(
         // SAFETY: The wrapper of a node wraps its live cell.
         .map(|shadow_root| unsafe { shadow_root.cell_ptr().cast::<NodeCell>().as_ref() })
         .collect();
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    unsafe { dom_bindings::html_fragment_serialization(node.cell(), serializable_shadow_roots, &shadow_roots, false) }
+    dom_bindings::html_fragment_serialization(cx, node.cell(), serializable_shadow_roots, &shadow_roots, false)
 }

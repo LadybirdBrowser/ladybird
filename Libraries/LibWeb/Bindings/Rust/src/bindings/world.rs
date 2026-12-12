@@ -43,6 +43,7 @@ use libjs_rust::api::{
     self as raw, Array, Gc, MarkedVec, PropertyKey, ThrowCompletionOr, Trace, Visitor, Vm,
     create_iterator_result_object,
 };
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use crate::bindings::conversions::{ByteString, CppInterface, ToJs, UsvString};
 use crate::bindings::dom_node::{DomNode, wrap_node};
@@ -160,6 +161,17 @@ impl<'w> BrandedCallContext<'w> {
         &self.call_context
     }
 }
+
+/// The proof that a call that holds `_vm` runs on the main thread: a VM is neither Send nor Sync, so it is reached only
+/// on the thread that owns it, the main thread of the agent, whose DOM the bindings reach.
+pub(crate) fn on_main_thread(_vm: &Vm) -> OnMainThreadByContract {
+    // SAFETY: See above.
+    unsafe { OnMainThreadByContract::new() }
+}
+
+// SAFETY: A context borrows the VM of the call, which is neither Send nor Sync, so it exists only on the thread that
+//         owns the VM: the main thread of the agent, whose DOM the bindings reach.
+unsafe impl libweb_rust::dom::bindings::OnMainThread for &BrandedCallContext<'_> {}
 
 impl CallContext<'_> {
     /// Runs the steps with a context of the same realm whose values carry a brand that no other call has.

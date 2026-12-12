@@ -108,7 +108,7 @@ mod members {
     /// https://w3c.github.io/uievents/#dom-uievent-inituievent
     pub(crate) fn init_ui_event(
         this: &CppInterface,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         type_arg: Utf16String,
         bubbles_arg: bool,
         cancelable_arg: bool,
@@ -119,8 +119,7 @@ mod members {
         let this = event(this);
 
         // 1. If this’s dispatch flag is set, then return.
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        if unsafe { dom_bindings::event_boolean(this.cell(), EventBoolean::Dispatch) } {
+        if dom_bindings::event_boolean(cx, this.cell(), EventBoolean::Dispatch) {
             return Ok(());
         }
 

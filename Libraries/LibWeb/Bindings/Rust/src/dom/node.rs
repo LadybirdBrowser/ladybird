@@ -30,16 +30,14 @@ use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_c
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
 #[inline(always)]
-pub(crate) fn node_type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::node_type(this.cell()) })
+pub(crate) fn node_type(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
+    Ok(dom_bindings::node_type(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isconnected
 #[inline(always)]
-pub(crate) fn is_connected(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::is_connected(this.cell()) })
+pub(crate) fn is_connected(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::is_connected(cx, this.cell()))
 }
 
 /// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
@@ -51,21 +49,21 @@ pub(crate) fn node_of(cell: &NodeCell) -> DomNode {
 
 /// https://dom.spec.whatwg.org/#dom-node-ownerdocument
 #[inline(always)]
-pub(crate) fn owner_document(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::owner_document(this.cell()) }.map(node_of))
+pub(crate) fn owner_document(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::owner_document(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-getrootnode
 #[inline(always)]
 pub(crate) fn get_root_node(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     options: GetRootNodeOptions,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
+    // SAFETY: The node is wrapped before anything calls into C++.
     Ok(node_of(unsafe {
-        dom_bindings::get_root_node(this.cell(), options.composed)
+        dom_bindings::get_root_node(cx, this.cell(), options.composed)
     }))
 }
 
@@ -76,8 +74,8 @@ pub(crate) struct GetRootNodeOptions {
 
 /// https://dom.spec.whatwg.org/#dom-node-parentnode
 #[inline(always)]
-pub(crate) fn parent_node(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(tree_link(this, TreeLink::Parent))
+pub(crate) fn parent_node(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(tree_link(this, cx, TreeLink::Parent))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-childnodes
@@ -89,57 +87,59 @@ pub(crate) fn child_nodes(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdl
 
 /// https://dom.spec.whatwg.org/#dom-node-firstchild
 #[inline(always)]
-pub(crate) fn first_child(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(tree_link(this, TreeLink::FirstChild))
+pub(crate) fn first_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(tree_link(this, cx, TreeLink::FirstChild))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-lastchild
 #[inline(always)]
-pub(crate) fn last_child(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(tree_link(this, TreeLink::LastChild))
+pub(crate) fn last_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(tree_link(this, cx, TreeLink::LastChild))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-previoussibling
 #[inline(always)]
-pub(crate) fn previous_sibling(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(tree_link(this, TreeLink::PreviousSibling))
+pub(crate) fn previous_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(tree_link(this, cx, TreeLink::PreviousSibling))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nextsibling
 #[inline(always)]
-pub(crate) fn next_sibling(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(tree_link(this, TreeLink::NextSibling))
+pub(crate) fn next_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(tree_link(this, cx, TreeLink::NextSibling))
 }
 
 #[inline(always)]
-pub(crate) fn tree_link(this: &DomNode, link: TreeLink) -> Option<DomNode> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::tree_link(this.cell(), link) }.map(node_of)
+pub(crate) fn tree_link(this: &DomNode, cx: &BrandedCallContext<'_>, link: TreeLink) -> Option<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    unsafe { dom_bindings::tree_link(cx, this.cell(), link) }.map(node_of)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-parentelement
 #[inline(always)]
-pub(crate) fn parent_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::parent_element(this.cell()) }.map(node_of))
+pub(crate) fn parent_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::parent_element(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-haschildnodes
 #[inline(always)]
-pub(crate) fn has_child_nodes(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::has_child_nodes(this.cell()) })
+pub(crate) fn has_child_nodes(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::has_child_nodes(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isequalnode
 #[inline(always)]
 pub(crate) fn is_equal_node(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     other_node: Option<DomNode>,
 ) -> WebIdlResult<bool> {
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::is_equal_node(this.cell(), other_node.as_ref().map(DomNode::cell)) })
+    Ok(dom_bindings::is_equal_node(
+        cx,
+        this.cell(),
+        other_node.as_ref().map(DomNode::cell),
+    ))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-issamenode
@@ -157,78 +157,77 @@ pub(crate) fn is_same_node(
 #[inline(always)]
 pub(crate) fn compare_document_position(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     other: DomNode,
 ) -> WebIdlResult<u16> {
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::compare_document_position(this.cell(), other.cell()) })
+    Ok(dom_bindings::compare_document_position(cx, this.cell(), other.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-contains
 #[inline(always)]
-pub(crate) fn contains(this: &DomNode, _: &BrandedCallContext<'_>, other: Option<DomNode>) -> WebIdlResult<bool> {
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::contains(this.cell(), other.as_ref().map(DomNode::cell)) })
+pub(crate) fn contains(this: &DomNode, cx: &BrandedCallContext<'_>, other: Option<DomNode>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::contains(
+        cx,
+        this.cell(),
+        other.as_ref().map(DomNode::cell),
+    ))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-firstelementchild
 #[inline(always)]
-pub(crate) fn first_element_child(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::first_element_child(this.cell()) }.map(node_of))
+pub(crate) fn first_element_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::first_element_child(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-lastelementchild
 #[inline(always)]
-pub(crate) fn last_element_child(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::last_element_child(this.cell()) }.map(node_of))
+pub(crate) fn last_element_child(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::last_element_child(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
 #[inline(always)]
-pub(crate) fn child_element_count(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::child_element_count(this.cell()) })
+pub(crate) fn child_element_count(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::child_element_count(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nonelementparentnode-getelementbyid
 #[inline(always)]
 pub(crate) fn get_element_by_id(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     element_id: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::get_element_by_id(this.cell(), &element_id) }.map(node_of))
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::get_element_by_id(cx, this.cell(), &element_id) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-previouselementsibling
 #[inline(always)]
-pub(crate) fn previous_element_sibling(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::previous_element_sibling(this.cell()) }.map(node_of))
+pub(crate) fn previous_element_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::previous_element_sibling(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-nondocumenttypechildnode-nextelementsibling
 #[inline(always)]
-pub(crate) fn next_element_sibling(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::next_element_sibling(this.cell()) }.map(node_of))
+pub(crate) fn next_element_sibling(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::next_element_sibling(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodename
 #[inline(always)]
-pub(crate) fn node_name(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::node_name(this.cell()) })
+pub(crate) fn node_name(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::node_name(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
 #[inline(always)]
-pub(crate) fn text_content(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::text_content(this.cell()) })
+pub(crate) fn text_content(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(dom_bindings::text_content(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
@@ -240,7 +239,7 @@ pub(crate) fn set_text_content(
 ) -> WebIdlResult<()> {
     let mut exception = HookException::new();
     // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::set_text_content(this.cell(), value.as_ref(), &mut exception) } {
+    if !unsafe { dom_bindings::set_text_content(cx, this.cell(), value.as_ref(), &mut exception) } {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(())
@@ -248,9 +247,8 @@ pub(crate) fn set_text_content(
 
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
 #[inline(always)]
-pub(crate) fn node_value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::node_value(this.cell()) })
+pub(crate) fn node_value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(dom_bindings::node_value(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
@@ -262,7 +260,7 @@ pub(crate) fn set_node_value(
 ) -> WebIdlResult<()> {
     let mut exception = HookException::new();
     // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::set_node_value(this.cell(), value.as_ref(), &mut exception) } {
+    if !unsafe { dom_bindings::set_node_value(cx, this.cell(), value.as_ref(), &mut exception) } {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(())
@@ -270,9 +268,8 @@ pub(crate) fn set_node_value(
 
 /// https://dom.spec.whatwg.org/#dom-node-normalize
 #[inline(always)]
-pub(crate) fn normalize(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::normalize(this.cell()) };
+pub(crate) fn normalize(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    dom_bindings::normalize(cx, this.cell());
     Ok(())
 }
 
@@ -281,7 +278,7 @@ pub(crate) fn normalize(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRes
 pub(crate) fn clone_node(this: &DomNode, cx: &BrandedCallContext<'_>, subtree: bool) -> WebIdlResult<DomNode> {
     let mut exception = HookException::new();
     // SAFETY: The node is live, the slot holds no exception, and the bindings run on the main thread.
-    match unsafe { dom_bindings::clone_node(this.cell(), subtree, &mut exception) } {
+    match unsafe { dom_bindings::clone_node(cx, this.cell(), subtree, &mut exception) } {
         Ok(copy) => Ok(node_of(copy)),
         Err(CloneNodeError::IsAShadowRoot) => Err(dom_exception("NotSupportedError", "Cannot clone shadow root")),
         Err(CloneNodeError::Append(validity)) => Err(validity_exception(validity)),
@@ -293,58 +290,58 @@ pub(crate) fn clone_node(this: &DomNode, cx: &BrandedCallContext<'_>, subtree: b
 #[inline(always)]
 pub(crate) fn lookup_prefix(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
 ) -> WebIdlResult<Option<Utf16String>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::lookup_prefix(this.cell(), namespace.as_ref()) })
+    Ok(dom_bindings::lookup_prefix(cx, this.cell(), namespace.as_ref()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
 #[inline(always)]
 pub(crate) fn lookup_namespace_uri(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     prefix: Option<Utf16String>,
 ) -> WebIdlResult<Option<Utf16String>> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::lookup_namespace_uri(this.cell(), prefix.as_ref()) })
+    Ok(dom_bindings::lookup_namespace_uri(cx, this.cell(), prefix.as_ref()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
 #[inline(always)]
 pub(crate) fn is_default_namespace(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
 ) -> WebIdlResult<bool> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::is_default_namespace(this.cell(), namespace.as_ref()) })
+    Ok(dom_bindings::is_default_namespace(cx, this.cell(), namespace.as_ref()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-insertbefore
 #[inline(always)]
 pub(crate) fn insert_before(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     node: DomNode,
     child: Option<DomNode>,
 ) -> WebIdlResult<DomNode> {
     // The insertBefore(node, child) method steps are to return the result of pre-inserting node into this before
     // child.
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    check_validity(unsafe { dom_bindings::pre_insert(this.cell(), node.cell(), child.as_ref().map(DomNode::cell)) })?;
+    check_validity(dom_bindings::pre_insert(
+        cx,
+        this.cell(),
+        node.cell(),
+        child.as_ref().map(DomNode::cell),
+    ))?;
     Ok(node)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-appendchild
 #[inline(always)]
-pub(crate) fn append_child(this: &DomNode, _: &BrandedCallContext<'_>, node: DomNode) -> WebIdlResult<DomNode> {
+pub(crate) fn append_child(this: &DomNode, cx: &BrandedCallContext<'_>, node: DomNode) -> WebIdlResult<DomNode> {
     // The appendChild(node) method steps are to return the result of appending node to this.
     // https://dom.spec.whatwg.org/#concept-node-append
     // To append a node to a parent, pre-insert node into parent before null.
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    check_validity(unsafe { dom_bindings::pre_insert(this.cell(), node.cell(), None) })?;
+    check_validity(dom_bindings::pre_insert(cx, this.cell(), node.cell(), None))?;
     Ok(node)
 }
 
@@ -352,22 +349,20 @@ pub(crate) fn append_child(this: &DomNode, _: &BrandedCallContext<'_>, node: Dom
 #[inline(always)]
 pub(crate) fn replace_child(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     node: DomNode,
     child: DomNode,
 ) -> WebIdlResult<DomNode> {
     // The replaceChild(node, child) method steps are to return the result of replacing child with node within this.
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    check_validity(unsafe { dom_bindings::replace_child(this.cell(), node.cell(), child.cell()) })?;
+    check_validity(dom_bindings::replace_child(cx, this.cell(), node.cell(), child.cell()))?;
     Ok(child)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-removechild
 #[inline(always)]
-pub(crate) fn remove_child(this: &DomNode, _: &BrandedCallContext<'_>, child: DomNode) -> WebIdlResult<DomNode> {
+pub(crate) fn remove_child(this: &DomNode, cx: &BrandedCallContext<'_>, child: DomNode) -> WebIdlResult<DomNode> {
     // The removeChild(child) method steps are to return the result of pre-removing child from this.
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::pre_remove(this.cell(), child.cell()) } {
+    if !dom_bindings::pre_remove(cx, this.cell(), child.cell()) {
         return Err(dom_exception("NotFoundError", "Child does not belong to this node"));
     }
     Ok(child)
@@ -378,8 +373,8 @@ pub(crate) fn remove_child(this: &DomNode, _: &BrandedCallContext<'_>, child: Do
     ladybird_gc_lints,
     expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
 )]
-pub(crate) fn prepend(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::Prepend, &nodes)
+pub(crate) fn prepend(this: &DomNode, cx: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::Prepend, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-append
@@ -387,8 +382,8 @@ pub(crate) fn prepend(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<Nod
     ladybird_gc_lints,
     expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
 )]
-pub(crate) fn append(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::Append, &nodes)
+pub(crate) fn append(this: &DomNode, cx: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::Append, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-replacechildren
@@ -398,10 +393,10 @@ pub(crate) fn append(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<Node
 )]
 pub(crate) fn replace_children(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     nodes: Vec<NodeOrDOMString>,
 ) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceChildren, &nodes)
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::ReplaceChildren, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-before
@@ -409,8 +404,8 @@ pub(crate) fn replace_children(
     ladybird_gc_lints,
     expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
 )]
-pub(crate) fn before(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::Before, &nodes)
+pub(crate) fn before(this: &DomNode, cx: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::Before, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-after
@@ -418,8 +413,8 @@ pub(crate) fn before(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<Node
     ladybird_gc_lints,
     expect(gc_container_on_stack, reason = "the arguments of the call keep the nodes alive")
 )]
-pub(crate) fn after(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::After, &nodes)
+pub(crate) fn after(this: &DomNode, cx: &BrandedCallContext<'_>, nodes: Vec<NodeOrDOMString>) -> WebIdlResult<()> {
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::After, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-replacewith
@@ -429,17 +424,16 @@ pub(crate) fn after(this: &DomNode, _: &BrandedCallContext<'_>, nodes: Vec<NodeO
 )]
 pub(crate) fn replace_with(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     nodes: Vec<NodeOrDOMString>,
 ) -> WebIdlResult<()> {
-    insert_nodes_or_strings(this, NodesOrStringsMethod::ReplaceWith, &nodes)
+    insert_nodes_or_strings(this, cx, NodesOrStringsMethod::ReplaceWith, &nodes)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-remove
 #[inline(always)]
-pub(crate) fn remove(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::remove_from_parent(this.cell()) };
+pub(crate) fn remove(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    dom_bindings::remove_from_parent(cx, this.cell());
     Ok(())
 }
 
@@ -458,19 +452,20 @@ pub(crate) fn base_uri(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResu
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-beforehtml
 pub(crate) fn before_html(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     html: Utf16String,
     options: SetHTMLOptions,
 ) -> WebIdlResult<()> {
     // 1. Let parent be the parent for HTML insertion given this.
     // 2. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 3. Filter and pre-insert HTML given parent, this, html, options, and Safe.
     filter_and_pre_insert_html(
         &parent,
+        cx,
         Some(this),
         &html,
         InsertionOptions::SetHTML(options),
@@ -481,20 +476,21 @@ pub(crate) fn before_html(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-afterhtml
 pub(crate) fn after_html(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     html: Utf16String,
     options: SetHTMLOptions,
 ) -> WebIdlResult<()> {
     // 1. Let parent be the parent for HTML insertion given this.
     // 2. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 3. Filter and pre-insert HTML given parent, this's next sibling, html, options, and Safe.
     filter_and_pre_insert_html(
         &parent,
-        tree_link(this, TreeLink::NextSibling).as_ref(),
+        cx,
+        tree_link(this, cx, TreeLink::NextSibling).as_ref(),
         &html,
         InsertionOptions::SetHTML(options),
         FragmentParserMode::Safe,
@@ -504,19 +500,20 @@ pub(crate) fn after_html(
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-nondocumenttypechildnode-replacewithhtml
 pub(crate) fn replace_with_html(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     html: Utf16String,
     options: SetHTMLOptions,
 ) -> WebIdlResult<()> {
     // 1. Let parent be the parent for HTML insertion given this.
     // 2. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 3. Filter and replace with HTML given parent, this, html, options, and Safe.
     filter_and_replace_with_html(
         &parent,
+        cx,
         this,
         &html,
         InsertionOptions::SetHTML(options),
@@ -545,13 +542,14 @@ pub(crate) fn before_html_unsafe(
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 4. Filter and pre-insert HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
     filter_and_pre_insert_html(
         &parent,
+        cx,
         Some(this),
         &compliant_html,
         compliant_options.into(),
@@ -580,14 +578,15 @@ pub(crate) fn after_html_unsafe(
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 4. Filter and pre-insert HTML given parent, this's next sibling, compliantHTML, compliantOptions, and Unsafe.
     filter_and_pre_insert_html(
         &parent,
-        tree_link(this, TreeLink::NextSibling).as_ref(),
+        cx,
+        tree_link(this, cx, TreeLink::NextSibling).as_ref(),
         &compliant_html,
         compliant_options.into(),
         FragmentParserMode::Unsafe,
@@ -615,13 +614,14 @@ pub(crate) fn replace_with_html_unsafe(
 
     // 2. Let parent be the parent for HTML insertion given this.
     // 3. If parent is null, then return.
-    let Some(parent) = parent_for_html_insertion(this)? else {
+    let Some(parent) = parent_for_html_insertion(this, cx)? else {
         return Ok(());
     };
 
     // 4. Filter and replace with HTML given parent, this, compliantHTML, compliantOptions, and Unsafe.
     filter_and_replace_with_html(
         &parent,
+        cx,
         this,
         &compliant_html,
         compliant_options.into(),

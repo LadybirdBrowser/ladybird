@@ -63,26 +63,25 @@ fn node_of(node: CppInterface) -> DomNode {
 }
 
 /// Whether `node` is a DocumentType or Attr node.
-fn is_document_type_or_attr(node: &DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    let node_type = unsafe { dom_bindings::node_type(node.cell()) };
+fn is_document_type_or_attr(node: &DomNode, cx: &BrandedCallContext<'_>) -> bool {
+    let node_type = dom_bindings::node_type(cx, node.cell());
     node_type == DOCUMENT_TYPE_NODE || node_type == ATTRIBUTE_NODE
 }
 
 /// https://dom.spec.whatwg.org/#dom-staticrange-staticrange
-pub(crate) fn construct(_: &BrandedCallContext<'_>, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
+pub(crate) fn construct(cx: &BrandedCallContext<'_>, init: StaticRangeInit) -> WebIdlResult<ConstructedCppCell> {
     let start_container = node_of(init.start_container);
     let end_container = node_of(init.end_container);
 
     // 1. If init["startContainer"] or init["endContainer"] is a DocumentType or Attr node, then throw an
     //    "InvalidNodeTypeError" DOMException.
-    if is_document_type_or_attr(&start_container) {
+    if is_document_type_or_attr(&start_container, cx) {
         return Err(dom_exception(
             "InvalidNodeTypeError",
             "startContainer cannot be a DocumentType or Attribute node.",
         ));
     }
-    if is_document_type_or_attr(&end_container) {
+    if is_document_type_or_attr(&end_container, cx) {
         return Err(dom_exception(
             "InvalidNodeTypeError",
             "endContainer cannot be a DocumentType or Attribute node.",

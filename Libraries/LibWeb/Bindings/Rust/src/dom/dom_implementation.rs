@@ -28,13 +28,13 @@ fn associated_document(this: &CppInterface) -> &NodeCell {
 /// https://dom.spec.whatwg.org/#dom-domimplementation-createdocumenttype
 pub(crate) fn create_document_type(
     this: &CppInterface,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     name: Utf16String,
     public_id: Utf16String,
     system_id: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The document is live, and the bindings run on the main thread.
-    match unsafe { dom_bindings::create_document_type(associated_document(this), &name, public_id, system_id) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::create_document_type(cx, associated_document(this), &name, public_id, system_id) } {
         Some(doctype) => Ok(node_of(doctype)),
         None => Err(dom_exception("InvalidCharacterError", "Invalid doctype name")),
     }

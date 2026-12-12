@@ -23,8 +23,8 @@ pub(crate) fn construct(cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
     // The new DocumentFragment() constructor steps are to set this's node document to current global object's
     // associated Document.
     let document = current_global_object_associated_document(cx);
-    // SAFETY: The document is live, and the bindings run on the main thread.
-    let node = unsafe { dom_bindings::create_document_fragment(document.cell()) };
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let node = unsafe { dom_bindings::create_document_fragment(cx, document.cell()) };
     // SAFETY: The new node is live, and is held on the stack from here on.
     Ok(unsafe { DomNode::from_cell(node) })
 }

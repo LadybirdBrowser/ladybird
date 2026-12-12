@@ -23,9 +23,8 @@ pub(crate) use super::hyperlink_element_utils::{
 pub(crate) use super::hyperlink_element_utils::{href, set_href};
 
 /// https://html.spec.whatwg.org/multipage/image-maps.html#dom-area-rellist
-pub(crate) fn rel_list(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    // SAFETY: The node is a live area element, and the bindings run on the main thread.
-    let list = unsafe { dom_bindings::hyperlink_element_rel_list(this.cell()) };
+pub(crate) fn rel_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    let list = dom_bindings::hyperlink_element_rel_list(cx, this.cell());
     // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
     Ok(unsafe { cell_from_abi(list.as_ptr()) })
 }

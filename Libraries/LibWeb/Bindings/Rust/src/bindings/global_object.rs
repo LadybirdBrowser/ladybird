@@ -8,6 +8,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use libjs_rust::api::{Gc, MarkedVec, Object, Realm, Trace, Vm, wrappable_of};
 
@@ -75,7 +76,7 @@ pub(crate) fn window_cell_of_global_object(global_object: Gc<Object>) -> Option<
     let wrappable = wrappable_of(&global_object)?;
     // SAFETY: The wrappable slot of a platform object holds a live Bindings::Wrappable, and the bindings run on the
     //         main thread of the realm's agent.
-    unsafe { dom_bindings::wrappable_as_window(wrappable) }
+    unsafe { dom_bindings::wrappable_as_window(OnMainThreadByContract::new(), wrappable) }
 }
 
 /// The Window that the global object is, if it is one.

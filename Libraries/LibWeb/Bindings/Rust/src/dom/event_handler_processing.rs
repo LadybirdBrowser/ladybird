@@ -10,6 +10,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use libjs_rust::api::{
     Gc, Object, PrimitiveString, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ThrowCompletionOr,
@@ -46,7 +47,13 @@ unsafe extern "C" {
 /// Sets the canceled flag of `event`, https://dom.spec.whatwg.org/#canceled-flag
 fn set_canceled_flag(event: NonNull<c_void>) {
     // SAFETY: The event is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_event_state(event.cast::<EventCell>().as_ref(), EventState::Canceled) };
+    unsafe {
+        dom_bindings::set_event_state(
+            OnMainThreadByContract::new(),
+            event.cast::<EventCell>().as_ref(),
+            EventState::Canceled,
+        );
+    }
 }
 
 /// The steps of the callback of the listener that activating an event handler adds: the event handler processing

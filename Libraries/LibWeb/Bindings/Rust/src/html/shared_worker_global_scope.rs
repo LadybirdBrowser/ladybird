@@ -21,8 +21,8 @@ unsafe extern "C" {
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworkerglobalscope-name
-pub(crate) fn name(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(global_scope_string(this, GlobalScopeString::WorkerName))
+pub(crate) fn name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(global_scope_string(this, cx, GlobalScopeString::WorkerName))
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-sharedworkerglobalscope-close

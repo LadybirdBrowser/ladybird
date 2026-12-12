@@ -6,6 +6,7 @@
 
 //! The remote values and the script evaluation of WebDriver BiDi, https://w3c.github.io/webdriver-bidi/
 
+use crate::bindings::world::on_main_thread;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -1075,8 +1076,9 @@ impl<'a> Serializer<'a> {
         ownership_type: ResultOwnership,
     ) -> Vec<Json> {
         let mut children = Vec::new();
-        // SAFETY: The node is live, and this runs on the main thread.
-        let mut child = unsafe { dom_bindings::tree_link(node.cell(), TreeLink::FirstChild) }.map(node_of);
+        // SAFETY: The node is wrapped before anything calls into C++.
+        let mut child =
+            unsafe { dom_bindings::tree_link(on_main_thread(self.vm), node.cell(), TreeLink::FirstChild) }.map(node_of);
         while let Some(current) = child {
             // 1. Let child serialization options be a clone of serialization options.
             let mut child_serialization_options = serialization_options;
@@ -1100,8 +1102,9 @@ impl<'a> Serializer<'a> {
                 ownership_type,
             ));
 
-            // SAFETY: The node is live, and this runs on the main thread.
-            child = unsafe { dom_bindings::tree_link(current.cell(), TreeLink::NextSibling) }.map(node_of);
+            // SAFETY: The node is wrapped before anything calls into C++.
+            child = unsafe { dom_bindings::tree_link(on_main_thread(self.vm), current.cell(), TreeLink::NextSibling) }
+                .map(node_of);
         }
         children
     }
