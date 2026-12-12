@@ -58,3 +58,50 @@ console.log(
     isObject(() => {}),
     isObject({})
 );
+
+// A helper returning a type name and a literal type name can meet at a phi. The result still
+// compares by identity. An arbitrary string from a parameter must compare by its contents.
+function typeName(x) {
+    return typeof x;
+}
+function mergedName(x) {
+    return "object" === (typeof x === "undefined" ? "undefined" : typeName(x));
+}
+function mixedName(x, other) {
+    return "object" === (x ? typeof x : other);
+}
+function sameType(x, y) {
+    return typeof x == typeof y;
+}
+jit.prepare(mergedName);
+jit.prepare(mixedName);
+jit.prepare(sameType);
+for (let i = 0; i < 10; ++i) {
+    mergedName(i & 1 ? undefined : {});
+    mixedName(i & 1, "string");
+    sameType(i, i & 1 ? null : i);
+}
+jit.compile(mergedName);
+jit.compile(mixedName);
+jit.compile(sameType);
+
+// CHECK-FUNCTION: mergedName
+// CHECK-PASS: graph building
+// CHECK: Phi
+// CHECK: TaggedEquals
+// CHECK-NOT: StringsEqual
+
+// CHECK-FUNCTION: mixedName
+// CHECK-PASS: graph building
+// CHECK: StringsEqual
+
+// CHECK-FUNCTION: sameType
+// CHECK-PASS: graph building
+// CHECK: TaggedEquals
+// CHECK-NOT: StringsEqual
+
+if (!mergedName(null) || mergedName(undefined) || mergedName(1))
+    throw new Error("Wrong comparison of merged type names");
+if (!mixedName(false, ["obj", "ect"].join(""))) throw new Error("A dynamically built type name must compare by value");
+if (!sameType(null, {}) || !sameType("a", "b") || sameType(1, 1n))
+    throw new Error("Wrong comparison of two typeof results");
