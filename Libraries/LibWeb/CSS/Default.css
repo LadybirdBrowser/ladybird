@@ -878,6 +878,13 @@ input:is([type=radio i], [type=checkbox i], [type=reset i], [type=button i],
     box-sizing: border-box;
 }
 
+/* AD-HOC: The spec gives every other button border-box sizing, but not a file input's button. Pages size that button
+ *         expecting the border box, as other browsers have it.
+ *         Spec issue: https://github.com/whatwg/html/issues/6452 */
+::file-selector-button {
+    box-sizing: border-box;
+}
+
 textarea { white-space: pre-wrap; }
 
 input[type=checkbox i] {
