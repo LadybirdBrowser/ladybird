@@ -354,17 +354,7 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
     let event = unsafe { (hooks(main_thread).create_event)(target, event_type, init) };
 
     // 6. Let result be the result of dispatching event at target, with legacy target override flag set if set.
-    let target = EventTargetRef::from(target);
-    let mut legacy_output_did_listeners_throw = false;
-    dispatch_event(
-        main_thread,
-        event,
-        target,
-        target,
-        || EventKind::Other,
-        &mut legacy_output_did_listeners_throw,
-    )
-    .not_canceled
+    dispatch_event_at(main_thread, event, EventTargetRef::from(target)).not_canceled
 
     // FIXME: 7. If recordingTimingAsTask is true: ...
     // 8. Return result.
@@ -393,15 +383,7 @@ pub(crate) fn fire_focus_event(
             Option::<EventTargetRef>::from(window).expect("the relevant global object of a document is a Window")
         }
     };
-    let mut legacy_output_did_listeners_throw = false;
-    dispatch_event(
-        main_thread,
-        event,
-        target,
-        target,
-        || EventKind::Other,
-        &mut legacy_output_did_listeners_throw,
-    );
+    dispatch_event_at(main_thread, event, target);
 }
 
 /// Fires the input event of a user edit of `target`, a form control, whose inputType attribute is the interned string
@@ -427,16 +409,7 @@ pub(crate) fn fire_input_event(
             data.map_or(0, ak::Utf16String::raw_identity),
         )
     };
-    let target = EventTargetRef::from(target);
-    let mut legacy_output_did_listeners_throw = false;
-    dispatch_event(
-        main_thread,
-        event,
-        target,
-        target,
-        || EventKind::Other,
-        &mut legacy_output_did_listeners_throw,
-    );
+    dispatch_event_at(main_thread, event, EventTargetRef::from(target));
 }
 
 /// Fires the trusted event `event` of user input, which is no MouseEvent, at `target`, and answers whether its canceled
@@ -448,7 +421,15 @@ pub(crate) fn fire_user_input_event(
     event: EventRef,
     target: NodeRef,
 ) -> DispatchOutcome {
-    let target = EventTargetRef::from(target);
+    dispatch_event_at(main_thread, event, EventTargetRef::from(target))
+}
+
+/// Dispatches `event` at `target`, with no target override, for a caller that has no use for whether a listener
+/// threw.
+///
+/// Can run script, allocate and change the tree.
+#[inline(always)]
+fn dispatch_event_at(main_thread: &mut MainThread<'_>, event: EventRef, target: EventTargetRef) -> DispatchOutcome {
     let mut legacy_output_did_listeners_throw = false;
     dispatch_event(
         main_thread,
