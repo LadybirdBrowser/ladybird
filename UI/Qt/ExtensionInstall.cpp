@@ -16,6 +16,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTextBoundaryFinder>
 #include <QToolButton>
 #include <QVBoxLayout>
 
@@ -35,13 +36,35 @@ void choose_extension_to_install()
         hub->async_install_extension_from_file(ak_byte_string_from_qstring(path));
 }
 
+// NB: A label wraps only between words, so a word wider than the dialog, as one that a package names, would be cut off.
+//     A zero-width space before each character of a long word past its start lets the label wrap it anywhere.
+static QString with_breaks_in_long_words(QString const& text)
+{
+    static constexpr qsizetype long_word_length = 24;
+    QString result;
+    result.reserve(text.size());
+    QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, text);
+    qsizetype start = 0;
+    qsizetype word_length = 0;
+    for (auto end = graphemes.toNextBoundary(); end != -1; end = graphemes.toNextBoundary()) {
+        auto grapheme = QStringView { text }.mid(start, end - start);
+        start = end;
+        if (grapheme.front().isSpace())
+            word_length = 0;
+        else if (++word_length > long_word_length)
+            result.append(QChar(0x200B));
+        result.append(grapheme);
+    }
+    return result;
+}
+
 static QLabel* plain_label(QString const& text, QWidget* parent)
 {
     auto* label = new QLabel(parent);
     label->setTextFormat(Qt::PlainText);
     label->setWordWrap(true);
     label->setTextInteractionFlags(Qt::TextSelectableByMouse);
-    label->setText(text);
+    label->setText(with_breaks_in_long_words(text));
     return label;
 }
 
