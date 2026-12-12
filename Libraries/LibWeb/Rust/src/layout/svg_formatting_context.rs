@@ -325,17 +325,6 @@ pub const SVG_LENGTH_KIND_NUMBER: u8 = 1;
 pub const SVG_LENGTH_KIND_LENGTH: u8 = 2;
 pub const SVG_LENGTH_KIND_PERCENTAGE: u8 = 3;
 
-/// The values an SVG box resolves from its own computed style and the viewport it sits in. They
-/// are not element data - an ancestor's viewBox feeds a descendant's percentage basis - so the
-/// pass computes them rather than reading them from a publication.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct SvgElementFacts {
-    is_document_element: bool,
-    document_is_decoded_svg: bool,
-    additional_element_transform: FfiAffineTransform,
-    visible_stroke_width: f32,
-}
-
 /// The SVG attributes one element parses, as the document last published them under
 /// its style node. They are element data, not layout output: the document writes them when the
 /// style tree names the element and whenever an attribute changes, so a running pass reads the
@@ -1687,11 +1676,11 @@ impl SvgShapeGeometry {
 
     /// The geometry a shape element draws, in the user units of this viewport, from the shape its
     /// attributes name and its computed style.
-    fn path(
+    fn path<P: core::ops::Deref<Target = [FfiFloatPoint]>>(
         &self,
         attributes: &FfiSvgAttributeFacts,
         style: StyleValues<'_>,
-        points: Option<&[FfiFloatPoint]>,
+        points: impl FnOnce() -> Option<P>,
     ) -> libgfx_rust::path::Path {
         match attributes.geometry_kind {
             SVG_GEOMETRY_KIND_PATH => self.svg_path_element_path(style),
@@ -1699,8 +1688,8 @@ impl SvgShapeGeometry {
             SVG_GEOMETRY_KIND_CIRCLE => self.svg_circle_path(style),
             SVG_GEOMETRY_KIND_ELLIPSE => self.svg_ellipse_path(style),
             SVG_GEOMETRY_KIND_LINE => self.svg_line_path(attributes),
-            SVG_GEOMETRY_KIND_POLYLINE => Self::svg_poly_path(points, false),
-            SVG_GEOMETRY_KIND_POLYGON => Self::svg_poly_path(points, true),
+            SVG_GEOMETRY_KIND_POLYLINE => Self::svg_poly_path(points().as_deref(), false),
+            SVG_GEOMETRY_KIND_POLYGON => Self::svg_poly_path(points().as_deref(), true),
             _ => libgfx_rust::path::Path::new(),
         }
     }
@@ -1756,7 +1745,11 @@ impl FfiSvgGeometryElementShape {
         };
         // SAFETY: Guaranteed by the caller.
         let style = StyleValues::new(unsafe { style.view() });
-        measure(&shape_geometry.path(&geometry, style, Some(&points)), style, &geometry)
+        measure(
+            &shape_geometry.path(&geometry, style, || Some(points)),
+            style,
+            &geometry,
+        )
     }
 }
 
@@ -1958,10 +1951,9 @@ impl<'pass> SvgFormattingContext<'pass> {
     }
 
     /// The geometry a shape element draws, in the user units of the viewport it sits in.
-    fn svg_geometry_path(&self, node: Node) -> libgfx_rust::path::Path {
-        let points = self.run.pass.arena().svg_points(node);
+    fn svg_geometry_path(&self, node: Node, attributes: &FfiSvgAttributeFacts) -> libgfx_rust::path::Path {
         self.shape_geometry()
-            .path(self.svg_attributes(node), self.style(node), points.as_deref())
+            .path(attributes, self.style(node), || self.run.pass.arena().svg_points(node))
     }
 
     /// The pixel value one of the text positioning attributes resolves to. A relative length is
@@ -2843,7 +2835,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 // <text> and <tspan> elements can contain more text elements, whose glyph cells count toward this
                 // box too.
                 self.last_text_subtree_spans.clear();
-                let child_geometry = self.layout_graphics_element(run, child);
+                let child_geometry = self.layout_graphics_element(run, child, self.svg_attributes(child));
                 contents
                     .children_bounding_box
                     .unite(float_rect_to_css_pixels(child_geometry.stroke_bounding_box));
@@ -3297,10 +3289,11 @@ impl<'pass> SvgFormattingContext<'pass> {
             return None;
         }
         let style = arena.style_node_style(shape)?;
-        let points = arena.style_node_svg_points(shape);
         // SAFETY: The record the element published is retained for the pass.
         let style = StyleValues::new(unsafe { style.view() });
-        let path = self.shape_geometry().path(attributes, style, points.as_deref());
+        let path = self
+            .shape_geometry()
+            .path(attributes, style, || arena.style_node_svg_points(shape));
         // https://svgwg.org/svg2-draft/text.html#TextPathElementHrefAttribute
         // The 'transform' attribute on the referenced 'path element' element or basic shape element represents a
         // supplemental transformation relative to the current user coordinate system for the current 'text' element,
@@ -3351,37 +3344,12 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.run.pass.arena().svg_attribute_facts(node)
     }
 
-    fn svg_facts(&self, node: Node) -> SvgElementFacts {
-        let data = self.run.pass.node_data(node);
-        let mut facts = SvgElementFacts {
-            is_document_element: node_facts::has_flag(data, NodeFlag::IsDocumentElement),
-            document_is_decoded_svg: self.run.pass.arena().document_is_decoded_svg(),
-            ..Default::default()
-        };
-        // Everything below is a graphics element's business; a <mask> or <clipPath> box answers
-        // the defaults.
-        let attributes = self.svg_attributes(node);
-        if attributes.is_graphics_element {
-            facts.additional_element_transform = self.svg_additional_element_transform_with(node, attributes);
-            facts.visible_stroke_width = self.visible_stroke_width(node);
-        }
-        facts
-    }
-
     // https://svgwg.org/svg2-draft/struct.html#UseElement
     // The x and y properties define an additional transformation (translate(x,y), where x and y
     // represent the computed value of the corresponding property) to be applied to the 'use'
     // element, after any transformations specified with other properties.
-    fn svg_additional_element_transform(&self, node: Node) -> FfiAffineTransform {
-        self.svg_additional_element_transform_with(node, self.svg_attributes(node))
-    }
-
-    fn svg_additional_element_transform_with(
-        &self,
-        node: Node,
-        attributes: &FfiSvgAttributeFacts,
-    ) -> FfiAffineTransform {
-        if !attributes.is_use_element {
+    fn svg_additional_element_transform(&self, node: Node, attributes: &FfiSvgAttributeFacts) -> FfiAffineTransform {
+        if !attributes.is_graphics_element || !attributes.is_use_element {
             return FfiAffineTransform::default();
         }
         let style = self.style(node);
@@ -3396,11 +3364,6 @@ impl<'pass> SvgFormattingContext<'pass> {
     // NB: CSS geometry-effect metadata relies on this reading only stroke color and width.
     //     If SVG bounds begin accounting for caps, joins, miter limits, or stroke opacity,
     //     mark those properties as affecting layout geometry as well.
-    fn visible_stroke_width(&self, node: Node) -> f32 {
-        self.visible_stroke_width_in(self.style(node))
-    }
-
-    /// The stroke width the bounding box of a path in the given style has to grow by, as visible_stroke_width() says.
     fn visible_stroke_width_in(&self, style: StyleValues<'_>) -> f32 {
         let svg = style.inherited_svg();
         let stroke_is_visible = crate::css::svg_paint::svg_paint_color(&svg.stroke, style.current_color())
@@ -3426,11 +3389,11 @@ impl<'pass> SvgFormattingContext<'pass> {
         self.update_svg_payload_of(node, |svg| svg.facts.viewport_transform = Some(transform));
     }
 
-    fn commit_svg_element_facts(&self, node: Node, facts: SvgElementFacts, attributes: &FfiSvgAttributeFacts) {
+    fn commit_svg_element_facts(&self, node: Node, attributes: &FfiSvgAttributeFacts) {
+        let transform = self.svg_additional_element_transform(node, attributes);
         self.update_svg_payload_of(node, |svg| {
             let svg = &mut svg.facts;
-            svg.additional_element_transform =
-                (!facts.additional_element_transform.is_identity()).then_some(facts.additional_element_transform);
+            svg.additional_element_transform = (!transform.is_identity()).then_some(transform);
             svg.resource_content_units_are_object_bounding_box =
                 attributes.content_units == SVG_UNITS_OBJECT_BOUNDING_BOX;
             svg.author_path_length = attributes.has_path_length.then_some(attributes.path_length);
@@ -3501,11 +3464,12 @@ impl<'pass> SvgFormattingContext<'pass> {
     /// The transform of `node` about its transform origin, against the boxes of `geometry`, with a <use> element's
     /// translation.
     fn local_transform(&self, node: Node, geometry: &SvgGeometry) -> FfiAffineTransform {
-        if !self.svg_attributes(node).is_graphics_element {
+        let attributes = self.svg_attributes(node);
+        if !attributes.is_graphics_element {
             return FfiAffineTransform::default();
         }
         let style = self.style(node);
-        let additional_transform = self.svg_additional_element_transform(node);
+        let additional_transform = self.svg_additional_element_transform(node, attributes);
         if style.transform().resolved_transforms.length == 0 && additional_transform.is_identity() {
             return FfiAffineTransform::default();
         }
@@ -3606,9 +3570,8 @@ impl<'pass> SvgFormattingContext<'pass> {
         // NOTE: SVG doesn't have a "formatting context" in the spec, but this is the most
         //       obvious way to drive SVG layout in our engine at the moment.
         let kind = self.node_kind(self.run.box_);
-        let facts = self.svg_facts(self.run.box_);
         let attributes = self.svg_attributes(self.run.box_);
-        self.commit_svg_element_facts(self.run.box_, facts, attributes);
+        self.commit_svg_element_facts(self.run.box_, attributes);
 
         // NOTE: We consider all SVG root elements to have definite size in both axes.
         //       I'm not sure if this is good or bad, but our viewport transform logic depends on it.
@@ -3623,7 +3586,10 @@ impl<'pass> SvgFormattingContext<'pass> {
 
         // An embedded SVG viewport's outer size does not depend on its descendants. Measuring it
         // only needs the root sizing above; shapes, text, and foreignObject content wait for layout.
-        if self.run.fragments.is_none() && kind == NodeKind::SVGSVGBox && !facts.is_document_element {
+        if self.run.fragments.is_none()
+            && kind == NodeKind::SVGSVGBox
+            && !node_facts::has_flag(self.run.pass.node_data(self.run.box_), NodeFlag::IsDocumentElement)
+        {
             return;
         }
 
@@ -3735,7 +3701,8 @@ impl<'pass> SvgFormattingContext<'pass> {
     /// Lays out and places `child`, and returns its geometry, if it laid it out.
     fn layout_svg_element(&mut self, run: &FormattingContextRun<'pass>, child: Node) -> Option<SvgGeometry> {
         let kind = self.node_kind(child);
-        if self.svg_attributes(child).is_fit_to_view_box {
+        let attributes = self.svg_attributes(child);
+        if attributes.is_fit_to_view_box {
             return Some(self.layout_nested_viewport(run, child));
         } else if kind == NodeKind::SVGForeignObjectBox {
             // The SVG viewport supplies the percentage basis for the foreign object.
@@ -3792,7 +3759,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             // NB: The foreign object's fragment arrives from its own run, so its geometry goes to its parent alone.
             return Some(self.geometry_of(child, rect, rect));
         } else if kind_is_svg_graphics_box(kind) {
-            return Some(self.layout_graphics_element(run, child));
+            return Some(self.layout_graphics_element(run, child, attributes));
         }
         None
     }
@@ -3839,13 +3806,16 @@ impl<'pass> SvgFormattingContext<'pass> {
         )
     }
 
-    fn layout_graphics_element(&mut self, run: &FormattingContextRun<'pass>, graphics_box: Node) -> SvgGeometry {
-        if let Some(geometry) = self.place_unchanged_committed_shape(graphics_box) {
+    fn layout_graphics_element(
+        &mut self,
+        run: &FormattingContextRun<'pass>,
+        graphics_box: Node,
+        attributes: &FfiSvgAttributeFacts,
+    ) -> SvgGeometry {
+        if let Some(geometry) = self.place_unchanged_committed_shape(graphics_box, attributes) {
             return geometry;
         }
-        let facts = self.svg_facts(graphics_box);
-        let attributes = self.svg_attributes(graphics_box);
-        self.commit_svg_element_facts(graphics_box, facts, attributes);
+        self.commit_svg_element_facts(graphics_box, attributes);
         let kind = self.node_kind(graphics_box);
         // NB: A mask box laid out as a group is the mask of the resource box it is a child of, whose object bounding
         //     box is the viewport that box gives its content.
@@ -3866,7 +3836,7 @@ impl<'pass> SvgFormattingContext<'pass> {
             self.layout_image_element(graphics_box)
         } else {
             // Assume this is a path-like element.
-            self.layout_path_like_element(run, graphics_box, facts)
+            self.layout_path_like_element(run, graphics_box, attributes)
         };
 
         if !self.first_child(graphics_box).is_invalid() {
@@ -3899,14 +3869,14 @@ impl<'pass> SvgFormattingContext<'pass> {
     /// Reuse a geometry box or a whole text element when it still resolves against the same
     /// viewport. A tspan shares its cursor and text anchoring with the other runs of the text
     /// element, so it can never be reused independently.
-    fn place_unchanged_committed_shape(&self, shape: Node) -> Option<SvgGeometry> {
+    fn place_unchanged_committed_shape(&self, shape: Node, attributes: &FfiSvgAttributeFacts) -> Option<SvgGeometry> {
         if !self.viewport_is_committed_viewport {
             return None;
         }
         let kind = self.node_kind(shape);
         match kind {
             NodeKind::SVGGeometryBox if self.first_child(shape).is_invalid() => {}
-            NodeKind::SVGTextBox if self.svg_attributes(shape).is_text_element => {}
+            NodeKind::SVGTextBox if attributes.is_text_element => {}
             _ => return None,
         }
         let fragments = self.run.fragments.as_ref()?;
@@ -4011,7 +3981,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         &mut self,
         run: &FormattingContextRun<'pass>,
         graphics_box: Node,
-        facts: SvgElementFacts,
+        attributes: &FfiSvgAttributeFacts,
     ) -> SvgGeometry {
         // A shape's geometry is its own attributes and computed style against the viewport, and
         // text is its own character data shaped with its own font cascade, so the pass draws both.
@@ -4020,7 +3990,7 @@ impl<'pass> SvgFormattingContext<'pass> {
         let mut text_children_bounding_box = SvgCssPixelRect::default();
         let mut own_character_cells = None;
         let (path, glyph_cells, character_cells) = match kind {
-            NodeKind::SVGGeometryBox => (self.svg_geometry_path(graphics_box), None, None),
+            NodeKind::SVGGeometryBox => (self.svg_geometry_path(graphics_box, attributes), None, None),
             NodeKind::SVGTextBox if self.text_on_path_glyphs.borrow().contains_key(&graphics_box) => {
                 let (path, cells) = self
                     .text_on_path_glyphs
@@ -4063,9 +4033,9 @@ impl<'pass> SvgFormattingContext<'pass> {
         if let Some(glyph_cells) = glyph_cells {
             bounding_box.unite(glyph_cells);
         }
-        if !is_text_content_box {
+        if !is_text_content_box && attributes.is_graphics_element {
             // Stroke increases the path's size by stroke_width/2 per side.
-            let stroke_width = CssPixels::nearest_value_for_f32(facts.visible_stroke_width);
+            let stroke_width = CssPixels::nearest_value_for_f32(self.visible_stroke_width_in(self.style(graphics_box)));
             bounding_box.inflate(stroke_width, stroke_width);
         }
 
@@ -4106,7 +4076,7 @@ impl<'pass> SvgFormattingContext<'pass> {
                 .borrow_mut()
                 .entry(child)
                 .or_insert_with(|| (libgfx_rust::path::Path::new(), Vec::new()));
-            let geometry = self.layout_graphics_element(run, child);
+            let geometry = self.layout_graphics_element(run, child, self.svg_attributes(child));
             bounding_box.unite(float_rect_to_css_pixels(geometry.stroke_bounding_box));
         }
         bounding_box
@@ -4169,11 +4139,10 @@ impl<'pass> SvgFormattingContext<'pass> {
         target_bounding_box: FloatRect,
     ) {
         let kind = self.node_kind(resource);
-        let facts = self.svg_facts(resource);
         let attributes = self.svg_attributes(resource);
         assert!(node_facts::kind_is_svg_resource_box(kind));
         // FIXME: Somehow limit <clipPath> contents to: shape elements, <text>, and <use>.
-        self.commit_svg_element_facts(resource, facts, attributes);
+        self.commit_svg_element_facts(resource, attributes);
         self.commit_resource_facts_for_target(resource, attributes, target_bounding_box);
 
         let (width, height) = if kind == NodeKind::SVGPatternBox && attributes.has_active_view_box {
