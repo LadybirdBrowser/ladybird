@@ -4282,12 +4282,6 @@ pub unsafe fn remove_attribute_ns(this: &NodeCell, namespace: Option<&ak::Utf16S
     remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_string, local_name_string);
 }
 
-/// https://dom.spec.whatwg.org/#valid-attribute-local-name
-#[inline(always)]
-pub fn is_valid_attribute_local_name(name: &ak::Utf16String) -> bool {
-    qualified_name_is_valid_attribute_local_name(name.as_units())
-}
-
 /// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
 /// https://dom.spec.whatwg.org/#dom-element-toggleattribute
 ///
