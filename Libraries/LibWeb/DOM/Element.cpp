@@ -2928,6 +2928,9 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
         if (document.navigable())
             document.update_layout(UpdateLayoutReason::RangeGetClientRects);
         break;
+    case RustFFI::GeometryRead::MouseSelection:
+        document.update_layout(UpdateLayoutReason::EventHandlerHandleMouseDown);
+        break;
     case RustFFI::GeometryRead::ClientRects: {
         if (!document.navigable())
             break;
@@ -2948,6 +2951,7 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     facts->is_active = document.is_active();
     facts->is_rendered = document.has_committed_viewport_box();
     facts->device_pixels_per_css_pixel = document.page().client().device_pixels_per_css_pixel();
+    facts->zoom_level = document.page().client().zoom_level();
     auto viewport = document.viewport_rect();
     facts->viewport_x = viewport.x().raw_value();
     facts->viewport_y = viewport.y().raw_value();

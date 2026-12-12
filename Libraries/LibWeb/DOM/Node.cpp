@@ -4028,6 +4028,12 @@ public:
         case RustFFI::FocusAction::UnsetSequentialFocusNavigationStartingPoint:
             as<Document>(*node).move_sequential_focus_navigation_starting_point_to(nullptr);
             return;
+        case RustFFI::FocusAction::MoveSequentialFocusNavigationStartingPoint:
+            as<Document>(*node).move_sequential_focus_navigation_starting_point_to(other);
+            return;
+        case RustFFI::FocusAction::UserInteractedWithWebAuthenticationField:
+            as<HTML::FormAssociatedTextControlElement>(*node).user_interacted_with_web_authentication_field();
+            return;
         }
         VERIFY_NOT_REACHED();
     }

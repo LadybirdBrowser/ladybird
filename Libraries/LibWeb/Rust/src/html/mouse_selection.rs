@@ -1,0 +1,1634 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The selection that the user makes with the mouse: the press that starts it, and focuses what it lands on, the drag
+//! that extends it by characters, words or paragraphs, and the presses of the secondary and middle buttons that select
+//! text for a context menu or place the caret for a paste.
+
+use core::cell::Cell;
+use core::ptr::NonNull;
+
+use crate::css::css_enums::{positioning, user_select};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::style::bridge::ElementBoxKind;
+use crate::css::style::tree::StyleNodeID;
+use crate::dom::cssom_view::{document_element, forced_read, range_get_client_rects};
+use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event};
+use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
+use crate::dom::hooks::{self, FocusAction, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
+use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::queries::{is_before, is_shadow_including_inclusive_descendant_of};
+use crate::dom::range::{RangeCell, RangeException, RangeMember, is_point_in_range, range_boundary_points};
+use crate::dom::user_select::box_user_select_used_value;
+use crate::editing::algorithms::paragraph_bounds_containing;
+use crate::editing::spelling::spelling_marker_containing;
+use crate::html::focus::{
+    FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, focus_candidate_inclusive_ancestor, focused_area,
+    run_focusing_steps,
+};
+use crate::html::hyperlink::{creates_a_hyperlink, publish_image_map_areas_if_needed};
+use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
+use crate::html::key_input::{InputEventsTarget, InputEventsTargetKind, is_text_entry_control};
+use crate::html::press_targets::{PressTargetQuery, context_menu_url_token, press_target_query};
+use crate::html::text_control::{is_text_control, text_control_core, text_node};
+use crate::layout::node_data::{FfiNodeIdentity, NodeSlotId};
+use crate::layout::node_facts::kind_is_text;
+use crate::layout::text_queries::{host_inline_word_range, host_text_word_range};
+use crate::painting::ffi::{FfiChromeMetrics, caret_at_point, hit_caret_position, topmost_point_hit};
+use crate::painting::host::{
+    CHROME_WIDGET_HORIZONTAL_SCROLLBAR, CHROME_WIDGET_RESIZE_HANDLE, CHROME_WIDGET_VERTICAL_SCROLLBAR,
+    FfiBoundaryIdentity, FfiCaretBoundaryKind, FfiHitTestQuery,
+};
+use crate::painting::paint_passes::prepare_paint_properties;
+use crate::painting::paint_read::GeometryRead as _;
+use crate::render_state::DocumentHost;
+use crate::selection::core::get_selection;
+use crate::selection::user_selection::{
+    MouseSelectionGranularity, extend_by_granularity, focus_takes_secondary_boundary, line_bounds_in_text,
+    set_user_selection,
+};
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// No selection follows the mouse.
+pub const MOUSE_SELECTION_MODE_NONE: u8 = 0;
+/// The selection follows the mouse by characters.
+pub const MOUSE_SELECTION_MODE_CHARACTER: u8 = 1;
+/// The selection follows the mouse by whole words, as a double click starts it.
+pub const MOUSE_SELECTION_MODE_WORD: u8 = 2;
+/// The selection follows the mouse by whole paragraphs, or lines in a text control, as a triple click starts it.
+pub const MOUSE_SELECTION_MODE_PARAGRAPH: u8 = 3;
+
+/// The selection that follows the mouse while the primary button stays pressed, which C++ embeds in the event handler of
+/// a navigable, and traces.
+#[repr(C)]
+pub struct MouseSelection {
+    /// One of the MOUSE_SELECTION_MODE_* values.
+    mode: Cell<u8>,
+    /// The kind of the InputEventsTarget whose node `target` holds.
+    target_kind: Cell<InputEventsTargetKind>,
+    /// The node of the InputEventsTarget, a text control or an editing host, whose scope the selection keeps to, or
+    /// null where the selection is the document's.
+    target: NodeMember,
+    /// The word, line or paragraph where a word or paragraph selection started.
+    origin: RangeMember,
+}
+
+impl MouseSelection {
+    fn target(&self) -> Option<InputEventsTarget> {
+        self.target.get().map(|node| InputEventsTarget {
+            kind: self.target_kind.get(),
+            // SAFETY: The event handler traces the node.
+            node: unsafe { NodeRef::from_pointer(node) },
+        })
+    }
+
+    fn set_target(&self, target: Option<InputEventsTarget>) {
+        if let Some(target) = target {
+            self.target_kind.set(target.kind);
+        }
+        self.target.set(target.map(|target| target.node.pointer()));
+    }
+
+    fn stop(&self) {
+        self.mode.set(MOUSE_SELECTION_MODE_NONE);
+        self.origin.set(None);
+        self.target.set(None);
+    }
+}
+
+/// What C++ asks of the mouse selection, see rust_html_mouse_selection_step().
+#[repr(u8)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum MouseSelectionStep {
+    /// The default actions of a press of the primary button: focuses what it lands on and starts a selection there,
+    /// by the characters, words or paragraphs of its click count. Answers whether a selection started.
+    Press,
+    /// Focuses what a press that opens a context menu lands on, and moves the caret there. Answers whether the
+    /// document is still active and rendered.
+    ContextMenuPress,
+    /// Starts the selection that a press inside the selection put off, as the drag that followed it turned out not to
+    /// be a drag and drop. Answers whether a selection started.
+    PreservedPressDragged,
+    /// Collapses the selection that a press inside the selection put off where the pointer is released, as the press
+    /// turned out to be a click.
+    PreservedPressReleased,
+    /// Extends the selection that follows the mouse to the pointer.
+    Extend,
+    /// Selects the word under the pointer, for a dictionary lookup. Answers whether there is one.
+    SelectWord,
+    /// Selects the misspelled word under the pointer, for a context menu that offers guesses. Answers whether there is
+    /// one.
+    SelectContextMenuMisspelling,
+    /// Selects the text under the pointer for a context menu: the link, the URL-like token or the word.
+    SelectContextMenuText,
+    /// Focuses what a click of the middle button lands on, and places the caret there, if it pastes the primary
+    /// selection. Answers whether it does.
+    PasteForMiddleClick,
+}
+
+/// What C++ hands a step of the mouse selection.
+#[repr(C)]
+pub struct MouseSelectionInput {
+    /// Where the pointer is, in the coordinates of the visual viewport.
+    point: crate::css::css_pixels::FfiCssPixelPoint,
+    /// Where the pointer is, in the coordinates of the layout viewport.
+    viewport_point: crate::css::css_pixels::FfiCssPixelPoint,
+    click_count: i32,
+    modifiers: u32,
+    /// Whether the press may start a drag and drop.
+    press_is_drag_candidate: bool,
+    /// The link whose text a context menu press selects, if any.
+    link: NullableNodeRef,
+}
+
+/// What a step of the mouse selection answers.
+#[repr(C)]
+pub struct MouseSelectionOutcome {
+    /// What the step answers, as MouseSelectionStep says.
+    answer: bool,
+    /// Whether the selection stopped following the mouse.
+    stopped: bool,
+    /// Whether a press inside the selection put the selection off.
+    preserved: bool,
+    /// The paintable of the caret where a selection started, whose scrollable ancestor the selection scrolls as it
+    /// follows the mouse, or the invalid slot.
+    caret_paintable: NodeSlotId,
+    /// The text of the misspelling that the step selected, with its offsets, if any.
+    misspelling: NullableNodeRef,
+    misspelling_start: u32,
+    misspelling_end: u32,
+}
+
+const MODIFIER_ALT: u32 = 1 << 0;
+const MODIFIER_SHIFT: u32 = 1 << 2;
+
+/// A caret position that a hit test gave a point, as Painting::CaretPosition has it.
+#[derive(Clone, Copy)]
+struct Caret {
+    paintable: NodeSlotId,
+    boundary: FfiBoundaryIdentity,
+    affinity_is_upstream: bool,
+    secondary_boundary: Option<FfiBoundaryIdentity>,
+}
+
+/// The topmost hit at a point.
+#[derive(Clone, Copy)]
+struct Hit {
+    node: Option<NodeRef>,
+    row: Option<NodeSlotId>,
+    is_text_fragment: bool,
+}
+
+struct MouseSelector<'a, 'm> {
+    main_thread: &'a mut MainThread<'m>,
+    state: &'a MouseSelection,
+    document: NodeRef,
+    facts: GeometryReadFacts,
+    outcome: MouseSelectionOutcome,
+}
+
+impl MouseSelector<'_, '_> {
+    /// Brings layout up to date where `read` asks for it, and answers whether the document has its viewport's box.
+    fn prepare(&mut self, read: GeometryRead) -> bool {
+        self.facts = hooks::prepare_geometry_read(self.main_thread, self.document, read);
+        self.facts.is_rendered
+    }
+
+    fn update_layout(&mut self) -> bool {
+        self.prepare(GeometryRead::MouseSelection)
+    }
+
+    fn host(&self) -> Option<&DocumentHost> {
+        let document = &self.document;
+        document.document_core().style_engine_host()
+    }
+
+    /// The hit test query of the document, after it published its image map areas and prepared its paint properties,
+    /// as Document::prepare_hit_test_query() makes it.
+    fn hit_test_query(&mut self) -> Option<FfiHitTestQuery> {
+        if !self.facts.is_rendered {
+            return None;
+        }
+        let document = self.document;
+        let host = document.document_core().style_engine_host()?;
+        let read = host.begun_read_of_script_call(forced_read());
+        publish_image_map_areas_if_needed(self.main_thread, document, host, read);
+        // A hit test reads the document's rows as they are now, so it waits for no recording and makes none.
+        prepare_paint_properties(self.main_thread, host, read);
+        let root_element = document_element(document)
+            .and_then(|element| element.read(self.main_thread).core().style_node_id())
+            .map_or(0, StyleNodeID::raw);
+        Some(FfiHitTestQuery {
+            device_pixels_per_css_pixel: self.facts.device_pixels_per_css_pixel,
+            chrome_metrics: chrome_metrics(self.facts.zoom_level),
+            has_visual_animation_sample_time: false,
+            visual_animation_sample_time_ns: 0,
+            root_element,
+        })
+    }
+
+    fn resolve(&mut self, identity: FfiNodeIdentity) -> Option<NodeRef> {
+        if identity.is_document {
+            return Some(self.document);
+        }
+        if identity.style_node == 0 {
+            return None;
+        }
+        hooks::node_for_style_node(self.main_thread, self.document, identity.style_node)
+    }
+
+    fn resolve_boundary(&mut self, boundary: FfiBoundaryIdentity) -> Option<(NodeRef, u32)> {
+        Some((self.resolve(boundary.node)?, boundary.offset))
+    }
+
+    /// https://w3c.github.io/pointerevents/#hit-test
+    fn hit_test(&mut self, point: CssPixelPoint) -> Option<Hit> {
+        let query = self.hit_test_query()?;
+        let host = self.host()?;
+        let read = host.begun_read_of_script_call(forced_read());
+        let hit = topmost_point_hit(host, read, &query, point.into())?;
+        let row = host
+            .read_rows(forced_read(), false, |rows| {
+                rows.paintable_row_is_populated(hit.hit_node)
+            })
+            .then_some(hit.hit_node);
+        let node = self.resolve(hit.node);
+        let names_chrome = matches!(
+            hit.chrome_widget_kind,
+            CHROME_WIDGET_RESIZE_HANDLE | CHROME_WIDGET_HORIZONTAL_SCROLLBAR | CHROME_WIDGET_VERTICAL_SCROLLBAR
+        );
+        (names_chrome || node.is_some()).then_some(Hit {
+            node,
+            row,
+            is_text_fragment: hit.resolved.is_text_fragment,
+        })
+    }
+
+    fn hit_node(&mut self, point: CssPixelPoint) -> Option<NodeRef> {
+        self.hit_test(point).and_then(|hit| hit.node)
+    }
+
+    /// The caret position at `point`, constrained to the subtree of the layout node of `scope`, if any.
+    fn caret_position_from_point(&mut self, point: CssPixelPoint, scope: Option<NodeRef>) -> Option<Caret> {
+        let query = self.hit_test_query()?;
+        let scope = match scope {
+            Some(scope) => self.bound_row(scope).unwrap_or(NodeSlotId::INVALID),
+            None => NodeSlotId::INVALID,
+        };
+        let host = self.host()?;
+        let read = host.begun_read_of_script_call(forced_read());
+        let caret_at = caret_at_point(host, read, &query, point.into(), scope);
+        let resolved = caret_at.caret;
+        let element = (resolved.has_position
+            && resolved.boundary != FfiCaretBoundaryKind::Offset
+            && !resolved.node.is_document
+            && resolved.node.style_node != 0)
+            .then(|| hooks::node_for_style_node(self.main_thread, self.document, resolved.node.style_node))
+            .flatten();
+        let position = hit_caret_position(self.main_thread, self.document, caret_at, |_| element)?;
+        Some(Caret {
+            paintable: position.paintable,
+            boundary: position.boundary,
+            affinity_is_upstream: position.affinity_is_upstream,
+            secondary_boundary: position.has_secondary_boundary.then_some(position.secondary_boundary),
+        })
+    }
+
+    /// The row that the layout of the document bound `node` to, if any.
+    fn bound_row(&self, node: NodeRef) -> Option<NodeSlotId> {
+        let style_node = node.read(self.main_thread).core().style_node_id()?;
+        let identities = self.host()?.row_identities(forced_read());
+        identities
+            .bound_row(style_node)
+            .filter(|&row| identities.shell_facts(row).is_some())
+    }
+
+    /// The row that the layout of the document bound the node of the boundary of `caret` to, if any.
+    fn boundary_row(&self, caret: &Caret) -> Option<NodeSlotId> {
+        let identities = self.host()?.row_identities(forced_read());
+        let row = if caret.boundary.node.is_document {
+            identities.bound_viewport_row()
+        } else {
+            identities.bound_row(StyleNodeID::from_raw(caret.boundary.node.style_node)?)
+        };
+        row.filter(|&row| identities.shell_facts(row).is_some())
+    }
+
+    /// The row of a text node that the boundary of `caret` is in, if it is one.
+    fn boundary_text_row(&self, caret: &Caret) -> Option<NodeSlotId> {
+        let row = self.boundary_row(caret)?;
+        let identities = self.host()?.row_identities(forced_read());
+        identities
+            .shell_facts(row)
+            .is_some_and(|facts| kind_is_text(facts.kind))
+            .then_some(row)
+    }
+
+    fn is_populated(&self, row: NodeSlotId) -> bool {
+        self.host()
+            .is_some_and(|host| host.read_rows(forced_read(), false, |rows| rows.paintable_row_is_populated(row)))
+    }
+
+    /// The committed absolute rect of the box of `node`, if it has one.
+    fn committed_rect(&self, node: NodeRef) -> Option<CssPixelRect> {
+        let row = self.bound_row(node)?;
+        self.host()?.read_rows(forced_read(), false, |rows| {
+            rows.paintable_row_is_populated(row)
+                .then(|| crate::painting::paintable_geometry::absolute_rect_or_default(rows, row))
+        })
+    }
+
+    fn user_select_of_row(&mut self, row: NodeSlotId) -> u8 {
+        let document = self.document;
+        let Some(host) = document.document_core().style_engine_host() else {
+            return user_select::AUTO;
+        };
+        let rows = host.fresh_rows(forced_read());
+        box_user_select_used_value(self.main_thread, document, &rows, row)
+    }
+
+    /// The used value of `user-select` where `caret` is.
+    fn user_select_at(&mut self, caret: &Caret) -> u8 {
+        if let Some(row) = self.boundary_row(caret) {
+            return self.user_select_of_row(row);
+        }
+        if self.is_populated(caret.paintable) {
+            return self.user_select_of_row(caret.paintable);
+        }
+        user_select::AUTO
+    }
+
+    fn create_range(&mut self, start: (NodeRef, u32), end: (NodeRef, u32)) -> NonNull<RangeCell> {
+        hooks::create_range(self.main_thread, start.0, start.1, end.0, end.1)
+    }
+
+    fn range_contains_point(&mut self, range: NonNull<RangeCell>, point: CssPixelPoint) -> bool {
+        let (x, y) = (point.x.to_double(), point.y.to_double());
+        // NB: A rect contains the points of its left and top edges, but not those of its right and bottom edges, so that
+        //     the empty rect of a collapsed range contains no point.
+        // SAFETY: The range lives on the stack, where the conservative scan finds it.
+        // SAFETY: The selector runs on the main thread.
+        range_get_client_rects(unsafe { crate::dom::bindings::OnMainThreadByContract::new() }, unsafe {
+            range.as_ref()
+        })
+        .iter()
+        .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
+    }
+
+    fn is_active(&mut self) -> bool {
+        self.prepare(GeometryRead::DocumentState);
+        self.facts.is_active
+    }
+
+    fn focus(&mut self, target: NodeRef, trigger: FocusTrigger) {
+        run_focusing_steps(
+            self.main_thread,
+            Some(target),
+            None,
+            trigger,
+            ScrollIntoViewOnFocus::Yes,
+            RequestedFocusVisibility::Unspecified,
+        );
+    }
+
+    /// The focus candidate of the press at `point`, as EventHandler::focus_candidate_for_position() finds it.
+    fn focus_candidate_at(&mut self, point: CssPixelPoint) -> Option<NodeRef> {
+        let hit_node = self.hit_node(point)?;
+        focus_candidate_inclusive_ancestor(self.main_thread, hit_node)
+    }
+
+    /// The InputEventsTarget of the document for `for_node`, as Document::active_input_events_target() gives it.
+    fn active_input_events_target(&mut self, for_node: NodeRef) -> Option<InputEventsTarget> {
+        let focused_area = focused_area(self.main_thread, self.document)?;
+        let is_within_focused_area = is_shadow_including_inclusive_descendant_of(for_node, focused_area);
+        let text_control = InputEventsTarget {
+            kind: InputEventsTargetKind::TextControl,
+            node: focused_area,
+        };
+        // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
+        //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
+        //     without a text editing cursor (such as checkboxes) leave editing to the editing host.
+        if is_text_entry_control(focused_area) && is_within_focused_area {
+            return Some(text_control);
+        }
+        if is_editable_or_editing_host(self.main_thread, focused_area) {
+            let editing_host = InputEventsTarget {
+                kind: InputEventsTargetKind::EditingHost,
+                node: self.document,
+            };
+            if editing_host
+                .mouse_selection_scope(self.main_thread)
+                .is_some_and(|active| is_shadow_including_inclusive_descendant_of(for_node, active))
+            {
+                return Some(editing_host);
+            }
+        }
+        (is_text_control(&focused_area) && is_within_focused_area).then_some(text_control)
+    }
+
+    fn set_user_selection(&mut self, anchor: (NodeRef, u32), focus: (NodeRef, u32), user_select: u8) {
+        set_user_selection(
+            self.main_thread,
+            self.document,
+            (anchor.0, anchor.1 as usize),
+            (focus.0, focus.1 as usize),
+            user_select,
+        );
+    }
+
+    fn stop_updating_selection(&mut self) {
+        self.state.stop();
+        self.outcome.stopped = true;
+    }
+
+    /// The editing host that a press on `node` is for: the editing host of editable content, or the one editing host
+    /// inside a non-editable ancestor whose box intersects that of `node`, up to the first focusable ancestor.
+    fn associated_descendant_editing_host(&mut self, node: NodeRef) -> Option<NodeRef> {
+        if is_editing_host(self.main_thread, node) {
+            return Some(node);
+        }
+        if is_editable(self.main_thread, node) {
+            return editing_host(self.main_thread, node).filter(|&host| is_editing_host(self.main_thread, host));
+        }
+
+        let hit_node_rect = self.committed_rect(node);
+
+        let mut ancestor = Some(node);
+        while let Some(current) = ancestor {
+            let mut editing_host = None;
+            let mut has_multiple_editing_hosts = false;
+            let mut descendant = Some(current);
+            while let Some(candidate) = descendant {
+                if is_editing_host(self.main_thread, candidate) {
+                    if editing_host.is_some() {
+                        has_multiple_editing_hosts = true;
+                        break;
+                    }
+                    editing_host = Some(candidate);
+                }
+                descendant = candidate.next_in_subtree(current);
+            }
+
+            if let Some(editing_host) = editing_host
+                && !has_multiple_editing_hosts
+            {
+                // NB: An editing host inside the hit node is not what the click is on: The click landed on the hit node
+                //     around it, as in its padding or below it.
+                if current == node {
+                    return None;
+                }
+                if let (Some(hit_node_rect), Some(editing_host_rect)) =
+                    (hit_node_rect, self.committed_rect(editing_host))
+                    && hit_node_rect.intersects(editing_host_rect)
+                {
+                    return Some(editing_host);
+                }
+            }
+
+            if current != node {
+                let ancestor_is_focusable = hooks::focus_step(self.main_thread, current, FocusStep::IsFocusable).0;
+                // NB: Asking whether an element is focusable catches up its style, animations included, which can leave
+                //     layout stale for what is read of it next.
+                self.update_layout();
+                if ancestor_is_focusable {
+                    break;
+                }
+            }
+            ancestor = current.parent_or_shadow_host();
+        }
+        None
+    }
+
+    fn is_uninteresting_whitespace_node(&self, node: NodeRef) -> bool {
+        if !node.class_id().is_a(NodeClassId::Text) {
+            return false;
+        }
+        let is_whitespace = {
+            let text = node.read(self.main_thread);
+            let units = text.data().units();
+            (0..units.len()).all(|index| matches!(units.code_unit_at(index), 0x9 | 0xa | 0xc | 0xd | 0x20))
+        };
+        if !is_whitespace {
+            return false;
+        }
+        let Some(row) = self.bound_row(node) else {
+            return true;
+        };
+        let Some(host) = self.host() else {
+            return true;
+        };
+        host.row_identities(forced_read()).parent_is_anonymous(row)
+    }
+
+    fn first_editable_leaf_descendant(&self, root: NodeRef) -> Option<NodeRef> {
+        let is_editable_leaf_candidate =
+            |node: NodeRef| !self.is_uninteresting_whitespace_node(node) && is_editable(self.main_thread, node);
+        let mut descendant = Some(root);
+        while let Some(node) = descendant {
+            if is_editable_leaf_candidate(node) {
+                let mut child = node.next_in_subtree(node);
+                let mut has_editable_descendant = false;
+                while let Some(candidate) = child {
+                    if is_editable_leaf_candidate(candidate) {
+                        has_editable_descendant = true;
+                        break;
+                    }
+                    child = candidate.next_in_subtree(node);
+                }
+                if !has_editable_descendant {
+                    return Some(node);
+                }
+            }
+            descendant = node.next_in_subtree(root);
+        }
+        None
+    }
+
+    fn caret_position_from_editable_hit_node(&mut self, hit_node: NodeRef) -> Option<Caret> {
+        let boundary_node = if is_editable_or_editing_host(self.main_thread, hit_node) {
+            hit_node
+        } else {
+            let editing_host = self.associated_descendant_editing_host(hit_node)?;
+            self.first_editable_leaf_descendant(editing_host)
+                .unwrap_or(editing_host)
+        };
+
+        let row = self
+            .bound_row(boundary_node)
+            .filter(|&row| self.is_populated(row))
+            .or_else(|| self.bound_row(hit_node).filter(|&row| self.is_populated(row)))?;
+        Some(Caret {
+            paintable: row,
+            boundary: FfiBoundaryIdentity {
+                node: node_identity_of(self.main_thread, boundary_node),
+                offset: 0,
+            },
+            affinity_is_upstream: false,
+            secondary_boundary: None,
+        })
+    }
+
+    fn should_use_caret_position_from_editable_hit_node(
+        &mut self,
+        caret: Option<Caret>,
+        hit_node: NodeRef,
+        editing_host: NodeRef,
+    ) -> bool {
+        if !editing_host.is_inclusive_ancestor_of(hit_node) {
+            return true;
+        }
+        let Some(caret) = caret else {
+            return true;
+        };
+        let Some(boundary_node) = self.resolve(caret.boundary.node) else {
+            return true;
+        };
+        if !editing_host.is_inclusive_ancestor_of(boundary_node) {
+            return true;
+        }
+        boundary_node == editing_host && self.first_editable_leaf_descendant(editing_host).is_some()
+    }
+
+    fn prepare_mouse_selection(&mut self, point: CssPixelPoint) -> Option<Caret> {
+        if !self.update_layout() {
+            return None;
+        }
+
+        // https://html.spec.whatwg.org/multipage/interaction.html#data-model:click-focusable-5
+        // When a user activates a click focusable focusable area, the user agent must run the focusing steps on that
+        // focusable area with focus trigger set to "click".
+        // NOTE: Note that focusing is not an activation behavior, i.e. calling the click() method on an element or
+        //       dispatching a synthetic click event on it won't cause the element to get focused.
+        let editable_hit_node_before_focus = self.hit_node(point);
+        let editing_host_before_focus =
+            editable_hit_node_before_focus.and_then(|node| self.associated_descendant_editing_host(node));
+
+        let mut focus_candidate = editing_host_before_focus;
+        if focus_candidate.is_none() {
+            // The hit test above may have taken in a frame that was in flight, and a frame that renders SVG images flies
+            // again, which leaves layout stale. The hit test below records again if its list isn't current, and recording
+            // reads layout, so bring layout up to date first.
+            if !self.update_layout() {
+                return None;
+            }
+            focus_candidate = self.focus_candidate_at(point);
+        }
+
+        if let Some(focus_candidate) = focus_candidate {
+            // NB: A press in a control that has the focus already is no new focus, but the user interacts with the control
+            //     as much as with one that they move to, which a request with conditional mediation waits for.
+            let was_focused_before = focused_area(self.main_thread, self.document) == Some(focus_candidate);
+            self.focus(focus_candidate, FocusTrigger::Click);
+            if was_focused_before && is_text_control(&focus_candidate) {
+                hooks::focus_action(
+                    self.main_thread,
+                    focus_candidate,
+                    FocusAction::UserInteractedWithWebAuthenticationField,
+                    None,
+                    0,
+                );
+            }
+        } else {
+            // INTEROP: For clicks without a focusable target, focus the clicked document's viewport.
+            self.focus(self.document, FocusTrigger::Other);
+        }
+
+        // https://html.spec.whatwg.org/multipage/interaction.html#sequential-focus-navigation-starting-point
+        // The user agent may set it when the user indicates that it should be moved. For example, the user agent could set
+        // it to the position of the user's click if the user clicks on the document contents.
+        // INTEROP: Other engines move it to the node under a press that leaves the focus on the viewport, so that sequential
+        //          navigation goes on from there. When an area has the focus, sequential navigation goes on from that area.
+        // NB: The focus is checked after the focusing steps, since a blur handler may have focused another area.
+        let focus_is_on_viewport = focused_area(self.main_thread, self.document)
+            .is_none_or(|area| area.class_id().is_a(NodeClassId::Document));
+        hooks::focus_action(
+            self.main_thread,
+            self.document,
+            FocusAction::MoveSequentialFocusNavigationStartingPoint,
+            editable_hit_node_before_focus.filter(|_| focus_is_on_viewport),
+            0,
+        );
+
+        self.caret_position_for_mouse_selection(point, editable_hit_node_before_focus, editing_host_before_focus)
+    }
+
+    fn caret_position_for_mouse_selection(
+        &mut self,
+        point: CssPixelPoint,
+        editable_hit_node_before_focus: Option<NodeRef>,
+        editing_host_before_focus: Option<NodeRef>,
+    ) -> Option<Caret> {
+        // NB: Focusing may have invalidated layout.
+        if !self.update_layout() {
+            return None;
+        }
+
+        // NB: Now we can do selection with a caret-position hit test. The pre-focus hit node is only preferred while it
+        //     is still connected; focus handlers may have replaced it (e.g. an editor placeholder swapped for the real
+        //     editing host), in which case the fresh hit test result points at the replacement.
+        // NB: Text control padding belongs to the host element, while the selectable text lives in its user-agent shadow
+        //     tree. Constrain the hit test to that text so padding clicks snap to its closest caret position.
+        let mut caret = None;
+        let mut caret_is_in_focused_text_control = false;
+        if let Some(text_control) = focused_area(self.main_thread, self.document).filter(is_text_control)
+            && let Some(hit_node) = editable_hit_node_before_focus
+            && is_shadow_including_inclusive_descendant_of(hit_node, text_control)
+            && let Some(selection_scope) = text_node(&text_control)
+        {
+            caret = self.caret_position_from_point(point, Some(selection_scope));
+            caret_is_in_focused_text_control = caret.is_some();
+        }
+        if caret.is_none() {
+            caret = self.caret_position_from_point(point, None);
+        }
+        // NB: A text control inside an editing host keeps the caret a press on it places in its own text.
+        if !caret_is_in_focused_text_control
+            && let (Some(hit_node), Some(editing_host)) = (editable_hit_node_before_focus, editing_host_before_focus)
+            && hit_node.is_connected()
+            && self.should_use_caret_position_from_editable_hit_node(caret, hit_node, editing_host)
+            && let Some(caret_from_hit_node) = self.caret_position_from_editable_hit_node(hit_node)
+        {
+            caret = Some(caret_from_hit_node);
+        }
+        let caret = caret?;
+
+        // INTEROP: A click outside an editing host that resolves to a position beside it, in content that is not editable,
+        //          places no selection.
+        if let Some(secondary_boundary) = caret.secondary_boundary
+            && let Some((node, offset)) = self.resolve_boundary(caret.boundary)
+            && let Some((_, secondary_offset)) = self.resolve_boundary(secondary_boundary)
+            && !is_editable_or_editing_host(self.main_thread, node)
+            && node
+                .children()
+                .nth(offset.min(secondary_offset) as usize)
+                .is_some_and(|beside| is_editing_host(self.main_thread, beside))
+        {
+            return None;
+        }
+
+        Some(caret)
+    }
+
+    /// https://w3c.github.io/selection-api/#selectstart-event
+    fn dispatch_selectstart_event(&mut self, target: NodeRef) -> bool {
+        // When the user agent is about to associate a new range newRange to the selection in response to a user initiated
+        // action, the user agent must fire an event named selectstart, which bubbles and is cancelable, at the node
+        // associated with the boundary point of newRange's start prior to changing the selection if the selection was
+        // previously empty or the previously associated range was collapsed.
+        // INTEROP: Blink and WebKit fire it for any press that starts a selection, whatever the selection was before, which
+        //          is what lets a page keep the user from selecting its text at all.
+        let selectstart = ak::Utf16FlyString::from_utf8("selectstart");
+
+        // If the event is canceled, the user agent must not change the selection.
+        if !fire_an_event(
+            self.main_thread,
+            target,
+            selectstart.raw_identity(),
+            EVENT_INIT_BUBBLES | EVENT_INIT_CANCELABLE,
+        ) {
+            return false;
+        }
+
+        // NB: Dispatching an event may have disturbed the world.
+        self.is_active()
+    }
+
+    /// Fires selectstart at the boundary of `caret`, and finds the caret position at `point` again, with the used value
+    /// of `user-select` there, as a listener may have changed both.
+    fn fire_selectstart_event(&mut self, point: CssPixelPoint, caret: Caret) -> Option<(Caret, u8)> {
+        let target = self.resolve(caret.boundary.node)?;
+        if !self.dispatch_selectstart_event(target) {
+            return None;
+        }
+
+        // NB: A listener may have changed what the caret position points into, even if it left layout up to date.
+        if !self.update_layout() {
+            return None;
+        }
+        let hit_node = self.hit_node(point);
+        let editing_host = hit_node.and_then(|node| self.associated_descendant_editing_host(node));
+        let caret = self.caret_position_for_mouse_selection(point, hit_node, editing_host)?;
+        let user_select = self.user_select_at(&caret);
+        (user_select != user_select::NONE).then_some((caret, user_select))
+    }
+
+    fn form_control_selection_contains_position(target: InputEventsTarget, caret: &Caret) -> bool {
+        if target.kind != InputEventsTargetKind::TextControl {
+            return false;
+        }
+        let core = text_control_core(&target.node);
+        let (start, end) = (core.selection_start(), core.selection_end());
+        let (selection_start, selection_end) = (start.min(end), start.max(end));
+        selection_start != selection_end
+            && caret.boundary.offset >= selection_start
+            && caret.boundary.offset <= selection_end
+    }
+
+    fn selection_contains_position(&mut self, caret: &Caret) -> bool {
+        let Some(boundary_node) = self.resolve(caret.boundary.node) else {
+            return false;
+        };
+
+        if let Some(target) = self.active_input_events_target(boundary_node)
+            && Self::form_control_selection_contains_position(target, caret)
+        {
+            return true;
+        }
+
+        let Some(selection) = get_selection(self.document) else {
+            return false;
+        };
+        if selection.is_collapsed_steps(self.main_thread) {
+            return false;
+        }
+        let Some(range) = selection.range() else {
+            return false;
+        };
+        // SAFETY: The selection keeps its range alive.
+        let range = unsafe { range.as_ref() };
+        let contains_position = is_point_in_range(
+            self.main_thread,
+            range.core(),
+            boundary_node.read(self.main_thread),
+            caret.boundary.offset,
+        );
+        contains_position.exception == RangeException::None && contains_position.value != 0
+    }
+
+    fn initiate_character_selection(&mut self, caret: &Caret, user_select: u8, shift_held: bool) -> bool {
+        let Some(hit_node) = self.resolve(caret.boundary.node) else {
+            return false;
+        };
+
+        let index = caret.boundary.offset;
+        if let Some(active_target) = self.active_input_events_target(hit_node) {
+            self.state.set_target(Some(active_target));
+
+            if shift_held {
+                active_target.set_selection_focus(self.main_thread, hit_node, index, caret.affinity_is_upstream);
+            } else {
+                active_target.set_selection_anchor(self.main_thread, hit_node, index, caret.affinity_is_upstream);
+            }
+        } else {
+            self.state.set_target(None);
+
+            if let Some(selection) = get_selection(self.document) {
+                match selection.anchor_point(self.main_thread) {
+                    Some(anchor) if shift_held => self.set_user_selection(anchor, (hit_node, index), user_select),
+                    _ => self.set_user_selection((hit_node, index), (hit_node, index), user_select),
+                }
+            }
+        }
+
+        self.state.mode.set(MOUSE_SELECTION_MODE_CHARACTER);
+        true
+    }
+
+    /// The word at `offset` in `text`, whose row is `text_row`. A word runs on through inline elements into the text of
+    /// other text nodes, as in super<span>cali</span>fragilistic.
+    fn word_boundaries_at(
+        &mut self,
+        text: NodeRef,
+        text_row: NodeSlotId,
+        offset: u32,
+    ) -> ((NodeRef, u32), (NodeRef, u32)) {
+        let document = self.document;
+        let Some(host) = document.document_core().style_engine_host() else {
+            return ((text, offset), (text, offset));
+        };
+        let inline_range = host_inline_word_range(host, text_row, offset as usize);
+        let word_range = host_text_word_range(host, text_row, offset as usize);
+        if let Some(range) = inline_range {
+            let mut text_node = |identity: u32| {
+                hooks::node_for_style_node(self.main_thread, document, identity)
+                    .filter(|node| node.class_id().is_a(NodeClassId::Text))
+            };
+            if let (Some(start), Some(end)) = (text_node(range.start_text_node), text_node(range.end_text_node))
+                && start.root() == end.root()
+                && start.is_connected()
+                && end.is_connected()
+                && range.start_offset <= start.read(self.main_thread).length()
+                && range.end_offset <= end.read(self.main_thread).length()
+                && is_before(start, end)
+            {
+                return ((start, range.start_offset as u32), (end, range.end_offset as u32));
+            }
+        }
+        (
+            (text, word_range.start as u32),
+            (text, (word_range.start + word_range.length) as u32),
+        )
+    }
+
+    fn initiate_word_selection(&mut self, caret: &Caret, user_select: u8) -> bool {
+        let Some(hit_node) = self
+            .resolve(caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text))
+        else {
+            return false;
+        };
+        let hit_index = caret.boundary.offset;
+        let Some(hit_text_row) = self.boundary_text_row(caret) else {
+            return false;
+        };
+
+        let (start, end) = self.word_boundaries_at(hit_node, hit_text_row, hit_index);
+
+        let origin = self.create_range(start, end);
+        self.state.origin.set(Some(origin));
+
+        if let Some(target) = self.active_input_events_target(hit_node) {
+            self.state.set_target(Some(target));
+            target.set_selection_anchor(self.main_thread, start.0, start.1, false);
+            target.set_selection_focus(self.main_thread, end.0, end.1, false);
+        } else if get_selection(self.document).is_some() {
+            self.state.set_target(None);
+            self.set_user_selection(start, end, user_select);
+        }
+
+        self.state.mode.set(MOUSE_SELECTION_MODE_WORD);
+        true
+    }
+
+    fn initiate_paragraph_selection(&mut self, caret: &Caret, user_select: u8) -> bool {
+        let Some(hit_node) = self
+            .resolve(caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text))
+        else {
+            return false;
+        };
+        let hit_index = caret.boundary.offset;
+
+        // For input/textarea elements, select the current line (delimited by newlines).
+        if let Some(target) = self.active_input_events_target(hit_node) {
+            let (line_start, line_end) = line_bounds_in_text(self.main_thread, hit_node, hit_index as usize);
+            let (line_start, line_end) = (line_start as u32, line_end as u32);
+
+            let origin = self.create_range((hit_node, line_start), (hit_node, line_end));
+            self.state.origin.set(Some(origin));
+            self.state.set_target(Some(target));
+            target.set_selection_anchor(self.main_thread, hit_node, line_start, false);
+            target.set_selection_focus(self.main_thread, hit_node, line_end, false);
+        } else if get_selection(self.document).is_some() {
+            // For regular content, find paragraph boundaries within the containing block.
+            let (start, end) = paragraph_bounds_containing(self.main_thread, hit_node, hit_index);
+            let origin = self.create_range(start, end);
+            self.state.origin.set(Some(origin));
+            self.state.set_target(None);
+
+            // SAFETY: The state keeps the range alive.
+            let (start, end) = range_boundary_points(self.main_thread, unsafe { origin.as_ref() });
+            self.set_user_selection((start.0.into(), start.1), (end.0.into(), end.1), user_select);
+        }
+
+        self.state.mode.set(MOUSE_SELECTION_MODE_PARAGRAPH);
+        true
+    }
+
+    fn press(&mut self, input: &MouseSelectionInput) -> bool {
+        let point = CssPixelPoint::from(input.point);
+        let Some(caret) = self.prepare_mouse_selection(point) else {
+            return false;
+        };
+
+        // NB: Pressing a button activates it, so a drag that starts on one does not select its label or the page around
+        //     it.
+        if let Some(hit_node) = self.hit_node(point) {
+            if press_target_query(self.main_thread, hit_node, PressTargetQuery::IsInsideButton) {
+                return false;
+            }
+            if input.modifiers & MODIFIER_ALT == 0
+                && press_target_query(
+                    self.main_thread,
+                    hit_node,
+                    PressTargetQuery::IsInsideNonEditableDraggableElement,
+                )
+            {
+                return false;
+            }
+        }
+
+        // https://drafts.csswg.org/css-ui/#valdef-user-select-none
+        // Attempting to start a selection in an element where user-select is none, such as by clicking in it or starting a
+        // drag in it, must not cause a pre-existing selection to become unselected or to be affected in any way.
+        if self.user_select_at(&caret) == user_select::NONE {
+            return false;
+        }
+
+        if cfg!(target_os = "macos")
+            && input.press_is_drag_candidate
+            && input.click_count == 1
+            && input.modifiers & MODIFIER_SHIFT == 0
+            && self.selection_contains_position(&caret)
+        {
+            self.outcome.preserved = true;
+            return false;
+        }
+
+        let Some((caret, user_select)) = self.fire_selectstart_event(point, caret) else {
+            return false;
+        };
+
+        let selection_started = match input.click_count {
+            3 => self.initiate_paragraph_selection(&caret, user_select),
+            2 => self.initiate_word_selection(&caret, user_select),
+            _ => self.initiate_character_selection(&caret, user_select, input.modifiers & MODIFIER_SHIFT != 0),
+        };
+        if !selection_started {
+            return false;
+        }
+        debug_assert_ne!(self.state.mode.get(), MOUSE_SELECTION_MODE_NONE);
+
+        // NB: Initiating the selection may run script (setting a selection inside an editing host runs the focusing
+        //     steps on it), which may have rebuilt the layout tree and invalidated the caret position's box.
+        if self.is_populated(caret.paintable) {
+            self.outcome.caret_paintable = caret.paintable;
+        }
+        true
+    }
+
+    fn preserved_press_dragged(&mut self, input: &MouseSelectionInput) -> bool {
+        let point = CssPixelPoint::from(input.point);
+        let Some(caret) = self.prepare_mouse_selection(point) else {
+            return false;
+        };
+        if self.user_select_at(&caret) == user_select::NONE {
+            return false;
+        }
+        let Some((caret, user_select)) = self.fire_selectstart_event(point, caret) else {
+            return false;
+        };
+        if !self.initiate_character_selection(&caret, user_select, false) {
+            return false;
+        }
+        if self.is_populated(caret.paintable) {
+            self.outcome.caret_paintable = caret.paintable;
+        }
+        true
+    }
+
+    fn preserved_press_released(&mut self, input: &MouseSelectionInput) {
+        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+            return;
+        };
+        let Some(boundary_node) = self.resolve(caret.boundary.node) else {
+            return;
+        };
+        if let Some(target) = self.active_input_events_target(boundary_node) {
+            target.set_selection_anchor(
+                self.main_thread,
+                boundary_node,
+                caret.boundary.offset,
+                caret.affinity_is_upstream,
+            );
+        } else if let Some(selection) = get_selection(self.document) {
+            selection.remove_all_ranges(self.main_thread);
+            self.request_repaint();
+        }
+    }
+
+    fn request_repaint(&mut self) {
+        hooks::image_step(
+            self.main_thread,
+            self.document,
+            ImageStep::RequestDocumentRepaint,
+            0,
+            None,
+        );
+    }
+
+    fn press_may_start_selection(&mut self, hit_node: NodeRef) -> bool {
+        let mut node = Some(hit_node);
+        while let Some(current) = node {
+            if is_editable_or_editing_host(self.main_thread, current)
+                || current.class_id() == NodeClassId::HTMLTextAreaElement
+            {
+                return true;
+            }
+            match current.class_id() {
+                NodeClassId::HTMLInputElement => {
+                    return input_state::facts(input_state::type_state(current)) & INPUT_FACT_HAS_SELECTABLE_TEXT != 0;
+                }
+                NodeClassId::HTMLImageElement
+                | NodeClassId::HTMLAudioElement
+                | NodeClassId::HTMLVideoElement
+                | NodeClassId::HTMLCanvasElement
+                | NodeClassId::HTMLSelectElement
+                | NodeClassId::HTMLEmbedElement
+                | NodeClassId::HTMLButtonElement => return false,
+                // NB: An object element takes the box its display gives only where it shows its fallback content.
+                NodeClassId::HTMLObjectElement
+                    if box_kind(self.main_thread, current) != ElementBoxKind::FromDisplay as u8 =>
+                {
+                    return false;
+                }
+                _ => {}
+            }
+            if current.is_element() && creates_a_hyperlink(self.main_thread, current) {
+                return false;
+            }
+            node = crate::dom::queries::flat_tree_parent(current);
+        }
+        true
+    }
+
+    fn move_caret_for_context_menu_press(
+        &mut self,
+        point: CssPixelPoint,
+        hit_node: NodeRef,
+        editing_host: Option<NodeRef>,
+    ) {
+        if !self.press_may_start_selection(hit_node) {
+            return;
+        }
+
+        // The caret position may lie in selectable text beside a node that is not selectable itself.
+        if let Some(row) = self.bound_row(hit_node)
+            && !is_editable_or_editing_host(self.main_thread, hit_node)
+            && self.user_select_of_row(row) == user_select::NONE
+        {
+            return;
+        }
+
+        let Some(caret) = self.caret_position_for_mouse_selection(point, Some(hit_node), editing_host) else {
+            return;
+        };
+        if self.selection_contains_position(&caret) || self.user_select_at(&caret) == user_select::NONE {
+            return;
+        }
+
+        let Some((caret, user_select)) = self.fire_selectstart_event(point, caret) else {
+            return;
+        };
+
+        if self.initiate_character_selection(&caret, user_select, false) {
+            self.stop_updating_selection();
+        }
+    }
+
+    fn context_menu_press(&mut self, input: &MouseSelectionInput) -> bool {
+        let point = CssPixelPoint::from(input.point);
+        // Focus the clicked control before dispatching contextmenu so the menu acts on that control.
+        if !self.update_layout() {
+            return false;
+        }
+
+        let hit_node = self.hit_node(point);
+        let editing_host = hit_node.and_then(|node| self.associated_descendant_editing_host(node));
+
+        if !self.update_layout() {
+            return false;
+        }
+        let mut focus_candidate = self.focus_candidate_at(point);
+        // A text control inside the editing host takes the press itself.
+        if editing_host.is_some() && !focus_candidate.is_some_and(|candidate| is_text_control(&candidate)) {
+            focus_candidate = editing_host;
+        }
+        match focus_candidate {
+            Some(candidate) => self.focus(candidate, FocusTrigger::Click),
+            // INTEROP: As for a left click, a right click without a focusable target focuses the document's viewport.
+            None => self.focus(self.document, FocusTrigger::Other),
+        }
+
+        // NB: Focusing may have run script that navigated away from the document.
+        if !self.is_active() {
+            return false;
+        }
+
+        // NB: Focus and blur listeners may have changed the document, so the press is hit tested again on up to date
+        //     layout before the caret moves.
+        if !self.update_layout() {
+            return false;
+        }
+        let hit_node = self.hit_node(point);
+        let editing_host = hit_node.and_then(|node| self.associated_descendant_editing_host(node));
+
+        if let Some(hit_node) = hit_node {
+            self.move_caret_for_context_menu_press(point, hit_node, editing_host);
+        }
+
+        // NB: Moving the caret fires selectstart, which may have disturbed the world.
+        self.is_active()
+    }
+
+    /// The extent of the selection's focus where it extends to `caret`: the boundary of `caret`, or, at an atomic or
+    /// replaced box, which exposes both of its DOM edges as possible caret positions, the edge away from `anchor`.
+    fn caret_boundary_for_selection_focus(&mut self, caret: &Caret, anchor: (NodeRef, u32)) -> FfiBoundaryIdentity {
+        let Some(secondary_boundary) = caret.secondary_boundary else {
+            return caret.boundary;
+        };
+        let (Some(primary), Some(secondary)) = (
+            self.resolve_boundary(caret.boundary),
+            self.resolve_boundary(secondary_boundary),
+        ) else {
+            return caret.boundary;
+        };
+        let main_thread = &*self.main_thread;
+        if focus_takes_secondary_boundary(
+            (anchor.0.read(main_thread), anchor.1),
+            (primary.0.read(main_thread), primary.1),
+            (secondary.0.read(main_thread), secondary.1),
+        ) {
+            return secondary_boundary;
+        }
+        caret.boundary
+    }
+
+    fn extend(&mut self, input: &MouseSelectionInput) {
+        let point = CssPixelPoint::from(input.point);
+        if self.state.mode.get() == MOUSE_SELECTION_MODE_NONE {
+            return;
+        }
+
+        // Selection driven through an input events target (a text control or editing host) is constrained to that
+        // target's scope, so the selection keeps tracking the mouse after it leaves the target.
+        let target = self.state.target();
+        let constraint_scope = target.and_then(|target| target.mouse_selection_scope(self.main_thread));
+
+        // AD-HOC: The spec ends a selection that a user drags into a user-select: none element at that element's boundary.
+        //         But over the empty part of an absolutely positioned user-select: none box, the selection stays as it is:
+        //         Such a box can cover text that it comes after in the tree, as an overlay, and its boundary would then
+        //         take the selection over all of that text.
+        //         A selection scoped to a text control or editing host keeps tracking the mouse over such a box.
+        //         https://drafts.csswg.org/css-ui/#valdef-user-select-none
+        if constraint_scope.is_none()
+            && let Some(hit) = self.hit_test(point)
+            && !hit.is_text_fragment
+            && let Some(row) = hit.row
+            && let Some(host) = self.host()
+            && matches!(
+                host.read_rows(forced_read(), false, |rows| crate::painting::style_queries::position(
+                    rows, row
+                )),
+                positioning::ABSOLUTE | positioning::FIXED
+            )
+            && self.user_select_of_row(row) == user_select::NONE
+        {
+            return;
+        }
+
+        let Some(caret) = self.caret_position_from_point(point, constraint_scope) else {
+            return;
+        };
+
+        let mut focus_boundary = caret.boundary;
+        let mut anchor = None;
+
+        if let Some(selection_anchor) =
+            get_selection(self.document).and_then(|selection| selection.anchor_point(self.main_thread))
+        {
+            focus_boundary = self.caret_boundary_for_selection_focus(&caret, selection_anchor);
+        }
+
+        let Some((mut focus_node, mut focus_index)) = self.resolve_boundary(focus_boundary) else {
+            return;
+        };
+
+        // In word and paragraph selection modes, extend selection by whole words and lines/paragraphs.
+        let mode = self.state.mode.get();
+        if mode != MOUSE_SELECTION_MODE_CHARACTER
+            && let Some(origin) = self.state.origin.get()
+            && focus_node.class_id().is_a(NodeClassId::Text)
+        {
+            let extended = if mode == MOUSE_SELECTION_MODE_WORD {
+                let Some(text_row) = self.boundary_text_row(&Caret {
+                    boundary: focus_boundary,
+                    ..caret
+                }) else {
+                    return;
+                };
+                let word = self.word_boundaries_at(focus_node, text_row, focus_index);
+                // SAFETY: The state keeps the range alive.
+                extend_by_granularity(
+                    self.main_thread,
+                    unsafe { origin.as_ref() },
+                    MouseSelectionGranularity::Word,
+                    (focus_node, focus_index),
+                    word,
+                )
+            } else {
+                // For input/textarea, find line boundaries using newline characters.
+                // For regular content, find paragraph boundaries using block elements.
+                let granularity = if target.is_some() {
+                    MouseSelectionGranularity::Line
+                } else {
+                    MouseSelectionGranularity::Paragraph
+                };
+                let point = (focus_node, focus_index);
+                // SAFETY: The state keeps the range alive.
+                extend_by_granularity(
+                    self.main_thread,
+                    unsafe { origin.as_ref() },
+                    granularity,
+                    point,
+                    (point, point),
+                )
+            };
+            if let Some((extended_anchor, (extended_focus, extended_focus_index))) = extended {
+                anchor = Some(extended_anchor);
+                focus_node = extended_focus;
+                focus_index = extended_focus_index;
+            }
+        }
+
+        if let Some(target) = target {
+            if let Some((anchor_node, anchor_offset)) = anchor {
+                target.set_selection_anchor(self.main_thread, anchor_node, anchor_offset, false);
+            }
+            // The hit test affinity only applies when the focus is exactly the hit position; word and paragraph selection
+            // modes override the focus with segment boundaries.
+            let focus_affinity_is_upstream = mode == MOUSE_SELECTION_MODE_CHARACTER
+                && focus_boundary.node == caret.boundary.node
+                && focus_index == caret.boundary.offset
+                && caret.affinity_is_upstream;
+            target.set_selection_focus(self.main_thread, focus_node, focus_index, focus_affinity_is_upstream);
+        } else if let Some(selection) = get_selection(self.document) {
+            match anchor.or_else(|| selection.anchor_point(self.main_thread)) {
+                Some(selection_anchor) => {
+                    if selection_anchor.0.root() == focus_node.root() {
+                        let user_select = self.user_select_at(&caret);
+                        self.set_user_selection(selection_anchor, (focus_node, focus_index), user_select);
+                    }
+                }
+                None => {
+                    let user_select = self.user_select_at(&caret);
+                    self.set_user_selection((focus_node, focus_index), (focus_node, focus_index), user_select);
+                }
+            }
+
+            self.request_repaint();
+        }
+    }
+
+    fn select_word_at_position(&mut self, input: &MouseSelectionInput) -> bool {
+        let point = CssPixelPoint::from(input.point);
+        let Some(caret) = self.prepare_mouse_selection(point) else {
+            return false;
+        };
+
+        if self.selection_contains_position(&caret) {
+            return true;
+        }
+
+        if self.user_select_at(&caret) == user_select::NONE {
+            return false;
+        }
+
+        let Some((caret, user_select)) = self.fire_selectstart_event(point, caret) else {
+            return false;
+        };
+
+        // NB: The caret position is merely the boundary closest to the pointer. Over the right half of a word's last
+        //     character, that is the end of the word, where the space after it starts. So select the word that ends there
+        //     if the pointer is on it.
+        let mut word_caret = caret;
+        if let Some(text) = self
+            .resolve(word_caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text))
+            && let Some(text_row) = self.boundary_text_row(&word_caret)
+            && word_caret.boundary.offset > 0
+        {
+            let viewport_point = CssPixelPoint::from(input.viewport_point);
+            let word_contains_pointer = |selector: &mut Self, offset: u32| {
+                let (start, end) = selector.word_boundaries_at(text, text_row, offset);
+                let range = selector.create_range(start, end);
+                selector.range_contains_point(range, viewport_point)
+            };
+            let offset = word_caret.boundary.offset;
+            if !word_contains_pointer(self, offset) && word_contains_pointer(self, offset - 1) {
+                word_caret.boundary.offset -= 1;
+            }
+        }
+
+        if self.initiate_word_selection(&word_caret, user_select) {
+            self.stop_updating_selection();
+            return true;
+        }
+        false
+    }
+
+    /// A right-click on a misspelled word selects exactly the misspelling, so the menu's guesses replace just that.
+    fn select_context_menu_misspelling(&mut self, input: &MouseSelectionInput) -> bool {
+        if !self
+            .document
+            .document_core()
+            .has_style_flag(DOCUMENT_STYLE_HAS_SPELLING_MARKERS)
+        {
+            return false;
+        }
+        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+            return false;
+        };
+        let Some(text) = self
+            .resolve(caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text))
+        else {
+            return false;
+        };
+        let Some(marker) = spelling_marker_containing(text, caret.boundary.offset as usize) else {
+            return false;
+        };
+        let (start, end) = (marker.start as u32, marker.end as u32);
+        let range = self.create_range((text, start), (text, end));
+        if !self.range_contains_point(range, input.viewport_point.into()) {
+            return false;
+        }
+
+        // A field that didn't take focus has nowhere for a guess to go.
+        let Some(target) = self.active_input_events_target(text) else {
+            return false;
+        };
+        target.set_selection_anchor(self.main_thread, text, start, false);
+        target.set_selection_focus(self.main_thread, text, end, false);
+        self.stop_updating_selection();
+
+        self.outcome.misspelling = Some(text).into();
+        self.outcome.misspelling_start = start;
+        self.outcome.misspelling_end = end;
+        true
+    }
+
+    fn select_context_menu_text(&mut self, input: &MouseSelectionInput) {
+        if !cfg!(target_os = "macos") {
+            return;
+        }
+
+        let viewport_point = CssPixelPoint::from(input.viewport_point);
+        let Some(caret) = self.caret_position_from_point(input.point.into(), None) else {
+            return;
+        };
+        if self.selection_contains_position(&caret) {
+            return;
+        }
+
+        let user_select = self.user_select_at(&caret);
+        let hit_node = self
+            .resolve(caret.boundary.node)
+            .filter(|node| node.class_id().is_a(NodeClassId::Text));
+        let hit_text_row = self.boundary_text_row(&caret);
+        let (Some(hit_node), Some(hit_text_row)) = (hit_node, hit_text_row) else {
+            return;
+        };
+        if user_select == user_select::NONE {
+            return;
+        }
+
+        // A link's text selects the whole link, unless the link is editable. Text that reaches the link through a shadow tree
+        // is not among the link's descendants, so it selects as a word.
+        if let Some(link) = Option::<NodeRef>::from(input.link)
+            && link.is_ancestor_of(hit_node)
+            && !is_editable_or_editing_host(self.main_thread, hit_node)
+        {
+            let length = hit_node.read(self.main_thread).length() as u32;
+            let range = self.create_range((hit_node, 0), (hit_node, length));
+            if !self.range_contains_point(range, viewport_point) {
+                return;
+            }
+
+            if !self.dispatch_selectstart_event(hit_node) || !link.is_ancestor_of(hit_node) {
+                return;
+            }
+
+            if get_selection(self.document).is_some() {
+                let child_count = link.children().count() as u32;
+                self.set_user_selection((link, 0), (link, child_count), user_select);
+            }
+            self.stop_updating_selection();
+            return;
+        }
+
+        // The caret position is merely the boundary closest to the pointer, so only select text if the pointer is on it,
+        // which can also be the word ending at that boundary.
+        let offset = caret.boundary.offset;
+        let range = match context_menu_url_token(self.main_thread, hit_node, offset as usize) {
+            Some((token_start, token_end)) => {
+                self.create_range((hit_node, token_start as u32), (hit_node, token_end as u32))
+            }
+            None => {
+                let mut range = None;
+                for offset in [offset, offset.max(1) - 1] {
+                    let document = self.document;
+                    let Some(host) = document.document_core().style_engine_host() else {
+                        return;
+                    };
+                    let word_range = host_text_word_range(host, hit_text_row, offset as usize);
+                    let word = self.create_range(
+                        (hit_node, word_range.start as u32),
+                        (hit_node, (word_range.start + word_range.length) as u32),
+                    );
+                    range = Some(word);
+                    if self.range_contains_point(word, viewport_point) {
+                        break;
+                    }
+                }
+                let Some(range) = range else {
+                    return;
+                };
+                range
+            }
+        };
+
+        // NB: Selecting nothing in a password of white space alone would give away that it has nothing else.
+        let is_whitespace_only = {
+            // SAFETY: The range lives on the stack, where the conservative scan finds it.
+            let ((_, start), (_, end)) = range_boundary_points(self.main_thread, unsafe { range.as_ref() });
+            let text = hit_node.read(self.main_thread);
+            let units = text.data().units();
+            let code_units = (start as usize..end as usize).map(|index| units.code_unit_at(index));
+            char::decode_utf16(code_units).all(|code_point| code_point.is_ok_and(char::is_whitespace))
+        };
+        if !hit_node.read(self.main_thread).core().is_password_input_text() && is_whitespace_only {
+            return;
+        }
+        if !self.range_contains_point(range, viewport_point) {
+            return;
+        }
+
+        // NB: The range follows what a listener changes, unless the listener takes the text away.
+        if !self.dispatch_selectstart_event(hit_node) {
+            return;
+        }
+        // SAFETY: The range lives on the stack, where the conservative scan finds it.
+        let ((start_node, start_offset), (end_node, end_offset)) =
+            range_boundary_points(self.main_thread, unsafe { range.as_ref() });
+        if NodeRef::from(start_node) != hit_node || NodeRef::from(end_node) != hit_node {
+            return;
+        }
+
+        if let Some(target) = self.active_input_events_target(hit_node) {
+            target.set_selection_anchor(self.main_thread, hit_node, start_offset, false);
+            target.set_selection_focus(self.main_thread, hit_node, end_offset, false);
+        } else if get_selection(self.document).is_some() {
+            self.set_user_selection((hit_node, start_offset), (hit_node, end_offset), user_select);
+        }
+        self.stop_updating_selection();
+    }
+
+    fn paste_for_middle_click(&mut self, input: &MouseSelectionInput) -> bool {
+        let point = CssPixelPoint::from(input.point);
+        let Some(caret) = self.caret_position_from_point(point, None) else {
+            return false;
+        };
+
+        let Some(hit_node) = self
+            .resolve(caret.boundary.node)
+            .filter(|&node| press_target_query(self.main_thread, node, PressTargetQuery::IsMiddleClickPasteTarget))
+        else {
+            return false;
+        };
+
+        if let Some(focus_candidate) = self.focus_candidate_at(point) {
+            self.focus(focus_candidate, FocusTrigger::Click);
+        } else if let Some(editing_host) = editing_host(self.main_thread, hit_node) {
+            self.focus(editing_host, FocusTrigger::Click);
+        }
+
+        let Some(target) = self.active_input_events_target(hit_node) else {
+            return false;
+        };
+
+        target.set_selection_anchor(self.main_thread, hit_node, caret.boundary.offset, false);
+        true
+    }
+}
+
+/// The identity of `node`, as DOM::NodeIdentity::of() gives it.
+fn node_identity_of(main_thread: &MainThread<'_>, node: NodeRef) -> FfiNodeIdentity {
+    if node.class_id().is_a(NodeClassId::Document) {
+        return FfiNodeIdentity {
+            style_node: 0,
+            is_document: true,
+        };
+    }
+    FfiNodeIdentity {
+        style_node: node
+            .read(main_thread)
+            .core()
+            .style_node_id()
+            .map_or(0, StyleNodeID::raw),
+        is_document: false,
+    }
+}
+
+/// The sizes of the scrollbars and resizers of the page at `zoom_level`, as Web::ChromeMetrics makes them.
+fn chrome_metrics(zoom_level: f64) -> FfiChromeMetrics {
+    debug_assert!(zoom_level > 0.0);
+    // So we can still use device_pixels_per_css_pixel transforms at paint time.
+    let inverse_zoom = CssPixels::nearest_value_for(1.0 / zoom_level);
+    let scaled = |zoom_invariant: i64| CssPixels::from_integer(zoom_invariant) * inverse_zoom;
+    FfiChromeMetrics {
+        scroll_thumb_min_length: scaled(24),
+        scroll_thumb_padding_thin: scaled(2),
+        scroll_thumb_thickness_thin: scaled(7),
+        scroll_thumb_thickness: scaled(11),
+        scroll_gutter_thickness: scaled(15),
+        resize_gripper_size: scaled(12),
+        resize_gripper_padding: scaled(2),
+    }
+}
+
+/// Takes `step` of the selection `state` that follows the mouse in `document`, the active document of the event
+/// handler that embeds the state, for C++, and writes what the step answers to `outcome`.
+///
+/// # Safety
+///
+/// The document and the nodes of the state and the input must be live, and the call must be made on the main thread.
+/// Runs script.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_mouse_selection_step(
+    state: &MouseSelection,
+    document: &crate::dom::node::NodeCell,
+    step: MouseSelectionStep,
+    input: &MouseSelectionInput,
+    outcome: &mut MouseSelectionOutcome,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let mut selector = MouseSelector {
+        main_thread: &mut main_thread,
+        state,
+        document,
+        facts: GeometryReadFacts::default(),
+        outcome: MouseSelectionOutcome {
+            answer: false,
+            stopped: false,
+            preserved: false,
+            caret_paintable: NodeSlotId::INVALID,
+            misspelling: None.into(),
+            misspelling_start: 0,
+            misspelling_end: 0,
+        },
+    };
+    // NB: The steps that bring layout up to date themselves read the facts of the document again as they do.
+    selector.prepare(GeometryRead::DocumentState);
+    let answer = match step {
+        MouseSelectionStep::Press => selector.press(input),
+        MouseSelectionStep::ContextMenuPress => selector.context_menu_press(input),
+        MouseSelectionStep::PreservedPressDragged => selector.preserved_press_dragged(input),
+        MouseSelectionStep::PreservedPressReleased => {
+            selector.preserved_press_released(input);
+            false
+        }
+        MouseSelectionStep::Extend => {
+            selector.extend(input);
+            false
+        }
+        MouseSelectionStep::SelectWord => selector.select_word_at_position(input),
+        MouseSelectionStep::SelectContextMenuMisspelling => selector.select_context_menu_misspelling(input),
+        MouseSelectionStep::SelectContextMenuText => {
+            selector.select_context_menu_text(input);
+            false
+        }
+        MouseSelectionStep::PasteForMiddleClick => selector.paste_for_middle_click(input),
+    };
+    selector.outcome.answer = answer;
+    *outcome = selector.outcome;
+}

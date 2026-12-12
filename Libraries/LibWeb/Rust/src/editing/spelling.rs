@@ -1283,40 +1283,21 @@ pub(crate) fn for_each_spelling_marked_text(
     }
 }
 
-/// The spelling marker of `text` that contains `offset`, or ends or starts at it, into `marker`. Answers whether it has
-/// one.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_spelling_marker_containing(
-    text: &NodeCell,
-    offset: usize,
-    marker: &mut SpellingMarker,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, text) = unsafe { main_thread_and_node(text) };
+/// The spelling marker of `text` that contains `offset`, or ends or starts at it, if it has one.
+pub(crate) fn spelling_marker_containing(text: NodeRef, offset: usize) -> Option<SpellingMarker> {
     if !text.has_spelling_markers() {
-        return false;
+        return None;
     }
     let document = text.document();
-    let Some(spelling) = spelling_of(&document) else {
-        return false;
-    };
+    let spelling = spelling_of(&document)?;
     let markers = spelling.markers.borrow();
-    let found = markers.entry(text).and_then(|entry| {
+    markers.entry(text).and_then(|entry| {
         entry
             .markers
             .iter()
             .find(|marker| marker.start <= offset && offset <= marker.end)
             .copied()
-    });
-    let Some(found) = found else {
-        return false;
-    };
-    *marker = found;
-    true
+    })
 }
 
 /// Removes the spelling markers of the text of `document` that flag the word whose raw word is `word`, which the user

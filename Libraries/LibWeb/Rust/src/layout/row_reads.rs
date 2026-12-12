@@ -279,6 +279,14 @@ impl RowIdentities {
     pub(crate) fn bound_viewport_row(&self) -> Option<NodeSlotId> {
         self.0.bound_viewport_row()
     }
+
+    /// Whether the row's parent is an anonymous box.
+    pub(crate) fn parent_is_anonymous(&self, id: NodeSlotId) -> bool {
+        let parent = self.0.link(id, FfiNodeLink::Parent);
+        self.0
+            .node(parent)
+            .is_some_and(|node| node.flags & NodeFlag::Anonymous as u32 != 0)
+    }
 }
 
 impl LayoutNodeArena {

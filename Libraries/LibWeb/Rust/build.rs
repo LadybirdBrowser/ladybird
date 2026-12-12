@@ -3187,6 +3187,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("EventHandlerRef", "Web::EventHandler*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
         ("RangeRef", "GC::Ref<Web::DOM::Range>"),
+        ("RangeMember", "GC::Member<Web::DOM::Range>"),
         ("AbstractRangeRef", "GC::Ref<Web::DOM::AbstractRange>"),
         // NB: HTMLCollection and LiveNodeList share this base, whose start is theirs.
         ("CollectionCell", "Web::Bindings::GCAllocatedWrappable"),
@@ -3289,6 +3290,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/html_element.rs"),
             manifest_dir.join("src/html/drag_and_drop.rs"),
             manifest_dir.join("src/html/press_targets.rs"),
+            manifest_dir.join("src/html/mouse_selection.rs"),
             manifest_dir.join("src/html/key_input.rs"),
             manifest_dir.join("src/html/autocomplete.rs"),
             manifest_dir.join("src/html/available_images.rs"),

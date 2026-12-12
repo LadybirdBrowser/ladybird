@@ -2092,6 +2092,11 @@ pub enum FocusAction {
     InvalidateFocusPseudoClasses,
     /// Unsets the sequential focus navigation starting point of the node, a document.
     UnsetSequentialFocusNavigationStartingPoint,
+    /// Moves the sequential focus navigation starting point of the node, a document, to the other node, or unsets it
+    /// where the other node is null.
+    MoveSequentialFocusNavigationStartingPoint,
+    /// Notes that the user interacted with the node, a text control, as a web authentication field.
+    UserInteractedWithWebAuthenticationField,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
@@ -2957,7 +2962,8 @@ pub enum ImageStep {
     BeginUpdateTheImageDataForMutation,
     /// Updates the shadow tree that the node, an img element, renders its alternative text in, and the box it asks for.
     UpdateAltTextShadowTree,
-    /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed.
+    /// Has the node, a document, repaint, as the image of generated content that a box of it shows changed, or the
+    /// selection that follows the mouse did.
     RequestDocumentRepaint,
 }
 
@@ -4832,6 +4838,8 @@ pub enum GeometryRead {
     HTMLImageElementY,
     /// Brings layout up to date for the element, as the SVG DOM text methods of a text content element read it.
     SVGTextContentElementTextQuery,
+    /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.
+    MouseSelection,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.
@@ -4863,6 +4871,8 @@ pub struct GeometryReadFacts {
     pub has_navigable: bool,
     /// Whether the document has the box of its layout root.
     pub has_layout_root: bool,
+    /// The zoom level of the document's page.
+    pub zoom_level: f64,
 }
 
 /// Has C++ bring layout up to date for `read` of the geometry of `element`, and answers the facts of its document.
