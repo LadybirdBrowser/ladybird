@@ -20,7 +20,6 @@
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
@@ -254,18 +253,6 @@ Optional<Utf16FlyString> ComputedValues::MiscInteractionValues::view_transition_
     return css_string_from_rust(&value->custom_ident.custom_ident);
 }
 
-static StyleValueFFI::StyleValueData const* first_animation_item_data(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
-{
-    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer);
-    VERIFY(value);
-    if (value->tag == StyleValueFFI::StyleValueData::Tag::ValueList
-        && value->value_list.separator == to_underlying(StyleValueList::Separator::Comma)) {
-        VERIFY(value->value_list.values.length() > 0);
-        return static_cast<StyleValueFFI::StyleValueData const*>(value->value_list.values.pointer[0].pointer);
-    }
-    return value;
-}
-
 static bool is_image(StyleValueFFI::StyleValueData const* data)
 {
     VERIFY(data);
@@ -305,14 +292,6 @@ bool ComputedValues::BackgroundValues::has_background_image() const
             return true;
     }
     return false;
-}
-
-Optional<URL> ComputedValues::MaskValues::mask_url_value() const
-{
-    auto const* image = first_animation_item_data(mask_image);
-    if (image->tag == StyleValueFFI::StyleValueData::Tag::Url)
-        return url_from_rust_data(image->url._0->url, image->url._0->url_type, image->url._0->modifiers);
-    return {};
 }
 
 Optional<URL> ComputedValues::MaskValues::clip_path_value() const
