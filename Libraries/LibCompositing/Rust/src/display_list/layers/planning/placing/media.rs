@@ -26,7 +26,7 @@ impl ListBeingPlaced<'_> {
             let run_index = RunIndexInList(record.run_index);
             let (chunk, local_index) = list.run_in_known_chunk(record.position.chunk_index, run_index);
             let run = &chunk.runs()[local_index.0 as usize];
-            let why_no_layer = if self.depth_sorting.run_is_sorted_by_depth(record.run_index as usize) {
+            let why_no_layer = if self.depth_sorting.run_is_sorted_by_depth(run) {
                 Some(WhyMediaHasNoLayer::SortedByDepthInA3DSortingContext)
             } else if live_content_record.draw_offset_in_record != 0 {
                 Some(WhyMediaHasNoLayer::DrawnInsideAnotherCommand)

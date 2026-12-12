@@ -1884,8 +1884,11 @@ fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_dept
             Some(root)
         );
         let depth_sorting = storage.depth_sorting(&sample);
-        assert!(!depth_sorting.run_is_sorted_by_depth(0));
-        assert!(depth_sorting.run_is_sorted_by_depth(1) && depth_sorting.run_is_sorted_by_depth(2));
+        assert!(!depth_sorting.run_is_sorted_by_depth(storage.run(0)));
+        assert!(
+            depth_sorting.run_is_sorted_by_depth(storage.run(1))
+                && depth_sorting.run_is_sorted_by_depth(storage.run(2))
+        );
     }
     let stack = layers_planned_alike_for_every_sample(&list, &tree).stack;
     assert!(stack.layering_obstacles.sorts_planes_by_depth);

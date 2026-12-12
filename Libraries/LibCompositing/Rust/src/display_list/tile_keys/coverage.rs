@@ -248,10 +248,7 @@ impl TileKeyingOfRasterSpace<'_> {
         for &TileReplayItem { slot, range_index } in &tile.replay_items_in_paint_order {
             let (range, reach) = bound_layer.placed_range_and_reach(slot, range_index);
             // Fills are walked in list order, which depth-sorted planes are not replayed in.
-            if self
-                .list
-                .run_is_sorted_by_depth(bound_layer.held_chunk(slot).chunk_index, range.run_index)
-            {
+            if self.list.depth_sorting_root(range.context.spatial).is_some() {
                 return TileCoverage::Unknown;
             }
             if reach.part_of(area).is_empty() {

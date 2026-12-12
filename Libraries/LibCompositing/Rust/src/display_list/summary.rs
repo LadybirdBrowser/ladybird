@@ -88,7 +88,7 @@ pub struct DisplayListSummary {
     pub composited_context_ids: Vec<u64>,
     pub live_content_records: Vec<LiveContentRecord>,
     pub mask_declarations: Vec<MaskDeclarationRecord>,
-    /// The distinct innermost effects named by the runs.
+    /// The innermost effects named by the runs, in paint order with adjacent repeats removed.
     pub(crate) effects_of_runs: Vec<EffectNodeIndex>,
 }
 
@@ -269,8 +269,6 @@ pub fn summarize(tape: &[u8], command_runs: &[DisplayListCommandRun]) -> Display
             });
         });
     }
-    summary.effects_of_runs.sort_unstable();
-    summary.effects_of_runs.dedup();
     summary.font_ids = sorted(ids.fonts);
     summary.image_frame_ids = sorted(ids.image_frames);
     summary.video_sink_handles = sorted(ids.video_sinks);
@@ -328,7 +326,7 @@ pub fn summary_of_pieces<'a>(
             .composited_context_ids
             .extend_from_slice(&chunk_summary.composited_context_ids);
     }
-    summary.effects_of_runs.sort_unstable();
+    // The last effect of a chunk can be the first effect of the next one.
     summary.effects_of_runs.dedup();
     for ids in [
         &mut summary.font_ids,

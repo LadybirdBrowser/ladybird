@@ -105,7 +105,7 @@ impl ScenePlacement<'_, '_> {
                     {
                         composited_reader_bounds.insert(*effect, (child.location.raster_space_index, child.reach));
                     }
-                    prefix = child.flat_prefix.take();
+                    prefix = child.flat_prefix.take().map(|prefix| *prefix);
                     open.push(OpenGroup {
                         index: group,
                         effect: *effect,

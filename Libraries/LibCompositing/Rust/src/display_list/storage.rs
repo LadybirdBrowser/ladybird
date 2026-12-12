@@ -491,12 +491,11 @@ impl DisplayListStorage {
         {
             return depth_sorting.clone();
         }
+        let current = DepthSorting::new(tree);
         let depth_sorting = cached
             .map(|(_, depth_sorting)| depth_sorting)
-            .filter(|depth_sorting| {
-                depth_sorting.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth())
-            })
-            .unwrap_or_else(|| Arc::new(DepthSorting::new(tree, self.runs())));
+            .filter(|depth_sorting| **depth_sorting == current)
+            .unwrap_or_else(|| Arc::new(current));
         let replaced = lock_depth_sorting().replace((tree_copy_without_animation_samples, depth_sorting.clone()));
         drop(replaced);
         depth_sorting
@@ -868,11 +867,15 @@ mod tests {
 
         let sliding = tree.with_visual_animation_samples(450_000_000);
         assert!(!sliding.sorts_planes_by_depth());
-        assert!(!storage.depth_sorting(&sliding).run_is_sorted_by_depth(1));
+        assert!(!storage.depth_sorting(&sliding).run_is_sorted_by_depth(storage.run(1)));
 
         let before_the_slide = tree.with_visual_animation_samples(0);
         assert!(before_the_slide.sorts_planes_by_depth());
-        assert!(storage.depth_sorting(&before_the_slide).run_is_sorted_by_depth(1));
+        assert!(
+            storage
+                .depth_sorting(&before_the_slide)
+                .run_is_sorted_by_depth(storage.run(1))
+        );
 
         let stack = LayerStack::one_layer_replaying_whole_list(
             VIEWPORT,

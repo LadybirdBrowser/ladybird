@@ -329,11 +329,11 @@ impl<'a> TileKeyingOfList<'a> {
         })
     }
 
-    fn run_is_sorted_by_depth(&self, chunk: ChunkIndexInList, run: RunIndexInChunk) -> bool {
-        self.tree_sorts_planes_by_depth
-            && self
-                .depth_sorting()
-                .run_is_sorted_by_depth(self.display_list.first_run_of_chunk(chunk) + run.0 as usize)
+    fn depth_sorting_root(&self, spatial: SpatialNodeIndex) -> Option<SpatialNodeIndex> {
+        if !self.tree_sorts_planes_by_depth {
+            return None;
+        }
+        self.depth_sorting().root_of_context_sorting_planes_by_depth(spatial)
     }
 
     fn compositor_composites(&self, effect: EffectNodeIndex) -> bool {
@@ -1629,31 +1629,20 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         self.effect_content_hash(effect, EffectHashScope::AllEffects)
     }
 
-    fn write_depth_sorting(
-        &self,
-        hasher: &mut ContentHasher,
-        chunk: ChunkIndexInList,
-        run: RunIndexInChunk,
-        spatial: SpatialNodeIndex,
-    ) {
-        if self.list.run_is_sorted_by_depth(chunk, run) {
-            let root = self
-                .list
-                .depth_sorting()
-                .root_of_context_sorting_planes_by_depth(spatial);
+    fn write_depth_sorting(&self, hasher: &mut ContentHasher, spatial: SpatialNodeIndex) {
+        if let Some(root) = self.list.depth_sorting_root(spatial) {
             hasher.write_u32(1);
-            hasher.write_u32(root.map_or(u32::MAX, |root| root.0));
+            hasher.write_u32(root.0);
         }
     }
 
     fn content_hash_of_whole_list(&self) -> FrameStateHash {
         let mut hasher = ContentHasher::new();
-        for (index, chunk) in self.list.display_list.chunks().iter().enumerate() {
-            let chunk_index = ChunkIndexInList(index as u32);
+        for chunk in self.list.display_list.chunks() {
             for (index, run) in chunk.runs().iter().enumerate() {
                 let run_index = RunIndexInChunk(index as u32);
                 hasher.write_frame_state(self.content_hash_of_run(chunk, run_index));
-                self.write_depth_sorting(&mut hasher, chunk_index, run_index, run.context.spatial);
+                self.write_depth_sorting(&mut hasher, run.context.spatial);
             }
         }
         hasher.finish_frame_state()
@@ -1679,7 +1668,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             _ => self.content_hash_of_records_without_frame_state(range.context, records),
         };
         hasher.write_frame_state(self.with_frame_state_of_records(hash, chunk, records));
-        self.write_depth_sorting(hasher, chunk_index, range.run_index, range.context.spatial);
+        self.write_depth_sorting(hasher, range.context.spatial);
     }
 
     fn bind_layer_to_list_and_geometry(

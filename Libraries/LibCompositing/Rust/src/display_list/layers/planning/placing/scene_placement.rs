@@ -41,7 +41,7 @@ struct Resolved {
     // A depth sort or a raster-only filter must replay an external backdrop in the same tiles.
     needs_backdrop_in_tiles: bool,
     // A paint-order prefix whose backdrop and reader must raster together.
-    flat_prefix: Option<PaintedPrefix>,
+    flat_prefix: Option<Box<PaintedPrefix>>,
 }
 
 impl Resolved {
@@ -110,19 +110,33 @@ impl ListBeingPlaced<'_> {
     fn placed_run(&self, run: &DisplayListCommandRun, location: LayerPlacement) -> PlacedRun {
         let space = location.raster_space_index;
         let moves_within_space = self.context_moves_within_space(run.context, space);
-        let mut reach = self.geometries[space.0].part_of_extent_reached_by(self.reach_of_content_in_space(
+        PlacedRun {
+            location,
+            moves_within_space,
+            reach: self.reach_of_run(run, space, moves_within_space),
+            paints_within_root_group: self
+                .tree
+                .root_isolation_effect
+                .is_none_or(|root| self.nesting_of_live_effects.is_or_is_inside(run.context.effect, root)),
+        }
+    }
+
+    fn reach_of_run(&self, run: &DisplayListCommandRun, space: RasterSpaceIndex, moves_within_space: bool) -> IntRect {
+        if run.ink_bounds.is_empty() {
+            return IntRect::default();
+        }
+        let geometry = &self.geometries[space.0];
+        let ink_bounds = run.ink_bounds.to_float();
+        let mut reach = geometry.part_of_extent_reached_by(self.reach_of_content_in_space(
             space,
-            run.ink_bounds.to_float(),
+            ink_bounds,
             run.context,
             moves_within_space,
         ));
-        if run.ink_bounds.is_empty() {
-            reach = IntRect::default();
-        } else if let Some((enclosing, inside)) = self.filter_inputs.as_ref()
+        if let Some((enclosing, inside)) = self.filter_inputs.as_ref()
             && let Some(&filter) = enclosing.get(run.context.effect.0 as usize)
             && !filter.is_none()
         {
-            let geometry = &self.geometries[space.0];
             // Grouping is decided after the leaves. Include both the filtered output and the source
             // that a composited filter could sample outside its output clip.
             let source = if moves_within_space {
@@ -130,7 +144,7 @@ impl ListBeingPlaced<'_> {
                     .nearest_spreading_effect_at_or_above(run.context.effect)
                     .is_none()
                 {
-                    self.swept_reach_in_space(space, run.context.spatial, run.ink_bounds.to_float())
+                    self.swept_reach_in_space(space, run.context.spatial, ink_bounds)
                         .map_or(Reach::Anywhere, Reach::Within)
                 } else {
                     Reach::Anywhere
@@ -139,7 +153,7 @@ impl ListBeingPlaced<'_> {
                 geometry.raster.reach_of_content_inside_composited_effect(
                     &self.filters_and_clips,
                     inside,
-                    run.ink_bounds.to_float(),
+                    ink_bounds,
                     run.context,
                     filter,
                     None,
@@ -148,15 +162,7 @@ impl ListBeingPlaced<'_> {
             };
             reach = reach.united(geometry.part_of_extent_reached_by(source));
         }
-        PlacedRun {
-            location,
-            moves_within_space,
-            reach,
-            paints_within_root_group: self
-                .tree
-                .root_isolation_effect
-                .is_none_or(|root| self.nesting_of_live_effects.is_or_is_inside(run.context.effect, root)),
-        }
+        reach
     }
 
     pub(super) fn place_scene(&self, scene: &Scene) -> (PlacedScene, Result<Vec<GroupChildren>, WhyListIsOneLayer>) {
@@ -345,7 +351,7 @@ impl ScenePlacement<'_, '_> {
                         return result;
                     }
                 }
-                result.flat_prefix = self.pack_children(children, Some(*effect));
+                result.flat_prefix = self.pack_children(children, Some(*effect)).map(Box::new);
                 let node = &p.tree.effect_nodes[effect.0 as usize];
                 let effect_context = ContextRef {
                     spatial: node.spatial,

@@ -1329,21 +1329,15 @@ pub(crate) fn intersect_bounds(bounds: Option<FloatRect>, limit: Option<FloatRec
 }
 
 /// Depth-sorting information shared by placement, tile selection and replay.
+#[derive(PartialEq, Eq)]
 pub struct DepthSorting {
     roots_of_contexts_sorting_planes_by_depth: Vec<Option<SpatialNodeIndex>>,
-    run_is_sorted_by_depth: Vec<bool>,
 }
 
 impl DepthSorting {
-    pub fn new<'a>(tree: &VisualContextTree, runs: impl IntoIterator<Item = &'a DisplayListCommandRun>) -> Self {
-        let roots = tree.roots_of_contexts_sorting_planes_by_depth();
-        let run_is_sorted_by_depth = runs
-            .into_iter()
-            .map(|run| roots.get(run.context.spatial.0 as usize).copied().flatten().is_some())
-            .collect();
+    pub fn new(tree: &VisualContextTree) -> Self {
         Self {
-            roots_of_contexts_sorting_planes_by_depth: roots,
-            run_is_sorted_by_depth,
+            roots_of_contexts_sorting_planes_by_depth: tree.roots_of_contexts_sorting_planes_by_depth(),
         }
     }
 
@@ -1354,17 +1348,10 @@ impl DepthSorting {
             .flatten()
     }
 
-    /// Whether a different tree sorts the same spatial nodes by depth.
-    pub fn match_depth_sorting_roots(
-        &self,
-        roots_of_contexts_sorting_planes_by_depth: &[Option<SpatialNodeIndex>],
-    ) -> bool {
-        self.roots_of_contexts_sorting_planes_by_depth == roots_of_contexts_sorting_planes_by_depth
-    }
-
     /// Whether the run is in a 3D sorting context that sorts its planes by depth, whose runs are replayed whole
     /// wherever any of them shows, as sorting the planes reads all of them.
-    pub fn run_is_sorted_by_depth(&self, run_index: usize) -> bool {
-        self.run_is_sorted_by_depth[run_index]
+    pub fn run_is_sorted_by_depth(&self, run: &DisplayListCommandRun) -> bool {
+        self.root_of_context_sorting_planes_by_depth(run.context.spatial)
+            .is_some()
     }
 }

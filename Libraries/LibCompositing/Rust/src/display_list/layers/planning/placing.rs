@@ -38,6 +38,7 @@ use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, RunIndexInList};
 use crate::display_list::summary::LiveContent;
 
+use crate::fast_hash::FastMap;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backdrop_reader_by_reading_effect_index};
 use crate::visual_context::{EffectNodeData, SpatialNodeTransforms, VisualContextTree};
@@ -88,7 +89,7 @@ pub(super) fn place_list(
         filters: &filters_at_some_sample,
     };
     let placing = ListBeingPlaced::new(inputs, spaces, geometries, nesting_of_live_effects, filters_and_clips);
-    let scene = match Scene::new(inputs.list, tree, &placing.depth_sorting, nesting_of_live_effects) {
+    let scene = match Scene::new(&placing) {
         Ok(scene) => scene,
         Err(why) => return (ListPlacement::default(), Err(why)),
     };
@@ -136,7 +137,7 @@ struct ListBeingPlaced<'a> {
     effect_facts: Vec<EffectFacts>,
     filter_inputs: Option<(Vec<EffectNodeIndex>, FiltersOfEffects)>,
     effects_in_paint_order_with_outer_before_inner: Vec<EffectNodeIndex>,
-    scrollbar_nodes_by_run: HashMap<usize, SpatialNodeIndex>,
+    scrollbar_nodes_by_run: FastMap<usize, SpatialNodeIndex>,
     still_canvases: &'a [CanvasId],
 }
 
@@ -205,8 +206,8 @@ fn effect_facts_and_effects_in_paint_order(
     let mut effects_in_paint_order_with_outer_before_inner = Vec::new();
     let mut seen = vec![false; tree.effect_nodes.len()];
     let mut newly_reached_effects_inner_to_outer = Vec::new();
-    for run in list.runs() {
-        for effect in tree.effect_chain_from(run.context.effect) {
+    for &innermost in &list.summary().effects_of_runs {
+        for effect in tree.effect_chain_from(innermost) {
             if std::mem::replace(&mut seen[effect.0 as usize], true) {
                 break;
             }
