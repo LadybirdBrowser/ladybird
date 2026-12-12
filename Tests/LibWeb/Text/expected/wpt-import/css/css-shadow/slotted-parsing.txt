@@ -1,0 +1,45 @@
+Harness status: OK
+
+Found 39 tests
+
+24 Pass
+15 Fail
+Pass	"::slotted" should be an invalid selector
+Pass	"::slotted()" should be an invalid selector
+Pass	"::slotted(*).class" should be an invalid selector
+Pass	"::slotted(*)#id {}" should be an invalid selector
+Pass	"::slotted(*)[attr]" should be an invalid selector
+Pass	"::slotted(*):host" should be an invalid selector
+Pass	"::slotted(*):host(div)" should be an invalid selector
+Pass	"::slotted(*):has(span)" should be an invalid selector
+Pass	"::slotted(*):hover" should be an invalid selector
+Pass	"::slotted(*):read-only" should be an invalid selector
+Pass	"::slotted(*)::slotted(*)" should be an invalid selector
+Pass	"::slotted(*)::before::slotted(*)" should be an invalid selector
+Pass	"::slotted(*) span" should be an invalid selector
+Pass	"::slotted(*)" should be a valid selector
+Pass	"::slotted(div)" should be a valid selector
+Pass	"::slotted([attr]:hover)" should be a valid selector
+Pass	"::slotted(:not(.a))" should be a valid selector
+Fail	"::slotted(*):is()" should be a valid selector
+Fail	"::slotted(*):is(:hover)" should be a valid selector
+Fail	"::slotted(*):is(#id)" should be a valid selector
+Fail	"::slotted(*):where()" should be a valid selector
+Fail	"::slotted(*):where(:hover)" should be a valid selector
+Fail	"::slotted(*):where(#id)" should be a valid selector
+Fail	"::slotted(*):where(::before)" should be a valid selector
+Pass	"::slotted(*)::before" should be a valid selector
+Pass	"::slotted(*)::after" should be a valid selector
+Fail	"::slotted(*)::details-content" should be a valid selector
+Fail	"::slotted(*)::file-selector-button" should be a valid selector
+Fail	"::slotted(*)::placeholder" should be a valid selector
+Pass	"::slotted(*)::marker" should be a valid selector
+Fail	"::slotted(select)::picker(select)" should be a valid selector
+Fail	"::slotted(*)::picker-icon" should be a valid selector
+Fail	"::slotted(*)::scroll-marker-group" should be a valid selector
+Fail	"::slotted(*)::scroll-marker" should be a valid selector
+Fail	"::slotted(*)::scroll-button(up)" should be a valid selector
+Pass	"::slotted(*)::first-line" should be an invalid selector
+Pass	"::slotted(*)::first-letter" should be an invalid selector
+Pass	"::slotted(*)::selection" should be an invalid selector
+Pass	"::slotted(select)::picker" should be an invalid selector

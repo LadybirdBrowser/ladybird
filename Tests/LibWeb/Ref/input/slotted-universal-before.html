@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<link rel="match" href="../expected/slotted-universal-before-ref.html">
+<text-list><div>First</div><section>Second</section></text-list>
+<script>
+customElements.define("text-list", class extends HTMLElement {
+    constructor() {
+        super();
+        this.attachShadow({ mode: "open" }).innerHTML = `
+            <style>::slotted(*)::before { content: "• "; }</style>
+            <slot></slot>
+        `;
+    }
+});
+</script>
