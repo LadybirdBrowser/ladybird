@@ -26,6 +26,73 @@ channel.onmessage = async event => {
             box.style.width = `${command.width}px`;
             box.style.height = `${command.height}px`;
             return;
+        case "build": {
+            // NB: A row of boxes that the script builds after the page loaded, whose width nothing fixes but its
+            //     content.
+            box.style.width = "10px";
+            box.style.height = "10px";
+            const row = document.createElement("div");
+            row.id = "row";
+            row.style.display = "flex";
+            for (let index = 0; index < 3; ++index) {
+                const item = document.createElement("div");
+                item.style.flex = "none";
+                item.style.width = "80px";
+                item.style.height = "40px";
+                row.append(item);
+            }
+            document.body.append(row);
+            return;
+        }
+        case "add pane": {
+            const pane = document.createElement("div");
+            pane.id = "pane";
+            pane.style.flex = "none";
+            pane.style.width = "200px";
+            pane.style.height = "300px";
+            document.getElementById("row").append(pane);
+            return;
+        }
+        case "remove pane":
+            document.getElementById("pane").remove();
+            return;
+        case "position": {
+            // NB: Content that is only absolutely positioned, next to an empty box in the flow.
+            box.style.display = "none";
+            document.getElementById("row").remove();
+            document.body.style.position = "relative";
+            document.body.append(document.createElement("div"));
+            const positioned = document.createElement("div");
+            positioned.style.position = "absolute";
+            positioned.style.width = "300px";
+            positioned.style.height = "120px";
+            document.body.append(positioned);
+            return;
+        }
+        case "clip": {
+            // NB: A box that is wider than the box that clips it, which is all of the content.
+            const container = document.createElement("div");
+            container.style.position = "relative";
+            container.style.overflow = "hidden";
+            container.style.width = "200px";
+            container.style.height = "100px";
+            const positioned = document.createElement("div");
+            positioned.style.position = "absolute";
+            positioned.style.width = "700px";
+            positioned.style.height = "40px";
+            container.append(positioned);
+            document.body.replaceChildren(container);
+            return;
+        }
+        case "margin": {
+            // NB: Content below a margin at the top of the root.
+            document.documentElement.style.marginTop = "30px";
+            const content = document.createElement("div");
+            content.style.width = "100px";
+            content.style.height = "50px";
+            document.body.replaceChildren(content);
+            return;
+        }
         case "leave":
             location.href = command.url;
             // NB: The answer of the background page comes after the browser heard of the navigation.

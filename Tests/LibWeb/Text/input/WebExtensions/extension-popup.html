@@ -63,6 +63,21 @@
         const clamped = await popupState(state => state.width !== fitted.width);
         println(`At most the largest size of a popup: ${clamped.width}x${clamped.height}`);
 
+        // A popup whose width nothing fixes but its content is as wide as its content, and grows and shrinks with it.
+        const sizeOf = state => `${state.width}x${state.height}`;
+        send({ type: "build" });
+        println(`Built by its script: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
+        send({ type: "add pane" });
+        println(`With a pane: ${sizeOf(await popupState(state => sizeOf(state) === "440x310"))}`);
+        send({ type: "remove pane" });
+        println(`Without the pane: ${sizeOf(await popupState(state => sizeOf(state) === "240x50"))}`);
+        send({ type: "position" });
+        println(`Absolutely positioned: ${sizeOf(await popupState(state => sizeOf(state) === "300x120"))}`);
+        send({ type: "clip" });
+        println(`Clipped: ${sizeOf(await popupState(state => sizeOf(state) === "200x100"))}`);
+        send({ type: "margin" });
+        println(`Below a margin: ${sizeOf(await popupState(state => sizeOf(state) === "100x80"))}`);
+
         // The popup shows pages of its extension only, and stays where it was when it tries to go elsewhere.
         const httpServer = httpTestServer();
         const webPageURL = await httpServer.createEcho("GET", "/extension-popup-web-page", {
