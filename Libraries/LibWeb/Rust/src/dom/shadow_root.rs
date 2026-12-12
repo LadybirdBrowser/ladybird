@@ -168,7 +168,7 @@ fn element_prefix(element: &NodeRef) -> &ElementPrefix {
 
 /// The core of the shadow root `shadow_root`.
 #[inline(always)]
-fn core_of(shadow_root: &NodeRef) -> &ShadowRootCore {
+pub(super) fn core_of(shadow_root: &NodeRef) -> &ShadowRootCore {
     shadow_root
         .shadow_root_core()
         .expect("a shadow root has a shadow root core")

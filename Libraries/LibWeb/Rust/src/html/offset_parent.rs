@@ -24,7 +24,7 @@ use crate::dom::strings::units_equal_ascii;
 use crate::stage::MainThread;
 
 /// The nearest ancestor of `node` in the flat tree that is an element, if any.
-fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(flat_tree_parent(node), |&ancestor| flat_tree_parent(ancestor))
         .find(|ancestor| ancestor.is_element())
 }
