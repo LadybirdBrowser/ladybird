@@ -1571,9 +1571,15 @@ impl Request {
         self.cache_handle.last_activity_time.set(Some(Instant::now()));
     }
 
-    /// The URL as the disk cache keys it, without its fragment.
+    /// The URL as the disk cache keys it, without its credentials and its fragment.
     fn cache_url(&self) -> String {
-        self.url.serialize(ExcludeFragment::Yes).to_owned()
+        if !self.url.includes_credentials() {
+            return self.url.serialize(ExcludeFragment::Yes).to_owned();
+        }
+        let mut url = self.url.clone();
+        url.set_username("");
+        url.set_password("");
+        url.serialize(ExcludeFragment::Yes).to_owned()
     }
 
     fn is_revalidation_request(&self) -> bool {
