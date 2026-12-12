@@ -8,6 +8,7 @@
 #include <LibWebView/CanonicalBrowsingContext.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/NavigationLoader.h>
 
 namespace WebView {
@@ -224,6 +225,9 @@ void ApplyHistoryStep::end_changing_navigable_job(ChangingNavigable& changing_na
 {
     auto& navigable = changing_navigable.navigable();
     changing_navigable.job_ended = true;
+    // NB: A load that extensions saw start ends with an error if its document does not become active.
+    if (exchange(changing_navigable.extensions_saw_load_start, false))
+        ExtensionWebNavigation::navigation_did_fail(navigable, changing_navigable.reload_url.value_or(changing_navigable.target_entry->url));
     if (auto population_loader = changing_navigable.population_loader()) {
         population_loader->cancel();
         population_loader->reclaim_response_body_after_failed_handoff();

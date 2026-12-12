@@ -3003,7 +3003,10 @@ void CanonicalTraversable::did_receive_changing_navigable_continuation_applied(W
         auto& navigable = changing_navigable->navigable();
         auto document = move(changing_navigable->populated_document);
         // The job ends first, so that activating its document does not end it as one for the document it replaces.
+        // NB: A load whose document becomes active does not end with an error for extensions.
+        auto extensions_saw_load_start = activated_navigable_state.has_value() && exchange(changing_navigable->extensions_saw_load_start, false);
         operation->algorithm->end_changing_navigable_job(*changing_navigable);
+        changing_navigable->extensions_saw_load_start = extensions_saw_load_start;
         if (activated_navigable_state.has_value())
             did_activate_history_entry(*operation, *changing_navigable, source_page, activated_navigable_state.release_value());
         else if (document)
