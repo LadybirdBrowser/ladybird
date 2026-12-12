@@ -18,4 +18,4 @@ wss:
 blocked:
     onBeforeRequest websocket GET document true tab true
     onErrorOccurred net::ERR_BLOCKED_BY_CLIENT
-stripped Set-Cookie: cookie: ""
+stripped Set-Cookie: cookie: ["",""]
