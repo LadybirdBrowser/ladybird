@@ -632,16 +632,6 @@ pub(super) trait Sink {
     fn end_declarations(&mut self);
 }
 
-/// Takes nothing.
-struct NoSink;
-
-impl Sink for NoSink {
-    fn begin_rule(&mut self, _: Rule, _: Option<&Rows>) {}
-    fn end_rule(&mut self) {}
-    fn declaration(&mut self, _: Declaration) {}
-    fn end_declarations(&mut self) {}
-}
-
 pub(super) struct Core<'a, U: Unit> {
     stream: Stream<'a, U>,
     rule_context: Vec<RuleContext>,
@@ -752,7 +742,7 @@ impl<'a, U: Unit> Core<'a, U> {
                     }
                 }
                 _ => {
-                    if self.consume_qualified_rule(None, Nested::No, sink).is_ok() {
+                    if self.consume_qualified_rule(false, Nested::No, sink).is_ok() {
                         return true;
                     }
                 }
@@ -766,7 +756,7 @@ impl<'a, U: Unit> Core<'a, U> {
         let is_rule = match self.kind() {
             Kind::EndOfFile => return false,
             Kind::AtKeyword => self.consume_at_rule(nested, sink),
-            _ => self.consume_qualified_rule(None, nested, sink).is_ok(),
+            _ => self.consume_qualified_rule(false, nested, sink).is_ok(),
         };
         is_rule && self.kind() == Kind::EndOfFile
     }
@@ -827,7 +817,7 @@ impl<'a, U: Unit> Core<'a, U> {
     /// Consumes a qualified rule, and gives it to `sink`.
     fn consume_qualified_rule<S: Sink>(
         &mut self,
-        stop: Option<Kind>,
+        accepts_declarations: bool,
         nested: Nested,
         sink: &mut S,
     ) -> Result<(), QualifiedRuleResult> {
@@ -848,18 +838,18 @@ impl<'a, U: Unit> Core<'a, U> {
         loop {
             let token = self.stream.token;
             let kind = token.kind;
-            if kind == Kind::EndOfFile || stop == Some(kind) {
+            if kind == Kind::EndOfFile || (accepts_declarations && kind == Kind::Semicolon) {
                 return Err(QualifiedRuleResult::Invalid);
             }
             match kind {
                 Kind::CloseCurly if nested == Nested::Yes => return Err(QualifiedRuleResult::Invalid),
                 Kind::OpenCurly => {
                     if looks_like_custom_property {
-                        if nested == Nested::Yes {
+                        if accepts_declarations {
                             self.consume_bad_declaration(nested);
                         } else {
                             // NB: Nothing in the block is part of the style sheet.
-                            self.consume_block(&mut NoSink);
+                            self.skip_block();
                         }
                         return Err(QualifiedRuleResult::Invalid);
                     }
@@ -943,6 +933,21 @@ impl<'a, U: Unit> Core<'a, U> {
     // https://drafts.csswg.org/css-syntax-3/#consume-block-contents
     /// Consumes the contents of a block, and gives the rules and the declarations in them to `sink`.
     fn consume_block_contents<S: Sink>(&mut self, sink: &mut S) {
+        // AD-HOC: CSS Syntax uses declaration recovery in every block. In a rule list that can turn the tail of an
+        // invalid selector into a rule of its own or discard the next rule along with it.
+        let accepts_declarations = match self.rule_context.last().copied() {
+            Some(
+                RuleContext::AtContainer
+                | RuleContext::AtLayer
+                | RuleContext::AtMedia
+                | RuleContext::AtStartingStyle
+                | RuleContext::AtSupports,
+            ) => self
+                .rule_context
+                .iter()
+                .any(|context| matches!(context, RuleContext::Style | RuleContext::AtFunction)),
+            _ => true,
+        };
         loop {
             match self.kind() {
                 Kind::Semicolon => self.stream.advance(),
@@ -955,7 +960,7 @@ impl<'a, U: Unit> Core<'a, U> {
                     self.consume_at_rule(Nested::Yes, sink);
                 }
                 kind => {
-                    if kind == Kind::Ident {
+                    if accepts_declarations && kind == Kind::Ident {
                         let start = self.stream.checkpoint();
                         let name = self.stream.token;
                         self.stream.advance();
@@ -969,7 +974,7 @@ impl<'a, U: Unit> Core<'a, U> {
                         self.stream.restore(start);
                     }
                     if self
-                        .consume_qualified_rule(Some(Kind::Semicolon), Nested::Yes, sink)
+                        .consume_qualified_rule(accepts_declarations, Nested::Yes, sink)
                         .is_err()
                         && self.kind() == Kind::Semicolon
                     {
@@ -1105,14 +1110,6 @@ impl<'a, U: Unit> Core<'a, U> {
             ]
             .iter()
             .any(|property| self.stream.name_is(name, property)),
-            RuleContext::AtContainer
-            | RuleContext::AtLayer
-            | RuleContext::AtMedia
-            | RuleContext::AtStartingStyle
-            | RuleContext::AtSupports => self
-                .rule_context
-                .iter()
-                .any(|context| matches!(context, RuleContext::Style | RuleContext::AtFunction)),
             RuleContext::AtPositionTry => {
                 property_id_from_name(self.stream.name(name).as_ref()).is_some_and(is_accepted_position_try_property)
             }
@@ -1422,6 +1419,13 @@ mod tests {
         let mut depths = Depths::default();
         Parser::new(&source, Vec::new()).parse_stylesheet(&mut depths);
         assert_eq!(depths.deepest, MAXIMUM_RULE_NESTING_DEPTH + 1);
+        assert_eq!((depths.open, depths.rules, depths.declarations), (0, 2, 1));
+
+        let deep = "@media all {".to_string() + &"--x:{".repeat(count) + &"}".repeat(count + 1) + " d { e: f }";
+        let source = source_of(deep.as_bytes().into());
+        let mut depths = Depths::default();
+        Parser::new(&source, Vec::new()).parse_stylesheet(&mut depths);
+        assert_eq!(depths.deepest, 1);
         assert_eq!((depths.open, depths.rules, depths.declarations), (0, 2, 1));
 
         let source = source_of(format!("{}}}", "a {".repeat(count)).as_bytes().into());

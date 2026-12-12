@@ -1,0 +1,45 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    p { margin-top: 16px; }
+    .x&gt;#a ~ #a2 { margin-top: 10px; }
+    @media all { .x&gt;#b ~ #b2 { margin-top: 10px; } }
+    @supports (display: block) { .x&gt;#c ~ #c2 { margin-top: 10px; } }
+    .y { .x&gt;#d ~ #d2 { margin-top: 10px; } }
+</style>
+<p id="a"></p><p id="a2"></p>
+<p id="b"></p><p id="b2"></p>
+<p id="c"></p><p id="c2"></p>
+<div class="y"><p id="d"></p><p id="d2"></p></div>
+<script>
+    test(() => {
+        for (const id of ["a2", "b2", "c2", "d2"])
+            println(id + ": " + getComputedStyle(document.getElementById(id)).marginTop);
+
+        const sheet = new CSSStyleSheet();
+        const groups = ["@media all", "@supports (display: block)", "@layer a", "@container (width > 0px)", "@starting-style"];
+        for (const group of [...groups, "@scope"]) {
+            sheet.replaceSync(group + " { .x; .invalid {} .valid {} }");
+            println(group + ": " + Array.from(sheet.cssRules[0].cssRules, rule => rule.selectorText).join(", "));
+        }
+        const rules = "--x:hover; .invalid {} .valid {}";
+        for (const group of ["", ...groups, ".outer"]) {
+            sheet.replaceSync(group ? group + " { " + rules + " }" : rules);
+            const parent = group ? sheet.cssRules[0] : sheet;
+            println((group || "stylesheet") + " --x: " + Array.from(parent.cssRules, rule => rule.selectorText).join(", "));
+            if (group === ".outer")
+                println("--x: " + parent.style.getPropertyValue("--x").trim());
+        }
+        sheet.replaceSync(`
+            @supports (display: block) {
+                @media all { .x; .invalid {} .escaped\\;name {} [title=";"] {} .unfinished }
+                .valid {}
+            }
+            .outer { @media all { --x: 1; .x; .nested {} } }
+        `);
+        const [supports, outer] = sheet.cssRules;
+        println("groups: " + supports.cssRules[0].cssRules.length + ", " + supports.cssRules[1].selectorText);
+        const nested = outer.cssRules[0].cssRules;
+        println("style: " + nested.length + ", " + nested[0].style.getPropertyValue("--x").trim());
+    });
+</script>
