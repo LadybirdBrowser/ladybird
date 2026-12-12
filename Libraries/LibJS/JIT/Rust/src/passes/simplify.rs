@@ -12,8 +12,8 @@
 //!   `x | 0`, become that value, and commutative ones take constants as
 //!   their right-hand sides.
 //! - Branches on constants become jumps; truthiness branches on boxed
-//!   booleans test the unboxed boolean, and on boxed int32 values compare
-//!   the unboxed value with 0.
+//!   booleans test the unboxed boolean. Truthiness and sign tests on boxed
+//!   int32 values compare the unboxed value with 0.
 
 use super::edit;
 use super::edit::Constants;
@@ -633,6 +633,28 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 })
             }
             (
+                Op::BranchTruthy { if_true, if_false, .. }
+                | Op::Branch {
+                    condition: BranchCondition::NonNegativeInt32,
+                    if_true,
+                    if_false,
+                },
+                Some(input),
+            ) if graph.node(input).op == Op::BoxInt32 => {
+                let comparison = if matches!(graph.node(control).op, Op::BranchTruthy { .. }) {
+                    Comparison::StrictlyInequals
+                } else {
+                    Comparison::GreaterThanEquals
+                };
+                control_inputs.push(graph.node(input).inputs[0]);
+                control_inputs.push(constants.get_typed(graph, 0, Repr::Int32));
+                Some(Op::Branch {
+                    condition: BranchCondition::Int32(comparison),
+                    if_true,
+                    if_false,
+                })
+            }
+            (
                 Op::Branch {
                     condition,
                     if_true,
@@ -669,15 +691,6 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 control_inputs.push(graph.node(input).inputs[0]);
                 Some(Op::Branch {
                     condition: BranchCondition::Bool,
-                    if_true,
-                    if_false,
-                })
-            }
-            (Op::BranchTruthy { if_true, if_false, .. }, Some(input)) if graph.node(input).op == Op::BoxInt32 => {
-                control_inputs.push(graph.node(input).inputs[0]);
-                control_inputs.push(constants.get_typed(graph, 0, Repr::Int32));
-                Some(Op::Branch {
-                    condition: BranchCondition::Int32(Comparison::StrictlyInequals),
                     if_true,
                     if_false,
                 })

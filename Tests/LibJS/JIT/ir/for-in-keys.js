@@ -31,6 +31,11 @@ jit.compile(keys);
 // CHECK: [[KEY:v[0-9]+]] = LoadPropertyIteratorKey
 // CHECK-NOT: Phi ([[KEY]]
 // CHECK: CallSlowPath Add {{@[0-9]+}} ({{v[0-9]+}}, [[KEY]])
+// CHECK-PASS: frame initialization
+// CHECK: [[I:v[0-9]+]]:int32 = Phi (#i32:0,
+// CHECK-NOT: BoxInt32 ([[I]])
+// CHECK: BranchInt32GreaterThanEquals ([[I]], #i32:0)
+// CHECK: BranchInt32LessThan ([[I]],
 
 console.log(keys({ x: 1, y: 2 }));
 
