@@ -22,3 +22,5 @@ getFrame(): pushed#hash, parent true
 getAllFrames(): true
 missing frame: null
 missing tab: Invalid tab ID: 1000000000
+onBeforeNavigate: refused
+onErrorOccurred: refused, net::ERR_FAILED
