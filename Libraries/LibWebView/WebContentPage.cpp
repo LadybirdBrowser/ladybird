@@ -1445,11 +1445,6 @@ void WebContentPage::did_select_word_for_dictionary_lookup(u64 request_id, bool 
     view().did_select_word_for_dictionary_lookup({}, request_id, selected);
 }
 
-void WebContentPage::did_cut_selected_text(u64 request_id, ByteString selection)
-{
-    view().did_cut_selected_text({}, request_id, move(selection));
-}
-
 void WebContentPage::did_execute_js_console_input(DebuggerValue result)
 {
     if (displays_tab()) {
@@ -3324,8 +3319,13 @@ void WebContentPage::did_change_background_color(Gfx::Color color)
 //     with a copy or paste shortcut, a click on a page control, or the browser's Paste command.
 void WebContentPage::did_insert_clipboard_item(Web::Clipboard::SystemClipboardItem item, String, Optional<Web::HTML::CrossProcessId> writing_document_id)
 {
-    if (!has_transient_user_activation())
-        return;
+    if (!has_transient_user_activation()) {
+        if (!m_traversable)
+            return;
+        auto view = m_traversable->view();
+        if (!view.has_value() || !view->is_running_clipboard_command_on(*this))
+            return;
+    }
 
     // A page writes only text, HTML and PNG data. Any other format can carry more, like a list of file URLs that the
     // next paste opens for the page. The internals object stands in for other applications, so tests write any format.
@@ -3836,6 +3836,34 @@ void WebContentPage::did_set_site_compatibility_data_for_testing(JsonValue data)
         return;
     }
     client().set_site_compatibility_data_for_testing(make_ref_counted<Web::SharedSiteCompatibilityData>(parsed_data.release_value()));
+}
+
+void WebContentPage::did_run_clipboard_command()
+{
+    if (!m_traversable)
+        return;
+    if (auto view = m_traversable->view(); view.has_value())
+        view->did_run_clipboard_command({}, *this);
+}
+
+void WebContentPage::did_request_copy_selection_for_testing()
+{
+    // NB: This stands in for the browser's Copy command.
+    if (!WebContentClient::renderers_may_synthesize_input_for_testing()) {
+        client().did_misbehave("did_request_copy_selection_for_testing"sv, "not a test"sv);
+        return;
+    }
+    view().copy_selection();
+}
+
+void WebContentPage::did_request_cut_selection_for_testing()
+{
+    // NB: This stands in for the browser's Cut command.
+    if (!WebContentClient::renderers_may_synthesize_input_for_testing()) {
+        client().did_misbehave("did_request_cut_selection_for_testing"sv, "not a test"sv);
+        return;
+    }
+    view().cut_selection();
 }
 
 void WebContentPage::did_request_paste_from_clipboard_for_testing()

@@ -19,5 +19,12 @@
         internals.sendKeyAtPosition(input, ";", "ö");
         internals.sendKeyAtPosition(input, "Y", "z", internals.MOD_CTRL);
         internals.sendKeyAtPosition(input, "F", "а", internals.MOD_CTRL);
+
+        // Shift and the period and comma keys of an Estonian layout, which type a colon and a semicolon.
+        internals.sendKeyAtPosition(input, ".", ":", internals.MOD_SHIFT, ".");
+        internals.sendKeyAtPosition(input, ",", ";", internals.MOD_SHIFT, ",");
+
+        // Shift and the apostrophe key of a UK layout, which types an at sign.
+        internals.sendKeyAtPosition(input, "'", "@", internals.MOD_SHIFT, "'");
     });
 </script>

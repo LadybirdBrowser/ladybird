@@ -53,6 +53,8 @@ struct WEBCOMMON_API KeyEvent {
 
     // The key at the same position on a US keyboard, or Key_Invalid where the UI can't tell.
     Web::UIEvents::KeyCode physical_key { Web::UIEvents::KeyCode::Key_Invalid };
+    // The key for the character the key types with no modifiers held, or Key_Invalid where the UI can't tell.
+    Web::UIEvents::KeyCode unmodified_key { Web::UIEvents::KeyCode::Key_Invalid };
 };
 
 inline bool is_keyboard_scroll_key(Web::UIEvents::KeyCode key, u32 modifiers)

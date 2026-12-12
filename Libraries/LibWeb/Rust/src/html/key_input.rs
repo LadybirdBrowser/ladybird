@@ -249,6 +249,7 @@ struct KeyEventDescription {
     code_point: u32,
     key_code: u32,
     physical_key: u32,
+    unmodified_key: u32,
 }
 
 /// What firing a key event answers.
@@ -493,6 +494,7 @@ pub struct KeyDown {
     modifiers: u32,
     code_point: u32,
     physical_key: u32,
+    unmodified_key: u32,
     repeat: bool,
     should_insert_text: bool,
     async_scroll_performed_default_action: bool,
@@ -1296,6 +1298,7 @@ impl KeyInput<'_, '_> {
             code_point: event.code_point,
             repeat: event.repeat,
             physical_key: event.physical_key,
+            unmodified_key: event.unmodified_key,
             has_input_method_key_code: event.has_key_code,
             input_method_key_code: event.key_code,
         };
@@ -1372,6 +1375,17 @@ impl KeyInput<'_, '_> {
         }
     }
 
+    /// Whether the focused text control, or else the document, has a selection that isn't collapsed.
+    fn has_selected_content(&mut self, document: NodeRef) -> bool {
+        match self.state.focused_area().filter(is_text_control) {
+            Some(control) => {
+                let core = text_control_core(&control);
+                core.selection_start() != core.selection_end()
+            }
+            None => get_selection(document).is_some_and(|selection| !selection.is_collapsed_steps(self.main_thread)),
+        }
+    }
+
     fn handle_text_editing_command(&mut self, command: TextEditingCommand) -> EventResult {
         let Some(document) = self.state.active_document() else {
             return EventResult::Dropped;
@@ -1427,14 +1441,7 @@ impl KeyInput<'_, '_> {
         let Some(range) = target.deletion_target_range(self.main_thread, input_type) else {
             return EventResult::Handled;
         };
-        let selected = match self.state.focused_area().filter(is_text_control) {
-            Some(control) => {
-                let core = text_control_core(&control);
-                core.selection_start() != core.selection_end()
-            }
-            None => get_selection(document).is_some_and(|selection| !selection.is_collapsed_steps(self.main_thread)),
-        };
-        if selected {
+        if self.has_selected_content(document) {
             input_type = if matches!(command.command_type, Type::DeleteBackward | Type::DeleteWordBackward) {
                 InputType::DeleteContentBackward
             } else {
@@ -1499,6 +1506,7 @@ impl KeyInput<'_, '_> {
             code_point: input.code_point,
             key_code: key_code.unwrap_or(0),
             physical_key: input.physical_key,
+            unmodified_key: input.unmodified_key,
         }
     }
 
@@ -2125,6 +2133,27 @@ impl KeyInput<'_, '_> {
                 return EventResult::Handled;
             }
         }
+        // AD-HOC: Nor are the clipboard shortcuts of the Insert and Delete keys, or the keyboard's own Copy, Cut, and Paste
+        //         keys. Shift+Delete cuts only what is selected, and deletes forward otherwise.
+        let held = modifiers & (MOD_ALT | MOD_CTRL | MOD_SHIFT | MOD_SUPER);
+        if (is_key(key, KeyCode::Key_Insert) && held == MOD_SHIFT) || (is_key(key, KeyCode::Key_Paste) && held == 0) {
+            return event_handler_step(self.main_thread, self.handler, EventHandlerStep::Paste, None, 0);
+        }
+        let copies =
+            (is_key(key, KeyCode::Key_Insert) && held == MOD_CTRL) || (is_key(key, KeyCode::Key_Copy) && held == 0);
+        let cuts = (is_key(key, KeyCode::Key_Delete) && held == MOD_SHIFT && self.has_selected_content(document))
+            || (is_key(key, KeyCode::Key_Cut) && held == 0);
+        if copies || cuts {
+            if self.state.active_document().is_none() || !self.state.fully_active {
+                return EventResult::Dropped;
+            }
+            if copies {
+                self.perform_copy_action(ClipboardActionTrigger::User);
+            } else {
+                self.perform_cut_action(ClipboardActionTrigger::User);
+            }
+            return EventResult::Handled;
+        }
         if modifiers & MOD_PLATFORM_CTRL != 0 && modifiers & MOD_SHIFT != 0 && is_key(key, KeyCode::Key_V) {
             // INTEROP: On macOS the system-wide Paste and Match Style shortcut also holds Option. Gecko accepts it with and
             //          without Option, and Blink accepts it with Option.
@@ -2497,6 +2526,7 @@ pub unsafe extern "C" fn rust_html_handle_keyup(
     modifiers: u32,
     code_point: u32,
     physical_key: u32,
+    unmodified_key: u32,
 ) -> EventResult {
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread() };
@@ -2515,6 +2545,7 @@ pub unsafe extern "C" fn rust_html_handle_keyup(
         code_point,
         key_code: 0,
         physical_key,
+        unmodified_key,
     };
     key_input.fire_keyboard_event(handler, &event)
 }

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<textarea id="textarea">hello world</textarea>
+<script src="../include.js"></script>
+<script>
+    asyncTest(done => {
+        for (const type of ["copy", "cut", "paste"]) {
+            textarea.addEventListener(type, () => {
+                println(`${type}: selection=${textarea.selectionStart}-${textarea.selectionEnd}`);
+                if (type === "paste")
+                    done();
+            });
+        }
+
+        textarea.focus();
+        textarea.setSelectionRange(6, 11);
+        internals.sendKey(textarea, "Insert", internals.MOD_CTRL);
+        internals.sendKey(textarea, "Delete", internals.MOD_SHIFT);
+        println(`after Shift+Delete with a selection: "${textarea.value}"`);
+
+        textarea.setSelectionRange(0, 0);
+        internals.sendKey(textarea, "Delete", internals.MOD_SHIFT);
+        println(`after Shift+Delete at a caret: "${textarea.value}"`);
+
+        internals.sendKey(textarea, "Insert", internals.MOD_SHIFT);
+    });
+</script>

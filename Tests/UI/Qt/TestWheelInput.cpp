@@ -53,3 +53,18 @@ TEST_CASE(shift_turns_a_vertical_wheel_step_sideways)
     EXPECT(tilted_right.delta.x() > 0);
     EXPECT_EQ(tilted_right.delta.y(), 0);
 }
+
+TEST_CASE(alt_leaves_a_wheel_step_on_its_axis)
+{
+#if !defined(AK_OS_WINDOWS)
+#    if defined(AK_OS_MACOS)
+    auto down = delta_of_wheel_step({ 0, -120 }, Qt::AltModifier);
+#    else
+    // Qt hands over a step of a vertical wheel turned with Alt held as a sideways one.
+    auto down = delta_of_wheel_step({ -120, 0 }, Qt::AltModifier);
+#    endif
+    EXPECT(down.delta.y() > 0);
+    EXPECT(down.tick_120ths.y() > 0);
+    EXPECT_EQ(down.delta.x(), 0);
+#endif
+}

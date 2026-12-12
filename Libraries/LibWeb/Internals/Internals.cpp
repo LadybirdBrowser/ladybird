@@ -1008,7 +1008,7 @@ void Internals::complete_select_picker(WebIDL::UnsignedLongLong request_id, WebI
     page().select_dropdown_closed(request_id, item_id);
 }
 
-void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers)
+void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String const& position_key_name, Utf16String const& character, WebIDL::UnsignedShort modifiers, Utf16String const& unmodified_character)
 {
     auto physical_key = UIEvents::key_code_from_string(position_key_name.utf16_view());
     u32 code_point = 0;
@@ -1017,13 +1017,14 @@ void Internals::send_key_at_position(HTML::HTMLElement& target, Utf16String cons
         break;
     }
     auto key_code = UIEvents::code_point_to_key_code(code_point);
+    auto unmodified_key = unmodified_character.is_empty() ? UIEvents::KeyCode::Key_Invalid : UIEvents::code_point_to_key_code(unmodified_character.code_unit_at(0));
     // With Ctrl, a letter key types the control character for that letter, as the UI reports it.
     if ((modifiers & UIEvents::Mod_Ctrl) && is_ascii_alpha(code_point))
         code_point = to_ascii_uppercase(code_point) - '@';
     target.focus();
 
-    page().handle_keydown(key_code, modifiers, code_point, false, false, false, {}, false, {}, physical_key);
-    page().handle_keyup(key_code, modifiers, code_point, false, physical_key);
+    page().handle_keydown(key_code, modifiers, code_point, false, false, false, {}, false, {}, physical_key, unmodified_key);
+    page().handle_keyup(key_code, modifiers, code_point, false, physical_key, unmodified_key);
 }
 
 void Internals::paste(HTML::HTMLElement& target, Utf16String const& text)
@@ -1033,6 +1034,16 @@ void Internals::paste(HTML::HTMLElement& target, Utf16String const& text)
 
     if (auto navigable = page.hosted_focused_navigable())
         navigable->paste(text);
+}
+
+void Internals::copy_selection()
+{
+    page().client().page_did_request_copy_selection_for_testing();
+}
+
+void Internals::cut_selection()
+{
+    page().client().page_did_request_cut_selection_for_testing();
 }
 
 void Internals::paste_from_clipboard()

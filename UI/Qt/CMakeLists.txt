@@ -94,6 +94,9 @@ endif()
 
 target_link_libraries(ladybird_impl PUBLIC Qt::Core Qt::Gui Qt::Widgets)
 target_link_libraries(ladybird_impl PRIVATE LibDatabase LibFileSystem LibUnicode)
+if (NOT APPLE AND TARGET Qt::GuiPrivate)
+    target_link_libraries(ladybird_impl PRIVATE Qt::GuiPrivate)
+endif()
 
 if (TARGET Qt6::Positioning)
     target_sources(ladybird_impl PRIVATE GeolocationProviderQt.cpp GeolocationProviderQt.h)

@@ -101,6 +101,11 @@
 #include <QWheelEvent>
 #include <QWindow>
 
+#if __has_include(<QtGui/private/qkeymapper_p.h>)
+#    define LADYBIRD_QT_HAS_KEY_MAPPER
+#    include <QtGui/private/qkeymapper_p.h>
+#endif
+
 template<>
 constexpr bool AllocatedWithSystemAllocator<QKeyEvent> = true;
 
@@ -584,7 +589,7 @@ static Web::ScrollGesturePhase scroll_gesture_phase_from_qt_event(QWheelEvent co
     return Web::ScrollGesturePhase::None;
 }
 
-static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& event)
+static Web::UIEvents::KeyCode get_keycode_from_qt_key(Qt::Key key)
 {
     struct Mapping {
         constexpr Mapping(Qt::Key q, Web::UIEvents::KeyCode s)
@@ -634,6 +639,8 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
         { Qt::Key_Colon, Web::UIEvents::Key_Colon },
         { Qt::Key_Comma, Web::UIEvents::Key_Comma },
         { Qt::Key_Control, Web::UIEvents::Key_LeftControl },
+        { Qt::Key_Copy, Web::UIEvents::Key_Copy },
+        { Qt::Key_Cut, Web::UIEvents::Key_Cut },
         { Qt::Key_D, Web::UIEvents::Key_D },
         { Qt::Key_Delete, Web::UIEvents::Key_Delete },
         { Qt::Key_Dollar, Web::UIEvents::Key_Dollar },
@@ -682,6 +689,7 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
         { Qt::Key_PageUp, Web::UIEvents::Key_PageUp },
         { Qt::Key_ParenLeft, Web::UIEvents::Key_LeftParen },
         { Qt::Key_ParenRight, Web::UIEvents::Key_RightParen },
+        { Qt::Key_Paste, Web::UIEvents::Key_Paste },
         { Qt::Key_Percent, Web::UIEvents::Key_Percent },
         { Qt::Key_Period, Web::UIEvents::Key_Period },
         { Qt::Key_Plus, Web::UIEvents::Key_Plus },
@@ -714,6 +722,16 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
         { Qt::Key_Z, Web::UIEvents::Key_Z },
     };
 
+    for (auto const& mapping : mappings) {
+        if (key == mapping.qt_key)
+            return mapping.serenity_key;
+    }
+    return Web::UIEvents::Key_Invalid;
+}
+
+static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& event)
+{
+
 #if defined(AK_OS_MACOS)
     // Qt reports the Command key as Key_Control and the Control key as Key_Meta on macOS, just as it swaps their
     // modifiers (see get_modifiers_from_qt_keyboard_modifiers()), so swap them back.
@@ -723,11 +741,7 @@ static Web::UIEvents::KeyCode get_keycode_from_qt_key_event(QKeyEvent const& eve
         return Web::UIEvents::Key_LeftControl;
 #endif
 
-    for (auto const& mapping : mappings) {
-        if (event.key() == mapping.qt_key)
-            return mapping.serenity_key;
-    }
-    return Web::UIEvents::Key_Invalid;
+    return get_keycode_from_qt_key(static_cast<Qt::Key>(event.key()));
 }
 
 static bool is_menu_bar_mnemonic(QKeyEvent const& event, QWidget const& window)
@@ -3326,6 +3340,20 @@ static Web::UIEvents::KeyCode get_physical_key_from_qt_key_event(QKeyEvent const
 #endif
 }
 
+static Web::UIEvents::KeyCode get_unmodified_key_from_qt_key_event(QKeyEvent const& event)
+{
+#ifdef LADYBIRD_QT_HAS_KEY_MAPPER
+    // The first combination the key mapper lists is the key's character without modifiers, with the event's modifiers.
+    auto combinations = QKeyMapper::possibleKeys(&event);
+    auto modifiers = event.modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
+    if (!combinations.isEmpty() && combinations.first().keyboardModifiers() == modifiers)
+        return get_keycode_from_qt_key(combinations.first().key());
+#else
+    (void)event;
+#endif
+    return Web::UIEvents::Key_Invalid;
+}
+
 void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent const& event)
 {
     auto keycode = get_keycode_from_qt_key_event(event);
@@ -3351,6 +3379,7 @@ void WebContentView::enqueue_native_event(Web::KeyEvent::Type type, QKeyEvent co
 
     auto web_event = to_web_event();
     web_event.physical_key = get_physical_key_from_qt_key_event(event);
+    web_event.unmodified_key = get_unmodified_key_from_qt_key_event(event);
 #ifdef AK_OS_MACOS
     if (type == Web::KeyEvent::Type::KeyDown) {
         auto binding = m_native_text_editing_bindings.commands_for_key_event(event);

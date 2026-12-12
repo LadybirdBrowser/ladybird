@@ -35,6 +35,7 @@ TEST_CASE(editing_commands_survive_ipc_and_cloning)
     event.editing_commands = { { Type::MoveToBeginningOfParagraph, false }, { Type::MoveForward, true } };
     event.native_editing_binding_resolved = true;
     event.physical_key = Web::UIEvents::Key_Q;
+    event.unmodified_key = Web::UIEvents::Key_Period;
 
     for (auto const& copy : { round_trip(event), event.clone_without_browser_data() }) {
         EXPECT(copy.editing_commands == event.editing_commands);
@@ -45,6 +46,7 @@ TEST_CASE(editing_commands_survive_ipc_and_cloning)
         EXPECT(copy.repeat);
         EXPECT_EQ(copy.id, 71u);
         EXPECT_EQ(copy.physical_key, Web::UIEvents::Key_Q);
+        EXPECT_EQ(copy.unmodified_key, Web::UIEvents::Key_Period);
         EXPECT(!copy.browser_data);
     }
 }

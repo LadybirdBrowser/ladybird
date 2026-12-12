@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<div id="target" style="width: 200px; height: 200px"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        target.addEventListener("dragenter", e => e.preventDefault());
+        target.addEventListener("dragover", e => e.preventDefault());
+        target.addEventListener("drop", e => {
+            e.preventDefault();
+            const item = e.dataTransfer.items[0];
+            const entry = item.webkitGetAsEntry();
+            println(`entry: name=${entry.name} fullPath=${entry.fullPath}`);
+
+            // An uploader that takes each dropped file's path relative to the root from its entry.
+            const file = item.getAsFile();
+            file.relativePath = entry.fullPath.substring(1);
+            println(`upload: ${file.name} as ${file.relativePath}`);
+        });
+
+        internals.simulateDragStart(0, 0, "notes.txt", "dropped file contents");
+        internals.simulateDragMove(100, 100);
+        internals.simulateDrop(100, 100);
+
+        const dataTransfer = new DataTransfer();
+        dataTransfer.items.add(new File(["hello"], "script-created.txt"));
+        println(`script-created entry: fullPath=${dataTransfer.items[0].webkitGetAsEntry().fullPath}`);
+    });
+</script>

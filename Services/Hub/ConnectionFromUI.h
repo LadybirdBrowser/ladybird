@@ -211,6 +211,7 @@ private:
     virtual void view_stop_loading(u64 view_id) override;
     virtual void view_undo(u64 view_id) override;
     virtual void view_redo(u64 view_id) override;
+    virtual void view_copy_selection(u64 view_id) override;
     virtual void view_cut_selection(u64 view_id) override;
     virtual void view_paste(u64 view_id, Web::Clipboard::PasteMode) override;
     virtual void view_select_all(u64 view_id) override;

@@ -1271,14 +1271,16 @@ void ConnectionFromUI::view_redo(u64 view_id)
         view->redo();
 }
 
+void ConnectionFromUI::view_copy_selection(u64 view_id)
+{
+    if (auto* view = find_view_accepting_input(view_id))
+        view->copy_selection();
+}
+
 void ConnectionFromUI::view_cut_selection(u64 view_id)
 {
-    if (auto* view = find_view_accepting_input(view_id)) {
-        view->cut_selected_text()->when_resolved([](auto& text) {
-            if (!text.is_empty())
-                Application::the().insert_clipboard_entry({ "text/plain"_string, text });
-        });
-    }
+    if (auto* view = find_view_accepting_input(view_id))
+        view->cut_selection();
 }
 
 void ConnectionFromUI::view_paste(u64 view_id, Web::Clipboard::PasteMode paste_mode)

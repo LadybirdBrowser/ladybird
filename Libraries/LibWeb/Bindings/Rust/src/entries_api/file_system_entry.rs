@@ -34,6 +34,9 @@ pub(crate) struct FileSystemEntry {
     // https://wicg.github.io/entries-api/#file-system-entry-name
     #[gc(untraced)]
     name: Utf16String,
+    // https://wicg.github.io/entries-api/#full-path
+    #[gc(untraced)]
+    full_path: Utf16String,
 }
 
 impl Wrappable for FileSystemEntry {
@@ -44,11 +47,12 @@ impl Wrappable for FileSystemEntry {
 
 impl FileSystemEntry {
     /// What a new entry of the type is as a FileSystemEntry.
-    pub(super) fn new(realm: Gc<Realm>, entry_type: EntryType, name: Utf16String) -> Self {
+    pub(super) fn new(realm: Gc<Realm>, entry_type: EntryType, name: Utf16String, full_path: Utf16String) -> Self {
         Self {
             realm,
             entry_type,
             name,
+            full_path,
         }
     }
 
@@ -68,6 +72,12 @@ impl FileSystemEntry {
     pub(crate) fn name(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
         // The name getter steps are to return this's name.
         Ok(self.name.clone())
+    }
+
+    // https://wicg.github.io/entries-api/#dom-filesystementry-fullpath
+    pub(crate) fn full_path(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+        // The fullPath getter steps are to return this's full path.
+        Ok(self.full_path.clone())
     }
 }
 
