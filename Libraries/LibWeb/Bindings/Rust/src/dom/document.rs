@@ -1084,6 +1084,30 @@ pub(crate) use super::document_or_shadow_root::{
     style_sheets,
 };
 
+/// https://drafts.csswg.org/cssom-view/#dom-document-caretpositionfrompoint
+pub(crate) fn caret_position_from_point(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    x: f64,
+    y: f64,
+    options: crate::css::css::CaretPositionFromPointOptions<'_>,
+) -> WebIdlResult<Option<Ref<super::caret_position::CaretPosition>>> {
+    let shadow_roots = options.shadow_roots.values();
+    // SAFETY: The options keep the shadow roots alive.
+    let shadow_roots: Vec<_> = shadow_roots
+        .iter()
+        .map(|shadow_root| unsafe { shadow_root.cell_ptr().cast::<NodeCell>().as_ref() })
+        .collect();
+    // SAFETY: The document and the shadow roots are live, and the CaretPosition keeps the offset node before anything
+    //         calls into C++.
+    let caret_position = unsafe {
+        libweb_rust::html::mouse_selection::document_caret_position_from_point(cx, this.cell(), x, y, &shadow_roots)
+    };
+    Ok(caret_position.map(|(offset_node, offset, client_rect)| {
+        super::caret_position::create(cx.vm(), offset_node, offset, client_rect)
+    }))
+}
+
 fn document_ptr(this: &DomNode) -> *mut c_void {
     this.as_ptr()
 }

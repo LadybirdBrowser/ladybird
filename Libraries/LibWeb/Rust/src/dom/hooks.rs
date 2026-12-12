@@ -4840,6 +4840,8 @@ pub enum GeometryRead {
     SVGTextContentElementTextQuery,
     /// Brings the whole layout of the node, a document, up to date, as a press that selects text reads it.
     MouseSelection,
+    /// Brings the whole layout of the node, a document, up to date, as caretPositionFromPoint() reads it.
+    CaretPositionFromPoint,
 }
 
 /// What C++ answers for a [`GeometryRead`]: the facts of the element's document after it brought layout up to date.

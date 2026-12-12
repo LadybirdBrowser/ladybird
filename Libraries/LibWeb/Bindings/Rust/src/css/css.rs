@@ -112,6 +112,11 @@ pub(crate) struct CheckVisibilityOptions {
     pub(crate) visibility_property: bool,
 }
 
+/// https://drafts.csswg.org/cssom-view/#dictdef-caretpositionfrompointoptions
+pub(crate) struct CaretPositionFromPointOptions<'vm> {
+    pub(crate) shadow_roots: libjs_rust::api::MarkedVec<'vm, crate::bindings::conversions::CppInterface>,
+}
+
 // https://www.w3.org/TR/cssom-1/#namespacedef-css
 #[allow(clippy::upper_case_acronyms)]
 pub(crate) struct CSS;

@@ -6,35 +6,26 @@
 
 //! CaretPosition, https://drafts.csswg.org/cssom-view/#caretposition
 
-use core::ffi::c_void;
-
-use libjs_rust::api::Trace;
+use libjs_rust::api::{Trace, Vm};
+use libweb_rust::dom::cssom_view::ClientRect;
+use libweb_rust::dom::node::NodeCell;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
-use crate::bindings::cpp_cell::{CppCell, vm_of_cell};
-use crate::bindings::interface::{Ref, Wrappable, allocate, cell_into_abi};
+use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_rule::wrap_cpp_cell;
 use crate::geometry::dom_rect::DOMRect;
 
-/// The rectangle of a caret, as CaretPosition.cpp gives it.
-#[repr(C)]
+/// The rectangle of a caret.
 #[derive(Clone, Copy)]
-pub struct CaretRect {
-    pub x: f32,
-    pub y: f32,
-    pub width: f32,
-    pub height: f32,
+struct CaretRect {
+    x: f32,
+    y: f32,
+    width: f32,
+    height: f32,
 }
-
-const _: () = assert!(
-    size_of::<CaretRect>() == 16
-        && core::mem::offset_of!(CaretRect, x) == 0
-        && core::mem::offset_of!(CaretRect, y) == 4
-        && core::mem::offset_of!(CaretRect, width) == 8
-        && core::mem::offset_of!(CaretRect, height) == 12
-);
 
 // https://drafts.csswg.org/cssom-view/#caretposition
 #[derive(Trace)]
@@ -74,24 +65,23 @@ impl CaretPosition {
     }
 }
 
-/// A new CaretPosition of the node and offset, with the rectangle at `client_rect` if it is not null.
-///
-/// # Safety
-///
-/// `offset_node` must be a live Node, and `client_rect` null or valid for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_caret_position_create(
-    offset_node: *mut c_void,
+/// A new CaretPosition of the node and offset, with the rectangle `client_rect`, if any.
+pub(crate) fn create(
+    vm: &Vm,
+    offset_node: &NodeCell,
     offset: u32,
-    client_rect: *const CaretRect,
-) -> *mut c_void {
-    // SAFETY: The caller passes a live node.
-    let vm = unsafe { vm_of_cell(offset_node) };
-    // SAFETY: The caller passes a live node, and a valid rectangle or null.
-    let (offset_node, client_rect) = unsafe { (CppCell::from_raw(offset_node), client_rect.as_ref().copied()) };
-    cell_into_abi(allocate(vm, |_| CaretPosition {
+    client_rect: Option<ClientRect>,
+) -> Ref<CaretPosition> {
+    // SAFETY: The node is live.
+    let offset_node = unsafe { CppCell::from_raw(core::ptr::from_ref(offset_node).cast_mut().cast()) };
+    allocate(vm, |_| CaretPosition {
         offset_node,
         offset,
-        client_rect,
-    }))
+        client_rect: client_rect.map(|rect| CaretRect {
+            x: rect.x as f32,
+            y: rect.y as f32,
+            width: rect.width as f32,
+            height: rect.height as f32,
+        }),
+    })
 }

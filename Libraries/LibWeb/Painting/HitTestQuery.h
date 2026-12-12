@@ -29,7 +29,6 @@ public:
     [[nodiscard]] Optional<HitTestResult> hit_test(Layout::BegunRead const& read, CSSPixelPoint) const;
     // The caret position the box hit at the point gives it, or when constraint_scope is given, the one that node's box
     // gives it wherever the point is.
-    [[nodiscard]] Optional<CaretPosition> caret_position_from_point(Layout::BegunRead const& read, CSSPixelPoint, GC::Ptr<DOM::Node const> constraint_scope = nullptr) const;
     TraversalDecision hit_test_all(Layout::BegunRead const& read, CSSPixelPoint, Function<TraversalDecision(HitTestResult)> const&) const;
 
 private:

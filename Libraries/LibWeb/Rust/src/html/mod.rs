@@ -62,7 +62,7 @@ pub(crate) mod media;
 pub(crate) mod media_data;
 pub(crate) mod meta;
 pub(crate) mod microsyntaxes;
-pub(crate) mod mouse_selection;
+pub mod mouse_selection;
 pub(crate) mod named_properties;
 pub(crate) mod offset_parent;
 pub(crate) mod option;

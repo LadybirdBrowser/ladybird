@@ -45,33 +45,6 @@ HitTestResult HitTestQuery::hit_test_result_for(Layout::RustFFI::FfiPointHit con
     return result;
 }
 
-Optional<CaretPosition> HitTestQuery::caret_position_from_point(Layout::BegunRead const& read, CSSPixelPoint point, GC::Ptr<DOM::Node const> constraint_scope) const
-{
-    auto const* scope_layout_node = constraint_scope ? constraint_scope->unsafe_layout_node(read) : nullptr;
-    auto scope = scope_layout_node ? Layout::Node::slot_id(scope_layout_node) : Compositing::RustFFI::NodeSlotId { Compositing::RustFFI::INVALID_NODE_SLOT_INDEX };
-    auto const* document = m_arena->document();
-    if (!document)
-        return {};
-    Layout::RustFFI::FfiHitCaretPosition caret {};
-    Layout::RustFFI::layout_hit_test_caret_position_from_point(document, document->style_computer().element_style_nodes(), m_arena->host(), &read, ffi_query(), point, scope, &caret);
-    if (!caret.has_position)
-        return {};
-    auto boundary_of = [](Layout::RustFFI::FfiBoundaryIdentity boundary) {
-        return BoundaryIdentity { node_identity_of(boundary.node), boundary.offset };
-    };
-    CaretPosition position {
-        .paintable = caret.paintable,
-        .arena = *m_arena,
-        .boundary = boundary_of(caret.boundary),
-        .affinity = caret.affinity_is_upstream ? TextAffinity::Upstream : TextAffinity::Downstream,
-    };
-    if (caret.has_secondary_boundary)
-        position.secondary_boundary = boundary_of(caret.secondary_boundary);
-    if (caret.has_debug_rect)
-        position.debug_rect = caret.debug_rect;
-    return position;
-}
-
 Optional<HitTestResult> HitTestQuery::hit_test(Layout::BegunRead const& read, CSSPixelPoint point) const
 {
     Layout::RustFFI::FfiPointHit hit;

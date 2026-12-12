@@ -62,15 +62,19 @@ fn describe_row(main_thread: &mut MainThread<'_>, document: NodeRef, rows: &RowS
         description.push_str("(anonymous)");
         return description;
     };
+    description.push_str(&describe_node(main_thread, node));
+    description
+}
+
+/// The name, id and classes of `node`, as debug logs name it.
+pub(crate) fn describe_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> String {
     let node_name = match node.node_type() {
         NodeType::ELEMENT_NODE => String::from_utf16_lossy(&html_uppercased_qualified_name(node).to_utf16()),
         NodeType::TEXT_NODE => "#text".into(),
         NodeType::CDATA_SECTION_NODE => "#cdata-section".into(),
         _ => "#document".into(),
     };
-    description.push('<');
-    description.push_str(&node_name);
-    description.push('>');
+    let mut description = format!("<{node_name}>");
     if let Some(element) = node.read(main_thread).as_element() {
         if let Some(id) = element.id() {
             description.push('#');
