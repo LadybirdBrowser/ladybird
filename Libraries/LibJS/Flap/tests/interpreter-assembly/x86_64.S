@@ -6546,7 +6546,7 @@ asm_handler_Call:
     test eax, 128
     jz .Lasm_Call.ssa_block_1
     test eax, 64
-    jz .Lasm_Call.ssa_block_3
+    jz .Lasm_Call.ssa_block_5
     mov eax, DWORD PTR [rcx + 68]
     test rax, rax
     jz .Lasm_Call.assert_failure_0
@@ -6559,7 +6559,7 @@ asm_handler_Call:
     bt rax, 32
     jnc .Lasm_Call.ssa_block_1
     bt rax, 33
-    jc .Lasm_Call.ssa_block_2
+    jc .Lasm_Call.ssa_block_6
     mov edx, DWORD PTR [rcx + 20]
     test rdx, rdx
     jz .Lasm_Call.assert_failure_1
@@ -6573,22 +6573,22 @@ asm_handler_Call:
     jne .Lasm_Call.ssa_block_1
     movabs r9, 9221964661971222528
     bt rax, 34
-    jnc .Lasm_Call.ssa_block_15
+    jnc .Lasm_Call.ssa_block_18
     movzx edx, BYTE PTR [r14 + r13 + 5]
     mov r9, QWORD PTR [rbx + rdx * 8]
-.Lasm_Call.ssa_block_15:
+.Lasm_Call.ssa_block_18:
     movzx edi, BYTE PTR [r14 + r13 + 6]
     mov edx, eax
     cmp rdi, rdx
-    jbe .Lasm_Call.ssa_block_17
+    jbe .Lasm_Call.ssa_block_20
     mov rdx, rdi
-.Lasm_Call.ssa_block_17:
+.Lasm_Call.ssa_block_20:
     test rsi, rsi
-    jz .Lasm_Call.assert_predicate_failure_235
+    jz .Lasm_Call.assert_predicate_failure_242
     mov eax, DWORD PTR [rsi + 12]
     mov edi, DWORD PTR [rsi + 16]
     cmp rdi, rax
-    jb .Lasm_Call.assert_predicate_failure_241
+    jb .Lasm_Call.assert_predicate_failure_248
     mov eax, 4294967295
     sub rax, rdi
     cmp rax, rdx
@@ -6607,7 +6607,7 @@ asm_handler_Call:
     lea r8, [r8 + 136]
     add r8, rax
     cmp r8, rax
-    jb .Lasm_Call.assert_predicate_failure_255
+    jb .Lasm_Call.assert_predicate_failure_262
     cmp r8, r11
     ja .Lasm_Call.ssa_block_1
     mov r11, QWORD PTR [rbp - 48]
@@ -6622,7 +6622,7 @@ asm_handler_Call:
     test ecx, ecx
     cmovnz rcx, r11
     test rcx, rcx
-    jz .Lasm_Call.assert_predicate_failure_276
+    jz .Lasm_Call.assert_predicate_failure_283
     mov QWORD PTR [rax + 32], rcx
     mov QWORD PTR [rax + 80], r9
     mov QWORD PTR [rax + 88], rsi
@@ -6654,34 +6654,34 @@ asm_handler_Call:
     mov DWORD PTR [rax + 112], r8d
     movzx esi, BYTE PTR [r14 + r13 + 6]
     cmp rdx, rsi
-    jb .Lasm_Call.assert_predicate_failure_332
+    jb .Lasm_Call.assert_predicate_failure_339
     lea r9, [r14 + r13 + 7]
     lea r8, [rax + 136]
     lea r10, [rbx]
     xor rcx, rcx
-.Lasm_Call.ssa_block_22:
+.Lasm_Call.ssa_block_25:
     cmp rcx, rsi
-    jae .Lasm_Call.ssa_block_21
+    jae .Lasm_Call.ssa_block_24
     movzx r11d, BYTE PTR [r9 + rcx]
     mov r11, QWORD PTR [r10 + r11 * 8]
     mov QWORD PTR [r8 + rdi * 8], r11
     lea rcx, [rcx + 1]
     lea rdi, [rdi + 1]
-    jmp .Lasm_Call.ssa_block_22
-.Lasm_Call.ssa_block_21:
+    jmp .Lasm_Call.ssa_block_25
+.Lasm_Call.ssa_block_24:
     movabs rcx, 9222809086901354496
     add rdx, rdi
     sub rdx, rsi
-.Lasm_Call.ssa_block_25:
+.Lasm_Call.ssa_block_28:
     cmp rdi, rdx
-    jae .Lasm_Call.ssa_block_24
+    jae .Lasm_Call.ssa_block_27
     mov QWORD PTR [r8 + rdi * 8], rcx
     lea rdi, [rdi + 1]
-    jmp .Lasm_Call.ssa_block_25
-.Lasm_Call.ssa_block_24:
+    jmp .Lasm_Call.ssa_block_28
+.Lasm_Call.ssa_block_27:
     mov rcx, QWORD PTR [rax + 88]
     test rcx, rcx
-    jz .Lasm_Call.assert_predicate_failure_354
+    jz .Lasm_Call.assert_predicate_failure_361
     mov r14, QWORD PTR [rcx + 40]
     test r14, r14
     jz .Lasm_Call.assert_failure_5
@@ -6691,7 +6691,7 @@ asm_handler_Call:
     mov r13d, 0
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_Call.ssa_block_3:
+.Lasm_Call.ssa_block_5:
     test eax, 2
     jz .Lasm_Call.ssa_block_1
     mov edi, DWORD PTR [rcx + 92]
@@ -6708,7 +6708,7 @@ asm_handler_Call:
     lea rdx, [rdx + 136]
     add rdx, rax
     cmp rdx, rax
-    jb .Lasm_Call.assert_predicate_failure_41
+    jb .Lasm_Call.assert_predicate_failure_16
     cmp rdx, r8
     ja .Lasm_Call.ssa_block_1
     mov r8, QWORD PTR [rbp - 48]
@@ -6716,7 +6716,7 @@ asm_handler_Call:
     mov r8, r9
     add r8, 32768
     cmp r8, r9
-    jb .Lasm_Call.assert_predicate_failure_100
+    jb .Lasm_Call.assert_predicate_failure_107
     cmp r8, rbp
     ja .Lasm_Call.ssa_block_1
     mov r8, QWORD PTR [rbp - 48]
@@ -6727,7 +6727,7 @@ asm_handler_Call:
     mov QWORD PTR [rax], rcx
     mov rdx, QWORD PTR [rbx - 104]
     test rdx, rdx
-    jz .Lasm_Call.assert_predicate_failure_116
+    jz .Lasm_Call.assert_predicate_failure_123
     mov QWORD PTR [rax + 32], rdx
     movzx edx, BYTE PTR [r14 + r13 + 5]
     mov rdx, QWORD PTR [rbx + rdx * 8]
@@ -6758,15 +6758,15 @@ asm_handler_Call:
     lea r9, [rbx]
     lea r10, [rax + 136]
     xor rdx, rdx
-.Lasm_Call.ssa_block_12:
+.Lasm_Call.ssa_block_15:
     cmp rdx, rsi
-    jae .Lasm_Call.ssa_block_11
+    jae .Lasm_Call.ssa_block_14
     movzx r11d, BYTE PTR [r8 + rdx]
     mov r11, QWORD PTR [r9 + r11 * 8]
     mov QWORD PTR [r10 + rdx * 8], r11
     lea rdx, [rdx + 1]
-    jmp .Lasm_Call.ssa_block_12
-.Lasm_Call.ssa_block_11:
+    jmp .Lasm_Call.ssa_block_15
+.Lasm_Call.ssa_block_14:
     mov rdx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rdx], rax
     mov rsi, QWORD PTR [rdx + 208]
@@ -6789,7 +6789,7 @@ asm_handler_Call:
     add rdi, rax
     mov eax, DWORD PTR [rdi + 8]
     cmp rax, 1
-    jae .Lasm_Call.assert_predicate_failure_195
+    jae .Lasm_Call.assert_predicate_failure_202
     mov rdx, QWORD PTR [rdi]
     test rdx, rdx
     jz .Lasm_Call.assert_failure_11
@@ -6799,12 +6799,12 @@ asm_handler_Call:
     mov rcx, rdx
     and rcx, 255
     cmp rcx, 2
-    jae .Lasm_Call.assert_predicate_failure_202
+    jae .Lasm_Call.assert_predicate_failure_209
     test rcx, rcx
-    jnz .Lasm_Call.ssa_block_6
+    jnz .Lasm_Call.ssa_block_9
     mov rcx, QWORD PTR [rbx - 40]
     test rcx, rcx
-    jz .Lasm_Call.assert_predicate_failure_208
+    jz .Lasm_Call.assert_predicate_failure_215
     mov rdx, QWORD PTR [rbp - 48]
     mov QWORD PTR [rdx], rcx
     mov rsi, QWORD PTR [rbx - 128]
@@ -6820,7 +6820,7 @@ asm_handler_Call:
     add r13d, ecx
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_Call.ssa_block_2:
+.Lasm_Call.ssa_block_6:
     lea rcx, [r14 + r13]
     mov r11, rsp
     movzx r10d, BYTE PTR [rcx + 6]
@@ -6895,10 +6895,10 @@ asm_handler_Call:
     mov rbx, QWORD PTR [rax]
     add rbx, 136
     test rbx, rbx
-    jz .Lasm_Call.assert_predicate_failure_11
+    jz .Lasm_Call.assert_predicate_failure_40
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_Call.assert_predicate_failure_17
+    jz .Lasm_Call.assert_predicate_failure_46
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_Call.assert_failure_24
@@ -15748,22 +15748,22 @@ asm_handler_SetGlobal_cold:
 asm_handler_SetGlobal_cold_end:
 asm_handler_Call_cold:
 # Cold paths for Call
-.Lasm_Call.ssa_block_6:
+.Lasm_Call.ssa_block_9:
     mov rdx, rax
     mov rcx, QWORD PTR [rbp - 48]
     mov rdi, rcx
     mov rsi, rdx
     call CSYM(asm_helper_handle_raw_native_exception)
     test eax, eax
-    js .Lasm_Call.ssa_block_7
+    js .Lasm_Call.ssa_block_10
     mov rax, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rax]
     add rbx, 136
     test rbx, rbx
-    jz .Lasm_Call.assert_predicate_failure_82
+    jz .Lasm_Call.assert_predicate_failure_89
     mov rax, QWORD PTR [rbx - 48]
     test rax, rax
-    jz .Lasm_Call.assert_predicate_failure_88
+    jz .Lasm_Call.assert_predicate_failure_95
     mov r14, QWORD PTR [rax + 40]
     test r14, r14
     jz .Lasm_Call.assert_failure_25
@@ -15859,7 +15859,7 @@ asm_handler_Call_cold:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_Call.ssa_block_7:
+.Lasm_Call.ssa_block_10:
     jmp .Lexit
 asm_handler_Call_cold_end:
 .p2align 4
@@ -21293,21 +21293,21 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_Call.assert_failure_2:
     ud2
-.Lasm_Call.assert_predicate_failure_235:
+.Lasm_Call.assert_predicate_failure_242:
     ud2
-.Lasm_Call.assert_predicate_failure_241:
+.Lasm_Call.assert_predicate_failure_248:
     ud2
 .Lasm_Call.assert_failure_3:
     ud2
 .Lasm_Call.assert_failure_4:
     ud2
-.Lasm_Call.assert_predicate_failure_255:
+.Lasm_Call.assert_predicate_failure_262:
     ud2
-.Lasm_Call.assert_predicate_failure_276:
+.Lasm_Call.assert_predicate_failure_283:
     ud2
-.Lasm_Call.assert_predicate_failure_332:
+.Lasm_Call.assert_predicate_failure_339:
     ud2
-.Lasm_Call.assert_predicate_failure_354:
+.Lasm_Call.assert_predicate_failure_361:
     ud2
 .Lasm_Call.assert_failure_5:
     ud2
@@ -21315,11 +21315,11 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_Call.assert_failure_7:
     ud2
-.Lasm_Call.assert_predicate_failure_41:
+.Lasm_Call.assert_predicate_failure_16:
     ud2
-.Lasm_Call.assert_predicate_failure_100:
+.Lasm_Call.assert_predicate_failure_107:
     ud2
-.Lasm_Call.assert_predicate_failure_116:
+.Lasm_Call.assert_predicate_failure_123:
     ud2
 .Lasm_Call.assert_failure_8:
     ud2
@@ -21327,23 +21327,23 @@ asm_assertion_failure_traps:
     ud2
 .Lasm_Call.assert_failure_10:
     ud2
-.Lasm_Call.assert_predicate_failure_195:
+.Lasm_Call.assert_predicate_failure_202:
     ud2
 .Lasm_Call.assert_failure_11:
     ud2
-.Lasm_Call.assert_predicate_failure_202:
+.Lasm_Call.assert_predicate_failure_209:
     ud2
-.Lasm_Call.assert_predicate_failure_208:
+.Lasm_Call.assert_predicate_failure_215:
     ud2
-.Lasm_Call.assert_predicate_failure_11:
+.Lasm_Call.assert_predicate_failure_40:
     ud2
-.Lasm_Call.assert_predicate_failure_17:
+.Lasm_Call.assert_predicate_failure_46:
     ud2
 .Lasm_Call.assert_failure_24:
     ud2
-.Lasm_Call.assert_predicate_failure_82:
+.Lasm_Call.assert_predicate_failure_89:
     ud2
-.Lasm_Call.assert_predicate_failure_88:
+.Lasm_Call.assert_predicate_failure_95:
     ud2
 .Lasm_Call.assert_failure_25:
     ud2

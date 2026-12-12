@@ -4263,34 +4263,9 @@ inline fn call_cache_of_site(slot: CallFeedbackIndex) -> CallCache {
     call_cache
 }
 
-# Calls the function that the site's call cache is linked to, if that is
-# `callee`, with no checks.
-inline fn call_through_call_cache(
-    call_feedback: CallFeedbackIndex,
-    callee: in Operand,
-    dst: out Operand,
-    this_value: in Operand,
-    argument_count: u8,
-    arguments: Operand[],
-    slow: Label
-) @profiling {
-    let call_cache = call_cache_of_site(call_feedback);
-    let callee_value = load(callee);
-    let mut callee_bits: u64;
-    mov(callee_bits, callee_value);
-    if callee_bits == call_cache.callee {
-        let function: Object = unbox_object(callee_value);
-        let target = call_cache.target;
-        if target has CALL_CACHE_TARGET_NATIVE_FUNCTION {
-            let native_function_index: u32 = u32(target >> CALL_CACHE_TARGET_INDEX_SHIFT);
-            let argument_operand_indices = &arguments;
-            call_raw_native_function(function, native_function_index, call_feedback, dst, this_value, argument_count, argument_operand_indices) else slow;
-        }
-        let mut executable: Executable;
-        mov(executable, target);
-        let argument_operand_indices = &arguments;
-        enter_ecmascript_function_call(function, executable, executable.call_metadata, dst, this_value, argument_count, argument_operand_indices, slow);
-    }
+# Fold the cache probe away in the plain interpreter.
+inline fn enable_call_cache(enabled: inout i32) @profiling {
+    enabled = 1;
 }
 
 # Links the site's call cache to `callee`, whose call target is `target`,
@@ -4318,29 +4293,53 @@ handler Call(
         call_slow_path(asm_slow_path_call);
     };
 
-    call_through_call_cache(call_feedback, callee, dst, this_value, argument_count, arguments, slow);
+    let enter_native = |native_callee: Object, native_index: u32| {
+        # Construct the lightweight frame used by raw native functions.
+        let argument_operand_indices = &arguments;
+        call_raw_native_function(native_callee, native_index, call_feedback, dst, this_value, argument_count, argument_operand_indices) else slow;
+    };
+    let enter_function = |js_callee: Object, executable: Executable, call_metadata: u64| {
+        let argument_operand_indices = &arguments;
+        enter_ecmascript_function_call(js_callee, executable, call_metadata, dst, this_value, argument_count, argument_operand_indices, slow);
+    };
+    let callee_value = load(callee);
+    let mut use_cache: i32 = 0;
+    enable_call_cache(use_cache);
+    guard use_cache != 0 else resolve_call;
+    let cache = call_cache_of_site(call_feedback);
+    let mut callee_bits: u64;
+    mov(callee_bits, callee_value);
+    guard callee_bits == cache.callee else resolve_call;
+    let cached_target = cache.target;
+    let cached_function: Object = unbox_object(callee_value);
+    guard cached_target lacks CALL_CACHE_TARGET_NATIVE_FUNCTION else
+        enter_native(cached_function, u32(cached_target >> CALL_CACHE_TARGET_INDEX_SHIFT));
+    let mut executable: Executable;
+    mov(executable, cached_target);
+    goto enter_function(cached_function, executable, executable.call_metadata);
 
-    guard let Value<Object>(function) = load(callee) else slow;
-    let flags = function.flags;
-    guard flags has OBJECT_FLAG_IS_FUNCTION else slow;
-    let mut call_site_flags: i32 = 0;
-    record_call_target(call_feedback, function, call_site_flags);
-    guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_try_native;
-    let ecmascript_function: ECMAScriptFunctionObject = alias(function);
-    let shared_data = ecmascript_function.shared_data;
-    let executable_pointer = shared_data.executable;
-    let metadata = shared_data.asm_call_metadata;
-    guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL else slow;
-    guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION else invoke_interp_inline;
-    # NB: A call of an ECMAScript function of another realm is the runtime's,
-    #     which changes the current realm. A site's call cache is never linked
-    #     to such a callee.
-    let callee_realm = function.shape.realm;
-    let realm_vm = current_vm();
-    guard callee_realm == realm_vm.current_realm else slow;
-    link_call_cache(call_feedback, callee, alias(executable_pointer), call_site_flags);
-    let argument_operand_indices = &arguments;
-    enter_ecmascript_function_call(function, executable_pointer, metadata, dst, this_value, argument_count, argument_operand_indices, slow);
+    let resolve_call = || {
+        guard let Value<Object>(function) = callee_value else slow;
+        let flags = function.flags;
+        guard flags has OBJECT_FLAG_IS_FUNCTION else slow;
+        let mut call_site_flags: i32 = 0;
+        record_call_target(call_feedback, function, call_site_flags);
+        guard flags has OBJECT_FLAG_IS_ECMASCRIPT_FUNCTION_OBJECT else invoke_try_native(function, flags, call_site_flags);
+        let ecmascript_function: ECMAScriptFunctionObject = alias(function);
+        let shared_data = ecmascript_function.shared_data;
+        let executable_pointer = shared_data.executable;
+        let metadata = shared_data.asm_call_metadata;
+        guard metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_CAN_INLINE_CALL else slow;
+        guard metadata lacks SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_NEEDS_ENVIRONMENT_OR_THIS_VALUE_RESOLUTION else invoke_interp_inline;
+        # NB: A call of an ECMAScript function of another realm is the runtime's,
+        #     which changes the current realm. A site's call cache is never linked
+        #     to such a callee.
+        let callee_realm = function.shape.realm;
+        let realm_vm = current_vm();
+        guard callee_realm == realm_vm.current_realm else slow;
+        link_call_cache(call_feedback, callee, alias(executable_pointer), call_site_flags);
+        goto enter_function(function, executable_pointer, metadata);
+    };
     let invoke_interp_inline = || {
         # Let the interpreter resolve the cases that cannot use the direct
         # frame construction above, then enter the resolved callee.
@@ -4355,16 +4354,13 @@ handler Call(
         switch_dispatch_table(inline_executable);
         enter_new_frame(inline_executable);
     };
-    let invoke_try_native = || {
-        # Construct the lightweight frame used by raw native functions.
-        let flags = function.flags;
+    let invoke_try_native = |function: Object, flags: u16, call_site_flags: i32| {
         guard flags has OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION else slow;
         let raw_native_function: RawNativeFunction = alias(function);
         let native_function_index = raw_native_function.native_function_index;
         let native_target: u64 = (alias(native_function_index) << CALL_CACHE_TARGET_INDEX_SHIFT) | CALL_CACHE_TARGET_NATIVE_FUNCTION;
         link_call_cache(call_feedback, callee, native_target, call_site_flags);
-        let argument_operand_indices = &arguments;
-        call_raw_native_function(function, native_function_index, call_feedback, dst, this_value, argument_count, argument_operand_indices) else slow;
+        goto enter_native(function, native_function_index);
     };
 }
 
