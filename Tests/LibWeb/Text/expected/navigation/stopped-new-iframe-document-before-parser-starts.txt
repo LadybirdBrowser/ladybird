@@ -1,0 +1,2 @@
+html: readyState loading at stop, complete after; document.write() ignored
+text: readyState loading at stop, complete after; document.write() ignored

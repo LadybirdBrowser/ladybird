@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An inline script in an XHTML document stops the document while the XML parser is still running.
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const frameURL = await server.createEcho("GET", `/xhtml-stopped-by-its-own-script-${crypto.randomUUID()}.xhtml`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "application/xhtml+xml" },
+            body: `<html xmlns="http://www.w3.org/1999/xhtml"><body><script>
+                window.readyStates = [];
+                document.addEventListener("readystatechange", () => readyStates.push(document.readyState));
+                window.stop();
+            <\/script><p>after the script</p></body></html>`,
+        });
+        const iframe = document.createElement("iframe");
+        document.body.appendChild(iframe);
+        iframe.src = frameURL;
+        const poll = setInterval(() => {
+            const readyStates = iframe.contentWindow?.readyStates;
+            if (!readyStates || iframe.contentDocument.readyState !== "complete")
+                return;
+            clearInterval(poll);
+            setTimeout(() => {
+                println(`readyState changes: ${readyStates.join(", ")}`);
+                done();
+            }, 200);
+        }, 10);
+    });
+</script>

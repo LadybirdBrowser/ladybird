@@ -1,0 +1,12 @@
+replace: first look: 1 entries, current entry blank.html?replace at index 0, document URL blank.html?replace
+replace: after replaceState(): 1 entries, current entry blank.html?replace-from-parent at index 0, document URL blank.html?replace-from-parent
+replace: at load: 1 entries, current entry blank.html?replace-from-parent at index 0, document URL blank.html?replace-from-parent
+push: first look: 1 entries, current entry blank.html?push at index 0, document URL blank.html?push
+push: after pushState(): 2 entries, current entry blank.html?push-from-parent at index 1, document URL blank.html?push-from-parent
+push: at load: 2 entries, current entry blank.html?push-from-parent at index 1, document URL blank.html?push-from-parent
+open: first look: 1 entries, current entry blank.html?open at index 0, document URL blank.html?open
+open: after document.open(): 1 entries, current entry parent-updates-history-of-new-iframe-document.html at index 0, document URL parent-updates-history-of-new-iframe-document.html
+open: at load: 1 entries, current entry parent-updates-history-of-new-iframe-document.html at index 0, document URL parent-updates-history-of-new-iframe-document.html
+srcdoc push: first look: 1 entries, current entry srcdoc at index 0, document URL srcdoc
+srcdoc push: after pushState(): 2 entries, current entry srcdoc#from-parent at index 1, document URL srcdoc#from-parent
+srcdoc push: at load: 2 entries, current entry srcdoc#from-parent at index 1, document URL srcdoc#from-parent

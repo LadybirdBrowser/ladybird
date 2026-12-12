@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent reaches into the iframe's new document in the first task it can, before that document's own scripts
+    // could run, and finds its navigation API entries in place for history updates and document.open().
+    function describe(url) {
+        const parsed = new URL(url);
+        return `${parsed.pathname.split("/").pop()}${parsed.search}${parsed.hash}`;
+    }
+
+    function describeEntry(win) {
+        const entry = win.navigation.currentEntry;
+        return entry ? `${describe(entry.url)} at index ${entry.index}` : "null";
+    }
+
+    function updateFromParentAsSoonAsLoaded(label, setUp, newDocumentURL, method, url) {
+        return new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            document.body.appendChild(iframe);
+            setUp(iframe);
+
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                const doc = iframe.contentDocument;
+                if (!doc || !doc.URL.startsWith(newDocumentURL)) {
+                    channel.port2.postMessage(null);
+                    return;
+                }
+                const win = iframe.contentWindow;
+                const report = when =>
+                    println(`${label}: ${when}: ${win.navigation.entries().length} entries, current entry ${describeEntry(win)}, document URL ${describe(doc.URL)}`);
+                report("first look");
+                if (method === "open") {
+                    doc.open();
+                    doc.close();
+                    report("after document.open()");
+                } else {
+                    win.history[`${method}State`](null, "", url);
+                    report(`after ${method}State()`);
+                }
+                const atLoad = () => {
+                    report("at load");
+                    iframe.remove();
+                    resolve();
+                };
+                if (doc.readyState === "complete")
+                    atLoad();
+                else
+                    iframe.onload = atLoad;
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+
+    asyncTest(async done => {
+        const blank = new URL("../../data/blank.html", location.href).href;
+        await updateFromParentAsSoonAsLoaded("replace", iframe => iframe.src = `${blank}?replace`, blank, "replace", "?replace-from-parent");
+        await updateFromParentAsSoonAsLoaded("push", iframe => iframe.src = `${blank}?push`, blank, "push", "?push-from-parent");
+        await updateFromParentAsSoonAsLoaded("open", iframe => iframe.src = `${blank}?open`, blank, "open");
+        await updateFromParentAsSoonAsLoaded("srcdoc push", iframe => iframe.srcdoc = "<p>srcdoc</p>", "about:srcdoc", "push", "about:srcdoc#from-parent");
+        done();
+    });
+</script>
