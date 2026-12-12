@@ -35,7 +35,9 @@ struct PressedInputs {
 
 // The toolbar buttons of the extensions that are loaded, as the Hub last told them.
 Vector<Hub::ExtensionAction> const& extension_actions();
-void set_extension_actions(Vector<Hub::ExtensionAction>);
+void set_extension_actions(Vector<Hub::ExtensionAction>, bool has_loaded_extensions);
+// Whether any extension is loaded, with a toolbar button or not.
+bool has_loaded_extensions();
 // The icon of the toolbar button of an extension, or a null icon if it has none.
 QIcon icon_of_extension_action(Hub::ExtensionAction const&);
 

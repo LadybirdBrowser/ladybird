@@ -132,6 +132,7 @@ private:
     virtual void pip_did_resize(u64 view_id, Gfx::IntSize size) override;
     virtual void pip_did_close(u64 view_id, bool video_keeps_playing) override;
     virtual void extension_action_clicked(u64 owner_view_id, String extension_id) override;
+    virtual void set_extension_pinned(String extension_id, bool pinned) override;
     virtual void extension_popup_did_show(u64 view_id) override;
     virtual void extension_popup_dismissed(u64 view_id) override;
     virtual void install_extension_from_file(ByteString path) override;

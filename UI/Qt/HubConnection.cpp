@@ -475,9 +475,9 @@ void HubConnection::pip_close(u64 view_id)
     Application::the().close_picture_in_picture_window(view_id);
 }
 
-void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actions)
+void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actions, bool has_loaded_extensions)
 {
-    set_extension_actions(move(actions));
+    set_extension_actions(move(actions), has_loaded_extensions);
     for (auto* widget : QApplication::topLevelWidgets()) {
         if (auto* window = as_if<BrowserWindow>(widget))
             window->toolbar().update_extensions_button();

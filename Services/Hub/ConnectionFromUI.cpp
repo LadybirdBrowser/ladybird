@@ -273,6 +273,11 @@ void ConnectionFromUI::cancel_unresumable_downloads()
     Application::the().file_downloader().cancel_unresumable_downloads();
 }
 
+void ConnectionFromUI::set_extension_pinned(String extension_id, bool pinned)
+{
+    Application::the().set_extension_pinned(extension_id, pinned);
+}
+
 void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extension_id)
 {
     // NB: The UI shows the toolbar buttons of extensions in the windows of tabs.

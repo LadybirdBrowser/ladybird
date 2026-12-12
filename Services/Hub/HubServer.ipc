@@ -215,6 +215,7 @@ endpoint HubServer
     pip_did_resize(u64 view_id, Gfx::IntSize size) =|
     pip_did_close(u64 view_id, bool video_keeps_playing) =|
     extension_action_clicked(u64 owner_view_id, String extension_id) =|
+    set_extension_pinned(String extension_id, bool pinned) =|
     extension_popup_did_show(u64 view_id) =|
     extension_popup_dismissed(u64 view_id) =|
     install_extension_from_file(ByteString path) =|

@@ -47,9 +47,17 @@ Vector<Hub::ExtensionAction> const& extension_actions()
     return actions();
 }
 
-void set_extension_actions(Vector<Hub::ExtensionAction> new_actions)
+static bool s_has_loaded_extensions = false;
+
+void set_extension_actions(Vector<Hub::ExtensionAction> new_actions, bool has_loaded_extensions)
 {
     actions() = move(new_actions);
+    s_has_loaded_extensions = has_loaded_extensions;
+}
+
+bool has_loaded_extensions()
+{
+    return s_has_loaded_extensions;
 }
 
 QIcon icon_of_extension_action(Hub::ExtensionAction const& action)
