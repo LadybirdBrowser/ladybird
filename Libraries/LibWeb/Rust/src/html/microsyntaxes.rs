@@ -8,8 +8,6 @@
 //! and HTML/Parser/HTMLParser.cpp parse them.
 //! https://html.spec.whatwg.org/multipage/common-microsyntaxes.html
 
-use core::ffi::c_void;
-
 use ak::Utf16StringUnits;
 use smallvec::SmallVec;
 
@@ -852,41 +850,6 @@ fn integer_digits_range<T: Copy + Into<u16>>(input: &[T], non_negative: bool) ->
     Some((start, digits.len()))
 }
 
-/// The start and the length of the digits in the view C++ passes, see with_view(), that the rules for parsing integers,
-/// or with `non_negative`, the rules for parsing non-negative integers, interpret as the integer, with the sign before
-/// them if there is one. Answers false where the rules return an error before they interpret the digits.
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-integers
-///
-/// # Safety
-///
-/// The code units must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_integer_digits(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    non_negative: bool,
-    start: &mut usize,
-    digits_length: &mut usize,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let result = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            |units| integer_digits_range(units, non_negative),
-            |units| integer_digits_range(units, non_negative),
-        )
-    };
-    let Some((digits_start, length)) = result else {
-        return false;
-    };
-    *start = digits_start;
-    *digits_length = length;
-    true
-}
-
 /// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-floating-point-number-values
 /// Parses the view C++ passes, see with_view(), into `value`, and answers false where it is an error.
 ///
@@ -934,36 +897,6 @@ pub unsafe extern "C" fn rust_html_is_valid_floating_point_number(
             is_valid_floating_point_number,
             is_valid_floating_point_number,
         )
-    }
-}
-
-/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-list-of-floating-point-numbers
-/// Parses the view C++ passes, see with_view(), and runs `append` with `list` and each of the numbers, in order.
-///
-/// # Safety
-///
-/// The code units must be live for the call, and `append` must be safe to call with `list`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_list_of_floating_point_numbers(
-    latin1: *const u8,
-    utf16: *const u16,
-    length: usize,
-    list: *mut c_void,
-    append: unsafe extern "C" fn(list: *mut c_void, number: f64),
-) {
-    // SAFETY: Guaranteed by the caller.
-    let numbers = unsafe {
-        with_view(
-            latin1,
-            utf16,
-            length,
-            parse_list_of_floating_point_numbers,
-            parse_list_of_floating_point_numbers,
-        )
-    };
-    for number in numbers {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { append(list, number) };
     }
 }
 

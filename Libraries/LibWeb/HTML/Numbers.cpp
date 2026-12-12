@@ -20,18 +20,6 @@ static decltype(auto) with_code_units(Utf16View string, Callback callback)
     return callback(nullptr, reinterpret_cast<u16 const*>(string.utf16_span().data()), string.length_in_code_units());
 }
 
-static Optional<Utf16View> integer_digits(Utf16View string, bool non_negative)
-{
-    size_t start = 0;
-    size_t length = 0;
-    auto found = with_code_units(string, [&](u8 const* latin1, u16 const* utf16, size_t string_length) {
-        return DOM::RustFFI::rust_html_integer_digits(latin1, utf16, string_length, non_negative, &start, &length);
-    });
-    if (!found)
-        return {};
-    return string.substring_view(start, length);
-}
-
 Optional<i32> parse_integer(Utf16View string)
 {
     i32 value = 0;
@@ -41,12 +29,6 @@ Optional<i32> parse_integer(Utf16View string)
     if (!parsed)
         return {};
     return value;
-}
-
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
-Optional<Utf16View> parse_non_negative_integer_digits(Utf16View string)
-{
-    return integer_digits(string, true);
 }
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-non-negative-integers
@@ -71,18 +53,6 @@ Optional<double> parse_floating_point_number(Utf16View string)
     if (!parsed)
         return {};
     return value;
-}
-
-// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-a-list-of-floating-point-numbers
-Vector<double> parse_list_of_floating_point_numbers(Utf16View string)
-{
-    Vector<double> numbers;
-    with_code_units(string, [&](u8 const* latin1, u16 const* utf16, size_t length) {
-        DOM::RustFFI::rust_html_parse_list_of_floating_point_numbers(latin1, utf16, length, &numbers, [](void* list, double number) {
-            static_cast<Vector<double>*>(list)->append(number);
-        });
-    });
-    return numbers;
 }
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#valid-floating-point-number
