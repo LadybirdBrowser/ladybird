@@ -30,6 +30,12 @@
     report(`i18n.getMessage("price"): ${browser.i18n.getMessage("price")}`);
     report(`i18n.getMessage("@@extension_id"): ${browser.i18n.getMessage("@@extension_id")}`);
     report(`i18n.getMessage("missing"): "${browser.i18n.getMessage("missing")}"`);
+    const acceptLanguages = await browser.i18n.getAcceptLanguages();
+    report(
+        `i18n.getAcceptLanguages(): ${acceptLanguages.length > 0 && acceptLanguages.join() === navigator.languages.join()}, a copy: ${acceptLanguages !== navigator.languages}`
+    );
+    const chromeLanguages = await new Promise(resolve => chrome.i18n.getAcceptLanguages(resolve));
+    report(`chrome.i18n.getAcceptLanguages(callback): ${chromeLanguages.join() === navigator.languages.join()}`);
 
     const info = await browser.runtime.getPlatformInfo();
     report(`runtime.getPlatformInfo(): ${typeof info.os} ${typeof info.arch}`);

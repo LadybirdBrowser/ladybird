@@ -4,6 +4,7 @@ runtime: connect, getManifest, getURL, id, lastError, onConnect, onMessage, send
 chrome: extension, i18n, runtime, storage
 getURL: moz-extension://c0ffee00-0000-4000-8000-000000000001/page.html
 i18n: Hello, content script!
+i18n.getAcceptLanguages(): true
 echo: hello
 sender: id true, url true, frameId 0
 sender tab: number, url undefined

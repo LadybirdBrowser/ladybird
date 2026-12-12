@@ -16,3 +16,10 @@ views of the tab: /war/views-tab.html
 popups of the tab: 0
 views of another window: 0
 views of a tab ID above any: 0
+getContexts() has the background page: true
+getContexts() has this frame: false
+context of the tab: 1 TAB true frame 0, window true, origin true, incognito false
+context of the background page: tab -1, window -1, ids true
+getContexts() by contextId: true
+getContexts() in private: 0
+getContexts(): error: The filter is not an object
