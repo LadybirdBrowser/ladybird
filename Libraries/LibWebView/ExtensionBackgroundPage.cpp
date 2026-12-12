@@ -36,6 +36,15 @@ public:
         return view;
     }
 
+    // NB: The page has the theme of the browser's windows, so that it sees the color scheme that the user sees, as
+    //     extensions pick the icons of their toolbar buttons by it.
+    virtual Core::AnonymousBuffer system_theme() override
+    {
+        if (auto const& theme = Application::the().browser_system_theme(); theme.is_valid())
+            return theme;
+        return HeadlessWebView::system_theme();
+    }
+
 private:
     explicit BackgroundPageView(Core::AnonymousBuffer theme)
         : HeadlessWebView(move(theme), { 800, 600 })
@@ -63,6 +72,12 @@ ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension)
 ExtensionBackgroundPage::~ExtensionBackgroundPage()
 {
     did_stop_for_good("The extension unloaded"_string);
+}
+
+void ExtensionBackgroundPage::browser_system_theme_did_change()
+{
+    if (m_view)
+        m_view->update_system_theme(m_view->system_theme());
 }
 
 void ExtensionBackgroundPage::when_loaded_for_testing(Function<void(Optional<String>)> callback)

@@ -212,6 +212,10 @@ public:
     virtual bool platform_prefers_more_contrast() const { return false; }
     // Tells every page of a change to what platform_prefers_more_contrast() returns.
     void platform_contrast_preference_changed();
+    // The system theme of the browser's windows, as the UI gave it last, which the pages that no window shows have too,
+    // so that they see the colors and the color scheme that the user sees.
+    Core::AnonymousBuffer const& browser_system_theme() const { return m_browser_system_theme; }
+    void set_browser_system_theme(Core::AnonymousBuffer const&);
     // The languages the user prefers, as the platform lists them (BCP 47 tags, most preferred first).
     virtual Vector<String> platform_preferred_languages() const { return {}; }
     // The GPU the platform presents on, which the compositor paints on too, so that it can share its frames without a copy.
@@ -863,6 +867,7 @@ private:
     OwnPtr<TabDiscarder> m_tab_discarder;
 
     Web::CSS::PreferredColorScheme m_color_scheme { Web::CSS::PreferredColorScheme::Auto };
+    Core::AnonymousBuffer m_browser_system_theme;
     Web::CSS::PreferredContrast m_contrast { Web::CSS::PreferredContrast::Auto };
     Web::CSS::PreferredMotion m_motion { Web::CSS::PreferredMotion::Auto };
     String m_user_agent_string;
