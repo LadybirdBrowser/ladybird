@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<div id="target" style="width: 200px; height: 200px"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        target.addEventListener("dragenter", e => e.preventDefault());
+        target.addEventListener("dragover", e => e.preventDefault());
+        target.addEventListener("drop", e => {
+            e.preventDefault();
+            const file = e.dataTransfer.files[0];
+            println(`${file.name}: file type "${file.type}", item type "${e.dataTransfer.items[0].type}"`);
+        });
+
+        for (const [name, contents] of [
+            ["console.log", "plain text"],
+            ["clip.mp4", "plain text"],
+            ["drawing.svg", "<svg xmlns='http://www.w3.org/2000/svg'></svg>"],
+            ["README", "plain text"],
+        ]) {
+            internals.simulateDragStart(0, 0, name, contents);
+            internals.simulateDragMove(100, 100);
+            internals.simulateDrop(100, 100);
+        }
+    });
+</script>
