@@ -39,6 +39,8 @@ public:
 private:
     struct Icon {
         bool is_pending { true };
+        // Whether the decoder has the file of the icon, which the icon waits for once it is read.
+        bool is_decoding { false };
         Optional<Gfx::ShareableBitmap> bitmap;
     };
 

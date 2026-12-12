@@ -79,12 +79,13 @@ void ExtensionToolbarIcons::decode(u64 load_serial, ByteBuffer data, Optional<By
         }
         m_decoder = make_ref_counted<ImageDecoderClient::Client>(transport.release_value());
         m_decoder->on_death = [this] {
-            // NB: A decoder that died answers no more, so what waits for it gets no icon.
+            // NB: A decoder that died answers no more, so what waits for it gets no icon. An icon whose file is still
+            //     being read goes to the next decoder.
             Core::deferred_invoke([decoder = move(m_decoder)] { });
             ImageDecoderManager::the().process_did_release_decoder(ImageDecoderManager::browser_client_id);
             Vector<u64> pending;
             for (auto const& [serial, icon] : m_icons) {
-                if (icon.is_pending)
+                if (icon.is_pending && icon.is_decoding)
                     pending.append(serial);
             }
             for (auto serial : pending)
@@ -113,6 +114,8 @@ void ExtensionToolbarIcons::decode(u64 load_serial, ByteBuffer data, Optional<By
     auto on_rejected = [this, load_serial](Error&) {
         did_finish(load_serial, {});
     };
+    if (auto icon = m_icons.find(load_serial); icon != m_icons.end())
+        icon->value.is_decoding = true;
     // FIXME: Render SVG icons, which the image decoder cannot decode, so that such an extension gets the generic icon.
     (void)m_decoder->decode_image(data, move(on_resolved), move(on_rejected), IDEAL_ICON_SIZE, move(mime_type));
 }
