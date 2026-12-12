@@ -1250,7 +1250,7 @@ static Optional<WebContentPage::NavigationFromPage> navigation_from_page(WebCont
     navigation.initiator_origin_snapshot = source->client_context->origin;
     // NB: The Hub's record of the source document says whether it allows downloading, which its process does not.
     navigation.source_snapshot_params.allows_downloading = source->allows_downloading();
-    navigation.source_page_id = source->page->id();
+    navigation.source_page_id = source->page_id;
     auto blob_url = BlobURLHandle::for_url(requesting_client.session().blob_url_store.ptr(), navigation.url);
     return WebContentPage::NavigationFromPage { move(navigation), source.release_value(), move(blob_url) };
 }
@@ -4374,7 +4374,7 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
     if (Web::HTML::url_matches_about_blank(url) || Web::HTML::url_matches_about_srcdoc(url))
         inherited_url = ExtensionContentScripts::principal_url_of(navigable, navigable.active_document().origin());
     return SourceOfNavigation {
-        .page = page,
+        .page_id = page.id(),
         .client_context = navigation_source_client_context(navigable, fetch_client),
         .inherited_url = move(inherited_url),
         .content_script_precursor = navigable.active_document().content_script_precursor(),
@@ -4382,7 +4382,16 @@ Optional<WebContentPage::SourceOfNavigation> WebContentPage::source_of_navigatio
         .embedder_policy = navigable.active_document().embedder_policy(),
         .session = page.client().session().make_weak_ptr(),
         .may_read_local_file = page.client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No,
+        .hosted_extension = page.client().hosted_extension(),
     };
+}
+
+void WebContentPage::SourceOfNavigation::report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective directive, u64 policy_index, URL::URL const& url) const
+{
+    auto page = page_with_id(page_id);
+    if (!page || !page->is_open() || !page->hosted_environment(client_context->id).has_value())
+        return;
+    page->async_report_violation_of_environment(client_context->id, policy_index, directive, url);
 }
 
 RefPtr<WebContentPage> WebContentPage::page_with_id(Web::PageId page_id)
@@ -4465,10 +4474,8 @@ static ExtensionNavigationAccess extension_navigation_access(WebContentClient co
         requester.origin = source->client_context->origin;
     if (held_extension_uuid.has_value())
         return { Scope::OneExtension, *held_extension_uuid, move(requester), {}, {}, is_private };
-    if (source.has_value()) {
-        if (auto extension = source->page->client().hosted_extension())
-            return { Scope::OneExtension, extension->uuid(), move(requester), {}, {}, is_private };
-    }
+    if (source.has_value() && source->hosted_extension && source->hosted_extension->is_loaded())
+        return { Scope::OneExtension, source->hosted_extension->uuid(), move(requester), {}, {}, is_private };
     return { Scope::WebAccessibleResources, {}, move(requester), {}, {}, is_private };
 }
 
@@ -4495,10 +4502,8 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     network_loader->set_extension_access(move(extension_access));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
-        other_process_steps.report_source_violation = [source_page = source->page, environment_id = fetch_client->id](auto directive, u64 policy_index, URL::URL const& url) {
-            if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
-                return;
-            source_page->async_report_violation_of_environment(environment_id, policy_index, directive, url);
+        other_process_steps.report_source_violation = [source = *source](auto directive, u64 policy_index, URL::URL const& url) {
+            source.report_violation(directive, policy_index, url);
         };
     }
     if (RefPtr container_document = navigable.container_document()) {
@@ -4977,13 +4982,11 @@ void WebContentPage::fetch_download(SourceOfNavigation source, Web::HTML::Serial
                     handle_as_a_download(*session, response_url, *header_list, bytes->bytes(), proposed_filename, chosen_destination, interface_origin, FileDownloader::MayIssueOwnRequests::No, {}, move(report_download_finished));
                 }); },
             // NB: Main fetch checks the request against its client's connect-src.
-            .on_violation = [source_page = source.page, environment_id = fetch_client.id](Web::ContentSecurityPolicy::RequestViolation violation) {
+            .on_violation = [source](Web::ContentSecurityPolicy::RequestViolation violation) {
                 auto const* client = violation.reported_to.get_pointer<Web::ContentSecurityPolicy::RequestViolation::RemoteClient>();
                 if (!client || violation.effective_directive != "connect-src"sv)
                     return;
-                if (!source_page->is_open() || !source_page->hosted_environment(environment_id).has_value())
-                    return;
-                source_page->async_report_violation_of_environment(environment_id, client->policy_index, Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, violation.resource); },
+                source.report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective::ConnectSrc, client->policy_index, violation.resource); },
             .on_transport_activity = {},
         });
     downloader.add_pending_download(pending_download_id, { *session, move(fetch_controller) });
