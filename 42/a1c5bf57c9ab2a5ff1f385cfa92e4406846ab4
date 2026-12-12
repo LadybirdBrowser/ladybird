@@ -1,0 +1,15 @@
+When a navigation activates a new document, Ladybird now initializes its
+navigation API entries in that same task, rather than in the queued
+update of the document for the history step. So script in the document’s
+parent, run in the next task, finds the entries in place. Chrome
+159.0.8154.58, Firefox 151.0, and WebKit 26.5 all behave that way (run,
+with a parent calling replaceState() and pushState() on a new iframe
+document from a MessageChannel loop): The parent’s first look finds the
+new document’s entry as navigation.currentEntry, and both calls update
+it. Each initializes the entries as it commits the navigation: Blink in
+DocumentLoader::CommitNavigation(), which calls NavigationApi::
+InitializeForNewWindow(); WebKit in FrameLoader::didBeginDocument(),
+which calls Navigation::initializeForNewWindow(); and Gecko in
+nsDocShell::MoveLoadingToActiveEntry(), which calls Navigation::
+InitializeHistoryEntries(). The spec queues that update as a task of its
+own, and so leaves the same gap Ladybird had.
