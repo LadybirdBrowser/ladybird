@@ -10,30 +10,29 @@
 #pragma once
 
 #include <LibWeb/CSS/Length.h>
-#include <LibWeb/CSS/StyleValues/DimensionStyleValue.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Export.h>
 
 namespace Web::CSS {
 
-class WEB_API LengthStyleValue final : public DimensionStyleValue {
+class WEB_API LengthStyleValue final : public StyleValue {
 public:
     static ValueComparingNonnullRefPtr<LengthStyleValue const> create(Length const&);
     virtual ~LengthStyleValue() override = default;
 
     Length length() const { return Length(m_value->length.value, static_cast<LengthUnit>(m_value->length.unit)); }
-    virtual double raw_value() const override { return m_value->length.value; }
-    virtual Utf16FlyString unit_name() const override { return length().unit_name(); }
+    double raw_value() const { return m_value->length.value; }
 
 private:
     friend class StyleValue;
 
     explicit LengthStyleValue(StyleValueFFI::StyleValueData const* data)
-        : DimensionStyleValue(Type::Length, data)
+        : StyleValue(Type::Length, data)
     {
     }
 
     explicit LengthStyleValue(Length const& length)
-        : DimensionStyleValue(Type::Length, StyleValueFFI::rust_style_value_create_length(length.raw_value(), to_underlying(length.unit())))
+        : StyleValue(Type::Length, StyleValueFFI::rust_style_value_create_length(length.raw_value(), to_underlying(length.unit())))
     {
     }
 };

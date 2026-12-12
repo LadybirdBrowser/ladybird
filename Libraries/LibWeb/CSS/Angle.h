@@ -24,7 +24,6 @@ public:
 
     double raw_value() const { return m_value; }
     AngleUnit unit() const { return m_unit; }
-    Utf16FlyString unit_name() const { return CSS::to_string(m_unit); }
 
     bool operator==(Angle const& other) const
     {

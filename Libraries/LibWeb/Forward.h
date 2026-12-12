@@ -261,7 +261,6 @@ class CSSStyleSheet;
 class StyleSheetState;
 class CursorStyleValue;
 class CustomIdentStyleValue;
-class DimensionStyleValue;
 class Display;
 class DisplayStyleValue;
 class FontComputer;

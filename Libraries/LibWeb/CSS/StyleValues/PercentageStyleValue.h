@@ -10,11 +10,11 @@
 #pragma once
 
 #include <LibWeb/CSS/Percentage.h>
-#include <LibWeb/CSS/StyleValues/DimensionStyleValue.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 
 namespace Web::CSS {
 
-class PercentageStyleValue final : public DimensionStyleValue {
+class PercentageStyleValue final : public StyleValue {
 public:
     static ValueComparingNonnullRefPtr<PercentageStyleValue const> create(Percentage percentage)
     {
@@ -36,19 +36,18 @@ public:
     virtual ~PercentageStyleValue() override = default;
 
     Percentage percentage() const { return Percentage(m_value->percentage.value); }
-    virtual double raw_value() const override { return m_value->percentage.value; }
-    virtual Utf16FlyString unit_name() const override { return "percent"_utf16_fly_string; }
+    double raw_value() const { return m_value->percentage.value; }
 
 private:
     friend class StyleValue;
 
     explicit PercentageStyleValue(StyleValueFFI::StyleValueData const* data)
-        : DimensionStyleValue(Type::Percentage, data)
+        : StyleValue(Type::Percentage, data)
     {
     }
 
     PercentageStyleValue(Percentage&& percentage)
-        : DimensionStyleValue(Type::Percentage, StyleValueFFI::rust_style_value_create_percentage(percentage.value()))
+        : StyleValue(Type::Percentage, StyleValueFFI::rust_style_value_create_percentage(percentage.value()))
     {
     }
 };

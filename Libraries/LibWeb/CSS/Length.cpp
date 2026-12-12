@@ -282,7 +282,7 @@ void Length::serialize(StringBuilder& builder, SerializationMode serialization_m
         return;
     }
     serialize_a_number(builder, m_value);
-    builder.append(unit_name());
+    builder.append(CSS::to_string(m_unit));
 }
 
 void Length::serialize(Utf16StringBuilder& builder, SerializationMode serialization_mode) const
@@ -300,7 +300,7 @@ void Length::serialize(Utf16StringBuilder& builder, SerializationMode serializat
         return;
     }
     serialize_a_number(builder, m_value);
-    builder.append(unit_name());
+    builder.append(CSS::to_string(m_unit));
 }
 
 Length Length::from_style_value(NonnullRefPtr<StyleValue const> const& style_value, Optional<Length> percentage_basis)

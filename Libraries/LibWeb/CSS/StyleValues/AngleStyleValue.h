@@ -10,11 +10,11 @@
 #pragma once
 
 #include <LibWeb/CSS/Angle.h>
-#include <LibWeb/CSS/StyleValues/DimensionStyleValue.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 
 namespace Web::CSS {
 
-class AngleStyleValue : public DimensionStyleValue {
+class AngleStyleValue : public StyleValue {
 public:
     static ValueComparingNonnullRefPtr<AngleStyleValue const> create(Angle angle)
     {
@@ -23,14 +23,12 @@ public:
     virtual ~AngleStyleValue() override;
 
     Angle angle() const { return Angle(m_value->angle.value, static_cast<AngleUnit>(m_value->angle.unit)); }
-    virtual double raw_value() const override { return m_value->angle.value; }
-    virtual Utf16FlyString unit_name() const override { return angle().unit_name(); }
 
 private:
     friend class StyleValue;
 
     explicit AngleStyleValue(StyleValueFFI::StyleValueData const* data)
-        : DimensionStyleValue(Type::Angle, data)
+        : StyleValue(Type::Angle, data)
     {
     }
 
