@@ -4633,7 +4633,23 @@ handler InitObjectLiteralProperty(
     src: Operand,
     shape_cache_index: ObjectShapeCacheIndex,
     property_slot: u16
-) @cold = call_slow_path(init_object_literal_property);
+) {
+    let slow = || @cold {
+        call_slow_path(init_object_literal_property);
+    };
+
+    # NewObject can allocate the literal with its final shape. No code can see
+    # the object yet, so initialize the cached slot without a property lookup.
+    let index: u64 = alias(load(shape_cache_index));
+    let caches = exec_ctx.executable.object_shape_caches;
+    let cache: ObjectShapeCache = alias(caches + index * OBJECT_SHAPE_CACHE_SIZE);
+    let literal: Object = unbox_object(load(object));
+    guard literal.shape == cache.shape else slow;
+    let slot: u32 = alias(load(property_slot));
+    guard slot < cache.offset_count else slow;
+    literal.named_properties[cache.offsets[slot]] = load(src);
+    dispatch_next;
+}
 
 handler NewArray(
     dst: out Operand,

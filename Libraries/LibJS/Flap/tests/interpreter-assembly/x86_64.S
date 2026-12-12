@@ -7120,6 +7120,43 @@ asm_handler_IteratorNextUnpack:
 asm_handler_IteratorNextUnpack_hot_end:
 
 .p2align 6
+asm_handler_InitObjectLiteralProperty:
+    movzx ecx, WORD PTR [r14 + r13 + 5]
+    mov rax, QWORD PTR [rbx - 48]
+    mov rax, QWORD PTR [rax + 240]
+    test rax, rax
+    jz .Lasm_InitObjectLiteralProperty.assert_failure_0
+    imul rcx, rcx, 24
+    add rax, rcx
+    movzx ecx, BYTE PTR [r14 + r13 + 1]
+    mov rdx, QWORD PTR [rbx + rcx * 8]
+    movabs r11, 34359738367
+    and rdx, r11
+    add rdx, r15
+    mov ecx, DWORD PTR [rdx + 20]
+    test rcx, rcx
+    jz .Lasm_InitObjectLiteralProperty.assert_failure_1
+    lea rcx, [r15 + rcx * 8]
+    cmp QWORD PTR [rax], rcx
+    jne .Lasm_InitObjectLiteralProperty.ssa_block_1
+    movzx ecx, WORD PTR [r14 + r13 + 7]
+    mov esi, DWORD PTR [rax + 16]
+    cmp rcx, rsi
+    jae .Lasm_InitObjectLiteralProperty.ssa_block_1
+    mov rdx, QWORD PTR [rdx + 24]
+    test rdx, rdx
+    jz .Lasm_InitObjectLiteralProperty.assert_failure_2
+    mov rax, QWORD PTR [rax + 8]
+    mov eax, DWORD PTR [rax + rcx * 4]
+    movzx ecx, BYTE PTR [r14 + r13 + 4]
+    mov rcx, QWORD PTR [rbx + rcx * 8]
+    mov QWORD PTR [rdx + rax * 8], rcx
+    add r13d, 9
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_InitObjectLiteralProperty_hot_end:
+
+.p2align 6
 asm_handler_IsCallable:
     movzx eax, BYTE PTR [r14 + r13 + 2]
     mov rax, QWORD PTR [rbx + rax * 8]
@@ -16975,38 +17012,39 @@ asm_handler_CacheObjectShape_hot_end:
 asm_handler_CacheObjectShape_cold:
 asm_handler_CacheObjectShape_cold_end:
 
-.p2align 4
-asm_handler_InitObjectLiteralProperty:
+asm_handler_InitObjectLiteralProperty_cold:
+# Cold paths for InitObjectLiteralProperty
+.Lasm_InitObjectLiteralProperty.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_InitObjectLiteralProperty.scalar_value_ready_0:
+.Lasm_InitObjectLiteralProperty.scalar_value_ready_3:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_InitObjectLiteralProperty.scalar_value_ready_1:
+.Lasm_InitObjectLiteralProperty.scalar_value_ready_4:
     mov r8, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_init_object_literal_property)
     test rax, rax
-    js .Lasm_InitObjectLiteralProperty.scalar_result_done_2
+    js .Lasm_InitObjectLiteralProperty.scalar_result_done_5
     bt rax, 32
-    jnc .Lasm_InitObjectLiteralProperty.scalar_result_done_2
+    jnc .Lasm_InitObjectLiteralProperty.scalar_result_done_5
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_InitObjectLiteralProperty.scalar_result_done_2:
+.Lasm_InitObjectLiteralProperty.scalar_result_done_5:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_InitObjectLiteralProperty.slow_path_transfer_3
+    jnc .Lasm_InitObjectLiteralProperty.slow_path_transfer_6
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_InitObjectLiteralProperty.slow_path_transfer_3:
+.Lasm_InitObjectLiteralProperty.slow_path_transfer_6:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -17015,10 +17053,7 @@ asm_handler_InitObjectLiteralProperty:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_InitObjectLiteralProperty_hot_end:
-asm_handler_InitObjectLiteralProperty_cold:
 asm_handler_InitObjectLiteralProperty_cold_end:
-
 .p2align 4
 asm_handler_NewArray:
     mov DWORD PTR [rbx + -72], r13d
@@ -21356,6 +21391,12 @@ asm_assertion_failure_traps:
 .Lasm_ObjectPropertyIteratorNext.assert_predicate_failure_66:
     ud2
 .Lasm_IteratorClose.assert_failure_0:
+    ud2
+.Lasm_InitObjectLiteralProperty.assert_failure_0:
+    ud2
+.Lasm_InitObjectLiteralProperty.assert_failure_1:
+    ud2
+.Lasm_InitObjectLiteralProperty.assert_failure_2:
     ud2
 .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3:
     ud2

@@ -444,6 +444,16 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.line("field Executable.environment_coordinate_caches Sequence<EnvironmentCoordinateEntry> EXECUTABLE_ENVIRONMENT_COORDINATE_CACHES_DATA nullable scalar");
     field!(w, "EXECUTABLE_CALL_CACHES", "Executable.call_caches", "u64", ExecutableHead, call_caches, 8, "nullable", "scalar");
     field!(w, "EXECUTABLE_CALL_METADATA", "Executable.call_metadata", "u64", ExecutableHead, call_metadata, 8, "nullable", "scalar");
+    w.section("ObjectShapeCache layout");
+    offset!(w, "EXECUTABLE_OBJECT_SHAPE_CACHES", ExecutableHead, object_shape_caches.data);
+    w.line("field Executable.object_shape_caches u64 EXECUTABLE_OBJECT_SHAPE_CACHES nonnull scalar");
+    size!(w, "OBJECT_SHAPE_CACHE_SIZE", ObjectShapeCache);
+    field!(w, "OBJECT_SHAPE_CACHE_SHAPE", "ObjectShapeCache.shape", "Shape", ObjectShapeCache, shape, 8, "nullable", "cell");
+    offset!(w, "OBJECT_SHAPE_CACHE_OFFSETS", ObjectShapeCache, property_offsets.data);
+    offset!(w, "OBJECT_SHAPE_CACHE_OFFSET_COUNT", ObjectShapeCache, property_offsets.size);
+    w.line("field ObjectShapeCache.offsets Sequence<u32> OBJECT_SHAPE_CACHE_OFFSETS nullable scalar");
+    w.line("field ObjectShapeCache.offset_count u32 OBJECT_SHAPE_CACHE_OFFSET_COUNT nullable scalar");
+
     w.section("CallCache layout");
     offset!(w, "CALL_CACHE_CALLEE", CallCache, callee);
     offset!(w, "CALL_CACHE_TARGET", CallCache, target);
