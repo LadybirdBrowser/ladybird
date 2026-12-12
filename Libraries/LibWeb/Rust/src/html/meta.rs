@@ -11,6 +11,7 @@ use ak::Utf16StringUnits;
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
 use super::presentational_hints::equals_ignoring_case;
+use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node_class::NodeClassId;
@@ -81,10 +82,7 @@ fn is_in_a_document_tree(element: NodeRef) -> bool {
 
 /// The metadata name of `element`, the value of its name attribute, where it is one the element acts on.
 fn metadata_name(main_thread: &MainThread<'_>, element: NodeRef) -> Option<MetadataName> {
-    let element = element
-        .read(main_thread)
-        .as_element()
-        .expect("a meta element is an element");
+    let element = as_element(main_thread, element);
     attribute_in_no_namespace(element, "name").and_then(|name| MetadataName::from_units(name.units()))
 }
 
@@ -119,10 +117,7 @@ fn update_referrer_policy(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
     // 3. If element does not have a content attribute, or that attribute's value is the empty string, then return.
     let content = {
-        let element = element
-            .read(main_thread)
-            .as_element()
-            .expect("a meta element is an element");
+        let element = as_element(main_thread, element);
         match attribute_in_no_namespace(element, "content") {
             Some(content) if !content.is_empty() => content.to_utf16_string(),
             _ => return,
@@ -135,10 +130,7 @@ fn update_referrer_policy(main_thread: &mut MainThread<'_>, element: NodeRef) {
 
 /// The value of the content attribute of `element`, as getting an attribute by name finds it, if it has one.
 fn content_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> Option<ak::Utf16String> {
-    let element = element
-        .read(main_thread)
-        .as_element()
-        .expect("a meta element is an element");
+    let element = as_element(main_thread, element);
     attribute(element, "content").map(StringField::to_utf16_string)
 }
 
@@ -184,10 +176,7 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
     }
 
     let http_equiv = {
-        let element = inserted_node
-            .read(main_thread)
-            .as_element()
-            .expect("a meta element is an element");
+        let element = as_element(main_thread, inserted_node);
         attribute_in_no_namespace(element, "http-equiv")
             .and_then(|http_equiv| HttpEquivAttributeState::from_units(http_equiv.units()))
     };

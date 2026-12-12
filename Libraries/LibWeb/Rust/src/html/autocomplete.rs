@@ -10,6 +10,7 @@
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -164,7 +165,7 @@ impl AutofillDetails {
 /// NB: Only the IDL-exposed autofill value and the non-autofill credential type are kept, as nothing reads the autofill
 ///     hint set, the autofill scope or the autofill field name.
 fn autofill_processing_model(main_thread: &MainThread<'_>, element: NodeRef) -> AutofillDetails {
-    let html_element = element.read(main_thread).as_element().expect("the node is an element");
+    let html_element = as_element(main_thread, element);
 
     // 1. If the element has no autocomplete attribute, then jump to the step labeled default.
     let Some(autocomplete) = attribute(html_element, "autocomplete") else {

@@ -10,6 +10,7 @@
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
 use crate::dom::element_core::BUTTON_TYPE_STATE_SUBMIT;
 use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
@@ -185,10 +186,7 @@ pub(crate) fn is_submit_button(main_thread: &MainThread<'_>, element: NodeRef) -
                 //   present, and the parent node is not a select element; or
                 // FIXME: Check that the parent node is not a select element.
                 BUTTON_TYPE_STATE_AUTO => {
-                    let button = element
-                        .read(main_thread)
-                        .as_element()
-                        .expect("a button element is an element");
+                    let button = as_element(main_thread, element);
                     !has_attribute(button, "command") && !has_attribute(button, "commandfor")
                 }
                 // - the type attribute is in the Submit Button state.

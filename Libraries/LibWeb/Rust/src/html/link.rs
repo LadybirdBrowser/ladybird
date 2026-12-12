@@ -18,6 +18,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::ImageStep;
@@ -356,20 +357,14 @@ fn should_fetch_and_process_resource_type(relationship: u8) -> bool {
 /// The value of the attribute of `link` whose qualified name is `name`, as getting it by name finds it, or the empty
 /// string where it has none.
 fn attribute_value(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> ak::Utf16String {
-    let element = link
-        .read(main_thread)
-        .as_element()
-        .expect("a link element is an element");
+    let element = as_element(main_thread, link);
     attribute(element, name).map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
 }
 
 /// Whether the value of the attribute of `link` whose qualified name is `name`, or the empty string where it has none,
 /// is the empty string.
 fn attribute_is_empty(main_thread: &MainThread<'_>, link: NodeRef, name: &str) -> bool {
-    let element = link
-        .read(main_thread)
-        .as_element()
-        .expect("a link element is an element");
+    let element = as_element(main_thread, link);
     attribute(element, name).is_none_or(StringField::is_empty)
 }
 
@@ -547,10 +542,7 @@ fn default_fetch_and_process_the_linked_resource(
     link: NodeRef,
     relationship: u8,
 ) -> (LinkStep, usize) {
-    let element = link
-        .read(main_thread)
-        .as_element()
-        .expect("a link element is an element");
+    let element = as_element(main_thread, link);
 
     // https://html.spec.whatwg.org/multipage/semantics.html#the-link-element:attr-link-href-4
     // If both the href and imagesrcset attributes are absent, then the element does not define a link.
@@ -615,10 +607,7 @@ fn fetch_and_process_the_linked_modulepreload_resource(
 
     // 2. Let destination be the current state of el's as attribute, or "script" if it is in no state.
     let destination = {
-        let element = link
-            .read(main_thread)
-            .as_element()
-            .expect("a link element is an element");
+        let element = as_element(main_thread, link);
         module_preload_destination(attribute(element, "as").map_or(Utf16StringUnits::Ascii(&[]), StringField::units))
     };
 

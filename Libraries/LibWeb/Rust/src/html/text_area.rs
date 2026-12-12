@@ -18,6 +18,7 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 use crate::dom::character_data;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
+use crate::dom::element::as_element;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::TextAreaStep;
@@ -414,21 +415,14 @@ pub(crate) fn cloning_steps(
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-mutable
 pub(crate) fn is_mutable(main_thread: &MainThread<'_>, text_area: NodeRef) -> bool {
     // A textarea element is mutable if it is neither disabled nor has a readonly attribute specified.
-    !is_disabled_form_control(main_thread, text_area) && !has_attribute(element(main_thread, text_area), "readonly")
-}
-
-fn element<'a>(main_thread: &'a MainThread<'_>, text_area: NodeRef) -> crate::dom::element::Element<'a> {
-    text_area
-        .read(main_thread)
-        .as_element()
-        .expect("a textarea element is an element")
+    !is_disabled_form_control(main_thread, text_area) && !has_attribute(as_element(main_thread, text_area), "readonly")
 }
 
 /// What `text_area` is suffering from among the VALIDITY_* bits in `wanted` of html/constraint_validation.rs.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, wanted: u16) -> u16 {
     let core = text_control_core(&text_area);
-    let element = element(main_thread, text_area);
+    let element = as_element(main_thread, text_area);
     let mut flags = 0;
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element%3Asuffering-from-being-missing

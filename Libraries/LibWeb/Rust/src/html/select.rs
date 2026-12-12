@@ -17,7 +17,7 @@ use ak::Utf16StringUnits;
 use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
@@ -155,14 +155,6 @@ pub(crate) fn set_user_validity(main_thread: &mut MainThread<'_>, select: NodeRe
 pub(crate) fn selected_option_count_changed(select: NodeRef, selected: bool) {
     let count = &select_core(&select).number_of_selected_options;
     count.set(if selected { count.get() + 1 } else { count.get() - 1 });
-}
-
-/// `select` as an element, to read its attributes, for as long as `main_thread` is borrowed.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, select: NodeRef) -> Element<'a> {
-    select
-        .read(main_thread)
-        .as_element()
-        .expect("a select element is an element")
 }
 
 fn has_multiple(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
@@ -453,7 +445,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, select_element: 
     for option_element in list_of_options(select_element) {
         // 1. If optionElement has a selected attribute, then set optionElement's selectedness to true; otherwise set it
         //    to false.
-        let selected = has_attribute(option::as_element(main_thread, option_element), "selected");
+        let selected = has_attribute(as_element(main_thread, option_element), "selected");
         option::set_selectedness(main_thread, option_element, selected);
 
         // 2. Set optionElement's dirtiness to false.

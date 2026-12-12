@@ -13,6 +13,7 @@
 use ak::Utf16StringUnits;
 
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -106,21 +107,12 @@ fn parse_type_attribute(value: Option<Utf16StringUnits<'_>>) -> u8 {
 }
 
 fn attribute_value(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> Option<ak::Utf16String> {
-    let element = input
-        .read(main_thread)
-        .as_element()
-        .expect("an input element is an element");
+    let element = as_element(main_thread, input);
     attribute_in_no_namespace(element, name).map(StringField::to_utf16_string)
 }
 
 fn input_has_attribute(main_thread: &MainThread<'_>, input: NodeRef, name: &str) -> bool {
-    has_attribute(
-        input
-            .read(main_thread)
-            .as_element()
-            .expect("an input element is an element"),
-        name,
-    )
+    has_attribute(as_element(main_thread, input), name)
 }
 
 /// The attribute change steps of input elements.

@@ -19,6 +19,7 @@ use core::cell::Cell;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::ScriptStep;
 use crate::dom::node::NodeCell;
@@ -128,10 +129,7 @@ fn step(main_thread: &mut MainThread<'_>, element: NodeRef, step: ScriptStep) ->
 }
 
 fn has_content_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str) -> bool {
-    let element = element
-        .read(main_thread)
-        .as_element()
-        .expect("a script element is an element");
+    let element = as_element(main_thread, element);
     has_attribute(element, name)
 }
 
@@ -157,10 +155,7 @@ fn is_ascii_case_insensitive_match(units: Utf16StringUnits<'_>, ascii: &str) -> 
 /// Whether the event and for attributes of `element`, an HTML script element whose type is "classic" that has both,
 /// keep it from running, as step 22 of preparing a script element says.
 fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut MainThread<'_>) -> Option<bool> {
-    let element = element
-        .read(main_thread)
-        .as_element()
-        .expect("a script element is an element");
+    let element = as_element(main_thread, element);
     let event = attribute(element, "event")?;
     let for_ = attribute(element, "for")?;
 
@@ -187,10 +182,7 @@ fn event_and_for_attributes_block_script(element: NodeRef, main_thread: &mut Mai
 /// The type of `element` that steps 8 to 13 of preparing a script element determine, or none where they return.
 fn determine_the_type(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<u8> {
     let is_html_script_element = element.class_id().is_a(NodeClassId::HTMLScriptElement);
-    let element_data = element
-        .read(main_thread)
-        .as_element()
-        .expect("a script element is an element");
+    let element_data = as_element(main_thread, element);
     let type_attribute = attribute_in_no_namespace(element_data, "type");
     // NB: Only HTML script elements have a language attribute.
     let language_attribute = if is_html_script_element {
@@ -267,10 +259,7 @@ fn determine_the_type(main_thread: &mut MainThread<'_>, element: NodeRef) -> Opt
     let ScriptBlockType::TypeAttribute(_) = script_block_type else {
         return None;
     };
-    let element_data = element
-        .read(main_thread)
-        .as_element()
-        .expect("a script element is an element");
+    let element_data = as_element(main_thread, element);
     let type_units = attribute_in_no_namespace(element_data, "type")
         .expect("the type attribute is still there")
         .units();

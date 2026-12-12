@@ -21,7 +21,7 @@ use libgc_api::Trace;
 use libgc_api::WeakImpl;
 
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_core::FORM_CONSTRUCTING_ENTRY_LIST;
 use crate::dom::element_core::FORM_FIRING_SUBMISSION_EVENTS;
 use crate::dom::element_core::FORM_LOCKED_FOR_RESET;
@@ -237,11 +237,6 @@ pub(super) fn planned_navigation(form: NodeRef) -> u64 {
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#planned-navigation
 pub(super) fn set_planned_navigation(form: NodeRef, task_id: u64) {
     form_core(form).planned_navigation.set(task_id);
-}
-
-/// `element` as an element, to read its attributes, for as long as `main_thread` is borrowed.
-pub(super) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
-    element.read(main_thread).as_element().expect("the node is an element")
 }
 
 /// Whether `element` is an input element whose type attribute is in the Image Button state.

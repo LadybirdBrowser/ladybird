@@ -11,6 +11,7 @@
 //! feeds, and the picture element whose img elements it gives image sources and dimensions to. The img elements keep
 //! their state in C++, which the steps reach through hooks::source_step().
 
+use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::hooks::SourceStep;
@@ -32,10 +33,7 @@ fn invoke_resource_selection_of_parent(main_thread: &mut MainThread<'_>, parent:
         return;
     };
     let has_src = {
-        let element = media_element
-            .read(main_thread)
-            .as_element()
-            .expect("a media element is an element");
+        let element = as_element(main_thread, media_element);
         has_attribute(element, "src")
     };
     if !has_src && media_core(&media_element).network_state.get() == NETWORK_EMPTY {

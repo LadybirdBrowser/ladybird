@@ -19,7 +19,7 @@ use libgc_api::Trace;
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
-use crate::dom::element::Element;
+use crate::dom::element::as_element;
 use crate::dom::element_core::DIALOG_IS_MODAL;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -139,14 +139,6 @@ fn dialog_core(dialog: &NodeRef) -> &DialogCore {
     assert!(dialog.class_id() == NodeClassId::HTMLDialogElement);
     // SAFETY: The payload of a dialog element is a DialogCore.
     unsafe { dialog.payload::<DialogCore>() }
-}
-
-/// `dialog` as an element, to read its attributes, for as long as `main_thread` is borrowed.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, dialog: NodeRef) -> Element<'a> {
-    dialog
-        .read(main_thread)
-        .as_element()
-        .expect("a dialog element is an element")
 }
 
 fn has_open_attribute(main_thread: &MainThread<'_>, dialog: NodeRef) -> bool {

@@ -16,6 +16,7 @@ use core::cell::Cell;
 
 use libwebcommon_rust::infra::strings::normalize_newlines;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
 use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
@@ -247,10 +248,7 @@ pub(crate) fn is_candidate_for_constraint_validation(main_thread: &MainThread<'_
         ancestor = node.parent();
     }
 
-    let read = element
-        .read(main_thread)
-        .as_element()
-        .expect("a submittable element is an element");
+    let read = as_element(main_thread, element);
     match element.class_id() {
         NodeClassId::HTMLInputElement => {
             let type_state = element

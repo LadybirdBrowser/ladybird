@@ -32,7 +32,7 @@ use libgc_api::Trace;
 use libgc_api::member::write_barrier;
 
 use super::child_index::element_children_stamp;
-use super::element::Element;
+use super::element::{Element, as_element};
 use super::element_core::ClassNamesField;
 use super::hooks;
 use super::node::NodeCell;
@@ -566,11 +566,7 @@ fn builtin_filter_matches(main_thread: &MainThread<'_>, collection: &CollectionC
     if core.flags & COLLECTION_OF_NODES == 0 && !node.is_element() {
         return false;
     }
-    let element = || {
-        node.read(main_thread)
-            .as_element()
-            .expect("a filter other than All matches elements only")
-    };
+    let element = || as_element(main_thread, node);
     match core.filter {
         CollectionFilter::All => true,
         CollectionFilter::AreaElements => node.class_id() == NodeClassId::HTMLAreaElement,

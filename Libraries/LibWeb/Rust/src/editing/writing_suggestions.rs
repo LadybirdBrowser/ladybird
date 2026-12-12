@@ -18,6 +18,7 @@ use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
 use crate::dom::editability;
+use crate::dom::element::as_element;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TELEPHONE, INPUT_TYPE_STATE_TEXT,
     INPUT_TYPE_STATE_URL,
@@ -208,7 +209,7 @@ fn is_eligible(main_thread: &mut MainThread<'_>, caret_container: NodeRef) -> bo
 
     // AD-HOC: The spec doesn't consider autocomplete. But a page that turns autocomplete off on a field likely doesn't
     //         want text predicted in it either.
-    let element_data = element.read(main_thread).as_element().expect("the node is an element");
+    let element_data = as_element(main_thread, element);
     if attribute(element_data, "autocomplete").is_some_and(|value| equals_ignoring_case(value.units(), "off")) {
         return false;
     }

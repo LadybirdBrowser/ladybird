@@ -11,6 +11,7 @@ use ak::Utf16StringUnits;
 
 use crate::dom::collection;
 use crate::dom::collection::CollectionCell;
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -29,7 +30,7 @@ fn is_radio_button(node: NodeRef) -> bool {
 
 /// The value of the value attribute of the element `node`, if it has one.
 fn value_attribute<'a>(main_thread: &'a MainThread<'_>, node: NodeRef) -> Option<Utf16StringUnits<'a>> {
-    let element = node.read(main_thread).as_element().expect("the node is an element");
+    let element = as_element(main_thread, node);
     attribute(element, "value").map(|value| value.units())
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, list: &CollectionCell) -> 
 
     // 3. If element is an element with no value attribute, return the string "on".
     // 4. Otherwise, return the value of element's value attribute.
-    let element = element.read(main_thread).as_element().expect("the node is an element");
+    let element = as_element(main_thread, element);
     attribute(element, "value").map_or_else(|| Utf16String::from_ascii(b"on"), |value| value.to_utf16_string())
 }
 

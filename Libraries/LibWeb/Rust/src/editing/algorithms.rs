@@ -21,6 +21,7 @@ use crate::css::style_compute::{absolute_size_font_mapping, font_family_is_monos
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
+use crate::dom::element::as_element;
 use crate::dom::hooks::{self, CreatedElementName, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -852,10 +853,7 @@ pub(crate) fn is_modifiable_element(main_thread: &MainThread<'_>, node: NodeRef)
     if !is_html_element(node) {
         return false;
     }
-    let element = node
-        .read(main_thread)
-        .as_element()
-        .expect("an HTML element is an element");
+    let element = as_element(main_thread, node);
 
     // A modifiable element is a b, em, i, s, span, strike, strong, sub, sup, or u element with no attributes except
     // possibly style;

@@ -15,6 +15,7 @@
 use ak::Utf16StringUnits;
 
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::element::as_element;
 use crate::dom::element_core::BUTTON_TYPE_STATE_AUTO;
 use crate::dom::element_core::BUTTON_TYPE_STATE_BUTTON;
 use crate::dom::element_core::BUTTON_TYPE_STATE_RESET;
@@ -46,11 +47,6 @@ use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
-
-/// The element of `element`, a node that is an element.
-fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> crate::dom::element::Element<'a> {
-    element.read(main_thread).as_element().expect("a button is an element")
-}
 
 /// The type attribute state of `button`, a button element.
 fn type_state(button: NodeRef) -> u8 {

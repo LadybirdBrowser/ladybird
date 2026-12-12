@@ -11,6 +11,7 @@
 
 use crate::dom::clone::Cloning;
 use crate::dom::clone::clone_a_node;
+use crate::dom::element::as_element;
 use crate::dom::element_core::SELECTEDCONTENT_DISABLED;
 use crate::dom::hooks::HookException;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -49,10 +50,7 @@ fn set_disabled(selectedcontent: NodeRef, disabled: bool) {
 }
 
 fn has_multiple(main_thread: &MainThread<'_>, select: NodeRef) -> bool {
-    let element = select
-        .read(main_thread)
-        .as_element()
-        .expect("a select element is an element");
+    let element = as_element(main_thread, select);
     has_attribute(element, "multiple")
 }
 
