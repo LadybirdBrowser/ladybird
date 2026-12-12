@@ -49,13 +49,17 @@ extern "C" {
 void* web_visual_viewport_create(HTML::EnvironmentSettingsObject&, void* document);
 void* web_visual_viewport_event_target(void* viewport);
 FFIPixelPoint web_visual_viewport_offset(void* viewport);
-double web_visual_viewport_offset_left(void* viewport);
-double web_visual_viewport_offset_top(void* viewport);
-double web_visual_viewport_page_left(void* viewport);
-double web_visual_viewport_page_top(void* viewport);
-double web_visual_viewport_width(void* viewport);
-double web_visual_viewport_height(void* viewport);
-double web_visual_viewport_scale(void* viewport);
+// NB: Matches VisualViewportMetric in Bindings/Rust/src/css/exports.rs.
+enum class VisualViewportMetric : u8 {
+    OffsetLeft,
+    OffsetTop,
+    PageLeft,
+    PageTop,
+    Width,
+    Height,
+    Scale,
+};
+double web_visual_viewport_metric(void* viewport, VisualViewportMetric);
 void web_visual_viewport_scroll_by(void* viewport, FFIPixelPoint delta);
 void web_visual_viewport_zoom(void* viewport, FFIPixelPoint position, double scale_delta);
 void web_visual_viewport_set_scale_zoomed_by_compositor(void* viewport, double scale);
@@ -133,13 +137,13 @@ GC::Ref<DOM::EventTarget> VisualViewport::event_target() const
 }
 
 CSSPixelPoint VisualViewport::offset() const { return from_ffi(web_visual_viewport_offset(to_abi(this))); }
-double VisualViewport::offset_left() const { return web_visual_viewport_offset_left(to_abi(this)); }
-double VisualViewport::offset_top() const { return web_visual_viewport_offset_top(to_abi(this)); }
-double VisualViewport::page_left() const { return web_visual_viewport_page_left(to_abi(this)); }
-double VisualViewport::page_top() const { return web_visual_viewport_page_top(to_abi(this)); }
-double VisualViewport::width() const { return web_visual_viewport_width(to_abi(this)); }
-double VisualViewport::height() const { return web_visual_viewport_height(to_abi(this)); }
-double VisualViewport::scale() const { return web_visual_viewport_scale(to_abi(this)); }
+double VisualViewport::offset_left() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::OffsetLeft); }
+double VisualViewport::offset_top() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::OffsetTop); }
+double VisualViewport::page_left() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::PageLeft); }
+double VisualViewport::page_top() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::PageTop); }
+double VisualViewport::width() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::Width); }
+double VisualViewport::height() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::Height); }
+double VisualViewport::scale() const { return web_visual_viewport_metric(to_abi(this), VisualViewportMetric::Scale); }
 void VisualViewport::scroll_by(CSSPixelPoint delta) { web_visual_viewport_scroll_by(this, to_ffi(delta)); }
 void VisualViewport::zoom(CSSPixelPoint position, double scale_delta) { web_visual_viewport_zoom(this, to_ffi(position), scale_delta); }
 void VisualViewport::set_scale_zoomed_by_compositor(double scale) { web_visual_viewport_set_scale_zoomed_by_compositor(this, scale); }
