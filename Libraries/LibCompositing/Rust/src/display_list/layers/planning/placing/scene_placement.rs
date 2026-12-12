@@ -62,7 +62,7 @@ struct ScenePlacement<'a, 'tree> {
     resolved: Vec<Resolved>,
     base: RasterSpaceIndex,
     result: PlacedScene,
-    media_of_run: Vec<Option<PlacedMediaIndex>>,
+    next_media: usize,
     animated_effect: Vec<bool>,
     // Only animated anchors need reverse indices. A rejected anchor is drained once.
     runs_in_space: Vec<Vec<usize>>,
@@ -158,10 +158,6 @@ impl ListBeingPlaced<'_> {
                 .push(self.placed_run(i, &self.common_location(i..i + 1, space)));
         }
         (placement.placed_media, placement.media_without_layers) = self.place_media(&placement.runs);
-        let mut media_of_run = vec![None; self.list.run_count()];
-        for (index, media) in placement.placed_media.iter().enumerate() {
-            media_of_run[media.run_index.0 as usize] = Some(PlacedMediaIndex(index));
-        }
         let animated_effect = self.animated_effects_with_layers(scene, &mut placement.animations_without_layers);
         let mut state = ScenePlacement {
             placing: self,
@@ -172,7 +168,7 @@ impl ListBeingPlaced<'_> {
             },
             resolved: Vec::with_capacity(scene.items.len()),
             base: RasterSpaceIndex::VIEWPORT,
-            media_of_run,
+            next_media: 0,
             animated_effect,
             runs_in_space: runs_of_space,
             items_in_space: vec![Vec::new(); spaces.len()],
@@ -192,6 +188,7 @@ impl ListBeingPlaced<'_> {
             }
             state.resolved.push(item);
         }
+        debug_assert_eq!(state.next_media, state.result.placement.placed_media.len());
         let mut roots = Vec::new();
         for &index in &scene.roots {
             match &scene.items[index].kind {
@@ -267,7 +264,8 @@ impl ScenePlacement<'_, '_> {
         let p = self.placing;
         let item = &self.scene.items[index];
         let runs = item.runs.clone();
-        let first = &self.result.placement.runs[runs.start];
+        let placement = &self.result.placement;
+        let first = &placement.runs[runs.start];
         let mut result = Resolved {
             slot: None,
             location: first.location.clone(),
@@ -279,8 +277,15 @@ impl ScenePlacement<'_, '_> {
             flat_prefix: None,
         };
         match &item.kind {
-            SceneItem::DrawRun => (),
-            SceneItem::Foreign(record) => result.media = self.media_of_run[record.record.run_index as usize],
+            SceneItem::DrawRun => {
+                // Draws and media candidates are both in paint order. A depth sort never has a candidate.
+                if let Some(media) = placement.placed_media.get(self.next_media)
+                    && media.run_index.0 as usize == runs.start
+                {
+                    result.media = Some(PlacedMediaIndex(self.next_media));
+                    self.next_media += 1;
+                }
+            }
             SceneItem::SortingContext3D { root, enclosing } => {
                 let mut space = p.tables.deepest_space_of(*root);
                 for i in runs.clone() {

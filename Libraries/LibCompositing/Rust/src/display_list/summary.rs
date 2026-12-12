@@ -10,7 +10,7 @@
 
 use super::builder::{for_each_command, read_command};
 use super::commands::*;
-use super::nested_records::{for_each_nested_record_span, span_bytes};
+use super::nested_records::{for_each_command_including_nested, for_each_nested_record_span, span_bytes};
 use super::storage::{ChunkIndexInList, ListPosition};
 use libgfx_rust::CompositingAndBlendingOperator;
 use libgfx_rust::filter::Filter;
@@ -67,6 +67,8 @@ impl LiveContent {
 pub struct LiveContentRecord {
     pub record: IndexedRecord,
     pub content: LiveContent,
+    /// Where the draw begins within the top-level record. Zero for a draw of the record itself.
+    pub(crate) draw_offset_in_record: u32,
 }
 
 /// A top-level record that declares the content of a mask, with the effect of the mask.
@@ -221,15 +223,6 @@ fn note_referenced_ids(command_type: DisplayListCommandType, payload: &[u8], ids
     }
 }
 
-fn for_each_record_including_nested(records: &[u8], visit: &mut impl FnMut(DisplayListCommandType, &[u8])) {
-    for_each_command(records, |header, _, payload| {
-        visit(header.command_type, payload);
-        for_each_nested_record_span(header.command_type, payload, |_, span| {
-            for_each_record_including_nested(span_bytes(payload, span), visit);
-        });
-    });
-}
-
 fn sorted(ids: HashSet<u64>) -> Vec<u64> {
     let mut ids: Vec<u64> = ids.into_iter().collect();
     ids.sort_unstable();
@@ -257,20 +250,21 @@ pub fn summarize(tape: &[u8], command_runs: &[DisplayListCommandRun]) -> Display
                     mask_effect: read_command::<DeclareMaskContent>(payload).effect,
                 });
             }
-            note_referenced_ids(header.command_type, payload, &mut ids);
-            let mut note_live_content = |command_type, payload: &[u8]| {
+            let mut note_command = |command_type, draw_offset_in_record, payload: &[u8]| {
+                note_referenced_ids(command_type, payload, &mut ids);
                 if let Some(content) = live_content_of(command_type, payload) {
                     summary.live_content_records.push(LiveContentRecord {
                         record: indexed_record,
                         content,
+                        draw_offset_in_record,
                     });
                 }
             };
-            note_live_content(header.command_type, payload);
+            note_command(header.command_type, 0, payload);
             for_each_nested_record_span(header.command_type, payload, |_, span| {
-                for_each_record_including_nested(span_bytes(payload, span), &mut |command_type, payload| {
-                    note_referenced_ids(command_type, payload, &mut ids);
-                    note_live_content(command_type, payload);
+                for_each_command_including_nested(span_bytes(payload, span), &mut |command_type, offset, payload| {
+                    // The distance between payloads is also the distance between their fixed-size headers.
+                    note_command(command_type, span.offset + offset as u32, payload);
                 });
             });
         });
@@ -302,7 +296,7 @@ pub fn summary_of_pieces<'a>(
                     .iter()
                     .map(|live_content_record| LiveContentRecord {
                         record: shift_into_list(&live_content_record.record),
-                        content: live_content_record.content,
+                        ..*live_content_record
                     }),
             );
         summary
@@ -464,7 +458,7 @@ pub fn vector_image_records_require_direct_replay(records: &[u8]) -> bool {
             return;
         }
         for_each_nested_record_span(header.command_type, payload, |_, span| {
-            for_each_record_including_nested(span_bytes(payload, span), &mut |command_type, _| {
+            for_each_command_including_nested(span_bytes(payload, span), &mut |command_type, _, _| {
                 requires_direct_replay |= draws_live_content(command_type);
             });
         });

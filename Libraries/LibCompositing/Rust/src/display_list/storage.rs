@@ -94,6 +94,13 @@ pub struct ListSpan {
 }
 
 impl ListSpan {
+    pub(super) fn of_run(chunk_index: ChunkIndexInList, run: &DisplayListCommandRun) -> Self {
+        Self {
+            begin: ListPosition::new(chunk_index, run.offset),
+            end: ListPosition::new(chunk_index, run.offset + run.size),
+        }
+    }
+
     pub fn contains(&self, position: ListPosition) -> bool {
         self.begin <= position && position < self.end
     }
@@ -362,6 +369,16 @@ impl DisplayListStorage {
             })
     }
 
+    /// Locate a run whose chunk is already known from its record.
+    pub(super) fn run_in_known_chunk(
+        &self,
+        chunk: ChunkIndexInList,
+        run: RunIndexInList,
+    ) -> (&ListChunk, RunIndexInChunk) {
+        let run = RunIndexInChunk(run.0 - self.first_run_of_chunk(chunk) as u32);
+        (self.chunk(chunk), run)
+    }
+
     pub fn run(&self, run_index: usize) -> &DisplayListCommandRun {
         let (chunk_index, run_index_in_chunk) = self.chunk_of_run(run_index);
         &self.chunk(chunk_index).runs()[run_index_in_chunk]
@@ -371,10 +388,7 @@ impl DisplayListStorage {
     pub fn span_of_run(&self, run_index: usize) -> ListSpan {
         let (chunk_index, run_index_in_chunk) = self.chunk_of_run(run_index);
         let run = &self.chunk(chunk_index).runs()[run_index_in_chunk];
-        ListSpan {
-            begin: ListPosition::new(chunk_index, run.offset),
-            end: ListPosition::new(chunk_index, run.offset + run.size),
-        }
+        ListSpan::of_run(chunk_index, run)
     }
 
     /// The span of every record of the list.

@@ -152,9 +152,7 @@ pub struct PlacedMedia {
 
 impl PlacedMedia {
     pub(crate) fn chunk_and_run<'a>(&self, list: &'a DisplayListStorage) -> (&'a ListChunk, RunIndexInChunk) {
-        let chunk = self.record_span.begin.chunk_index;
-        let run = self.run_index.0 - list.first_run_of_chunk(chunk) as u32;
-        (list.chunk(chunk), RunIndexInChunk(run))
+        list.run_in_known_chunk(self.record_span.begin.chunk_index, self.run_index)
     }
 }
 

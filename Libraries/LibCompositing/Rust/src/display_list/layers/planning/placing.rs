@@ -35,7 +35,7 @@ use crate::display_list::placement::{
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::{DisplayListStorage, RunIndexInList};
-use crate::display_list::summary::{IndexedRecord, LiveContent};
+use crate::display_list::summary::LiveContent;
 
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::queries::{BackdropReader, NestingOfLiveEffects, backdrop_reader_by_reading_effect_index};

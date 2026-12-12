@@ -12,7 +12,7 @@
 //! layer bound to another list or geometry bins its tiles again, and a tile that holds what it held before gets the
 //! content hash it had before.
 
-use super::builder::{HEADER_SIZE, read_command};
+use super::builder::read_command;
 use super::commands::{
     ClipNodeIndex, ContextRef, DisplayListCommandType, DrawCompositedContext, EffectNodeIndex, PaintCaret,
     PaintScrollBar, SpatialNodeIndex,
@@ -397,30 +397,23 @@ fn frame_state_hash_of(
     stack: &LayerStack,
     frame_state: &FrameStateReadByReplay<'_>,
 ) -> FrameStateHash {
-    let mut positions_of_layers_of_their_own: Vec<ListPosition> = stack
+    // Packing may combine painted runs, but it emits media layers in the order of the live records.
+    let mut records_with_layers = stack
         .layers()
         .filter_map(|layer| layer.content.placed_media().map(|media| media.record_span.begin))
-        .collect();
-    positions_of_layers_of_their_own.sort_unstable();
+        .peekable();
     let mut hasher = ContentHasher::new();
-    let mut position_hashed_last = None;
-    // A record that draws live content in records nested in it is noted once for each.
-    for live_content_record in &display_list.summary().live_content_records {
-        let position = live_content_record.record.position;
-        if position_hashed_last == Some(position) || positions_of_layers_of_their_own.binary_search(&position).is_ok() {
+    for draw in &display_list.summary().live_content_records {
+        let position = draw.record.position;
+        if records_with_layers.next_if_eq(&position).is_some() {
             continue;
         }
-        position_hashed_last = Some(position);
-        let (header, _) = display_list.record_at(position);
-        let record_start = position.offset as usize;
-        let record_bytes = &display_list.chunk(position.chunk_index).records()
-            [record_start..record_start + HEADER_SIZE + header.payload_size as usize];
-        for_each_command_including_nested(record_bytes, &mut |command_type, _, payload| {
-            if let Some(content) = live_content_of(command_type, payload) {
-                write_live_content_shown_by_frame(&mut hasher, frame_state, content, command_type, payload);
-            }
-        });
+        let (header, payload) = display_list
+            .chunk(position.chunk_index)
+            .record_at(position.offset + draw.draw_offset_in_record);
+        write_live_content_shown_by_frame(&mut hasher, frame_state, draw.content, header.command_type, payload);
     }
+    debug_assert!(records_with_layers.next().is_none());
     hasher.finish_frame_state()
 }
 

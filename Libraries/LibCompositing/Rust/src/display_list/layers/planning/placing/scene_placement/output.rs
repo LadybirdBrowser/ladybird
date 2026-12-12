@@ -176,18 +176,17 @@ impl ScenePlacement<'_, '_> {
         media.ordinal = *ordinal;
         *ordinal += 1;
         media.reach = reach;
-        self.media_of_run[run] = None;
         Some(*media)
     }
 
     pub(super) fn finish_placement(&mut self) {
-        // Emitting a foreign layer clears its entry. A raster-only prefix may have absorbed other candidates.
+        // A candidate only has a reach if it got a layer of its own.
         let placement = &mut self.result.placement;
         placement.placed_media.retain(|media| {
-            let i = media.run_index.0 as usize;
-            if self.media_of_run[i].is_none() {
+            if !media.reach.is_empty() {
                 return true;
             }
+            let i = media.run_index.0 as usize;
             placement.media_without_layers.push((
                 media.content,
                 if placement.runs[i].reach.is_empty() {

@@ -12,12 +12,10 @@
 
 use super::*;
 use crate::display_list::placement::DepthSorting;
-use crate::display_list::summary::LiveContentRecord;
 use std::ops::Range;
 
 pub(super) enum SceneItem {
     DrawRun,
-    Foreign(LiveContentRecord),
     SortingContext3D {
         root: SpatialNodeIndex,
         enclosing: EffectNodeIndex,
@@ -63,19 +61,6 @@ impl Scene {
         let mut first_run_of_what_enters_effect = vec![NOT_ENTERED; tree.effect_nodes.len()];
         let mut open: Vec<OpenScope> = Vec::new();
         let mut entering = Vec::new();
-        let mut foreign = list
-            .summary()
-            .live_content_records
-            .iter()
-            .filter(|entry| {
-                !matches!(entry.content, LiveContent::ImageFrame(_))
-                    && list
-                        .record_at(entry.record.position)
-                        .0
-                        .command_type
-                        .is_alone_in_its_run()
-            })
-            .peekable();
         let layers = crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |effect, _| {
             tree.effect_pushes_layer_at_replay(effect)
         });
@@ -121,13 +106,7 @@ impl Scene {
                     enclosing: effect,
                 }
             } else {
-                while foreign
-                    .next_if(|entry| (entry.record.run_index as usize) < first)
-                    .is_some()
-                {}
-                foreign
-                    .next_if(|entry| entry.record.run_index as usize == first)
-                    .map_or(SceneItem::DrawRun, |entry| SceneItem::Foreign(*entry))
+                SceneItem::DrawRun
             };
             while open
                 .last()
