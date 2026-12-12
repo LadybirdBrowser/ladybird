@@ -10,6 +10,7 @@
 use serde_json::{Value, json};
 
 use super::alarms::{self, ExtensionAlarms};
+use super::popup;
 use super::registry::Extension;
 use super::storage::{self, AreaName, ExtensionStorage, Outcome};
 use super::web_navigation::WebNavigationListeners;
@@ -71,6 +72,8 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         // NB: The browser has no build ID to give.
         "browserInfo": { "name": browser.name, "vendor": browser.name, "version": browser.version },
         "manifest": extension.manifest_json,
+        // NB: The path of the popup that the browser opens, which a popup that names no file of the extension has none.
+        "popupPath": popup::popup_url_path(extension).ok(),
         "messages": extension.messages.bootstrap_catalog(),
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
