@@ -1089,7 +1089,7 @@ mod tests {
 
     #[test]
     fn cssom_access_only_materializes_requested_rules_and_preserves_detached_identities() {
-        use crate::css::rule::{RULE_OWNER_ALLOCATIONS, rust_rule_list_clear, rust_rule_list_identity_at};
+        use crate::css::rule::{RULE_OWNER_ALLOCATIONS, rule_list_identity_at, rust_rule_list_clear};
 
         let source = sheet(
             "@media all { .first { color: red; } .second { color: blue; } }
@@ -1098,7 +1098,7 @@ mod tests {
         );
         let list = source.rules();
         let before = RULE_OWNER_ALLOCATIONS.get();
-        let identity = rust_rule_list_identity_at(list, 2);
+        let identity = rule_list_identity_at(list, 2);
         let mut path = Vec::new();
         assert!(list.find_path(identity, &mut path));
         assert_eq!(path, [2]);
@@ -1137,14 +1137,14 @@ mod tests {
     #[test]
     fn replacement_keeps_new_rules_shared_and_detaches_only_exposed_old_rules() {
         use crate::css::rule::{
-            RULE_OWNER_ALLOCATIONS, rust_rule_list_identity_at, rust_rule_list_remove_imports, rust_rule_list_replace,
+            RULE_OWNER_ALLOCATIONS, rule_list_identity_at, rust_rule_list_remove_imports, rust_rule_list_replace,
         };
 
         let old = sheet("@media all { .old { color: red; } .unread { color: blue; } } .other { width: 1px; }");
         let media = old.rules().rule_at(0);
         let child = media.child_rules().unwrap().rule_at(0);
         let replacement = sheet("@media all { .new { color: green; } } .last { width: 2px; }");
-        let expected_identity = rust_rule_list_identity_at(replacement.rules(), 0);
+        let expected_identity = rule_list_identity_at(replacement.rules(), 0);
         let before = RULE_OWNER_ALLOCATIONS.get();
         rust_rule_list_remove_imports(replacement.rules());
         rust_rule_list_replace(old.rules(), replacement.rules());

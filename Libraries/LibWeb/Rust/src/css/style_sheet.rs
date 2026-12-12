@@ -817,7 +817,7 @@ mod tests {
         let first = sheet(&parsed);
         let shared = sheet(&parsed);
         let child = sheet(&parse("@layer 子.葉, 子.先;"));
-        let import = crate::css::rule::rust_rule_list_identity_at(&first.rules, 0);
+        let import = crate::css::rule::rule_list_identity_at(&first.rules, 0);
         first.imports.borrow_mut().insert(import, child);
         let other = sheet(&parse("@layer 別.中, 外.後, 最後;"));
         let owners = crate::css::rule::RULE_OWNER_ALLOCATIONS.get();

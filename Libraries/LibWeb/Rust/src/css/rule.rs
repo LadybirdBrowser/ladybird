@@ -1242,8 +1242,7 @@ pub extern "C" fn rust_rule_list_at(list: &NativeRuleList, index: usize) -> *con
     Rc::as_ptr(&list.rule_at(index))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_rule_list_identity_at(list: &NativeRuleList, index: usize) -> u64 {
+pub(crate) fn rule_list_identity_at(list: &NativeRuleList, index: usize) -> u64 {
     if let Some(rules) = list.rules.borrow().as_ref() {
         return rules[index].identity;
     }
