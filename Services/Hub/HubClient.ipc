@@ -129,10 +129,11 @@ struct Hub::ExtensionActionState {
     String title;
     // The icon of the button, once it is decoded, if the extension has one.
     Optional<Gfx::ShareableBitmap> icon;
-    // The text of the badge over the icon, if any, and its colors. A transparent color is the UI's own.
+    // The text of the badge over the icon, if any, and its colors, if the extension set them. Otherwise they are the
+    // UI's own.
     String badge_text;
-    Gfx::Color badge_background_color;
-    Gfx::Color badge_text_color;
+    Optional<Gfx::Color> badge_background_color;
+    Optional<Gfx::Color> badge_text_color;
     // Whether a click on the button does anything.
     bool enabled;
 }

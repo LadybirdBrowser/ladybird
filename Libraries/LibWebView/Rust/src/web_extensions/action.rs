@@ -83,8 +83,10 @@ struct Values {
 pub struct Resolved<'a> {
     pub title: &'a str,
     pub badge_text: &'a str,
-    pub badge_background_color: [u8; 4],
-    pub badge_text_color: [u8; 4],
+    /// The colors of the badge, if the extension set them: otherwise the browser picks its own. A color that the
+    /// extension set may be transparent.
+    pub badge_background_color: Option<[u8; 4]>,
+    pub badge_text_color: Option<[u8; 4]>,
     pub enabled: bool,
     pub popup_url_path: Option<&'a str>,
     /// Whether the popup is one that the extension set, rather than that of the manifest.
@@ -365,12 +367,8 @@ impl ActionState {
                 .map_or("", String::as_str),
             badge_background_color: self
                 .value(tab_id, |values| values.badge_background_color.as_ref())
-                .copied()
-                .unwrap_or_default(),
-            badge_text_color: self
-                .value(tab_id, |values| values.badge_text_color.as_ref())
-                .copied()
-                .unwrap_or_default(),
+                .copied(),
+            badge_text_color: self.value(tab_id, |values| values.badge_text_color.as_ref()).copied(),
             enabled: self
                 .value(tab_id, |values| values.enabled.as_ref())
                 .copied()
@@ -452,8 +450,8 @@ impl ActionState {
                 let result = match function {
                     "getTitle" => json!(resolved.title),
                     "getBadgeText" => json!(resolved.badge_text),
-                    "getBadgeBackgroundColor" => json!(resolved.badge_background_color),
-                    "getBadgeTextColor" => json!(resolved.badge_text_color),
+                    "getBadgeBackgroundColor" => json!(resolved.badge_background_color.unwrap_or_default()),
+                    "getBadgeTextColor" => json!(resolved.badge_text_color.unwrap_or_default()),
                     _ => json!(self.popup_url(resolved.popup_url_path)),
                 };
                 Ok(Outcome::unchanged(result))
@@ -630,6 +628,7 @@ mod tests {
         let mut state = ActionState::new(&extension).unwrap();
         let get = |state: &mut ActionState| call(state, &extension, "getBadgeBackgroundColor", json!([{}]));
         assert_eq!(get(&mut state), Ok(json!([0, 0, 0, 0])));
+        assert_eq!(state.resolved(None).badge_background_color, None);
         call(
             &mut state,
             &extension,
@@ -638,6 +637,15 @@ mod tests {
         )
         .unwrap();
         assert_eq!(get(&mut state), Ok(json!([1, 2, 3, 255])));
+        // NB: A transparent color that the extension set is no unset color, which the browser picks.
+        call(
+            &mut state,
+            &extension,
+            "setBadgeBackgroundColor",
+            json!([{ "color": [0, 0, 0, 0] }]),
+        )
+        .unwrap();
+        assert_eq!(state.resolved(None).badge_background_color, Some([0, 0, 0, 0]));
         for color in [json!([1, 2, 3]), json!([1, 2, 3, 256]), json!("red"), json!({})] {
             assert_eq!(
                 call(

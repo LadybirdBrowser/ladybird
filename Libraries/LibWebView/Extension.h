@@ -91,12 +91,12 @@ struct ExtensionActionAnswer {
 };
 
 // What the toolbar button of an extension shows for a tab. Its texts are as the UI may show them, and its colors are
-// RGBA.
+// RGBA, if the extension set them.
 struct ExtensionActionState {
     String title;
     String badge_text;
-    Array<u8, 4> badge_background_color {};
-    Array<u8, 4> badge_text_color {};
+    Optional<Array<u8, 4>> badge_background_color;
+    Optional<Array<u8, 4>> badge_text_color;
     bool enabled { true };
     // The path of the extension URL of the popup that a click opens, if one does.
     Optional<String> popup_url_path;

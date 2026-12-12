@@ -24,6 +24,7 @@ rgb(255 0 0): undefined, [255,0,0,255]
 rgba(0, 0, 255, 0.5): undefined, [0,0,255,128]
 transparent: undefined, [0,0,0,0]
 nope: error: The color is not a color, [0,0,0,0]
+with a transparent badge: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null}
 popup: ""
 popup of the tab: "<base>/war/action-page.html?popup"
 global popup: ""

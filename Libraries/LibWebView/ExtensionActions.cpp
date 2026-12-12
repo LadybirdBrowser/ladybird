@@ -134,9 +134,11 @@ String state_for_testing(ViewImplementation const& tab, StringView extension_id)
     auto state = extension ? extension->action_state(tab.view_id()) : Optional<ExtensionActionState> {};
     if (!state.has_value())
         return "null"_string;
-    auto color = [](Array<u8, 4> const& rgba) {
+    auto color = [](Optional<Array<u8, 4>> const& rgba) -> JsonValue {
+        if (!rgba.has_value())
+            return {};
         JsonArray array;
-        for (auto component : rgba)
+        for (auto component : *rgba)
             array.must_append(component);
         return array;
     };

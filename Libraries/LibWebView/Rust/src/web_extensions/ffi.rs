@@ -1845,8 +1845,11 @@ pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
 pub struct FfiActionState {
     pub title: FfiBytes,
     pub badge_text: FfiBytes,
+    /// The colors of the badge, which are the browser's own unless the extension set them.
     pub badge_background_color: [u8; 4],
+    pub badge_background_color_is_set: bool,
     pub badge_text_color: [u8; 4],
+    pub badge_text_color_is_set: bool,
     pub enabled: bool,
     /// Empty if a click on the button opens no popup.
     pub popup_url_path: FfiBytes,
@@ -1935,8 +1938,10 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
         let ffi_state = FfiActionState {
             title: FfiBytes::from_slice(shown.title.as_bytes()),
             badge_text: FfiBytes::from_slice(shown.badge_text.as_bytes()),
-            badge_background_color: resolved.badge_background_color,
-            badge_text_color: resolved.badge_text_color,
+            badge_background_color: resolved.badge_background_color.unwrap_or_default(),
+            badge_background_color_is_set: resolved.badge_background_color.is_some(),
+            badge_text_color: resolved.badge_text_color.unwrap_or_default(),
+            badge_text_color_is_set: resolved.badge_text_color.is_some(),
             enabled: resolved.enabled,
             popup_url_path: FfiBytes::from_slice(resolved.popup_url_path.unwrap_or_default().as_bytes()),
             popup_is_set: resolved.popup_is_set,
