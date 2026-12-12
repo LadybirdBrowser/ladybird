@@ -16,7 +16,6 @@
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
@@ -241,7 +240,7 @@ FontStyleKeyword ComputedValues::FontValues::font_style_keyword() const
 {
     if (!font_style.pointer)
         return FontStyleKeyword::Normal;
-    return animation_style_value(font_style)->as_font_style().font_style();
+    return static_cast<FontStyleKeyword>(static_cast<StyleValueFFI::StyleValueData const*>(font_style.pointer)->font_style.font_style);
 }
 
 Optional<Utf16FlyString> ComputedValues::MiscInteractionValues::view_transition_name_value() const

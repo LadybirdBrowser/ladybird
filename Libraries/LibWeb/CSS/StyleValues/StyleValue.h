@@ -66,7 +66,7 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Function, function, StyleValue)                                   \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Flex, flex, StyleValue)                                           \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(FontSource, font_source, StyleValue)                              \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(FontStyle, font_style, FontStyleStyleValue)                       \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(FontStyle, font_style, StyleValue)                                \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Frequency, frequency, StyleValue)                                 \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(GridAutoFlow, grid_auto_flow, StyleValue)                         \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(GridTemplateArea, grid_template_area, StyleValue)                 \

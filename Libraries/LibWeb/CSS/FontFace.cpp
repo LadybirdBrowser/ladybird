@@ -30,7 +30,6 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
-#include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
@@ -138,7 +137,7 @@ static int compute_slope(StyleValue const& value)
     if (value.to_keyword() == Keyword::Auto || value.to_keyword() == Keyword::Normal)
         return 0;
 
-    return StyleComputer::compute_font_style(value)->as_font_style().to_font_slope();
+    return StyleComputer::font_slope(StyleComputer::compute_font_style(value));
 }
 
 static int compute_one_width(StyleValue const& value)

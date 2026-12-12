@@ -264,7 +264,6 @@ class FontComputer;
 class FontFace;
 class FontFaceState;
 class FontFaceSet;
-class FontStyleStyleValue;
 class FrequencyPercentage;
 class HighlightRegistry;
 class KeywordStyleValue;

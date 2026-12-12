@@ -169,6 +169,8 @@ public:
     void stop_publishing_animated_custom_properties(DOM::AbstractElement) const;
 
     static NonnullRefPtr<StyleValue const> compute_font_style(NonnullRefPtr<StyleValue const> const& absolutized_value);
+    // The font slope a computed font-style selects.
+    static int font_slope(StyleValue const& computed_font_style);
     static NonnullRefPtr<StyleValue const> compute_font_weight(NonnullRefPtr<StyleValue const> const& absolutized_value, Optional<DOM::AbstractElement> const& inheritance_parent);
     static NonnullRefPtr<StyleValue const> compute_font_width(NonnullRefPtr<StyleValue const> const& absolutized_value);
 
