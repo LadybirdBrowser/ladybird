@@ -145,6 +145,8 @@ public:
     };
     ErrorOr<InstallAnswer, ExtensionError> answer_install(u64 request_id, bool accepted);
     Vector<InstalledExtension> installed() const;
+    // What the installed extension with the ID may do, in plain words, as its package tells.
+    ErrorOr<Vector<ExtensionPermissionGroup>, String> installed_permissions(StringView id) const;
     ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);
 

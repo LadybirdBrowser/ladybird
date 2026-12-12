@@ -189,6 +189,28 @@ ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install
     return prompt;
 }
 
+ErrorOr<Vector<ExtensionPermissionGroup>, String> ExtensionRegistry::installed_permissions(StringView id) const
+{
+    struct Answer {
+        Optional<String> groups;
+        String error;
+    } answer;
+    FFI::web_extensions_registry_installed_permissions(
+        m_registry, bytes_of(id), &answer,
+        [](void* context, FFI::FfiBytes groups) {
+            String text;
+            set_error(&text, groups);
+            static_cast<Answer*>(context)->groups = move(text);
+        },
+        [](void* context, FFI::FfiBytes error) { set_error(&static_cast<Answer*>(context)->error, error); });
+    if (!answer.groups.has_value())
+        return answer.error;
+    // NB: The crate made the JSON, so it is an array of groups.
+    JsonObject object;
+    object.set("groups"sv, MUST(JsonValue::from_string(*answer.groups)));
+    return permission_groups_of(object, "groups"sv);
+}
+
 static ErrorOr<InstalledExtensionChange, String> change_of(FFI::FfiInstalledChange change, String error)
 {
     switch (change) {

@@ -77,6 +77,23 @@ void ExtensionsUI::load_extensions()
         object.set("updatePending"sv, extension.is_update_pending);
         object.set("removed"sv, extension.removed);
         object.set("removalPending"sv, extension.is_removal_pending);
+        // NB: What the extension may do is in the Hub's words, which the page shows as plain text.
+        if (auto groups = Application::extension_registry().installed_permissions(extension.id); groups.is_error()) {
+            // NB: The page tells only that the permissions are unavailable. The details go to the terminal.
+            warnln("Could not read the permissions of the extension {}: {}", extension.id, groups.error());
+        } else {
+            JsonArray permissions;
+            for (auto const& group : groups.value()) {
+                JsonObject group_object;
+                group_object.set("heading"sv, group.heading);
+                JsonArray lines;
+                for (auto const& line : group.lines)
+                    lines.must_append(line);
+                group_object.set("lines"sv, move(lines));
+                permissions.must_append(move(group_object));
+            }
+            object.set("permissions"sv, move(permissions));
+        }
         extensions.must_append(move(object));
     }
     async_send_message("loadExtensions"sv, move(extensions));
