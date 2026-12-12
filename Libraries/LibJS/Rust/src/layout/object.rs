@@ -46,7 +46,7 @@ pub mod array_flags {
 }
 
 /// Packed and holey indexed storage keeps its capacity in a header right in front of the first element.
-pub const INDEXED_ELEMENTS_HEADER_SIZE: usize = 8;
+pub const INDEXED_ELEMENTS_HEADER_SIZE: usize = size_of::<u32>();
 
 /// An object starts with the shape and the array-like size in the first word of its cell header, which LibGC leaves
 /// to the cell, followed by the rest of the header.
