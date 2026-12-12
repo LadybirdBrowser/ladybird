@@ -2109,7 +2109,7 @@ void WebContentPage::fire_alarm(Extension const& extension, String const& argume
 void WebContentPage::for_each_extension_document(Extension const& extension, IsPrivate is_private, Function<void(WebContentPage&, Web::HTML::CrossProcessId)> const& callback, IncludeDocumentsToCommit include_documents_to_commit)
 {
     WebContentClient::for_each_client([&](WebContentClient& client) {
-        if (!client.is_open() || client.is_private() != is_private || client.hosted_extension_uuid() != extension.uuid())
+        if (!client.is_open() || client.is_private() != is_private || client.hosted_extension().ptr() != &extension)
             return IterationDecision::Continue;
         client.for_each_page([&](WebContentPage& page) {
             // NB: A page that is not open never answers.
@@ -4025,8 +4025,8 @@ static ExtensionNavigationAccess extension_navigation_access(WebContentClient co
     if (held_extension_uuid.has_value())
         return { Scope::OneExtension, *held_extension_uuid, move(requester) };
     if (source.has_value()) {
-        if (auto const& extension_uuid = source->page->client().hosted_extension_uuid(); extension_uuid.has_value())
-            return { Scope::OneExtension, *extension_uuid, move(requester) };
+        if (auto extension = source->page->client().hosted_extension())
+            return { Scope::OneExtension, extension->uuid(), move(requester) };
     }
     return { Scope::WebAccessibleResources, {}, move(requester) };
 }

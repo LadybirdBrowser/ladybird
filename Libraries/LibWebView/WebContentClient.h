@@ -172,7 +172,8 @@ public:
     // extension. Site isolation gives such pages processes of their own, which host nothing else.
     Optional<String> const& hosted_extension_uuid() const { return m_hosted_extension_uuid; }
     void set_hosted_extension_uuid(String uuid);
-    // The loaded extension whose pages the process has hosted, if any.
+    // The extension whose pages the process has hosted, while it is loaded. The process acts for the extension as it
+    // was when the process got its first page, so it acts for none once the extension unloads, even if it loads again.
     RefPtr<Extension> hosted_extension() const;
     // The process of the browsing session that hosts the pages of the extension with the UUID, if there is one.
     static RefPtr<WebContentClient> process_hosting_extension(StringView extension_uuid, IsPrivate);
@@ -336,6 +337,7 @@ private:
     bool m_has_hosted_local_file_content { false };
     Optional<String> m_hosted_web_ui;
     Optional<String> m_hosted_extension_uuid;
+    RefPtr<Extension> m_hosted_extension;
     Optional<URL::Origin> m_origin_of_hosted_tabs;
     bool m_hosted_tabs_are_origin_keyed { false };
     bool m_has_hosted_more_than_tabs_of_one_origin { false };

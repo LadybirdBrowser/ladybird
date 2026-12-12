@@ -102,9 +102,9 @@ Optional<URL::URL> document_url_of_request(int client_id, Optional<URL::URL> doc
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.request_server_site_bindings().has_client(client_id))
             return IterationDecision::Continue;
-        auto const& uuid = client.hosted_extension_uuid();
+        auto extension = client.hosted_extension();
         // NB: The URL comes from the process of the page, and may have no host.
-        hosts_extension = uuid.has_value() && document_url->host().has_value() && document_url->serialized_host() == uuid->bytes_as_string_view();
+        hosts_extension = extension && document_url->host().has_value() && document_url->serialized_host() == extension->uuid();
         return IterationDecision::Break;
     });
     if (!hosts_extension)

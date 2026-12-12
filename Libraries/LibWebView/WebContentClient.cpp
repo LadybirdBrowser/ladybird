@@ -337,26 +337,27 @@ void WebContentClient::set_hosted_extension_uuid(String uuid)
         return;
     }
     m_hosted_extension_uuid = move(uuid);
-    // NB: The process builds the API of the extension's pages from this, which it gets before any of them is created.
-    //     Extensions load as the browser starts and stay until it ends, so an extension that is not found now is never
-    //     found, and the bootstrap never changes. Unloading or reloading an extension must end the processes that act
-    //     for it.
-    if (auto extension = hosted_extension())
-        async_set_hosted_extension(*m_hosted_extension_uuid, extension->api_bootstrap_json());
+    // NB: The process builds the API of the extension's pages from this, which it gets before any of them is created,
+    //     so the process acts for the extension as it is now. An extension that loads again, as with a changed manifest,
+    //     gets processes of its own.
+    m_hosted_extension = Application::extension_registry().find_by_uuid(*m_hosted_extension_uuid);
+    if (m_hosted_extension)
+        async_set_hosted_extension(*m_hosted_extension_uuid, m_hosted_extension->api_bootstrap_json());
 }
 
 RefPtr<Extension> WebContentClient::hosted_extension() const
 {
-    if (!m_hosted_extension_uuid.has_value())
+    if (!m_hosted_extension || !m_hosted_extension->is_loaded())
         return nullptr;
-    return Application::extension_registry().find_by_uuid(*m_hosted_extension_uuid);
+    return m_hosted_extension;
 }
 
 RefPtr<WebContentClient> WebContentClient::process_hosting_extension(StringView extension_uuid, IsPrivate is_private)
 {
     RefPtr<WebContentClient> process;
     for_each_client([&](WebContentClient& client) {
-        if (client.is_open() && !client.has_requested_close() && client.is_private() == is_private && client.hosted_extension_uuid() == extension_uuid) {
+        auto hosted_extension = client.hosted_extension();
+        if (client.is_open() && !client.has_requested_close() && client.is_private() == is_private && hosted_extension && hosted_extension->uuid() == extension_uuid) {
             process = client;
             return IterationDecision::Break;
         }
