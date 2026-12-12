@@ -788,12 +788,9 @@ ErrorOr<void> Application::initialize(Main::Arguments const& arguments)
     m_content_blocker_lists_directory = LexicalPath::join(profile().paths().data, "ContentBlocking/Lists"sv).string();
     rebuild_content_blocker_list_paths();
 
-    if (!m_settings->first_run_complete() && !m_browser_options.headless_mode.has_value()
+    if (m_browser_options.raw_urls.is_empty() && !m_settings->first_run_complete() && !m_browser_options.headless_mode.has_value()
         && !m_browser_options.webdriver_browser_endpoint.has_value() && m_browser_options.new_window != NewWindow::Private) {
-        if (m_browser_options.raw_urls.is_empty())
-            m_browser_options.urls = { URL::about_welcome() };
-        else if (!m_browser_options.urls.contains_slow(URL::about_welcome()))
-            m_browser_options.urls.prepend(URL::about_welcome());
+        m_browser_options.urls = { URL::about_welcome() };
     }
 
     m_font_service = FontService::create(m_browser_options.additional_font_directories);

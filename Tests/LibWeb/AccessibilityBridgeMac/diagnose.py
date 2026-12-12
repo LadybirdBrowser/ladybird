@@ -492,9 +492,7 @@ class Probe:
     # -- Phase 1+2: launch and watch ----------------------------------------------------------------------------
 
     def launch(self):
-        # A profile of its own, marked past its first run, as the harness passes one: a plain launch would hand its URL
-        # to a browser already running on the default profile and exit, a fresh profile would open about:welcome ahead
-        # of the fixture, and the probe has to launch exactly the way the tests do.
+        # Match the harness by using a separate profile with first-run setup marked complete.
         profile = tempfile.mkdtemp(prefix="ladybird-ax-diagnose-profile-")
         os.makedirs(os.path.join(profile, "config"), mode=0o700)
         with open(os.path.join(profile, "config", "Settings.json"), "w", encoding="utf-8") as f:
