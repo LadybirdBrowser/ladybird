@@ -138,7 +138,6 @@ void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_inser
 void rust_html_parser_schedule_resume_check(HtmlParser const*);
 void rust_html_parser_run_resume_check(HtmlParser const*);
 void rust_html_parser_abort(HtmlParser const*, bool update_readiness);
-void rust_html_parser_discard_insertion_points(HtmlParser const*);
 bool rust_html_parser_is_insertion_point_defined(HtmlParser const*);
 void rust_html_parser_update_insertion_point(HtmlParser const*);
 void rust_html_parser_insert_input_at_insertion_point(HtmlParser const*, RustFfiHtmlUtf16View);
