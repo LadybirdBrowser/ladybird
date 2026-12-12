@@ -65,7 +65,6 @@ WEB_API CSSPixelPoint mouse_event_offset(Layout::Node const&, CSSPixelPoint view
 WEB_API CSSPixelPoint presented_scroll_offset(Layout::Node const&, CSSPixelPoint scroll_offset);
 
 WEB_API Optional<Layout::RustFFI::SvgGeometry> svg_geometry(Layout::Node const&);
-WEB_API Vector<Layout::RustFFI::FfiSvgTextCharacterCell> svg_text_character_cells(Layout::Node const&);
 WEB_API CSS::RustStyleValueHandle used_value_for_grid_template(Layout::Node const&, CSS::PropertyID);
 WEB_API Optional<String> grid_layout_json(Layout::Node const&, UniqueNodeID);
 WEB_API Optional<String> flex_layout_json(Layout::Node const&, UniqueNodeID);

@@ -7,9 +7,10 @@
 //! The members of SVGTextContentElement that are implemented in Rust,
 //! https://svgwg.org/svg2-draft/text.html#InterfaceSVGTextContentElement
 
-use core::ffi::c_void;
-
 use ak::Utf16String;
+use libweb_rust::dom::svg_graphics_element::{
+    FfiSvgTextCharacterCell as CharacterCell, svg_text_content_element_character_cells,
+};
 
 use crate::bindings::dom_node::DomNode;
 use crate::bindings::interface::{Ref, allocate};
@@ -54,42 +55,11 @@ pub(crate) fn length_adjust(this: &DomNode, _: &BrandedCallContext<'_>) -> WebId
     ))
 }
 
-/// The glyph cell of an addressable character, as layout commits it.
-#[derive(Clone, Copy)]
-#[repr(C)]
-struct CharacterCell {
-    x: f32,
-    y: f32,
-    width: f32,
-    height: f32,
-    /// Where the alignment point of the typographic character is along the block axis.
-    alignment_point_y: f32,
-    /// Whether this code unit is the first, in document order, of the typographic character whose cell this is.
-    starts_typographic_character: bool,
-}
-
-const _: () = assert!(size_of::<CharacterCell>() == 24);
-
-unsafe extern "C" {
-    fn web_svg_text_content_element_character_cells(
-        element: *mut c_void,
-        context: *mut c_void,
-        callback: unsafe extern "C" fn(*mut c_void, *const CharacterCell, usize),
-    );
-}
-
 /// The glyph cell of every addressable character within the element `this`, indexed as the SVG DOM text methods index
 /// them.
 /// https://svgwg.org/svg2-draft/text.html#TermAddressableCharacter
-fn character_cells(this: &DomNode) -> Vec<CharacterCell> {
-    unsafe extern "C" fn append(context: *mut c_void, cells: *const CharacterCell, count: usize) {
-        // SAFETY: The context is the vector below, and LibWeb lends the count cells for the call.
-        unsafe { (*context.cast::<Vec<CharacterCell>>()).extend_from_slice(ak::slice_from_raw_parts(cells, count)) };
-    }
-    let mut cells = Vec::new();
-    // SAFETY: The node is a live text content element, and the vector outlives the call.
-    unsafe { web_svg_text_content_element_character_cells(this.as_ptr(), (&raw mut cells).cast(), append) };
-    cells
+fn character_cells(this: &DomNode, cx: &BrandedCallContext<'_>) -> Vec<CharacterCell> {
+    svg_text_content_element_character_cells(cx, this.cell())
 }
 
 fn index_size_error() -> Exception {
@@ -128,7 +98,7 @@ fn sub_string_length(cells: &[CharacterCell], charnum: usize, nchars: usize) -> 
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getNumberOfChars
-pub(crate) fn get_number_of_chars(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+pub(crate) fn get_number_of_chars(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
     // The getNumberOfChars method returns the total number of addressable characters available for rendering within
     // the current element, regardless of whether they will be rendered. When getNumberOfChars() is called, the
     // following steps are run:
@@ -142,14 +112,14 @@ pub(crate) fn get_number_of_chars(this: &DomNode, _: &BrandedCallContext<'_>) ->
     //      Return count.
     // 4. For all other node types (e.g., DOM comments), return 0.
     // NB: The cells layout committed are exactly those characters, one cell per code unit of normalized text.
-    Ok(i32::try_from(character_cells(this).len()).unwrap_or(i32::MAX))
+    Ok(i32::try_from(character_cells(this, cx).len()).unwrap_or(i32::MAX))
 }
 
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getComputedTextLength
-pub(crate) fn get_computed_text_length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
+pub(crate) fn get_computed_text_length(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
     // The getComputedTextLength method is used to compute a "length" for the text within the element. When
     // getComputedTextLength() is called, the following steps are run:
-    let cells = character_cells(this);
+    let cells = character_cells(this, cx);
 
     // 1. Let count be the value that would be returned if the getNumberOfChars method were called on this element.
     let count = cells.len();
@@ -167,7 +137,7 @@ pub(crate) fn get_computed_text_length(this: &DomNode, _: &BrandedCallContext<'_
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getSubStringLength
 pub(crate) fn get_sub_string_length(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     charnum: u32,
     nchars: u32,
 ) -> WebIdlResult<f32> {
@@ -176,7 +146,7 @@ pub(crate) fn get_sub_string_length(
 
     // 1. Assign an index to each addressable character in the DOM within this element, where the first character has
     //    index 0.
-    let cells = character_cells(this);
+    let cells = character_cells(this, cx);
 
     // 2. If charnum is greater than the highest index assigned to a character or if nchars is negative, then throw an
     //    IndexSizeError.
@@ -203,7 +173,7 @@ pub(crate) fn get_start_position_of_char(
     // 2. If cluster is null, then throw an IndexSizeError.
     // NB: Every addressable character here corresponds to the typographic character whose cell it carries, so only an
     //     index past the last character finds nothing.
-    let cluster = cell_at(&character_cells(this), charnum)?;
+    let cluster = cell_at(&character_cells(this, cx), charnum)?;
 
     // 3. Let p be the alignment point of the typographic character that correspond to the character at index charnum,
     //    in the coordinate system of the current element.
@@ -227,7 +197,7 @@ pub(crate) fn get_end_position_of_char(
     // 1. Let cluster be the result of finding the typographic character for the character at index charnum within the
     //    current element.
     // 2. If cluster is null, then throw an IndexSizeError.
-    let cluster = cell_at(&character_cells(this), charnum)?;
+    let cluster = cell_at(&character_cells(this, cx), charnum)?;
 
     // 3. Let p be the alignment point of cluster that correspond to the character at index charnum, in the coordinate
     //    system of the current element.
@@ -261,7 +231,7 @@ pub(crate) fn get_extent_of_char(
     // 2. If cluster is null, then throw an IndexSizeError.
     // NB: Every addressable character here corresponds to the typographic character whose cell it carries, so finding
     //     it never has to move past charnum, and only an index past the last character finds nothing.
-    let cluster = cell_at(&character_cells(this), charnum)?;
+    let cluster = cell_at(&character_cells(this, cx), charnum)?;
 
     // 3. Let quad be the potentially rotated rectangle in the current element's coordinate system that is the glyph
     //    cell for cluster.
@@ -283,7 +253,7 @@ pub(crate) fn get_extent_of_char(
 // https://svgwg.org/svg2-draft/text.html#__svg__SVGTextContentElement__getCharNumAtPosition
 pub(crate) fn get_char_num_at_position(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     point: DOMPointInit,
 ) -> WebIdlResult<i32> {
     // The getCharNumAtPosition method is used to find which character caused a text glyph to be rendered at a given
@@ -292,7 +262,7 @@ pub(crate) fn get_char_num_at_position(
     // called, the following steps are run:
     // 1. Assign an index to each character in the DOM within this element, where the first character has index 0.
     // NB: Each addressable character has a cell, in order.
-    let cells = character_cells(this);
+    let cells = character_cells(this, cx);
 
     // 2. Let last be the highest index assigned to a character.
     // 3. Let charnum be 0.

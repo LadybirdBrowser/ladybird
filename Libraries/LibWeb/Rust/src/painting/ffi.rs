@@ -415,38 +415,6 @@ pub enum FfiRecordingLanding {
     NeedsVectorImages,
 }
 
-/// The glyph cells a text content element's box committed for its own characters, one per code
-/// unit. The cells belong to the committed fragment, so they are read before the next commit.
-#[repr(C)]
-pub struct FfiSvgTextCharacterCells {
-    pub cells: *const svg_formatting_context::FfiSvgTextCharacterCell,
-    pub count: usize,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_paintable_svg_text_character_cells(
-    host: &DocumentHost,
-    paintable: NodeSlotId,
-) -> FfiSvgTextCharacterCells {
-    read_arena(host, node_read(), paintable, |arena, paintable| {
-        let none = FfiSvgTextCharacterCells {
-            cells: std::ptr::null(),
-            count: 0,
-        };
-        let paintable_rows = arena.paintable_rows();
-        if !paintable_rows.paintable_row_is_populated(paintable) {
-            return none;
-        }
-        match crate::painting::paintable_geometry::committed_svg_text_character_cells(&paintable_rows, paintable) {
-            Some(cells) => FfiSvgTextCharacterCells {
-                cells: cells.as_ptr(),
-                count: cells.len(),
-            },
-            None => none,
-        }
-    })
-}
-
 /// The part of `rect`, in the viewport, that the content clips of the containing blocks of the box in `slot` leave.
 #[unsafe(no_mangle)]
 pub extern "C" fn render_state_visible_rect_in_containing_blocks(
