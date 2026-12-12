@@ -2541,11 +2541,13 @@ void TabBar::update_strip_drag(QPoint position)
         return;
     }
 
-    // The tab stays in its strip, and only slides along it.
+    // The card follows the pointer along the strip, or in both directions across the grid of pinned tiles.
     auto card_rect = tab_drag_card_rect(m_tab_widget->index_of(dragged_tab));
-    auto card_position = tab_layout() == TabLayout::Horizontal
-        ? QPoint(position.x() - m_position_in_selected_tab_while_dragging.x() + m_tab_drag_card_offset.x(), card_rect.top())
-        : QPoint(card_rect.left(), position.y() - m_position_in_selected_tab_while_dragging.y() + m_tab_drag_card_offset.y());
+    auto card_position = position - m_position_in_selected_tab_while_dragging + m_tab_drag_card_offset;
+    if (tab_layout() == TabLayout::Horizontal)
+        card_position.setY(card_rect.top());
+    else if (!dragged_tab->is_pinned() || !pinned_tabs_are_tiles())
+        card_position.setX(card_rect.left());
     m_strip_drag_card->move(mapTo(window(), card_position) - QPoint(TAB_DRAG_IMAGE_MARGIN, TAB_DRAG_IMAGE_MARGIN));
     update_drop_preview(position);
 }
