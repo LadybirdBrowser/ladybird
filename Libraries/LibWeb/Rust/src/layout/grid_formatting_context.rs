@@ -4182,15 +4182,163 @@ impl<'pass> GridFormattingContext<'pass> {
             return self.grid_lanes_item_contributions_to_track_sizing(axis);
         }
         let track_count = self.axis_tracks(axis).len();
+        let baseline_shims = if axis.is_column() || self.lanes.is_some() {
+            Vec::new()
+        } else {
+            self.row_baseline_shims()
+        };
         let mut result = Vec::new();
-        for item in self.items.iter().copied() {
+        for (item_index, item) in self.items.iter().copied().enumerate() {
             if self.grid_item_is_subgridded(item, axis) {
                 result.extend(self.subgrid_item_contributions_to_track_sizing(item, axis));
-            } else {
-                result.push(self.item_contribution(item, axis, track_count));
+                continue;
             }
+            let mut contribution = self.item_contribution(item, axis, track_count);
+            self.add_baseline_shim(&mut contribution, item, axis, baseline_shims.get(item_index).copied());
+            result.push(contribution);
         }
         result
+    }
+
+    fn add_baseline_shim(
+        &self,
+        contribution: &mut ItemContribution,
+        item: GridItem,
+        axis: Axis,
+        shim: Option<CssPixels>,
+    ) {
+        let Some(shim) = shim.filter(|&shim| shim > CssPixels::default()) else {
+            return;
+        };
+        if !self.item_contributes_to_track_sizing(item, axis) {
+            return;
+        }
+        contribution.minimum += shim;
+        contribution.min_content += shim;
+        contribution.limited_min_content += shim;
+        contribution.max_content += shim;
+        contribution.limited_max_content += shim;
+    }
+
+    // https://drafts.csswg.org/css-grid-2/#algo-content
+    // 1. Shim baseline-aligned items so their intrinsic size contributions reflect their baseline alignment. For the
+    //    items in each baseline-sharing group, add a “shim” (effectively, additional margin) on the start/end side (for
+    //    first/last-baseline alignment) of each item so that, when start-aligned together their baselines align as
+    //    specified.
+    //    Consider these “shims” as part of the items’ intrinsic size contribution for the purpose of track sizing,
+    //    below.
+    /// The shim of each item, by its index, for sizing the rows.
+    fn row_baseline_shims(&self) -> Vec<CssPixels> {
+        let baselines = self.row_baselines_for_track_sizing();
+        if baselines.iter().all(Option::is_none) {
+            return Vec::new();
+        }
+        let shared_baselines = self.shared_row_baselines(&baselines);
+        self.items
+            .iter()
+            .zip(baselines)
+            .map(|(item, baseline)| {
+                baseline.map_or_else(CssPixels::default, |baseline| {
+                    shared_baselines[item.row.max(0) as usize]
+                        .map_or_else(CssPixels::default, |shared| shared - baseline)
+                })
+            })
+            .collect()
+    }
+
+    /// The baseline of each item that baseline-aligns in its row, by its index, as it is laid out for its contribution
+    /// to the rows.
+    fn row_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
+        // FIXME: Shim the rows in a vertical writing mode too, once lines there record their central baseline, which
+        //        the items align by, rather than the alphabetic one.
+        if self.run.pass.frame.is_transposed() {
+            return Vec::new();
+        }
+        self.items
+            .iter()
+            .map(|&item| {
+                self.item_participates_in_row_baseline_alignment(item)
+                    .then(|| self.measured_row_baseline(item))
+            })
+            .collect()
+    }
+
+    /// The largest of `baselines` among the items that start in each row, by its index. An item auto-placed in grid
+    /// lanes has no row of its own yet, and shares none.
+    fn shared_row_baselines(&self, baselines: &[Option<CssPixels>]) -> Vec<Option<CssPixels>> {
+        let mut shared_baselines: Vec<Option<CssPixels>> = vec![None; self.rows.len().max(1)];
+        for (item, baseline) in self.items.iter().zip(baselines) {
+            let Some(baseline) = *baseline else {
+                continue;
+            };
+            if item.is_auto_placed_in_grid_lanes {
+                continue;
+            }
+            let row = item.row.max(0) as usize;
+            if shared_baselines.len() <= row {
+                shared_baselines.resize(row + 1, None);
+            }
+            let shared = &mut shared_baselines[row];
+            *shared = Some(shared.map_or(baseline, |shared| shared.max(baseline)));
+        }
+        shared_baselines
+    }
+
+    /// The distance from the start of the item's grid area to its alignment baseline, as the item is laid out at its
+    /// used inline size for its contribution to the rows.
+    fn measured_row_baseline(&self, item: GridItem) -> CssPixels {
+        let mut metrics = self.cells_of(item);
+        let collapsed = metrics.uses_collapsing_borders_model;
+        let content_baselines = (!self.item_establishes_orthogonal_flow(item) && metrics.has_definite_inline_size)
+            .then(|| {
+                self.sizing().content_baselines_at_inline_size(
+                    item.box_,
+                    metrics.content_inline_size,
+                    self.intrinsic_contribution_constraints(item, Axis::Row),
+                )
+            })
+            .flatten()
+            .filter(|(baselines, _)| baselines.first.is_some());
+        let distance_from_margin_box_top = match content_baselines {
+            Some((content_baselines, measured_content_block_size)) => {
+                // NB: An item without a definite block size has none resolved yet, so the baseline is exported against
+                //     the block size it was measured at.
+                if !metrics.has_definite_block_size {
+                    metrics.set_content_block_size(measured_content_block_size);
+                }
+                let baseline = formatting_context::box_baseline_with_content_baselines(
+                    &self.run.pass,
+                    item.box_,
+                    &metrics,
+                    formatting_context::BaselineSet::First,
+                    content_baselines,
+                );
+                // https://drafts.csswg.org/css-align-3/#baseline-export
+                // "if the position of a scroll container's first/last baseline is outside its border edge, that
+                // baseline's position is clamped to the border edge."
+                // NB: The item is measured with an automatic block size, so a scroll container with a definite one
+                //     clamps here what its layout at that size clamps when it exports its baselines.
+                if self.facts(item.box_).is_scroll_container() && metrics.has_definite_block_size {
+                    let border_box_top = metrics.margin_top;
+                    let border_box_bottom = border_box_top + metrics.border_box_block_size(collapsed);
+                    baseline.max(border_box_top).min(border_box_bottom)
+                } else {
+                    baseline
+                }
+            }
+            // https://drafts.csswg.org/css-align-3/#synthesize-baseline
+            // NB: The alphabetic baseline is synthesized from the line-under edge of the border box, which ends the
+            //     item's outer block size contribution, less its bottom margin. That contribution includes the extra
+            //     margins of an item in a subgrid, so both come off here, and the start one is added back below.
+            None => {
+                self.max_content_contribution(item, Axis::Row)
+                    - item.extra_margin_top
+                    - item.extra_margin_bottom
+                    - metrics.margin_box_bottom(collapsed)
+                    + metrics.border_box_bottom(collapsed)
+            }
+        };
+        item.extra_margin_top + distance_from_margin_box_top
     }
 
     fn fork_candidates(&self) -> Vec<usize> {
@@ -5659,8 +5807,8 @@ impl<'pass> GridFormattingContext<'pass> {
 
     // NB: Only the vertical Row axis aligns items by their baselines, using the horizontal baselines of items in a
     //     horizontal writing mode, while items in other writing modes synthesize theirs.
-    // FIXME: Align items by their baselines in the horizontal Column axis and in a reversed Row axis, align by last
-    //        baselines, and shim baseline-aligned items for track sizing.
+    // FIXME: Align items by their baselines in the horizontal Column axis and in a reversed Row axis, and align by last
+    //        baselines.
     fn item_participates_in_row_baseline_alignment(&self, item: GridItem) -> bool {
         if self.rows_are_reversed || self.item_alignment(item, Axis::Row).position != SelfPosition::Baseline {
             return false;

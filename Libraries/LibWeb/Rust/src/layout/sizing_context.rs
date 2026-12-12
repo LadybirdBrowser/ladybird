@@ -3998,6 +3998,32 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         formatting_context::ChildRunShape::of_measurement_root(&self.pass, node, root, input)
     }
 
+    /// The baselines of the contents of a box laid out at `inline_size` with an indefinite block size, with the content
+    /// block size it lays out to, if its contents are what it lays out to measure its block size.
+    pub(crate) fn content_baselines_at_inline_size(
+        &self,
+        node: Node,
+        inline_size: CssPixels,
+        constraints: ContainingBlockConstraints,
+    ) -> Option<(formatting_context::DerivedBaselines, CssPixels)> {
+        let facts = self.facts(node);
+        // NB: A text control's natural height comes from its rows, but its baselines still come from its text.
+        let natural_block_size = self.auto_content_size(node).height;
+        let is_text_control = facts.is_text_input() || facts.data().kind.get() == NodeKind::TextAreaBox;
+        if self.establishes_orthogonal_flow(node)
+            || facts.is_replaced_box()
+            || (natural_block_size.is_some() && !is_text_control)
+            || (!self.has_children(node) && !self.has_size_without_children(node))
+        {
+            return None;
+        }
+        let result = self.measure_block_size_with_normal_layout(node, inline_size, constraints);
+        Some((
+            result.baselines,
+            natural_block_size.unwrap_or(result.automatic_content_block_size),
+        ))
+    }
+
     fn measure_block_size_with_normal_layout(
         &self,
         node: Node,
