@@ -4119,7 +4119,6 @@ pub(crate) fn finish_removal(
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 ///
 /// Can run script, allocate and change the tree.
-#[allow(clippy::too_many_arguments)]
 #[inline]
 pub(crate) fn run_removing_steps(
     main_thread: &mut MainThread<'_>,

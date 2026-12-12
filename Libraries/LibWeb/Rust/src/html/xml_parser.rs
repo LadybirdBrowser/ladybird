@@ -52,7 +52,6 @@ const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 /// NB: Laid out as C++'s XMLScriptingSupport.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ passes them")]
 pub enum XmlScriptingSupport {
     Disabled,
     Enabled,
@@ -64,7 +63,6 @@ unsafe extern "C" {
     /// not null, and `registry` (an HTML::CustomElementRegistry or null) if it is, and sets it up as an XML parser
     /// with XML scripting support enabled if `scripting_enabled` does. Null if that throws. Where `keep_registry_null`,
     /// the registry is null, and the element's keep custom element registry null is set.
-    #[allow(clippy::too_many_arguments, reason = "the steps take all of them")]
     fn web_xml_parser_create_element(
         document: &NodeCell,
         intended_parent: Option<&NodeCell>,

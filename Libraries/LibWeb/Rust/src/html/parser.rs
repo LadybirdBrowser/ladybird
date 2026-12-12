@@ -323,7 +323,6 @@ fn raw_of(string: Option<&ak::Utf16FlyString>) -> usize {
 ///
 /// Tree construction calls this on the main thread with the parser that run() gave it, live nodes and as many live
 /// attributes as it says.
-#[allow(clippy::too_many_arguments, reason = "the signature that tree construction calls")]
 unsafe extern "C" fn create_an_element_for_the_token(
     parser: *mut c_void,
     intended_parent: usize,
