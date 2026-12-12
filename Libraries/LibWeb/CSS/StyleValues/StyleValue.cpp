@@ -293,15 +293,6 @@ bool StyleValue::equals(StyleValue const& other) const
     }
 }
 
-bool StyleValue::has_color() const
-{
-    if (type() == Type::Color)
-        return true;
-    if (type() == Type::Keyword)
-        return as_keyword().has_color();
-    return false;
-}
-
 Optional<Color> StyleValue::to_color(ColorResolutionStyle color_resolution_style) const
 {
     if (type() != Type::Color && type() != Type::Keyword)

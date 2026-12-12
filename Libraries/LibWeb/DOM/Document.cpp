@@ -3398,7 +3398,8 @@ Color Document::theme_color(Layout::BegunRead const& read)
             auto css_value = parse_css_value(context, value, CSS::PropertyID::Color);
 
             // 4. If color is not failure, then return color.
-            if (!css_value.is_null() && css_value->has_color()) {
+            // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
+            if (!css_value.is_null() && (css_value->is_color() || (css_value->is_keyword() && !css_value->is_css_wide_keyword()))) {
                 // The parsed value is no computed one, so it resolves against the root element's style the way that
                 // style computes its own values, lengths included.
                 auto root_element_style_record = html_element() ? html_element()->style_record_identity() : CSS::StyleRecordID {};

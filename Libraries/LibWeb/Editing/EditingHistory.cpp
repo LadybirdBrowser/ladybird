@@ -76,7 +76,8 @@ bool RustEditingHooks::parse_a_css_color(size_t value, DOM::Node* context, u32* 
         *flags |= DOM::RustFFI::CSS_COLOR_IS_CURRENT_COLOR;
     if (color->color_depends_on_context())
         *flags |= DOM::RustFFI::CSS_COLOR_DEPENDS_ON_CONTEXT;
-    if (!color->has_color())
+    // NB: A parsed color property value that is no color is a CSS-wide keyword, or holds var().
+    if (!color->is_color() && (!color->is_keyword() || color->is_css_wide_keyword()))
         return false;
     CSS::ColorResolutionStyle resolution_style;
     if (context) {
