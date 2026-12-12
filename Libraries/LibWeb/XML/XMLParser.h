@@ -28,8 +28,10 @@ enum class PreserveXMLComments : u8 {
 };
 
 extern "C" {
-void web_xml_parser_did_create_element(DOM::Element&, DOM::Document&, bool scripting_enabled, bool has_disabled_attribute);
-void web_xml_parser_element_popped(DOM::Element&, DOM::Document&, bool scripting_enabled);
+void web_xml_parser_did_create_element(DOM::Element&, DOM::Document&, bool has_disabled_attribute);
+void web_xml_parser_media_element_popped(HTML::HTMLMediaElement&);
+void web_xml_parser_perform_a_microtask_checkpoint();
+void web_xml_parser_spin_the_event_loop_until_script_is_ready(DOM::Document&, DOM::Element& script);
 }
 
 // The XML parser, which Rust/src/html/xml_parser.rs runs.
@@ -43,8 +45,7 @@ public:
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup);
 
 private:
-    friend void web_xml_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
-    friend void web_xml_parser_element_popped(DOM::Element&, DOM::Document&, bool);
+    friend void web_xml_parser_did_create_element(DOM::Element&, DOM::Document&, bool);
 
     static Badge<XMLParser> badge() { return {}; }
 };

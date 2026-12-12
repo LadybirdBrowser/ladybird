@@ -50,7 +50,6 @@ public:
     ContentEditableState content_editable_state() const { return static_cast<ContentEditableState>(m_html_element_state & DOM::RustFFI::HTML_ELEMENT_STATE_CONTENT_EDITABLE_MASK); }
 
     Utf16String inner_text();
-    void set_inner_text(Utf16View const&);
 
     GC::Ptr<Element> scroll_parent() const;
 

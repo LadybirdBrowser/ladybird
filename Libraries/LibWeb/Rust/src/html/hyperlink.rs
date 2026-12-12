@@ -68,7 +68,7 @@ const HREF: usize = ak::utf16_short_string_raw("href").expect("href is a short s
 /// The xlink prefix, a short string, which is its own interned string.
 const XLINK: usize = ak::utf16_short_string_raw("xlink").expect("xlink is a short string");
 /// https://infra.spec.whatwg.org/#xlink-namespace
-const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
+pub(crate) const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
 /// The url of an element that creates hyperlinks, and whether setting it invalidates style.
 pub(crate) struct HyperlinkUrl {

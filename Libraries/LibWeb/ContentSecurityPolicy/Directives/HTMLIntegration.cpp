@@ -236,15 +236,10 @@ static MatchResult does_element_match_source_list_for_type_and_source(GC::Ptr<DO
             // 1. If expression is the "'strict-dynamic'" keyword-source:
             if (expression.equals_ignoring_ascii_case(KeywordSources::StrictDynamic.view())) {
                 // 1. If type is "script", and element is not parser-inserted, return "Matches".
-                if (type == Directive::InlineType::Script && element) {
-                    if (auto const* html_script_element = as_if<HTML::HTMLScriptElement>(element.ptr())) {
-                        if (!html_script_element->is_parser_inserted())
-                            return MatchResult::Matches;
-                    } else if (auto const* svg_script_element = as_if<SVG::SVGScriptElement>(element.ptr())) {
-                        if (!svg_script_element->is_parser_inserted())
-                            return MatchResult::Matches;
-                    }
-                }
+                if (type == Directive::InlineType::Script && element
+                    && (is<HTML::HTMLScriptElement>(*element) || is<SVG::SVGScriptElement>(*element))
+                    && !DOM::RustFFI::rust_html_script_element_is_parser_inserted(element.ptr()))
+                    return MatchResult::Matches;
             }
 
             // 2. If expression matches the hash-source grammar:

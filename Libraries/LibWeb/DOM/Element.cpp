@@ -104,7 +104,6 @@
 #include <LibWeb/HTML/HTMLMenuElement.h>
 #include <LibWeb/HTML/HTMLOptGroupElement.h>
 #include <LibWeb/HTML/HTMLOptionElement.h>
-#include <LibWeb/HTML/HTMLScriptElement.h>
 #include <LibWeb/HTML/HTMLSelectElement.h>
 #include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/HTMLStyleElement.h>
@@ -5259,10 +5258,33 @@ bool Element::is_potentially_render_blocking()
     // implicitly potentially render-blocking, which will be defined at the individual elements.
     if (is_implicitly_potentially_render_blocking())
         return true;
+    if (is_html_script_element() && RustFFI::rust_html_script_is_implicitly_potentially_render_blocking(this))
+        return true;
     if (namespace_uri() != Namespace::HTML || !local_name().is_one_of(HTML::TagNames::link, HTML::TagNames::script, HTML::TagNames::style))
         return false;
     auto value = attribute(HTML::AttributeNames::blocking);
     return value.has_value() && blocking_tokens_contain_render(value->utf16_view());
+}
+
+// NB: What the script elements ask of elements, see Rust/src/html/script.rs.
+bool RustFFI::web_dom_element_is_potentially_render_blocking(Node* element)
+{
+    return as<Element>(*element).is_potentially_render_blocking();
+}
+
+bool RustFFI::web_dom_element_is_render_blocking(Node* element)
+{
+    return element->document().is_render_blocking_element(as<Element>(*element));
+}
+
+void RustFFI::web_dom_element_block_rendering(Node* element)
+{
+    as<Element>(*element).block_rendering();
+}
+
+void RustFFI::web_dom_element_unblock_rendering(Node* element)
+{
+    as<Element>(*element).unblock_rendering();
 }
 
 }

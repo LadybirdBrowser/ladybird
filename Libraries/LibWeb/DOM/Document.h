@@ -724,18 +724,6 @@ public:
 
     GC::Ref<Range> create_range();
 
-    void set_pending_parsing_blocking_script(HTML::HTMLOrSVGScriptElement*);
-    HTML::HTMLOrSVGScriptElement* pending_parsing_blocking_script();
-    HTML::HTMLOrSVGScriptElement& take_pending_parsing_blocking_script(Badge<HTML::HTMLParser>);
-    bool has_pending_parsing_blocking_script() const { return m_pending_parsing_blocking_script.ptr(); }
-
-    void add_script_to_execute_when_parsing_has_finished(Badge<HTML::HTMLOrSVGScriptElement>, HTML::HTMLOrSVGScriptElement&);
-    Vector<GC::Ref<Element>>& scripts_to_execute_when_parsing_has_finished() { return m_scripts_to_execute_when_parsing_has_finished; }
-
-    Vector<GC::Ref<Element>>& scripts_to_execute_as_soon_as_possible() { return m_scripts_to_execute_as_soon_as_possible; }
-
-    Vector<GC::Ref<Element>>& scripts_to_execute_in_order_as_soon_as_possible() { return m_scripts_to_execute_in_order_as_soon_as_possible; }
-
     HTML::ScriptRegistry& script_registry() { return m_script_registry; }
     HTML::ScriptRegistry const& script_registry() const { return m_script_registry; }
 
@@ -884,7 +872,6 @@ public:
 
     WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
     u32 throw_on_dynamic_markup_insertion_counter() const { return m_throw_on_dynamic_markup_insertion_counter; }
-    u32 ignore_destructive_writes_counter() const { return m_ignore_destructive_writes_counter; }
     size_t document_write_depth() const { return m_document_write_depth; }
     bool document_write_limit_reached() const { return m_document_write_limit_reached; }
     void set_document_write_depth(size_t depth, bool limit_reached)
@@ -901,7 +888,6 @@ public:
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
     void reset_load_completion_for_open();
     void cancel_parser_completion_for_open();
-    void discard_pending_scripts_for_open();
     void create_script_created_parser();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
@@ -978,12 +964,6 @@ public:
     // Reports the state of the containers of this document's child navigables to the UI process, which forwards it to
     // the processes that host child navigables whose documents are in another process.
     void report_container_state_of_child_navigables();
-
-    GC::Ptr<Element> current_script() const { return m_document_core.current_script; }
-    void set_current_script(Badge<HTML::HTMLOrSVGScriptElement>, GC::Ptr<Element> script) { m_document_core.current_script = script; }
-
-    void increment_ignore_destructive_writes_counter() { m_ignore_destructive_writes_counter++; }
-    void decrement_ignore_destructive_writes_counter() { m_ignore_destructive_writes_counter--; }
 
     Utf16String dump_dom_tree_as_json() const;
 
@@ -2050,16 +2030,6 @@ private:
     bool m_has_been_destroyed { false };
     bool m_observers_consider_document_fully_active { false };
 
-    GC::Ptr<Element> m_pending_parsing_blocking_script;
-
-    Vector<GC::Ref<Element>> m_scripts_to_execute_when_parsing_has_finished;
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#list-of-scripts-that-will-execute-in-order-as-soon-as-possible
-    Vector<GC::Ref<Element>> m_scripts_to_execute_in_order_as_soon_as_possible;
-
-    // https://html.spec.whatwg.org/multipage/scripting.html#set-of-scripts-that-will-execute-as-soon-as-possible
-    Vector<GC::Ref<Element>> m_scripts_to_execute_as_soon_as_possible;
-
     HTML::ScriptRegistry m_script_registry;
 
     QuirksMode m_quirks_mode { QuirksMode::No };
@@ -2157,7 +2127,6 @@ private:
     HTTP::CacheMode m_navigation_cache_mode { HTTP::CacheMode::Default };
     bool m_created_for_a_history_traversal { false };
 
-    u32 m_ignore_destructive_writes_counter { 0 };
     size_t m_document_write_depth { 0 };
     bool m_document_write_limit_reached { false };
 

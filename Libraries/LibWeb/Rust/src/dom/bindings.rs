@@ -84,6 +84,7 @@ use super::node_interface::node_value as node_interface_node_value;
 use super::node_interface::set_node_value as node_interface_set_node_value;
 use super::node_interface::set_text_content as node_interface_set_text_content;
 use super::node_interface::string_or_empty;
+use super::node_interface::string_replace_all as node_interface_string_replace_all;
 use super::node_interface::text_content as node_interface_text_content;
 pub use super::node_mixins::NodeOrString;
 pub use super::node_mixins::NodeOrStringKind;
@@ -2024,10 +2025,11 @@ pub unsafe fn set_radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_v
 ///
 /// # Safety
 ///
-/// The node must be a live HTML script element.
+/// The node must be an HTML script element.
 #[inline(always)]
-pub unsafe fn script_element_force_async(this: &NodeCell) -> bool {
-    script::force_async(this)
+pub unsafe fn script_element_force_async(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::force_async(&mut main_thread, element)
 }
 
 /// Sets the force async of the HTML script element.
@@ -2035,10 +2037,56 @@ pub unsafe fn script_element_force_async(this: &NodeCell) -> bool {
 ///
 /// # Safety
 ///
-/// The node must be a live HTML script element.
+/// The node must be an HTML script element.
 #[inline(always)]
-pub unsafe fn set_script_element_force_async(this: &NodeCell, value: bool) {
-    script::set_force_async(this, value);
+pub unsafe fn set_script_element_force_async(cx: impl OnMainThread, this: &NodeCell, value: bool) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::set_force_async(&mut main_thread, element, value);
+}
+
+/// Sets the script text of `this`, an HTML script element.
+/// https://www.w3.org/TR/trusted-types/#htmlscriptelement-script-text
+///
+/// # Safety
+///
+/// The node must be an HTML script element.
+#[inline(always)]
+pub unsafe fn set_script_element_script_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
+    script::set_script_text(&mut main_thread, element, value);
+}
+
+/// String replaces all with `value` within `this`.
+/// https://dom.spec.whatwg.org/#string-replace-all
+#[inline(always)]
+pub fn string_replace_all(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, parent) = main_thread_and_node(cx, this);
+    // SAFETY: `cx` proves the call runs on the main thread.
+    unsafe {
+        with_rooted_node_list(|list| {
+            node_interface_string_replace_all(&mut main_thread, parent, BorrowedString::of(value), list);
+        });
+    }
+}
+
+/// Whether the pending parsing-blocking script of `this`, a document, is non-null.
+/// https://html.spec.whatwg.org/multipage/scripting.html#pending-parsing-blocking-script
+#[inline(always)]
+pub fn document_has_pending_parsing_blocking_script(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    script::pending_parsing_blocking_script(node(cx, this)).is_some()
+}
+
+/// Discards the scripts that the parser of `this`, a document, left to execute, as document.open() replaces the parser.
+#[inline(always)]
+pub fn document_discard_pending_scripts_for_open(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    script::discard_pending_scripts_for_open(&mut main_thread, document);
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#ignore-destructive-writes-counter
+#[inline(always)]
+pub fn document_ignore_destructive_writes_counter(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    script::ignore_destructive_writes_counter(node(cx, this))
 }
 
 /// https://dom.spec.whatwg.org/#concept-child-text-content

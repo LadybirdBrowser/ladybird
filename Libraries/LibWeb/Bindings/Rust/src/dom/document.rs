@@ -890,10 +890,8 @@ unsafe extern "C" {
     fn web_dom_document_throw_on_dynamic_markup_insertion_counter(document: *mut c_void) -> u32;
     fn web_dom_document_active_parser_was_aborted(document: *mut c_void) -> bool;
     fn web_dom_document_unload_counter(document: *mut c_void) -> u32;
-    fn web_dom_document_ignore_destructive_writes_counter(document: *mut c_void) -> u32;
     fn web_dom_document_document_write_depth(document: *mut c_void, depth: *mut usize, limit_reached: *mut bool);
     fn web_dom_document_set_document_write_depth(document: *mut c_void, depth: usize, limit_reached: bool);
-    fn web_dom_document_has_pending_parsing_blocking_script(document: *mut c_void) -> bool;
     fn web_dom_document_parser(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_active_parser(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_entry_document() -> *mut c_void;
@@ -921,7 +919,6 @@ unsafe extern "C" {
     fn web_dom_document_reset_load_completion_for_open(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_cancel_parser_completion_for_open(document: *mut c_void);
-    fn web_dom_document_discard_pending_scripts_for_open(document: *mut c_void);
     fn web_dom_document_create_script_created_parser(document: *mut c_void);
     fn web_dom_document_update_readiness_to_loading(document: *mut c_void);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
@@ -1689,8 +1686,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     //          parser script runner's pending parsing-blocking and deferred scripts when replacing the parser, and
     //          Gecko cancels pending parser script loads when terminating the parser. Stop discarded scripts from
     //          delaying the replacement document's load event before removing them from the parser's queues.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_discard_pending_scripts_for_open(document_pointer) };
+    dom_bindings::document_discard_pending_scripts_for_open(cx, document.cell());
 
     // 17. Create an HTML parser whose allow declarative shadow roots is document's allow declarative shadow roots, and
     //     associate it with document. This is a script-created parser (meaning that it can be closed by the
@@ -1744,7 +1740,7 @@ pub(crate) fn open_window(
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-close
-pub(crate) fn close(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
     let document_pointer = document_ptr(this);
 
     // 1. If this is an XML document, then throw an "InvalidStateError" DOMException.
@@ -1780,8 +1776,7 @@ pub(crate) fn close(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
 
     // 5. If this's pending parsing-blocking script is not null, then return.
     // NB: LibWeb runs the end once parsing stops.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if unsafe { web_dom_document_has_pending_parsing_blocking_script(document_pointer) } {
+    if dom_bindings::document_has_pending_parsing_blocking_script(cx, this.cell()) {
         // SAFETY: The parser is live, as the stack keeps it, and the bindings run on the main thread.
         unsafe { web_html_parser_run_the_end_when_parsing_stops(parser) };
         return Ok(());
@@ -1805,7 +1800,7 @@ pub(crate) fn close(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
     //     outermost invocation of the parser reaches the explicit "EOF" character once that script is done.
     // SAFETY: The document and the parser are live, and the bindings run on the main thread.
     if unsafe {
-        web_dom_document_has_pending_parsing_blocking_script(document_pointer) || web_html_parser_is_paused(parser)
+        dom_bindings::document_has_pending_parsing_blocking_script(cx, this.cell()) || web_html_parser_is_paused(parser)
     } {
         // SAFETY: The parser is live, as the stack keeps it, and the bindings run on the main thread.
         unsafe { web_html_parser_run_the_end_when_parsing_stops(parser) };
@@ -1928,7 +1923,7 @@ fn run_the_document_write_steps_from_step_9(
         // SAFETY: The node is a live document, and the bindings run on the main thread.
         if unsafe {
             web_dom_document_unload_counter(document_pointer) > 0
-                || web_dom_document_ignore_destructive_writes_counter(document_pointer) > 0
+                || dom_bindings::document_ignore_destructive_writes_counter(cx, document.cell()) > 0
         } {
             return Ok(());
         }
@@ -1950,8 +1945,7 @@ fn run_the_document_write_steps_from_step_9(
     //     point at a time, processing resulting tokens as they are emitted, and stopping when the tokenizer reaches
     //     the insertion point or when the processing of the tokenizer is aborted by the tree construction stage (this
     //     can happen if a script end tag token is emitted by the tokenizer).
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    if !unsafe { web_dom_document_has_pending_parsing_blocking_script(document_pointer) } {
+    if !dom_bindings::document_has_pending_parsing_blocking_script(cx, document.cell()) {
         // SAFETY: The document is live and has a parser, and the bindings run on the main thread.
         unsafe { web_html_parser_run(web_dom_document_parser(document_pointer), true) };
     }

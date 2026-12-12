@@ -844,11 +844,17 @@ impl DocumentCore {
 
     /// The script element that the document's currentScript returns.
     #[inline(always)]
-    pub(super) fn current_script(&self) -> Option<NodeRef> {
+    pub(crate) fn current_script(&self) -> Option<NodeRef> {
         // SAFETY: The document keeps its current script alive.
         self.current_script
             .get()
             .map(|element| unsafe { NodeRef::from_pointer(element) })
+    }
+
+    /// Sets the script element that the document's currentScript returns, or none.
+    #[inline(always)]
+    pub(crate) fn set_current_script(&self, script: Option<NodeRef>) {
+        self.current_script.set(script.map(|script| script.pointer()));
     }
 
     #[inline(always)]

@@ -208,16 +208,6 @@ bool HTMLElement::is_focusable() const
         && meets_focusable_area_rendering_requirements();
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#set-the-inner-text-steps
-// NB: libweb_rust runs the steps, see Rust/src/html/inner_text.rs.
-void HTMLElement::set_inner_text(Utf16View const& text)
-{
-    if (text.has_latin1_storage())
-        DOM::RustFFI::rust_html_set_the_inner_text_steps(this, text.latin1_span().data(), nullptr, text.length_in_code_units());
-    else
-        DOM::RustFFI::rust_html_set_the_inner_text_steps(this, nullptr, reinterpret_cast<u16 const*>(text.utf16_span().data()), text.length_in_code_units());
-}
-
 static bool is_table_row_box(Layout::Node const& node)
 {
     auto const* box = as_if<Layout::NodeWithStyle>(node);
