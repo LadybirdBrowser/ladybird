@@ -293,7 +293,8 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
 
     // AD-HOC: While the navigable is handed to another page, continue against the document activated next.
     if (m_handoff.has_value()) {
-        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source), started_in_browser_ui });
+        auto blob_url = BlobURLHandle::for_url(blob_url_store(), url);
+        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source), started_in_browser_ui, move(blob_url) });
         return;
     }
 
