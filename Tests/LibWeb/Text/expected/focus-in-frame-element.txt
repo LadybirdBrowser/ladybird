@@ -1,0 +1,3 @@
+active element of the frameset document: FRAME
+frame document has focus: true
+focus events when focused again: 0
