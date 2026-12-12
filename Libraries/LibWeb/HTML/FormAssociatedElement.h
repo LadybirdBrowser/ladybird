@@ -204,11 +204,6 @@ public:
     // NB: Edits that script makes with execCommand() reveal the cursor in the next rendering update instead of right
     //     away, so that a run of them lays out the text control once instead of after each edit. A pending reveal is
     //     made right away if the control loses focus or script moves its selection before that rendering update.
-    enum class CursorRevealAfterEdit : u8 {
-        Immediately,
-        InNextRenderingUpdate,
-    };
-    void set_cursor_reveal_after_edit(CursorRevealAfterEdit reveal) { set_text_control_flag(DOM::RustFFI::TEXT_CONTROL_CURSOR_REVEAL_IN_NEXT_RENDERING_UPDATE, reveal == CursorRevealAfterEdit::InNextRenderingUpdate); }
     void reveal_cursor_if_pending();
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.

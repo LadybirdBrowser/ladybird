@@ -1128,7 +1128,7 @@ void EventLoop::update_the_rendering()
             navigable->end_scroll_sequences_that_completed_since_the_last_frame();
         }
         // AD-HOC: A text control that script edited reveals its cursor now, once for all of the edits. See the note
-        //         at FormAssociatedTextControlElement::CursorRevealAfterEdit.
+        //         at FormAssociatedTextControlElement::reveal_cursor_if_pending().
         if (auto* text_control = as_if<FormAssociatedTextControlElement>(document->focused_area().ptr()))
             text_control->reveal_cursor_if_pending();
         document->run_the_scroll_steps(frame_timestamp);
