@@ -24,7 +24,7 @@
         const topUrl = await page(
             "top",
             "top.executescript.localhost",
-            `<title>Injected top</title><script>var pageGlobal = 1; onload = () => opener.postMessage("${id} loaded", "*")<\/script><iframe src="${frameUrl}"></iframe><iframe src="${otherUrl}"></iframe>`
+            `<title>Injected top</title><script>var pageGlobal = 1; internals.insertCSS("body { background-color: rgb(4, 5, 6) }", "author"); onload = () => opener.postMessage("${id} loaded", "*")<\/script><iframe src="${frameUrl}"></iframe><iframe src="${otherUrl}"></iframe>`
         );
 
         const loaded = new Promise(resolve => {
