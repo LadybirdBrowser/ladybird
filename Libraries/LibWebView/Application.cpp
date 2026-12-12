@@ -952,10 +952,15 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
         close_extension_popup(owner_view_id);
     m_extension_registry->unload(*extension);
     ExtensionWebRequests::listeners_may_have_changed();
-    // NB: A page of the extension cannot keep its tab open with a beforeunload handler, as it could no longer work.
+    // NB: A page of the extension cannot keep its tab open, with a beforeunload handler or with a script that does not
+    //     stop, as it could no longer work. The tab goes at once, and its page closes without a prompt to unload, or is
+    //     made to exit after a while.
     for (auto const& view : tabs_to_close) {
-        if (view)
-            view->prepare_for_close_without_prompting()();
+        if (!view)
+            continue;
+        view->prepare_for_close_without_prompting()();
+        if (view && view->on_close)
+            view->on_close();
     }
     extensions_did_change();
     return {};

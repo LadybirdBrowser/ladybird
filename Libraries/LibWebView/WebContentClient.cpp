@@ -1052,6 +1052,10 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(result.is_error() ? result.release_error() : String {});
             return;
         }
+        if (action == "beforeunload-prompted"sv) {
+            answer(WebContentPage::has_requested_before_unload_prompt_for_testing(argument) ? "true"_string : "false"_string);
+            return;
+        }
         auto directory = action == "load"sv ? Application::the().test_extension_directory(argument) : Optional<ByteString> {};
         if (!directory.has_value()) {
             answer("No test extension has that name"_string);
