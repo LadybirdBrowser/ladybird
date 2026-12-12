@@ -438,6 +438,9 @@ impl LayoutStyle {
             target.z_index = box_values.z_index;
             target.vertical_align = box_values.vertical_align.clone();
             target.baseline_source = box_values.baseline_source;
+            // NB: The wrapper contains the paint of the table in place of the table box, since the captions are
+            //     children of the table box that lie outside it, and are clipped along with the table.
+            target.paint_containment = box_values.paint_containment;
         });
         self.set_reset_bits(self.with_position_float_clear_of(source.payloads.reset_bits()));
         let misc_layout = source.group::<MiscLayoutValues>();
@@ -446,6 +449,8 @@ impl LayoutStyle {
             target.break_before = misc_layout.break_before;
             target.break_after = misc_layout.break_after;
             target.break_inside = misc_layout.break_inside;
+            // NB: The clip of the paint containment the wrapper takes from the table extends as far as the table's.
+            target.overflow_clip_margin = misc_layout.overflow_clip_margin.clone();
         });
         self.copy_table_properties(source);
     }
@@ -535,6 +540,7 @@ impl LayoutStyle {
             target.z_index = initial.z_index;
             target.vertical_align = initial.vertical_align.clone();
             target.baseline_source = initial.baseline_source;
+            target.paint_containment = initial.paint_containment;
         });
         let transform_style = self.group::<TransformValues>().transform_style;
         self.copy_table_properties(&defaults);
