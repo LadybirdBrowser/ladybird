@@ -15,6 +15,7 @@ use core::cell::Cell;
 use libgc_api::Trace;
 
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::cssom_view::{LayoutMetric, offset_size};
 use crate::dom::element::Element;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
@@ -365,17 +366,23 @@ pub(crate) fn run_frame(main_thread: &mut MainThread<'_>, marquee: NodeRef, gene
     let (container_extent, mover_extent) = match core.extents.get() {
         Some(extents) => extents,
         None => {
-            let extents = if direction.is_vertical() {
-                (
-                    hooks::marquee_step(main_thread, marquee, MarqueeStep::ContainerHeight, 0.0, 0),
-                    hooks::marquee_step(main_thread, marquee, MarqueeStep::MoverHeight, 0.0, 0),
-                )
-            } else {
-                (
-                    hooks::marquee_step(main_thread, marquee, MarqueeStep::ContainerWidth, 0.0, 0),
-                    hooks::marquee_step(main_thread, marquee, MarqueeStep::MoverWidth, 0.0, 0),
-                )
+            // The internal shadow tree holds its style, then the container, which holds the mover. The sizes leave out
+            // transforms, as the translation of the mover does.
+            let container = || {
+                marquee
+                    .shadow_root()
+                    .and_then(|shadow_root| shadow_root.first_child())
+                    .and_then(|style| style.next_sibling())
+                    .expect("a marquee that runs has its internal shadow tree")
             };
+            let mover = || container().first_child().expect("the container holds the mover");
+            let metric = if direction.is_vertical() {
+                LayoutMetric::OffsetHeight
+            } else {
+                LayoutMetric::OffsetWidth
+            };
+            let container_extent = f64::from(offset_size(main_thread, container(), metric));
+            let extents = (container_extent, f64::from(offset_size(main_thread, mover(), metric)));
             core.extents.set(Some(extents));
             extents
         }

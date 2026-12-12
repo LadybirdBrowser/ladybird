@@ -355,7 +355,7 @@ fn client_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: Layou
 
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetwidth
 /// https://drafts.csswg.org/cssom-view/#dom-htmlelement-offsetheight
-fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
+pub(crate) fn offset_size(main_thread: &mut MainThread<'_>, element: NodeRef, metric: LayoutMetric) -> i32 {
     let is_width = metric == LayoutMetric::OffsetWidth;
 
     // NOTE: Ensure that layout is up-to-date before looking at metrics.

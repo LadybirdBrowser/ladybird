@@ -4372,7 +4372,7 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static double marquee_step(Node* marquee, RustFFI::MarqueeStep step, double value, u64 generation)
+    static void marquee_step(Node* marquee, RustFFI::MarqueeStep step, double value, u64 generation)
     {
         auto& element = as<HTML::HTMLElement>(*marquee);
         auto& document = element.document();
@@ -4404,33 +4404,24 @@ public:
             MUST(mover->append_child(MUST(create_element(document, HTML::TagNames::slot, Namespace::HTML))));
             MUST(container->append_child(mover));
             MUST(shadow_root->append_child(container));
-            return 0;
+            return;
         }
-        // The sizes leave out transforms, as the translation of the mover does.
-        case RustFFI::MarqueeStep::ContainerWidth:
-            return RustFFI::rust_dom_element_layout_metric(&container(), RustFFI::LayoutMetric::OffsetWidth);
-        case RustFFI::MarqueeStep::ContainerHeight:
-            return RustFFI::rust_dom_element_layout_metric(&container(), RustFFI::LayoutMetric::OffsetHeight);
-        case RustFFI::MarqueeStep::MoverWidth:
-            return RustFFI::rust_dom_element_layout_metric(&mover(), RustFFI::LayoutMetric::OffsetWidth);
-        case RustFFI::MarqueeStep::MoverHeight:
-            return RustFFI::rust_dom_element_layout_metric(&mover(), RustFFI::LayoutMetric::OffsetHeight);
         case RustFFI::MarqueeStep::MoveHorizontally:
             mover().set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("translate: {}px", value));
-            return 0;
+            return;
         case RustFFI::MarqueeStep::MoveVertically:
             mover().set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("translate: 0 {}px", value));
-            return 0;
+            return;
         case RustFFI::MarqueeStep::ResetPosition:
             if (element.shadow_root())
                 mover().remove_attribute(HTML::AttributeNames::style);
-            return 0;
+            return;
         case RustFFI::MarqueeStep::ScheduleFrame:
             document.schedule_marquee_frame(element, generation);
-            return 0;
+            return;
         case RustFFI::MarqueeStep::CancelFrame:
             document.cancel_marquee_frame(element);
-            return 0;
+            return;
         }
         VERIFY_NOT_REACHED();
     }
