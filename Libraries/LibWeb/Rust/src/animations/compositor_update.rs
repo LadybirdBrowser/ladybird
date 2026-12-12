@@ -17,19 +17,36 @@ use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiComposito
 use super::keyframes::{KeyframeSet, KeyframeValue};
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
 use super::timing::{AnimationEffectPhase, AnimationPlayState, TimeValueType};
+use crate::css::css_enums::{overflow, positioning};
+use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelSize};
 use crate::css::property_metadata::property_id;
+use crate::css::selector::{PseudoElementType, pseudo_element_from_ffi};
+use crate::dom::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
+use crate::dom::box_description::dom_node_of_row;
+use crate::dom::cssom_view::document_element;
+use crate::dom::element::as_element;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::units_equal_ascii;
 use crate::fast_hash::{FastMap, FastSet};
+use crate::html::title::body_element;
 use crate::layout::node_data::{NodeFlag, NodeSlotId};
+use crate::layout::node_facts;
+use crate::painting::client_rects::bounding_client_rect;
 use crate::painting::ffi::background_color_can_be_compositor_animated;
 use crate::painting::host::{
     FfiCompositorAnimationBuildOutcome, FfiCompositorAnimationHost, FfiCompositorAnimationRequest,
     FfiCompositorAnimationTiming, FfiVisualAnimationTargetKind, TARGETED_TRANSFORM_PROPERTY_ROTATE,
     TARGETED_TRANSFORM_PROPERTY_SCALE, TARGETED_TRANSFORM_PROPERTY_TRANSFORM, TARGETED_TRANSFORM_PROPERTY_TRANSLATE,
 };
+use crate::painting::paint_read::{GeometryRead as _, PaintRead};
+use crate::painting::style_queries;
+use crate::painting::viewport_mapping::FfiViewportMapping;
 use crate::painting::visual_animation_builder::{
     CompositorAnimationEffectState, Host, Request, effect_only_translates_horizontally, effect_transform_preserves_axes,
 };
 use crate::render_state::{BegunRead, DocumentHost};
+use crate::stage::MainThread;
 use libcompositing_rust::easing::Easing;
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -67,20 +84,14 @@ pub struct FfiCompositorAnimationPreparation {
     pub checked: bool,
 }
 
-/// What the host proves of a paint-only effect, as far as its properties go.
-#[repr(C)]
-pub struct FfiOffscreenPaintQuery {
-    pub targets_only_opacity: bool,
-    pub targets_opacity: bool,
+/// What a paint-only effect animates, as far as proving its target offscreen goes.
+struct OffscreenPaintQuery {
+    targets_only_opacity: bool,
+    targets_opacity: bool,
     /// Whether nothing the effect animates paints outside the border box of the target.
-    pub paint_stays_within_border_box: bool,
+    paint_stays_within_border_box: bool,
     /// Whether the effect animates only properties that SVG descendants of the target cannot paint elsewhere.
-    pub can_include_svg_descendants: bool,
-    /// Whether the box `layout_node` or the element `element` of an ancestor of the target has an animation that can
-    /// move or expand its paint, with `context`.
-    pub context: *const c_void,
-    pub ancestor_animation_moves_paint:
-        unsafe extern "C" fn(context: *const c_void, layout_node: NodeSlotId, element: *mut c_void) -> bool,
+    can_include_svg_descendants: bool,
 }
 
 /// A target of an in-effect transform animation, which an observation of a transformed subtree tells apart.
@@ -104,12 +115,17 @@ pub struct FfiTransformObservationQuery {
         unsafe extern "C" fn(context: *const c_void, layout_node: NodeSlotId) -> bool,
 }
 
+crate::stage::main_thread_ffi_entries!();
+
 /// What the host answers and does for an update of a document's compositor animations, with `context`.
 #[repr(C)]
 pub struct FfiCompositorUpdateHost {
     pub context: *mut c_void,
     pub document_host: *const DocumentHost,
     pub read: *const BegunRead,
+    /// The size of the document's viewport, and the mapping of its viewport, which the host keeps current.
+    pub viewport_size: FfiCssPixelSize,
+    pub viewport_mapping: *const FfiViewportMapping<'static>,
     pub force_dark_applies: bool,
     pub has_throttled_animation_style_update: bool,
     pub time_origin: f64,
@@ -131,8 +147,6 @@ pub struct FfiCompositorUpdateHost {
         request: *mut c_void,
         keyframe_host: *mut c_void,
     ) -> bool,
-    pub paint_is_offscreen:
-        unsafe extern "C" fn(context: *mut c_void, target: FfiCompositorTarget, query: &FfiOffscreenPaintQuery) -> bool,
     pub transform_affects_intersection_observation: unsafe extern "C" fn(
         context: *mut c_void,
         animated_target: NonNull<c_void>,
@@ -371,6 +385,7 @@ impl ForcedCompositorFrames {
 struct Pass<'a> {
     host: &'a FfiCompositorUpdateHost,
     document_host: &'a DocumentHost,
+    main_thread: RefCell<MainThread<'a>>,
     read: &'a BegunRead,
     frames_kept_by_last_pass: ForcedCompositorFrames,
     kept_frames: RefCell<ForcedCompositorFrames>,
@@ -710,7 +725,7 @@ impl Pass<'_> {
                 _ => return false,
             }
         }
-        let query = FfiOffscreenPaintQuery {
+        let query = OffscreenPaintQuery {
             targets_only_opacity: facts
                 .properties()
                 .iter()
@@ -721,37 +736,209 @@ impl Pass<'_> {
                 .properties()
                 .iter()
                 .all(|&property| matches!(property, property_id::OPACITY | property_id::FILTER)),
-            context: std::ptr::from_ref(self).cast(),
-            ancestor_animation_moves_paint,
         };
+        self.paint_is_offscreen(target, &query)
+    }
+
+    /// Whether the box `layout_node` of an ancestor of a target, whose element is `element`, has an animation that can
+    /// move or expand its paint.
+    fn ancestor_animation_moves_paint(&self, layout_node: NodeSlotId, element: Option<NodeRef>) -> bool {
+        if self
+            .in_effect_transform_effects_by_layout_node
+            .contains_key(&layout_node)
+        {
+            return true;
+        }
+        let Some(element) = element.filter(|element| element.is_element()) else {
+            return false;
+        };
+        let target = FfiCompositorTarget {
+            element: NonNull::from(element.cell()).cast(),
+            has_pseudo_element: false,
+            pseudo_element: 0,
+        };
+        self.competing(&target)
+            .is_some_and(|effects| effects.filter.winner.is_some())
+    }
+
+    /// Whether the paint of `target` that an effect animates as `query` says is offscreen, so the effect cannot show.
+    fn paint_is_offscreen(&self, target: FfiCompositorTarget, query: &OffscreenPaintQuery) -> bool {
+        if target.has_pseudo_element
+            && !matches!(
+                pseudo_element_from_ffi(target.pseudo_element),
+                PseudoElementType::Before | PseudoElementType::After
+            )
+        {
+            return false;
+        }
+        let mut main_thread = self.main_thread.borrow_mut();
+        // SAFETY: The target of an effect is a live element.
+        let element = unsafe { NodeRef::from_cell(target.element.cast().as_ref(), &main_thread) };
+        let document = element.document();
+        let namespace_is = |namespace| {
+            as_element(&main_thread, element)
+                .namespace()
+                .is_some_and(|value| units_equal_ascii(value.units(), namespace))
+        };
+        let is_svg_target = namespace_is(SVG_NAMESPACE);
+        if (!is_svg_target && !namespace_is(HTML_NAMESPACE))
+            || document_element(document) == Some(element)
+            || body_element(document) == Some(element)
+        {
+            return false;
+        }
+        if is_svg_target && !query.targets_only_opacity {
+            return false;
+        }
         // SAFETY: The host answers synchronously.
-        unsafe { (self.host.paint_is_offscreen)(self.host.context, target, &query) }
+        if query.targets_opacity && unsafe { (self.host.visibility_is_observed)(self.host.context, target.element) } {
+            return false;
+        }
+        let mut paint_stays_within_border_box = query.paint_stays_within_border_box;
+
+        let Some(layout_node) = self.layout_node(target) else {
+            return false;
+        };
+        let snapshot = self.document_host.fresh_rows(self.read);
+        self.document_host.read_rows(self.read, false, |rows| {
+            if !rows.node_kind_if_live(layout_node).is_some_and(node_facts::kind_is_box) {
+                return false;
+            }
+
+            // NB: SVG resources and referenced subtrees can be painted outside their own ancestor clips.
+            //     Restrict this proof to unreferenced graphics in an ordinary SVG tree.
+            let svg_element_can_be_painted_elsewhere = |main_thread: &MainThread<'_>, element: NodeRef| {
+                let element = as_element(main_thread, element);
+                element.id().is_some()
+                    || ![
+                        "svg", "g", "circle", "ellipse", "rect", "path", "line", "polygon", "polyline",
+                    ]
+                    .iter()
+                    .any(|name| units_equal_ascii(element.local_name().units(), name))
+            };
+            let is_svg_element = |node: NodeRef| node.class_id().is_a(NodeClassId::SVGElement);
+            let mut ancestor = Some(element);
+            while let Some(node) = ancestor {
+                if is_svg_element(node) && svg_element_can_be_painted_elsewhere(&main_thread, node) {
+                    return false;
+                }
+                ancestor = node.parent_or_shadow_host();
+            }
+            let has_children = |slot| rows.node_first_child_if_live(slot).is_some();
+            if is_svg_target && has_children(layout_node) {
+                return false;
+            }
+
+            // NB: A descendant can explicitly inherit even a normally non-inherited paint property. Reject
+            //     content that can escape ancestor clips or be rendered elsewhere through SVG references.
+            let mut descendant = Some(layout_node);
+            while let Some(slot) = descendant {
+                descendant = next_in_subtree(rows, slot, layout_node);
+                let Some(kind) = rows
+                    .node_kind_if_live(slot)
+                    .filter(|&kind| !node_facts::kind_is_text(kind))
+                else {
+                    continue;
+                };
+                if node_facts::kind_is_svg_box(kind) {
+                    let dom_node = dom_node_of_row(&mut main_thread, document, &snapshot, slot);
+                    if !query.can_include_svg_descendants
+                        || !dom_node.is_some_and(|node| {
+                            is_svg_element(node) && !svg_element_can_be_painted_elsewhere(&main_thread, node)
+                        })
+                    {
+                        return false;
+                    }
+                }
+                let style = rows.node_style_if_live(slot);
+                if style.is_some_and(|style| style.position() == positioning::FIXED)
+                    || (slot != layout_node && style.is_some_and(|style| style.is_absolutely_positioned()))
+                {
+                    return false;
+                }
+            }
+
+            let viewport_bounds =
+                CssPixelRect::from_location_and_size(CssPixelPoint::default(), self.host.viewport_size.into());
+            // SAFETY: The host keeps the mapping live for the pass.
+            let viewport_mapping = unsafe { &*self.host.viewport_mapping }.resolve();
+            let bounds_in_viewport = |slot| bounding_client_rect(rows, slot, &viewport_mapping.mapping());
+            let mut containing_blocks = FastSet::default();
+            let mut container = rows.node_containing_block_if_live(layout_node);
+            while let Some(slot) = container {
+                containing_blocks.insert(slot);
+                container = rows.node_containing_block_if_live(slot);
+            }
+
+            let mut visible_bounds = viewport_bounds;
+            let mut ancestor = Some(layout_node);
+            while let Some(slot) = ancestor {
+                ancestor = rows.node_parent_if_live(slot);
+                let style = rows.node_style_if_live(slot);
+                let can_move_or_expand_paint = style.is_some_and(|style| {
+                    style_queries::has_css_transform(rows, slot, style)
+                        || style.transform().has_perspective
+                        || style_queries::is_sticky_position(style)
+                        || style_queries::handle_value(&style.effects().filter.filter_list).is_some()
+                }) || self
+                    .ancestor_animation_moves_paint(slot, dom_node_of_row(&mut main_thread, document, &snapshot, slot));
+                if can_move_or_expand_paint {
+                    // NB: A transform or filter outside a clip can bring its paint into view. A later, outer clip
+                    //     can still prove that the entire transformed or filtered subtree remains offscreen.
+                    visible_bounds = viewport_bounds;
+                    paint_stays_within_border_box = false;
+                    continue;
+                }
+                let Some(style) = style else {
+                    continue;
+                };
+                if !containing_blocks.contains(&slot)
+                    || rows.node_kind_if_live(slot).is_some_and(node_facts::kind_is_svg_box)
+                {
+                    continue;
+                }
+                if style.overflow_x() == overflow::VISIBLE || style.overflow_y() == overflow::VISIBLE {
+                    continue;
+                }
+                if style.overflow_x() == overflow::CLIP || style.overflow_y() == overflow::CLIP {
+                    let margin = &style.misc_layout().overflow_clip_margin;
+                    if [&margin.top, &margin.right, &margin.bottom, &margin.left]
+                        .iter()
+                        .any(|side| side.offset != CssPixels::from_raw(0))
+                    {
+                        continue;
+                    }
+                }
+                visible_bounds = visible_bounds.intersected(bounds_in_viewport(slot));
+            }
+            if visible_bounds.is_empty() {
+                return true;
+            }
+
+            // NB: Otherwise, only a leaf box with bounded paint can be proven invisible from its own bounds.
+            let bounds = bounds_in_viewport(layout_node);
+            let intersects = bounds.left() < visible_bounds.right()
+                && visible_bounds.left() < bounds.right()
+                && bounds.top() < visible_bounds.bottom()
+                && visible_bounds.top() < bounds.bottom();
+            paint_stays_within_border_box && !has_children(layout_node) && !intersects
+        })
     }
 }
 
-unsafe extern "C" fn ancestor_animation_moves_paint(
-    context: *const c_void,
-    layout_node: NodeSlotId,
-    element: *mut c_void,
-) -> bool {
-    // SAFETY: The pass hands the host itself as the context, for the call it makes.
-    let pass = unsafe { &*context.cast::<Pass>() };
-    if pass
-        .in_effect_transform_effects_by_layout_node
-        .contains_key(&layout_node)
-    {
-        return true;
+/// The row after `slot` in a preorder walk of the subtree of `root`, if any.
+fn next_in_subtree(rows: &impl PaintRead, slot: NodeSlotId, root: NodeSlotId) -> Option<NodeSlotId> {
+    if let Some(child) = rows.node_first_child_if_live(slot) {
+        return Some(child);
     }
-    let Some(element) = NonNull::new(element) else {
-        return false;
-    };
-    let target = FfiCompositorTarget {
-        element,
-        has_pseudo_element: false,
-        pseudo_element: 0,
-    };
-    pass.competing(&target)
-        .is_some_and(|effects| effects.filter.winner.is_some())
+    let mut node = slot;
+    while node != root {
+        if let Some(sibling) = rows.node_next_sibling_if_live(node) {
+            return Some(sibling);
+        }
+        node = rows.node_parent_if_live(node)?;
+    }
+    None
 }
 
 unsafe extern "C" fn transform_animations_preserve_axes(context: *const c_void, layout_node: NodeSlotId) -> bool {
@@ -833,10 +1020,13 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
         // SAFETY: The host answers synchronously.
         unsafe { function(host.context) }
     };
+    // SAFETY: Guaranteed by the caller.
+    let document_host = unsafe { &*host.document_host };
     let mut pass = Pass {
         host,
+        document_host,
         // SAFETY: Guaranteed by the caller.
-        document_host: unsafe { &*host.document_host },
+        main_thread: RefCell::new(unsafe { main_thread(document_host) }),
         // SAFETY: Guaranteed by the caller.
         read: unsafe { &*host.read },
         // SAFETY: Guaranteed by the caller.

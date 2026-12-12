@@ -3956,6 +3956,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // A keyframe set notes the attributes its values read through the document's host, and a scroll timeline measures
     // the boxes it follows there.
     declare_document_host_of_layout_header(&mut animations_config);
+    // A compositor animation update maps paint through the viewport the layout header describes.
+    expose_css_pixel_types_as_web_types(&mut animations_config);
+    animations_config.export.exclude.push("FfiViewportMapping".to_string());
+    animations_config.export.rename.insert(
+        "FfiViewportMapping".to_string(),
+        "Web::Layout::RustFFI::FfiViewportMapping".to_string(),
+    );
+    animations_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::Layout::RustFFI { struct FfiViewportMapping; }");
     animations_config.export.exclude.push("NodeSlotId".to_string());
     animations_config
         .export

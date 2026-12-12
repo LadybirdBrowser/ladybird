@@ -9,8 +9,8 @@
 
 use ak::Utf16StringUnits;
 
-use super::attributes::HTML_NAMESPACE;
 use super::attributes::synchronize_attribute;
+use super::attributes::{HTML_NAMESPACE, SVG_NAMESPACE};
 use super::hooks;
 use super::hooks::HtmlSerializationStep;
 use super::node::NodeCell;
@@ -30,7 +30,6 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
-const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 const XLINK_NAMESPACE: &str = "http://www.w3.org/1999/xlink";
 
 /// Appends the ASCII string `ascii` to `markup`.

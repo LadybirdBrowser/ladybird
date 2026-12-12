@@ -91,6 +91,7 @@ crate::stage::main_thread_ffi_entries!(without_host);
 
 /// https://infra.spec.whatwg.org/#html-namespace
 pub(crate) const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
+pub(crate) const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
 
 /// A qualified name to look an attribute up by.
 #[derive(Clone, Copy)]

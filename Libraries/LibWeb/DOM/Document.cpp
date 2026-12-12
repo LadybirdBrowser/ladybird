@@ -8564,7 +8564,6 @@ struct CompositorAnimationUpdatePass {
 
     static void const* resolved_keyframe_value(void* context, u16 property_id, void const* declared_value);
     static bool prepare_compositor_animation(void* context, Animations::RustFFI::FfiCompositorAnimationPreparation const* preparation, void* request, void* keyframe_host);
-    static bool paint_is_offscreen(void* context, Animations::RustFFI::FfiCompositorTarget target, Animations::RustFFI::FfiOffscreenPaintQuery const* query);
     static bool transform_affects_intersection_observation(void* context, void* animated_target, Animations::RustFFI::FfiTransformObservationQuery const* query, bool* requires_main_thread_sampling);
 
     static bool transform_subtree_is_clipped_outside_viewport(void* context, void* element)
@@ -8726,109 +8725,6 @@ bool CompositorAnimationUpdatePass::prepare_compositor_animation(void* context, 
         .resolved_keyframe_value = resolved_keyframe_value,
     };
     return true;
-}
-
-bool CompositorAnimationUpdatePass::paint_is_offscreen(void* context, Animations::RustFFI::FfiCompositorTarget ffi_target, Animations::RustFFI::FfiOffscreenPaintQuery const* query)
-{
-    auto& pass = of(context);
-    auto& document = *pass.document;
-    auto abstract_target = target_of(ffi_target);
-    auto& target = abstract_target.element();
-    bool is_svg_target = target.namespace_uri() == Namespace::SVG;
-    if (abstract_target.pseudo_element().has_value()
-        && !first_is_one_of(*abstract_target.pseudo_element(), CSS::PseudoElement::Before, CSS::PseudoElement::After))
-        return false;
-    if ((!is_svg_target && target.namespace_uri() != Namespace::HTML)
-        || target.is_document_element() || &target == document.body())
-        return false;
-    if (is_svg_target && !query->targets_only_opacity)
-        return false;
-    if (query->targets_opacity && pass.elements_with_visibility_observation_descendants.contains(target))
-        return false;
-    bool paint_stays_within_border_box = query->paint_stays_within_border_box;
-
-    auto const* layout_node = abstract_target.unsafe_layout_node(pass.read);
-    if (!layout_node || !layout_node->is_box())
-        return false;
-
-    // NB: SVG resources and referenced subtrees can be painted outside their own ancestor clips.
-    //     Restrict this proof to unreferenced graphics in an ordinary SVG tree.
-    auto svg_element_can_be_painted_elsewhere = [](SVG::SVGElement const& element) {
-        return element.id().has_value()
-            || !element.local_name().is_one_of(SVG::TagNames::svg, SVG::TagNames::g,
-                SVG::TagNames::circle, SVG::TagNames::ellipse, SVG::TagNames::rect,
-                SVG::TagNames::path, SVG::TagNames::line, SVG::TagNames::polygon, SVG::TagNames::polyline);
-    };
-    for (auto const* ancestor = static_cast<Node const*>(&target); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        auto const* element = as_if<SVG::SVGElement>(ancestor);
-        if (element && svg_element_can_be_painted_elsewhere(*element))
-            return false;
-    }
-    if (is_svg_target && layout_node->has_children())
-        return false;
-
-    // NB: A descendant can explicitly inherit even a normally non-inherited paint property. Reject
-    //     content that can escape ancestor clips or be rendered elsewhere through SVG references.
-    bool subtree_can_escape = false;
-    layout_node->for_each_in_inclusive_subtree_of_type<Layout::NodeWithStyle>([&](auto const& descendant) {
-        if (descendant.is_svg_box()) {
-            auto const* element = as_if<SVG::SVGElement>(descendant.dom_node());
-            if (!query->can_include_svg_descendants || !element || svg_element_can_be_painted_elsewhere(*element)) {
-                subtree_can_escape = true;
-                return TraversalDecision::Break;
-            }
-        }
-        if (descendant.is_fixed_position()
-            || (&descendant != layout_node && descendant.is_absolutely_positioned())) {
-            subtree_can_escape = true;
-            return TraversalDecision::Break;
-        }
-        return TraversalDecision::Continue;
-    });
-    if (subtree_can_escape)
-        return false;
-
-    auto viewport_bounds = CSSPixelRect { { 0, 0 }, document.viewport_rect().size() };
-    auto const& viewport_mapping = pass.viewport_mapping;
-    auto bounds_in_viewport = [&](Layout::Node const& node) -> CSSPixelRect {
-        CSSPixelRect rect;
-        Layout::RustFFI::layout_script_bounding_client_rect(
-            node.document_host(), Layout::Node::slot_id(&node), viewport_mapping, &rect);
-        return rect;
-    };
-    HashTable<Layout::Node const*> containing_blocks;
-    for (auto const* container = layout_node->containing_block(); container; container = container->containing_block())
-        containing_blocks.set(container);
-
-    auto visible_bounds = viewport_bounds;
-    for (auto const* ancestor = layout_node; ancestor; ancestor = ancestor->parent()) {
-        bool can_move_or_expand_paint = Layout::RustFFI::layout_row_has_css_transform(ancestor->document_host(), Layout::Node::slot_id(ancestor)) || ancestor->perspective().has_value()
-            || ancestor->is_sticky_position() || ancestor->filter().has_filters()
-            || query->ancestor_animation_moves_paint(query->context, Layout::Node::slot_id(ancestor), const_cast<Element*>(as_if<Element>(ancestor->dom_node())));
-        if (can_move_or_expand_paint) {
-            // NB: A transform or filter outside a clip can bring its paint into view. A later, outer clip
-            //     can still prove that the entire transformed or filtered subtree remains offscreen.
-            visible_bounds = viewport_bounds;
-            paint_stays_within_border_box = false;
-            continue;
-        }
-        if (!containing_blocks.contains(ancestor) || ancestor->is_svg_box())
-            continue;
-        if (ancestor->overflow_x() == CSS::Overflow::Visible || ancestor->overflow_y() == CSS::Overflow::Visible)
-            continue;
-        if (ancestor->overflow_x() == CSS::Overflow::Clip || ancestor->overflow_y() == CSS::Overflow::Clip) {
-            auto const& margin = ancestor->style_group<CSS::ComputedValues::MiscLayoutValues>().overflow_clip_margin;
-            if (margin.top.offset != 0 || margin.right.offset != 0 || margin.bottom.offset != 0 || margin.left.offset != 0)
-                continue;
-        }
-        visible_bounds = visible_bounds.intersected(bounds_in_viewport(*ancestor));
-    }
-    if (visible_bounds.is_empty())
-        return true;
-
-    // NB: Otherwise, only a leaf box with bounded paint can be proven invisible from its own bounds.
-    return paint_stays_within_border_box && !layout_node->has_children()
-        && !bounds_in_viewport(*layout_node).intersects(visible_bounds);
 }
 
 static bool transform_preserves_horizontal_axis(Layout::NodeWithStyle const& layout_node)
@@ -9007,6 +8903,8 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .context = &pass,
         .document_host = layout_node_arena().host(),
         .read = &read,
+        .viewport_size = viewport_rect().size(),
+        .viewport_mapping = &pass.viewport_mapping,
         .force_dark_applies = navigable && navigable->force_dark_applies_to_active_document(),
         .has_throttled_animation_style_update = m_has_throttled_animation_style_update,
         .time_origin = relevant_settings_object().time_origin(),
@@ -9018,7 +8916,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .set_retains_animated_content = CompositorAnimationUpdatePass::set_retains_animated_content,
         .visibility_is_observed = CompositorAnimationUpdatePass::visibility_is_observed,
         .prepare_compositor_animation = CompositorAnimationUpdatePass::prepare_compositor_animation,
-        .paint_is_offscreen = CompositorAnimationUpdatePass::paint_is_offscreen,
         .transform_affects_intersection_observation = CompositorAnimationUpdatePass::transform_affects_intersection_observation,
         .transform_subtree_is_clipped_outside_viewport = CompositorAnimationUpdatePass::transform_subtree_is_clipped_outside_viewport,
         .request_frame = CompositorAnimationUpdatePass::request_frame,
