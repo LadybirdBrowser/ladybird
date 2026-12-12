@@ -508,11 +508,7 @@ fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset:
         && Some(current) != stop
     {
         node = next_in_pre_order(current);
-        if !is_text(current)
-            || !editable
-                .read(main_thread)
-                .is_inclusive_ancestor_of(current.read(main_thread))
-        {
+        if !is_text(current) || !editable.is_inclusive_ancestor_of(current) {
             continue;
         }
         let node_start = if current == start_node { start_offset } else { 0 };

@@ -38,8 +38,8 @@ use crate::editing::commands::{
 };
 use crate::editing::formatting::{
     boundary_points_of, child_count, element_changes_formatting, fix_disallowed_ancestors_of_node,
-    for_each_contained_node, is_ancestor_of, outdent, record_the_values_of_nodes, restore_the_values_of_nodes,
-    set_range_boundary, set_the_tag_name,
+    for_each_contained_node, outdent, record_the_values_of_nodes, restore_the_values_of_nodes, set_range_boundary,
+    set_the_tag_name,
 };
 use crate::editing::history;
 use crate::selection::caret_navigation::{
@@ -96,10 +96,6 @@ impl ResolvedWhiteSpace {
             _ => None,
         }
     }
-}
-
-fn is_inclusive_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
-    ancestor == node || is_ancestor_of(ancestor, node)
 }
 
 fn is_a(node: NodeRef, class: NodeClassId) -> bool {
@@ -655,7 +651,7 @@ fn delete_the_selection_steps(
         //     any) is not an ancestor of node; node is editable; and node is not a thead, tbody, tfoot, tr, th, or td.
         if let Some(range) = active_range_points(main_thread, document) {
             for_each_contained_node(main_thread, range, |main_thread, node| {
-                if !node_list.is_empty() && is_ancestor_of(node_list.last(), node) {
+                if !node_list.is_empty() && node_list.last().is_ancestor_of(node) {
                     return ControlFlow::Continue(());
                 }
                 if !is_editable(main_thread, node) {
@@ -705,7 +701,7 @@ fn delete_the_selection_steps(
                 // 4. If strip wrappers is true or parent is not an inclusive ancestor of start node, while parent is an
                 //    editable inline node with length 0, let grandparent be the parent of parent, then remove parent
                 //    from grandparent, then set parent to grandparent.
-                if strip_wrappers || !is_inclusive_ancestor_of(*parent, start.0) {
+                if strip_wrappers || !parent.is_inclusive_ancestor_of(start.0) {
                     while let Some(grandparent) = parent.parent()
                         && is_editable(main_thread, *parent)
                         && is_inline_node(main_thread, *parent)
@@ -772,7 +768,7 @@ fn delete_the_selection_steps(
     //          only delete the selected content and the preceding lines, without moving the first line of end block
     //          out of it. The caret then goes to where the selection ended. If the selection contained nothing, the
     //          steps below are what deletes the line break before end block, so this does not apply.
-    if starts_at_start_of_line && selection_has_content && is_ancestor_of(start_block, end_block) {
+    if starts_at_start_of_line && selection_has_content && start_block.is_ancestor_of(end_block) {
         selection_core::collapse_selection_to(main_thread, document, false);
         restore_states_and_values(main_thread, document, &overrides);
         return;
@@ -905,7 +901,7 @@ fn merge_blocks(
     recorded_white_space: &mut Vec<ResolvedWhiteSpace>,
 ) -> Option<Vec<Option<ak::Utf16String>>> {
     // 32. If start block is an ancestor of end block:
-    if is_ancestor_of(start_block, end_block) {
+    if start_block.is_ancestor_of(end_block) {
         // 1. Let reference node be end block.
         let mut reference_node = end_block;
 
@@ -1007,7 +1003,7 @@ fn merge_blocks(
     }
 
     // 33. Otherwise, if start block is a descendant of end block:
-    if is_ancestor_of(end_block, start_block) {
+    if end_block.is_ancestor_of(start_block) {
         // 1. Call collapse() on the context object's selection, with first argument start block and second argument
         //    start block's length.
         let start_block_length = length_of(main_thread, start_block);
@@ -1220,7 +1216,7 @@ fn previous_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeR
             return Some(current);
         }
         // NB: Inclusive ancestors of text precede it in tree order but are not between it and the previous Text node.
-        if !is_inclusive_ancestor_of(current, text) && !is_inline_element_with_content(main_thread, current) {
+        if !current.is_inclusive_ancestor_of(text) && !is_inline_element_with_content(main_thread, current) {
             return None;
         }
         node = previous_in_pre_order(current);
@@ -1672,7 +1668,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
             //    of node list (if any) is not an ancestor of current node, and current node is editable but has no
             //    editable descendants.
             for_each_contained_node(main_thread, new_range, |main_thread, current_node| {
-                if !node_list.is_empty() && is_ancestor_of(node_list.last(), current_node) {
+                if !node_list.is_empty() && node_list.last().is_ancestor_of(current_node) {
                     return ControlFlow::Continue(());
                 }
                 if !is_editable(main_thread, current_node) {

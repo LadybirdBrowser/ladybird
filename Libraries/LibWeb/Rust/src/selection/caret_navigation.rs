@@ -391,13 +391,6 @@ impl<'m> Navigator<'_, 'm> {
         node.read(self.main_thread()).index()
     }
 
-    fn is_inclusive_ancestor_of(&self, ancestor: NodeRef, node: NodeRef) -> bool {
-        let main_thread = self.main_thread();
-        ancestor
-            .read(main_thread)
-            .is_inclusive_ancestor_of(node.read(main_thread))
-    }
-
     fn is_editable(&self, node: NodeRef) -> bool {
         editability::is_editable(self.main_thread(), node)
     }
@@ -417,7 +410,7 @@ impl<'m> Navigator<'_, 'm> {
         //               for a node stays up to date for its subtree.
         if self
             .layout_updated_for
-            .is_some_and(|updated| self.is_inclusive_ancestor_of(updated, node))
+            .is_some_and(|updated| updated.is_inclusive_ancestor_of(node))
         {
             return;
         }
@@ -619,7 +612,7 @@ impl<'m> Navigator<'_, 'm> {
             && current != after
         {
             node = next_in_pre_order(current, None);
-            if self.is_inclusive_ancestor_of(current, after) {
+            if current.is_inclusive_ancestor_of(after) {
                 continue;
             }
             if is_text(current) {
@@ -781,11 +774,11 @@ impl<'m> Navigator<'_, 'm> {
                 SelectionDirection::Forward => next_in_pre_order(node, Some(editing_host))?,
                 SelectionDirection::Backward => previous_in_pre_order(node)?,
             };
-            if node == editing_host || !self.is_inclusive_ancestor_of(editing_host, node) {
+            if node == editing_host || !editing_host.is_inclusive_ancestor_of(node) {
                 return None;
             }
             // Walking backwards visits ancestors of the origin; the caret is already inside those.
-            if self.is_inclusive_ancestor_of(node, from) {
+            if node.is_inclusive_ancestor_of(from) {
                 continue;
             }
             if is_text(node) && self.is_editable(node) && self.text_node_has_rendered_text(node) {
@@ -1357,7 +1350,7 @@ impl<'m> Navigator<'_, 'm> {
         let target_line = target_line.expect("a target line was found");
         let position = render_state_caret_position_at_inline_coordinate(self.host, target_line, inline_coordinate);
         let position = self.caret_location_of(position, None)?;
-        if !self.is_inclusive_ancestor_of(editing_host, position.node) {
+        if !editing_host.is_inclusive_ancestor_of(position.node) {
             return None;
         }
         Some(position)
@@ -1505,10 +1498,10 @@ impl<'m> Navigator<'_, 'm> {
                     return Some(current);
                 };
                 node = next;
-                if node == editing_host || !self.is_inclusive_ancestor_of(editing_host, node) {
+                if node == editing_host || !editing_host.is_inclusive_ancestor_of(node) {
                     return Some(current);
                 }
-                if self.is_inclusive_ancestor_of(node, text) {
+                if node.is_inclusive_ancestor_of(text) {
                     continue;
                 }
                 if is_br(node) && self.layout_row(node).is_some() {
@@ -1611,7 +1604,7 @@ impl<'m> Navigator<'_, 'm> {
 
         while let Some(current) = node
             && current != block
-            && self.is_inclusive_ancestor_of(block, current)
+            && block.is_inclusive_ancestor_of(current)
         {
             if is_br(current) {
                 // INTEROP: A br at the outer edge of its containing block is a caret placeholder, not an internal

@@ -453,11 +453,6 @@ fn contains_ascii(value: &Utf16String, needle: &str) -> bool {
     value.windows(needle.len()).any(|window| window == needle.as_slice())
 }
 
-/// Whether `ancestor` is an ancestor of `node`.
-fn is_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
-    core::iter::successors(node.parent(), |current| current.parent()).any(|current| current == ancestor)
-}
-
 /// The steps of execCommand() from the check whether the document is an HTML document on, for `command`, or none where
 /// the command is not supported, with `value`, as the user's edit of `user_input_type` runs it, if any, deleting
 /// `deletion_range`, or inserting `pasted_fragment`, if given.
@@ -532,7 +527,7 @@ fn exec_command_internal(
             editing_host(main_thread, start.0).expect("the start node of the active range has an editing host");
         let end_node_editing_host =
             editing_host(main_thread, end.0).expect("the end node of the active range has an editing host");
-        affected_editing_host = Some(if is_ancestor_of(start_node_editing_host, end_node_editing_host) {
+        affected_editing_host = Some(if start_node_editing_host.is_ancestor_of(end_node_editing_host) {
             end_node_editing_host
         } else {
             start_node_editing_host
@@ -959,7 +954,7 @@ fn command_is_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, comma
     // and there is some editing host that is an inclusive ancestor of both its start node and its end node.
     let Some(inclusive_ancestor_editing_host) =
         core::iter::successors(Some(start_node), |node| node.parent()).find(|&ancestor| {
-            is_editing_host(main_thread, ancestor) && (ancestor == end_node || is_ancestor_of(ancestor, end_node))
+            is_editing_host(main_thread, ancestor) && (ancestor == end_node || ancestor.is_ancestor_of(end_node))
         })
     else {
         return false;

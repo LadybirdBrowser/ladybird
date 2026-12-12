@@ -41,7 +41,7 @@ use crate::editing::deletion::{
 };
 use crate::editing::formatting::{
     boundary_points_of, child_count, copy_attributes, element_changes_formatting, fix_disallowed_ancestors_of_node,
-    for_each_contained_node, has_attribute, is_ancestor_of, set_range_boundary, set_the_tag_name, wrap,
+    for_each_contained_node, has_attribute, set_range_boundary, set_the_tag_name, wrap,
 };
 use crate::editing::history;
 use crate::selection::caret_navigation::deep_equivalent_for_editing;
@@ -744,7 +744,7 @@ fn split_the_paragraph(
         //         extractContents() on a backwards range. INTEROP: Match Chromium for this case instead: the new
         //         paragraph becomes an empty block before the line, and the caret stays at the start of the existing
         //         content.
-        if start_node != container && !is_ancestor_of(container, start_node) {
+        if start_node != container && !container.is_ancestor_of(start_node) {
             history::insert_node_before(main_thread, new_container, container_parent, Some(container));
             let br = create_br(main_thread, document);
             history::insert_node_before(main_thread, br, new_container, None);
@@ -954,7 +954,7 @@ fn insert_text(
     if is_a(start.0, NodeClassId::HTMLSelectElement)
         && is_editable(main_thread, start.0)
         && start.0 != end.0
-        && !is_ancestor_of(start.0, end.0)
+        && !start.0.is_ancestor_of(end.0)
     {
         let select = start.0;
         // AD-HOC: The spec deletes the selection first. But a replacement starting at a select's edge starts
@@ -1148,14 +1148,14 @@ fn insert_text(
         let at_start = position == first;
         let at_end = position == last;
         // INTEROP: Stay inside a link when moving outside would cross its trailing line break or a block.
-        if block_node_of_node(main_thread, node).is_some_and(|block| is_ancestor_of(anchor, block)) {
+        if block_node_of_node(main_thread, node).is_some_and(|block| anchor.is_ancestor_of(block)) {
             break;
         }
         let end = last_equivalent_point(main_thread, (node, offset));
         if at_end
             && let Some(next) = child_at_index(end.0, end.1 as usize)
             && is_br(next)
-            && is_ancestor_of(anchor, next)
+            && anchor.is_ancestor_of(next)
         {
             break;
         }

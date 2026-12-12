@@ -91,16 +91,6 @@ pub(crate) fn previous_in_pre_order(node: NodeRef) -> Option<NodeRef> {
     Some(current)
 }
 
-/// Whether `node` is a descendant of `ancestor`.
-fn is_descendant_of(node: NodeRef, ancestor: NodeRef) -> bool {
-    core::iter::successors(node.parent(), |parent| parent.parent()).any(|parent| parent == ancestor)
-}
-
-/// Whether `ancestor` is an inclusive ancestor of `node`.
-fn is_inclusive_ancestor_of(ancestor: NodeRef, node: NodeRef) -> bool {
-    node == ancestor || is_descendant_of(node, ancestor)
-}
-
 /// The local name of `node`, if it is an element.
 pub(crate) fn local_name(node: &NodeRef) -> Option<Utf16StringUnits<'_>> {
     node.element_core()
@@ -358,7 +348,7 @@ pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MainThread<'_>, nod
     let mut reference = node;
 
     // 8. While reference is a descendant of ancestor:
-    while is_descendant_of(reference, ancestor) {
+    while ancestor.is_ancestor_of(reference) {
         // 1. Let reference be the node before it in tree order.
         reference = previous_in_pre_order(reference).expect("a descendant has a node before it");
 
@@ -378,7 +368,7 @@ pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MainThread<'_>, nod
     let mut reference = node;
 
     // 10. While reference is a descendant of ancestor:
-    while is_descendant_of(reference, ancestor) {
+    while ancestor.is_ancestor_of(reference) {
         // 1. Let reference be the node after it in tree order, or null if there is no such node.
         // NOTE: Both steps below and the loop condition require a reference, so break if it's null.
         let Some(next) = next_in_pre_order(reference, None) else {
@@ -525,7 +515,7 @@ pub(crate) fn is_collapsed_line_break(main_thread: &mut MainThread<'_>, node: No
     //         The line box ends at the end of an inline editing host.
     let mut block = block_node_of_node(main_thread, node);
     if let Some(editing_host) = editability::editing_host(main_thread, node)
-        && block.is_none_or(|block| is_inclusive_ancestor_of(block, editing_host))
+        && block.is_none_or(|block| block.is_inclusive_ancestor_of(editing_host))
     {
         block = Some(editing_host);
     }
@@ -1966,7 +1956,7 @@ fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) ->
         && Some(current) != block
     {
         node = previous_in_pre_order(current);
-        if is_inclusive_ancestor_of(current, text) {
+        if current.is_inclusive_ancestor_of(text) {
             continue;
         }
         if is_text(current) {
@@ -2234,13 +2224,13 @@ pub(crate) fn is_effectively_contained_in_range(
     // OPTIMIZATION: The two conditions below are tested before the children, so that a node whose edge cuts a Text node
     //               is rejected without descending into its subtree.
     // and either range's start node is not a descendant of node or is not a Text node or range's start offset is zero;
-    if is_descendant_of(start_node, node) && is_text(start_node) && start_offset != 0 {
+    if node.is_ancestor_of(start_node) && is_text(start_node) && start_offset != 0 {
         return false;
     }
 
     // and either range's end node is not a descendant of node or is not a Text node or range's end offset is its end
     // node's length.
-    if is_descendant_of(end_node, node) && is_text(end_node) && end_offset != length_of(main_thread, end_node) {
+    if node.is_ancestor_of(end_node) && is_text(end_node) && end_offset != length_of(main_thread, end_node) {
         return false;
     }
 
