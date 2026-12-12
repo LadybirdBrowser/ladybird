@@ -570,11 +570,12 @@ pub fn install_finished_compiles(vm: &Vm) {
     let Some(queue) = vm.jit.started_compile_queue() else {
         return;
     };
-    install_compile_results(
-        vm,
-        vm.jit.compile_results_to_install(queue.take_finished()),
-        &DeferGc::new(vm),
-    );
+    // Most polls find no finished jobs. Let stress-install advance its countdown on
+    // empty polls too, but only defer GC and enter the installer for actual results.
+    let results = vm.jit.compile_results_to_install(queue.take_finished());
+    if !results.is_empty() {
+        install_compile_results(vm, results, &DeferGc::new(vm));
+    }
 }
 
 /// Waits for the compile job of `executable` to finish and installs its code, and that of every other job that
