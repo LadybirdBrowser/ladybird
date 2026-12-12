@@ -253,13 +253,61 @@ impl GridFormattingContext<'_> {
         //     contributions of an auto-placed item can depend on the tracks it spans, so each copy of a virtual item
         //     takes the maximum of the contributions of its items placed at that position. Scroll containers form
         //     their own groups, since track sizing treats their contributions differently.
+        // NB: An auto-placed item may land in any of the rows it could start in, so for track sizing it shares a
+        //     baseline with the items placed in each of them and with every other auto-placed item that could start
+        //     there too.
+        let baselines = if axis.is_column() {
+            Vec::new()
+        } else {
+            self.row_baselines_for_track_sizing()
+        };
+        let shared_baselines = self.shared_row_baselines(&baselines);
+        // NB: An item spanning `span` rows can start at any row up to `track_count - span`, so the largest baseline
+        //     of the auto-placed items spanning at most each number of rows answers every start at once.
+        let mut auto_placed_baseline_by_span: Vec<Option<CssPixels>> = vec![None; track_count + 1];
+        for (item, baseline) in self.items.iter().zip(&baselines) {
+            if item.is_auto_placed_in_grid_lanes
+                && let Some(baseline) = *baseline
+                && let Some(slot) = auto_placed_baseline_by_span.get_mut(item.span(axis))
+            {
+                *slot = (*slot).max(Some(baseline));
+            }
+        }
+        for span in 1..auto_placed_baseline_by_span.len() {
+            auto_placed_baseline_by_span[span] =
+                auto_placed_baseline_by_span[span].max(auto_placed_baseline_by_span[span - 1]);
+        }
+        let auto_placed_baseline_at = |start: usize| {
+            auto_placed_baseline_by_span
+                .get(track_count.checked_sub(start)?)
+                .copied()
+                .flatten()
+        };
+        // NB: Whether an item takes part in baseline alignment can depend on the tracks it spans, so it is checked at
+        //     each start an auto-placed item could take.
+        let shim_at = |item_index: usize, placed: GridItem, start: usize| {
+            if !self.item_participates_in_row_baseline_alignment(placed) {
+                return None;
+            }
+            let baseline = baselines.get(item_index).copied().flatten()?;
+            let placed_baseline = shared_baselines.get(start).copied().flatten();
+            let shared = placed_baseline.max(auto_placed_baseline_at(start))?;
+            Some(shared - baseline)
+        };
         let mut groups: Vec<ItemGroup> = Vec::new();
-        for item in self.items.iter().copied() {
+        for (item_index, item) in self.items.iter().copied().enumerate() {
             if !item.is_auto_placed_in_grid_lanes {
                 if self.grid_item_is_subgridded(item, axis) {
                     result.extend(self.subgrid_item_contributions_to_track_sizing(item, axis));
                 } else {
-                    result.push(self.item_contribution(item, axis, track_count));
+                    let mut contribution = self.item_contribution(item, axis, track_count);
+                    self.add_baseline_shim(
+                        &mut contribution,
+                        item,
+                        axis,
+                        shim_at(item_index, item, item.row.max(0) as usize),
+                    );
+                    result.push(contribution);
                 }
                 continue;
             }
@@ -297,7 +345,8 @@ impl GridFormattingContext<'_> {
             for start in 0..start_count {
                 let mut placed = item;
                 placed.set_position(axis, start as i32, span);
-                let contribution = self.item_contribution(placed, axis, track_count);
+                let mut contribution = self.item_contribution(placed, axis, track_count);
+                self.add_baseline_shim(&mut contribution, placed, axis, shim_at(item_index, placed, start));
                 let virtual_items = &mut groups[group_index].virtual_items;
                 match virtual_items.get_mut(start) {
                     Some(virtual_item) => {
