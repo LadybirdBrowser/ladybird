@@ -13,20 +13,6 @@ namespace Web::DOM {
 //     those of remove() here.
 template<typename NodeType>
 class ChildNode {
-public:
-    // https://dom.spec.whatwg.org/#dom-childnode-remove
-    void remove_from_parent()
-    {
-        auto* node = static_cast<NodeType*>(this);
-
-        // 1. If this’s parent is null, then return.
-        if (!node->parent())
-            return;
-
-        // 2. Remove this.
-        node->remove();
-    }
-
 protected:
     ChildNode() = default;
 };

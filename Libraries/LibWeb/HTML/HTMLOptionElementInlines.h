@@ -17,11 +17,7 @@ namespace Web::HTML {
 
 // NB: libweb_rust keeps the state of an option element in the class state of its core, and in the payload of the
 //     element, an OptionCore right after its HTMLElement base, see Rust/src/html/option.rs.
-inline DOM::RustFFI::OptionCore& option_core(HTMLOptionElement const& option)
-{
-    static_assert(sizeof(HTMLOptionElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
-    return *reinterpret_cast<DOM::RustFFI::OptionCore*>(reinterpret_cast<u8*>(const_cast<HTMLOptionElement*>(&option)) + sizeof(DOM::RustFFI::HTMLElementPrefix));
-}
+static_assert(sizeof(HTMLOptionElement) == sizeof(DOM::RustFFI::HTMLElementPrefix));
 
 // https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-selectedness
 inline bool option_selectedness(HTMLOptionElement const& option)
