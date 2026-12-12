@@ -1654,6 +1654,8 @@ void HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     }
     // NB: Which box the element gets depends on its state.
     set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementTypeAttribute);
+    // NB: Whether the element is a devolvable widget depends on its state too.
+    publish_dom_paint_facts();
     // Only the Image Button state maps align, border, width, height, hspace and vspace to hints,
     // so entering or leaving it changes the element's hints without any attribute changing.
     if ((old_state == TypeAttributeState::ImageButton) != (new_state == TypeAttributeState::ImageButton))

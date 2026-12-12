@@ -779,6 +779,11 @@ bool HTMLElement::input_element_is_devolvable_widget() const
     case TypeAttributeState::LocalDateAndTime:
     case TypeAttributeState::Number:
         return true;
+    // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-file-upload-control
+    // NB: Only the button of a file upload control uses button layout, so the control itself is not a devolvable
+    //     widget.
+    case TypeAttributeState::FileUpload:
+        return false;
     default:
         // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
         // When an element uses button layout, it is a devolvable widget [...]
