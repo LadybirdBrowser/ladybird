@@ -609,6 +609,15 @@ impl NodeRef {
                 .host(),
         )
     }
+
+    /// The parent of the node, or its host where it is a shadow root.
+    #[inline(always)]
+    pub fn parent_or_shadow_host(self) -> Option<NodeRef> {
+        match self.is_shadow_root() {
+            true => self.host(),
+            false => self.parent(),
+        }
+    }
 }
 
 /// A node or null, as a function that crosses to C++ takes or returns it: C++ sees it as a raw pointer, which every ABI

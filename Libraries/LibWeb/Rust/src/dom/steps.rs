@@ -96,10 +96,7 @@ fn nearest_html_element_is_inert(node: NodeRef) -> bool {
         if node.node_type() == NodeType::DOCUMENT_NODE {
             return crate::html::dialog::document_is_blocked_by_a_modal_dialog(node);
         }
-        current = match node.is_shadow_root() {
-            true => node.host(),
-            false => node.parent(),
-        };
+        current = node.parent_or_shadow_host();
     }
     false
 }

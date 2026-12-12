@@ -24,15 +24,9 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The parent of `node`, or the host of `node` where it is a shadow root.
-fn parent_or_shadow_host(node: NodeRef) -> Option<NodeRef> {
-    node.parent()
-        .or_else(|| node.is_shadow_root().then(|| node.host()).flatten())
-}
-
 /// `node` and its shadow-including ancestors.
 fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(Some(node), |node| parent_or_shadow_host(*node))
+    core::iter::successors(Some(node), |node| node.parent_or_shadow_host())
 }
 
 /// Whether `node` is an input element whose type attribute state has `fact`, one of the INPUT_FACT_* bits.

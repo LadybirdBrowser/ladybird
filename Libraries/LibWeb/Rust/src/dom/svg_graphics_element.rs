@@ -78,14 +78,7 @@ fn outermost_svg_element(element: NodeRef) -> Option<NodeRef> {
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__viewportElement
 fn viewport_element(element: NodeRef) -> Option<NodeRef> {
-    let parent_or_shadow_host = |node: NodeRef| {
-        if node.is_shadow_root() {
-            node.host()
-        } else {
-            node.parent()
-        }
-    };
-    core::iter::successors(element.parent(), |&node| parent_or_shadow_host(node)).find(|node| {
+    core::iter::successors(element.parent(), |&node| node.parent_or_shadow_host()).find(|node| {
         // https://svgwg.org/svg2-draft/coords.html#EstablishingANewSVGViewport
         // The following elements establish new SVG viewports:
         // - The ‘svg’ element

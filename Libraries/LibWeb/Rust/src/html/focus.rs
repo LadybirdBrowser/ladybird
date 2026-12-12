@@ -2007,9 +2007,7 @@ fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: No
         {
             return Some(node);
         }
-        candidate = node
-            .parent()
-            .or_else(|| node.is_shadow_root().then(|| node.host()).flatten());
+        candidate = node.parent_or_shadow_host();
     }
     None
 }
