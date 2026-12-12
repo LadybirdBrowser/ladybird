@@ -19,4 +19,5 @@ to the frame, only to frame 0: undefined
 to a tab without content scripts: error: Could not establish connection. Receiving end does not exist.
 to no tab: error: Invalid tab ID: 1125899906842624
 port to the top frame: {"answer":"top","message":"hello","name":"to the top frame","fromExtensionPage":true}
+port to a document: documentId is not supported
 port to a tab without content scripts: Could not establish connection. Receiving end does not exist.

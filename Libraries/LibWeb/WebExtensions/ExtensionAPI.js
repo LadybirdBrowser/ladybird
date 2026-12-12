@@ -584,7 +584,8 @@
         const info = connectInfo ?? null;
         const name = info === null ? undefined : info.name;
         const frameId = info === null ? undefined : info.frameId;
-        return connect("tabs", [tabId, { name, frameId }], name);
+        const documentId = info === null ? undefined : info.documentId;
+        return connect("tabs", [tabId, { name, frameId, documentId }], name);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onConnect
