@@ -1038,24 +1038,41 @@ pub struct KeyedPropertyLookupCacheLayout {
     pub new_shape: u32,
 }
 
+/// Keep the displaced entry beside its replacement. With each pair aligned, compiled code
+/// can switch slots by toggling one bit of the entry address.
+#[derive(Default)]
+#[repr(C, align(128))]
+struct KeyedPropertyLookupPair {
+    slots: [KeyedPropertyLookupCacheEntry; 2],
+}
+
+const _: () = assert!(size_of::<KeyedPropertyLookupPair>() == 2 * size_of::<KeyedPropertyLookupCacheEntry>());
+
+impl KeyedPropertyLookupPair {
+    fn candidates(&self, index: usize) -> [&KeyedPropertyLookupCacheEntry; 2] {
+        let first = index & 1;
+        [&self.slots[first], &self.slots[first ^ 1]]
+    }
+}
+
 /// The VM-wide cache of string-keyed GetByValue lookups. Lookups are copied out, so that no entry is borrowed while
 /// the lookup it caches runs.
 pub struct KeyedPropertyLookupCache {
-    entries: RefCell<Box<[KeyedPropertyLookupCacheEntry]>>,
+    entries: RefCell<Box<[KeyedPropertyLookupPair]>>,
 }
 
 impl KeyedPropertyLookupCache {
     pub fn new() -> Self {
         Self {
             entries: RefCell::new(
-                (0..KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_COUNT)
-                    .map(|_| KeyedPropertyLookupCacheEntry::default())
+                (0..KEYED_PROPERTY_LOOKUP_CACHE_ENTRY_COUNT / 2)
+                    .map(|_| KeyedPropertyLookupPair::default())
                     .collect(),
             ),
         }
     }
 
-    /// The index of the one entry that may hold the lookup of `property_name` on `shape`. The interpreter
+    /// The index of the first slot to probe for the lookup of `property_name` on `shape`. The interpreter
     /// and JIT compute the same Fibonacci hash from the shape address and the fly string's identity.
     pub fn entry_index_for(shape: Gc<Shape>, property_name: &Utf16FlyString) -> usize {
         Self::entry_index_for_name_identity(shape, property_name.raw_identity())
@@ -1102,27 +1119,50 @@ impl KeyedPropertyLookupCache {
         property_name: &Utf16FlyString,
     ) -> Option<KeyedPropertyLookup> {
         let entries = self.entries.borrow();
-        let entry = &entries[index];
-        (entry.lookup.shape == Some(shape) && entry.property_name.as_ref() == Some(property_name))
-            .then_some(entry.lookup)
+        entries[index / 2]
+            .candidates(index)
+            .into_iter()
+            .find(|entry| entry.lookup.shape == Some(shape) && entry.property_name.as_ref() == Some(property_name))
+            .map(|entry| entry.lookup)
     }
 
     /// The entry for `shape` and the name whose identity (see Utf16FlyString::raw_identity()) is `name_identity`, as
     /// JIT code finds it.
     pub fn lookup_by_name_identity(&self, shape: Gc<Shape>, name_identity: usize) -> Option<KeyedPropertyLookup> {
         let entries = self.entries.borrow();
-        let entry = &entries[Self::entry_index_for_name_identity(shape, name_identity)];
-        (entry.lookup.shape == Some(shape)
-            && entry
-                .property_name
-                .as_ref()
-                .is_some_and(|name| name.raw_identity() == name_identity))
-        .then_some(entry.lookup)
+        let index = Self::entry_index_for_name_identity(shape, name_identity);
+        entries[index / 2]
+            .candidates(index)
+            .into_iter()
+            .find(|entry| {
+                entry.lookup.shape == Some(shape)
+                    && entry
+                        .property_name
+                        .as_ref()
+                        .is_some_and(|name| name.raw_identity() == name_identity)
+            })
+            .map(|entry| entry.lookup)
     }
 
     pub fn set_entry(&self, index: usize, lookup: KeyedPropertyLookup, property_name: &Utf16FlyString) {
         let mut entries = self.entries.borrow_mut();
-        let entry = &mut entries[index];
+        let pair = &mut entries[index / 2];
+        let first = index & 1;
+        let [primary, other] = pair.candidates(index);
+        let matches = |entry: &KeyedPropertyLookupCacheEntry| {
+            entry.lookup.shape == lookup.shape && entry.property_name.as_ref() == Some(property_name)
+        };
+        // Refresh either copy in place. A new lookup takes the slot the interpreter probes,
+        // displacing its previous occupant into the other slot.
+        let slot = if matches(other) {
+            first ^ 1
+        } else {
+            if primary.lookup.shape.is_some() && !matches(primary) {
+                pair.slots.swap(0, 1);
+            }
+            first
+        };
+        let entry = &mut pair.slots[slot];
         entry.lookup = lookup;
         if entry.property_name.as_ref() != Some(property_name) {
             entry.property_name = Some(property_name.clone());
@@ -1131,7 +1171,7 @@ impl KeyedPropertyLookupCache {
 
     /// Forgets the entries with a cell that died in this collection.
     pub fn remove_dead_entries(&self, sweep: &Sweep<'_>) {
-        for entry in self.entries.borrow_mut().iter_mut() {
+        for entry in self.entries.borrow_mut().iter_mut().flat_map(|pair| &mut pair.slots) {
             let lookup = &entry.lookup;
             // NB: Entries of the keyed property store cache for puts it does not make have a shape but no type.
             if lookup.shape.is_some_and(|shape| sweep.is_dead_or_moving(shape))

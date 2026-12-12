@@ -507,18 +507,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm64(entry, layout.keyed_lookup_cache_entries);
         self.masm.add64(entry, entry, scratch);
         self.masm.move_imm64(scratch, name);
-        self.masm.branch64_memory(
-            Condition::NotEqual,
-            &Address::new(entry, layout.keyed_lookup_cache_name as i32),
-            scratch,
-            miss,
-        );
-        self.masm.branch64_memory(
-            Condition::NotEqual,
-            &Address::new(entry, layout.keyed_lookup_cache_shape as i32),
-            shape,
-            miss,
-        );
+        self.emit_match_keyed_cache_entry(entry, scratch, shape, miss);
         let expected = Address::new(entry, layout.keyed_lookup_cache_dictionary_generation as i32);
         self.branch_unless_dictionary_generation_is(shape, expected, [scratch, shape], miss);
 

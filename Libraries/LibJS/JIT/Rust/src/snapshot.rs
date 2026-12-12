@@ -2499,10 +2499,11 @@ pub struct RuntimeLayout {
     pub object_methods_is_cacheable_for_property_absence: u32,
     /// The entries of the VM's keyed property lookup cache, which remembers
     /// lookups of names on shapes for keyed accesses whose own caches do not
-    /// have them, or 0 if JIT code does not look in it. The entry for a name
-    /// whose identity (the storage word of its fly string) is `name` on a
-    /// shape is the one at the top `keyed_lookup_cache_index_bits` bits of
-    /// `(shape as u32 ^ name as u32) * property_lookup_cache_megamorphic_hash_multiplier`.
+    /// have them, or 0 if JIT code does not look in it. The primary slot
+    /// uses the top `keyed_lookup_cache_index_bits` bits of the product of
+    /// the hash multiplier and the shape address XORed with both halves of
+    /// the fly string identity. Each pair is aligned to twice the entry size,
+    /// so XORing the slot address with the entry size selects the other slot.
     pub keyed_lookup_cache_entries: u64,
     /// The entries of the VM's keyed property store cache, laid out and
     /// found like those of its keyed property lookup cache, whose

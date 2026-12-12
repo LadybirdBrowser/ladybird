@@ -250,21 +250,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let cache_entry = object;
         self.masm.move_imm64(cache_entry, entries);
         self.masm.add64(cache_entry, cache_entry, scratch);
-        self.masm.branch64_memory(
-            Condition::NotEqual,
-            &Address::new(cache_entry, layout.keyed_lookup_cache_name as i32),
-            name,
-            miss,
-        );
-        self.masm.branch64_memory(
-            Condition::NotEqual,
-            &Address::new(cache_entry, layout.keyed_lookup_cache_shape as i32),
-            shape,
-            miss,
-        );
+        self.emit_match_keyed_cache_entry(cache_entry, name, shape, miss);
         let expected = Address::new(cache_entry, layout.keyed_lookup_cache_dictionary_generation as i32);
         self.branch_unless_dictionary_generation_is(shape, expected, [scratch, name], miss);
         true
+    }
+
+    /// Match the primary slot or its neighbor before checking the dictionary generation.
+    pub(super) fn emit_match_keyed_cache_entry(&mut self, entry: Gpr, name: Gpr, shape: Gpr, miss: Label) {
+        let layout = self.runtime.layout;
+        let other = self.masm.new_label();
+        let found = self.masm.new_label();
+        let key = Address::new(entry, layout.keyed_lookup_cache_name as i32);
+        let candidate = Address::new(entry, layout.keyed_lookup_cache_shape as i32);
+        self.masm.branch64_memory(Condition::NotEqual, &key, name, other);
+        self.masm.branch64_memory(Condition::Equal, &candidate, shape, found);
+        self.masm.bind(other);
+        self.masm
+            .xor64_imm(entry, entry, u64::from(layout.keyed_lookup_cache_entry_size));
+        self.masm.branch64_memory(Condition::NotEqual, &key, name, miss);
+        self.masm.branch64_memory(Condition::NotEqual, &candidate, shape, miss);
+        self.masm.bind(found);
     }
 
     /// The address of the own named property of `object` that cache entry
