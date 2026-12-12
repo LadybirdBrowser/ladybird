@@ -14,12 +14,6 @@
 
 namespace Web::CSS {
 
-void StyleValueList::set_style_sheet(StyleSheetState* style_sheet)
-{
-    for (auto& value : values())
-        const_cast<StyleValue&>(*value).set_style_sheet(style_sheet);
-}
-
 // https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
 StyleValueVector StyleValueList::subdivide_into_iterations(PropertyNameAndID const& property) const
 {

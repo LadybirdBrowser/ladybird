@@ -67,18 +67,4 @@ bool ImageSetStyleValue::is_paintable(GC::Ptr<HTML::DecodedImageData> decoded_im
     return false;
 }
 
-void ImageSetStyleValue::set_style_sheet(StyleSheetState* style_sheet)
-{
-
-    // Propagate the style sheet to candidate images whose type() filter does not exclude them. This ensures the
-    // candidate images register themselves as pending image resources on the style sheet, so their fetches start when
-    // the style sheet is associated with the document, properly delaying the document's load event.
-    auto const& options = this->options();
-    for (size_t option_index = 0; option_index < options.size(); ++option_index) {
-        if (!StyleValueFFI::rust_css_image_set_option_has_supported_type(rust_style_value_data(), option_index))
-            continue;
-        const_cast<AbstractImageStyleValue&>(*options[option_index].image).set_style_sheet(style_sheet);
-    }
-}
-
 }

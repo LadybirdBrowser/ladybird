@@ -220,8 +220,6 @@ public:
     void serialize(Utf16StringBuilder&, SerializationMode) const;
     StyleValueVector subdivide_into_iterations(PropertyNameAndID const&) const;
 
-    void set_style_sheet(StyleSheetState*);
-
     bool equals(StyleValue const& other) const;
 
     bool operator==(StyleValue const& other) const
