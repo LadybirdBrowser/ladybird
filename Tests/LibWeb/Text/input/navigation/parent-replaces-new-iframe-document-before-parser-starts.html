@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The parent replaces the contents of the iframe's new document in the first task it can, and the response's
+    // body doesn't get parsed into the document after that.
+    function replaceFromParentAsSoonAsActive(label, setUp, newDocumentURL) {
+        return new Promise(resolve => {
+            const iframe = document.createElement("iframe");
+            document.body.appendChild(iframe);
+            setUp(iframe);
+
+            const channel = new MessageChannel();
+            channel.port1.onmessage = () => {
+                const doc = iframe.contentDocument;
+                if (!doc || !doc.URL.startsWith(newDocumentURL) || iframe.contentWindow.navigation.entries().length === 0) {
+                    channel.port2.postMessage(null);
+                    return;
+                }
+                const parsedBeforeOpen = doc.documentElement?.textContent.includes("original") ?? false;
+                doc.open();
+                doc.write("<p>replaced</p>");
+                doc.close();
+                setTimeout(() => {
+                    println(`${label}: original ${parsedBeforeOpen ? "parsed" : "not parsed"} before open(), ${doc.documentElement ? doc.documentElement.textContent.trim() : "no document element"} after`);
+                    iframe.remove();
+                    resolve();
+                }, 100);
+            };
+            channel.port2.postMessage(null);
+        });
+    }
+
+    asyncTest(async done => {
+        const server = httpTestServer();
+        const createEcho = (contentType, body) =>
+            server.createEcho("GET", `/parent-replaces-new-iframe-document-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                body,
+            });
+        const textURL = await createEcho("text/plain; charset=utf-8", "original");
+        const htmlURL = await createEcho("text/html", "<p>original</p>");
+
+        await replaceFromParentAsSoonAsActive("text", iframe => iframe.src = textURL, textURL);
+        await replaceFromParentAsSoonAsActive("html", iframe => iframe.src = htmlURL, htmlURL);
+        await replaceFromParentAsSoonAsActive("srcdoc", iframe => iframe.srcdoc = "<p>original</p>", "about:srcdoc");
+        done();
+    });
+</script>
