@@ -33,6 +33,7 @@ use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::slots;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::input_state::type_state;
+use crate::html::option::next_in_subtree_skipping_children;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -210,18 +211,6 @@ fn auto_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> Op
     contained_text_auto_directionality(main_thread, element, false)
 }
 
-/// The node after `node` in tree order within `root`, past the descendants of `node`.
-fn next_skipping_children(node: NodeRef, root: NodeRef) -> Option<NodeRef> {
-    let mut current = node;
-    while current != root {
-        if let Some(next_sibling) = current.next_sibling() {
-            return Some(next_sibling);
-        }
-        current = current.parent()?;
-    }
-    None
-}
-
 fn is_bdi_element(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     node.class_id().is_a(NodeClassId::HTMLElement)
         && node
@@ -263,7 +252,7 @@ fn contained_text_auto_directionality(
         //    then continue.
         // NOTE: "any ancestor element of descendant that is a descendant of element" will be iterated already.
         if is_one_of_the_filtered_elements(main_thread, descendant) || root_is_filtered {
-            next = next_skipping_children(descendant, element);
+            next = next_in_subtree_skipping_children(descendant, element);
             continue;
         }
 

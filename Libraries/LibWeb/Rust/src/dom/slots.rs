@@ -52,6 +52,7 @@ use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
+use super::shadow_root::core_of;
 use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
@@ -437,7 +438,7 @@ fn slot_core(slot: &NodeRef) -> &SlotCore {
 /// https://dom.spec.whatwg.org/#shadowroot-delegates-focus
 #[inline(always)]
 pub(crate) fn delegates_focus(shadow_root: NodeRef) -> bool {
-    shadow_root_core(&shadow_root).flags() & SHADOW_ROOT_DELEGATES_FOCUS != 0
+    core_of(&shadow_root).flags() & SHADOW_ROOT_DELEGATES_FOCUS != 0
 }
 
 /// The number of assigned nodes of `slot`, as they are, without bringing them up to date.
@@ -451,12 +452,6 @@ pub(crate) fn assigned_node_count(slot: NodeRef) -> usize {
 #[inline(always)]
 pub(crate) fn assigned_node(slot: NodeRef, index: usize) -> NodeRef {
     slot_core(&slot).assigned_nodes().get(index)
-}
-
-fn shadow_root_core(shadow_root: &NodeRef) -> &ShadowRootCore {
-    shadow_root
-        .shadow_root_core()
-        .expect("a shadow root has a shadow root core")
 }
 
 /// https://dom.spec.whatwg.org/#slotable-name, which is the value of an element's slot attribute, or the empty string
@@ -490,7 +485,7 @@ pub(super) fn find_a_slot(slottable: NodeRef, open: bool) -> Option<NodeRef> {
     }
 
     // NB: The slots of the shadow tree are the slots in shadow's descendants, in tree order.
-    let core = shadow_root_core(&shadow);
+    let core = core_of(&shadow);
     let slots = core.slots();
 
     // 5. If shadow's slot assignment is "manual", then return the slot in shadow's descendants whose manually assigned
@@ -534,7 +529,7 @@ fn find_slottables(slot: NodeRef, mut append: impl FnMut(NodeRef)) {
     let host = root.host().expect("a shadow root has a host");
 
     // 5. If root's slot assignment is "manual":
-    if shadow_root_core(&root).is_manual() {
+    if core_of(&root).is_manual() {
         // 1. For each slottable slottable of slot's manually assigned nodes, if slottable's parent is host, append
         //    slottable to result.
         let manually_assigned_nodes = slot_core(&slot).manually_assigned_nodes();
@@ -643,7 +638,7 @@ fn settle_slot(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_root: Nod
 /// AD-HOC: Brings the assigned nodes of every slot of the shadow tree of `shadow_root` that needs assignment up to
 ///         date, see the module documentation.
 pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shadow_root: NodeRef) {
-    let core = shadow_root_core(&shadow_root);
+    let core = core_of(&shadow_root);
     if core.flags.get() & SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT == 0 {
         return;
     }
@@ -651,13 +646,13 @@ pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shad
         .set(core.flags.get() & !SHADOW_ROOT_HAS_SLOTS_NEEDING_ASSIGNMENT);
     // NB: The list holds its slots strongly while they are settled, and is emptied once all are.
     let mut index = 0;
-    while index < shadow_root_core(&shadow_root).slots_needing_assignment.len() {
-        let slot = shadow_root_core(&shadow_root).slots_needing_assignment.get(index);
+    while index < core_of(&shadow_root).slots_needing_assignment.len() {
+        let slot = core_of(&shadow_root).slots_needing_assignment.get(index);
         // NB: Removing a slot from the shadow tree settles the slots of the tree, while the slot is still among them.
         settle_slot(main_thread, slot, shadow_root);
         index += 1;
     }
-    shadow_root_core(&shadow_root).slots_needing_assignment.set_to(&[]);
+    core_of(&shadow_root).slots_needing_assignment.set_to(&[]);
 }
 
 /// AD-HOC: Has the assigned nodes of `slot`, a slot of the shadow tree of `shadow_root`, recomputed before they are
@@ -665,7 +660,7 @@ pub(crate) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, shad
 fn set_needs_assignment(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_root: NodeRef) {
     let core = slot_core(&slot);
     core.flags.set(core.flags.get() | SLOT_NEEDS_ASSIGNMENT);
-    let core = shadow_root_core(&shadow_root);
+    let core = core_of(&shadow_root);
     if !core.slots_needing_assignment.contains(slot) {
         core.slots_needing_assignment.push(slot);
     }
@@ -763,8 +758,8 @@ fn assign_slottables_for_a_shadow_tree(main_thread: &mut MainThread<'_>, root: N
     // descendants, in tree order.
     // NB: The slots of a shadow tree are its shadow root's slots.
     let mut index = 0;
-    while index < shadow_root_core(&root).slots().len() {
-        let slot = shadow_root_core(&root).slots().get(index);
+    while index < core_of(&root).slots().len() {
+        let slot = core_of(&root).slots().get(index);
         assign_slottables(main_thread, slot);
         index += 1;
     }
@@ -824,7 +819,7 @@ fn change_assigned_slot(
 ) {
     // NB: Other children of the host can join a manual slot when slottable joins or leaves it.
     let shadow_root = changed_slot.root();
-    if shadow_root_core(&shadow_root).is_manual() {
+    if core_of(&shadow_root).is_manual() {
         assign_slottables(main_thread, changed_slot);
         return;
     }
@@ -862,7 +857,7 @@ fn add_slots_of_subtree(main_thread: &mut MainThread<'_>, shadow_root: NodeRef, 
             assign_slottables_if_needed(main_thread, shadow_root);
             added_any = true;
         }
-        let slots = shadow_root_core(&shadow_root).slots();
+        let slots = core_of(&shadow_root).slots();
         let main_thread = &*main_thread;
         let slot_node = slot.read(main_thread);
         let follows_all = slots.is_empty() || slots.get(slots.len() - 1).read(main_thread).is_preceding(slot_node);
@@ -894,7 +889,7 @@ pub(super) fn assign_slots_after_linking(main_thread: &mut MainThread<'_>, paren
     // 4. If parent is a shadow host whose shadow root's slot assignment is "named" and node is a slottable, then
     //    assign a slot for node.
     if let Some(shadow_root) = parent.shadow_root()
-        && !shadow_root_core(&shadow_root).is_manual()
+        && !core_of(&shadow_root).is_manual()
         && is_slottable(node)
     {
         assign_a_slot(main_thread, node);
@@ -913,7 +908,7 @@ pub(super) fn assign_slots_after_linking(main_thread: &mut MainThread<'_>, paren
         // AD-HOC: The slots of the subtree join the slots of the shadow tree.
         let subtree_has_slot = add_slots_of_subtree(main_thread, root, node);
         // OPTIMIZATION: Inserting into a named shadow tree only changes slot assignments when the subtree holds a slot.
-        if !subtree_has_slot && !shadow_root_core(&root).is_manual() {
+        if !subtree_has_slot && !core_of(&root).is_manual() {
             return;
         }
     }
@@ -961,7 +956,7 @@ fn assign_slots_after_unlinking_from_shadow_tree(
     // 10. If node has an inclusive descendant that is a slot:
     // NB: The slots that have left the shadow tree are the ones whose root is now node.
     let slots_left = {
-        let slots = shadow_root_core(&parent_root).slots();
+        let slots = core_of(&parent_root).slots();
         (0..slots.len()).any(|index| slots.get(index).root() == node)
     };
     if !slots_left {
@@ -970,7 +965,7 @@ fn assign_slots_after_unlinking_from_shadow_tree(
     // AD-HOC: The assigned nodes of every slot are brought up to date while the slots that left are still among the
     //         shadow tree's, which they then leave.
     assign_slottables_if_needed(main_thread, parent_root);
-    let slots = shadow_root_core(&parent_root).slots();
+    let slots = core_of(&parent_root).slots();
     let mut index = 0;
     while index < slots.len() {
         if slots.get(index).root() == node {

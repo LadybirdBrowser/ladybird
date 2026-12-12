@@ -22,7 +22,6 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_IS_HTML_DOCUMENT, NodeType};
 use crate::dom::node_objects::{create_document_fragment, create_text};
 use crate::dom::node_ref::NodeRef;
-use crate::dom::queries::flat_tree_parent;
 use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
 };
@@ -42,6 +41,7 @@ use crate::editing::replacement::{
 };
 use crate::editing::visible_position::VisiblePosition;
 use crate::html::focus::is_inert;
+use crate::html::offset_parent::flat_tree_parent_element;
 use crate::html::presentational_hints::attribute;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::row_reads::RowSnapshot;
@@ -69,12 +69,6 @@ fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
 
 fn index_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).index()
-}
-
-/// The nearest ancestor of `node` in the flat tree that is an element, if any.
-fn flat_tree_parent_element(node: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(flat_tree_parent(node), |&ancestor| flat_tree_parent(ancestor))
-        .find(|ancestor| ancestor.is_element())
 }
 
 /// The serialization of the resolved value `value` of a property, as CSS::StyleValue::to_string() makes it in the
