@@ -1156,9 +1156,10 @@ def check_network_authentication_gates(bidi, context, server, kinds, credentials
                     "expression": f"fetch({json.dumps(url)}, {options}).then(async response => JSON.stringify({{status: response.status, body: await response.text()}}), error => JSON.stringify({{error: error.name}}))",
                 },
             )
-            if kind in ["cancel", "default"]:
+            # A request whose response tainting is "cors" authenticates like any other that includes credentials.
+            if kind in ["cancel", "default", "cors"]:
                 event = intercepted_event(bidi, "network.authRequired", url)
-                params = {"request": event["request"]["request"], "action": kind}
+                params = {"request": event["request"]["request"], "action": "cancel" if kind == "cors" else kind}
                 if credentials is not None:
                     params["credentials"] = credentials
                 bidi.command("network.continueWithAuth", params)

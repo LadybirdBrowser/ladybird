@@ -525,6 +525,9 @@ fn icon_linked_resource_fetch_setup_steps(request: &mut InfrastructureRequest) -
     // 1. Set request's destination to "image".
     request.destination = Some(RecordDestination::Image);
 
+    // AD-HOC: The icon of a page does not prompt the end user for credentials.
+    request.prompts_for_credentials = false;
+
     // 2. Return true.
     true
 }

@@ -330,6 +330,7 @@ NonnullRefPtr<Request> Request::clone() const
     new_request->set_credentials_mode(m_credentials_mode);
     new_request->set_use_url_credentials(m_use_url_credentials);
     new_request->set_authentication(m_authentication);
+    new_request->set_prompts_for_credentials(m_prompts_for_credentials);
     new_request->set_cache_mode(m_cache_mode);
     new_request->set_redirect_mode(m_redirect_mode);
     new_request->set_integrity_metadata(m_integrity_metadata);

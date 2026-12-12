@@ -63,6 +63,7 @@ pub struct FfiRequest<'a> {
     pub use_cors_preflight: bool,
     pub credentials_mode: CredentialsMode,
     pub use_url_credentials: bool,
+    pub prompts_for_credentials: bool,
     pub cache_mode: u8,
     pub redirect_mode: RedirectMode,
     /// A lent AK::Utf16String.
@@ -132,6 +133,7 @@ pub fn lend_request<E: Embedder, R>(request: &Request<E>, f: impl FnOnce(&FfiReq
         use_cors_preflight: request.use_cors_preflight,
         credentials_mode: request.credentials_mode,
         use_url_credentials: request.use_url_credentials,
+        prompts_for_credentials: request.prompts_for_credentials,
         cache_mode: request.cache_mode as u8,
         redirect_mode: request.redirect_mode,
         integrity_metadata: request.integrity_metadata.raw_identity(),
@@ -196,6 +198,7 @@ pub unsafe fn request_from_ffi<E: Embedder>(
         use_cors_preflight: request.use_cors_preflight,
         credentials_mode: request.credentials_mode,
         use_url_credentials: request.use_url_credentials,
+        prompts_for_credentials: request.prompts_for_credentials,
         cache_mode: CacheMode::from_u8(request.cache_mode),
         redirect_mode: request.redirect_mode,
         // SAFETY: Guaranteed by the caller.

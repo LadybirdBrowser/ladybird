@@ -1269,6 +1269,8 @@ TEST_CASE(a_fetch_that_stops_while_it_looks_up_an_authentication_entry_does_not_
 
     EXPECT(commands->steps.contains_slow("end of fetch 1"sv));
     EXPECT(record->responses.is_empty());
+    for (auto const& message : request_server.messages())
+        EXPECT(!message.contains("PromptForCredentials"sv));
 }
 
 TEST_CASE(credentials_of_a_url_are_only_stored_once_the_server_accepts_them)
