@@ -15,17 +15,20 @@ use super::layout_node_arena::{OwedImageResources, sync_enrolled_content_for_lay
 use super::node_data::{NodeFlag, NodeSlotId};
 use super::node_facts;
 use super::partial_relayout::FfiPartialRelayoutHostFacts;
-use super::tree_builder::{FfiGeneratedImage, TreeBuildAnswer, TreeBuildJob};
+use super::tree_builder::{TreeBuildAnswer, TreeBuildJob};
 use super::tree_mutation::{HostWorkDue, OwedHostWork};
+use super::tree_plan::GeneratedImage;
 use super::{ArenaHandle, LayoutNodeArena};
 use crate::abort_on_panic;
 use crate::css::css_pixels::CssPixelPoint;
 use crate::css::style::engine_calls::{has_size_containers_needing_evaluation_after_layout, with_engine};
 use crate::css::style::tree::StyleNodeID;
+use crate::css::style_value::StyleValueData;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::painting::host::FfiNodeIdentity;
 use crate::painting::recording_slot::FlightLicense;
+use crate::painting::style_queries::{handle_value, is_abstract_image};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::ffi::c_void;
@@ -209,15 +212,15 @@ pub struct FfiLayoutUpdateHostCallbacks {
     /// the panic that reports the failure, describing the elements the last unstyled-element report and the last
     /// rebuild request named, or 0 for none.
     record_stabilization_bound_failure: extern "C" fn(*mut c_void, &BegunRead) -> FfiStabilizationBoundFailureHostFacts,
-    /// Attaches the image resources a box's style asks for. The flag says the box replaces its
-    /// element's contents with a single image, whose provider it owns.
-    attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, bool, FfiStyleImageFacts),
-    /// Gives a generated image box the provider of the image it shows, which the box owns, and
-    /// attaches the box's style resources. The image is the `<image>` at the given index of the
-    /// pseudo-element's `content`, or the given marker's `list-style-image`. The pseudo-element is numbered as a row's
-    /// generated_for numbers it.
-    attach_generated_image:
-        extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, u32, u8, FfiGeneratedImage, FfiStyleImageFacts),
+    /// Whether a box is still owed the image resources a tree build came to owe it: not where the node it stands for
+    /// left the tree since, nor where the element named by the StyleNodeID, the generator of a generated image box where
+    /// it is not 0, went away. The box goes with the next build.
+    owes_image_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, u32) -> bool,
+    /// Gives an image box the provider of the image of generated content it shows, the `<image>` style value, which
+    /// the box owns.
+    attach_generated_image: extern "C" fn(*mut c_void, NodeSlotId, *const c_void),
+    /// Attaches the image resources a box's style asks for.
+    attach_style_resources: extern "C" fn(*mut c_void, &BegunRead, NodeSlotId, FfiStyleImageFacts),
     /// The node the StyleNodeID names where it is an image element with a usemap attribute, whose box takes the areas
     /// of the map it is associated with as it attaches its style resources, or null.
     image_with_usemap: extern "C" fn(*mut c_void, &BegunRead, u32) -> Option<&NodeCell>,
@@ -387,7 +390,8 @@ impl FfiLayoutUpdateHostCallbacks {
             if owed.owns_provider() {
                 host.queue_change(ArenaChange::Layout(LayoutChange::HandOverOwnedProvider { node: row }));
             }
-            match owed {
+            let generator = match owed {
+                OwedImageResources::GeneratedImage { generator, .. } => generator.raw(),
                 OwedImageResources::StyleResources {
                     owns_content_replacement_image,
                 } => {
@@ -396,26 +400,56 @@ impl FfiLayoutUpdateHostCallbacks {
                     {
                         continue;
                     }
-                    (self.attach_style_resources)(self.context, read, row, owns_content_replacement_image, images);
+                    0
                 }
-                OwedImageResources::GeneratedImage {
-                    generator,
-                    generated_for,
-                    image,
-                } => {
-                    (self.attach_generated_image)(
-                        self.context,
-                        read,
-                        row,
-                        generator.raw(),
-                        generated_for,
-                        image,
-                        images,
-                    );
-                }
+            };
+            if !(self.owes_image_resources)(self.context, read, row, generator) {
+                continue;
             }
+            // A box that replaces its element's contents with a single image owns the provider that answers for it. The
+            // image is named by the same style record the box was stamped from, and it loads before the resources the
+            // rest of that style asks for.
+            if let Some(image) = owned_image(host, read, row, owed) {
+                (self.attach_generated_image)(self.context, row, core::ptr::from_ref(image).cast());
+            }
+            (self.attach_style_resources)(self.context, read, row, images);
         }
     }
+}
+
+/// The `<image>` of generated content that `row`, a box a tree build came to owe `owed`, shows and owns the provider of,
+/// if any: the single image its content is replaced with, the `<image>` at an index of the content of the pseudo-element
+/// whose style it takes, or the `list-style-image` of the marker whose style it takes.
+fn owned_image<'a>(
+    host: &'a DocumentHost,
+    read: &BegunRead,
+    row: NodeSlotId,
+    owed: OwedImageResources,
+) -> Option<&'a StyleValueData> {
+    // SAFETY: The row's style outlives the host's reads of the update.
+    let style = unsafe { host.row_styles_of(row, read).style(row)?.view() };
+    let content_items = || match style.content_value()? {
+        StyleValueData::Content(payload) => match payload.content.optional_data()? {
+            StyleValueData::ValueList { values, .. } => Some(values.as_slice()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let image = match owed {
+        OwedImageResources::StyleResources {
+            owns_content_replacement_image: true,
+        } => content_items().filter(|items| items.len() == 1)?[0].optional_data()?,
+        OwedImageResources::StyleResources { .. } => return None,
+        OwedImageResources::GeneratedImage {
+            image: GeneratedImage::Content(index),
+            ..
+        } => content_items()?.get(index as usize)?.optional_data()?,
+        OwedImageResources::GeneratedImage {
+            image: GeneratedImage::ListStyleImage,
+            ..
+        } => handle_value(&style.inherited_list().list_style_image)?,
+    };
+    is_abstract_image(image).then_some(image)
 }
 
 /// Whether `style_record`, the style record a box had when a tree build came to owe it its image resources, holds image

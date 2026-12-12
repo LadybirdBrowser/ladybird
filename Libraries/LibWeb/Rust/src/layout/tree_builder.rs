@@ -830,26 +830,6 @@ pub struct PseudoElementFacts {
     pub marker_position_is_inside: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum FfiGeneratedImageKind {
-    /// An `<image>` in the pseudo-element's `content` list.
-    ContentImage,
-    /// A marker box's `list-style-image`.
-    ListStyleImage,
-}
-
-/// The image a generated image box shows.
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiGeneratedImage {
-    pub kind: FfiGeneratedImageKind,
-    /// For `ContentImage`: the image's index in the `content` list.
-    pub content_index: usize,
-    /// For `ListStyleImage`: the marker box whose `list-style-image` it is.
-    pub marker: NodeSlotId,
-}
-
 /// Whether the pseudo-element `facts` describe gets a box, and of what sort; a `::marker` whose originating element's box
 /// is a list item box when `has_originating_list_box`.
 pub(crate) fn pseudo_element_decision(
@@ -1036,18 +1016,6 @@ fn create_generated_image(
     image: crate::layout::tree_plan::GeneratedImage,
     style_box: NodeSlotId,
 ) -> NodeSlotId {
-    let image = match image {
-        crate::layout::tree_plan::GeneratedImage::Content(content_index) => FfiGeneratedImage {
-            kind: FfiGeneratedImageKind::ContentImage,
-            content_index: content_index as usize,
-            marker: NodeSlotId::INVALID,
-        },
-        crate::layout::tree_plan::GeneratedImage::ListStyleImage => FfiGeneratedImage {
-            kind: FfiGeneratedImageKind::ListStyleImage,
-            content_index: 0,
-            marker: style_box,
-        },
-    };
     // https://drafts.csswg.org/css-content-3/#content-property
     // For <image>, this is an inline anonymous replaced element.
     let style_box_record = host.arena().node_style_record(style_box);
@@ -1063,14 +1031,8 @@ fn create_generated_image(
     host.arena_mut().stamp_anonymous_box(slot, NodeKind::ImageBox, derived);
     host.arena_mut()
         .set_node_generated_for(slot, generated_for_of(pseudo_element), Some(generator));
-    host.arena_mut().owe_image_resources(
-        slot,
-        OwedImageResources::GeneratedImage {
-            generator,
-            generated_for: generated_for_of(pseudo_element),
-            image,
-        },
-    );
+    host.arena_mut()
+        .owe_image_resources(slot, OwedImageResources::GeneratedImage { generator, image });
     slot
 }
 
