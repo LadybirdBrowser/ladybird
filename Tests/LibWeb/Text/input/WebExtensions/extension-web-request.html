@@ -39,7 +39,7 @@
         println(`blocked while a listener waits: ${await describe(await echo("/blocked-while-pending", "not blocked"))}`);
         await echo("/target", "target");
         println(`redirected: ${await describe(await echo("/redirected", "not redirected"))}`);
-        println(`no host permission: ${await describe(await echo("/blocked-elsewhere", "not blocked", "localhost"))}`);
+        println(`no host permission: ${await describe(await echo("/blocked-elsewhere", "not blocked", "other.localhost"))}`);
 
         // A request that needs a CORS preflight is redirected, and not its preflight.
         for (const path of ["/preflighted/redirected", "/preflighted/target"]) {

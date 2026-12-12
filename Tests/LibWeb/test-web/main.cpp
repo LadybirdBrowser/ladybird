@@ -65,6 +65,7 @@ static Vector<ByteString> s_loaded_from_http_server;
 static Vector<ByteString> s_loaded_from_https_server;
 static Vector<ByteString> s_frame_rate_capped;
 static Vector<ByteString> s_loaded_from_insecure_origin;
+static Vector<ByteString> s_loaded_under_shared_domain;
 static HashMap<WebView::ViewImplementation const*, size_t> s_current_test_index_by_view;
 
 struct TestRunContext {
@@ -159,6 +160,8 @@ static ErrorOr<void> load_test_config(StringView test_root_path)
             TRY(add_config_paths(test_root_path, config->keys(group), s_frame_rate_capped));
         } else if (group == "LoadFromInsecureOrigin"sv) {
             TRY(add_config_paths(test_root_path, config->keys(group), s_loaded_from_insecure_origin));
+        } else if (group == "LoadUnderSharedDomain"sv) {
+            TRY(add_config_paths(test_root_path, config->keys(group), s_loaded_under_shared_domain));
         } else {
             warnln("Unknown group '{}' in config {}", group, config_path);
         }
@@ -1078,7 +1081,12 @@ static void run_test(TestWebView& view, TestRunContext& context, size_t test_ind
                 VERIFY(echo_server_port.has_value());
                 auto relative_path = LexicalPath::relative_path(real_path, app.test_root_path);
                 VERIFY(relative_path.has_value());
-                auto hostname = unique_hostname_within(is_loaded_from_insecure_origin ? "test"sv : "localhost"sv, "test-web"sv);
+                // NB: The tests under a shared domain each get a host of their own within it, so that a match pattern can
+                //     name the hosts of all of them, as the manifest of a test extension does. They share their site.
+                auto domain = is_loaded_from_insecure_origin ? "test"sv : "localhost"sv;
+                if (s_loaded_under_shared_domain.contains_slow(test.input_path))
+                    domain = is_loaded_from_insecure_origin ? "shared.test"sv : "shared.localhost"sv;
+                auto hostname = unique_hostname_within(domain, "test-web"sv);
                 url = URL::Parser::basic_parse(ByteString::formatted("{}://{}:{}/static/{}", is_loaded_over_https ? "https"sv : "http"sv, hostname, echo_server_port.value(), relative_path.value())).release_value();
             } else {
                 url = URL::create_with_file_scheme(real_path).release_value();

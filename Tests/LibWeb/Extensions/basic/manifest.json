@@ -22,7 +22,7 @@
         "webRequest",
         "webRequestBlocking",
         "*://*.webrequest.localhost/*",
-        "http://*/static/Text/input/WebExtensions/*",
+        "http://*.shared.localhost/*",
         "*://*.executescript.localhost/*"
     ],
     "background": {
