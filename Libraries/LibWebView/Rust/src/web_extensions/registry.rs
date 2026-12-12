@@ -897,22 +897,30 @@ fn canonical_path_of_file(path: &Path) -> Result<PathBuf, String> {
     Err(format!("Could not find {}", path.display()))
 }
 
-// Forgets the UUID of the ID and deletes the storage it had, but only for an ID that is bound to the directory, if one
-// is given.
+/// Which binding of an ID forget_with() forgets.
+enum ForgetBinding<'a> {
+    Any,
+    BoundTo(&'a Path),
+    /// The UUID and the directory that ExtensionUuids::binding() gave.
+    Is(&'a str, Option<&'a [u8]>),
+}
+
+// Forgets the UUID of the ID and deletes the storage it had, but only if the binding of the ID is the one given.
 fn forget_with(
     uuids: &mut Result<ExtensionUuids, String>,
     storage_root: Option<&PathBuf>,
     id: &str,
-    bound_to: Option<&Path>,
+    binding: ForgetBinding,
 ) -> Result<bool, String> {
     let uuids = uuids.as_mut().map_err(|error| error.clone())?;
     let delete_storage = |uuid: &str| match storage_root {
         Some(root) => storage::delete_directory(&root.join(uuid)),
         None => Ok(()),
     };
-    let forgotten = match bound_to {
-        Some(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
-        None => uuids.forget(id, delete_storage)?,
+    let forgotten = match binding {
+        ForgetBinding::Any => uuids.forget(id, delete_storage)?,
+        ForgetBinding::BoundTo(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
+        ForgetBinding::Is(uuid, directory) => uuids.forget_if_binding_is(id, uuid, directory, delete_storage)?,
     };
     Ok(forgotten.is_some())
 }
@@ -1047,7 +1055,7 @@ impl ExtensionRegistry {
         // NB: The extension that loads with the ID next starts in the toolbar, as any new one does. That is changed first,
         //     so that a failure leaves the ID to be forgotten again.
         self.toolbar_pins.set_pinned(id, true)?;
-        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, None)
+        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, ForgetBinding::Any)
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -1355,9 +1363,29 @@ impl ExtensionRegistry {
                 self.pending_installs.insert(request, pending);
                 return Ok(Some((id, InstalledChange::UnloadNow)));
             }
-            if let Err(error) = forget_with(&mut self.uuids, self.storage_root.as_ref(), &id, None) {
-                std::fs::remove_file(&pending.staged_package).ok();
-                return Err(error.into());
+            // NB: What another browser of the profile bound to the ID since the prompt was made is kept.
+            let forgotten = match &pending.state.binding {
+                Some((uuid, directory)) => forget_with(
+                    &mut self.uuids,
+                    self.storage_root.as_ref(),
+                    &id,
+                    ForgetBinding::Is(uuid, directory.as_deref()),
+                ),
+                None => Ok(true),
+            };
+            match forgotten {
+                Ok(true) => {}
+                Ok(false) => {
+                    std::fs::remove_file(&pending.staged_package).ok();
+                    return Err(InstallError::Changed(format!(
+                        "The ID of {} was bound to another copy meanwhile, so it was not changed",
+                        pending.prompt.name
+                    )));
+                }
+                Err(error) => {
+                    std::fs::remove_file(&pending.staged_package).ok();
+                    return Err(error.into());
+                }
             }
             self.load_sources.remove(&id);
         }
@@ -1437,7 +1465,7 @@ impl ExtensionRegistry {
             }
             toolbar_pins.set_pinned(id, true)?;
             match package {
-                Some(package) => forget_with(uuids, storage_root, id, Some(&package?)).map(|_| ()),
+                Some(package) => forget_with(uuids, storage_root, id, ForgetBinding::BoundTo(&package?)).map(|_| ()),
                 None => Ok(()),
             }
         })
@@ -3018,6 +3046,36 @@ mod tests {
         assert_eq!(registry.installed().len(), 1);
         let uuids = registry.uuids.as_ref().unwrap();
         assert_eq!(uuids.binding(id).unwrap().0, installed.uuid);
+    }
+
+    #[test]
+    fn a_prompt_to_replace_a_folder_copy_keeps_what_another_browser_bound_since() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let mut registry = profile_registry(&profile);
+        let id = "installed@example.com";
+        let first_directory = extension_directory(INSTALLED_V1);
+        registry.load(&first_directory.path).unwrap();
+        registry.did_unload(id);
+        let (request, prompt) = registry
+            .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
+            .unwrap();
+        assert!(prompt.replaces_folder_copy);
+
+        // Another browser of the profile binds the ID to another directory while the prompt is open.
+        let mut other = profile_registry(&profile);
+        other.forget(id).unwrap();
+        let second_directory = extension_directory(INSTALLED_V1);
+        let second = other.load(&second_directory.path).unwrap();
+        let storage = other.storage_directory(&second.uuid).unwrap();
+        std::fs::create_dir_all(&storage).unwrap();
+
+        let error = registry.answer_install(request, true, 1).unwrap_err();
+        assert!(matches!(error, InstallError::Changed(_)));
+        assert!(storage.is_dir());
+        assert!(registry.installed().is_empty());
+        let reread = profile_registry(&profile);
+        assert_eq!(reread.uuids.as_ref().unwrap().binding(id).unwrap().0, second.uuid);
     }
 
     #[test]
