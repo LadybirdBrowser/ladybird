@@ -24,7 +24,7 @@
 
 namespace WebView {
 
-NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start(BrowsingSession& session, Job job, Client client, Function<void(Result)> on_complete)
+NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::create(Job job, Client client, Function<void(Result)> on_complete)
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
@@ -85,16 +85,13 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start(Browsing
     // AD-HOC: The redirect mode is "manual", so that a redirect can be told apart from other network errors.
     request->set_redirect_mode(Request::RedirectMode::Manual);
 
-    // 6. Fetch request, and asynchronously wait to run the remaining steps as part of fetch's processResponse for the
-    //    response response.
-    // NB: The remaining steps are in process_response().
     auto fetch = adopt_ref(*new ServiceWorkerScriptFetch(move(job), move(client), IsTopLevel::Yes, move(on_complete)));
-    fetch->start_fetching(session, move(request));
+    fetch->m_pending_request = move(request);
     return fetch;
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
-NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start_for_imported_script(BrowsingSession& session, URL::URL import_url, Job job, Client client, Function<void(Result)> on_complete)
+NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::create_for_imported_script(URL::URL import_url, Job job, Client client, Function<void(Result)> on_complete)
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
@@ -131,16 +128,19 @@ NonnullRefPtr<ServiceWorkerScriptFetch> ServiceWorkerScriptFetch::start_for_impo
     //         what the network serves.
     request->set_service_workers_mode(Request::ServiceWorkersMode::None);
 
-    // 7.21.1.4. Let fetchedResponse be the result of fetching importRequest.
     auto fetch = adopt_ref(*new ServiceWorkerScriptFetch(move(job), move(client), IsTopLevel::No, move(on_complete)));
-    fetch->start_fetching(session, move(request));
+    fetch->m_pending_request = move(request);
     return fetch;
 }
 
-void ServiceWorkerScriptFetch::start_fetching(BrowsingSession& session, NonnullRefPtr<Web::Fetch::Infrastructure::Request> request)
+void ServiceWorkerScriptFetch::start(BrowsingSession& session)
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
+    if (m_cancelled)
+        return;
+
+    auto request = m_pending_request.release_nonnull();
     auto fetch_client = Web::HTML::RemoteEnvironmentSettings::create(m_client.settings);
     // AD-HOC: Nothing prompts the user for a request that the Hub makes for a service worker.
     //         https://github.com/w3c/ServiceWorker/issues/119

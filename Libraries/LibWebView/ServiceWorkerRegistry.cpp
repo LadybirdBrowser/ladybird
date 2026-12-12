@@ -151,7 +151,7 @@ ServiceWorkerRegistry::~ServiceWorkerRegistry()
     live_registries().remove_first_matching([this](auto* registry) { return registry == this; });
 
     for (auto& ongoing_update : m_ongoing_updates)
-        ongoing_update.script_fetch->cancel();
+        ongoing_update.cancel_fetches();
     for (auto& [id, worker] : m_service_workers) {
         if (worker->agent_id.has_value())
             WorkerAgentManager::the().close_service_worker_agent(*worker->agent_id);
@@ -1142,7 +1142,7 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
     //     rest of the script's graph.
 
     auto job_id = job.id;
-    auto script_fetch = ServiceWorkerScriptFetch::start(m_session, script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
+    auto script_fetch = ServiceWorkerScriptFetch::create(script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
         if (auto* registry = weak_this.ptr())
             registry->continue_update(job_id, move(result));
     });
@@ -1151,11 +1151,14 @@ void ServiceWorkerRegistry::update(RegistrationKey const& job_queue_key, Job& jo
         .job_id = job_id,
         .job_queue_key = job_queue_key,
         .newest_worker = newest_worker,
-        .script_fetch = move(script_fetch),
+        .pending_script_fetches = { { 0, script_fetch } },
         .updated_resource_map = {},
         .has_updated_resources = false,
-        .imported_scripts_to_check = {},
     });
+
+    // 7.6. Fetch request, and asynchronously wait to run the remaining steps as part of fetch's processResponse
+    //      for the response response.
+    script_fetch->start(m_session);
 }
 
 ServiceWorkerScriptFetch::Job ServiceWorkerRegistry::script_fetch_job_of(Job const& job, Registration const& registration) const
@@ -1231,6 +1234,7 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
     if (!index.has_value())
         return;
     auto ongoing_update = m_ongoing_updates.take(*index);
+    ongoing_update.pending_script_fetches.remove(0);
 
     auto job_queue = m_scope_to_job_queue_map.get(ongoing_update.job_queue_key);
     VERIFY(job_queue.has_value() && !job_queue->is_empty());
@@ -1294,6 +1298,8 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
         || newest_worker->type != job.worker_type
         || !stored_body_is_identical;
 
+    Vector<NonnullRefPtr<ServiceWorkerScriptFetch>> import_fetches;
+
     // 7.21. If hasUpdatedResources is false and newestWorker's classic scripts imported flag is set, then:
     // NOTE: The following checks to see if an imported script has been updated, since the main script has not changed.
     // AD-HOC: Every worker's imported scripts are checked, as a worker that imports the scripts of updatedResourceMap
@@ -1305,11 +1311,38 @@ void ServiceWorkerRegistry::continue_update(u64 job_id, ServiceWorkerScriptFetch
             // 1. If importUrl is url, then continue.
             if (resource.url == url)
                 continue;
-            ongoing_update.imported_scripts_to_check.append(move(resource));
+
+            // 2. Let importRequest be a new request whose url is importUrl, client is job's client, destination is
+            //    "script", parser metadata is "not parser-inserted", and whose use-URL-credentials flag is set.
+            // 3. Set importRequest's cache mode to "no-cache" if any of the following are true:
+            auto resource_index = ongoing_update.updated_resource_map.size();
+            auto fetch = ServiceWorkerScriptFetch::create_for_imported_script(resource.url, script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id, resource_index](ServiceWorkerScriptFetch::Result result) {
+                if (auto* registry = weak_this.ptr())
+                    registry->did_fetch_imported_script_to_check(job_id, resource_index, move(result));
+            });
+            ongoing_update.pending_script_fetches.set(resource_index, fetch);
+            import_fetches.append(move(fetch));
+            ongoing_update.updated_resource_map.append(move(resource));
         }
     }
+
+    if (import_fetches.is_empty()) {
+        finish_update(move(ongoing_update));
+        return;
+    }
+
     m_ongoing_updates.append(move(ongoing_update));
-    check_the_next_imported_script(job_id);
+
+    // 7.21.1.4. Let fetchedResponse be the result of fetching importRequest.
+    // NB: A completion can remove its fetch or the whole update, so start the fetches from a separate list.
+    for (auto const& fetch : import_fetches)
+        fetch->start(m_session);
+}
+
+void ServiceWorkerRegistry::OngoingUpdate::cancel_fetches() const
+{
+    for (auto const& [resource_index, fetch] : pending_script_fetches)
+        fetch->cancel();
 }
 
 // A registration can be removed while its job runs, by the clearing of site data and by the test-web reset.
@@ -1320,7 +1353,7 @@ bool ServiceWorkerRegistry::abandon_update_if_registration_was_removed(Registrat
     m_ongoing_updates.remove_all_matching([&](auto const& ongoing_update) {
         if (ongoing_update.job_id != job.id)
             return false;
-        ongoing_update.script_fetch->cancel();
+        ongoing_update.cancel_fetches();
         return true;
     });
 
@@ -1331,35 +1364,6 @@ bool ServiceWorkerRegistry::abandon_update_if_registration_was_removed(Registrat
     // 2.2. Invoke Finish Job with job and abort these steps.
     finish_job(job_queue_key, job);
     return true;
-}
-
-// https://w3c.github.io/ServiceWorker/#update-algorithm
-void ServiceWorkerRegistry::check_the_next_imported_script(u64 job_id)
-{
-    auto ongoing_update = m_ongoing_updates.find_if([&](auto const& ongoing_update) { return ongoing_update.job_id == job_id; });
-    if (ongoing_update == m_ongoing_updates.end())
-        return;
-    auto& job = *m_scope_to_job_queue_map.get(ongoing_update->job_queue_key)->first();
-    if (auto job_queue_key = ongoing_update->job_queue_key; abandon_update_if_registration_was_removed(job_queue_key, job))
-        return;
-    auto* registration = get_registration(job.partition, job.scope_url);
-
-    // 7.22. Asynchronously complete these steps with response.
-    if (ongoing_update->imported_scripts_to_check.is_empty()) {
-        auto finished_update = m_ongoing_updates.take(ongoing_update.index());
-        finish_update(move(finished_update));
-        return;
-    }
-
-    // 7.21.1.2. Let importRequest be a new request whose url is importUrl, client is job's client, destination is
-    //           "script", parser metadata is "not parser-inserted", and whose use-URL-credentials flag is set.
-    // 7.21.1.3. Set importRequest's cache mode to "no-cache" if any of the following are true:
-    // 7.21.1.4. Let fetchedResponse be the result of fetching importRequest.
-    auto import_url = ongoing_update->imported_scripts_to_check.first().url;
-    ongoing_update->script_fetch = ServiceWorkerScriptFetch::start_for_imported_script(m_session, move(import_url), script_fetch_job_of(job, *registration), script_fetch_client_of(job, *registration), [weak_this = make_weak_ptr(), job_id](ServiceWorkerScriptFetch::Result result) {
-        if (auto* registry = weak_this.ptr())
-            registry->did_fetch_imported_script_to_check(job_id, move(result));
-    });
 }
 
 // https://w3c.github.io/ServiceWorker/#dfn-bad-import-script-response
@@ -1380,7 +1384,7 @@ static bool is_a_bad_import_script_response(Web::Fetch::Infrastructure::Response
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
-void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, ServiceWorkerScriptFetch::Result result)
+void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, size_t resource_index, ServiceWorkerScriptFetch::Result result)
 {
     auto ongoing_update = m_ongoing_updates.find_if([&](auto const& ongoing_update) { return ongoing_update.job_id == job_id; });
     if (ongoing_update == m_ongoing_updates.end())
@@ -1389,7 +1393,7 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
     if (auto job_queue_key = ongoing_update->job_queue_key; abandon_update_if_registration_was_removed(job_queue_key, job))
         return;
     auto* registration = get_registration(job.partition, job.scope_url);
-    auto stored_resource = ongoing_update->imported_scripts_to_check.take_first();
+    auto& stored_resource = ongoing_update->updated_resource_map[resource_index];
 
     // NB: A fetch that gave a network error is kept as a response whose status is 0.
     ServiceWorkerScriptResource fetched_resource {
@@ -1434,13 +1438,16 @@ void ServiceWorkerRegistry::did_fetch_imported_script_to_check(u64 job_id, Servi
     }
 
     // 7.21.1.5. Set updatedResourceMap[importRequest's url] to fetchedResponse.
-    ongoing_update->updated_resource_map.append(move(fetched_resource));
-    check_the_next_imported_script(job_id);
+    stored_resource = move(fetched_resource);
+    ongoing_update->pending_script_fetches.remove(resource_index);
+    if (ongoing_update->pending_script_fetches.is_empty())
+        finish_update(m_ongoing_updates.take(ongoing_update.index()));
 }
 
 // https://w3c.github.io/ServiceWorker/#update-algorithm
 void ServiceWorkerRegistry::finish_update(OngoingUpdate ongoing_update)
 {
+    // 7.22. Asynchronously complete these steps with response.
     auto& job = *m_scope_to_job_queue_map.get(ongoing_update.job_queue_key)->first();
     VERIFY(job.id == ongoing_update.job_id);
     if (abandon_update_if_registration_was_removed(ongoing_update.job_queue_key, job))
@@ -4059,7 +4066,7 @@ void ServiceWorkerRegistry::reload_stored_registrations_for_testing(URL::Origin 
 
     for (auto& ongoing_update : m_ongoing_updates) {
         if (is_of_test(ongoing_update.job_queue_key.partition))
-            ongoing_update.script_fetch->cancel();
+            ongoing_update.cancel_fetches();
     }
     m_ongoing_updates.remove_all_matching([&](auto const& ongoing_update) { return is_of_test(ongoing_update.job_queue_key.partition); });
     m_scope_to_job_queue_map.remove_all_matching([&](auto const& key, auto const&) { return is_of_test(key.partition); });

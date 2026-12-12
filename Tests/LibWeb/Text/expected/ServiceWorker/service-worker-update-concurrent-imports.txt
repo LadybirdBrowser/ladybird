@@ -1,0 +1,6 @@
+Import requests before either response: 2
+Same registration: true
+Main script requests: 2
+Unchanged imports kept the worker: true
+A failed import kept the worker: true
+Sum after one import changed: 4
