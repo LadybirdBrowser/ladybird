@@ -290,8 +290,12 @@ public:
     Optional<Utf16FlyString> view_transition_name() const { return style_group<CSS::ComputedValues::MiscInteractionValues>().view_transition_name_value(); }
     Color background_color() const { return style_group<CSS::ComputedValues::BackgroundValues>().background_color_value(color()); }
     bool has_background_image() const { return style_group<CSS::ComputedValues::BackgroundValues>().has_background_image(); }
-    CSS::ComputedFilterView backdrop_filter() const { return style_group<CSS::ComputedValues::EffectsValues>().backdrop_filter_value(); }
-    CSS::ComputedFilterView filter() const { return style_group<CSS::ComputedValues::EffectsValues>().filter_value(); }
+    // The computed backdrop-filter list, or a null handle for none.
+    CSS::RustStyleValueHandle backdrop_filter() const
+    {
+        auto const* list = static_cast<CSS::StyleValueFFI::StyleValueData const*>(style_group<CSS::ComputedValues::EffectsValues>().backdrop_filter.filter_list.pointer);
+        return list ? CSS::RustStyleValueHandle::retained(list) : CSS::RustStyleValueHandle {};
+    }
     CSS::MixBlendMode mix_blend_mode() const { return style_group<CSS::ComputedValues::EffectsValues>().mix_blend_mode_value(); }
     float opacity() const { return style_group<CSS::ComputedValues::EffectsValues>().opacity; }
     Color color() const { return style_group<CSS::ComputedValues::InheritedTextValues>().color_value(); }

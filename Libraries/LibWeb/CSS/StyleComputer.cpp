@@ -58,7 +58,6 @@
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
@@ -910,9 +909,9 @@ static void collect_aspect_ratio_from_dimension_values(Vector<PresentationalHint
     auto aspect_ratio = CSS::StyleValueList::create(
         CSS::StyleValueVector {
             CSS::KeywordStyleValue::create(CSS::Keyword::Auto),
-            CSS::RatioStyleValue::create(
-                CSS::NumberStyleValue::create(*width),
-                CSS::NumberStyleValue::create(*height)),
+            StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_create_ratio(
+                StyleValueFFI::rust_style_value_retain(CSS::NumberStyleValue::create(*width)->rust_style_value_data()),
+                StyleValueFFI::rust_style_value_retain(CSS::NumberStyleValue::create(*height)->rust_style_value_data()))),
         },
         CSS::StyleValueList::Separator::Space);
     properties.append({ CSS::PropertyID::AspectRatio, RustStyleValueHandle::retained(aspect_ratio->rust_style_value_data()) });

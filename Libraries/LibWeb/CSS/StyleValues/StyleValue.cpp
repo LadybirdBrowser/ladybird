@@ -25,7 +25,6 @@
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
@@ -188,7 +187,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Position:
         return adopt_ref(*new (nothrow) StyleValue(Type::Position, data));
     case StyleValueFFI::StyleValueData::Tag::Ratio:
-        return adopt_ref(*new (nothrow) RatioStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Ratio, data));
     case StyleValueFFI::StyleValueData::Tag::Ray:
         return adopt_ref(*new (nothrow) StyleValue(Type::Ray, data));
     case StyleValueFFI::StyleValueData::Tag::Rect:

@@ -3232,11 +3232,14 @@ static CSSPixelPoint determine_the_scroll_into_view_position(Layout::BegunRead c
         .scroll_only_if_needed = scroll_mode == ScrollIntoViewMode::IfNeeded,
     };
     if (target.has<Element*>()) {
-        auto scroll_margin = target.get<Element*>()->computed_style()->scroll_margin();
-        geometry.scroll_margin[0] = scroll_margin.top().to_px_or_zero(CSSPixels { 0 }).raw_value();
-        geometry.scroll_margin[1] = scroll_margin.right().to_px_or_zero(CSSPixels { 0 }).raw_value();
-        geometry.scroll_margin[2] = scroll_margin.bottom().to_px_or_zero(CSSPixels { 0 }).raw_value();
-        geometry.scroll_margin[3] = scroll_margin.left().to_px_or_zero(CSSPixels { 0 }).raw_value();
+        auto const& scroll_margin = target.get<Element*>()->computed_style()->scroll_margin();
+        auto to_px = [](CSS::ComputedValuesFFI::ComputedLengthPercentageOrAuto const& side) {
+            return side.is_auto ? 0 : CSS::LengthPercentage::view(side.value).to_px(CSSPixels { 0 }).raw_value();
+        };
+        geometry.scroll_margin[0] = to_px(scroll_margin.top);
+        geometry.scroll_margin[1] = to_px(scroll_margin.right);
+        geometry.scroll_margin[2] = to_px(scroll_margin.bottom);
+        geometry.scroll_margin[3] = to_px(scroll_margin.left);
     }
 
     // 1. Let target bounding border box be the box represented by the return value of invoking Element’s
