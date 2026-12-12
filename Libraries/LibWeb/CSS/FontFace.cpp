@@ -30,14 +30,12 @@
 #include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ComputationContext.h>
-#include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FontSourceStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/StyleValues/UnicodeRangeStyleValue.h>
+#include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -54,20 +52,18 @@ static Vector<FontLoader::Source> loadable_sources_from_style_value(StyleValue c
 {
     Vector<FontLoader::Source> sources;
     auto add_source = [&](StyleValue const& source_value) {
-        auto const& font_source = source_value.as_font_source();
-        font_source.source().visit(
-            [&](FontSourceStyleValue::Local const& local) {
-                sources.append(string_from_style_value(local.name));
-            },
-            [&](URL const& url) {
-                // In order to avoid conflicts with the old WinIE style of @font-face, if there is no format specified,
-                // we check to see if the URL ends with .eot. We will not try to load those.
-                // This matches the behavior of other engines (Blink, WebKit).
-                auto format = font_source.format();
-                if (format.has_value() ? !font_format_is_supported(*format) : Utf16View { url.url() }.ends_with(".eot"sv))
-                    return;
-                sources.append(url);
-            });
+        auto const& font_source = *source_value.rust_style_value_data()->font_source._0;
+        if (font_source.is_local) {
+            sources.append(string_from_style_value(StyleValue::wrap_rust_child(font_source.local_name)));
+            return;
+        }
+        // In order to avoid conflicts with the old WinIE style of @font-face, if there is no format specified,
+        // we check to see if the URL ends with .eot. We will not try to load those.
+        // This matches the behavior of other engines (Blink, WebKit).
+        auto url = url_from_rust_data(font_source.url, font_source.url_type, font_source.url_modifiers);
+        if (font_source.has_format ? !font_format_is_supported(css_string_from_rust(&font_source.format)) : Utf16View { url.url() }.ends_with(".eot"sv))
+            return;
+        sources.append(move(url));
     };
 
     if (value.is_font_source()) {
@@ -847,8 +843,10 @@ void FontFaceState::apply_descriptor(DescriptorID descriptor, StyleValue const& 
         auto const& ranges = value.as_value_list().values();
         m_unicode_ranges.clear_with_capacity();
         m_unicode_ranges.ensure_capacity(ranges.size());
-        for (auto const& range : ranges)
-            m_unicode_ranges.unchecked_append(range->as_unicode_range().unicode_range());
+        for (auto const& range : ranges) {
+            auto const& data = range->rust_style_value_data()->unicode_range;
+            m_unicode_ranges.unchecked_append(Gfx::UnicodeRange(data.min_code_point, data.max_code_point));
+        }
         break;
     }
     case DescriptorID::SizeAdjust: {

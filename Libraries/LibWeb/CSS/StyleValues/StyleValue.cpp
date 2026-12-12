@@ -18,29 +18,20 @@
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ColorSchemeStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
-#include <LibWeb/CSS/StyleValues/CustomIdentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/DisplayStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FontSourceStyleValue.h>
 #include <LibWeb/CSS/StyleValues/FontStyleStyleValue.h>
-#include <LibWeb/CSS/StyleValues/FunctionStyleValue.h>
-#include <LibWeb/CSS/StyleValues/IntegerStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PendingSubstitutionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 #include <LibWeb/CSS/StyleValues/RatioStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ResolutionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
-#include <LibWeb/CSS/StyleValues/UnicodeRangeStyleValue.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -110,13 +101,13 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::ColorMix:
         return adopt_ref(*new (nothrow) ColorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::ColorScheme:
-        return adopt_ref(*new (nothrow) ColorSchemeStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::ColorScheme, data));
     case StyleValueFFI::StyleValueData::Tag::ConicGradient:
         return adopt_ref(*new (nothrow) StyleValue(Type::ConicGradient, data));
     case StyleValueFFI::StyleValueData::Tag::CustomIdent:
-        return adopt_ref(*new (nothrow) CustomIdentStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::CustomIdent, data));
     case StyleValueFFI::StyleValueData::Tag::Display:
-        return adopt_ref(*new (nothrow) DisplayStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Display, data));
     case StyleValueFFI::StyleValueData::Tag::Cursor:
         return adopt_ref(*new (nothrow) CursorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::CounterStyle:
@@ -145,7 +136,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Number:
         return adopt_ref(*new (nothrow) NumberStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Integer:
-        return adopt_ref(*new (nothrow) IntegerStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Integer, data));
     case StyleValueFFI::StyleValueData::Tag::Image:
         return adopt_ref(*new (nothrow) StyleValue(Type::Image, data));
     case StyleValueFFI::StyleValueData::Tag::ImageSet:
@@ -161,13 +152,13 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Filter:
         return adopt_ref(*new (nothrow) StyleValue(Type::Filter, data));
     case StyleValueFFI::StyleValueData::Tag::FontSource:
-        return adopt_ref(*new (nothrow) FontSourceStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::FontSource, data));
     case StyleValueFFI::StyleValueData::Tag::FontStyle:
         return adopt_ref(*new (nothrow) FontStyleStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Frequency:
         return adopt_ref(*new (nothrow) StyleValue(Type::Frequency, data));
     case StyleValueFFI::StyleValueData::Tag::Function:
-        return adopt_ref(*new (nothrow) FunctionStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Function, data));
     case StyleValueFFI::StyleValueData::Tag::GridAutoFlow:
         return adopt_ref(*new (nothrow) StyleValue(Type::GridAutoFlow, data));
     case StyleValueFFI::StyleValueData::Tag::GridTemplateArea:
@@ -183,13 +174,13 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Percentage:
         return adopt_ref(*new (nothrow) PercentageStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Resolution:
-        return adopt_ref(*new (nothrow) ResolutionStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Resolution, data));
     case StyleValueFFI::StyleValueData::Tag::Time:
         return adopt_ref(*new (nothrow) StyleValue(Type::Time, data));
     case StyleValueFFI::StyleValueData::Tag::OpacityValue:
         return adopt_ref(*new (nothrow) StyleValue(Type::OpacityValue, data));
     case StyleValueFFI::StyleValueData::Tag::PendingSubstitution:
-        return adopt_ref(*new (nothrow) PendingSubstitutionStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::PendingSubstitution, data));
     case StyleValueFFI::StyleValueData::Tag::OpenTypeTagged:
         return adopt_ref(*new (nothrow) StyleValue(Type::OpenTypeTagged, data));
     case StyleValueFFI::StyleValueData::Tag::OverflowClipMargin:
@@ -235,11 +226,11 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Tuple:
         return adopt_ref(*new (nothrow) StyleValue(Type::Tuple, data));
     case StyleValueFFI::StyleValueData::Tag::UnicodeRange:
-        return adopt_ref(*new (nothrow) UnicodeRangeStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::UnicodeRange, data));
     case StyleValueFFI::StyleValueData::Tag::Unresolved:
         return adopt_ref(*new (nothrow) StyleValue(Type::Unresolved, data));
     case StyleValueFFI::StyleValueData::Tag::Url:
-        return adopt_ref(*new (nothrow) URLStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::URL, data));
     default:
         VERIFY_NOT_REACHED();
     }
@@ -450,7 +441,7 @@ Utf16FlyString string_from_style_value(NonnullRefPtr<StyleValue const> const& st
         return style_value->as_string().string_value();
 
     if (style_value->is_custom_ident())
-        return style_value->as_custom_ident().custom_ident();
+        return css_string_from_rust(&style_value->rust_style_value_data()->custom_ident.custom_ident);
 
     VERIFY_NOT_REACHED();
 }

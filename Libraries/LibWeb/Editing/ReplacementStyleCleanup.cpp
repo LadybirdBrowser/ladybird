@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/PendingSubstitutionStyleValue.h>
 #include <LibWeb/DOM/AbstractElement.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
@@ -38,10 +37,10 @@ static bool inline_declaration_is_redundant(CSS::StyleProperty const& property, 
 {
     auto property_id = property.property_id;
     if (property.value->is_pending_substitution()) {
-        ValueComparingNonnullRefPtr<CSS::StyleValue const> written = property.value;
-        while (written->as_pending_substitution().original_shorthand_value()->is_pending_substitution())
-            written = written->as_pending_substitution().original_shorthand_value();
-        property_id = written->as_pending_substitution().original_shorthand();
+        auto const* written = &property.value->rust_style_value_data()->pending_substitution;
+        while (static_cast<CSS::StyleValueFFI::StyleValueData const*>(written->original_shorthand_value.pointer)->tag == CSS::StyleValueFFI::StyleValueData::Tag::PendingSubstitution)
+            written = &static_cast<CSS::StyleValueFFI::StyleValueData const*>(written->original_shorthand_value.pointer)->pending_substitution;
+        property_id = static_cast<CSS::PropertyID>(written->original_shorthand);
     }
     if (!CSS::property_is_shorthand(property_id))
         return computed_property_values_are_equivalent(property_id, with_inline_style, without_inline_style);
