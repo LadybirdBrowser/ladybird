@@ -18,9 +18,11 @@ use core::ptr::NonNull;
 
 use hashbrown::HashTable;
 
+use super::character_data::units_of_view;
 use super::strings::BorrowedString;
 use super::strings::FlyStringField;
 use super::strings::OptionalFlyStringField;
+use super::strings::code_units;
 use super::strings::string_hash;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
@@ -483,21 +485,11 @@ pub unsafe extern "C" fn rust_dom_qualified_name_free(parts: NonNull<QualifiedNa
     unsafe { free(&mut main_thread, parts) }
 }
 
-/// The code units of a string.
-#[inline(always)]
-fn code_units<'a>(units: &'a Utf16StringUnits<'a>) -> impl Iterator<Item = u16> + 'a {
-    let (narrow, wide): (&[u8], &[u16]) = match units {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => (units, &[]),
-        Utf16StringUnits::Utf16(units) => (&[], units),
-    };
-    narrow.iter().copied().map(u16::from).chain(wide.iter().copied())
-}
-
 /// https://dom.spec.whatwg.org/#valid-namespace-prefix
 pub fn is_valid_namespace_prefix(prefix: Utf16StringUnits<'_>) -> bool {
     // A string is a valid namespace prefix if its length is at least 1 and it does not contain ASCII whitespace, U+0000
     // NULL, U+002F (/), or U+003E (>).
-    let mut units = code_units(&prefix).peekable();
+    let mut units = code_units(prefix).1.peekable();
     units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3E))
 }
 
@@ -505,7 +497,7 @@ pub fn is_valid_namespace_prefix(prefix: Utf16StringUnits<'_>) -> bool {
 pub fn is_valid_attribute_local_name(local_name: Utf16StringUnits<'_>) -> bool {
     // A string is a valid attribute local name if its length is at least 1 and it does not contain ASCII whitespace,
     // U+0000 NULL, U+002F (/), U+003D (=), or U+003E (>).
-    let mut units = code_units(&local_name).peekable();
+    let mut units = code_units(local_name).1.peekable();
     units.peek().is_some() && units.all(|unit| !is_ascii_whitespace(unit) && !matches!(unit, 0x00 | 0x2F | 0x3D | 0x3E))
 }
 
@@ -516,7 +508,7 @@ pub fn is_valid_element_local_name(name: Utf16StringUnits<'_>) -> bool {
     //     ASCII code point any step looks for.
     let is_ascii_alpha = |unit: u16| matches!(unit, 0x41..=0x5A | 0x61..=0x7A);
     let is_ascii_digit = |unit: u16| matches!(unit, 0x30..=0x39);
-    let mut units = code_units(&name);
+    let mut units = code_units(name).1;
 
     // 1. If name’s length is 0, then return false.
     let Some(first) = units.next() else {
@@ -577,7 +569,7 @@ fn is_name_character(code_point: u32) -> bool {
 /// Whether `name` matches the Name production of XML. https://www.w3.org/TR/xml/#NT-Name
 pub fn is_valid_name(name: Utf16StringUnits<'_>) -> bool {
     // NB: A lone surrogate is no character, and matches no production.
-    let mut code_points = char::decode_utf16(code_units(&name)).map(|code_point| code_point.map(u32::from));
+    let mut code_points = char::decode_utf16(code_units(name).1).map(|code_point| code_point.map(u32::from));
     let Some(Ok(first)) = code_points.next() else {
         return false;
     };
@@ -634,7 +626,7 @@ pub(crate) const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
 
 /// The interned string of the code units at `range` of `units`.
 fn interned_substring(units: &Utf16StringUnits<'_>, range: core::ops::Range<usize>) -> ak::Utf16FlyString {
-    let code_units: Vec<u16> = code_units(units).skip(range.start).take(range.len()).collect();
+    let code_units: Vec<u16> = code_units(*units).1.skip(range.start).take(range.len()).collect();
     ak::Utf16FlyString::from_utf16(&code_units)
 }
 
@@ -672,10 +664,10 @@ pub(crate) unsafe fn validate_and_extract(
     let mut prefix = None;
 
     // 3. Let localName be qualifiedName.
-    let mut local_name_range = 0..code_units(&qualified_name_units()).count();
+    let mut local_name_range = 0..code_units(qualified_name_units()).1.count();
 
     // 4. If qualifiedName contains a U+003A (:):
-    if let Some(colon) = code_units(&qualified_name_units()).position(|unit| unit == 0x3A) {
+    if let Some(colon) = code_units(qualified_name_units()).1.position(|unit| unit == 0x3A) {
         // 1. Set prefix to the part of qualifiedName before the first U+003A (:).
         let prefix_string = interned_substring(&qualified_name_units(), 0..colon);
 
@@ -765,23 +757,6 @@ pub unsafe extern "C" fn rust_dom_validate_and_extract(
     let mut main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     unsafe { validate_and_extract(&mut main_thread, namespace, qualified_name, context) }
-}
-
-/// The code units C++ passes as a view of `length` Latin-1 code units at `latin1`, where it is not null, or UTF-16 code
-/// units at `utf16`.
-///
-/// # Safety
-///
-/// The code units must be live for the lifetime the caller picks.
-#[inline(always)]
-unsafe fn units_of_view<'a>(latin1: *const u8, utf16: *const u16, length: usize) -> Utf16StringUnits<'a> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe {
-        match latin1.is_null() {
-            false => Utf16StringUnits::Latin1(ak::slice_from_raw_parts(latin1, length)),
-            true => Utf16StringUnits::Utf16(ak::slice_from_raw_parts(utf16, length)),
-        }
-    }
 }
 
 /// Whether the string C++ passes as a view, see units_of_view(), is a valid element local name.
