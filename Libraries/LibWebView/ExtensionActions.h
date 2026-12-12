@@ -34,6 +34,10 @@ WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView exte
 String click_for_testing(ViewImplementation& tab, StringView extension_id);
 String state_for_testing(ViewImplementation const& tab, StringView extension_id);
 
+// A document of the extension answered whether it listens for the click on the toolbar button with the token. Returns
+// whether the token was that of a click.
+bool did_reply_to_click(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners);
+
 // A window shows the tab now, whose buttons may show values of their own.
 void tab_did_become_shown(u64 tab_id);
 

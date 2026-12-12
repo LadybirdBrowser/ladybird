@@ -7,6 +7,7 @@
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
 #include <AK/JsonObject.h>
+#include <AK/NeverDestroyed.h>
 #include <LibCore/EventLoop.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
@@ -88,6 +89,46 @@ static void extension_was_invoked(Extension&, ViewImplementation&)
     //        click handles ask the user.
 }
 
+// The last click on the toolbar button of each extension that fired onClicked, until a document of the extension says it
+// listens, or all say they do not, which the terminal notes for the developer.
+// NB: A document that goes away never answers, so only the last click of each extension waits for answers.
+struct ClickAwaitingListeners {
+    u64 token { 0 };
+    String event_name;
+    HashMap<Web::HTML::CrossProcessId, WebContentPage const*> awaited_documents;
+};
+
+static HashMap<String, ClickAwaitingListeners>& clicks_awaiting_listeners()
+{
+    static NeverDestroyed<HashMap<String, ClickAwaitingListeners>> clicks;
+    return *clicks;
+}
+
+static void note_unheard_click(StringView extension_id, StringView event_name)
+{
+    warnln("The toolbar button of the extension {} has no popup, and no page of the extension listens for {}", extension_id, event_name);
+}
+
+bool did_reply_to_click(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 token, bool has_listeners)
+{
+    auto& clicks = clicks_awaiting_listeners();
+    auto it = clicks.begin();
+    while (it != clicks.end() && it->value.token != token)
+        ++it;
+    if (it == clicks.end())
+        return false;
+    auto& click = it->value;
+    if (auto receiver = click.awaited_documents.get(document_id); !receiver.has_value() || *receiver != &page)
+        return true;
+    click.awaited_documents.remove(document_id);
+    if (!has_listeners && !click.awaited_documents.is_empty())
+        return true;
+    if (!has_listeners)
+        note_unheard_click(it->key, click.event_name);
+    clicks.remove(it);
+    return true;
+}
+
 static RefPtr<Extension> loaded_extension(StringView extension_id)
 {
     for (auto const& extension : Application::extension_registry().extensions()) {
@@ -119,7 +160,16 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     //     may listen already, as its scripts run before it commits.
     auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
     auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", ExtensionTabs::tab_json(*extension, tab)));
-    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    ClickAwaitingListeners click { .token = Extension::allocate_event_token(), .event_name = event_name, .awaited_documents = {} };
+    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
+        click.awaited_documents.set(document_id, &page);
+        page.async_deliver_extension_event(document_id, {}, click.token, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    if (click.awaited_documents.is_empty()) {
+        clicks_awaiting_listeners().remove(extension->id());
+        note_unheard_click(extension->id(), event_name);
+    } else {
+        clicks_awaiting_listeners().set(extension->id(), move(click));
+    }
     return {};
 }
 

@@ -811,6 +811,8 @@
             return;
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
+            // NB: The Hub asks whether a page listens, to note a click that nothing hears.
+            if (id !== 0) reply(id, call(MapPrototypeGetSize, onActionClicked.snapshot()) > 0, false, null, null);
             dispatchEvent(onActionClicked, JSONParse(json));
             return;
         }
