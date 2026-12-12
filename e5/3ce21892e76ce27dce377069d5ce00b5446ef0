@@ -1,0 +1,15 @@
+When a 2D canvas draws a WebGL canvas on the GPU path, Ladybird draws
+from the color buffer the WebGL canvas presented, then submits the 2D
+canvas’s work and waits for it, so WebGL can’t overwrite that buffer
+first. The other engines copy the WebGL canvas’s pixels instead:
+Blink’s HTMLCanvasElement::GetSourceImageForCanvas() takes a snapshot
+of the back buffer with PaintRenderingResultsToSnapshot(). WebKit’s
+CanvasRenderingContext2DBase draws from a copy that HTMLCanvasElement::
+copyNativeImage() makes. And Gecko’s nsLayoutUtils::SurfaceFromElement()
+draws from a copy, HTMLCanvasElement::GetSurfaceSnapshot().
+
+Chrome 158.0.8127.108, Firefox 151.0, and WebKit 26.5 all show red,
+green, blue, yellow, magenta, and cyan in six copies of a WebGL canvas
+redrawn between them: in WebGL 1 and 2, with preserveDrawingBuffer
+too, in six 2D canvases or in one, with willReadFrequently, and through
+createImageBitmap(). Ladybird now does the same in each of those cases.
