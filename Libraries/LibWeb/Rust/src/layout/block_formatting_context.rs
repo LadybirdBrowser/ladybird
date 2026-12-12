@@ -2773,11 +2773,13 @@ impl<'pass> BlockFormattingContext<'pass> {
                 self.keep_table_inline_layout_of(node, table_inline_layout);
             }
             Some(inline_size)
-        } else if (facts.uses_button_layout() || facts.is_select_box()) && style.width().is_auto() {
+        } else if (facts.uses_button_layout() || facts.is_select_box() || facts.is_form_control_sized_by_its_content())
+            && style.width().is_auto()
+        {
             // https://html.spec.whatwg.org/multipage/rendering.html#button-layout
             // If the computed value of 'inline-size' is 'auto', then the used value is the fit-content inline size.
-            // AD-HOC: The spec gives a select no such rule, but pages expect a block-level select to fit its content,
-            //         rather than to stretch to the width of its container.
+            // AD-HOC: The spec gives a select or a date and time input no such rule, but pages expect a block-level one
+            //         to fit its content, rather than to stretch to the width of its container.
             Some(sizing.calculate_fit_content_size(
                 sizing_context::SizedBox::new(node, &self.metrics_of(sized_child)),
                 SizingAxis::Inline,

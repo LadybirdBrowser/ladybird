@@ -72,6 +72,10 @@ const SAMPLE_EPOCH_MILLISECONDS: f64 = 1793454965000.0; // 2026-10-31T13:56:05Z
 const FIELD_STYLE: &str = "font-variant-numeric: tabular-nums; border-radius: 2px;";
 const ACTIVE_FIELD_STYLE: &str =
     "font-variant-numeric: tabular-nums; border-radius: 2px; background-color: AccentColor; color: AccentColorText;";
+// The input is as wide as the widest text each of its fields can show, which a hidden row after the fields lists, so
+// that it keeps its width as its value changes.
+const SIZER_STYLE: &str = "display: block; height: 0; overflow: hidden; visibility: hidden;";
+const SIZER_FIELD_STYLE: &str = "display: inline-flex; flex-direction: column; font-variant-numeric: tabular-nums;";
 
 /// The component of the value of a date and time input that a field holds.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -452,9 +456,13 @@ fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
     let document = input.document();
     let has_day_period_names = state.day_period_names.borrow().len() == 2;
+    let sizer = hooks::create_html_element(main_thread, document, CreatedElementName::Div);
+    set_style(main_thread, sizer, SIZER_STYLE);
     for part in parts {
         let kind = match part {
             Part::Literal(literal) => {
+                let sizer_text = create_text(main_thread, document, literal.clone());
+                append(main_thread, sizer, sizer_text);
                 let text = create_text(main_thread, document, literal);
                 append(main_thread, container, text);
                 continue;
@@ -468,9 +476,26 @@ fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
         let element = hooks::create_html_element(main_thread, document, CreatedElementName::Span);
         let text = create_text(main_thread, document, ak::Utf16String::default());
         append(main_thread, element, text);
+
+        let mut texts: Vec<u16> = field_placeholder(kind).encode_utf16().collect();
+        if kind == FieldKind::DayPeriod {
+            for name in state.day_period_names.borrow().iter() {
+                texts.push(u16::from(b'\n'));
+                texts.extend_from_slice(&name.to_utf16());
+            }
+        } else {
+            texts.push(u16::from(b'\n'));
+            texts.extend("0".repeat(if kind == FieldKind::Year { 6 } else { 2 }).encode_utf16());
+        }
+        let sizer_field = hooks::create_html_element(main_thread, document, CreatedElementName::Span);
+        set_style(main_thread, sizer_field, SIZER_FIELD_STYLE);
+        let sizer_text = create_text(main_thread, document, ak::Utf16String::from_utf16(&texts));
+        append(main_thread, sizer_field, sizer_text);
+        append(main_thread, sizer, sizer_field);
         append(main_thread, container, element);
         state.fields.borrow_mut().push(Field { kind, value: None });
     }
+    append(main_thread, container, sizer);
 
     *state.shown_value.borrow_mut() = None;
     update(main_thread, input);
@@ -616,18 +641,22 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
         let has_style = attribute_in_no_namespace(as_element(main_thread, element), "style")
             .is_some_and(|value: &StringField| units_equal_ascii(value.units(), style));
         if !has_style {
-            let local_name = ak::Utf16FlyString::from_utf8("style");
-            set_an_attribute_value(
-                main_thread,
-                element,
-                local_name.raw_identity(),
-                ak::Utf16String::from_ascii(style.as_bytes()),
-                0,
-                0,
-            );
+            set_style(main_thread, element, style);
         }
         index += 1;
     }
+}
+
+fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
+    let local_name = ak::Utf16FlyString::from_utf8("style");
+    set_an_attribute_value(
+        main_thread,
+        element,
+        local_name.raw_identity(),
+        ak::Utf16String::from_ascii(style.as_bytes()),
+        0,
+        0,
+    );
 }
 
 fn set_active_field(main_thread: &mut MainThread<'_>, input: NodeRef, index: usize) {
