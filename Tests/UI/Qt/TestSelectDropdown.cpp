@@ -12,7 +12,9 @@
 #include <QFontMetrics>
 #include <QKeyEvent>
 #include <QListWidget>
+#include <QMouseEvent>
 #include <QPointer>
+#include <QScrollBar>
 #include <QTimer>
 #include <QWidget>
 
@@ -297,6 +299,43 @@ TEST_CASE(long_dropdown_limits_its_height_and_keeps_the_last_option_reachable)
         EXPECT(report.selected_item_id == count);
     }
     EXPECT_EQ(report.calls, 2);
+}
+
+TEST_CASE(clicking_the_last_option_after_scrolling_a_long_dropdown)
+{
+    QWidget parent;
+    Ladybird::SelectDropdown dropdown(&parent);
+    Report report;
+    record_reports(dropdown, report);
+
+    Vector<Web::HTML::SelectItem> items;
+    for (u32 id = 1; id <= 250; ++id)
+        items.append(Web::HTML::SelectItemOption { .id = id, .selected = id == 1, .label = Utf16String::formatted("Country {}", id) });
+
+    open_and_interact(dropdown, items, [&] {
+        auto* list = dropdown.findChild<QListWidget*>();
+        if (!list) {
+            FAIL("Expected a scrollable option list");
+            dropdown.close();
+            return;
+        }
+        auto* scrollbar = list->verticalScrollBar();
+        EXPECT(scrollbar->maximum() > 0);
+        scrollbar->setValue(scrollbar->maximum());
+        auto* viewport = list->viewport();
+        auto rect = list->visualItemRect(list->item(249));
+        EXPECT(rect.top() >= 0);
+        EXPECT(rect.bottom() < viewport->height());
+        auto position = rect.center();
+        QMouseEvent press(QEvent::MouseButtonPress, position, viewport->mapToGlobal(position), Qt::LeftButton, Qt::LeftButton, Qt::NoModifier);
+        QMouseEvent release(QEvent::MouseButtonRelease, position, viewport->mapToGlobal(position), Qt::LeftButton, Qt::NoButton, Qt::NoModifier);
+        QApplication::sendEvent(viewport, &press);
+        QApplication::sendEvent(viewport, &release);
+        if (dropdown.isVisible())
+            dropdown.close();
+    });
+    EXPECT_EQ(report.calls, 1);
+    EXPECT_EQ(report.selected_item_id, 250u);
 }
 
 TEST_CASE(canceling_a_long_dropdown_preserves_the_selected_option_and_reports_no_choice)
