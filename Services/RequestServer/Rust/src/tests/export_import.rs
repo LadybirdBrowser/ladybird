@@ -364,7 +364,10 @@ fn stopping_an_imported_request_aborts_the_transfer() {
         target
             .read_messages_until(|target| target.body_size_so_far(30) >= 16 * KIB)
             .await;
-        target.post(request_server::messages::StopRequest { request_id: 30 });
+        target.post(request_server::messages::StopRequest {
+            request_id: 30,
+            follows_redirect: false,
+        });
         let stopped = target
             .wait_for_response(|response| match response {
                 request_server::Message::StopRequestResponse(response) => Some(response),

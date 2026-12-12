@@ -36,6 +36,7 @@ public:
     virtual void resume_body_delivery_up_to(u64 byte_count) override;
     virtual void pause_body_delivery() override;
     virtual void stop() override;
+    virtual void stop_to_follow_redirect() override;
 
     void release_transfer_lease();
 

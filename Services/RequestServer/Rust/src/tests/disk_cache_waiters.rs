@@ -563,7 +563,10 @@ fn stopped_revalidation_releases_its_cache_entry() {
         assert!(finished.is_err(), "the revalidation is never answered");
         assert_eq!(http_server.connection_count(), 2);
 
-        client.post(request_server::messages::StopRequest { request_id: 2 });
+        client.post(request_server::messages::StopRequest {
+            request_id: 2,
+            follows_redirect: false,
+        });
         let stopped = client
             .wait_for_response(|response| match response {
                 request_server::Message::StopRequestResponse(response) => Some(response),

@@ -116,7 +116,7 @@ RefPtr<Request> RequestClient::import_request(ExportedRequest exported, Transfer
     return request;
 }
 
-bool RequestClient::stop_request(Badge<Request>, Request& request)
+bool RequestClient::stop_request(Badge<Request>, Request& request, StopReason reason)
 {
     auto stopped_request = m_requests.take(request.id());
     if (!stopped_request.has_value())
@@ -124,7 +124,7 @@ bool RequestClient::stop_request(Badge<Request>, Request& request)
 
     // This is sent asynchronously so that stopping a request whose RequestServer connection has been lost does not
     // crash on a synchronous send to a dead connection.
-    async_stop_request(request.id());
+    async_stop_request(request.id(), reason == StopReason::RedirectIsFollowed);
     return true;
 }
 

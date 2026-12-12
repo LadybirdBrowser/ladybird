@@ -48,6 +48,12 @@ void NetworkTransportHandle::stop()
     m_request->stop();
 }
 
+void NetworkTransportHandle::stop_to_follow_redirect()
+{
+    ASSERT(is_on_owner_thread());
+    m_request->stop(Requests::StopReason::RedirectIsFollowed);
+}
+
 void NetworkTransportHandle::release_transfer_lease()
 {
     ASSERT(is_on_owner_thread());

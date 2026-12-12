@@ -65,7 +65,7 @@
     location.hash = "changed";
 
     for (const name of Object.keys(urls)) {
-        if (name === "target" || name === "manualTarget" || name === "frameTarget") continue;
+        if (name === "target" || name === "endedTarget" || name === "manualTarget" || name === "frameTarget") continue;
         if (name === "frame") {
             // NB: A frame follows the redirect of its navigation to another site.
             const iframe = document.createElement("iframe");
@@ -89,13 +89,19 @@
             // NB: A redirect that the page does not follow ends the request, so a later request for its target is
             //     another one.
             const redirect = name === "manual" ? "manual" : "follow";
-            const response = await fetch(urls[name], { signal: controller.signal, redirect });
+            const response = await fetch(urls[name], {
+                signal: controller.signal,
+                redirect: name === "manualStopped" ? "manual" : redirect,
+            });
             result = `${response.status}`;
+            // NB: The page stops the load of a redirect that it does not follow.
+            if (name === "manualStopped") controller.abort();
         } catch (error) {
             result = error.name;
         }
         await finished[name];
         if (name === "redirect") await finished.target;
+        if (name === "ended") await finished.endedTarget;
         if (name === "held") await browser.runtime.sendMessage({ kind: "cancel held", url: urls.held });
         lines.push(`${name}: ${result}`);
         for (const line of events[name]) lines.push(`    ${line}`);
@@ -103,9 +109,10 @@
             const expected = `${location.href} ${location.origin}`;
             lines.push(`    document of each event: ${[...documentsOf.completed].join() === expected}`);
         }
-        if (name === "redirect") {
-            for (const line of events.target) lines.push(`    target: ${line}`);
-            const ids = new Set([...requestIds.redirect, ...requestIds.target]);
+        if (name === "redirect" || name === "ended") {
+            const target = name === "redirect" ? "target" : "endedTarget";
+            for (const line of events[target]) lines.push(`    target: ${line}`);
+            const ids = new Set([...requestIds[name], ...requestIds[target]]);
             lines.push(`    one requestId for both: ${ids.size === 1}`);
         }
         if (name === "manual") {

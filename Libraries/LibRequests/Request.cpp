@@ -75,13 +75,13 @@ int Request::request_server_client_id() const
     return m_client->request_server_client_id();
 }
 
-bool Request::stop()
+bool Request::stop(StopReason reason)
 {
     RefPtr keep_alive = *this;
 
     // The client may already be gone if the RequestServer connection was lost while this request was in flight.
     auto client = m_client.strong_ref();
-    auto had_active_request = client && client->stop_request({}, *this);
+    auto had_active_request = client && client->stop_request({}, *this, reason);
     if (!had_active_request)
         release_transfer_lease();
     auto on_stop = move(m_on_stop);

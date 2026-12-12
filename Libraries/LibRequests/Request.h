@@ -28,6 +28,12 @@ namespace Requests {
 
 class RequestClient;
 
+enum class StopReason : u8 {
+    Stopped,
+    // The client follows the redirect that is the response of the request.
+    RedirectIsFollowed,
+};
+
 class ResponseData {
 public:
     // A slice of a whole body, delivered with that whole body.
@@ -100,7 +106,7 @@ public:
     // The URL that RequestServer requested, which is the response's URL, as RequestServer follows no redirects. It is
     // known once the response's headers have been received.
     Optional<URL::URL> const& response_url() const { return m_response_url; }
-    bool stop();
+    bool stop(StopReason = StopReason::Stopped);
     void set_body_delivery_paused(bool);
     void resume_body_delivery();
     void resume_body_delivery_up_to(size_t);

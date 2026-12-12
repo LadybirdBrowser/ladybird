@@ -2865,13 +2865,15 @@ impl Request {
     }
 
     /// Tells the UI process that the client stopped the request before it finished, if the webRequest listeners of
-    /// extensions saw it, so that they see its last event.
-    pub fn report_web_request_stopped(&mut self) {
+    /// extensions saw it, so that they see its last event. A redirect that the client stops as it follows it ends as a
+    /// redirect, not as a stop.
+    pub fn report_web_request_stopped(&mut self, follows_redirect: bool) {
         let was_seen = self.web_request_state != WebRequestState::NotAsked
             || self.web_request_send_headers_state != WebRequestState::NotAsked
             || !matches!(self.web_request_headers_state, WebRequestHeadersState::NotAsked);
         if was_seen && !self.is_complete() {
-            self.report_web_request_finish(None, true);
+            let is_redirect = matches!(self.status_code, Some(301 | 302 | 303 | 307 | 308));
+            self.report_web_request_finish(None, !(follows_redirect && is_redirect));
         }
     }
 
