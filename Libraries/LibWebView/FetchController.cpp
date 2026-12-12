@@ -90,6 +90,13 @@ public:
         on_answer(entry_id);
     }
 
+    // Navigating prompts for a navigation request, and no other fetch of this process has a user to prompt.
+    virtual Function<void()> prompt(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&, Function<void(Optional<u64> entry_id)> on_complete) override
+    {
+        on_complete({});
+        return [] { };
+    }
+
     virtual void store_url_credentials(Web::Fetch::Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm) override
     {
         auto site = top_level_site(fetch_params);

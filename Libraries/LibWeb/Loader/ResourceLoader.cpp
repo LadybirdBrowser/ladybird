@@ -265,6 +265,16 @@ void ResourceLoader::look_up_authentication_entry(Optional<HTTP::NetworkIsolatio
     request_client->look_up_authentication_entry(url, network_isolation_key, realm, move(on_answer));
 }
 
+Function<void()> ResourceLoader::prompt_for_credentials(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, URL::URL const& url, ByteString const& realm, u64 page_id, Function<void(Optional<u64> entry_id)> on_complete)
+{
+    auto request_client = request_client_for(network_isolation_key);
+    if (!request_client) {
+        Core::deferred_invoke([on_complete = move(on_complete)] { on_complete({}); });
+        return [] { };
+    }
+    return request_client->prompt_for_credentials(url, network_isolation_key, realm, page_id, move(on_complete));
+}
+
 void ResourceLoader::store_url_credentials(Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, URL::URL const& url, ByteString const& realm)
 {
     if (auto request_client = request_client_for(network_isolation_key))

@@ -91,6 +91,10 @@ public:
     void wait_for_handle_fetch(Infrastructure::FetchParams const&, NonnullRefPtr<Infrastructure::Request>, Function<void(RefPtr<Infrastructure::Response>)> resume);
     void resolve_handle_fetch(ContinuationId, RefPtr<Infrastructure::Response>);
 
+    // A stop, abort or termination of the fetch runs the steps.
+    void wait_for_credentials(Function<void()> on_stop);
+    void did_stop_waiting_for_credentials();
+
     [[nodiscard]] CorsPreflightId start_cors_preflight();
 
     void report_violation(ContentSecurityPolicy::RequestViolation violation)
@@ -224,6 +228,8 @@ private:
         Function<void(RefPtr<Infrastructure::Response>)> resume;
     };
     Optional<HandleFetchWait> m_handle_fetch_wait;
+
+    Function<void()> m_stop_waiting_for_credentials;
 
     bool m_stopped { false };
 

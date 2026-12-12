@@ -56,6 +56,8 @@ public:
     Function<Optional<Authorization>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, Optional<ByteString> const& realm)> on_retrieve_authorization;
     Function<Optional<u64>(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm)> on_look_up_authentication_entry;
     Function<void(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm, u64 entry_id)> on_reject_authentication_entry;
+    Function<void(int client_id, u64 prompt_id, u64 page_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_complete)> on_prompt_for_credentials;
+    Function<void(int client_id, u64 prompt_id)> on_close_prompt_for_credentials;
     Function<void(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, ByteString const& realm)> on_store_url_credentials;
     Function<void(int client_id, URL::URL const&, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext, Vector<HTTP::Cookie::ParsedCookie> const&, Optional<HTTP::HSTS::ParsedHSTSPolicy> const&)> on_store_response_cookies_and_hsts_policy;
     Function<void()> on_request_server_died;
@@ -87,6 +89,8 @@ private:
     virtual void retrieve_http_cookie(int client_id, u64 request_id, RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm) override;
     virtual void look_up_known_hsts_host(int client_id, u64 lookup_id, String host) override;
     virtual void look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) override;
+    virtual void prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) override;
+    virtual void close_prompt_for_credentials(int client_id, u64 prompt_id) override;
     virtual void store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) override;
     virtual void web_request_will_start(int client_id, Optional<u64> page_id, u64 web_request_id, u64 web_request_chain_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id) override;
     virtual void web_request_will_send_headers(int client_id, Optional<u64> page_id, u64 web_request_id, u64 extension_request_id, URL::URL url, ByteString method, ByteString resource_type, Optional<URL::URL> document_url, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Vector<HTTP::Header> request_headers) override;

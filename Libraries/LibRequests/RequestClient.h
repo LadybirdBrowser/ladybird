@@ -71,6 +71,8 @@ public:
     void look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer);
 
     void look_up_authentication_entry(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_answer);
+    // Returns steps that close the prompt, after which the given steps do not run.
+    Function<void()> prompt_for_credentials(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& realm, u64 page_id, Function<void(Optional<u64> entry_id)> on_complete);
     void store_url_credentials(URL::URL const&, Optional<HTTP::NetworkIsolationKey> const&, ByteString const& realm);
     int request_server_client_id() const { return m_request_server_client_id; }
 
@@ -94,6 +96,7 @@ private:
     virtual void host_resolved(u64 lookup_id, Vector<ByteString> addresses) override;
     virtual void looked_up_known_hsts_host(u64 lookup_id, bool is_known) override;
     virtual void looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id) override;
+    virtual void prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id) override;
 
     virtual void websocket_connected(u64 websocket_id) override;
     virtual void websocket_received(u64 websocket_id, bool, ByteBuffer) override;
@@ -118,6 +121,8 @@ private:
     u64 m_next_known_hsts_host_lookup_id { 0 };
     HashMap<u64, Function<void(Optional<u64>)>> m_authentication_entry_lookups;
     u64 m_next_authentication_entry_lookup_id { 0 };
+    HashMap<u64, Function<void(Optional<u64>)>> m_prompts_for_credentials;
+    u64 m_next_prompt_for_credentials_id { 0 };
 };
 
 }

@@ -65,6 +65,7 @@ public:
 class UnusedAuthenticationEntries final : public AuthenticationEntries {
 public:
     virtual void look_up(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&, Function<void(Optional<u64>)>) override { VERIFY_NOT_REACHED(); }
+    virtual Function<void()> prompt(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&, Function<void(Optional<u64>)>) override { VERIFY_NOT_REACHED(); }
     virtual void store_url_credentials(Web::Fetch::Infrastructure::FetchParams const&, URL::URL const&, ByteString const&) override { VERIFY_NOT_REACHED(); }
 };
 

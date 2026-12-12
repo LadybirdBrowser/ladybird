@@ -1102,6 +1102,69 @@ fn stored_credentials_that_a_server_rejects_are_reported() {
 }
 
 #[test]
+fn a_prompt_for_credentials_goes_to_the_ui_process_and_back() {
+    run_test(default_options(), async |mut service| {
+        let mut client = connect(&mut service).await;
+        let prompt = |prompt_id| request_server::messages::PromptForCredentials {
+            prompt_id,
+            page_id: 3,
+            url: wire_url("http://example.com/protected/page"),
+            network_isolation_key: None,
+            realm: ByteString(b"the realm".to_vec()),
+        };
+        let take_prompt = async |service: &mut TestService| {
+            service
+                .wait_for(|message| match message {
+                    request_server_control_client::Message::PromptForCredentials(prompt) => Some(prompt),
+                    _ => None,
+                })
+                .await
+        };
+        let prompted = |client_id, prompt_id, entry_id| request_server_control::messages::PromptedForCredentials {
+            client_id,
+            prompt_id,
+            entry_id,
+        };
+
+        client.post(prompt(0));
+        let forwarded = take_prompt(&mut service).await;
+        assert_eq!(forwarded.page_id, 3);
+        assert_eq!(forwarded.realm.0, b"the realm");
+        service.post(prompted(forwarded.client_id, forwarded.prompt_id, Some(9)));
+        let outcome = client
+            .wait_for(|message| match message {
+                request_client::Message::PromptedForCredentials(prompted) => Some(prompted),
+                _ => None,
+            })
+            .await;
+        assert_eq!((outcome.prompt_id, outcome.entry_id), (0, Some(9)));
+
+        client.post(prompt(1));
+        let forwarded = take_prompt(&mut service).await;
+        client.post(request_server::messages::ClosePromptForCredentials { prompt_id: 1 });
+        let closed = service
+            .wait_for(|message| match message {
+                request_server_control_client::Message::ClosePromptForCredentials(closed) => Some(closed),
+                _ => None,
+            })
+            .await;
+        assert_eq!((closed.client_id, closed.prompt_id), (forwarded.client_id, 1));
+        service.post(prompted(forwarded.client_id, 1, Some(9)));
+
+        client.post(prompt(2));
+        let forwarded = take_prompt(&mut service).await;
+        service.post(prompted(forwarded.client_id, forwarded.prompt_id, None));
+        let outcome = client
+            .wait_for(|message| match message {
+                request_client::Message::PromptedForCredentials(prompted) => Some(prompted),
+                _ => None,
+            })
+            .await;
+        assert_eq!((outcome.prompt_id, outcome.entry_id), (2, None));
+    });
+}
+
+#[test]
 fn a_response_that_varies_on_authorization_is_not_stored_for_stored_credentials() {
     let cache_directory = TemporaryDirectory::new("stored-credentials-vary");
     let options = Options {
@@ -1250,6 +1313,57 @@ fn disconnected_client_requests_stop_while_a_transferred_request_lives_on() {
                 }
             })
             .await;
+        assert!(!is_source_reported_gone);
+
+        stop_request(&mut target, 0).await;
+        wait_until_reported_gone(&mut service, source_client_id).await;
+    });
+}
+
+#[test]
+fn a_disconnected_client_closes_its_prompts_while_a_transferred_request_lives_on() {
+    run_test(default_options(), async |mut service| {
+        let source = connect(&mut service).await;
+        let mut target = connect(&mut service).await;
+        let transferred_server = start_silent_server();
+
+        start_for_url(&source, 0, &transferred_server.url("/"));
+        let cookie_request = take_cookie_request(&mut service).await;
+        answer_cookie_request(&service, &cookie_request);
+        transferred_server.wait_for_requests(1).await;
+
+        source.post(request_server::messages::PromptForCredentials {
+            prompt_id: 4,
+            page_id: 3,
+            url: wire_url("http://example.com/protected/page"),
+            network_isolation_key: None,
+            realm: ByteString(b"the realm".to_vec()),
+        });
+        service
+            .wait_for(|message| match message {
+                request_server_control_client::Message::PromptForCredentials(prompt) => Some(prompt),
+                _ => None,
+            })
+            .await;
+
+        designate_request_adopter(&mut service, &source, 0, target.id).await;
+        adopt(&target, &source, 0, 0, false, None);
+        target.wait_until_messages_are_handled().await;
+        let source_client_id = source.id;
+        drop(source);
+
+        let mut is_source_reported_gone = false;
+        let closed = service
+            .wait_for(|message| match message {
+                request_server_control_client::Message::ClientDisconnected(disconnected) => {
+                    is_source_reported_gone |= disconnected.client_id == source_client_id;
+                    None
+                }
+                request_server_control_client::Message::ClosePromptForCredentials(closed) => Some(closed),
+                _ => None,
+            })
+            .await;
+        assert_eq!((closed.client_id, closed.prompt_id), (source_client_id, 4));
         assert!(!is_source_reported_gone);
 
         stop_request(&mut target, 0).await;

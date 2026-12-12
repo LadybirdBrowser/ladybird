@@ -22,6 +22,8 @@ endpoint RequestServerControlClient
     retrieve_http_cookie(int client_id, u64 request_id, ::RequestServer::RequestType request_type, u64 cookie_request_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, HTTP::Cookie::SameSiteContext same_site_context, bool wants_authorization, Optional<ByteString> authentication_realm) =|
     look_up_known_hsts_host(int client_id, u64 lookup_id, String host) =|
     look_up_authentication_entry(int client_id, u64 lookup_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
+    prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
+    close_prompt_for_credentials(int client_id, u64 prompt_id) =|
     store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm) =|
     // A request that the webRequest listeners of extensions may see is about to start, and waits for decided_web_request().
     // web_request_chain_id: the random ID that the client gave the request, which it keeps across its redirects, or 0.

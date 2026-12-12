@@ -19,6 +19,7 @@ endpoint RequestClient
     host_resolved(u64 lookup_id, Vector<ByteString> addresses) =|
     looked_up_known_hsts_host(u64 lookup_id, bool is_known) =|
     looked_up_authentication_entry(u64 lookup_id, Optional<u64> entry_id) =|
+    prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id) =|
 
     // Websocket API
     // FIXME: See if this can be merged with the regular APIs

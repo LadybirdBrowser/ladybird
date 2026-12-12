@@ -117,6 +117,7 @@ pub struct Client {
     next_revalidation_request_id: Cell<u64>,
     pub pending_known_hsts_host_lookups: RefCell<HashSet<u64>>,
     pub pending_authentication_entry_lookups: RefCell<HashSet<u64>>,
+    pub pending_prompts_for_credentials: RefCell<HashSet<u64>>,
     /// Counts the requests that the client starts in one go, for the wire-activity logging.
     pub request_bursts: BurstCounter,
 
@@ -176,6 +177,7 @@ impl Client {
             next_revalidation_request_id: Cell::new(0),
             pending_known_hsts_host_lookups: RefCell::default(),
             pending_authentication_entry_lookups: RefCell::default(),
+            pending_prompts_for_credentials: RefCell::default(),
             request_bursts: BurstCounter::default(),
             websockets: RefCell::default(),
             pending_websockets: RefCell::default(),

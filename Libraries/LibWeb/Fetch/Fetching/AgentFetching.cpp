@@ -931,6 +931,17 @@ public:
         ResourceLoader::the().look_up_authentication_entry(network_isolation_key, url, realm, move(on_answer));
     }
 
+    virtual Function<void()> prompt(Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm, Function<void(Optional<u64> entry_id)> on_complete) override
+    {
+        auto page_id = fetch_params.originating_page_id();
+        if (!page_id.has_value()) {
+            on_complete({});
+            return [] { };
+        }
+        auto network_isolation_key = Infrastructure::determine_the_network_partition_key(fetch_params.request());
+        return ResourceLoader::the().prompt_for_credentials(network_isolation_key, url, realm, page_id->value(), move(on_complete));
+    }
+
     virtual void store_url_credentials(Infrastructure::FetchParams const& fetch_params, URL::URL const& url, ByteString const& realm) override
     {
         auto network_isolation_key = Infrastructure::determine_the_network_partition_key(fetch_params.request());

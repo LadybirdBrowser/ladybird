@@ -149,6 +149,24 @@ void RequestControlClient::look_up_authentication_entry(int client_id, u64 looku
     async_looked_up_authentication_entry(client_id, lookup_id, entry_id);
 }
 
+void RequestControlClient::prompt_for_credentials(int client_id, u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm)
+{
+    if (!on_prompt_for_credentials) {
+        async_prompted_for_credentials(client_id, prompt_id, {});
+        return;
+    }
+    on_prompt_for_credentials(client_id, prompt_id, page_id, url, partition_context, realm, [weak_this = make_weak_ptr<RequestControlClient>(), client_id, prompt_id](Optional<u64> entry_id) {
+        if (auto self = weak_this.strong_ref(); self && self->is_open())
+            self->async_prompted_for_credentials(client_id, prompt_id, entry_id);
+    });
+}
+
+void RequestControlClient::close_prompt_for_credentials(int client_id, u64 prompt_id)
+{
+    if (on_close_prompt_for_credentials)
+        on_close_prompt_for_credentials(client_id, prompt_id);
+}
+
 void RequestControlClient::store_url_credentials(int client_id, URL::URL url, Optional<HTTP::Cookie::PartitionContext> partition_context, ByteString realm)
 {
     if (on_store_url_credentials)

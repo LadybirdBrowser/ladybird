@@ -103,6 +103,33 @@ struct TestView {
         spin_until("the prompt for credentials"sv, [&] { return prompt_count == count; });
     }
 
+    // Fetches the URL from the page, whose title becomes the status of the response. A title that the page has
+    // already gets " again" added.
+    void fetch_and_show_the_status(URL::URL const& url, StringView options = "{}"sv)
+    {
+        view->run_javascript(MUST(String::formatted(R"js(
+            fetch("{}", {}).then(response => {{
+                const title = "status " + response.status;
+                document.title = document.title === title ? title + " again" : title;
+            }});
+        )js",
+            url, options)));
+    }
+
+    void load_an_image_and_show_the_outcome(URL::URL const& url)
+    {
+        view->run_javascript(MUST(String::formatted(R"js(
+            (() => {{
+                const show = outcome => (document.title = document.title === outcome ? outcome + " again" : outcome);
+                const image = new Image();
+                image.onload = () => show("image loaded");
+                image.onerror = () => show("image failed");
+                image.src = "{}";
+            }})();
+        )js",
+            url)));
+    }
+
     NonnullOwnPtr<WebView::HeadlessWebView> view;
     Utf16String title;
     size_t prompt_count { 0 };
@@ -299,6 +326,102 @@ TEST_CASE(a_navigation_prompts_once_the_prompt_before_it_closes)
     EXPECT_EQ(test.prompted_url, server.url("/protected/second"sv));
     test.sign_in();
     test.wait_for_title("denied /protected/second"sv);
+}
+
+TEST_CASE(a_fetch_of_a_page_prompts_for_credentials)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationFetch"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.fetch_and_show_the_status(server.url("/protected/data"sv));
+    test.wait_for_prompt(1);
+    EXPECT_EQ(test.prompted_url, server.url("/protected/data"sv));
+    EXPECT(!test.prompt_navigates_top_level_traversable);
+
+    test.sign_in("wrong"sv);
+    test.wait_for_prompt(2);
+    test.decline_to_sign_in();
+    test.wait_for_title("status 401"sv);
+
+    test.fetch_and_show_the_status(server.url("/protected/data"sv));
+    test.wait_for_prompt(3);
+    test.sign_in();
+    test.wait_for_title("status 200"sv);
+
+    test.fetch_and_show_the_status(server.url("/protected/other"sv));
+    test.wait_for_title("status 200 again"sv);
+    EXPECT_EQ(test.prompt_count, 3u);
+}
+
+TEST_CASE(a_fetch_that_stops_closes_its_prompt)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationStop"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.fetch_and_show_the_status(server.url("/protected/data"sv));
+    test.wait_for_prompt(1);
+
+    test.load(server.url("/open?again"sv));
+    spin_until("the prompt to close"sv, [&] { return test.cancelled_prompt_count == 1; });
+}
+
+TEST_CASE(a_fetch_that_may_outlive_its_page_does_not_prompt)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationKeepalive"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.fetch_and_show_the_status(server.url("/protected/data"sv), "{ keepalive: true }"sv);
+    test.wait_for_title("status 401"sv);
+    EXPECT_EQ(test.prompt_count, 0u);
+}
+
+TEST_CASE(a_view_closes_with_prompts_that_wait)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationClose"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    {
+        TestView test { load_theme() };
+        test.load(server.url("/open"sv));
+        test.wait_for_title("open"sv);
+        test.add_iframe(server.url("/protected/first"sv));
+        test.wait_for_prompt(1);
+        test.add_iframe(server.url("/protected/second"sv));
+        spin_until("the challenge of the second iframe"sv, [&] { return server.unauthenticated_request_count == 2; });
+        EXPECT_EQ(test.prompt_count, 1u);
+    }
+    Core::EventLoop::current().pump(Core::EventLoop::WaitMode::PollForEvents);
+}
+
+TEST_CASE(an_image_prompts_unless_it_is_of_another_origin_than_the_page)
+{
+    Test::HeadlessTestEnvironment environment { "TestHTTPAuthenticationImage"sv };
+    auto app = TRY_OR_FAIL(environment.create_application());
+    ProtectedServer server;
+    TestView test { load_theme() };
+
+    test.load(server.url("/open"sv));
+    test.wait_for_title("open"sv);
+    test.load_an_image_and_show_the_outcome(server.server.url("localhost"sv, "/protected/image"sv));
+    test.wait_for_title("image failed"sv);
+    EXPECT_EQ(test.prompt_count, 0u);
+
+    test.load_an_image_and_show_the_outcome(server.url("/protected/image"sv));
+    test.wait_for_prompt(1);
+    test.decline_to_sign_in();
+    test.wait_for_title("image failed again"sv);
 }
 
 TEST_CASE(a_private_session_has_credentials_of_its_own)

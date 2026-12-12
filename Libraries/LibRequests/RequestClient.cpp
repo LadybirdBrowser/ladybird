@@ -41,6 +41,13 @@ void RequestClient::die()
     for (auto& [id, on_resolved] : host_lookups)
         on_resolved({});
 
+    auto authentication_entry_lookups = move(m_authentication_entry_lookups);
+    for (auto& [id, on_answer] : authentication_entry_lookups)
+        on_answer({});
+    auto prompts_for_credentials = move(m_prompts_for_credentials);
+    for (auto& [id, on_complete] : prompts_for_credentials)
+        on_complete({});
+
     for (auto& [id, websocket] : websockets) {
         auto ready_state = websocket->ready_state();
         websocket->detach_from_client({});
@@ -202,6 +209,31 @@ void RequestClient::looked_up_authentication_entry(u64 lookup_id, Optional<u64> 
 {
     if (auto on_answer = m_authentication_entry_lookups.take(lookup_id); on_answer.has_value())
         (*on_answer)(entry_id);
+}
+
+Function<void()> RequestClient::prompt_for_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm, u64 page_id, Function<void(Optional<u64> entry_id)> on_complete)
+{
+    auto prompt_id = m_next_prompt_for_credentials_id++;
+    m_prompts_for_credentials.set(prompt_id, move(on_complete));
+    if (is_open()) {
+        async_prompt_for_credentials(prompt_id, page_id, url, network_isolation_key, realm);
+    } else {
+        Core::deferred_invoke([self = NonnullRefPtr { *this }, prompt_id] {
+            self->prompted_for_credentials(prompt_id, {});
+        });
+    }
+
+    return [weak_this = make_weak_ptr<RequestClient>(), prompt_id] {
+        auto self = weak_this.strong_ref();
+        if (self && self->m_prompts_for_credentials.remove(prompt_id) && self->is_open())
+            self->async_close_prompt_for_credentials(prompt_id);
+    };
+}
+
+void RequestClient::prompted_for_credentials(u64 prompt_id, Optional<u64> entry_id)
+{
+    if (auto on_complete = m_prompts_for_credentials.take(prompt_id); on_complete.has_value())
+        (*on_complete)(entry_id);
 }
 
 void RequestClient::store_url_credentials(URL::URL const& url, Optional<HTTP::NetworkIsolationKey> const& network_isolation_key, ByteString const& realm)

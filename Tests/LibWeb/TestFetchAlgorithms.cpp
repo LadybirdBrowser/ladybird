@@ -1261,6 +1261,8 @@ TEST_CASE(a_fetch_that_stops_while_it_looks_up_an_authentication_entry_does_not_
 
     EXPECT(commands->steps.contains_slow("end of fetch 1"sv));
     EXPECT(record->responses.is_empty());
+    for (auto const& message : request_server.messages())
+        EXPECT(!message.contains("PromptForCredentials"sv));
 }
 
 TEST_CASE(a_redirect_whose_fetch_stops_while_it_looks_up_a_known_hsts_host_is_not_fetched)

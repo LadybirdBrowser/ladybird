@@ -43,6 +43,10 @@ endpoint RequestServer
 
     // The ID of the stored credentials for the realm that a request to the URL may send, if there are any.
     look_up_authentication_entry(u64 lookup_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|
+    // Prompts the user for the credentials for the realm, in the tab of the page. prompted_for_credentials() names
+    // the stored credentials that the user gave, if any, unless close_prompt_for_credentials() closed the prompt.
+    prompt_for_credentials(u64 prompt_id, u64 page_id, URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|
+    close_prompt_for_credentials(u64 prompt_id) =|
     // Stores the credentials of the URL, which the server accepted, for the realm.
     store_url_credentials(URL::URL url, Optional<HTTP::NetworkIsolationKey> network_isolation_key, ByteString realm) =|
 

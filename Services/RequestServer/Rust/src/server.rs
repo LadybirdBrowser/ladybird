@@ -711,6 +711,22 @@ impl Server {
                 // NB: The receiver is gone if the resolver was dropped in the meantime.
                 let _ = resolution.send(addresses);
             }
+            Message::PromptedForCredentials(prompted) => {
+                let Some(client) = self.clients.borrow().get(&prompted.client_id).cloned() else {
+                    return;
+                };
+                // The client may have closed the prompt before the Hub process heard so.
+                if client
+                    .pending_prompts_for_credentials
+                    .borrow_mut()
+                    .remove(&prompted.prompt_id)
+                {
+                    client.post(request_client::messages::PromptedForCredentials {
+                        prompt_id: prompted.prompt_id,
+                        entry_id: prompted.entry_id,
+                    });
+                }
+            }
             Message::LookedUpAuthenticationEntry(looked_up) => {
                 let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
                     return;
@@ -1027,6 +1043,53 @@ impl Server {
                     partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
                     realm: request.realm,
                 });
+            }
+            Message::PromptForCredentials(mut request) => {
+                if !is_http_url(&request.url) {
+                    client.did_misbehave("prompted for the credentials of a URL that is not an HTTP(S) URL");
+                    return;
+                }
+                if client
+                    .pending_prompts_for_credentials
+                    .borrow()
+                    .contains(&request.prompt_id)
+                {
+                    client.did_misbehave("reused live prompt for credentials ID");
+                    return;
+                }
+                if !self.has_control_connection()
+                    || !self.may_use_credentials_under(&client, request.network_isolation_key.as_mut())
+                {
+                    client.post(request_client::messages::PromptedForCredentials {
+                        prompt_id: request.prompt_id,
+                        entry_id: None,
+                    });
+                    return;
+                }
+                client
+                    .pending_prompts_for_credentials
+                    .borrow_mut()
+                    .insert(request.prompt_id);
+                self.post_to_control(request_server_control_client::messages::PromptForCredentials {
+                    client_id: client.id,
+                    prompt_id: request.prompt_id,
+                    page_id: request.page_id,
+                    url: request.url,
+                    partition_context: cookie_partition_context(request.network_isolation_key.as_ref()),
+                    realm: request.realm,
+                });
+            }
+            Message::ClosePromptForCredentials(request) => {
+                if client
+                    .pending_prompts_for_credentials
+                    .borrow_mut()
+                    .remove(&request.prompt_id)
+                {
+                    self.post_to_control(request_server_control_client::messages::ClosePromptForCredentials {
+                        client_id: client.id,
+                        prompt_id: request.prompt_id,
+                    });
+                }
             }
             Message::StoreUrlCredentials(mut request) => {
                 if !is_http_url(&request.url) {
@@ -1501,6 +1564,13 @@ impl Server {
         client.cancel_aia_fetches(self);
         client.pending_known_hsts_host_lookups.borrow_mut().clear();
         client.pending_authentication_entry_lookups.borrow_mut().clear();
+        // The Hub process only hears that the client is gone once the requests that other clients adopted are over.
+        for prompt_id in client.pending_prompts_for_credentials.borrow_mut().drain() {
+            self.post_to_control(request_server_control_client::messages::ClosePromptForCredentials {
+                client_id,
+                prompt_id,
+            });
+        }
         client.transport.close();
 
         if client.is_private {

@@ -70,7 +70,23 @@ void FetchEngineRecord::stop()
         m_network_interception.release_value().resume(FailFetch {});
     if (m_handle_fetch_wait.has_value())
         m_handle_fetch_wait.release_value().resume(Infrastructure::Response::network_error("The fetch was stopped while it waited for a service worker"_string));
+    if (auto stop_waiting_for_credentials = move(m_stop_waiting_for_credentials))
+        stop_waiting_for_credentials();
     stop_body_transport();
+}
+
+void FetchEngineRecord::wait_for_credentials(Function<void()> on_stop)
+{
+    ASSERT(is_on_owner_thread());
+    VERIFY(!m_stopped);
+    VERIFY(!m_stop_waiting_for_credentials);
+    m_stop_waiting_for_credentials = move(on_stop);
+}
+
+void FetchEngineRecord::did_stop_waiting_for_credentials()
+{
+    ASSERT(is_on_owner_thread());
+    m_stop_waiting_for_credentials = nullptr;
 }
 
 static bool phase_takes(NetworkPhase phase, NetworkDecision const& decision)
@@ -416,12 +432,13 @@ FetchEngineRecords::~FetchEngineRecords()
     //     those continuations, which never run.
     Vector<NonnullRefPtr<FetchEngineRecord>> waiting_records;
     for (auto& [fetch_id, record] : m_records) {
-        if (record->m_network_interception.has_value() || record->m_handle_fetch_wait.has_value() || record->m_main_fetch.has<FetchEngineRecord::MainFetchWaitsForPreload>())
+        if (record->m_network_interception.has_value() || record->m_handle_fetch_wait.has_value() || record->m_stop_waiting_for_credentials || record->m_main_fetch.has<FetchEngineRecord::MainFetchWaitsForPreload>())
             waiting_records.append(*record);
     }
     for (auto& record : waiting_records) {
         record->m_network_interception.clear();
         record->m_handle_fetch_wait.clear();
+        record->m_stop_waiting_for_credentials = nullptr;
         if (auto* waiting_for_preload = record->m_main_fetch.get_pointer<FetchEngineRecord::MainFetchWaitsForPreload>())
             waiting_for_preload->resume = nullptr;
     }
