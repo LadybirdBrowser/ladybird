@@ -2,7 +2,6 @@
 #include <AK/Time.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibMediaCodecs/CodecID.h>
-#include <LibMediaCodecs/CodecParameters.h>
 #include <LibMediaCodecs/DecoderCapabilities.h>
 #include <LibMediaCodecs/FrameFlags.h>
 #include <LibMediaCodecs/VideoBitstreamMetadata.h>
