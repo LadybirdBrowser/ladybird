@@ -571,12 +571,6 @@ pub extern "C" fn web_selection_collapse(
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn web_selection_extend(selection: &InterfaceCell, node: &NodeCell, offset: u32) -> SelectionOutcome {
-    // SAFETY: C++ passes a live node, on the main thread.
-    into_outcome(unsafe { selection_core::extend(&selection_of(selection).core, node, offset) })
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn web_selection_set_base_and_extent(
     selection: &InterfaceCell,
     anchor_node: &NodeCell,

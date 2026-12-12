@@ -52,7 +52,6 @@ public:
     bool is_collapsed() const;
     void remove_all_ranges();
     WebIDL::ExceptionOr<void> collapse(GC::Ptr<DOM::Node>, unsigned offset);
-    WebIDL::ExceptionOr<void> extend(GC::Ref<DOM::Node>, unsigned offset);
     WebIDL::ExceptionOr<void> set_base_and_extent(GC::Ref<DOM::Node> anchor_node, unsigned anchor_offset, GC::Ref<DOM::Node> focus_node, unsigned focus_offset);
     WebIDL::ExceptionOr<void> select_all_children(GC::Ref<DOM::Node>);
     bool contains_node(GC::Ref<DOM::Node>, bool allow_partial_containment) const;
