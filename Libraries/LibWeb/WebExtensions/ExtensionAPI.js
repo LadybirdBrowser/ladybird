@@ -1152,15 +1152,18 @@
         if (browserAction !== null && typeof browserAction === "object") {
             const title =
                 localizedManifestString(browserAction.default_title) || localizedManifestString(manifest.name);
-            const popup = typeof browserAction.default_popup === "string" ? browserAction.default_popup : "";
+            // NB: The popup is the one that the Hub found, with its query and fragment, if the manifest names a file.
+            const popupPath = bootstrap.popupPath;
+            const popup =
+                typeof popupPath === "string"
+                    ? new URLConstructor(bootstrap.baseURL + call(StringPrototypeSlice, popupPath, 1)).href
+                    : "";
             api.browserAction = {
                 setIcon: stubFunction(takesCallbacks, nothing),
                 setTitle: stubFunction(takesCallbacks, nothing),
                 getTitle: stubFunction(takesCallbacks, () => title),
                 setPopup: stubFunction(takesCallbacks, nothing),
-                getPopup: stubFunction(takesCallbacks, () =>
-                    popup === "" ? "" : new URLConstructor(popup, bootstrap.baseURL).href
-                ),
+                getPopup: stubFunction(takesCallbacks, () => popup),
                 setBadgeText: stubFunction(takesCallbacks, nothing),
                 getBadgeText: stubFunction(takesCallbacks, () => ""),
                 setBadgeBackgroundColor: stubFunction(takesCallbacks, nothing),
