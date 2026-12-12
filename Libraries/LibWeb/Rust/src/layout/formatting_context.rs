@@ -1979,7 +1979,7 @@ fn apply_root_sizing_directives(
     sized_root: sizing_context::SizedCells<'_>,
     input: &LayoutInput,
     fc_type: FormattingContextType,
-    root_used_insets: &Cell<run_state::UsedInsets>,
+    out_of_flow_sizing: &abspos_engine::OutOfFlowSizing,
 ) -> RootSizingOutcome {
     let mut atomic_root_sizing_repeats_for_available_inline_sizes_at_or_above = None;
     let mut flex_self_resolution_space = None;
@@ -2025,7 +2025,7 @@ fn apply_root_sizing_directives(
             flex_self_resolution_space = abspos_engine::AbsposEngine::for_run(run).dimension_out_of_flow_root(
                 abspos_engine::OutOfFlowBox::new(
                     sized_root,
-                    root_used_insets,
+                    out_of_flow_sizing,
                     run.state.anchor_resolved_values_of(run.box_),
                 ),
                 abspos_inputs,
@@ -2309,15 +2309,15 @@ fn size_skipped_independent_root(
             let engine = abspos_engine::AbsposEngine::for_run(run);
             let anchor_resolved_values = (!abspos_inputs.resolved_anchor_sizes.is_empty())
                 .then(|| style_values::AnchorResolvedValues::new(&abspos_inputs.resolved_anchor_sizes, run.pass.frame));
-            let used_insets = Cell::new(run_state::UsedInsets::default());
+            let sizing = abspos_engine::OutOfFlowSizing::default();
             let sized_child = abspos_engine::OutOfFlowBox::new(
                 sizing_context::SizedCells::new(child, cells, run.pass.frame),
-                &used_insets,
+                &sizing,
                 anchor_resolved_values.as_ref(),
             );
             engine.dimension_out_of_flow_root(sized_child, abspos_inputs, false);
             engine.finalize_out_of_flow_root_after_inside_layout(sized_child, abspos_inputs, None);
-            Some(used_insets.get())
+            Some(sizing.used_insets.get())
         }
         ParticipationInParentFormattingContext::BlockLevel => {
             unreachable!("a block formatting context lays out only boxes, and every block-level box can have children")
@@ -2726,12 +2726,12 @@ fn lay_out_run_root_and_contents<'pass>(
     };
     let root = Cell::new(root_cells);
     let sized_root = sizing_context::SizedCells::new(box_, &root, parent_frame);
-    let root_used_insets = Cell::new(run_state::UsedInsets::default());
+    let out_of_flow_sizing = abspos_engine::OutOfFlowSizing::default();
     let RootSizingOutcome {
         body_input,
         mut flex_self_block_size_resolution_space,
         atomic_root_sizing_repeats_for_available_inline_sizes_at_or_above,
-    } = apply_root_sizing_directives(run, sized_root, input, fc_type, &root_used_insets);
+    } = apply_root_sizing_directives(run, sized_root, input, fc_type, &out_of_flow_sizing);
     debug_assert!(
         !body_input.available_space.inline_size.is_intrinsic_sizing_constraint(),
         "no run lays out its contents under an intrinsic inline size"
@@ -2849,7 +2849,7 @@ fn lay_out_run_root_and_contents<'pass>(
             abspos_engine::AbsposEngine::for_run(run).finalize_out_of_flow_root_after_inside_layout(
                 abspos_engine::OutOfFlowBox::new(
                     sized_root,
-                    &root_used_insets,
+                    &out_of_flow_sizing,
                     run.state.anchor_resolved_values_of(run.box_),
                 ),
                 abspos_inputs,
@@ -2858,7 +2858,7 @@ fn lay_out_run_root_and_contents<'pass>(
                     content_block_size_for_aspect_ratio_minimum: result.content_block_size_for_aspect_ratio_minimum,
                 }),
             );
-            result.out_of_flow_root_used_insets = Some(root_used_insets.get());
+            result.out_of_flow_root_used_insets = Some(out_of_flow_sizing.used_insets.get());
         }
         ParticipationInParentFormattingContext::Item => {
             if let Some(block_size) = content_block_size_adopted_after_run(input, result.automatic_content_block_size) {

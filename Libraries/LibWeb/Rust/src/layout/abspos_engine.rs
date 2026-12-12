@@ -159,6 +159,12 @@ impl ContainingBlockGeometry {
     }
 }
 
+#[derive(Default)]
+pub(crate) struct OutOfFlowSizing {
+    pub(crate) used_insets: Cell<run_state::UsedInsets>,
+    ratio_only_block_size: Cell<Option<CssPixels>>,
+}
+
 /// An absolutely positioned box this engine sizes: its cells, held in `frame`, the used insets the engine resolves for
 /// it, and the anchor-size() resolutions its style reads.
 #[derive(Clone, Copy)]
@@ -166,21 +172,21 @@ pub(crate) struct OutOfFlowBox<'a> {
     pub(crate) node: Node,
     pub(crate) cells: &'a Cell<used_values::RootInputCells>,
     pub(crate) frame: geometry::Frame,
-    used_insets: &'a Cell<run_state::UsedInsets>,
+    sizing: &'a OutOfFlowSizing,
     anchor_resolved_values: Option<&'a style_values::AnchorResolvedValues>,
 }
 
 impl<'a> OutOfFlowBox<'a> {
     pub(crate) fn new(
         sized: sizing_context::SizedCells<'a>,
-        used_insets: &'a Cell<run_state::UsedInsets>,
+        sizing: &'a OutOfFlowSizing,
         anchor_resolved_values: Option<&'a style_values::AnchorResolvedValues>,
     ) -> Self {
         Self {
             node: sized.node,
             cells: sized.cells,
             frame: sized.frame,
-            used_insets,
+            sizing,
             anchor_resolved_values,
         }
     }
@@ -2322,7 +2328,7 @@ impl AbsposEngine<'_> {
     }
 
     fn set_used_inline_insets(sized: OutOfFlowBox<'_>, left: CssPixels, right: CssPixels) {
-        let insets = sized.used_insets;
+        let insets = &sized.sizing.used_insets;
         insets.set(run_state::UsedInsets {
             left,
             right,
@@ -2331,12 +2337,23 @@ impl AbsposEngine<'_> {
     }
 
     fn set_used_block_insets(sized: OutOfFlowBox<'_>, top: CssPixels, bottom: CssPixels) {
-        let insets = sized.used_insets;
+        let insets = &sized.sizing.used_insets;
         insets.set(run_state::UsedInsets {
             top,
             bottom,
             ..insets.get()
         });
+    }
+
+    fn uses_ratio_only_replaced_size(&self, sized: OutOfFlowBox<'_>) -> bool {
+        let facts = self.facts(sized.node);
+        let style = self.style_of(sized);
+        facts.is_replaced_box()
+            && facts.has_preferred_aspect_ratio()
+            && sizing_context::is_plain_auto(style.width())
+            && sizing_context::is_plain_auto(style.height())
+            && facts.auto_content_size().width.is_none()
+            && facts.auto_content_size().height.is_none()
     }
 
     fn compute_inline_size(
@@ -2361,12 +2378,25 @@ impl AbsposEngine<'_> {
         let uses_replaced_size =
             sizing.box_is_sized_as_replaced_element(sized.sized_box(), available_space, constraints)
                 && !self.form_control_stretches(sized, equation, SizingAxis::Inline);
+        sized.sizing.ratio_only_block_size.set(None);
         let inline_size = if uses_replaced_size {
             // NB: A stretch inline size fills the inset-modified containing block, which replaced element sizing does
             //     not know about.
             let width = self.style_of(sized).width();
             if width.is_stretch() {
                 self.calculate_inner_size(sized, SizingAxis::Inline, width, available_space, constraints, inputs)
+            } else if self.uses_ratio_only_replaced_size(sized) {
+                let inline = Self::shrink_to_fit_available_size(inputs, SizingAxis::Inline, equation);
+                let block = sizing.content_block_size_from_aspect_ratio(sized.sized_box(), inline);
+                // Intrinsic block size limits depend on the tentative inline size. Both block passes need the result
+                // of applying those limits before the constrained inline size takes its place.
+                let mut metrics = sized.cells.get();
+                metrics.set_content_inline_size(inline);
+                let tentative = sizing_context::SizedBox::of_own_metrics(sized.node, &metrics, sized.frame);
+                let (inline, block) =
+                    sizing.solve_replaced_size_constraint(tentative, inline, block, available_space, constraints);
+                sized.sizing.ratio_only_block_size.set(Some(block));
+                inline
             } else {
                 sizing.compute_inline_size_for_replaced_element(sized.sized_box(), available_space, constraints)
             }
@@ -2665,6 +2695,8 @@ impl AbsposEngine<'_> {
         let height = self.style_of(sized).height();
         let mut block_size = if height.is_stretch() {
             self.calculate_inner_size(sized, SizingAxis::Block, height, available_space, constraints, inputs)
+        } else if let Some(block_size) = sized.sizing.ratio_only_block_size.get() {
+            block_size
         } else {
             sizing.compute_block_size_for_replaced_element(sized.sized_box(), available_space, constraints)
         };
