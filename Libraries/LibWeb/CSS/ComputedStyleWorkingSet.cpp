@@ -466,7 +466,9 @@ CSSPixels ComputedStyleWorkingSet::font_size() const
 
 double ComputedStyleWorkingSet::font_size_for_lengths() const
 {
-    return StyleValueFFI::rust_style_value_computed_length_value(effective_property_data(PropertyID::FontSize));
+    auto const* font_size = effective_property_data(PropertyID::FontSize);
+    VERIFY(font_size->tag == StyleValueFFI::StyleValueData::Tag::Length);
+    return font_size->length.value;
 }
 
 Vector<ComputedFontFamily> ComputedStyleWorkingSet::computed_font_families() const
@@ -499,12 +501,16 @@ Vector<ComputedFontFamily> ComputedStyleWorkingSet::computed_font_families() con
 
 double ComputedStyleWorkingSet::font_weight() const
 {
-    return StyleValueFFI::rust_style_value_computed_number(effective_property_data(PropertyID::FontWeight));
+    auto const* font_weight = effective_property_data(PropertyID::FontWeight);
+    VERIFY(font_weight->tag == StyleValueFFI::StyleValueData::Tag::Number);
+    return font_weight->number.value;
 }
 
 Percentage ComputedStyleWorkingSet::font_width() const
 {
-    return Percentage { StyleValueFFI::rust_style_value_computed_percentage(effective_property_data(PropertyID::FontWidth)) };
+    auto const* font_width = effective_property_data(PropertyID::FontWidth);
+    VERIFY(font_width->tag == StyleValueFFI::StyleValueData::Tag::Percentage);
+    return Percentage { font_width->percentage.value };
 }
 
 // https://drafts.csswg.org/css-fonts-4/#valdef-font-style-oblique-angle

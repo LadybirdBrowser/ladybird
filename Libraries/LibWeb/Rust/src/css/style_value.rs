@@ -3232,33 +3232,6 @@ pub unsafe extern "C" fn rust_style_value_copy_computed_font_families(
     values.as_slice().len()
 }
 
-/// Reads the primitive payload of a computed absolute length.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_computed_length_value(value: &StyleValueData) -> f64 {
-    match value {
-        StyleValueData::Length { value, .. } => *value,
-        _ => unreachable!("computed value must be a length"),
-    }
-}
-
-/// Reads the primitive payload of a computed number.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_computed_number(value: &StyleValueData) -> f64 {
-    match value {
-        StyleValueData::Number { value } => *value,
-        _ => unreachable!("computed value must be a number"),
-    }
-}
-
-/// Reads the primitive payload of a computed percentage.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_computed_percentage(value: &StyleValueData) -> f64 {
-    match value {
-        StyleValueData::Percentage { value } => *value,
-        _ => unreachable!("computed value must be a percentage"),
-    }
-}
-
 /// Reads a computed `font-size-adjust` that scales the size fonts are selected at: true, with the
 /// metric (a `font_size_adjust_metric` value) and the number, for one naming a number, and false
 /// for `none` and `from-font`.
