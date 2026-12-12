@@ -101,6 +101,8 @@ pub struct ExecutableSnapshot {
     /// The interpreter's property lookup caches, indexed like
     /// `Executable::property_lookup_caches`.
     pub property_caches: List<PropertyCacheSnapshot>,
+    /// Address of the first cache word in the executable's fixed table on the main thread.
+    pub property_caches_address: u64,
     /// The `Executable` cell itself.
     pub cell: CellId,
     /// The function object of an inlining candidate; `None` for index 0.
@@ -2450,8 +2452,6 @@ pub struct RuntimeLayout {
     pub property_iterator_fast_path_none: u8,
     /// `ObjectPropertyIteratorFastPath::PackedIndexed`.
     pub property_iterator_fast_path_packed_indexed: u8,
-    /// The pointer to the first `PropertyLookupCache` of an `Executable`.
-    pub executable_property_lookup_caches: u32,
     /// Masks the tag bits off `PropertyLookupCache::data`, leaving the pointer to its most recently used entry.
     pub property_lookup_cache_data_pointer_mask: u64,
     /// `PropertyLookupCache::Entry::type` (u32).

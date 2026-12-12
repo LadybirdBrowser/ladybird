@@ -343,6 +343,7 @@ fn compile_program(program: &Program, prepare_snapshot: impl FnOnce(&mut Snapsho
     let mut snapshot = crate::builder::tests::snapshot_for(program, layout());
     set_marker_runtime(&mut snapshot);
     snapshot.executables[0].feedback.arith = snapshot.add(&[GENERAL_FEEDBACK]);
+    snapshot.executables[0].property_caches_address = NO_PROPERTY_CACHES.as_ptr() as u64;
     prepare_snapshot(&mut snapshot);
     let compiled = compile_for::<crate::asm::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
         .unwrap_or_else(|failure| panic!("compilation failed: {failure:?}"));
@@ -358,9 +359,7 @@ fn run_compiled_program(
     let mut machine = Machine::new(layout(), arguments);
     // Room for the words the fakes here use.
     machine.vm.resize(12, 0);
-    // An executable whose property lookup caches are all empty.
     machine.executable.resize(4, 0);
-    machine.executable[3] = NO_PROPERTY_CACHES.as_ptr() as u64;
     machine.frame[4] = machine.executable.as_ptr() as u64;
     prepare(&mut machine);
     let result = machine.run(snapshot, compiled);
@@ -1422,7 +1421,6 @@ fn fake_object_layout() -> RuntimeLayout {
         property_iterator_property_offsets: 56,
         property_iterator_fast_path_none: 0,
         property_iterator_fast_path_packed_indexed: 2,
-        executable_property_lookup_caches: 24,
         property_lookup_cache_data_pointer_mask: !3,
         property_lookup_cache_entry_type: 0,
         property_lookup_cache_entry_property_offset: 4,
@@ -2995,7 +2993,6 @@ struct FakeCachedObject {
     shape: &'static mut [u64],
     entry: Vec<u64>,
     caches: Vec<u64>,
-    executable: Vec<u64>,
     /// Whether the snapshot says cache 1 is megamorphic, which compiles
     /// lookups that start in its hash tables.
     megamorphic_in_snapshot: std::cell::Cell<bool>,
@@ -3017,7 +3014,6 @@ impl FakeCachedObject {
             shape: low_cell(&[0; 12]),
             entry: vec![0; 6],
             caches: vec![0; 2],
-            executable: vec![0; 4],
             megamorphic_in_snapshot: std::cell::Cell::new(false),
             property_key_name: 0,
             keyed_lookup_cache: std::cell::Cell::new(0),
@@ -3028,7 +3024,6 @@ impl FakeCachedObject {
         fake.object[7] = fake.properties[1..].as_ptr() as u64;
         fake.shape[10] = 5 << 32;
         fake.caches[1] = fake.entry.as_ptr() as u64 | 1;
-        fake.executable[3] = fake.caches.as_ptr() as u64;
         fake.set_entry(2, 1, true);
         fake
     }
@@ -3086,11 +3081,12 @@ impl FakeCachedObject {
                     ]);
                 }
                 let executable = &mut snapshot.executables[0];
+                executable.property_caches_address = self.caches.as_ptr() as u64;
                 executable.string_prototype = prototypes.string.map(crate::snapshot::CellId::from_address);
                 executable.number_prototype = prototypes.number.map(crate::snapshot::CellId::from_address);
                 executable.boolean_prototype = prototypes.boolean.map(crate::snapshot::CellId::from_address);
             },
-            |machine| machine.frame[4] = self.executable.as_ptr() as u64,
+            |_| {},
         );
         (result, machine.vm[VM_SLOW_PUTS_WORD])
     }
@@ -3138,6 +3134,38 @@ impl FakeCachedObject {
         assert_eq!(result.status, RETURNED);
         result.value
     }
+}
+
+#[test]
+fn compiled_get_by_id_follows_changes_to_the_cache_word() {
+    let mut fake = FakeCachedObject::new(&[value::int32(10), value::int32(11)]);
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            Instruction::GetById {
+                dst: r(5),
+                base: argument(0),
+                property: crate::bytecode::PropertyKeyTableIndex(0),
+                cache: 1,
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let (snapshot, compiled) = compile_program(&program, |snapshot| {
+        snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
+    });
+    let get = |object: &FakeCachedObject| {
+        let (result, _) = run_compiled_program(&snapshot, &compiled, &[object.value()], |_| {});
+        assert_eq!(result.status, RETURNED);
+        result.value
+    };
+    assert_eq!(get(&fake), value::int32(11));
+    fake.caches[1] = 0;
+    assert_eq!(get(&fake), MARKER);
+    let mut replacement = fake.entry.clone();
+    replacement[0] = 2; // Own property at offset 0.
+    fake.caches[1] = replacement.as_ptr() as u64;
+    assert_eq!(get(&fake), value::int32(10));
 }
 
 #[test]
@@ -3274,10 +3302,11 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
             &program,
             &[fake.value()],
             |snapshot| {
+                snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
                 snapshot.executables[0].property_caches =
                     add_caches(snapshot, &[cache(Vec::new()), cache(vec![entry])]);
             },
-            |machine| machine.frame[4] = fake.executable.as_ptr() as u64,
+            |_| {},
         );
         assert_eq!(result.status, RETURNED);
         result.value
@@ -3375,9 +3404,10 @@ fn put_by_id_calls_native_setters_of_prototypes() {
         &program,
         &[fake.value(), value::int32(42)],
         |snapshot| {
+            snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
             snapshot.executables[0].property_caches = add_caches(snapshot, &[cache(Vec::new()), cache(vec![entry])]);
         },
-        |machine| machine.frame[4] = fake.executable.as_ptr() as u64,
+        |_| {},
     );
     assert_eq!(result.status, RETURNED);
     assert_eq!(machine.vm[VM_SLOW_PUTS_WORD], 0);

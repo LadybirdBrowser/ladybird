@@ -346,7 +346,6 @@ fn runtime_layout() -> RuntimeLayout {
         property_iterator_property_offsets: offset(offset_of!(ObjectPropertyIteratorCacheData, property_offsets)),
         property_iterator_fast_path_none: ObjectPropertyIteratorFastPath::None as u8,
         property_iterator_fast_path_packed_indexed: ObjectPropertyIteratorFastPath::PackedIndexed as u8,
-        executable_property_lookup_caches: offset(offset_of!(ExecutableHead, property_lookup_caches.data)),
         property_lookup_cache_data_pointer_mask: {
             const { assert!(PROPERTY_LOOKUP_CACHE_KEYED_GENERIC_DATA & !PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK == 0) };
             !(PROPERTY_LOOKUP_CACHE_DATA_TAG_MASK as u64)

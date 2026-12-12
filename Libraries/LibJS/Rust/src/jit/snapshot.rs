@@ -1459,6 +1459,7 @@ impl SnapshotBuilder<'_> {
             },
             feedback,
             property_caches,
+            property_caches_address: executable.property_lookup_caches().as_ptr() as u64,
             cell: self.cell(executable),
             function: entry.function.map(|function| match function {
                 InlinedFunction::Ecmascript(function) => self.inlined_function(function),

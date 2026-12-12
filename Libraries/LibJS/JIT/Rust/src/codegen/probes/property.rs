@@ -11,7 +11,6 @@
 
 use super::super::Codegen;
 use super::super::RegisterList;
-use super::super::checked_i32;
 use super::super::slow_path_calls::slow_path_saved_registers;
 use super::keyed::KeyName;
 use super::megamorphic::MegamorphicKey;
@@ -22,7 +21,6 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
-use crate::asm::relocation::CellConstant;
 use crate::ir::NodeId;
 use crate::ir::value;
 use crate::regalloc::Location;
@@ -116,36 +114,17 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
-    /// Puts the address of property lookup cache `cache_index` of
-    /// executable `executable` (an index into `Snapshot::executables`) in
-    /// `dst`. The compiled function's is the running frame's; inlined
-    /// callees' are embedded constants.
-    pub(super) fn property_cache_address(
-        &mut self,
-        dst: Gpr,
-        executable: u32,
-        cache_index: u32,
-    ) -> Result<(), CompileFailure> {
-        if executable == 0 {
-            let running = self.frame_field(self.runtime.offsets.execution_context_executable);
-            self.masm.load64(dst, &running);
-        } else {
-            // NB: Collections move executables, so the code must embed the ones it holds, whose constants are patched
-            //     where they moved.
-            let cell = self.snapshot.executables[executable as usize].cell;
-            if self.embedded.index_of(cell).is_none() {
-                return Err(CompileFailure::CodeGeneration);
-            }
-            self.masm.move_cell(dst, CellConstant::address(cell));
+    /// The cache words live in the executable's separately allocated SliceBlock, which stays put when
+    /// the collector moves the executable. Only the address of the word is constant. Its contents can
+    /// change tier or be cleared between probes.
+    fn property_cache_address(&mut self, dst: Gpr, executable: u32, cache_index: u32) -> Result<(), CompileFailure> {
+        let owner = &self.snapshot.executables[executable as usize];
+        // The running frame keeps its executable alive. Inlined callees need an embedded reference.
+        if executable != 0 && self.embedded.index_of(owner.cell).is_none() {
+            return Err(CompileFailure::CodeGeneration);
         }
-        self.masm.load64(
-            dst,
-            &Address::new(dst, self.runtime.layout.executable_property_lookup_caches as i32),
-        );
-        if cache_index != 0 {
-            self.masm
-                .add64_imm(dst, dst, i64::from(checked_i32(8 * u64::from(cache_index))?));
-        }
+        let address = owner.property_caches_address + 8 * u64::from(cache_index);
+        self.masm.move_imm64(dst, address);
         Ok(())
     }
 
