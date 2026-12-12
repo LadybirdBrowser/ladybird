@@ -38,6 +38,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CookieJar.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionPorts.h>
@@ -2016,6 +2017,11 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "webNavigation"sv && function_name.is_one_of("getFrame"sv, "getAllFrames"sv)) {
         ExtensionWebNavigation::handle_frames_request(*this, *extension, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    if (namespace_name.is_one_of("action"sv, "browserAction"sv)) {
+        ExtensionActions::handle_request(*this, *extension, document_id, request_id, namespace_name, function_name, arguments_json);
         return;
     }
 

@@ -287,6 +287,19 @@ void view_will_close(ViewImplementation const& view)
     });
 }
 
+Vector<u64> tab_ids()
+{
+    Vector<u64> ids;
+    for (auto const* view : tab_views())
+        ids.append(view->view_id());
+    return ids;
+}
+
+String tab_json(Extension const& extension, ViewImplementation const& tab)
+{
+    return extension.tab_json(tab_of(tab));
+}
+
 Optional<String> tab_json_of_page(Extension const& extension, WebContentPage const& page)
 {
     if (!page.has_traversable())

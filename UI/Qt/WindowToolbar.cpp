@@ -2267,23 +2267,18 @@ void WindowToolbar::update_extensions_button()
         button->set_size(TOOLBAR_BUTTON_SIZE);
         button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
-        // NB: The button of an extension without a popup stays enabled, so that its context menu can take it off the
-        //     toolbar.
         button->setEnabled(!in_private_window);
         button->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
-        QObject::connect(button, &QToolButton::clicked, this, [this, button, extension_id = action.extension_id, has_popup = action.has_popup] {
-            // FIXME: Send action.onClicked to an extension whose toolbar button has no popup.
-            if (!has_popup) {
-                button->setChecked(false);
-                return;
-            }
+        QObject::connect(button, &QToolButton::clicked, this, [this, button, extension_id = action.extension_id] {
+            // NB: The Hub decides what the click does: it opens the popup that is in effect for the tab, or tells the
+            //     extension of the click.
             auto is_open = m_extension_popover && m_extension_popover->isVisible() && m_extension_popover_extension_id == extension_id;
             button->setChecked(is_open);
             if (is_open) {
                 m_extension_popover->close();
                 return;
             }
-            open_extension_popup(extension_id);
+            click_extension_action(extension_id);
         });
         button->setContextMenuPolicy(Qt::CustomContextMenu);
         QObject::connect(button, &QToolButton::customContextMenuRequested, this, [this, extension_id = action.extension_id](QPoint const&) {
@@ -2295,7 +2290,7 @@ void WindowToolbar::update_extensions_button()
     m_extension_buttons_bar->setVisible(!m_extension_buttons.is_empty());
 }
 
-void WindowToolbar::open_extension_popup(String const& extension_id)
+void WindowToolbar::click_extension_action(String const& extension_id)
 {
     if (m_tab && m_tab->is_loaded())
         HubConnection::the().async_extension_action_clicked(m_tab->view().view_id(), extension_id);
@@ -2321,7 +2316,8 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     menu->popup(QCursor::pos());
 }
 
-// A row of the extensions menu: the extension, which opens its popup, and a button that puts it in the toolbar.
+// A row of the extensions menu: the extension, which a click on runs as one on its toolbar button, and a button that puts
+// it in the toolbar.
 static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, bool can_open, Function<void()> on_open, Function<void()> on_pin)
 {
     auto* row_action = new QWidgetAction(&menu);
@@ -2373,8 +2369,8 @@ void WindowToolbar::show_extensions_menu()
     for (auto const& action : extension_actions()) {
         if (action.pinned)
             continue;
-        auto can_open = action.has_popup && !in_private_window;
-        auto open = [this, extension_id = action.extension_id] { open_extension_popup(extension_id); };
+        auto can_open = !in_private_window;
+        auto open = [this, extension_id = action.extension_id] { click_extension_action(extension_id); };
         auto pin = [extension_id = action.extension_id] { HubConnection::the().async_set_extension_pinned(extension_id, true); };
         m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, can_open, AK::move(open), AK::move(pin)));
         has_rows = true;

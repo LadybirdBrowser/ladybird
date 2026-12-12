@@ -12,6 +12,7 @@ use std::ffi::c_void;
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
+use super::action::{self, ActionState};
 use super::alarms::{self, ExtensionAlarms};
 use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
@@ -53,6 +54,8 @@ pub struct FfiExtension {
     /// What the extension may see of tabs and open in them.
     tabs: TabAccess,
     content_scripts: ContentScripts,
+    /// What the extension's toolbar button shows, if it has one.
+    action: Option<ActionState>,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -227,6 +230,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     let web_navigation = api::has_permission(&extension, "webNavigation").then(WebNavigationListeners::default);
     let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     let content_scripts = ContentScripts::new(&extension.content_scripts);
+    let action = ActionState::new(&extension);
     Box::into_raw(Box::new(FfiExtension {
         extension,
         base_url,
@@ -239,6 +243,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         web_navigation,
         tabs,
         content_scripts,
+        action,
     }))
 }
 
@@ -1826,6 +1831,120 @@ pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
         let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
         extension.tabs.may_inject_into(&url, principal_url, match_about_blank)
     })
+}
+
+/// What a click on the toolbar button of an extension does for a tab, see action::ActionState::resolved().
+#[repr(C)]
+pub struct FfiActionState {
+    /// Empty if a click on the button opens no popup.
+    pub popup_url_path: FfiBytes,
+    /// Whether the popup is one that the extension set, rather than that of the manifest.
+    pub popup_is_set: bool,
+}
+
+/// Runs a request of the action API of a page of the extension, and calls `on_answer` with its result or its error,
+/// and with whether what the button does may have changed. `tab_ids` are the tabs that the extension sees.
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, `tab_ids` must point to `tab_count` IDs,
+/// and `on_answer` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
+    extension: &mut FfiExtension,
+    namespace: FfiBytes,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    tab_ids: *const u64,
+    tab_count: usize,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, changed: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes and the IDs.
+        let (namespace, function, arguments_json, tab_ids) = unsafe {
+            (
+                namespace.to_string_lossy(),
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+                ak::slice_from_raw_parts(tab_ids, tab_count),
+            )
+        };
+        let outcome = match (
+            &mut extension.action,
+            api::read_arguments(&namespace, &function, &arguments_json),
+        ) {
+            (None, _) => Err(format!("The extension has no {namespace} API")),
+            (_, Err(error)) => Err(error),
+            (Some(state), Ok(arguments)) => state.handle(
+                &extension.extension,
+                action::Request {
+                    namespace: &namespace,
+                    function: &function,
+                    arguments: &arguments,
+                    tab_ids,
+                },
+            ),
+        };
+        let (is_error, changed, string) = match outcome {
+            Ok(outcome) => (false, outcome.changed, outcome.result.to_string()),
+            Err(error) => (true, false, error),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, is_error, changed, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// Calls `on_state` with what a click on the toolbar button of the extension does for the tab, or for a tab without
+/// values of its own if `has_tab` is false, if the extension has a toolbar button.
+///
+/// # Safety
+/// `extension` must be live, and `on_state` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_action_state(
+    extension: &FfiExtension,
+    has_tab: bool,
+    tab_id: u64,
+    ctx: *mut c_void,
+    on_state: unsafe extern "C" fn(ctx: *mut c_void, state: &FfiActionState),
+) {
+    abort_on_panic(|| {
+        let Some(state) = &extension.action else {
+            return;
+        };
+        let resolved = state.resolved(has_tab.then_some(tab_id));
+        let ffi_state = FfiActionState {
+            popup_url_path: FfiBytes::from_slice(resolved.popup_url_path.unwrap_or_default().as_bytes()),
+            popup_is_set: resolved.popup_is_set,
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_state(ctx, &ffi_state) };
+    });
+}
+
+/// Calls `on_namespace` with the name of the API of the extension's toolbar button, if it has one.
+///
+/// # Safety
+/// `extension` must be live, and `on_namespace` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_action_namespace(
+    extension: &FfiExtension,
+    ctx: *mut c_void,
+    on_namespace: OnString,
+) {
+    abort_on_panic(|| {
+        if let Some(state) = &extension.action {
+            report(ctx, on_namespace, state.namespace());
+        }
+    });
+}
+
+/// Forgets the values of the toolbar button of the extension for the tab, and returns whether it had any.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_clear_action_tab(extension: &mut FfiExtension, tab_id: u64) -> bool {
+    abort_on_panic(|| extension.action.as_mut().is_some_and(|state| state.clear_tab(tab_id)))
 }
 
 #[cfg(test)]

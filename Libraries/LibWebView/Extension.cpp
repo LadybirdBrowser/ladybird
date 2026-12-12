@@ -250,10 +250,19 @@ void Extension::read_resource_in_background(StringView url_path, ExtensionResour
     });
 }
 
-ErrorOr<URL::URL, String> Extension::popup_url() const
+ErrorOr<URL::URL, String> Extension::popup_url(Optional<u64> tab_id) const
 {
     if (!m_extension)
         return "The extension is not loaded"_string;
+    // NB: The path that the extension set names a file of the extension, which this checks again on the URL it makes.
+    if (auto state = action_state(tab_id); state.has_value() && state->popup_is_set) {
+        if (!state->popup_url_path.has_value())
+            return "The extension has no popup"_string;
+        auto url = URL::Parser::basic_parse(*state->popup_url_path, m_base_url);
+        if (!url.has_value() || !url->origin().is_same_origin(m_base_url.origin()))
+            return "The path of the extension's popup is not a path inside the extension"_string;
+        return url.release_value();
+    }
     struct Context {
         Optional<String> path;
         Optional<String> error;
@@ -267,6 +276,52 @@ ErrorOr<URL::URL, String> Extension::popup_url() const
     if (!url.has_value() || !url->origin().is_same_origin(m_base_url.origin()))
         return "The path of the extension's popup is not a path inside the extension"_string;
     return url.release_value();
+}
+
+ExtensionActionAnswer Extension::handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids)
+{
+    // NB: A page of the extension can still send requests after the extension is unloaded.
+    if (!m_extension)
+        return { .is_error = true, .value = "The extension is not loaded"_string };
+    ExtensionActionAnswer answer;
+    FFI::web_extensions_extension_handle_action_request(m_extension, bytes_of(namespace_name), bytes_of(function_name), bytes_of(arguments_json), tab_ids.data(), tab_ids.size(), &answer, [](void* context, bool is_error, bool changed, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionActionAnswer*>(context);
+        answer.is_error = is_error;
+        answer.changed = changed;
+        answer.value = string_of(string);
+    });
+    return answer;
+}
+
+Optional<String> Extension::action_namespace() const
+{
+    Optional<String> result;
+    if (m_extension) {
+        FFI::web_extensions_extension_action_namespace(m_extension, &result, [](void* context, FFI::FfiBytes name) {
+            *static_cast<Optional<String>*>(context) = string_of(name);
+        });
+    }
+    return result;
+}
+
+Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) const
+{
+    if (!m_extension)
+        return {};
+    Optional<ExtensionActionState> result;
+    FFI::web_extensions_extension_action_state(m_extension, tab_id.has_value(), tab_id.value_or(0), &result, [](void* context, FFI::FfiActionState const* ffi_state) {
+        ExtensionActionState state;
+        if (ffi_state->popup_url_path.length > 0)
+            state.popup_url_path = string_of(ffi_state->popup_url_path);
+        state.popup_is_set = ffi_state->popup_is_set;
+        *static_cast<Optional<ExtensionActionState>*>(context) = move(state);
+    });
+    return result;
+}
+
+bool Extension::clear_action_tab(u64 tab_id)
+{
+    return m_extension && FFI::web_extensions_extension_clear_action_tab(m_extension, tab_id);
 }
 
 void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_page)

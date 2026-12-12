@@ -101,6 +101,12 @@ pub fn popup_url_path(extension: &Extension) -> Result<String, PopupError> {
     else {
         return Err(PopupError::NoPopup);
     };
+    popup_file_url_path(extension, manifest_path)
+}
+
+/// The path of the extension URL of the popup that the path names, as the manifest or the action API gives it, if it
+/// names a file of the extension.
+pub fn popup_file_url_path(extension: &Extension, manifest_path: &str) -> Result<String, PopupError> {
     let url_path = popup_url_path_of(manifest_path)?;
     let file_path = match url_path.find(['?', '#']) {
         Some(index) => &url_path[..index],

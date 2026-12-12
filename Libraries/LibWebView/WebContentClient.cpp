@@ -35,6 +35,7 @@
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -1045,8 +1046,19 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
     if (!page)
         return;
     auto answer = extension_popup_answer_for_testing(*page, request_id);
+    auto* view = page->view_if_exists();
+    auto view_id = view ? Optional<u64> { view->view_id() } : Optional<u64> {};
     // NB: An extension that unloads may close pages of this process, so the change happens after this message.
-    Core::deferred_invoke([action = move(action), argument = move(argument), answer = move(answer)] mutable {
+    Core::deferred_invoke([action = move(action), argument = move(argument), answer = move(answer), view_id] mutable {
+        if (action == "click-action"sv) {
+            auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
+            if (!view.has_value()) {
+                answer("The page has no view"_string);
+                return;
+            }
+            answer(ExtensionActions::click_for_testing(*view, argument));
+            return;
+        }
         if (action == "unload"sv) {
             auto result = Application::the().unload_extension(argument);
             answer(result.is_error() ? result.release_error() : String {});

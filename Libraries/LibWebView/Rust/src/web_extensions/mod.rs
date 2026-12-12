@@ -6,6 +6,7 @@
 
 //! WebExtensions, as the browser loads them.
 
+pub mod action;
 pub mod alarms;
 pub mod api;
 pub mod content_scripts;

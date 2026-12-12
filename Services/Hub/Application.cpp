@@ -215,7 +215,6 @@ void Application::send_extension_actions_to_ui()
             .display_name = extension->name(),
             .title = extension->action_title(),
             .icon = m_extension_toolbar_icons.icon_of(*extension),
-            .has_popup = !extension->popup_url().is_error(),
             .pinned = extension_registry().is_pinned_to_toolbar(extension->id()),
         });
     }

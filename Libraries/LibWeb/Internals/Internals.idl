@@ -426,6 +426,9 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
+    // once the click is sent, or with why it was not.
+    Promise<DOMString> clickExtensionAction(DOMString id);
     // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with
     // why it will not.
     Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);

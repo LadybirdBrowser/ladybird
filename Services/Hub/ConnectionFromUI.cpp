@@ -18,6 +18,7 @@
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/PageTranslation.h>
@@ -286,8 +287,8 @@ void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extens
         dbgln("Hub: The popup of an extension can only open for a tab, which the view {} is not", owner_view_id);
         return;
     }
-    if (auto result = Application::the().open_extension_popup(*view, extension_id); result.is_error())
-        dbgln("Hub: Unable to open the popup of the extension {}: {}", extension_id, result.error());
+    if (auto result = WebView::ExtensionActions::click(*view, extension_id); result.is_error())
+        dbgln("Hub: Unable to run the toolbar button of the extension {}: {}", extension_id, result.error());
 }
 
 // The popup takes input once the user sees it, so that no input meant for what was there before lands on it as it

@@ -1,0 +1,53 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A click on the toolbar button of an extension opens the popup that is in effect for the tab, or else tells the
+    // extension with onClicked.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("action"));
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/action-page.html`;
+        document.body.appendChild(iframe);
+        await nextMessage(message => message.ready);
+        const run = async command => {
+            iframe.contentWindow.postMessage(command, "*");
+            for (const line of (await nextMessage(message => message.command === command)).lines) println(line);
+        };
+        const click = async () => {
+            println(`click: "${await internals.clickExtensionAction(id)}"`);
+            println(`onClicked: ${(await nextMessage(message => message.clicked !== undefined)).clicked}`);
+        };
+
+        // NB: The extension goes away after the test, and so does the popup that it opens.
+        try {
+            await run("listen");
+            await click();
+            await run("popup");
+            println(`click with a popup: "${await internals.clickExtensionAction(id)}"`);
+            // NB: The popup is open at once, and has the URL of its document once that loads.
+            let popupState = await internals.extensionPopupStateChange("null");
+            while (!JSON.parse(popupState).url.startsWith("moz-extension:"))
+                popupState = await internals.extensionPopupStateChange(popupState);
+            println(`popup opened: ${new URL(JSON.parse(popupState).url).search}`);
+            await run("no popup");
+            await click();
+            await run("other tab");
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
