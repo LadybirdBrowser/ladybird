@@ -3304,12 +3304,14 @@ pub(crate) fn property_disables_native_appearance(property_id: u16) -> bool {
 // native appearance for widgets, then that widget is rendered as a devolved widget.
 pub(crate) fn has_author_value_disabling_native_appearance(
     store: &impl crate::css::cascaded_properties::CascadedValues,
+    undeclared_by_revert: &[u16],
 ) -> bool {
     PROPERTIES_DISABLING_NATIVE_APPEARANCE.iter().any(|&property_id| {
-        matches!(
-            store.winning_origin(property_id),
-            Some(CascadeOrigin::Author | CascadeOrigin::AuthorPresentationalHint)
-        )
+        !undeclared_by_revert.contains(&property_id)
+            && matches!(
+                store.winning_origin(property_id),
+                Some(CascadeOrigin::Author | CascadeOrigin::AuthorPresentationalHint)
+            )
     })
 }
 
