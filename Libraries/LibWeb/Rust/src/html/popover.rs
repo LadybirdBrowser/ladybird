@@ -1014,7 +1014,7 @@ pub(crate) fn hide_popover(
 
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-togglepopover
 /// https://whatpr.org/html/9457/popover.html#dom-togglepopover
-fn toggle_popover(
+pub(crate) fn toggle_popover(
     main_thread: &mut MainThread<'_>,
     this: NodeRef,
     force: Option<bool>,
@@ -1744,14 +1744,4 @@ pub(crate) fn hide_popover_method(main_thread: &mut MainThread<'_>, this: NodeRe
         IgnoreDomState::No,
         None,
     )
-}
-
-/// https://html.spec.whatwg.org/multipage/popover.html#dom-togglepopover
-pub(crate) fn toggle_popover_method(
-    main_thread: &mut MainThread<'_>,
-    this: NodeRef,
-    force: Option<bool>,
-    source: Option<NodeRef>,
-) -> Result<bool, PopoverException> {
-    toggle_popover(main_thread, this, force, source)
 }

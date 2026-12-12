@@ -2268,7 +2268,7 @@ pub unsafe fn html_element_toggle_popover(
             source.map(|source| NodeRef::from_cell(source, &main_thread)),
         )
     };
-    popover::toggle_popover_method(&mut main_thread, element, force, source)
+    popover::toggle_popover(&mut main_thread, element, force, source)
 }
 
 /// The member `member` of `this`, an option element.
