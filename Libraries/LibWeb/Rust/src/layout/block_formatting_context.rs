@@ -6339,6 +6339,10 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// Checks that laying out and placing `child`, a child of `block_container`, again, which gave `fold` and put its
     /// content box at `content_offset`, left what placing it from its kept layout left, and kept the same layout
     /// again. The memos the store keeps of the child, and the trace, are as placing the child left them.
+    // NB: Kept out of the walk over the children of a block container, whose frame each nesting level of blocks
+    //     stacks once.
+    #[cold]
+    #[inline(never)]
     fn check_clean_child(
         &self,
         child: Node,
