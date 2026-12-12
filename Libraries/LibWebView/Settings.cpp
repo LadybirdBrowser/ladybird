@@ -16,6 +16,7 @@
 #include <LibCore/StandardPaths.h>
 #include <LibURL/InternalURLs.h>
 #include <LibURL/Parser.h>
+#include <LibUnicode/IDNA.h>
 #include <LibUnicode/Locale.h>
 #include <LibWebCommon/Loader/ContentBlocking.h>
 #include <LibWebCommon/Loader/UserAgent.h>
@@ -619,8 +620,14 @@ void Settings::load_from_json(JsonValue const& json_value)
             m_custom_content_blocker_filters = *filters;
     }
 
-    if (auto dns_settings = json.get(DNS_SETTINGS_KEY); dns_settings.has_value())
+    if (auto dns_settings = json.get(DNS_SETTINGS_KEY); dns_settings.has_value()) {
         m_dns_settings = parse_dns_settings(*dns_settings);
+        if (dns_settings->is_object()) {
+            m_dns_settings_are_automatic = !m_dns_settings.has<SystemDNS>() && dns_settings->as_object().get_bool("auto"sv).value_or(false);
+            if (auto exceptions = dns_settings->as_object().get("exceptions"sv); exceptions.has_value())
+                m_dns_exceptions = parse_dns_exceptions(*exceptions);
+        }
+    }
 
     if (auto config_variables = json.get_object(CONFIG_VARIABLES_KEY); config_variables.has_value()) {
         for (auto const& variable : config_variable_definitions()) {
@@ -1010,8 +1017,9 @@ JsonValue Settings::serialize_json() const
     content_blockers.set(CONTENT_BLOCKER_CUSTOM_FILTERS_KEY, m_custom_content_blocker_filters);
     settings.set(CONTENT_BLOCKERS_KEY, move(content_blockers));
 
-    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls", forciblyEnabled: bool, dnssec: bool })
-    //                & { proxy?: { server: string, resolvesAllHostnames: bool } }
+    // dnsSettings :: ({ mode: "system" } | { mode: "custom", server: string, port: u16, type: "udp" | "tls" | "https", path?: string, auto: bool, forciblyEnabled: bool, dnssec: bool })
+    //                & { exceptions: [string], proxy?: { server: string, resolvesAllHostnames: bool } }
+    // The path is where a server of type "https" takes queries.
     JsonObject dns_settings;
     m_dns_settings.visit(
         [&](SystemDNS) {
@@ -1032,7 +1040,24 @@ JsonValue Settings::serialize_json() const
             dns_settings.set("type"sv, "udp"sv);
             dns_settings.set("dnssec"sv, dns.validate_dnssec_locally);
             dns_settings.set("forciblyEnabled"sv, m_dns_override_by_command_line);
+        },
+        [&](DNSOverHTTPS const& doh) {
+            dns_settings.set("mode"sv, "custom"sv);
+            dns_settings.set("server"sv, doh.server_address.view());
+            dns_settings.set("port"sv, doh.port);
+            dns_settings.set("type"sv, "https"sv);
+            dns_settings.set("path"sv, doh.path.view());
+            dns_settings.set("dnssec"sv, doh.validate_dnssec_locally);
+            dns_settings.set("forciblyEnabled"sv, m_dns_override_by_command_line);
         });
+
+    if (!m_dns_settings.has<SystemDNS>())
+        dns_settings.set("auto"sv, m_dns_settings_are_automatic);
+
+    JsonArray dns_exceptions;
+    for (auto const& domain : m_dns_exceptions)
+        dns_exceptions.must_append(domain);
+    dns_settings.set("exceptions"sv, move(dns_exceptions));
 
     // Proxy-side resolution bypasses our DNS server and DNSSEC settings.
     // Settings exist without an application in tests, which have no proxies to speak of.
@@ -1668,6 +1693,9 @@ DNSSettings Settings::parse_dns_settings(JsonValue const& dns_settings)
                     return DNSOverTLS { .server_address = server->to_byte_string(), .port = *port, .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
                 if (*type == "udp"sv)
                     return DNSOverUDP { .server_address = server->to_byte_string(), .port = *port, .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
+                // RFC 8484, 4.1. The HTTP Request: the server takes queries at the path of its URI.
+                if (auto path = dns_settings_object.get_string("path"sv); *type == "https"sv && path.has_value() && path->starts_with('/'))
+                    return DNSOverHTTPS { .server_address = server->to_byte_string(), .port = *port, .path = path->to_byte_string(), .validate_dnssec_locally = validate_dnssec_locally.value_or(false) };
             }
         }
     }
@@ -1806,9 +1834,55 @@ void Settings::set_custom_content_blocker_filters(String filters)
         observer.content_blocker_settings_changed();
 }
 
-void Settings::set_dns_settings(DNSSettings const& dns_settings, bool override_by_command_line)
+Vector<String> Settings::parse_dns_exceptions(JsonValue const& exceptions)
+{
+    Vector<String> domains;
+    if (!exceptions.is_array())
+        return domains;
+
+    exceptions.as_array().for_each([&](JsonValue const& exception) {
+        if (!exception.is_string())
+            return;
+
+        // "*.example.com", ".example.com" and "example.com." all mean example.com and the names within it.
+        auto domain = exception.as_string().bytes_as_string_view().trim_whitespace();
+        if (domain.starts_with("*."sv))
+            domain = domain.substring_view(2);
+        domain = domain.trim("."sv);
+
+        // A name in another script is looked up by its ASCII form, which is what the resolver compares these to.
+        // NB: Names that hosts have without being hostnames, such as ones with an underscore, are as good here.
+        auto ascii_domain = Unicode::IDNA::to_ascii(Utf8View { domain }, { .check_hyphens = Unicode::IDNA::CheckHyphens::No, .verify_dns_length = Unicode::IDNA::VerifyDnsLength::No });
+        if (ascii_domain.is_error())
+            return;
+        domain = ascii_domain.value().bytes_as_string_view();
+
+        auto is_domain = !domain.is_empty() && all_of(domain, [](char c) { return is_ascii_alphanumeric(c) || c == '-' || c == '_' || c == '.'; }) && !domain.contains(".."sv);
+        if (!is_domain)
+            return;
+
+        auto lowercase_domain = domain.to_ascii_lowercase_string();
+        if (!domains.contains_slow(lowercase_domain))
+            domains.append(move(lowercase_domain));
+    });
+    return domains;
+}
+
+void Settings::set_dns_exceptions(Vector<String> exceptions)
+{
+    if (m_dns_exceptions == exceptions)
+        return;
+    m_dns_exceptions = move(exceptions);
+    persist_settings();
+
+    for (auto& observer : m_observers)
+        observer.dns_settings_changed();
+}
+
+void Settings::set_dns_settings(DNSSettings const& dns_settings, bool override_by_command_line, bool is_automatic)
 {
     m_dns_settings = dns_settings;
+    m_dns_settings_are_automatic = is_automatic && !dns_settings.has<SystemDNS>();
     m_dns_override_by_command_line = override_by_command_line;
 
     if (!override_by_command_line)

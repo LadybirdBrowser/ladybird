@@ -7,7 +7,7 @@
 //! Name resolution. This drives LibDNS's resolver, which tells us what to connect to, what to send, and which names
 //! to hand to the system resolver.
 
-use core::ffi::{c_int, c_long};
+use core::ffi::{c_char, c_int, c_long, c_void};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::CString;
@@ -15,12 +15,13 @@ use std::net::{IpAddr, Ipv6Addr, SocketAddr};
 use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use libdns_rust::ddr;
 use libdns_rust::message::{Class, ResourceType};
 use libdns_rust::resolver::{
-    Action, AddressFamily, ConnectKind, ConnectionId, LookupId, LookupOptions, LookupResult, ServerConfig,
-    ServerTransport, SystemRequestId,
+    Action, AddressFamily, ConnectKind, ConnectionId, LookupId, LookupOptions, LookupResult, SERVER_RETURNED_AN_ERROR,
+    ServerConfig, ServerTransport, SystemRequestId,
 };
 use tokio::io::Interest;
 use tokio::net::UdpSocket;
@@ -36,16 +37,52 @@ use crate::tls;
 /// Upper bound on connecting and handshaking. The resolver gives up on its own a little later.
 const CONNECT_TIMEOUT_IN_SECONDS: c_long = 10;
 
+/// Upper bound on connecting and handshaking for a request that carries a query over HTTPS. The resolver gives a query
+/// five seconds, and only learns that an address stays silent when this is up, so it has to leave the query time to be
+/// asked at the server's next address.
+const HTTPS_CONNECT_TIMEOUT_IN_SECONDS: c_long = 3;
+
+/// How long a request that carries a query over HTTPS may take, connecting included. The resolver asks again, or gives
+/// up, well before that.
+const HTTPS_REQUEST_TIMEOUT_IN_SECONDS: c_long = 10;
+
+/// RFC 8484, 6. Definition of the "application/dns-message" Media Type.
+const DNS_MESSAGE_MEDIA_TYPE: &str = "application/dns-message";
+
+/// How long one transport gets to answer before it counts as unreachable.
+const DNS_SERVER_PROBE_TIMEOUT: Duration = Duration::from_secs(4);
+
+/// The conventional path for DNS over HTTPS.
+const DEFAULT_HTTPS_PATH: &str = "/dns-query";
+
 /// The DNS server that the user configured, if any, and how to use it.
-#[derive(Clone, Default, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct DnsSettings {
     /// Without a server, the system resolver looks every name up.
     pub server_hostname: Option<String>,
     pub port: u16,
-    pub use_dns_over_tls: bool,
+    pub transport: ServerTransport,
+    /// Where a server that is asked over HTTPS takes queries, such as "/dns-query".
+    pub https_path: String,
     pub validate_dnssec_locally: bool,
     /// Names within these domains resolve to loopback, as names within "localhost" do.
     pub loopback_domains: Vec<String>,
+    /// Names within these domains go to the system resolver instead of the server.
+    pub system_resolver_domains: Vec<String>,
+}
+
+impl Default for DnsSettings {
+    fn default() -> Self {
+        Self {
+            server_hostname: None,
+            port: 0,
+            transport: ServerTransport::Udp,
+            https_path: String::new(),
+            validate_dnssec_locally: false,
+            loopback_domains: Vec::new(),
+            system_resolver_domains: Vec::new(),
+        }
+    }
 }
 
 impl DnsSettings {
@@ -53,12 +90,29 @@ impl DnsSettings {
         Some(ServerConfig {
             host: self.server_hostname.clone()?,
             port: self.port,
-            transport: if self.use_dns_over_tls {
-                ServerTransport::Tls
-            } else {
-                ServerTransport::Udp
-            },
+            transport: self.transport,
         })
+    }
+
+    /// The server as "udp://HOST:PORT", "tls://HOST:PORT" or "https://HOST:PORT/PATH", if there is a server.
+    pub fn server_uri(&self) -> Option<String> {
+        let host = self.server_hostname.as_deref()?;
+        let host = if host.contains(':') && !host.starts_with('[') {
+            format!("[{host}]")
+        } else {
+            host.to_owned()
+        };
+        let scheme = match self.transport {
+            ServerTransport::Udp => "udp",
+            ServerTransport::Tls => "tls",
+            ServerTransport::Https => "https",
+        };
+        let path = if self.transport == ServerTransport::Https {
+            self.https_path.as_str()
+        } else {
+            ""
+        };
+        Some(format!("{scheme}://{host}:{}{path}", self.port))
     }
 }
 
@@ -108,12 +162,54 @@ impl Drop for Stream {
     }
 }
 
+/// An HTTPS DNS query and its accumulated response.
+struct HttpsTransfer {
+    // NB: The handle goes away first, as libcurl writes to the response for as long as the handle lives.
+    easy: Easy,
+    response: RefCell<Vec<u8>>,
+}
+
+/// An HTTPS DNS endpoint whose connections are managed and reused by libcurl.
+struct HttpsEndpoint {
+    url: String,
+    /// The CURLOPT_CONNECT_TO entry that has libcurl connect to the address that the resolver chose.
+    /// NB: Unlike with a CURLOPT_RESOLVE entry, libcurl then leaves the connections that it has to the server's other
+    ///     addresses alone, such as to one that the resolver just gave up on.
+    connect_to_entry: String,
+    transfers: RefCell<Vec<Rc<HttpsTransfer>>>,
+}
+
+unsafe extern "C" fn on_https_response_received(
+    buffer: *mut c_char,
+    size: usize,
+    count: usize,
+    user_data: *mut c_void,
+) -> usize {
+    let total_size = size * count;
+    // SAFETY: libcurl passes the response of the transfer that the easy handle belongs to, which is alive while the
+    //         handle is, and `total_size` bytes of the response body.
+    let (response, bytes) = unsafe {
+        (
+            &*user_data.cast::<RefCell<Vec<u8>>>(),
+            ak::slice_from_raw_parts(buffer.cast::<u8>().cast_const(), total_size),
+        )
+    };
+    let mut response = response.borrow_mut();
+    // No DNS message is larger than what TCP can frame. Taking fewer bytes than there are fails the transfer.
+    if response.len() + bytes.len() > usize::from(u16::MAX) {
+        return 0;
+    }
+    response.extend_from_slice(bytes);
+    total_size
+}
+
 enum Connection {
     Udp {
         socket: Rc<UdpSocket>,
         reader: JoinHandle<()>,
     },
     Stream(Rc<Stream>),
+    Https(Rc<HttpsEndpoint>),
 }
 
 /// A name that the system resolver is looking up for the resolver.
@@ -136,8 +232,11 @@ pub struct Resolver {
     /// Shared with the task that waits for the deadline, which must not hold on to the resolver while it waits.
     deadline_changed: Rc<Notify>,
     timer: RefCell<Option<JoinHandle<()>>>,
-    /// The multi handle that the streams to the DNS server connect in. They belong to no client.
+    /// The multi handle that the streams to the DNS server connect in, and that the HTTPS requests to it run in. They
+    /// belong to no client.
     stream_multi: RefCell<Option<Rc<Multi>>>,
+    /// Where a server that is asked over HTTPS takes queries.
+    https_path: RefCell<String>,
 }
 
 fn is_ipv6_globally_reachable() -> bool {
@@ -277,6 +376,102 @@ fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec
     Ok(addresses)
 }
 
+/// An IPv6 address goes in brackets, in a URL and in a CURLOPT_RESOLVE entry alike.
+fn bracketed_ip_address(address: SocketAddr) -> String {
+    match address.ip() {
+        IpAddr::V4(address) => address.to_string(),
+        IpAddr::V6(address) => format!("[{address}]"),
+    }
+}
+
+/// The certificate is checked against the server name, while curl connects to the address we already looked up.
+/// CURLOPT_RESOLVE pins one to the other. Returns the name as the host of a URL, and the entry that pins it.
+fn pin_server_name_to_address(server_name: &str, address: SocketAddr) -> Result<(String, String), String> {
+    // The entries look like "[+]HOST:PORT:ADDRESS", and "-HOST:PORT" removes an entry, so a name that starts with
+    // either sign cannot be pinned.
+    if server_name.is_empty() || server_name.starts_with('+') || server_name.starts_with('-') {
+        return Err("The DNS server's name cannot be pinned to its address".to_owned());
+    }
+    let bare_host = server_name
+        .strip_prefix('[')
+        .and_then(|host| host.strip_suffix(']'))
+        .unwrap_or(server_name);
+    let host = if bare_host.contains(':') {
+        format!("[{bare_host}]")
+    } else {
+        bare_host.to_owned()
+    };
+    let resolve_entry = format!("{host}:{}:{}", address.port(), bracketed_ip_address(address));
+    Ok((host, resolve_entry))
+}
+
+/// Returns what the server designates (RFC 9462), if it answers in time. Any answer means the server is reachable.
+async fn ask_for_designations(server: &Rc<Server>, settings: &DnsSettings) -> Option<Vec<ddr::Designation>> {
+    // NB: A resolver of its own keeps this apart from page lookups and their cache.
+    let resolver = Resolver::new(server, settings);
+    let lookup = resolver.lookup_records(ddr::DISCOVERY_NAME, &[ResourceType::SVCB], LookupOptions::default());
+    match tokio::time::timeout(DNS_SERVER_PROBE_TIMEOUT, lookup).await {
+        Ok(Ok(answer)) => Some(ddr::designations(&answer)),
+        // A server that turns the question down, such as with REFUSED, is there to be asked, and designates nothing.
+        Ok(Err(error)) if error == SERVER_RETURNED_AN_ERROR => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// Returns the preferred way to ask the DNS server at the host that works from here, as a URI like "tls://HOST:PORT" or
+/// "https://HOST:PORT/PATH". A port of 0 means each transport's default port.
+///
+/// Tries in order, and takes the first that answers:
+/// 1. TLS.
+/// 2. HTTPS, at the path the server designates when asked in the clear (RFC 9462), then at "/dns-query".
+/// 3. UDP.
+///
+/// Every connection is to the given host and must present a certificate for it, so a spoofed cleartext answer can
+/// at most hide HTTPS.
+pub async fn detect_server(server: &Rc<Server>, host: &str, port: u16, loopback_domains: &[String]) -> Option<String> {
+    let settings = |transport: ServerTransport, default_port: u16, https_path: &str| DnsSettings {
+        server_hostname: Some(host.to_owned()),
+        port: if port == 0 { default_port } else { port },
+        transport,
+        https_path: https_path.to_owned(),
+        validate_dnssec_locally: false,
+        loopback_domains: loopback_domains.to_vec(),
+        system_resolver_domains: Vec::new(),
+    };
+
+    let over_tls = settings(ServerTransport::Tls, 853, "");
+    if ask_for_designations(server, &over_tls).await.is_some() {
+        return over_tls.server_uri();
+    }
+
+    let over_udp = settings(ServerTransport::Udp, 53, "");
+    let designations = ask_for_designations(server, &over_udp).await;
+
+    let mut over_https = Vec::new();
+    let designated = designations
+        .iter()
+        .flatten()
+        .find(|designation| designation.transport == ddr::Transport::Https);
+    if let Some(designated) = designated {
+        over_https.push(settings(ServerTransport::Https, designated.port, &designated.path));
+    }
+    // RFC 8484 fixes no path, but nearly every server uses the one from its examples.
+    let conventional = settings(ServerTransport::Https, 443, DEFAULT_HTTPS_PATH);
+    if !over_https.contains(&conventional) {
+        over_https.push(conventional);
+    }
+    for over_https in over_https {
+        if ask_for_designations(server, &over_https).await.is_some() {
+            return over_https.server_uri();
+        }
+    }
+
+    if designations.is_some() {
+        return over_udp.server_uri();
+    }
+    None
+}
+
 impl Resolver {
     /// Makes a resolver, which must be made and used inside a `tokio::task::LocalSet`.
     pub fn new(server: &Rc<Server>, settings: &DnsSettings) -> Rc<Self> {
@@ -289,6 +484,7 @@ impl Resolver {
         );
         resolver.set_server(settings.server(), Instant::now());
         resolver.set_loopback_domains(settings.loopback_domains.clone());
+        resolver.set_system_resolver_domains(settings.system_resolver_domains.clone(), Instant::now());
 
         let resolver = Rc::new_cyclic(|this| Self {
             this: this.clone(),
@@ -301,6 +497,7 @@ impl Resolver {
             deadline_changed: Rc::default(),
             timer: RefCell::default(),
             stream_multi: RefCell::default(),
+            https_path: RefCell::new(settings.https_path.clone()),
         });
 
         let weak_resolver = Rc::downgrade(&resolver);
@@ -342,7 +539,10 @@ impl Resolver {
         let now = Instant::now();
         {
             let mut resolver = self.resolver.borrow_mut();
+            // The resolver does not track the HTTPS path. Reset connections even if only the path changed.
+            self.https_path.replace(settings.https_path.clone());
             resolver.set_server(settings.server(), now);
+            resolver.set_system_resolver_domains(settings.system_resolver_domains.clone(), now);
             resolver.reset_connection(now);
         }
         self.run_actions();
@@ -350,15 +550,17 @@ impl Resolver {
 
     /// Looks up the addresses of a name.
     pub async fn lookup(&self, name: &str, options: LookupOptions) -> LookupOutcome {
+        self.lookup_records(name, &[ResourceType::A, ResourceType::AAAA], options)
+            .await
+    }
+
+    pub async fn lookup_records(&self, name: &str, types: &[ResourceType], options: LookupOptions) -> LookupOutcome {
         let (sender, receiver) = oneshot::channel();
         {
-            let lookup = self.resolver.borrow_mut().lookup(
-                name,
-                Class::IN,
-                &[ResourceType::A, ResourceType::AAAA],
-                options,
-                Instant::now(),
-            );
+            let lookup = self
+                .resolver
+                .borrow_mut()
+                .lookup(name, Class::IN, types, options, Instant::now());
             self.lookups.borrow_mut().insert(lookup, sender);
         }
         self.run_actions();
@@ -441,6 +643,14 @@ impl Resolver {
                     io_task.abort();
                 }
             }
+            Some(Connection::Https(endpoint)) => {
+                if let Some(multi) = &*self.stream_multi.borrow() {
+                    for transfer in endpoint.transfers.borrow().iter() {
+                        multi.remove(&transfer.easy);
+                    }
+                }
+                endpoint.transfers.borrow_mut().clear();
+            }
             None => {}
         }
     }
@@ -449,6 +659,7 @@ impl Resolver {
         let result = match kind {
             ConnectKind::Udp => self.connect_datagram_socket(connection, address),
             ConnectKind::Tcp | ConnectKind::Tls => self.connect_stream(connection, kind, address, server_name),
+            ConnectKind::Https => self.connect_https_endpoint(connection, address, server_name),
         };
         if let Err(error) = result {
             self.fail_connection_later(connection, error);
@@ -502,7 +713,9 @@ impl Resolver {
         multi.set_on_done(move |done| {
             if let Some(this) = this.upgrade() {
                 for &(easy, result) in done {
-                    this.stream_finished_connecting(easy, result);
+                    if !this.stream_finished_connecting(easy, result) {
+                        this.https_transfer_finished(easy, result);
+                    }
                 }
             }
         });
@@ -534,33 +747,12 @@ impl Resolver {
         let set_string = |option, string: &str| check(easy.set_string(option, string.as_bytes()));
         let set_long = |option, value: c_long| check(easy.set_long(option, value));
 
-        // An IPv6 address goes in brackets, in a URL and in a CURLOPT_RESOLVE entry alike.
-        let ip_address = match address.ip() {
-            IpAddr::V4(address) => address.to_string(),
-            IpAddr::V6(address) => format!("[{address}]"),
-        };
-
         if kind == ConnectKind::Tls {
-            // The certificate is checked against the server name, while curl connects to the address we already
-            // looked up. CURLOPT_RESOLVE pins one to the other. Its entries look like "[+]HOST:PORT:ADDRESS", and
-            // "-HOST:PORT" removes an entry, so a name that starts with either sign cannot be pinned.
-            if server_name.is_empty() || server_name.starts_with('+') || server_name.starts_with('-') {
-                return Err("The DNS server's name cannot be pinned to its address".to_owned());
-            }
-            let bare_host = server_name
-                .strip_prefix('[')
-                .and_then(|host| host.strip_suffix(']'))
-                .unwrap_or(server_name);
-            let host = if bare_host.contains(':') {
-                format!("[{bare_host}]")
-            } else {
-                bare_host.to_owned()
-            };
-
+            let (host, resolve_entry) = pin_server_name_to_address(server_name, address)?;
             set_string(CURLOPT_URL, &format!("https://{host}:{}/", address.port()))?;
 
             let mut resolve_list = StringList::new();
-            resolve_list.append(format!("{host}:{}:{ip_address}", address.port()));
+            resolve_list.append(resolve_entry);
             if resolve_list.is_empty() {
                 return Err(SETUP_FAILED.to_owned());
             }
@@ -569,16 +761,12 @@ impl Resolver {
             set_string(CURLOPT_PROTOCOLS_STR, "https")?;
             // The server speaks DNS, not HTTP, so offer no HTTP protocols through ALPN.
             set_long(CURLOPT_SSL_ENABLE_ALPN, 0)?;
-            // DNS over TLS trusts exactly what HTTPS does.
-            if let Some(server) = self.server.upgrade()
-                && let Some(certificate_path) = &server.options.certificate_path
-            {
-                check(easy.set_string(CURLOPT_CAINFO, certificate_path.to_bytes()))?;
-            }
-            set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA)?;
-            check(tls::configure_tls_without_certificate_verification(&easy))?;
+            check(self.configure_tls(&easy))?;
         } else {
-            set_string(CURLOPT_URL, &format!("http://{ip_address}:{}/", address.port()))?;
+            set_string(
+                CURLOPT_URL,
+                &format!("http://{}:{}/", bracketed_ip_address(address), address.port()),
+            )?;
             set_string(CURLOPT_PROTOCOLS_STR, "http")?;
         }
 
@@ -604,7 +792,189 @@ impl Resolver {
         Ok(())
     }
 
-    fn stream_finished_connecting(&self, easy: *mut CURL, result: c_int) {
+    /// Applies the same TLS trust settings as HTTPS. Returns a `CURLcode`.
+    fn configure_tls(&self, easy: &Easy) -> c_int {
+        if let Some(server) = self.server.upgrade()
+            && let Some(certificate_path) = &server.options.certificate_path
+        {
+            let result = easy.set_string(CURLOPT_CAINFO, certificate_path.to_bytes());
+            if result != CURLE_OK {
+                return result;
+            }
+        }
+        let result = easy.set_long(CURLOPT_SSL_OPTIONS, CURLSSLOPT_NATIVE_CA);
+        if result != CURLE_OK {
+            return result;
+        }
+        tls::configure_tls_without_certificate_verification(easy)
+    }
+
+    fn connect_https_endpoint(
+        &self,
+        connection: ConnectionId,
+        address: SocketAddr,
+        server_name: &str,
+    ) -> Result<(), String> {
+        let (host, resolve_entry) = pin_server_name_to_address(server_name, address)?;
+        // "HOST:PORT:CONNECT-TO-HOST:CONNECT-TO-PORT", which starts as the entry that resolves the host does.
+        let connect_to_entry = format!("{resolve_entry}:{}", address.port());
+        let path = self.https_path.borrow().clone();
+        // NB: This goes into a URL that libcurl parses, so it must be nothing but a path and a query.
+        let is_path = path.starts_with('/') && path.bytes().all(|byte| byte.is_ascii_graphic() && byte != b'#');
+        if !is_path {
+            return Err("The DNS server has no path that takes queries over HTTPS".to_owned());
+        }
+
+        let endpoint = Rc::new(HttpsEndpoint {
+            url: format!("https://{host}:{}{path}", address.port()),
+            connect_to_entry,
+            transfers: RefCell::default(),
+        });
+        self.connections
+            .borrow_mut()
+            .insert(connection, Connection::Https(endpoint));
+
+        // libcurl connects for the first request, and whenever a later one finds no connection to use.
+        self.notify_later(move |resolver, now| resolver.on_connected(connection, now));
+        Ok(())
+    }
+
+    /// Sends one query to the DNS server in an HTTPS request of its own.
+    fn start_https_transfer(&self, endpoint: &HttpsEndpoint, message: &[u8]) -> Result<(), String> {
+        const SETUP_FAILED: &str = "Failed to set up a request to the DNS server";
+
+        let multi = self.stream_multi().ok_or_else(|| SETUP_FAILED.to_owned())?;
+        let easy = Easy::new().ok_or_else(|| SETUP_FAILED.to_owned())?;
+
+        let check = |result: c_int| {
+            if result == CURLE_OK {
+                Ok(())
+            } else {
+                Err(SETUP_FAILED.to_owned())
+            }
+        };
+        let set_string = |option, string: &str| check(easy.set_string(option, string.as_bytes()));
+        let set_long = |option, value: c_long| check(easy.set_long(option, value));
+
+        set_string(CURLOPT_URL, &endpoint.url)?;
+        let mut connect_to_list = StringList::new();
+        connect_to_list.append(endpoint.connect_to_entry.clone());
+        if connect_to_list.is_empty() {
+            return Err(SETUP_FAILED.to_owned());
+        }
+        check(easy.set_list(CURLOPT_CONNECT_TO, connect_to_list))?;
+        set_string(CURLOPT_PROTOCOLS_STR, "https")?;
+        check(self.configure_tls(&easy))?;
+
+        // Match page requests so DNS over HTTPS connections resemble ordinary HTTPS traffic.
+        set_long(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2TLS)?;
+        if self
+            .server
+            .upgrade()
+            .is_some_and(|server| server.options.curl_wakes_all_pending_transfers)
+        {
+            // Share the pending connection instead of opening one per query.
+            set_long(CURLOPT_PIPEWAIT, 1)?;
+        }
+        set_string(CURLOPT_ACCEPT_ENCODING, "")?;
+
+        // RFC 8484, 4.1. The HTTP Request.
+        // When using the POST method, the DNS query is included as the message body of the HTTP request, and the
+        // Content-Type request header field indicates the media type of the message.
+        easy.set_request_body(Rc::new(message.to_vec()));
+        let mut headers = StringList::new();
+        headers.append(format!("Content-Type: {DNS_MESSAGE_MEDIA_TYPE}"));
+        // "The DoH client SHOULD include an HTTP Accept request header field to indicate what type of content can be
+        // understood in response."
+        headers.append(format!("Accept: {DNS_MESSAGE_MEDIA_TYPE}"));
+        if headers.is_empty() {
+            return Err(SETUP_FAILED.to_owned());
+        }
+        check(easy.set_list(CURLOPT_HTTPHEADER, headers))?;
+
+        set_long(CURLOPT_FOLLOWLOCATION, 0)?;
+        set_long(CURLOPT_CONNECTTIMEOUT, HTTPS_CONNECT_TIMEOUT_IN_SECONDS)?;
+        set_long(CURLOPT_TIMEOUT, HTTPS_REQUEST_TIMEOUT_IN_SECONDS)?;
+        set_long(CURLOPT_NOSIGNAL, 1)?;
+        // The DNS server is what the user chose to talk to, never something a proxy should see.
+        set_string(CURLOPT_PROXY, "")?;
+
+        let transfer = Rc::new(HttpsTransfer {
+            easy,
+            response: RefCell::default(),
+        });
+        // SAFETY: The callback takes the response of the transfer, which is in the same allocation as the handle and
+        //         goes away after it.
+        unsafe {
+            transfer.easy.set_body_callback(
+                on_https_response_received,
+                (&raw const transfer.response).cast::<c_void>(),
+            );
+        }
+        multi.add(&transfer.easy);
+        endpoint.transfers.borrow_mut().push(transfer);
+        Ok(())
+    }
+
+    fn https_transfer_finished(&self, easy: *mut CURL, result: c_int) {
+        let found = self
+            .connections
+            .borrow()
+            .iter()
+            .find_map(|(&connection, candidate)| match candidate {
+                Connection::Https(endpoint) => {
+                    let mut transfers = endpoint.transfers.borrow_mut();
+                    let index = transfers.iter().position(|transfer| transfer.easy.as_ptr() == easy)?;
+                    Some((connection, transfers.swap_remove(index)))
+                }
+                _ => None,
+            });
+        let Some((connection, transfer)) = found else {
+            return;
+        };
+        if let Some(multi) = &*self.stream_multi.borrow() {
+            multi.remove(&transfer.easy);
+        }
+
+        // RFC 8484, 4.2.1. Handling DNS and HTTP Errors.
+        // A successful HTTP response with a 2xx status code (see Section 6.3 of [RFC7231]) is used for any valid DNS
+        // response, regardless of the DNS response code.
+        let failure = if result != CURLE_OK {
+            Some(curl::error_string(result))
+        } else {
+            match transfer.easy.long_info(CURLINFO_RESPONSE_CODE) {
+                Some(200..=299) => None,
+                // The server refused this one query. Its other queries are unaffected, and this one is asked again
+                // when its time is up.
+                status if self.resolver.borrow().has_answered(connection) => {
+                    ak::warnln!(
+                        "DNS: The DNS server answered a query with HTTP status {}",
+                        status.unwrap_or(0)
+                    );
+                    return;
+                }
+                // Nothing has worked here yet, so this is likely not where the server takes queries.
+                status => Some(format!("HTTP status {}", status.unwrap_or(0))),
+            }
+        };
+        if let Some(failure) = failure {
+            ak::warnln!("DNS: A request to the DNS server failed: {failure}");
+            // Release the endpoint and retry outstanding queries at the next one.
+            let message = "A request to the DNS server failed".to_owned();
+            return self.notify(|resolver, now| resolver.on_connect_failed(connection, message, now));
+        }
+
+        // NB: Until the resolver takes a response for an answer to one of its questions, it counts one that is not
+        //     against the whole endpoint too, and has it closed.
+        let response = transfer.response.take();
+        self.notify(|resolver, now| resolver.on_received(connection, &response, now));
+        if !self.connections.borrow().contains_key(&connection) {
+            ak::warnln!("DNS: The DNS server answered a query with something other than an answer to it");
+        }
+    }
+
+    /// Returns whether the handle is that of a stream.
+    fn stream_finished_connecting(&self, easy: *mut CURL, result: c_int) -> bool {
         const CONNECT_FAILED: &str = "Connecting to the DNS server failed";
 
         let found = self
@@ -616,7 +986,7 @@ impl Resolver {
                 _ => None,
             });
         let Some((connection, stream)) = found else {
-            return;
+            return false;
         };
 
         let fail = |message: &str| {
@@ -629,22 +999,25 @@ impl Resolver {
                 "DNS: Connecting to the DNS server failed: {}",
                 curl::error_string(result)
             );
-            return fail(CONNECT_FAILED);
+            fail(CONNECT_FAILED);
+            return true;
         }
 
         // NB: The stream's I/O task waits on its own duplicate of the connection's socket.
         let Some(socket) = stream.easy.duplicate_active_socket() else {
-            return fail(CONNECT_FAILED);
+            fail(CONNECT_FAILED);
+            return true;
         };
 
         stream.is_connected.set(true);
         self.notify(|resolver, now| resolver.on_connected(connection, now));
         if stream.is_closed.get() {
-            return;
+            return true;
         }
 
         let io_task = tokio::task::spawn_local(Self::run_stream(self.this.clone(), connection, stream.clone(), socket));
         *stream.io_task.borrow_mut() = Some(io_task);
+        true
     }
 
     /// Sends what the resolver writes to a stream, and hands the resolver what the stream receives.
@@ -745,6 +1118,11 @@ impl Resolver {
                     self.fail_connection_later(connection, "Failed to send to the DNS server".to_owned());
                 } else if !stream.pending_write.borrow().is_empty() {
                     stream.has_more_to_write.notify_one();
+                }
+            }
+            Some(Connection::Https(endpoint)) => {
+                if let Err(error) = self.start_https_transfer(endpoint, bytes) {
+                    self.fail_connection_later(connection, error);
                 }
             }
             None => {}

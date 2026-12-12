@@ -42,6 +42,8 @@ public:
     };
     // Leaves the bytes for the process that adopts the body.
     NonnullRefPtr<Core::Promise<ResponseBodyPrefix>> read_response_body_prefix(RequestTransferLeaseKey, u32 byte_count);
+    // Resolves with the preferred way to ask the DNS server at the host, see detect_dns_server() of the endpoint.
+    NonnullRefPtr<Core::Promise<ByteString>> detect_dns_server(ByteString host, u16 port);
 
     Function<void(Vector<NetworkUsage>, u64 interval_microseconds)> on_network_usage;
     Function<void(ByteString const& host, u16 port, ByteString const& fingerprint, CertificateError, ByteString const& details)> on_rejected_certificate;
@@ -87,6 +89,7 @@ private:
     virtual void request_adopter_designated(u64 designation_id) override;
     virtual void response_body_prefix_read(u64 read_id, Optional<ByteBuffer> prefix, Optional<RequestTimingInfo>) override;
     virtual void resolve_host_with_system_resolver(u64 resolution_id, ByteString host, bool ipv6) override;
+    virtual void detected_dns_server(u64 detection_id, ByteString server) override;
 
     HashMap<u64, NonnullRefPtr<Core::Promise<CacheSizes>>> m_pending_cache_size_estimations;
     u64 m_next_cache_size_estimation_id { 0 };
@@ -102,6 +105,9 @@ private:
 
     HashMap<u64, NonnullRefPtr<Core::Promise<ResponseBodyPrefix>>> m_pending_response_body_prefix_reads;
     u64 m_next_response_body_prefix_read_id { 0 };
+
+    HashMap<u64, NonnullRefPtr<Core::Promise<ByteString>>> m_pending_dns_server_detections;
+    u64 m_next_dns_server_detection_id { 0 };
 };
 
 }
