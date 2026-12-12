@@ -24,6 +24,7 @@ use std::collections::VecDeque;
 use ak::{Utf16String, Utf16StringUnits};
 use libgc_api::{Trace, Visitor};
 
+use crate::dom::cssom_view::{next_after_subtree, next_in_pre_order};
 use crate::dom::editability;
 use crate::dom::element_core::{
     INPUT_TYPE_STATE_EMAIL, INPUT_TYPE_STATE_SEARCH, INPUT_TYPE_STATE_TEXT, INPUT_TYPE_STATE_URL,
@@ -427,18 +428,6 @@ fn word_touching(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize)
     None
 }
 
-/// The first node in tree order that comes after node and all of its descendants.
-fn next_after_subtree(node: NodeRef) -> Option<NodeRef> {
-    let mut current = Some(node);
-    while let Some(node) = current {
-        if let Some(sibling) = node.next_sibling() {
-            return Some(sibling);
-        }
-        current = node.parent();
-    }
-    None
-}
-
 /// The first node in tree order at or after a boundary point.
 fn node_at_boundary(container: NodeRef, offset: usize) -> Option<NodeRef> {
     if is_character_data(container) {
@@ -448,10 +437,6 @@ fn node_at_boundary(container: NodeRef, offset: usize) -> Option<NodeRef> {
         return Some(child);
     }
     next_after_subtree(container)
-}
-
-fn next_in_pre_order(node: NodeRef) -> Option<NodeRef> {
-    node.first_child().or_else(|| next_after_subtree(node))
 }
 
 /// Text the document still holds. A node that left it, for another document or for none, gets no checks or answers here.

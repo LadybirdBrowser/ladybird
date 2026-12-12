@@ -1185,12 +1185,12 @@ impl ClientRect {
 }
 
 /// The node after `node` and its descendants in tree order.
-fn next_after_subtree(node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn next_after_subtree(node: NodeRef) -> Option<NodeRef> {
     core::iter::successors(Some(node), |node| node.parent()).find_map(|node| node.next_sibling())
 }
 
 /// The node after `node` in tree order.
-fn next_in_pre_order(node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn next_in_pre_order(node: NodeRef) -> Option<NodeRef> {
     node.first_child().or_else(|| next_after_subtree(node))
 }
 
