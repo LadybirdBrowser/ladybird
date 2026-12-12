@@ -7,8 +7,6 @@
 //! The operations of the CanvasPath mixin on the current default path of a 2D context, whose steps are in
 //! html/canvas_path.rs.
 
-use libgfx_rust::path::Path;
-
 use super::context::{CanvasKind, RenderingContext2D};
 use super::float;
 use crate::bindings::WebIdlResult;
@@ -16,10 +14,11 @@ use crate::bindings::world::BrandedCallContext;
 use crate::html::canvas_path::{
     self, UnrestrictedDoubleOrDOMPointInitOrUnrestrictedDoubleOrDOMPointInitSequence, round_rect_radii,
 };
+use crate::html::path_with_shape::PathEdit;
 
 impl<K: CanvasKind> RenderingContext2D<K> {
-    fn build_path<R>(&self, function: impl FnOnce(&mut Path) -> R) -> R {
-        function(&mut self.path_mut())
+    fn build_path<R>(&self, function: impl FnOnce(&mut PathEdit) -> R) -> R {
+        self.path_mut().edit(function)
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-context-2d-closepath

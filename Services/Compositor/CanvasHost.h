@@ -25,6 +25,7 @@
 #include <Compositor/Forward.h>
 #include <Compositor/OpenGLContext.h>
 #include <Compositor/PresentableSurface.h>
+#include <LibCompositing/DisplayList/DisplayListCommandsGenerated.h>
 #include <LibCompositing/DisplayList/DisplayListResourceIds.h>
 #include <LibCompositing/Forward.h>
 #include <LibCompositing/Types.h>
@@ -62,7 +63,15 @@ public:
     void destroy_webgl_context(Compositing::CanvasId);
 
     [[nodiscard]] bool describe_canvas_2d_fonts(Vector<Compositing::DisplayListFontDescription> const&, Compositing::RegisteredTypefaces const&);
-    Canvas2DCommandPlayer& begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
+    Gfx::Font const* canvas_2d_font(Compositing::FontResourceId) const;
+    struct Canvas2DPainting {
+        Gfx::PaintingSurface& surface;
+        Canvas2DCommandPlayer* player;
+    };
+    Canvas2DPainting begin_2d_painting(Compositing::CanvasId, Compositing::RegisteredImageFrames const&);
+    Gfx::PaintingSurface const* canvas_2d_source(Compositing::CanvasId);
+    Gfx::DecodedImageFrame const* canvas_2d_image_frame(u64) const;
+    Optional<Gfx::FloatRect> canvas_2d_command_bounds(Compositing::DisplayListCommandType, ReadonlyBytes) const;
     bool end_2d_painting_reporting_whether_video_frames_were_sampled_on_gpu();
     bool try_present_2d_context(Compositing::CanvasId);
     // A canvas that is not double buffered shows the surface its context draws into, and holds no other.
@@ -76,7 +85,7 @@ public:
     RustFFI::PresentOutcome present_webgl_context(Compositing::CanvasId, bool preserve_drawing_buffer, bool show_presented_frame);
     Optional<Gfx::IntSize> read_back_webgl_drawing_buffer(Compositing::CanvasId, bool from_presented_frame, Gfx::IntRect, Bytes pixels);
     RefPtr<Media::VideoFrame> held_video_frame(Media::VideoSinkHandle, u64 generation) const;
-    RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(RustFFI::FfiImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const;
+    RustFFI::FfiImageConversionOutcome convert_image_for_webgl_upload(u64 client, RustFFI::FfiImageSource, Compositing::RegisteredImageFrames const&, Gfx::ExportFormat, int export_flags, Optional<Gfx::IntSize> target_size, Gfx::BitmapExportResult& out_pixels) const;
     // The pixels come back in the color space.
     Optional<Gfx::IntSize> read_back_canvas_2d_pixels(Compositing::CanvasId, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
     RefPtr<Gfx::PaintingSurface> canvas_2d_surface(Compositing::CanvasId) const;
@@ -88,8 +97,11 @@ public:
     static Optional<Gfx::IntSize> read_back_surface_into(Gfx::PaintingSurface&, Gfx::IntRect, Gfx::AlphaType, Gfx::ColorSpace const&, Bytes pixels);
 
 private:
+    using Canvas2DDrawing = Variant<NonnullRefPtr<Gfx::PaintingSurface>, NonnullOwnPtr<Canvas2DCommandPlayer>>;
     struct Canvas2DContext {
-        NonnullOwnPtr<Canvas2DCommandPlayer> command_player;
+        Gfx::PaintingSurface& surface() const;
+
+        Canvas2DDrawing drawing;
         PresentableSurfacePool presented_surfaces;
         NonnullRefPtr<Gfx::PaintingSurface> presented_surface;
 
@@ -99,7 +111,7 @@ private:
     using Context = Variant<Canvas2DContext, WebGLContext>;
 
     Context* context(Compositing::CanvasId);
-    OwnPtr<Canvas2DCommandPlayer> create_2d_command_player(Gfx::IntSize, bool alpha, bool will_read_frequently, Gfx::ColorSpace const&);
+    NonnullOwnPtr<Canvas2DCommandPlayer> create_2d_command_player(NonnullRefPtr<Gfx::PaintingSurface>, bool alpha, Gfx::ColorSpace const&, RefPtr<Gfx::SkiaBackendContext> const&);
     Canvas2DContext& canvas_2d_context(Compositing::CanvasId);
     bool present_copy_of_2d_context(Compositing::CanvasId, Canvas2DContext&, bool content_is_new);
     sk_sp<SkImage> held_video_frame_image(Media::VideoSinkHandle, u64 generation, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context_of_canvas, Gfx::IntSize& picture_size);

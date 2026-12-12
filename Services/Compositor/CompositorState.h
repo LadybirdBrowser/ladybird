@@ -38,14 +38,66 @@
 #include <LibMedia/VideoSinkHandle.h>
 #include <LibMediaCodecs/VideoFramePool.h>
 
+#ifdef AK_OS_MACOS
+#    include <AK/Array.h>
+#    include <AK/Time.h>
+#    include <LibGfx/MetalContext.h>
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+#    include <AK/Array.h>
+#    include <AK/Time.h>
+#    include <LibGfx/LinuxDmaBufHandle.h>
+#    include <LibGfx/VulkanImage.h>
+#endif
+
 namespace Compositor {
+
+RustFFI::FfiColorSpace ffi_color_space_of(Gfx::ColorSpace const&);
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, WebContentClientId);
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, PresentationId);
 
+#ifdef AK_OS_MACOS
+// The decoder hands out a few surfaces again and again, and a texture over a surface is costly to make.
+struct VideoSurfaceTextures {
+    u32 pixel_format { 0 };
+    Gfx::Size<u32> size;
+    Array<OwnPtr<Gfx::MetalTexture>, 2> planes;
+    MonotonicTime last_used { MonotonicTime::now_coarse() };
+};
+#endif
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+// The cache and each texture that the renderer reads them through hold them.
+class VideoSurfacePlaneImages : public RefCounted<VideoSurfacePlaneImages> {
+public:
+    explicit VideoSurfacePlaneImages(Gfx::VulkanContext const& context)
+        : m_context(context)
+    {
+    }
+    ~VideoSurfacePlaneImages();
+
+    Array<Gfx::ImportedDmaBufImage, 2> planes;
+
+private:
+    Gfx::VulkanContext const& m_context;
+};
+
+// Images that could not be made are not tried again for the same layout.
+struct VideoSurfaceTextures {
+    u32 drm_format { 0 };
+    u64 modifier { 0 };
+    Gfx::Size<u32> size;
+    Array<Gfx::LinuxDmaBufPlane, 2> plane_layouts;
+    RefPtr<VideoSurfacePlaneImages> images;
+    MonotonicTime last_used { MonotonicTime::now_coarse() };
+};
+#endif
+
 class CompositorState final : public RefCounted<CompositorState> {
 public:
-    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown = false);
+    static NonnullRefPtr<CompositorState> create(RefPtr<Gfx::SkiaBackendContext>, RustFFI::RendererGpuDevice const*, bool scrollbars_always_shown = false);
     ~CompositorState();
 
     using ContextOwnerCheckResult = RustFFI::ContextOwnerCheckResult;
@@ -60,6 +112,11 @@ public:
 
     RefPtr<Gfx::SkiaBackendContext> skia_backend_context() const { return m_skia_backend_context; }
     CanvasSurfaceRegistry& canvas_surface_registry() { return m_canvas_surface_registry; }
+
+#ifdef USE_VULKAN_DMABUF_IMAGES
+    // Called once if the renderer cannot import a video surface, so decoders give their frames in memory.
+    Function<void()> on_video_surface_cannot_be_imported;
+#endif
 
     void create_context(Web::CompositorContextId, Optional<u64> page_id, ConnectionFromWebContent&);
     void destroy_context(Web::CompositorContextId);
@@ -122,7 +179,7 @@ public:
     PlaceholderCanvasPixels read_placeholder_canvas_pixels(ConnectionFromWebContent&, Compositing::CanvasId, Gfx::IntRect);
 
 private:
-    CompositorState(RefPtr<Gfx::SkiaBackendContext>, bool scrollbars_always_shown);
+    CompositorState(RefPtr<Gfx::SkiaBackendContext>, RustFFI::RendererGpuDevice const*, bool scrollbars_always_shown);
 
     ConnectionFromWebContent* web_content_client_if_present(WebContentClientId) const;
 
@@ -144,23 +201,42 @@ private:
     PresentedContext& presented_context(Web::CompositorContextId);
     ConnectionFromPresentation* presentation_if_present(PresentationId) const;
 
+    // What the page of a context draws with: that of a presented context, or under
+    // `RustFFI::STAGED_RASTERIZATION_CONTEXT_ID`, what was staged for the rasterization that is painted.
+    struct PageResources {
+        ConnectionFromWebContent& web_content_client;
+        DrawnFonts const& fonts;
+        DrawnImageFrames& image_frames;
+        OwnedCanvasSurfaces const& canvas_surfaces;
+    };
+    Optional<PageResources> page_resources(Web::CompositorContextId);
+
     // The entry points of the hosts, which the logic in Rust talks to the process, paints and presents through. None of
     // them calls back into that logic.
     static RustFFI::FfiCompositorCoreHost core_host(CompositorState&);
     static RustFFI::FfiRasterHost raster_host(CompositorState&);
     static RustFFI::GpuBackend gpu_backend(RefPtr<Gfx::SkiaBackendContext> const&);
-    Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
+    Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::TargetState const&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
     void end_painting();
+    Gfx::Font const* font_of_glyph_run(RustFFI::FfiGlyphRun const&);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&);
     void publish_stores(PresentationId, Web::CompositorContextId, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images);
     void retire_published_stores(PresentationId, Web::CompositorContextId, ReadonlySpan<i32> bitmap_ids);
     bool take_registered_image_frames(Web::CompositorContextId, ReadonlySpan<u64> image_frame_ids);
     void set_drawn_resources(Web::CompositorContextId, RustFFI::FfiDrawnResources const&);
     bool context_holds_fonts(Web::CompositorContextId, ReadonlySpan<u64> font_ids);
+    // See `lend_image_frame_pixels`, `lend_video_frame_planes`, `lend_held_video_frame_planes` and `canvas_surface` of
+    // `FfiRasterHost`.
+    u64 lend_image_frame_pixels(Web::CompositorContextId, Compositing::ImageFrameResourceId, u64 held_pixels_id, bool gain_map, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
+    bool image_frame_should_force_dark(Web::CompositorContextId, Compositing::ImageFrameResourceId);
+    static u64 lend_pixels_of_image_frame(Gfx::DecodedImageFrame const&, u64 held_pixels_id, void* receiver, void (*receive)(void*, RustFFI::FfiImageFramePixels const*));
+    u64 lend_video_frame_planes(Web::CompositorContextId, Media::VideoSinkHandle, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*));
+    u64 lend_held_video_frame_planes(WebContentClientId, Media::VideoSinkHandle, u64 generation, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*));
+    Gfx::PaintingSurface const* canvas_surface(Web::CompositorContextId, Compositing::CanvasId);
     struct StagedRasterization;
     StagedRasterization* staged_rasterization(WebContentClientId, u64 token);
     bool staged_rasterization_has_resources(WebContentClientId, u64 token, ReadonlySpan<u64> font_ids, ReadonlySpan<u64> image_frame_ids);
-    bool begin_staged_rasterization(WebContentClientId, u64 token, Compositing::RustFFI::FfiRasterPainter&);
+    Gfx::PaintingSurface const* begin_staged_rasterization(WebContentClientId, u64 token);
     void finish_staged_rasterization(WebContentClientId, u64 token);
     CanvasHost& canvas_host_of(WebContentClientId);
     void begin_canvas_2d_painting(WebContentClientId, Compositing::CanvasId, RustFFI::FfiCanvas2DPainter&);
@@ -169,7 +245,11 @@ private:
     bool window_server_gpu_device(RustFFI::FfiWindowServerGpuDevice&);
     Gfx::PaintingSurface const* wrap_d3d12_resource_as_surface(void* resource, Gfx::IntSize);
     void finish_gpu_work();
-    u64 submit_frame(Gfx::PaintingSurface*);
+    u64 submit_frame(Gfx::PaintingSurface*, bool is_in_texture_of_renderer, int work_done_sync_file);
+#if !defined(AK_OS_WINDOWS)
+    void watch_sync_file_of_gpu_work(u64 token, int sync_file);
+    void sync_file_of_gpu_work_signaled(u64 token);
+#endif
     void hand_off_once_gpu_work_is_scheduled(u64 token);
     void release_store_later(Web::CompositorContextId, i32 bitmap_id);
     void gpu_work_finished(u64 token);
@@ -198,18 +278,24 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        StagedRasterization() = default;
+        explicit StagedRasterization(ConnectionFromWebContent& client)
+            : web_content_client(client)
+        {
+        }
 
+        ConnectionFromWebContent& web_content_client;
         DrawnFonts fonts;
         DrawnImageFrames image_frames;
         DisplayListRasterCache raster_cache;
         Optional<OwnedCanvasSurfaces> canvas_surfaces;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;
-        // Rasters on the CPU, so the pixels match a raster of the same list in any other process.
+        // Where the GPU does not raster, the host painter paints on the CPU so its pixels match those of another process.
         OwnPtr<DisplayListPlayerSkia> player;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
+    StagedRasterization* m_painted_staged_rasterization { nullptr };
+    bool m_skia_paints_staged_rasterization { false };
 
     // A screenshot whose context has descendants in other processes, which waits for those processes to paint them.
     // The context and area of a screenshot, as named by the client the Browser asked for it.
@@ -239,6 +325,7 @@ private:
     HashMap<u64, NonnullRefPtr<Core::Timer>> m_timers;
 
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
+    RustFFI::RendererGpuDevice const* m_renderer_gpu_device { nullptr };
     CanvasSurfaceRegistry m_canvas_surface_registry;
     CanvasHost* m_canvas_host_painting_2d_context { nullptr };
     // A context nested in another is painted while the frame of the other is, by a player of its own.
@@ -254,6 +341,8 @@ private:
 #ifdef USE_DIRECTX
     OwnPtr<Direct3DCompletionFence> m_gpu_completion_fence;
 #endif
+    // Each notifier watches a file that this owns, and keeps this alive until the file is readable.
+    HashMap<u64, NonnullRefPtr<Core::Notifier>> m_gpu_work_sync_files;
     // The contexts that draw a video sink with a new frame, while the video sinks are updated for a display tick.
     Vector<u64>* m_contexts_with_new_video_frames { nullptr };
 
@@ -267,6 +356,9 @@ private:
         bool published_frame_is_up_to_date { false };
         // A client waits for one request at a time, so the request it waits for is the last one it made.
         Optional<u64> up_to_date_request_token;
+#if defined(AK_OS_MACOS) || defined(USE_VULKAN_DMABUF_IMAGES)
+        HashMap<u64, VideoSurfaceTextures> surface_textures;
+#endif
     };
     VideoSinkState* video_sink_state(ConnectionFromWebContent&, Media::VideoSinkHandle);
     void video_sink_freshness_changed(ConnectionFromWebContent&, Media::VideoSinkHandle);
@@ -296,6 +388,8 @@ private:
     // The frame that a video sink of the client shows now, which is null for a sink that the client does not have or
     // that shows none.
     RefPtr<Media::VideoFrame> current_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle);
+    void request_video_frames_in_memory();
+    u64 lend_planes_of_video_frame(ConnectionFromWebContent&, Media::VideoSinkHandle, Media::VideoFrame const&, u64 held_frame_id, void* receiver, void (*receive)(void*, RustFFI::FfiVideoFramePlanes const*));
     static bool video_sink_updates_are_needed(VideoSinkState const&);
     bool video_sink_is_painted_by_any_context(ConnectionFromWebContent*, Media::VideoSinkHandle) const;
     void update_unpainted_video_update_scheduling();

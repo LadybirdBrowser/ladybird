@@ -8,17 +8,23 @@
 //! stores of each context, the surfaces the window server shows, the media that live content comes from, GPU
 //! submission, and the display ticks. None of these calls comes back into the core before it returns.
 
-use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
+use crate::backing_stores::{
+    FfiNewStore, FfiRendererImage, NewStore, Publication, RendererImage, SharedImageToPublish, StoreKind,
+};
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
-use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
+use crate::surfaces::gpu_composition::{GpuComposition, StagedPaint, rect_of_size};
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
 use crate::surfaces::presentable_surface::PresentableSurface;
+use crate::surfaces::shared_texture::{self, SharedTextures};
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
 };
 use crate::window_server::{VideoColorMetadata, VideoFrameAlpha, VideoFrameForWindowServer};
+use compositor_renderer::device::GpuDevice;
 use libcompositing_rust::display_list::commands::VideoSinkHandle;
 use libcompositing_rust::display_list::commands::{CanvasId, CompositorContextId, DisplayListCommandType};
+use libcompositing_rust::display_list::paint_source::{PaintSource, play_paint_source};
 use libcompositing_rust::display_list::storage::{
     ListChunk, PackedChunkSize, receive_packed_chunks_from_shared_memory,
 };
@@ -26,7 +32,7 @@ use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::{Core_AnonymousBuffer, Gfx_AlphaType, Web_Bindings_PredefinedColorSpace};
 use libcompositing_rust::time::MonotonicTime;
 use libcompositing_rust::webgl::ImageSource;
-use libgfx_rust::{Color, IntRect, IntSize};
+use libgfx_rust::{Color, FloatPoint, FloatRect, IntPoint, IntRect, IntSize};
 use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
 use std::ptr::NonNull;
@@ -52,7 +58,7 @@ pub enum SurfaceSampling {
 }
 
 /// Whose resources a painting draws with.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub enum PaintingResources {
     Page,
@@ -213,15 +219,293 @@ pub struct FfiWindowServerGpuDevice {
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct FfiCanvas2DPainter {
+    pub canvas_host: *mut c_void,
     pub player: *mut c_void,
     /// Plays a command, whose payload is lent for the call.
     pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, ak::Span<'_, u8>),
+    /// The surface that the player draws into, lent for the painting.
+    pub surface: *const PaintingSurface,
+    /// Writes the bounds where only the host knows them and answers whether it does. They are in canvas coordinates before its matrix.
+    pub bounds_of_command:
+        unsafe extern "C" fn(*const c_void, DisplayListCommandType, ak::Span<'_, u8>, *mut FloatRect) -> bool,
+    /// Answers the surface of a canvas that the commands draw, lent for the painting, or null.
+    pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64) -> *const PaintingSurface,
+    pub lend_image_frame_pixels: unsafe extern "C" fn(
+        *const c_void,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
+    ) -> u64,
 }
 
 #[cfg(unix)]
 pub type NativeHandle = std::os::fd::RawFd;
 #[cfg(windows)]
 pub type NativeHandle = std::os::windows::io::RawHandle;
+
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct FfiSurfacePixels {
+    pub data: *mut u8,
+    pub stride: usize,
+    pub opaque: bool,
+    pub rgba: bool,
+    pub unpremultiplied: bool,
+    pub color_space: FfiColorSpace,
+    pub bitmap_only: bool,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FfiCanvasState {
+    pub is_scale_translate: bool,
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub translate_x: f32,
+    pub translate_y: f32,
+    pub clip_is_rect: bool,
+    pub device_clip: IntRect,
+    pub draws_lcd_text: bool,
+}
+
+/// # Safety
+/// The host must call the receiver only during `call`, with the same receiver and a valid `T`.
+pub unsafe fn lend<T, F: FnMut(&T)>(
+    mut on_lent: F,
+    call: impl FnOnce(*mut c_void, unsafe extern "C" fn(*mut c_void, *const T)) -> u64,
+) -> u64 {
+    unsafe extern "C" fn receive<T, F: FnMut(&T)>(receiver: *mut c_void, lent: *const T) {
+        // SAFETY: The receiver is the `on_lent` of `lend()`, and the host lends `lent` for the call.
+        unsafe { (*receiver.cast::<F>())(&*lent) };
+    }
+    call((&raw mut on_lent).cast(), receive::<T, F>)
+}
+
+#[derive(Clone, Copy)]
+#[repr(C)]
+pub struct FfiGlyphRun {
+    pub context_id: u64,
+    pub resources: PaintingResources,
+    pub font_id: u64,
+    pub scale: f32,
+    pub font_smoothing: u8,
+    /// Where the skews are 0, the scales are positive.
+    pub matrix_scale_x: f32,
+    pub matrix_scale_y: f32,
+    pub matrix_skew_x: f32,
+    pub matrix_skew_y: f32,
+    /// For `glyph_run_font`, whether the surface draws LCD text. Mask creation uses the answer for this font.
+    pub lcd: bool,
+    /// Text of a 2D canvas is drawn without hinting and without a snap to the baseline, at a scale of 1.
+    pub canvas_text: bool,
+}
+
+impl FfiGlyphRun {
+    pub fn new(
+        context_id: u64,
+        resources: PaintingResources,
+        font_id: u64,
+        scale: f32,
+        font_smoothing: u8,
+        canvas_text: bool,
+    ) -> Self {
+        Self {
+            context_id,
+            resources,
+            font_id,
+            scale,
+            font_smoothing,
+            matrix_scale_x: 1.0,
+            matrix_scale_y: 1.0,
+            matrix_skew_x: 0.0,
+            matrix_skew_y: 0.0,
+            lcd: false,
+            canvas_text,
+        }
+    }
+
+    pub fn with_matrix(self, scale_x: f32, scale_y: f32, skew_x: f32, skew_y: f32) -> Self {
+        Self {
+            matrix_scale_x: scale_x,
+            matrix_scale_y: scale_y,
+            matrix_skew_x: skew_x,
+            matrix_skew_y: skew_y,
+            ..self
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GlyphRunDrawing {
+    Masks,
+    #[default]
+    Nothing,
+    UnknownFont,
+    /// The font has glyphs in color, and the matrix turns, skews or flips, where masks in color are not drawn.
+    ColorGlyphs,
+    Paths,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GlyphMaskFormat {
+    /// One byte of coverage per pixel.
+    #[default]
+    Coverage,
+    /// Three bytes of coverage per pixel, for the red, the green and the blue part of the pixel in this order, for LCD
+    /// text.
+    Lcd,
+    /// Four bytes per pixel: the glyph in its own colors, premultiplied BGRA, as for emoji.
+    Color,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum GlyphMaskColorKey {
+    #[default]
+    Rgb,
+    /// The luminance class of the color, see `luminance_class()` of the glyph masks.
+    Luminance,
+    TopTwoBitsOfChannels,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ImageFramePixelFormat {
+    Bgra8888Premultiplied,
+    Bgra8888Unpremultiplied,
+    /// 8-bit BGR, and a fourth byte that does not count: every pixel is opaque.
+    Bgrx8888,
+    Rgba8888Premultiplied,
+    Rgba8888Unpremultiplied,
+    /// 8-bit RGB, and a fourth byte that does not count: every pixel is opaque.
+    Rgbx8888,
+    Other,
+}
+
+#[derive(Clone, Copy, Default)]
+#[repr(C)]
+pub struct FfiImageGainMap {
+    pub auxiliary_id: u64,
+    pub log_min: [f32; 3],
+    pub log_max: [f32; 3],
+    pub gamma: [f32; 3],
+    pub base_offset: [f32; 3],
+    pub alternate_offset: [f32; 3],
+    pub base_headroom: f32,
+    pub alternate_headroom: f32,
+    pub in_base_color_space: bool,
+    pub valid: bool,
+}
+
+/// The pixels of an image frame, which the host lends for one call.
+#[repr(C)]
+pub struct FfiImageFramePixels {
+    /// The identity of these pixels. No other pixels ever have it, and it is never 0.
+    pub id: u64,
+    pub data: *const u8,
+    /// Bytes per row.
+    pub stride: usize,
+    pub size: IntSize,
+    pub format: ImageFramePixelFormat,
+    pub color_space: FfiColorSpace,
+    pub gain_map: FfiImageGainMap,
+}
+
+/// The kind of description of a color space.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum ColorSpaceKind {
+    #[default]
+    Srgb,
+    /// The parametric curve of ICC.1, section 10.18.
+    Parametric,
+    /// SMPTE ST 2084.
+    Pq,
+    /// ARIB STD-B67.
+    Hlg,
+    Other,
+    Icc,
+}
+
+/// For ICC, the host lends the bytes only for the call that passes this value.
+#[derive(Clone, Copy, Debug, Default)]
+#[repr(C)]
+pub struct FfiColorSpace {
+    pub kind: ColorSpaceKind,
+    /// Rows of the map from linear light to XYZ D50.
+    pub to_xyz_d50: [[f32; 3]; 3],
+    /// ICC uses g, a, b, c, d, e and f. For PQ and HLG, a is the luminance in cd/m² that maps to 1. HLG also takes the peak
+    /// (b) and system gamma (c).
+    pub transfer: [f32; 7],
+    pub icc_data: *const u8,
+    pub icc_size: usize,
+}
+
+/// A plane of a video frame in memory: row r starts at `data + r * stride`.
+#[derive(Clone, Copy, Debug)]
+#[repr(C)]
+pub struct FfiVideoPlane {
+    pub data: *const u8,
+    pub stride: usize,
+    pub size: usize,
+}
+
+#[repr(C)]
+pub struct FfiVideoFramePlanes {
+    /// The identity of the frame. No other frame ever has it, and it is never 0.
+    pub frame_id: u64,
+    pub size: IntSize,
+    pub bit_depth: u8,
+    pub subsampling_x: bool,
+    pub subsampling_y: bool,
+    pub in_memory: bool,
+    /// The planes of Y, U and V. A sample of more than 8 bits takes two bytes, with the value in the low bits.
+    pub planes: [FfiVideoPlane; 3],
+    /// The MatrixCoefficients of ITU-T H.273.
+    pub matrix_coefficients: u8,
+    pub full_range: bool,
+    pub color_space: FfiColorSpace,
+    /// For PQ and HLG, the luminance of the brightest light of the content in cd/m² that the frame tells, or 0.
+    pub peak_luminance: f32,
+    /// Either both plane textures are supplied or both are null. The textures retain the decoder frame until release.
+    pub surface_planes: [FfiRendererImage; 2],
+}
+
+pub const STRIKE_WORDS: usize = 11;
+
+/// The context that a staged rasterization is painted as, which no context has.
+pub const STAGED_RASTERIZATION_CONTEXT_ID: u64 = 0x2000_0000_0000_0000;
+
+#[repr(C)]
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FfiGlyphRunFont {
+    pub drawing: GlyphRunDrawing,
+    /// The ascent of the font, which the run adds to the y of each glyph.
+    pub ascent: f32,
+    pub mask_color_key: GlyphMaskColorKey,
+    /// What the masks hold. LCD masks depend on the color through the top 3 bits of each channel.
+    pub mask_format: GlyphMaskFormat,
+    /// The key covers the typeface and its variations, the size and style of the font, and the linear part of the matrix.
+    pub strike: [u32; STRIKE_WORDS],
+}
+
+/// A glyph mask to make: the glyph, placed at a whole pixel plus `subpixel_x` quarters of a pixel along x and
+/// `subpixel_y` quarters along y.
+#[repr(C)]
+#[derive(Clone, Copy, Debug)]
+pub struct FfiGlyphMaskRequest {
+    pub glyph_id: u16,
+    pub subpixel_x: u8,
+    pub subpixel_y: u8,
+}
+
+#[repr(C)]
+pub struct FfiTextCoverage {
+    pub values: [u8; 256],
+}
 
 /// The entry points of the mechanism the core drives, and the object they are called on:
 /// `Compositor::RustFFI::FfiRasterHost`.
@@ -235,17 +519,13 @@ pub struct FfiRasterHost {
     /// LCD text for pixel-aligned copies.
     pub create_surface:
         unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, bool, PixelRange) -> *const PaintingSurface,
-    pub surface_save: unsafe extern "C" fn(*const PaintingSurface) -> i32,
-    pub surface_restore_to_count: unsafe extern "C" fn(*const PaintingSurface, i32),
-    pub surface_translate: unsafe extern "C" fn(*const PaintingSurface, f32, f32),
-    pub surface_scale: unsafe extern "C" fn(*const PaintingSurface, f32, f32),
-    pub surface_clip_rect: unsafe extern "C" fn(*const PaintingSurface, IntRect),
-    pub surface_clear: unsafe extern "C" fn(*const PaintingSurface, Color),
+    pub surface_clear: unsafe extern "C" fn(*const PaintingSurface, *const TargetState, Color),
     /// Arguments: the target, the source, the rect of the source drawn, the rect of the target it is drawn into, how
     /// it is blended, and how it is sampled. Answers false where no snapshot of the source could be taken, which then
     /// draws nothing.
     pub surface_draw_surface: unsafe extern "C" fn(
         *const PaintingSurface,
+        *const TargetState,
         *const PaintingSurface,
         IntRect,
         IntRect,
@@ -253,19 +533,38 @@ pub struct FfiRasterHost {
         SurfaceSampling,
     ) -> bool,
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
+    /// Lends the 32-bit pixels of a surface. The second argument says whether they will be written.
+    /// Any ICC bytes are lent during this call.
+    pub surface_pixels: unsafe extern "C" fn(*const PaintingSurface, bool, *mut FfiSurfacePixels) -> bool,
+    /// Gives the memory of the pixels of a surface made with discardable pixels back to the system, after which they
+    /// read as transparent. Answers false, and does nothing, for other surfaces.
+    pub discard_surface_pixels: unsafe extern "C" fn(*const PaintingSurface) -> bool,
 
-    /// Arguments: the host, the context, the surface, whose resources it draws with, whether it allows LCD text,
-    /// the gain map headroom (1.0 where it is disabled), and where the painter is written. The painting lasts until `end_painting`, and paintings nest.
+    /// The painting lasts until `end_painting`, and paintings nest.
     pub begin_painting: unsafe extern "C" fn(
         *mut c_void,
         u64,
         *const PaintingSurface,
+        *const TargetState,
         PaintingResources,
         bool,
         f32,
         *mut FfiRasterPainter,
     ),
     pub end_painting: unsafe extern "C" fn(*mut c_void),
+    pub glyph_run_font: unsafe extern "C" fn(*mut c_void, *const FfiGlyphRun, *mut FfiGlyphRunFont),
+    /// Answers the `Gfx::Font` that the run draws with, lent for the call, or null where the host holds none.
+    pub glyph_run_gfx_font: unsafe extern "C" fn(*mut c_void, *const FfiGlyphRun) -> *const c_void,
+    pub canvas_text_coverage: extern "C" fn(Color) -> FfiTextCoverage,
+    /// The host calls the receiver with borrowed mask pixels before returning. Requests and results use the FFI mask layout.
+    pub make_glyph_masks: unsafe extern "C" fn(
+        *mut c_void,
+        *const FfiGlyphRun,
+        Color,
+        ak::Span<'_, FfiGlyphMaskRequest>,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, usize, IntRect, ak::Span<'_, u8>),
+    ),
 
     /// Makes a store of the context, writing what it made. Answers false where none could be made.
     /// Arguments: the context, the kind and size of the store, and where the store is written.
@@ -277,9 +576,14 @@ pub struct FfiRasterHost {
     pub retire_published_stores: unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, i32>),
 
     /// A new surface of the size, made like the one given, with one reference that the caller takes over, or null
-    /// where none could be made.
-    pub create_presentable_surface:
-        unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, PixelRange) -> *const PresentableSurface,
+    /// where none could be made. A returned image for window-server presentation transfers ownership to the caller.
+    pub create_presentable_surface: unsafe extern "C" fn(
+        *mut c_void,
+        IntSize,
+        *const PaintingSurface,
+        PixelRange,
+        *mut FfiRendererImage,
+    ) -> *const PresentableSurface,
 
     pub set_iosurface_content_headroom: unsafe extern "C" fn(*mut c_void, f32),
 
@@ -293,8 +597,9 @@ pub struct FfiRasterHost {
     ),
 
     /// Submits the GPU work drawn into the surface, or into the surfaces the window server shows where it is null,
-    /// answering a token that `compositor_core_gpu_work_finished` hands back once it is done, on a later turn.
-    pub submit_frame: unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface) -> u64,
+    /// answering a token that `compositor_core_gpu_work_finished` hands back once it is done, on a later turn. The host
+    /// takes any sync file.
+    pub submit_frame: unsafe extern "C" fn(*mut c_void, u64, *const PaintingSurface, bool, i32) -> u64,
     /// Calls `compositor_core_frame_ready_for_hand_off` with the token on a later turn, once the work is scheduled.
     pub hand_off_once_gpu_work_is_scheduled: unsafe extern "C" fn(*mut c_void, u64),
     /// Writes the GPU that the main thread's Skia context paints with, where it paints with Direct3D 12, which the
@@ -313,6 +618,10 @@ pub struct FfiRasterHost {
     /// Drops the images the context made from its image frames, which it makes again when they are next drawn.
     pub forget_images_of_image_frames: unsafe extern "C" fn(*mut c_void, u64),
     pub log_presented_frame: unsafe extern "C" fn(*mut c_void, u64, IntRect),
+    pub has_stats_log: unsafe extern "C" fn(*mut c_void) -> bool,
+    /// Arguments: the host, the name of an event, and its data as a JSON object. Writes the event to the stats log of
+    /// the process, where it has one.
+    pub log_stats_event: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>, ak::Span<'_, u8>),
     /// Calls `compositor_core_presented_store_released` on a later turn.
     pub release_store_later: unsafe extern "C" fn(*mut c_void, u64, i32),
 
@@ -338,15 +647,49 @@ pub struct FfiRasterHost {
     /// Arguments: the context, and the ids of the fonts that a display list draws. Answers whether the host holds all
     /// of them for the context.
     pub context_holds_fonts: unsafe extern "C" fn(*mut c_void, u64, ak::Span<'_, u64>) -> bool,
+    /// Lends the base or gain map. The receiver gets pixels when their identity differs from the held identity.
+    pub lend_image_frame_pixels: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        u64,
+        bool,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
+    ) -> u64,
+    pub image_frame_should_force_dark: unsafe extern "C" fn(*mut c_void, u64, u64) -> bool,
+    /// Answers the identity of the frame, or zero for no frame. The receiver gets the frame only where that identity differs.
+    pub lend_video_frame_planes: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiVideoFramePlanes),
+    ) -> u64,
+    /// Arguments: the client, a video sink, the generation of the frame of the sink that the 2D canvases of the client
+    /// hold, the identity of the frame that the caller holds, or 0, and a receiver. As `lend_video_frame_planes`, for
+    /// that frame.
+    pub lend_held_video_frame_planes: unsafe extern "C" fn(
+        *mut c_void,
+        u64,
+        u64,
+        u64,
+        u64,
+        *mut c_void,
+        unsafe extern "C" fn(*mut c_void, *const FfiVideoFramePlanes),
+    ) -> u64,
+    pub request_video_frames_in_memory: unsafe extern "C" fn(*mut c_void),
+    /// Arguments: the context and a canvas. Answers the surface of the canvas that the page of the context draws, lent
+    /// for the call, or null where there is none.
+    pub canvas_surface: unsafe extern "C" fn(*mut c_void, u64, u64) -> *const PaintingSurface,
     /// Arguments: the client, the token it staged the rasterization under, and the fonts and image frames the display
     /// list draws. Answers whether the rasterization is staged with all of them. A staged rasterization draws no video
     /// frames, so the sinks are not asked about.
     pub staged_rasterization_has_resources:
         unsafe extern "C" fn(*mut c_void, u64, u64, ak::Span<'_, u64>, ak::Span<'_, u64>) -> bool,
-    /// Writes the painter that paints into the target of the staged rasterization, with its resources, until
-    /// `finish_staged_rasterization`. Answers false for a target that cannot be painted into.
-    pub begin_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64, *mut FfiRasterPainter) -> bool,
-    /// Ends the painting that began, flushes it into the target, and drops what was staged.
+    /// Answers the staged target lent until `finish_staged_rasterization`, or null for a target that cannot be painted into.
+    pub begin_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64) -> *const PaintingSurface,
     pub finish_staged_rasterization: unsafe extern "C" fn(*mut c_void, u64, u64),
 
     /// Reserves canvas IDs that name nothing else, as many as asked for, and answers the first of them.
@@ -561,14 +904,32 @@ impl Drop for SharedMemory {
 }
 
 #[derive(Clone)]
-pub struct RasterHost(FfiRasterHost);
+pub struct RasterHost(FfiRasterHost, Option<Rc<GpuComposition>>);
 
 impl RasterHost {
     /// # Safety
     ///
     /// `ffi.host` must outlive the `RasterHost`, and none of its entry points may call back into the core.
     pub unsafe fn new(ffi: FfiRasterHost) -> Self {
-        Self(ffi)
+        Self(ffi, None)
+    }
+
+    /// Has clears and draws of a surface into another go through wgpu on the device where they can, and with
+    /// `shared_textures`, stores that the presentation shares be textures of the device.
+    pub fn compositing_through(self, device: &GpuDevice, shared_textures: Option<SharedTextures>) -> Self {
+        let composition = Rc::new(GpuComposition::new(device, shared_textures, self.0));
+        crate::surfaces::gpu_composition::set_main_composition(&composition);
+        Self(self.0, Some(composition))
+    }
+
+    pub fn composition(&self) -> Option<&Rc<GpuComposition>> {
+        self.1.as_ref()
+    }
+
+    pub fn largest_surface_side(&self) -> Option<i32> {
+        self.1
+            .as_ref()
+            .map(|composition| composition.max_texture_side().min(i32::MAX as u32) as i32)
     }
 
     fn host(&self) -> *mut c_void {
@@ -582,6 +943,7 @@ impl RasterHost {
         inherits_lcd_text: bool,
         pixel_range: PixelRange,
     ) -> Option<Rc<PaintingSurface>> {
+        let draws_lcd_text = inherits_lcd_text && like.is_some_and(|surface| surface.target_state().draws_lcd_text);
         let like = like.map_or(std::ptr::null(), Rc::as_ptr);
         // SAFETY: The host outlives this, and hands over a new surface or null.
         unsafe {
@@ -589,40 +951,19 @@ impl RasterHost {
                 self.host(),
                 size,
                 like,
-                inherits_lcd_text,
+                draws_lcd_text,
                 pixel_range,
             ))
         }
     }
 
-    pub fn save(&self, surface: &Rc<PaintingSurface>) -> i32 {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_save)(Rc::as_ptr(surface)) }
-    }
-
-    pub fn restore_to_count(&self, surface: &Rc<PaintingSurface>, count: i32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_restore_to_count)(Rc::as_ptr(surface), count) };
-    }
-
-    pub fn translate(&self, surface: &Rc<PaintingSurface>, x: f32, y: f32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_translate)(Rc::as_ptr(surface), x, y) };
-    }
-
-    pub fn scale(&self, surface: &Rc<PaintingSurface>, x: f32, y: f32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_scale)(Rc::as_ptr(surface), x, y) };
-    }
-
-    pub fn clip_rect(&self, surface: &Rc<PaintingSurface>, rect: IntRect) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_clip_rect)(Rc::as_ptr(surface), rect) };
-    }
-
     pub fn clear(&self, surface: &Rc<PaintingSurface>, color: Color) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_clear)(Rc::as_ptr(surface), color) };
+        if let Some(composition) = &self.1 {
+            composition.clear(surface, color);
+        } else {
+            // SAFETY: The surface is live and the state is lent during the call.
+            unsafe { (self.0.surface_clear)(Rc::as_ptr(surface), &surface.target_state(), color) };
+        }
     }
 
     pub fn draw_surface(
@@ -634,10 +975,14 @@ impl RasterHost {
         blend: SurfaceBlend,
         sampling: SurfaceSampling,
     ) -> bool {
-        // SAFETY: Both surfaces are live.
+        if let Some(composition) = &self.1 {
+            return composition.draw_surface(target, source, source_rect, target_rect, blend, sampling);
+        }
+        // SAFETY: Both surfaces are live and the state is lent during the call.
         unsafe {
             (self.0.surface_draw_surface)(
                 Rc::as_ptr(target),
+                &target.target_state(),
                 Rc::as_ptr(source),
                 source_rect,
                 target_rect,
@@ -647,48 +992,98 @@ impl RasterHost {
         }
     }
 
-    pub fn flush(&self, surface: &Rc<PaintingSurface>) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.flush_surface)(Rc::as_ptr(surface)) };
+    /// Copies to a target larger than the GPU can draw into.
+    pub fn copy_pixels(
+        &self,
+        target: &Rc<PaintingSurface>,
+        source: &Rc<PaintingSurface>,
+        source_rect: IntRect,
+        at: IntPoint,
+    ) {
+        if let Some(composition) = &self.1 {
+            composition.copy_pixels(target, source, source_rect, at);
+        }
     }
 
-    /// Paints into the surface through a painter, which `paint` drives.
+    pub fn flush(&self, surface: &Rc<PaintingSurface>) {
+        if let Some(composition) = &self.1 {
+            composition.make_pixels_current_to_present(surface, false);
+        }
+        // SAFETY: The surface is live.
+        unsafe { (self.0.flush_surface)(Rc::as_ptr(surface)) };
+        if let Some(composition) = &self.1 {
+            composition.end_frame("flush");
+        }
+    }
+
+    /// The parent reads the surface as any other source. Its pixels are made current in the copy that the read needs.
+    pub fn flush_surface_drawn_by_parent(&self, surface: &Rc<PaintingSurface>) {
+        // SAFETY: The surface is live.
+        unsafe { (self.0.flush_surface)(Rc::as_ptr(surface)) };
+        if let Some(composition) = &self.1 {
+            composition.end_frame("flush");
+        }
+    }
+
+    /// Paints the source into the surface, through a painter of the GPU where there is a device, else through the host.
+    /// `tile_origin` is where the border of the first tile would start in the surface, where the paint is of tiles.
     pub fn paint(
         &self,
         context_id: CompositorContextId,
         surface: &Rc<PaintingSurface>,
         resources: PaintingResources,
         allows_lcd_text: bool,
-        gain_map_headroom: Option<f32>,
-        paint: impl FnOnce(&mut FfiRasterPainter),
+        tile_origin: Option<[i32; 2]>,
+        source: &PaintSource<'_>,
     ) {
-        let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
-        // SAFETY: The host outlives this, the surface is live, and the host writes the painter.
-        let mut painter = unsafe {
-            (self.0.begin_painting)(
-                self.host(),
-                context_id.0,
-                Rc::as_ptr(surface),
-                resources,
-                allows_lcd_text,
-                gain_map_headroom.unwrap_or(1.0),
-                painter.as_mut_ptr(),
-            );
-            painter.assume_init()
-        };
-        paint(&mut painter);
-        // SAFETY: The host outlives this, and the painting began above.
-        unsafe { (self.0.end_painting)(self.host()) };
+        match &self.1 {
+            Some(composition) => {
+                composition.paint(
+                    context_id.0,
+                    surface,
+                    resources,
+                    allows_lcd_text,
+                    tile_origin,
+                    source,
+                    self,
+                );
+            }
+            None => paint_through_host(&self.0, context_id.0, surface, resources, allows_lcd_text, source),
+        }
     }
 
     pub fn create_store(&self, context_id: CompositorContextId, kind: StoreKind, size: IntSize) -> Option<NewStore> {
+        let makes_gpu_images = self
+            .1
+            .as_ref()
+            .is_some_and(|composition| composition.makes_shared_gpu_images());
+        if kind == StoreKind::SharedGpuImage && self.1.is_some() && !makes_gpu_images {
+            return None;
+        }
         let mut store = FfiNewStore::default();
         // SAFETY: The host outlives this, and writes the store it made.
         if !unsafe { (self.0.create_store)(self.host(), context_id.0, kind, size, &raw mut store) } {
+            if kind == StoreKind::SharedGpuImage
+                && let Some(composition) = &self.1
+            {
+                composition.stop_sharing_textures();
+            }
             return None;
         }
+        // SAFETY: The host handed the image of the store over with it, if it made one.
+        let renderer_image = unsafe { RendererImage::adopt(std::mem::take(&mut store.renderer_image)) };
         // SAFETY: The host handed the store over.
-        unsafe { NewStore::adopt(store) }
+        let store = unsafe { NewStore::adopt(store) }?;
+        if let Some(image) = renderer_image {
+            let is_shown_from_texture = self
+                .1
+                .as_ref()
+                .is_some_and(|composition| composition.show_from_texture(&store.surface, image));
+            if !is_shown_from_texture && kind == StoreKind::SharedGpuImage {
+                return None;
+            }
+        }
+        Some(store)
     }
 
     pub fn publish_stores(
@@ -729,15 +1124,27 @@ impl RasterHost {
         like: &Rc<PaintingSurface>,
         pixel_range: PixelRange,
     ) -> Option<Rc<PresentableSurface>> {
-        // SAFETY: The host outlives this, and hands over a new surface or null.
-        unsafe {
-            PresentableSurface::adopted_from_ffi((self.0.create_presentable_surface)(
+        let mut image = FfiRendererImage::default();
+        // SAFETY: The host outlives this, and hands over a new surface or null, with the image that it writes.
+        let (surface, image) = unsafe {
+            let surface = PresentableSurface::adopted_from_ffi((self.0.create_presentable_surface)(
                 self.host(),
                 size,
                 Rc::as_ptr(like),
                 pixel_range,
-            ))
-        }
+                &raw mut image,
+            ));
+            (surface, RendererImage::adopt(image))
+        };
+        let Some(image) = image else {
+            return surface;
+        };
+        // The window server shows the memory that the image is over, so the surface is of no use where the renderer cannot draw into the image.
+        let surface = surface?;
+        self.1
+            .as_ref()
+            .is_some_and(|composition| composition.show_from_texture(surface.painting_surface(), image))
+            .then_some(surface)
     }
 
     pub fn set_surface_content_headroom(&self, surface: &PresentableSurface, headroom: f32) {
@@ -838,9 +1245,23 @@ impl RasterHost {
     }
 
     pub fn submit_frame(&self, context_id: CompositorContextId, surface: Option<&Rc<PaintingSurface>>) -> u64 {
+        let (is_shown_from_texture, work_done) = match (&self.1, surface) {
+            (Some(composition), Some(surface)) => composition.make_pixels_current_to_present(surface, true),
+            (Some(composition), None) => {
+                composition.submit_waiting_work();
+                (false, None)
+            }
+            (None, _) => (false, None),
+        };
         let surface = surface.map_or(std::ptr::null(), Rc::as_ptr);
-        // SAFETY: The host outlives this, and the surface is live.
-        unsafe { (self.0.submit_frame)(self.host(), context_id.0, surface) }
+        let work_done = shared_texture::into_raw_file_descriptor(work_done);
+        // SAFETY: The host outlives this, and the surface is live. The host takes the file over.
+        let token =
+            unsafe { (self.0.submit_frame)(self.host(), context_id.0, surface, is_shown_from_texture, work_done) };
+        if let Some(composition) = &self.1 {
+            composition.end_frame("submit_frame");
+        }
+        token
     }
 
     pub fn hand_off_once_gpu_work_is_scheduled(&self, token: u64) {
@@ -854,6 +1275,9 @@ impl RasterHost {
     }
 
     pub fn forget_images_of_image_frames(&self, context_id: CompositorContextId) {
+        if let Some(composition) = &self.1 {
+            composition.keep_only_image_frames(context_id.0, Some(&[]));
+        }
         // SAFETY: The host outlives this.
         unsafe { (self.0.forget_images_of_image_frames)(self.host(), context_id.0) };
     }
@@ -948,12 +1372,38 @@ impl RasterHost {
 
     pub fn take_registered_image_frames(&self, context_id: CompositorContextId, image_frame_ids: &[u64]) -> bool {
         // SAFETY: The host outlives this, and reads the ids during the call.
-        unsafe { (self.0.take_registered_image_frames)(self.host(), context_id.0, ak::Span::new(image_frame_ids)) }
+        unsafe {
+            let take = |ids| (self.0.take_registered_image_frames)(self.host(), context_id.0, ak::Span::new(ids));
+            if take(image_frame_ids) {
+                return true;
+            }
+            if self.composition().is_none() {
+                return false;
+            }
+            for id in image_frame_ids {
+                take(std::slice::from_ref(id));
+            }
+            true
+        }
     }
 
     pub fn set_drawn_resources(&self, context_id: CompositorContextId, resources: &FfiDrawnResources<'_>) {
+        if let Some(composition) = &self.1 {
+            composition.keep_only_glyphs_of_fonts(context_id.0, Some(resources.font_ids.as_slice()));
+            composition.keep_only_image_frames(context_id.0, Some(resources.image_frame_ids.as_slice()));
+            composition.keep_only_video_sinks(context_id.0, Some(resources.video_sink_handles.as_slice()));
+        }
         // SAFETY: The host outlives this, and reads the IDs during the call.
         unsafe { (self.0.set_drawn_resources)(self.host(), context_id.0, resources) };
+    }
+
+    pub fn context_destroyed(&self, context_id: CompositorContextId) {
+        if let Some(composition) = &self.1 {
+            composition.keep_only_glyphs_of_fonts(context_id.0, None);
+            composition.keep_only_image_frames(context_id.0, None);
+            composition.keep_only_video_sinks(context_id.0, None);
+            composition.forget_context(context_id.0);
+        }
     }
 
     pub fn context_holds_fonts(&self, context_id: CompositorContextId, font_ids: &[u64]) -> bool {
@@ -986,19 +1436,141 @@ impl RasterHost {
         unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
     }
 
-    /// Paints into the target of a staged rasterization through a painter, which `paint` drives, and drops what was
-    /// staged. Answers whether the target was painted.
-    pub fn rasterize_staged(&self, client: u64, token: u64, paint: impl FnOnce(&mut FfiRasterPainter)) -> bool {
-        let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
-        // SAFETY: The host outlives this, and writes the painter where it answers true.
-        let began = unsafe { (self.0.begin_staged_rasterization)(self.host(), client, token, painter.as_mut_ptr()) };
-        if began {
-            // SAFETY: The host wrote the painter.
-            paint(unsafe { painter.assume_init_mut() });
-        }
+    /// Paints into the staged target with `origin` of the source at the top left and drops what was staged.
+    pub fn rasterize_staged(&self, client: u64, token: u64, origin: FloatPoint, source: &PaintSource<'_>) -> bool {
+        // SAFETY: The host outlives this, and lends a surface until the rasterization finishes, or answers null.
+        let target = unsafe { (self.0.begin_staged_rasterization)(self.host(), client, token) };
+        let painted = if target.is_null() {
+            if let Some(composition) = &self.1 {
+                composition.count_invalid_staged_target();
+            }
+            false
+        } else {
+            // SAFETY: The host lends a live surface.
+            let target = unsafe { PaintingSurface::retained_from_ffi(target) };
+            if let Some(composition) = &self.1 {
+                let size = target.size();
+                let side = composition.max_texture_side() as i32;
+                if size.width > side || size.height > side {
+                    self.paint_staged_in_parts(composition, &target, origin, source, side)
+                } else {
+                    match composition.paint_staged(&target, origin, source, false) {
+                        StagedPaint::Painted => {
+                            composition.write_staged_pixels(&target, &target, rect_of_size(size), IntPoint::default())
+                        }
+                        StagedPaint::AllocationFailed => {
+                            composition.count_omitted_staged_part();
+                            false
+                        }
+                        StagedPaint::Rejected => false,
+                    }
+                }
+            } else {
+                self.clear(&target, Color::TRANSPARENT);
+                target.with_target_state(target.target_state().translated(-origin.x, -origin.y), || {
+                    self.paint(
+                        CompositorContextId(STAGED_RASTERIZATION_CONTEXT_ID),
+                        &target,
+                        PaintingResources::Page,
+                        false,
+                        None,
+                        source,
+                    );
+                });
+                true
+            }
+        };
         // SAFETY: The host outlives this.
         unsafe { (self.0.finish_staged_rasterization)(self.host(), client, token) };
-        began
+        if let Some(composition) = &self.1 {
+            self.context_destroyed(CompositorContextId(STAGED_RASTERIZATION_CONTEXT_ID));
+            composition.end_frame("staged rasterization");
+        }
+        painted
+    }
+
+    /// Paints a staged rasterization whose target is larger than the GPU draws into in parts, see `parts_on_axis()`, and
+    /// copies each part into the target, as a screenshot is painted.
+    fn paint_staged_in_parts(
+        &self,
+        composition: &Rc<GpuComposition>,
+        target: &Rc<PaintingSurface>,
+        origin: FloatPoint,
+        source: &PaintSource<'_>,
+        part_side: i32,
+    ) -> bool {
+        self.clear(target, Color::TRANSPARENT);
+        let size = target.size();
+        let overlap = part_side / 8;
+        let rows = parts_on_axis(size.height, part_side);
+        let mut complete = true;
+        for (x, width, painted_x, painted_width) in parts_on_axis(size.width, part_side) {
+            for &(y, height, painted_y, painted_height) in &rows {
+                let bounds = IntRect::new(x, y, width, height);
+                let paint_bounds = IntRect::new(painted_x, painted_y, painted_width, painted_height);
+                let mut parts = vec![(bounds, paint_bounds, 0)];
+                while let Some((part, bounds, retries)) = parts.pop() {
+                    let painted_size = IntSize {
+                        width: bounds.width,
+                        height: bounds.height,
+                    };
+                    if let Some(painted) = self.create_surface(painted_size, Some(target), false, target.pixel_range())
+                    {
+                        let origin = FloatPoint {
+                            x: origin.x + bounds.x as f32,
+                            y: origin.y + bounds.y as f32,
+                        };
+                        match composition.paint_staged(&painted, origin, source, true) {
+                            StagedPaint::Painted => {
+                                complete &= composition.write_staged_pixels(
+                                    target,
+                                    &painted,
+                                    part.translated(-bounds.x, -bounds.y),
+                                    IntPoint { x: part.x, y: part.y },
+                                );
+                                continue;
+                            }
+                            StagedPaint::Rejected => {
+                                complete = false;
+                                continue;
+                            }
+                            StagedPaint::AllocationFailed => {}
+                        }
+                    }
+                    if retries == 2 || part.width.max(part.height) <= 1 {
+                        composition.count_omitted_staged_part();
+                        complete = false;
+                        continue;
+                    }
+                    let (first, second) = if part.width >= part.height {
+                        let width = part.width / 2;
+                        (
+                            IntRect { width, ..part },
+                            IntRect {
+                                x: part.x + width,
+                                width: part.width - width,
+                                ..part
+                            },
+                        )
+                    } else {
+                        let height = part.height / 2;
+                        (
+                            IntRect { height, ..part },
+                            IntRect {
+                                y: part.y + height,
+                                height: part.height - height,
+                                ..part
+                            },
+                        )
+                    };
+                    for part in [second, first] {
+                        let bounds = part.inflated(overlap, overlap).intersected(paint_bounds);
+                        parts.push((part, bounds, retries + 1));
+                    }
+                }
+            }
+        }
+        complete
     }
 
     pub fn reserve_canvas_ids(&self, count: u64) -> u64 {
@@ -1091,6 +1663,52 @@ impl RasterHost {
         // SAFETY: The host outlives this, and reads the IDs during the call.
         unsafe { (self.0.flush_canvas_2d_contexts)(self.host(), client, ak::Span::new(canvas_ids)) };
     }
+}
+
+/// The parts have at most `part_side` pixels and overlap on each side so effects can read beyond the copied part.
+pub(crate) fn parts_on_axis(length: i32, part_side: i32) -> Vec<(i32, i32, i32, i32)> {
+    if length <= part_side {
+        return vec![(0, length, 0, length)];
+    }
+    let overlap = part_side / 8;
+    let step = part_side - 2 * overlap;
+    (0..length)
+        .step_by(step as usize)
+        .map(|start| {
+            let end = (start + step).min(length);
+            let painted_start = (start - overlap).max(0);
+            let painted_end = (end + overlap).min(length);
+            (start, end - start, painted_start, painted_end - painted_start)
+        })
+        .collect()
+}
+
+fn paint_through_host(
+    host: &FfiRasterHost,
+    context_id: u64,
+    surface: &Rc<PaintingSurface>,
+    resources: PaintingResources,
+    allows_lcd_text: bool,
+    source: &PaintSource<'_>,
+) {
+    let mut painter = std::mem::MaybeUninit::<FfiRasterPainter>::uninit();
+    // SAFETY: The host outlives this, the surface is live, and the host writes the painter.
+    let mut painter = unsafe {
+        (host.begin_painting)(
+            host.host,
+            context_id,
+            Rc::as_ptr(surface),
+            &surface.target_state(),
+            resources,
+            allows_lcd_text,
+            source.gain_map_headroom().unwrap_or(1.0),
+            painter.as_mut_ptr(),
+        );
+        painter.assume_init()
+    };
+    play_paint_source(source, painter.start, &mut painter);
+    // SAFETY: The host outlives this, and the painting began above.
+    unsafe { (host.end_painting)(host.host) };
 }
 
 impl WebGLHost for RasterHost {
@@ -1316,8 +1934,56 @@ pub struct Canvas2DPainting<'a> {
 
 impl Canvas2DPainting<'_> {
     pub fn play_command(&self, command_type: DisplayListCommandType, payload: &[u8]) {
-        // SAFETY: The painting has not ended, and the player reads the payload during the call.
+        // SAFETY: The feature-off player is live and reads the payload during the call.
         unsafe { (self.painter.play_command)(self.painter.player, command_type, ak::Span::new(payload)) };
+    }
+
+    pub fn surface(&self) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The host lends a live surface, or null.
+        (!self.painter.surface.is_null()).then(|| unsafe { PaintingSurface::retained_from_ffi(self.painter.surface) })
+    }
+
+    pub fn bounds_of_command(&self, command_type: DisplayListCommandType, payload: &[u8]) -> Option<FloatRect> {
+        let mut bounds = FloatRect::default();
+        // SAFETY: The painting has not ended, and the host reads the payload and writes the bounds during the call.
+        unsafe {
+            (self.painter.bounds_of_command)(
+                self.painter.canvas_host,
+                command_type,
+                ak::Span::new(payload),
+                &raw mut bounds,
+            )
+        }
+        .then_some(bounds)
+    }
+
+    pub fn canvas_surface(&self, canvas_id: u64) -> Option<Rc<PaintingSurface>> {
+        // SAFETY: The painting has not ended.
+        let surface = unsafe { (self.painter.canvas_surface)(self.painter.canvas_host, canvas_id) };
+        // SAFETY: The host lends a live surface, or null.
+        (!surface.is_null()).then(|| unsafe { PaintingSurface::retained_from_ffi(surface) })
+    }
+
+    /// # Safety
+    /// `receive` must take `receiver` and the pixels during the call.
+    pub unsafe fn lend_image_frame_pixels(
+        &self,
+        frame_id: u64,
+        held_pixels_id: u64,
+        receiver: *mut c_void,
+        receive: unsafe extern "C" fn(*mut c_void, *const FfiImageFramePixels),
+    ) -> u64 {
+        // SAFETY: The painting has not ended, the host calls the receiver only before it returns, and the caller
+        // vouches for the receiver.
+        unsafe {
+            (self.painter.lend_image_frame_pixels)(
+                self.painter.canvas_host,
+                frame_id,
+                held_pixels_id,
+                receiver,
+                receive,
+            )
+        }
     }
 
     pub fn end_reporting_whether_video_frames_were_sampled_on_the_gpu(self) -> bool {

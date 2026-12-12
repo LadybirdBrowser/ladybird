@@ -238,6 +238,13 @@ if (vcpkg_runtime_dependencies)
         )
     endif()
 
+    # The Compositor loads DXC from its own directory at runtime, so no binary links it.
+    if (WIN32)
+        install(FILES "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>"
+            DESTINATION ${ladybird_helper_install_dir} COMPONENT ladybird_Runtime
+        )
+    endif()
+
     ladybird_install_vcpkg_libraries(ladybird_vcpkg_libraries
         DESTINATION ${vcpkg_library_install_dir} COMPONENT ladybird_Runtime)
 endif()

@@ -9,27 +9,35 @@
 use super::CompositorCore;
 use crate::backing_stores::{StorePublication, StoreResizeOutcome};
 use crate::context_state::ContextState;
-use crate::host::{PendingFrame, PresentScheduling, WebContentClientId};
+use crate::host::{PendingFrame, PresentScheduling, Timer, WebContentClientId};
 use crate::layer_plan::StackPreparationTask;
 use crate::presenting::pacing::PacedTickRequest;
 use crate::presenting::{ContextPresenting, LayerPlanRequest, NestedContexts, PresentingEnvironment};
 use crate::raster_host::{FrameHandOff, RasterHost};
 use crate::remote_layers::{RemoteLayer, ResizeNotice};
+use crate::surfaces::gpu_composition;
 use crate::surfaces::painting_surface::PaintingSurface;
 use crate::window_server::{Frame, FrameSublayer};
 use libcompositing_rust::display_list::commands::CompositorContextId;
-use libcompositing_rust::display_list::replay::{CompositedContexts, NoCompositedContexts, ResolvedCompositedContext};
+use libcompositing_rust::display_list::replay::{
+    CompositedContextUnavailable, CompositedContexts, NoCompositedContexts, ResolvedCompositedContext,
+};
 use libcompositing_rust::ipc_types::{
     Compositing_ContextVisibility as ContextVisibility,
     Compositing_RenderingOpportunityFrameTime as RenderingOpportunityFrameTime, compositor_presentation_client,
     compositor_web_content_client,
 };
 use libcompositing_rust::scrolling::wheel_gesture_identity::TouchpadGestureEnd;
-use libcompositing_rust::time::MonotonicTime;
+use libcompositing_rust::time::{Duration, MonotonicTime};
 use libgfx_rust::{FloatMatrix4x4, FloatRect, IntPoint, IntRect, IntSize};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::io::Write;
 use std::rc::Rc;
+
+/// How long the renderer of wgpu submits no work before it gives back the memory that frames make again cheaply, and
+/// the spare textures.
+const RENDERER_IDLE_TIME: Duration = Duration::from_milliseconds(1000);
 
 /// A frame submitted to the GPU, which is delivered once its work is done, or once it is scheduled where the window
 /// server waits for it.
@@ -88,6 +96,7 @@ struct ContextsNestedIn<'a> {
     core: &'a CompositorCore,
     parent_context_id: CompositorContextId,
     now: MonotonicTime,
+    surfaces: RefCell<HashMap<CompositorContextId, Rc<PaintingSurface>>>,
 }
 
 impl NestedContexts for ContextsNestedIn<'_> {
@@ -108,15 +117,62 @@ impl CompositedContexts for ContextsNestedIn<'_> {
         destination_rect: FloatRect,
         canvas_matrix: &FloatMatrix4x4,
         visible_device_rect: IntRect,
-    ) -> Option<ResolvedCompositedContext> {
-        self.core.resolve_composited_context(
-            self.parent_context_id,
-            CompositorContextId(child_context_id),
-            destination_rect,
-            canvas_matrix,
-            visible_device_rect,
-            self.now,
-        )
+    ) -> Result<Option<ResolvedCompositedContext>, CompositedContextUnavailable> {
+        if destination_rect.is_empty() || visible_device_rect.is_empty() {
+            return Ok(None);
+        }
+        let child_context_id = CompositorContextId(child_context_id);
+        let child_state = self
+            .core
+            .context_if_present(child_context_id)
+            .ok_or(CompositedContextUnavailable)?;
+        let parent = child_state
+            .try_borrow()
+            .map_err(|_| CompositedContextUnavailable)?
+            .parent_context_id();
+        if parent != Some(self.parent_context_id) {
+            return Err(CompositedContextUnavailable);
+        }
+        // A context nested in itself, through others, is already being painted.
+        let mut child_presenting = self
+            .core
+            .presenting_of(child_context_id)
+            .ok_or(CompositedContextUnavailable)?
+            .try_borrow_mut()
+            .map_err(|_| CompositedContextUnavailable)?;
+        child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
+        child_state
+            .try_borrow_mut()
+            .map_err(|_| CompositedContextUnavailable)?
+            .report_raster_scale_of_embedding(child_presenting.raster_scale());
+        if child_presenting.needs_rasterization() {
+            let (display_list, frame_inputs) = {
+                let mut child_state = child_state.try_borrow_mut().map_err(|_| CompositedContextUnavailable)?;
+                let layer_plan = child_state.with_layer_plan_viewport(
+                    child_presenting.layer_plan_viewport(),
+                    |scene, viewport, offsets| {
+                        child_presenting.layer_plan_for_frame(scene, viewport, offsets, LayerPlanRequest::PaintByParent)
+                    },
+                );
+                (
+                    child_state.display_list(),
+                    child_state.frame_inputs(self.now, layer_plan, child_presenting.viewport_to_frame()),
+                )
+            };
+            let nested_contexts = ContextsNestedIn {
+                core: self.core,
+                parent_context_id: child_context_id,
+                now: self.now,
+                surfaces: RefCell::default(),
+            };
+            let environment = self.core.environment(child_context_id, self.now, &nested_contexts);
+            child_presenting.paint_frame_drawn_by_parent(&environment, display_list.as_ref(), frame_inputs);
+        }
+        let Some((surface, context)) = child_presenting.composited_surface()? else {
+            return Ok(None);
+        };
+        self.surfaces.borrow_mut().insert(child_context_id, surface.clone());
+        Ok(Some(context))
     }
 }
 
@@ -248,6 +304,11 @@ impl CompositorCore {
                     PresentScheduling::WithDisplayTickInProgress => presenting.borrow_mut().queue_present_frame(frame),
                 }
             }
+        }
+        if let Some(composition) = gpu_composition::main_composition()
+            && composition.needs_idle_release()
+        {
+            self.host.schedule(Timer::RendererIdle, RENDERER_IDLE_TIME);
         }
     }
 
@@ -408,51 +469,6 @@ impl CompositorCore {
         true
     }
 
-    pub(super) fn resolve_composited_context(
-        &self,
-        parent_context_id: CompositorContextId,
-        child_context_id: CompositorContextId,
-        destination_rect: FloatRect,
-        canvas_matrix: &FloatMatrix4x4,
-        visible_device_rect: IntRect,
-        now: MonotonicTime,
-    ) -> Option<ResolvedCompositedContext> {
-        let child_state = self.context_if_present(child_context_id)?;
-        if child_state.try_borrow().ok()?.parent_context_id() != Some(parent_context_id) {
-            return None;
-        }
-        // A context nested in itself, through others, is already being painted.
-        let mut child_presenting = self.presenting_of(child_context_id)?.try_borrow_mut().ok()?;
-        child_presenting.update_composited_raster_transform(destination_rect, canvas_matrix, visible_device_rect);
-        child_state
-            .try_borrow_mut()
-            .ok()?
-            .report_raster_scale_of_embedding(child_presenting.raster_scale());
-        if child_presenting.needs_rasterization() {
-            let (display_list, frame_inputs) = {
-                let mut child_state = child_state.try_borrow_mut().ok()?;
-                let layer_plan = child_state.with_layer_plan_viewport(
-                    child_presenting.layer_plan_viewport(),
-                    |scene, viewport, offsets| {
-                        child_presenting.layer_plan_for_frame(scene, viewport, offsets, LayerPlanRequest::PaintByParent)
-                    },
-                );
-                (
-                    child_state.display_list(),
-                    child_state.frame_inputs(now, layer_plan, child_presenting.viewport_to_frame()),
-                )
-            };
-            let nested_contexts = ContextsNestedIn {
-                core: self,
-                parent_context_id: child_context_id,
-                now,
-            };
-            let environment = self.environment(child_context_id, now, &nested_contexts);
-            child_presenting.paint_frame_drawn_by_parent(&environment, display_list.as_ref(), frame_inputs);
-        }
-        child_presenting.composited_surface()
-    }
-
     pub(super) fn request_layer_plan(&self, context_id: CompositorContextId) {
         let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
         else {
@@ -518,6 +534,7 @@ impl CompositorCore {
             core: self,
             parent_context_id: context_id,
             now,
+            surfaces: RefCell::default(),
         };
         let environment = self.environment(context_id, now, &nested_contexts);
         let held_previous_list = display_list
@@ -1442,6 +1459,7 @@ impl CompositorCore {
             core: self,
             parent_context_id: context_id,
             now,
+            surfaces: RefCell::default(),
         };
         let environment = self.environment(context_id, now, &nested_contexts);
         presenting.borrow_mut().paint_screenshot(

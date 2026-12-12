@@ -318,6 +318,8 @@ pub(crate) mod page_transition_event;
 #[cfg(not(test))]
 pub(crate) mod path2d;
 #[cfg(not(test))]
+pub(crate) mod path_with_shape;
+#[cfg(not(test))]
 pub(crate) mod plugin;
 #[cfg(not(test))]
 pub(crate) mod plugin_array;

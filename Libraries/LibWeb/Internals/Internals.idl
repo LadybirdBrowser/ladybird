@@ -351,6 +351,8 @@ interface Internals {
     boolean hasPopulatedDocument(HTMLIFrameElement iframe);
     // Whether the canvas drew content that it has not presented to the compositor yet.
     boolean canvasHasUnpresentedContent(HTMLCanvasElement canvas);
+    // The pending 2D canvas commands, one per line. The call sends them, so the next dump holds only the commands that follow.
+    DOMString dumpCanvasCommands();
     undefined crashRemoteFrameProcesses();
     long webContentProcessId();
     // The URLs of the documents this process has not collected yet, whether or not they are still displayed.

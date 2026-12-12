@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    canvas { display: block; }
+</style>
+<canvas width="600" height="800"></canvas>
+<script>
+    const context = document.querySelector("canvas").getContext("2d");
+    const sources = [
+        "data:image/webp;base64,UklGRpQAAABXRUJQVlA4TIgAAAAvP0ahAQ8Q87//8x8OBALJ/tJjFNH/nP/85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+858f8Z///Oc///nPf/7zn//85z//+c9//vOf//znP//5z3/+85///Oc///nPf/7zn//85z//+c9//vMD",
+        "data:image/webp;base64,UklGRlIAAABXRUJQVlA4TEUAAAAvV0KhAQ8Q87//8x8OCCRt3r/0SwyM6H+e//znP//5z3/+85///Oc///nPf/7navznP//5z3/+85///Oc///nPf/7zP1cA",
+    ];
+    Promise.all(sources.map(async (source, index) => {
+        const image = new Image();
+        image.src = source;
+        await image.decode();
+        // Each visible 600x1600 crop is drawn at half scale.
+        context.drawImage(image, 0, 0, 600, 1600, index * 300, 0, 300, 800);
+    })).then(() => document.documentElement.classList.remove("reftest-wait"));
+</script>

@@ -18,6 +18,8 @@ struct LinuxDmaBufPlane {
     u32 object_index { 0 };
     u32 offset { 0 };
     u32 pitch { 0 };
+
+    bool operator==(LinuxDmaBufPlane const&) const = default;
 };
 
 // How an image's pixels lay out in its dma-buf objects: a DRM fourcc, and a modifier for its tiling or compression.

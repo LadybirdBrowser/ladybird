@@ -12,6 +12,7 @@ set(SOURCES
     DrawnResources.cpp
     FontSkia.cpp
     GainMapSkia.cpp
+    GlyphMasks.cpp
     ConnectionFromClient.cpp
     ConnectionFromPresentation.cpp
     ConnectionFromWebContent.cpp
@@ -60,7 +61,7 @@ target_include_directories(compositorservice PRIVATE ${LADYBIRD_SOURCE_DIR}/Serv
 target_link_libraries(Compositor PRIVATE compositorservice LibCore LibGfx LibMain LibPlatformFeatures LibSandbox)
 # ANGLE must precede Skia so macOS GLES symbols bind to ANGLE rather than the
 # OpenGL framework pulled in by Skia.
-target_link_libraries(compositorservice PRIVATE LibCore LibGfx LibImageDecoderClient LibIPC LibMedia LibCompositing compositor_core ${ANGLE_TARGETS} skia)
+target_link_libraries(compositorservice PRIVATE LibCore LibGfx LibImageDecoderClient LibIPC LibMedia LibCompositing LibPlatformFeatures compositor_core harfbuzz ${ANGLE_TARGETS} skia)
 
 if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
     target_link_options(compositorservice INTERFACE LINKER:--allow-multiple-definition)
@@ -73,6 +74,13 @@ endif()
 
 if (HAS_DIRECTX)
     target_sources(compositorservice PRIVATE Direct3DCompletionFence.cpp)
+endif()
+
+# The same mask code builds on macOS and Windows for the fonts of fontconfig.
+if ((LINUX AND HAS_FONTCONFIG) OR APPLE OR WIN32)
+    find_package(Freetype REQUIRED)
+    target_sources(compositorservice PRIVATE GlyphMasksColr.cpp GlyphMasksFreeType.cpp)
+    target_link_libraries(compositorservice PRIVATE Freetype::Freetype)
 endif()
 
 if (HAS_VULKAN)
@@ -89,13 +97,21 @@ if (HAS_DIRECTX)
 endif()
 
 if (APPLE)
-    target_sources(compositorservice PRIVATE MainDispatchQueue.mm VideoFrameSkia.mm)
-    target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")
+    target_sources(compositorservice PRIVATE GlyphMasksCoreText.cpp MainDispatchQueue.mm VideoFrameSkia.mm)
+    target_link_libraries(compositorservice PUBLIC "-framework AVFoundation" "-framework CoreGraphics" "-framework CoreMedia" "-framework CoreText" "-framework CoreVideo" "-framework IOSurface" "-framework QuartzCore")
 endif()
 
 if (WIN32)
+    target_sources(compositorservice PRIVATE GlyphMasksDirectWrite.cpp)
+    target_link_libraries(compositorservice PRIVATE dwrite)
     target_link_libraries(compositorservice PRIVATE LibThreading dxgi)
     ladybird_windows_bin(Compositor CONSOLE)
+
+    # wgpu loads DXC from the directory of the Compositor to compile the shaders of Direct3D 12. This version of DXC
+    # signs the shaders itself, so it needs no dxil.dll.
+    add_custom_command(TARGET Compositor POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "$<TARGET_FILE:Microsoft::DirectXShaderCompiler>" "$<TARGET_FILE_DIR:Compositor>"
+    )
 endif()
 
 set_target_properties(Compositor PROPERTIES OUTPUT_NAME ladybird-gpu)

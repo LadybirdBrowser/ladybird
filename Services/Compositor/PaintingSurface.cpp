@@ -4,11 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <Compositor/CompositorCoreRustFFI.h>
+#include <Compositor/CompositorState.h>
 #include <Compositor/FontSkia.h>
 #include <Compositor/PaintingSurface.h>
 #include <Compositor/SkiaUtils.h>
 #include <LibGfx/Bitmap.h>
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+#    include <LibGfx/Font/GlobalFontConfig.h>
+#endif
 #include <LibGfx/SharedImageBuffer.h>
 
 #include <core/SkCanvas.h>
@@ -25,10 +28,12 @@
 
 #ifdef AK_OS_MACOS
 #    include <gpu/ganesh/mtl/GrMtlBackendSurface.h>
+#    include <sys/mman.h>
 #elif defined(USE_VULKAN_DMABUF_IMAGES)
 #    include <LibGfx/VulkanImage.h>
 #    include <gpu/ganesh/vk/GrVkBackendSurface.h>
 #    include <gpu/ganesh/vk/GrVkTypes.h>
+#    include <sys/mman.h>
 #elif defined(USE_DIRECTX)
 #    include <AK/Windows.h>
 #    include <LibGfx/D3DSharedTexture.h>
@@ -38,20 +43,28 @@
 
 namespace Gfx {
 
+using Compositor::RustFFI::SurfaceAccess;
+
 struct PaintingSurface::Impl {
     AK_ALLOC_WITH_KMALLOC;
 
     RefPtr<SkiaBackendContext> context;
     sk_sp<SkSurface> surface;
     RefPtr<Bitmap> bitmap;
+    ~Impl() { surface = nullptr; }
     bool wraps_shared_image { false };
-    Function<void(PaintingSurface&)> on_flush {};
-    PixelRange pixel_range { PixelRange::Standard };
+    RefPtr<Bitmap> flush_bitmap {};
+    bool has_discardable_pixels { false };
+    ColorSpace color_space {};
+    bool lcd { false };
+
     bool holds_unpremultiplied_pixels { false };
     // The snapshot of the unpremultiplied pixels with its colors multiplied by their alpha, and the ID of the snapshot
     // that it was made from.
     sk_sp<SkImage> premultiplied_snapshot {};
     u32 premultiplied_snapshot_source_id { 0 };
+
+    sk_sp<SkSurface> wrap_pixels() const;
 };
 
 static sk_sp<SkImage> image_with_colors_multiplied_by_alpha(SkImage& image, SkiaBackendContext* context)
@@ -77,24 +90,54 @@ static sk_sp<SkImage> image_with_colors_multiplied_by_alpha(SkImage& image, Skia
     return surface->makeImageSnapshot();
 }
 
-void PaintingSurface::destroy_impl(void* impl)
+NonnullRefPtr<PaintingSurface> PaintingSurface::adopt_impl(IntSize size, NonnullOwnPtr<Impl> impl, PixelRange pixel_range)
 {
-    auto* surface_impl = static_cast<PaintingSurface::Impl*>(impl);
-    // NB: The surface may draw into the pixels of the bitmap, so it goes first.
-    surface_impl->surface = nullptr;
-    delete surface_impl;
-}
-
-NonnullRefPtr<PaintingSurface> PaintingSurface::adopt_impl(IntSize size, NonnullOwnPtr<Impl> impl)
-{
-    auto const* gpu_backend_context = impl->context.ptr();
-    auto pixel_range = static_cast<Compositor::RustFFI::PixelRange>(impl->pixel_range);
-    return adopt_ref(const_cast<PaintingSurface&>(*Compositor::RustFFI::compositor_painting_surface_create(size, gpu_backend_context, pixel_range, impl.leak_ptr(), destroy_impl)));
+    using namespace Compositor::RustFFI;
+    SurfaceDesc desc {
+        .size = size,
+        .pixel_range = static_cast<Compositor::RustFFI::PixelRange>(pixel_range),
+        .gpu_backend_context = impl->context.ptr(),
+        .draws_lcd_text = false,
+        .pixels = {},
+        .byte_length = 0,
+    };
+    auto& pixels = desc.pixels;
+    pixels.color_space = Compositor::ffi_color_space_of(impl->color_space);
+    if (auto* bitmap = impl->bitmap.ptr()) {
+        auto format = bitmap->format();
+        pixels.opaque = !bitmap->has_alpha_channel();
+        pixels.rgba = format == BitmapFormat::RGBA8888;
+        pixels.unpremultiplied = !pixels.opaque && bitmap->alpha_type() == AlphaType::Unpremultiplied;
+        if (!impl->surface && (bitmap->has_alpha_channel() || format == BitmapFormat::BGRx8888)) {
+            pixels.data = bitmap->scanline_u8(0);
+            pixels.stride = bitmap->pitch();
+            desc.byte_length = bitmap->size_in_bytes();
+        }
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+        desc.draws_lcd_text = impl->lcd && Compositor::lcd_subpixel_order() != FontSubpixelOrder::None;
+#endif
+    } else if (impl->surface) {
+        auto const& info = impl->surface->imageInfo();
+        desc.draws_lcd_text = impl->surface->props().pixelGeometry() != kUnknown_SkPixelGeometry;
+        pixels.opaque = info.alphaType() == kOpaque_SkAlphaType;
+        pixels.rgba = info.colorType() == kRGBA_8888_SkColorType;
+        pixels.unpremultiplied = info.alphaType() == kUnpremul_SkAlphaType;
+    }
+    return adopt_ref(const_cast<PaintingSurface&>(*compositor_painting_surface_create(desc, { impl.leak_ptr(), [](void* backing) { delete static_cast<Impl*>(backing); } })));
 }
 
 PaintingSurface::Impl& PaintingSurface::impl() const
 {
-    return *static_cast<Impl*>(Compositor::RustFFI::compositor_painting_surface_skia_surface(this));
+    return *static_cast<Impl*>(Compositor::RustFFI::compositor_painting_surface_backing(this, SurfaceAccess::Inspect));
+}
+
+SkSurface& PaintingSurface::host_view(SurfaceAccess access) const
+{
+    auto& backing = *static_cast<Impl*>(Compositor::RustFFI::compositor_painting_surface_backing(this, access));
+    if (!backing.surface && backing.bitmap)
+        backing.surface = backing.wrap_pixels();
+    VERIFY(backing.surface);
+    return *backing.surface;
 }
 
 #if defined(AK_OS_MACOS) || defined(USE_VULKAN_DMABUF_IMAGES) || defined(USE_DIRECTX)
@@ -154,6 +197,28 @@ NonnullRefPtr<PaintingSurface> PaintingSurface::create_from_vkimage(NonnullRefPt
     sk_sp<SkSurface> surface = SkSurfaces::WrapBackendRenderTarget(context->sk_context(), rt, origin_to_sk_origin(origin), vk_format_to_sk_color_type(vulkan_image->info.format),
         SkColorSpace::MakeSRGB(), &properties, release_vulkan_image, vulkan_image.ptr());
     return adopt_impl(size, make<Impl>(context, surface, nullptr, true));
+}
+#endif
+
+#if defined(USE_VULKAN_DMABUF_IMAGES) || defined(AK_OS_MACOS)
+ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_with_discardable_pixels(IntSize size, TextAntialiasing text_antialiasing)
+{
+    auto pitch = Bitmap::minimum_pitch(size.width(), BitmapFormat::BGRA8888);
+    auto data_size = Bitmap::size_in_bytes(pitch, size.height());
+    // NB: The pages of an anonymous mapping take no memory until they are written.
+    auto* data = ::mmap(nullptr, data_size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (data == MAP_FAILED)
+        return Error::from_errno(errno);
+    auto bitmap = Bitmap::create_wrapper(BitmapFormat::BGRA8888, AlphaType::Premultiplied, size, pitch, data, [data, data_size] {
+        VERIFY(::munmap(data, data_size) == 0);
+    });
+    if (bitmap.is_error()) {
+        VERIFY(::munmap(data, data_size) == 0);
+        return bitmap.release_error();
+    }
+    auto surface = wrap_bitmap(*bitmap.value(), text_antialiasing);
+    surface->impl().has_discardable_pixels = true;
+    return surface;
 }
 #endif
 
@@ -230,53 +295,52 @@ static sk_sp<SkColorSpace> skia_color_space_of_pixels(ColorSpace const& color_sp
     return SkColorSpace::MakeSRGB();
 }
 
-NonnullRefPtr<PaintingSurface> PaintingSurface::create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> context, ColorSpace const& color_space, TextAntialiasing text_antialiasing)
+ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> context, ColorSpace const& color_space, TextAntialiasing text_antialiasing, PixelRange pixel_range, HostView view)
 {
-    return MUST(try_create_with_size(size, color_type, alpha_type, move(context), color_space, text_antialiasing));
-}
-
-ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::try_create_with_size(IntSize size, BitmapFormat color_type, AlphaType alpha_type, RefPtr<SkiaBackendContext> context, ColorSpace const& color_space, TextAntialiasing text_antialiasing, PixelRange pixel_range)
-{
-    auto sk_color_type = pixel_range == PixelRange::Extended ? kRGBA_F16_SkColorType : to_skia_color_type(color_type);
-    auto sk_alpha_type = to_skia_alpha_type(color_type, alpha_type);
-    auto image_info = SkImageInfo::Make(size.width(), size.height(), sk_color_type, sk_alpha_type, skia_color_space_of_pixels(color_space));
-
     if (context) {
+        auto sk_color_type = pixel_range == PixelRange::Extended ? kRGBA_F16_SkColorType : to_skia_color_type(color_type);
+        auto image_info = SkImageInfo::Make(size.width(), size.height(), sk_color_type, to_skia_alpha_type(color_type, alpha_type), skia_color_space_of_pixels(color_space));
         // NB: Dynamic MSAA lets Skia render complex antialiased paths on the GPU instead of
         //     rasterizing coverage masks on the CPU and uploading them as textures.
         auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDynamicMSAA_Flag, text_antialiasing == TextAntialiasing::LCD);
         auto surface = SkSurfaces::RenderTarget(context->sk_context(), skgpu::Budgeted::kNo, image_info, 0, &properties);
         if (surface) {
             auto impl = make<Impl>(context, surface, nullptr);
-            impl->pixel_range = pixel_range;
-            return adopt_impl(size, move(impl));
+            impl->color_space = color_space;
+            return adopt_impl(size, move(impl), pixel_range);
         }
     }
 
     if (pixel_range == PixelRange::Extended)
         return Error::from_string_literal("An extended-range painting surface requires GPU storage");
-    if (context) {
+    if (context)
         dbgln("Unable to create GPU surface for size {}x{}, falling back to CPU", size.width(), size.height());
-        context = nullptr;
-    }
 
-    auto bitmap = TRY(Bitmap::create(color_type, alpha_type, size));
-    auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDefault_Flag, text_antialiasing == TextAntialiasing::LCD);
-    auto surface = SkSurfaces::WrapPixels(image_info, bitmap->begin(), bitmap->pitch(), &properties);
-    if (!surface)
+    auto impl = make<Impl>(nullptr, nullptr, TRY(Bitmap::create(color_type, alpha_type, size)));
+    impl->color_space = color_space;
+    impl->lcd = text_antialiasing == TextAntialiasing::LCD;
+    if (view == HostView::Immediate && !(impl->surface = impl->wrap_pixels()))
         return Error::from_string_literal("Unable to create a surface for the bitmap");
-    return adopt_impl(size, make<Impl>(context, surface, bitmap));
+    return adopt_impl(size, move(impl));
+}
+
+static SkImageInfo bitmap_image_info(Bitmap const& bitmap, ColorSpace const& color_space)
+{
+    return SkImageInfo::Make(bitmap.width(), bitmap.height(), to_skia_color_type(bitmap.format()),
+        to_skia_alpha_type(bitmap.format(), bitmap.alpha_type()), skia_color_space_of_pixels(color_space));
+}
+
+sk_sp<SkSurface> PaintingSurface::Impl::wrap_pixels() const
+{
+    auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDefault_Flag, lcd);
+    return SkSurfaces::WrapPixels(bitmap_image_info(*bitmap, color_space), bitmap->begin(), bitmap->pitch(), &properties);
 }
 
 NonnullRefPtr<PaintingSurface> PaintingSurface::wrap_bitmap(Bitmap& bitmap, TextAntialiasing text_antialiasing)
 {
-    auto color_type = to_skia_color_type(bitmap.format());
-    auto alpha_type = to_skia_alpha_type(bitmap.format(), bitmap.alpha_type());
-    auto size = bitmap.size();
-    auto image_info = SkImageInfo::Make(bitmap.width(), bitmap.height(), color_type, alpha_type, SkColorSpace::MakeSRGB());
-    auto properties = Compositor::skia_text_surface_properties(SkSurfaceProps::kDefault_Flag, text_antialiasing == TextAntialiasing::LCD);
-    auto surface = SkSurfaces::WrapPixels(image_info, bitmap.begin(), bitmap.pitch(), &properties);
-    return adopt_impl(size, make<Impl>(RefPtr<SkiaBackendContext> {}, surface, bitmap));
+    auto impl = make<Impl>(nullptr, nullptr, bitmap);
+    impl->lcd = text_antialiasing == TextAntialiasing::LCD;
+    return adopt_impl(bitmap.size(), move(impl));
 }
 
 #ifdef AK_OS_MACOS
@@ -296,44 +360,67 @@ ErrorOr<NonnullRefPtr<PaintingSurface>> PaintingSurface::create_from_shared_imag
     auto surface = SkSurfaces::WrapBackendRenderTarget(context->sk_context(), backend_render_target, origin_to_sk_origin(origin), color_type, SkColorSpace::MakeSRGB(), nullptr);
     if (!surface)
         return Error::from_string_literal("Unable to use an IOSurface as a Skia render target");
-    auto impl = make<Impl>(context, surface, nullptr, true);
-    impl->pixel_range = shared_image_buffer.pixel_range();
-    return adopt_impl(size, move(impl));
+    return adopt_impl(size, make<Impl>(context, surface, nullptr, true), shared_image_buffer.pixel_range());
 }
 #endif
 
 PixelRange PaintingSurface::pixel_range() const
 {
-    return impl().pixel_range;
+    return static_cast<PixelRange>(Compositor::RustFFI::compositor_painting_surface_description(this)->pixel_range);
 }
 
-void PaintingSurface::read_into_bitmap(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
+Optional<bool> PaintingSurface::read_native_pixels(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
 {
-    auto color_type = to_skia_color_type(bitmap.format());
-    auto alpha_type = to_skia_alpha_type(bitmap.format(), bitmap.alpha_type());
-    auto image_info = SkImageInfo::Make(bitmap.width(), bitmap.height(), color_type, alpha_type, skia_color_space_of_pixels(color_space));
-    SkPixmap const pixmap(image_info, bitmap.begin(), bitmap.pitch());
+    if (!Compositor::RustFFI::compositor_native_pixel_operations_enabled())
+        return {};
+    auto region = IntRect { source_position, bitmap.size() }.intersected(rect());
+    if (region.is_empty())
+        return true;
+    auto const offset = static_cast<size_t>(region.y() - source_position.y()) * bitmap.pitch()
+        + static_cast<size_t>(region.x() - source_position.x()) * sizeof(RawPixel);
+    auto output = Bytes { reinterpret_cast<u8*>(bitmap.begin()), bitmap.size_in_bytes() }.slice(offset);
+    return Compositor::RustFFI::compositor_read_surface_pixels(this, region, output, bitmap.pitch(),
+        {
+            .rgba = bitmap.format() == BitmapFormat::RGBA8888 || bitmap.format() == BitmapFormat::RGBx8888,
+            .unpremultiplied = bitmap.alpha_type() == AlphaType::Unpremultiplied,
+            .opaque = bitmap.format() == BitmapFormat::RGBx8888 || bitmap.format() == BitmapFormat::BGRx8888,
+        },
+        Compositor::ffi_color_space_of(color_space));
+}
 
+bool PaintingSurface::read_pixels(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
+{
+    if (auto result = read_native_pixels(bitmap, source_position, color_space); result.has_value())
+        return *result;
+    read_host_pixels(bitmap, source_position, color_space);
+    return true;
+}
+
+void PaintingSurface::read_host_pixels(Bitmap& bitmap, IntPoint source_position, ColorSpace const& color_space) const
+{
+    SkPixmap const pixmap(bitmap_image_info(bitmap, color_space), bitmap.begin(), bitmap.pitch());
+
+    auto& surface = host_view(SurfaceAccess::Read);
     if (impl().holds_unpremultiplied_pixels) {
         // NB: The surface hands out its pixels as they are when asked for premultiplied ones in its own color space.
         //     Told that they are unpremultiplied, Skia converts them to what the bitmap asks for.
         if (bitmap.width() <= 0 || bitmap.height() <= 0)
             return;
-        auto surface_pixels_info = impl().surface->imageInfo().makeWH(bitmap.width(), bitmap.height());
+        auto surface_pixels_info = surface.imageInfo().makeWH(bitmap.width(), bitmap.height());
         auto surface_pixels = ByteBuffer::create_uninitialized(surface_pixels_info.computeMinByteSize());
         if (surface_pixels.is_error())
             return;
         SkPixmap const surface_pixmap(surface_pixels_info, surface_pixels.value().data(), surface_pixels_info.minRowBytes());
-        if (!impl().surface->readPixels(surface_pixmap, source_position.x(), source_position.y()))
+        if (!surface.readPixels(surface_pixmap, source_position.x(), source_position.y()))
             return;
         SkPixmap const unpremultiplied_pixmap(surface_pixels_info.makeAlphaType(kUnpremul_SkAlphaType), surface_pixels.value().data(), surface_pixels_info.minRowBytes());
         unpremultiplied_pixmap.readPixels(pixmap);
         return;
     }
 
-    auto surface_color_space = impl().surface->imageInfo().refColorSpace();
-    if (SkColorSpace::Equals(surface_color_space.get(), image_info.colorSpace())) {
-        impl().surface->readPixels(pixmap, source_position.x(), source_position.y());
+    auto surface_color_space = surface.imageInfo().refColorSpace();
+    if (SkColorSpace::Equals(surface_color_space.get(), pixmap.info().colorSpace())) {
+        surface.readPixels(pixmap, source_position.x(), source_position.y());
         return;
     }
 
@@ -354,7 +441,7 @@ void PaintingSurface::read_into_bitmap(Bitmap& bitmap, IntPoint source_position,
     for (int y = 0; y < bitmap.height(); y += strip_height) {
         auto rows = min(strip_height, bitmap.height() - y);
         SkPixmap const unpremultiplied_pixmap(strip_info.makeWH(bitmap.width(), rows), strip_pixels.value().data(), strip_info.minRowBytes());
-        if (!impl().surface->readPixels(unpremultiplied_pixmap, source_position.x(), source_position.y() + y))
+        if (!surface.readPixels(unpremultiplied_pixmap, source_position.x(), source_position.y() + y))
             return;
         auto components = Span<float> { reinterpret_cast<float*>(strip_pixels.value().data()), unpremultiplied_pixmap.computeByteSize() / sizeof(float) };
         for (auto& component : components)
@@ -366,38 +453,36 @@ void PaintingSurface::read_into_bitmap(Bitmap& bitmap, IntPoint source_position,
     }
 }
 
-void PaintingSurface::write_from_bitmap(Bitmap const& bitmap, IntPoint destination_position, ColorSpace const& color_space)
+void PaintingSurface::write_host_pixels(Bitmap const& bitmap, IntPoint destination_position, ColorSpace const& color_space)
 {
-    auto color_type = to_skia_color_type(bitmap.format());
-    auto alpha_type = to_skia_alpha_type(bitmap.format(), bitmap.alpha_type());
-    auto image_info = SkImageInfo::Make(bitmap.width(), bitmap.height(), color_type, alpha_type, skia_color_space_of_pixels(color_space));
-    SkPixmap const pixmap(image_info, bitmap.begin(), bitmap.pitch());
-    impl().surface->writePixels(pixmap, destination_position.x(), destination_position.y());
+    SkPixmap const pixmap(bitmap_image_info(bitmap, color_space), bitmap.begin(), bitmap.pitch());
+    host_view(SurfaceAccess::Write).writePixels(pixmap, destination_position.x(), destination_position.y());
 }
-
-template<>
-sk_sp<SkImage> PaintingSurface::sk_image_snapshot() const;
 
 void PaintingSurface::copy_from_surface(PaintingSurface& source)
 {
+    if (Compositor::RustFFI::compositor_painting_surface_copy_on_gpu(this, &source))
+        return;
+
     source.flush();
 
     // OPTIMIZATION: Pixels in memory are written straight into this surface, which for a surface on the GPU is one
     //               upload. A snapshot of them would copy them first, and the GPU would upload the copy into a texture
     //               of its own before drawing it here.
+    auto& source_view = source.host_view(SurfaceAccess::Read);
     SkPixmap source_pixels;
-    if (source.size() == size() && source.impl().surface->peekPixels(&source_pixels)) {
-        impl().surface->writePixels(source_pixels, 0, 0);
+    if (!source.impl().holds_unpremultiplied_pixels && source.size() == size() && source_view.peekPixels(&source_pixels)) {
+        host_view(SurfaceAccess::Write).writePixels(source_pixels, 0, 0);
         return;
     }
 
-    auto image = source.sk_image_snapshot<sk_sp<SkImage>>();
+    auto image = source.host_image_snapshot();
     if (!image)
         return;
 
     SkPaint paint;
     paint.setBlendMode(SkBlendMode::kSrc);
-    canvas().drawImageRect(
+    host_canvas().drawImageRect(
         image.get(),
         SkRect::MakeIWH(image->width(), image->height()),
         SkRect::MakeIWH(size().width(), size().height()),
@@ -408,9 +493,7 @@ void PaintingSurface::copy_from_surface(PaintingSurface& source)
 
 IntSize PaintingSurface::size() const
 {
-    IntSize size;
-    Compositor::RustFFI::compositor_painting_surface_size(this, &size);
-    return size;
+    return Compositor::RustFFI::compositor_painting_surface_description(this)->size;
 }
 
 IntRect PaintingSurface::rect() const
@@ -418,25 +501,14 @@ IntRect PaintingSurface::rect() const
     return { {}, size() };
 }
 
-SkCanvas& PaintingSurface::canvas() const
+SkCanvas& PaintingSurface::host_canvas() const
 {
-    return *impl().surface->getCanvas();
+    return *host_view(SurfaceAccess::Write).getCanvas();
 }
 
-SkSurface& PaintingSurface::sk_surface() const
+sk_sp<SkImage> PaintingSurface::host_image_snapshot() const
 {
-    return *impl().surface;
-}
-
-void PaintingSurface::notify_content_will_change()
-{
-    impl().surface->notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
-}
-
-template<>
-sk_sp<SkImage> PaintingSurface::sk_image_snapshot() const
-{
-    auto snapshot = impl().surface->makeImageSnapshot();
+    auto snapshot = host_view(SurfaceAccess::Read).makeImageSnapshot();
     if (!impl().holds_unpremultiplied_pixels || !snapshot)
         return snapshot;
 
@@ -455,6 +527,65 @@ void PaintingSurface::set_holds_unpremultiplied_pixels()
     impl().holds_unpremultiplied_pixels = true;
 }
 
+bool PaintingSurface::lend_backing_pixels(Compositor::RustFFI::FfiSurfacePixels& pixels, bool will_write) const
+{
+    if (pixels.bitmap_only) {
+        auto* bitmap = impl().bitmap.ptr();
+        if (!bitmap)
+            return false;
+        pixels.data = bitmap->scanline_u8(0);
+        pixels.stride = bitmap->pitch();
+        return true;
+    }
+    auto* view = impl().surface.get();
+    if (!view)
+        return false;
+    auto& surface = *view;
+    auto const& info = surface.imageInfo();
+    if ((info.colorType() != kBGRA_8888_SkColorType && info.colorType() != kRGBA_8888_SkColorType)
+        || (info.alphaType() != kOpaque_SkAlphaType && info.alphaType() != kPremul_SkAlphaType && info.alphaType() != kUnpremul_SkAlphaType))
+        return false;
+    if (will_write)
+        surface.notifyContentWillChange(SkSurface::kRetain_ContentChangeMode);
+    SkPixmap pixmap;
+    if (!surface.peekPixels(&pixmap))
+        return false;
+    pixels.stride = pixmap.rowBytes();
+    pixels.data = static_cast<u8*>(pixmap.writable_addr());
+    return true;
+}
+
+bool PaintingSurface::discard_pixels()
+{
+    auto& impl = this->impl();
+    if (!impl.has_discardable_pixels)
+        return false;
+#if defined(USE_VULKAN_DMABUF_IMAGES) || defined(AK_OS_MACOS)
+    // Where a snapshot shares the pixels, the surface draws into a copy and the pixels stay with the snapshot.
+    if (impl.surface) {
+        impl.surface->notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
+        SkPixmap pixels;
+        if (!impl.surface->peekPixels(&pixels) || pixels.addr() != impl.bitmap->begin())
+            return false;
+    }
+#    ifdef AK_OS_MACOS
+    // NB: macOS keeps the pages that MADV_DONTNEED names, so a new private anonymous mapping takes the place of the old
+    // one. Its pages read as zeros, and take no memory until written.
+    auto discarded = ::mmap(impl.bitmap->begin(), impl.bitmap->size_in_bytes(), PROT_READ | PROT_WRITE, MAP_FIXED | MAP_PRIVATE | MAP_ANONYMOUS, -1, 0) != MAP_FAILED;
+#    else
+    // NB: The pages of a private anonymous mapping read as zeros after this, and take no memory until written again.
+    auto discarded = madvise(impl.bitmap->begin(), impl.bitmap->size_in_bytes(), MADV_DONTNEED) == 0;
+#    endif
+    if (!discarded) {
+        dbgln("Compositor: Unable to discard the pixels of a surface: {}", Error::from_errno(errno));
+        return false;
+    }
+    return true;
+#else
+    return false;
+#endif
+}
+
 RefPtr<SkiaBackendContext> PaintingSurface::skia_backend_context() const
 {
     return impl().context;
@@ -465,15 +596,26 @@ bool PaintingSurface::wraps_shared_image() const
     return impl().wraps_shared_image;
 }
 
-void PaintingSurface::set_on_flush(Function<void(PaintingSurface&)> on_flush)
+void PaintingSurface::adopt_shared_buffer(NonnullOwnPtr<SharedImageBuffer> buffer)
 {
-    impl().on_flush = move(on_flush);
+#ifdef AK_OS_MACOS
+    auto is_in_use = [](void* buffer) { return static_cast<SharedImageBuffer const*>(buffer)->iosurface_handle().is_in_use(); };
+#else
+    auto is_in_use = [](void*) { return false; };
+#endif
+    Compositor::RustFFI::compositor_painting_surface_adopt_shared_buffer(this,
+        { buffer.leak_ptr(), [](void* buffer) { delete static_cast<SharedImageBuffer*>(buffer); } }, is_in_use);
+}
+
+void PaintingSurface::copy_to_bitmap_on_flush(Bitmap& bitmap)
+{
+    impl().flush_bitmap = bitmap;
 }
 
 void PaintingSurface::flush()
 {
-    if (impl().on_flush)
-        impl().on_flush(*this);
+    if (auto& bitmap = impl().flush_bitmap)
+        read_pixels(*bitmap);
 }
 
 void PaintingSurface::ref() const

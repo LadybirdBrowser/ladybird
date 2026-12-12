@@ -11,7 +11,7 @@
 
 static NonnullRefPtr<Gfx::PaintingSurface> create_surface()
 {
-    return Gfx::PaintingSurface::create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied);
+    return MUST(Gfx::PaintingSurface::try_create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied));
 }
 
 TEST_CASE(canvas_surfaces_resolve_only_for_their_owner)

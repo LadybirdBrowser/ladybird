@@ -63,7 +63,7 @@ ReadbackDevice const* readback_device()
     return s_device.has_value() ? &s_device.value() : nullptr;
 }
 
-// The textures that frames are shared in hold RGBA, and Qt paints a bitmap as BGRx.
+// The textures that frames are shared in hold RGBA or BGRA, and the view paints a bitmap as BGRx.
 ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_frame_back(ReadbackDevice const& readback, Gfx::WindowsD3DHandle const& handle)
 {
     ComPtr<ID3D11Texture2D> texture;
@@ -93,13 +93,14 @@ ErrorOr<NonnullRefPtr<Gfx::Bitmap>> read_frame_back(ReadbackDevice const& readba
         return Error::from_windows_error(hr);
     ScopeGuard unmap = [&] { readback.context->Unmap(staging_texture.Get(), 0); };
 
+    auto holds_bgra = description.Format == DXGI_FORMAT_B8G8R8A8_UNORM;
     auto bitmap = TRY(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRx8888, { description.Width, description.Height }));
     for (UINT y = 0; y < description.Height; ++y) {
         auto const* source = reinterpret_cast<u32 const*>(static_cast<u8 const*>(mapped.pData) + y * mapped.RowPitch);
         auto* destination = bitmap->scanline(y);
         for (UINT x = 0; x < description.Width; ++x) {
             auto pixel = source[x];
-            destination[x] = (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >> 16) & 0xff);
+            destination[x] = holds_bgra ? pixel : (pixel & 0xff00ff00) | ((pixel & 0xff) << 16) | ((pixel >> 16) & 0xff);
         }
     }
     return bitmap;

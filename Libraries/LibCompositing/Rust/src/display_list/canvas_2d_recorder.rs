@@ -9,6 +9,7 @@
 
 use super::canvas_2d::{Compositing, Paint, Stroke, TapeWriter};
 use super::commands::*;
+use super::path_shape::ShapeOfPath;
 use crate::ipc_types::Web_Bindings_PredefinedColorSpace;
 use libgfx_rust::path::Path;
 use libgfx_rust::{
@@ -16,9 +17,10 @@ use libgfx_rust::{
 };
 use libipc_rust::wire::{Decode, Encode};
 
-/// The number of commands that the shared stream carries to the Compositor at most in one batch. A batch holds the
-/// image frames of its commands, each a bitmap that an IPC attachment carries, so it has to stay small.
-pub const MAX_PENDING_COMMANDS: usize = 64;
+pub const MAX_PENDING_COMMANDS: usize = 1024;
+
+/// Each is a bitmap that an IPC attachment carries, so their number has to stay small.
+pub const MAX_PENDING_IMAGE_FRAMES: usize = 64;
 
 // The values of Gfx::AlphaType.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode)]
@@ -30,7 +32,11 @@ pub enum AlphaType {
 
 pub use super::commands::Canvas2DColorSpace as ColorSpace;
 
+/// See `max_canvas_area` in LibCompositing/CanvasSize.h.
 pub const MAX_CANVAS_AREA: i64 = 16384 * 16384;
+
+/// See `max_canvas_2d_side` in LibCompositing/CanvasSize.h.
+pub const MAX_CANVAS_2D_SIDE: i32 = 16384;
 
 /// The most bytes of pixels that a putImageData() write carries in its record, rather than in a frame of its own. A
 /// frame is shared memory, which the Compositor holds a file descriptor for until it plays the write, so a script that
@@ -38,7 +44,7 @@ pub const MAX_CANVAS_AREA: i64 = 16384 * 16384;
 pub const LARGEST_INLINE_PUT_PIXELS_SIZE: usize = 16 * 1024;
 
 pub fn is_valid_canvas_2d_size(size: IntSize) -> bool {
-    size.width > 0 && size.height > 0 && i64::from(size.width) * i64::from(size.height) <= MAX_CANVAS_AREA
+    (1..=MAX_CANVAS_2D_SIDE).contains(&size.width) && (1..=MAX_CANVAS_2D_SIDE).contains(&size.height)
 }
 
 impl From<ColorSpace> for Web_Bindings_PredefinedColorSpace {
@@ -75,6 +81,7 @@ pub trait Transport {
     fn record_present(&self);
     /// The number of records that the shared stream holds for every canvas.
     fn pending_command_count(&self) -> usize;
+    fn pending_image_frame_count(&self) -> usize;
     fn flush(&self);
 
     /// Unpremultiplied pixels come back as RGBA8888, premultiplied pixels as BGRA8888, in the color space.
@@ -139,7 +146,9 @@ impl<T: Transport> Recorder<T> {
     /// Sends the shared stream once it holds a batch. A caller does this before it adds the resources of what it
     /// records, so that they travel in the batch of the records that name them.
     pub fn prepare_to_record(&self) {
-        if self.transport.pending_command_count() >= MAX_PENDING_COMMANDS {
+        if self.transport.pending_command_count() >= MAX_PENDING_COMMANDS
+            || self.transport.pending_image_frame_count() >= MAX_PENDING_IMAGE_FRAMES
+        {
             self.transport.flush();
         }
     }
@@ -155,12 +164,26 @@ impl<T: Transport> Recorder<T> {
         self.transport.append_command(self.tape.bytes());
     }
 
-    pub fn fill_path(&mut self, path: &Path, paint: &Paint, winding_rule: WindingRule, compositing: &Compositing) {
-        self.record(|tape| tape.fill_path(path, paint, winding_rule, compositing));
+    pub fn fill_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        winding_rule: WindingRule,
+        compositing: &Compositing,
+    ) {
+        self.record(|tape| tape.fill_path(path, shape, paint, winding_rule, compositing));
     }
 
-    pub fn stroke_path(&mut self, path: &Path, paint: &Paint, stroke: &Stroke, compositing: &Compositing) {
-        self.record(|tape| tape.stroke_path(path, paint, stroke, compositing));
+    pub fn stroke_path(
+        &mut self,
+        path: &Path,
+        shape: Option<&ShapeOfPath>,
+        paint: &Paint,
+        stroke: &Stroke,
+        compositing: &Compositing,
+    ) {
+        self.record(|tape| tape.stroke_path(path, shape, paint, stroke, compositing));
     }
 
     /// Draws the glyphs of a text as one draw. Each run is a font and how many of the next glyphs it draws.
@@ -277,8 +300,8 @@ impl<T: Transport> Recorder<T> {
         self.record(TapeWriter::restore);
     }
 
-    pub fn clip_path(&mut self, path: &Path, winding_rule: WindingRule) {
-        self.record(|tape| tape.clip_path(path, winding_rule));
+    pub fn clip_path(&mut self, path: &Path, shape: Option<&ShapeOfPath>, winding_rule: WindingRule) {
+        self.record(|tape| tape.clip_path(path, shape, winding_rule));
     }
 
     pub fn reset(&mut self) {
@@ -369,6 +392,10 @@ mod tests {
 
         fn pending_command_count(&self) -> usize {
             self.pending_command_count.get()
+        }
+
+        fn pending_image_frame_count(&self) -> usize {
+            0
         }
 
         fn flush(&self) {

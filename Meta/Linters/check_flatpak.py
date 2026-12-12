@@ -70,6 +70,7 @@ vcpkg_host_tools = [
 
 # List of libraries that are in vcpkg but not needed for the Linux platform
 vcpkg_not_linux = [
+    "directx-dxc",
     "dirent",
     "md4c",
     "sparkle",

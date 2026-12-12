@@ -32,6 +32,7 @@ use std::rc::Rc;
 const RASTER_SCRATCH_SURFACE_RELEASE_DELAY: Duration = Duration::from_milliseconds(1000);
 const TIME_SPARE_TILE_STAYS_POOLED_FOR_CONTENT_THAT_COMES_BACK: Duration = Duration::from_milliseconds(1000);
 const TIME_SPARE_SURFACE_IS_KEPT_FOR_NEXT_TILE: Duration = Duration::from_milliseconds(1000);
+const MAXIMUM_PARTS_KNOWN_OPAQUE_OR_NOT: usize = 256;
 // Keep a pool of spare tile surfaces for smooth scrolling: as many as hold the pixels of the tiles the layers hold, so
 // that a frame which rasters every tile anew makes no surface, and always this few.
 const SPARE_SURFACE_COUNT_KEPT_OVER_PIXEL_BUDGET: usize = 4;
@@ -87,6 +88,8 @@ pub(super) struct TileShownInFrame {
     pub(super) part_of_cell_needed: IntRect,
     pub(super) raster_margin_in_device_pixels: Option<i32>,
     pub(super) coverage: TileCoverage,
+    /// Whether every pixel of the part that the frame shows of `part_of_cell_needed` is opaque.
+    pub(super) is_opaque_where_frame_shows_it: bool,
 }
 
 impl TileShownInFrame {
@@ -326,11 +329,28 @@ pub(super) struct LayerTiles {
     raster_scratch_surfaces: [Option<Rc<PaintingSurface>>; 2],
     spare_surfaces: SpareSurfaces,
     surfaces_made: u64,
+    opaque_by_part: HashMap<(ContentHash, IntRect), bool>,
 }
 
 impl LayerTiles {
     pub(super) fn surfaces_made(&self) -> u64 {
         self.surfaces_made
+    }
+
+    /// The hash covers all that the pixels of the tile depend on.
+    pub(super) fn is_opaque_over(
+        &mut self,
+        content_hash: ContentHash,
+        part: IntRect,
+        coverage_over: impl FnOnce(IntRect) -> TileCoverage,
+    ) -> bool {
+        if self.opaque_by_part.len() >= MAXIMUM_PARTS_KNOWN_OPAQUE_OR_NOT {
+            self.opaque_by_part.clear();
+        }
+        *self
+            .opaque_by_part
+            .entry((content_hash, part))
+            .or_insert_with(|| coverage_over(part).is_opaque())
     }
 
     /// The coverage of the pooled tile of the content hash, where it holds current pixels over the part of its cell.
@@ -491,42 +511,39 @@ impl LayerTiles {
         let SpaceToFrame::Offset(composite_offset) = compositing.space_to_frame else {
             unreachable!("the frame holds the layers of spaces it composites through a transform");
         };
-        let save_count = raster.save(target);
-        if let Some(composite_clip) = compositing.composite_clip {
-            raster.clip_rect(target, composite_clip);
-        }
-        for draw in self.draws_reaching_into(compositing, area_in_frame) {
-            match draw {
-                TileDraw::TileSurface {
-                    surface,
-                    rect_in_layer_space,
-                    rect_in_surface,
-                    ..
-                } => {
-                    raster.draw_surface(
-                        target,
-                        surface.painting_surface(),
+        let copy = || {
+            for draw in self.draws_reaching_into(compositing, area_in_frame) {
+                match draw {
+                    TileDraw::TileSurface {
+                        surface,
+                        rect_in_layer_space,
                         rect_in_surface,
-                        rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
-                        SurfaceBlend::Source,
-                        sampling,
-                    );
-                }
-                TileDraw::FillOfJoinedOneColorTiles {
-                    rect_in_layer_space,
-                    color,
-                } => {
-                    let save_count = raster.save(target);
-                    raster.clip_rect(
-                        target,
-                        rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
-                    );
-                    raster.clear(target, color);
-                    raster.restore_to_count(target, save_count);
+                        ..
+                    } => {
+                        raster.draw_surface(
+                            target,
+                            surface.painting_surface(),
+                            rect_in_surface,
+                            rect_in_layer_space.translated(composite_offset.x, composite_offset.y),
+                            SurfaceBlend::Source,
+                            sampling,
+                        );
+                    }
+                    TileDraw::FillOfJoinedOneColorTiles {
+                        rect_in_layer_space,
+                        color,
+                    } => {
+                        let rect = rect_in_layer_space.translated(composite_offset.x, composite_offset.y);
+                        target.with_target_state(target.target_state().clipped(rect), || raster.clear(target, color));
+                    }
                 }
             }
+        };
+        if let Some(clip) = compositing.composite_clip {
+            target.with_target_state(target.target_state().clipped(clip), copy);
+        } else {
+            copy();
         }
-        raster.restore_to_count(target, save_count);
     }
 
     /// Drops the tiles of the layers that left the stack, whose pixels stay in the pool for a while.
@@ -578,12 +595,12 @@ impl LayerTiles {
             return false;
         };
         let (raster, target) = (env.raster, surface.painting_surface());
-        let save_count = raster.save(target);
         raster.clear(target, Color::TRANSPARENT);
-        raster.translate(target, -painting.rect.x as f32, -painting.rect.y as f32);
-        raster.clip_rect(target, painting.rect);
-        paint(target);
-        raster.restore_to_count(target, save_count);
+        let state = target
+            .target_state()
+            .translated(-painting.rect.x as f32, -painting.rect.y as f32)
+            .clipped(painting.rect);
+        target.with_target_state(state, || paint(target));
         self.own_surface_by_layer
             .insert(identity, HeldOwnSurface { surface, painting });
         true
@@ -927,7 +944,31 @@ impl LayerTiles {
                 })
         };
 
-        for batch in batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster) {
+        let largest_scratch_side = raster.largest_surface_side();
+        let mut batches = batch_tiles_to_raster_by_headroom(shown, &tiles_to_raster);
+        if let Some(largest_side) = largest_scratch_side {
+            let held_part = |position_in_tiles_to_raster: usize| {
+                let tile = &shown[tiles_to_raster[position_in_tiles_to_raster].shown_tile_index];
+                self.pool
+                    .get(&tile.content_hash)
+                    .map_or(IntRect::default(), |pooled| with_tile_border(pooled.held_part_of_cell))
+            };
+            let known_margin = |batch: &[usize]| {
+                batch.iter().try_fold(0i32, |largest, &position_in_tiles_to_raster| {
+                    let tile = &shown[tiles_to_raster[position_in_tiles_to_raster].shown_tile_index];
+                    Some(largest.max(tile.raster_margin_in_device_pixels?))
+                })
+            };
+            // Where the reach is not known, a quarter of the scratch on each side holds what the backdrop filters read past the tiles.
+            batches = batches
+                .into_iter()
+                .flat_map(|batch| {
+                    let margin = known_margin(&batch).unwrap_or(largest_side / 4);
+                    batches_whose_scratch_fits(batch, held_part, margin, largest_side)
+                })
+                .collect();
+        }
+        for batch in batches {
             let batch_tiles: Vec<&TileShownInFrame> = batch
                 .iter()
                 .map(|&position_in_tiles_to_raster| {
@@ -945,12 +986,14 @@ impl LayerTiles {
                     rect_in_layer_space,
                     rect_surface_holds,
                 } = pooled_surface_and_rect_to_raster(&self.pool, batch_tiles[0]);
-                let save_count = raster.save(&surface);
-                raster.translate(&surface, -rect_surface_holds.x as f32, -rect_surface_holds.y as f32);
-                raster.clip_rect(&surface, rect_in_layer_space);
-                raster.clear(&surface, clear_color);
-                replay_tiles(&surface, &batch_tiles, headroom);
-                raster.restore_to_count(&surface, save_count);
+                let state = surface
+                    .target_state()
+                    .translated(-rect_surface_holds.x as f32, -rect_surface_holds.y as f32)
+                    .clipped(rect_in_layer_space);
+                surface.with_target_state(state, || {
+                    raster.clear(&surface, clear_color);
+                    replay_tiles(&surface, &batch_tiles, headroom);
+                });
                 true
             } else {
                 // A backdrop filter reading by an unknown reach needs every shown tile of the layer replayed.
@@ -968,7 +1011,11 @@ impl LayerTiles {
                 if let Some(rastered_within) = rastered_within {
                     scratch_rect_in_space = scratch_rect_in_space.intersected(rastered_within);
                 }
-                scratch_rect_in_space = scratch_rect_in_space.united(bounds_held_by(&self.pool, &batch_tiles));
+                let batch_bounds = bounds_held_by(&self.pool, &batch_tiles);
+                scratch_rect_in_space = scratch_rect_in_space.united(batch_bounds);
+                if let Some(largest_side) = largest_scratch_side {
+                    scratch_rect_in_space = part_around(scratch_rect_in_space, batch_bounds, largest_side);
+                }
                 let target_tiles: Vec<TileRasterTarget> = batch_tiles
                     .iter()
                     .map(|tile| pooled_surface_and_rect_to_raster(&self.pool, tile))
@@ -1052,6 +1099,51 @@ fn raster_scratch_surface_of_size(
     raster_scratch_surface.clone()
 }
 
+/// Splits a batch of tiles to raster through one scratch surface, in its order, into batches whose held parts, grown by
+/// the raster margin, fit a surface with sides of at most `largest_side`. A batch that fits stays whole.
+fn batches_whose_scratch_fits(
+    batch: Vec<usize>,
+    held_part: impl Fn(usize) -> IntRect,
+    raster_margin: i32,
+    largest_side: i32,
+) -> Vec<Vec<usize>> {
+    let fits = |bounds: IntRect| {
+        let grown = inflated(bounds, raster_margin);
+        grown.width <= largest_side && grown.height <= largest_side
+    };
+    let mut batches: Vec<Vec<usize>> = Vec::new();
+    let mut bounds = IntRect::default();
+    for position in batch {
+        let united = bounds.united(held_part(position));
+        match batches.last_mut() {
+            Some(last) if fits(united) => {
+                last.push(position);
+                bounds = united;
+            }
+            _ => {
+                batches.push(vec![position]);
+                bounds = held_part(position);
+            }
+        }
+    }
+    batches
+}
+
+/// The part of `rect` around `inner` with sides of at most `largest_side`: on an axis where `rect` is longer, as much of
+/// it on each side of `inner` as the edges of `rect` allow.
+fn part_around(rect: IntRect, inner: IntRect, largest_side: i32) -> IntRect {
+    let axis = |start: i32, length: i32, inner_start: i32, inner_length: i32| {
+        if length <= largest_side {
+            return (start, length);
+        }
+        let centered = inner_start + inner_length / 2 - largest_side / 2;
+        (centered.clamp(start, start + length - largest_side), largest_side)
+    };
+    let (x, width) = axis(rect.x, rect.width, inner.x, inner.width);
+    let (y, height) = axis(rect.y, rect.height, inner.y, inner.height);
+    IntRect::new(x, y, width, height)
+}
+
 fn replay_into_scratch_and_copy_into_tiles(
     raster: &RasterHost,
     scratch: &Rc<PaintingSurface>,
@@ -1060,15 +1152,11 @@ fn replay_into_scratch_and_copy_into_tiles(
     clear_color: Color,
     replay: &dyn Fn(&Rc<PaintingSurface>),
 ) {
-    let save_count = raster.save(scratch);
     raster.clear(scratch, clear_color);
-    raster.translate(
-        scratch,
-        -scratch_rect_in_space.x as f32,
-        -scratch_rect_in_space.y as f32,
-    );
-    replay(scratch);
-    raster.restore_to_count(scratch, save_count);
+    let state = scratch
+        .target_state()
+        .translated(-scratch_rect_in_space.x as f32, -scratch_rect_in_space.y as f32);
+    scratch.with_target_state(state, || replay(scratch));
     for target in target_tiles {
         raster.draw_surface(
             &target.surface,

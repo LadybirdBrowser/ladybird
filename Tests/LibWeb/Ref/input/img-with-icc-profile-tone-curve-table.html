@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/img-with-icc-profile-tone-curve-table-ref.html" />
+<style>
+    body { margin: 0; }
+    img { display: block; width: 40px; height: 40px; image-rendering: pixelated; }
+</style>
+<!-- The image is (100, 200, 50) in a profile with the primaries of sRGB, whose tone curves are a table of 1024 samples
+     of x^1.8. In sRGB that is (119.3, 210.2, 65.2). -->
+<img src="../data/icc-profile-with-tone-curve-table.png">

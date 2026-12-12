@@ -23,9 +23,11 @@
 #include <LibMediaCodecs/VideoFrame.h>
 
 class GrDirectContext;
+class SkCanvas;
 class SkColorFilter;
 class SkImage;
 class SkImageFilter;
+class SkMatrix;
 class SkPaint;
 class SkPath;
 template<typename T>
@@ -54,8 +56,9 @@ public:
     // The painter paints into `surface`, with `fonts`, `image_frames` and the caches of `raster_cache`, until
     // end_painting(). It draws no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video
     // without `current_video_frame`.
-    Compositing::RustFFI::FfiRasterPainter begin_painting(Gfx::PaintingSurface&, DrawnFonts const&, DrawnImageFrames const*, DisplayListRasterCache&, OwnedCanvasSurfaces const*, CurrentVideoFrame, bool allows_lcd_text = false, float gain_map_headroom = 1.f);
+    Compositing::RustFFI::FfiRasterPainter begin_painting(Gfx::PaintingSurface&, SkMatrix const&, Gfx::IntRect, DrawnFonts const&, DrawnImageFrames const*, DisplayListRasterCache&, OwnedCanvasSurfaces const*, CurrentVideoFrame, bool allows_lcd_text = false, float gain_map_headroom = 1.f);
     void end_painting();
+    static void apply_target_state(SkCanvas&, SkMatrix const&, Gfx::IntRect);
 
     static void flush(Gfx::PaintingSurface&);
     static void flush_async(Gfx::PaintingSurface&, Function<void()>&&);

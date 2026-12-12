@@ -169,6 +169,8 @@ static Optional<String> missing_capability(Feature feature, SystemFacts const& f
         if (!facts.gpu.has_value())
             return "No Vulkan device was found"_string;
         return {};
+    case Feature::WgpuPainting:
+        return {};
     case Feature::YCbCrImport:
         if (!facts.gpu.has_value() || !facts.gpu->supports_ycbcr_sampling)
             return "The GPU does not support YCbCr sampling"_string;
@@ -267,6 +269,8 @@ StringView feature_state_name(FeatureStatus::State state)
         return "Blocked by dependency"sv;
     case FeatureStatus::State::FailedAtRuntime:
         return "Failed at runtime"sv;
+    case FeatureStatus::State::OffByDefault:
+        return "Off by default"sv;
     case FeatureStatus::State::NotBuilt:
         return "Not built"sv;
     }
@@ -334,6 +338,11 @@ PlatformFeatureDecisions PlatformFeatureDecisions::evaluate(SystemFacts const& f
             continue;
         }
 
+        if (!PlatformFeatures::is_on_by_default(feature) && !overrides.enabled.contains(feature)) {
+            status.state = FeatureStatus::State::OffByDefault;
+            continue;
+        }
+
         if (matching_rule != nullptr)
             status.state = FeatureStatus::State::Blocklisted;
     }
@@ -349,7 +358,9 @@ bool PlatformFeatureDecisions::decides_without_facts(FeatureProcess process, Fea
         if (PlatformFeatures::process_of(feature) != process || !build.includes(feature))
             continue;
         auto is_turned_off = [&](Feature candidate) {
-            return overrides.disabled.contains(candidate) && !overrides.force_enabled.contains(candidate);
+            if (overrides.force_enabled.contains(candidate))
+                return false;
+            return overrides.disabled.contains(candidate) || (!PlatformFeatures::is_on_by_default(candidate) && !overrides.enabled.contains(candidate));
         };
         bool turned_off = is_turned_off(feature);
         for (auto dependency = PlatformFeatures::dependency_of(feature); !turned_off && dependency.has_value(); dependency = PlatformFeatures::dependency_of(*dependency))

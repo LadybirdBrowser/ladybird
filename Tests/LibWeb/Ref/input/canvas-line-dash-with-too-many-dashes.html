@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/canvas-line-dash-with-too-many-dashes-ref.html" />
+<canvas id="canvas" width="400" height="60"></canvas>
+<script>
+    // The first two patterns would cut their lines into 150,000,000 dashes, and into dashes too short to move along the
+    // line at all: their strokes cover nothing. The last pattern strokes its line.
+    const context = canvas.getContext("2d");
+    context.lineWidth = 4;
+    for (const [dash, y] of [
+        [1e-6, 10],
+        [1e-20, 30],
+        [50, 50],
+    ]) {
+        context.setLineDash([dash]);
+        context.beginPath();
+        context.moveTo(0, y);
+        context.lineTo(300, y);
+        context.stroke();
+    }
+</script>

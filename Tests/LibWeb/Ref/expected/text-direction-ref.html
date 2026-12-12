@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+    .right { text-align: right; }
+</style>
+<!-- Write the runs in visual order and isolate the right-to-left text. -->
+<div>hello test 1, 2, 3!</div>
+<div>!hello test 1, 2, 3</div>
+<div class="right">hello test 1, 2, 3!</div>
+<div class="right">!hello test 1, 2, 3</div>
+
+<div><bdi>אא</bdi> aaa bbb ccc <bdi>מממ</bdi></div>
+<div class="right"><bdi>מממ</bdi> aaa bbb ccc <bdi>אא</bdi></div>
+
+<div><bdi>מממ</bdi> 3 2 1 <bdi>אא</bdi></div>
+<div class="right"><bdi>מממ</bdi> 3 2 1 <bdi>אא</bdi></div>
+
+<div>aa....!!!</div>
+<div class="right">!!!....aa</div>
+
+<div><bdi>حسنًا</bdi> ، hello friends <bdi>مرحباً أيها ا</bdi> test <bdi>لأصدقاء</bdi> end</div>
+<div class="right">end <bdi>لأصدقاء</bdi> test <bdi>مرحباً أيها ا</bdi> hello friends <bdi>حسنًا ،</bdi></div>

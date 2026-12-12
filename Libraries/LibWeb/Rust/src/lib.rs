@@ -68,6 +68,7 @@ pub fn css_property_names() -> impl Iterator<Item = (&'static str, u16)> {
 pub use css::canvas_values;
 pub use css::serialize::TextSink;
 pub use css::typed_om;
+pub use painting::display_list::dump::dump_canvas_2d_tapes;
 pub use painting::svg_filter::build_canvas_filter;
 pub use svg::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,

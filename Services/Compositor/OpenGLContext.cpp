@@ -24,6 +24,7 @@ extern "C" {
 #include <AK/HashMap.h>
 #include <AK/OwnPtr.h>
 #include <AK/String.h>
+#include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/PaintingSurface.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImageBuffer.h>
@@ -36,6 +37,7 @@ extern "C" {
 
 #include <core/SkCanvas.h>
 #include <core/SkImage.h>
+#include <core/SkSurface.h>
 
 #ifdef USE_DIRECTX
 #    include <LibGfx/D3DSharedTexture.h>
@@ -592,10 +594,7 @@ bool OpenGLContext::allocate_vkimage_color_buffer(ColorBuffer& color_buffer, Gfx
 #ifdef ENABLE_WEBGL
 void OpenGLContext::allocate_cpu_painting_surface(ColorBuffer& color_buffer)
 {
-    color_buffer.painting_surface = Gfx::PaintingSurface::create_with_size(
-        m_size,
-        Gfx::BitmapFormat::BGRA8888,
-        Gfx::AlphaType::Premultiplied);
+    color_buffer.painting_surface = MUST(Gfx::PaintingSurface::try_create_with_size(m_size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, {}, {}, Gfx::PaintingSurface::TextAntialiasing::Grayscale, Gfx::PixelRange::Standard, Gfx::PaintingSurface::HostView::Deferred));
 
     eglMakeCurrent(m_impl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, m_impl->context);
 
@@ -676,14 +675,6 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     VERIFY(bitmap->pitch() == static_cast<size_t>(m_size.width()) * sizeof(Gfx::RawPixel));
     glReadPixelsRobustANGLE(0, 0, m_size.width(), m_size.height(), GL_RGBA, GL_UNSIGNED_BYTE, static_cast<GLsizei>(bitmap->size_in_bytes()), nullptr, nullptr, nullptr, bitmap->scanline_u8(0));
 
-    // GL's rows go from the bottom of the image up, so flip them into the bitmap's top-down order.
-    for (int top = 0, bottom = m_size.height() - 1; top < bottom; ++top, --bottom) {
-        auto* top_row = bitmap->scanline(top);
-        auto* bottom_row = bitmap->scanline(bottom);
-        for (int x = 0; x < m_size.width(); ++x)
-            swap(top_row[x], bottom_row[x]);
-    }
-
     if (has_pack_subimage_parameters) {
         glPixelStorei(GL_PACK_ROW_LENGTH, original_pack_row_length);
         glPixelStorei(GL_PACK_SKIP_PIXELS, original_pack_skip_pixels);
@@ -697,7 +688,22 @@ void OpenGLContext::copy_default_framebuffer_to_cpu_painting_surface()
     if (m_webgl_version == WebGLVersion::WebGL2)
         glReadBuffer(original_read_buffer);
 
-    painting_surface->write_from_bitmap(*bitmap);
+    if (RustFFI::compositor_native_pixel_operations_enabled()) {
+        RustFFI::compositor_write_webgl_surface_pixels(painting_surface.ptr(),
+            { reinterpret_cast<u8 const*>(bitmap->begin()), bitmap->size_in_bytes() }, bitmap->pitch(),
+            alpha_type == Gfx::AlphaType::Unpremultiplied);
+        return;
+    }
+
+    // GL's rows go from the bottom of the image up, so flip them into the bitmap's top-down order.
+    for (int top = 0, bottom = m_size.height() - 1; top < bottom; ++top, --bottom) {
+        auto* top_row = bitmap->scanline(top);
+        auto* bottom_row = bitmap->scanline(bottom);
+        for (int x = 0; x < m_size.width(); ++x)
+            swap(top_row[x], bottom_row[x]);
+    }
+
+    painting_surface->write_host_pixels(*bitmap);
 }
 #endif
 
@@ -859,7 +865,7 @@ void OpenGLContext::present_drawing_buffer([[maybe_unused]] bool preserve_drawin
 
     // The page drew into the shared image behind Skia's back, so drop any snapshot Skia cached of it.
     auto& presented_color_buffer = m_impl->color_buffers[presented_index];
-    presented_color_buffer.painting_surface->notify_content_will_change();
+    presented_color_buffer.painting_surface->host_view(RustFFI::SurfaceAccess::Write).notifyContentWillChange(SkSurface::kDiscard_ContentChangeMode);
 
     auto next_index = next_color_buffer_index_after(presented_index);
     auto& next_color_buffer = m_impl->color_buffers[next_index];
@@ -1025,7 +1031,7 @@ bool OpenGLContext::copy_image_into_bound_texture([[maybe_unused]] SkImage const
         m_impl->upload_color_buffer_size = size;
     }
 
-    auto& canvas = upload_color_buffer.painting_surface->canvas();
+    auto& canvas = upload_color_buffer.painting_surface->host_canvas();
     canvas.clear(SK_ColorTRANSPARENT);
     canvas.drawImageRect(&image, SkRect::MakeIWH(source_size.width(), source_size.height()), SkRect::MakeIWH(size.width(), size.height()), Gfx::to_skia_sampling_options(Gfx::ScalingMode::Bilinear), nullptr, SkCanvas::kStrict_SrcRectConstraint);
     m_skia_backend_context->flush_and_submit(*upload_color_buffer.painting_surface);

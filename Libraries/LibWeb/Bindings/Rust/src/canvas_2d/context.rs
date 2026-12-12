@@ -17,7 +17,6 @@ use libcompositing_rust::display_list::canvas_2d::{Compositing, Paint, Stroke};
 use libcompositing_rust::display_list::canvas_2d_recorder::{AlphaType, ColorSpace, Recorder};
 use libcompositing_rust::display_list::commands::{Canvas2DShadow, CanvasId};
 use libgfx_rust::image_frame::ImageFrameHandle;
-use libgfx_rust::path::Path;
 use libgfx_rust::{AffineTransform, Color, CompositingAndBlendingOperator, FloatRect, IntRect, IntSize, WindingRule};
 use libjs_rust::api::{DeferGc, ForeignCellSlot, Gc, GcRefCell, GcRefMut, Realm, Trace, Visitor, Vm};
 
@@ -29,6 +28,7 @@ use super::host::CompositorTransport;
 use crate::bindings::interface::Wrappable;
 use crate::html::canvas_rendering_context2d::CanvasDirection;
 use crate::html::canvas_rendering_context2d_settings::CanvasRenderingContext2DSettings;
+use crate::html::path_with_shape::{DrawnPath, PathWithShape};
 use crate::html::predefined_color_space::PredefinedColorSpace;
 
 pub(crate) type CanvasRecorder = Recorder<CompositorTransport>;
@@ -162,7 +162,7 @@ pub(crate) struct ContextState {
     states: GcRefCell<Vec<DrawingState>>,
     /// The current default path, in the coordinates of the current transformation matrix.
     #[gc(untraced)]
-    path: RefCell<Path>,
+    path: RefCell<PathWithShape>,
     /// The matrix in whose coordinates the current default path is.
     ///
     /// NB: This is the current transformation matrix while that matrix is invertible. A path cannot be kept in the
@@ -179,10 +179,6 @@ pub(crate) struct ContextState {
     color_cache: RefCell<Vec<ColorCacheEntry>>,
     #[gc(untraced)]
     font_cache: RefCell<Vec<FontCacheEntry>>,
-}
-
-fn empty_path() -> Path {
-    Path::new()
 }
 
 /// The paint of a draw with the style in a context of the color space, with the image of a pattern added to the stream
@@ -219,7 +215,7 @@ impl ContextState {
             origin_clean: Cell::new(true),
             context_lost: Cell::new(false),
             states: GcRefCell::new(vec![DrawingState::default()]),
-            path: RefCell::new(empty_path()),
+            path: RefCell::new(PathWithShape::default()),
             path_transform: Cell::new(AffineTransform::identity()),
             backing_storage: RefCell::new(None),
             cached_readback: RefCell::new(None),
@@ -286,11 +282,11 @@ impl ContextState {
     }
 
     /// The current default path, which nothing may change while the borrow lasts.
-    pub(crate) fn path(&self) -> CellRef<'_, Path> {
+    pub(crate) fn path(&self) -> CellRef<'_, PathWithShape> {
         self.path.borrow()
     }
 
-    pub(crate) fn path_mut(&self) -> RefMut<'_, Path> {
+    pub(crate) fn path_mut(&self) -> RefMut<'_, PathWithShape> {
         self.path.borrow_mut()
     }
 
@@ -310,8 +306,7 @@ impl ContextState {
 
     /// Transforms every point of the current default path.
     pub(crate) fn transform_path(&self, transform: AffineTransform) {
-        let transformed = self.path.borrow().copy_transformed(transform.values);
-        self.path.replace(transformed);
+        self.path.borrow_mut().transform(transform);
     }
 
     fn external_memory_size(&self) -> usize {
@@ -857,7 +852,7 @@ impl ContextState {
             && state.filter_operations.is_none()
     }
 
-    pub(crate) fn fill_internal(&self, path: &Path, winding_rule: WindingRule) {
+    pub(crate) fn fill_internal(&self, path: DrawnPath<'_>, winding_rule: WindingRule) {
         if !self.recorder_is_ready() {
             return;
         }
@@ -877,13 +872,13 @@ impl ContextState {
                     self.context_attributes.color_space,
                     state.image_smoothing_enabled,
                 );
-                recorder.fill_path(path, &paint, winding_rule, compositing);
+                recorder.fill_path(path.path, path.shape.as_ref(), &paint, winding_rule, compositing);
             });
         }
         self.did_draw();
     }
 
-    pub(crate) fn stroke_internal(&self, path: &Path) {
+    pub(crate) fn stroke_internal(&self, path: DrawnPath<'_>) {
         if !self.recorder_is_ready() {
             return;
         }
@@ -913,17 +908,17 @@ impl ContextState {
                     self.context_attributes.color_space,
                     state.image_smoothing_enabled,
                 );
-                recorder.stroke_path(path, &paint, &stroke, compositing);
+                recorder.stroke_path(path.path, path.shape.as_ref(), &paint, &stroke, compositing);
             });
         }
         self.did_draw();
     }
 
-    pub(crate) fn clip_internal(&self, path: &Path, winding_rule: WindingRule) {
+    pub(crate) fn clip_internal(&self, path: DrawnPath<'_>, winding_rule: WindingRule) {
         if !self.recorder_is_ready() {
             return;
         }
-        self.record(|recorder| recorder.clip_path(path, winding_rule));
+        self.record(|recorder| recorder.clip_path(path.path, path.shape.as_ref(), winding_rule));
     }
 }
 

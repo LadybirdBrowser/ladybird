@@ -141,6 +141,7 @@ void* web_canvas_2d_stream_create();
 void web_canvas_2d_stream_destroy(void* stream);
 void web_canvas_2d_stream_flush(void* stream, CompositorConnection* connection);
 void web_canvas_2d_stream_discard(void* stream);
+void web_canvas_2d_stream_dump(void* stream, void* context, void (*take_text)(void* context, u8 const* bytes, size_t byte_count));
 }
 
 CompositorHost::CompositorHost()
@@ -176,6 +177,15 @@ void CompositorHost::flush_canvas_2d_stream()
 void CompositorHost::discard_canvas_2d_stream()
 {
     web_canvas_2d_stream_discard(m_canvas_2d_stream);
+}
+
+Utf16String CompositorHost::dump_canvas_2d_stream() const
+{
+    Utf16String dump;
+    web_canvas_2d_stream_dump(m_canvas_2d_stream, &dump, [](void* context, u8 const* bytes, size_t byte_count) {
+        *static_cast<Utf16String*>(context) = Utf16String::from_utf8_without_validation(StringView { bytes, byte_count });
+    });
+    return dump;
 }
 
 Optional<Web::Compositor::PlaceholderCanvasLink> CompositorHost::allocate_placeholder_canvas()

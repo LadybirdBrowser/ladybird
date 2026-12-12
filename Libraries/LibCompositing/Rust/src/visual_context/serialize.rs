@@ -52,6 +52,7 @@ impl Encode for ClipPathData {
     fn encode(&self, encoder: &mut Encoder) -> Result<(), EncodeError> {
         encoder.encode(&self.bounding_rect)?;
         encoder.encode(&self.fill_rule)?;
+        encoder.encode(&self.shape)?;
         encoder.encode(self.path.serialize_to_bytes().as_slice())
     }
 }
@@ -60,12 +61,14 @@ impl Decode for ClipPathData {
     fn decode(decoder: &mut Decoder<'_>) -> Result<Self, DecodeError> {
         let bounding_rect = decoder.decode()?;
         let fill_rule = decoder.decode()?;
+        let shape = decoder.decode()?;
         let serialized_path_size = decoder.decode_size()?;
         let path = Path::from_serialized_bytes(decoder.read_bytes(serialized_path_size)?);
         Ok(Self {
             path: std::sync::Arc::new(path),
             bounding_rect,
             fill_rule,
+            shape,
         })
     }
 }
@@ -447,6 +450,13 @@ mod tests {
                 path: std::sync::Arc::new(Path::from_serialized_bytes(&[])),
                 bounding_rect: IntRect::new(5, 6, 7, 8),
                 fill_rule: WindingRule::EvenOdd,
+                shape: Some(crate::display_list::path_shape::Shape::ellipse(
+                    libgfx_rust::FloatPoint { x: 9.0, y: 10.0 },
+                    libgfx_rust::FloatSize {
+                        width: 11.0,
+                        height: 12.0,
+                    },
+                )),
             }),
             clip,
             scroll_node,

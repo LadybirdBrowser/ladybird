@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<style>
+    .example { margin-left: 20px; }
+    .crop { display: inline-block; position: relative; overflow: hidden; border: 1px solid black; }
+    img { position: absolute; }
+</style>
+<h2>Object-Fit: Cover</h2>
+<h3>Box wider</h3>
+<div class="images" data-width="100" data-height="50" data-image-width="100" data-image-height="83.5"></div>
+<h3>Box taller</h3>
+<div class="images" data-width="50" data-height="100" data-image-width="119.76" data-image-height="100"></div>
+
+<h2>Object-Fit: contain</h2>
+<h3>Box wider</h3>
+<div class="images" data-width="100" data-height="50" data-image-width="59.88" data-image-height="50"></div>
+<h3>Box taller</h3>
+<div class="images" data-width="50" data-height="100" data-image-width="50" data-image-height="41.75"></div>
+
+<h2>Object-Fit: fill</h2>
+<h3>Box wider</h3>
+<div class="images" data-width="100" data-height="50" data-image-width="100" data-image-height="50"></div>
+<h3>Box taller</h3>
+<div class="images" data-width="50" data-height="100" data-image-width="50" data-image-height="100"></div>
+
+<h2>Object-Fit: none</h2>
+<h3>Box wider</h3>
+<div class="images" data-width="100" data-height="50" data-image-width="200" data-image-height="167"></div>
+<h3>Box taller</h3>
+<div class="images" data-width="50" data-height="100" data-image-width="200" data-image-height="167"></div>
+<script>
+    for (const images of document.querySelectorAll(".images")) {
+        const { width, height, imageWidth, imageHeight } = images.dataset;
+        const freeX = width - imageWidth;
+        const freeY = height - imageHeight;
+        const placements = [
+            ["Left", 0, freeY / 2],
+            ["Right", freeX, freeY / 2],
+            ["Top", freeX / 2, 0],
+            ["Bottom", freeX / 2, freeY],
+            // The input also uses bottom for the Center case.
+            ["Center", freeX / 2, freeY],
+            ["20px 30%", 20, freeY * 0.3],
+        ];
+        for (const [label, x, y] of placements) {
+            const example = document.createElement("div");
+            example.className = "example";
+            const heading = document.createElement("h6");
+            heading.textContent = `Object-Position: ${label}`;
+            const crop = document.createElement("div");
+            crop.className = "crop";
+            crop.style.width = `${width}px`;
+            crop.style.height = `${height}px`;
+            const image = new Image();
+            image.src = "../../Screenshot/data/car.png";
+            image.style.width = `${imageWidth}px`;
+            image.style.height = `${imageHeight}px`;
+            image.style.left = `${x}px`;
+            image.style.top = `${y}px`;
+            crop.append(image);
+            example.append(heading, crop);
+            images.append(example);
+        }
+    }
+</script>

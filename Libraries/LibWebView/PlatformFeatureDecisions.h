@@ -33,6 +33,7 @@ struct BlocklistRule {
 WEBVIEW_API ReadonlySpan<BlocklistRule> blocklist_rules();
 
 struct FeatureOverrides {
+    HashTable<Feature> enabled;
     HashTable<Feature> disabled;
     // Overrides the blocklist and the disabled set, but not a missing capability or a dependency that is off.
     HashTable<Feature> force_enabled;
@@ -46,6 +47,7 @@ struct FeatureStatus {
         DisabledByUser,
         BlockedByDependency,
         FailedAtRuntime,
+        OffByDefault,
         // Not part of this build at all, so it is left out wherever features are listed.
         NotBuilt,
     };

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+    <link rel="match" href="../expected/animated-mask-image-repaints-on-advance-ref.html">
+    <style>
+        body {
+            margin: 0;
+        }
+
+        #target {
+            width: 160px;
+            height: 160px;
+            background: linear-gradient(90deg, red 0%, red 50%, green 50%, green 100%);
+            mask-repeat: no-repeat;
+            mask-size: 160px 160px;
+        }
+    </style>
+    <div id="target"></div>
+    <script src="../../Text/input/include.js"></script>
+    <script>
+        const gifURL = "../data/animated-mask-image.gif";
+
+        document
+            .getElementById("target")
+            .style.setProperty("mask-image", `linear-gradient(transparent, transparent), url("${gifURL}")`);
+
+        (async () => {
+            // Wait for the animation to start
+            await waitForImageAnimationState(gifURL, state => state.isAnimating);
+
+            // Wait until the next frame
+            await waitForImageAnimationState(gifURL, state => state.shownFrameIndex > 0);
+
+            // Take a screenshot - the mask image should have been invalidated and repainted.
+            document.documentElement.classList.remove("reftest-wait");
+        })();
+    </script>
+</html>

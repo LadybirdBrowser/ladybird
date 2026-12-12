@@ -46,10 +46,7 @@ pub struct FfiWindowServerSurface {
 /// The part of a presentable surface that the window server shows.
 pub enum WindowServerSurface {
     #[cfg(target_os = "macos")]
-    IOSurface {
-        surface: crate::window_server::IOSurface,
-        _owner: Option<CppObject>,
-    },
+    IOSurface(crate::window_server::IOSurface),
     #[cfg(windows)]
     SharedTexture(crate::window_server::SharedTexture),
     #[cfg(windows)]
@@ -63,11 +60,8 @@ impl WindowServerSurface {
     unsafe fn from_ffi(kind: WindowServerSurfaceKind, handle: *mut c_void, owner: Option<CppObject>) -> Option<Self> {
         #[cfg(target_os = "macos")]
         if kind == WindowServerSurfaceKind::IOSurface {
-            return Some(WindowServerSurface::IOSurface {
-                // SAFETY: The caller passes a live IOSurface.
-                surface: unsafe { crate::window_server::IOSurface::retain(handle) }?,
-                _owner: owner,
-            });
+            // SAFETY: The caller passes a live IOSurface.
+            return unsafe { crate::window_server::IOSurface::retain(handle) }.map(Self::IOSurface);
         }
         #[cfg(windows)]
         match kind {
@@ -87,7 +81,7 @@ impl WindowServerSurface {
     fn may_be_read_by_window_server(&self) -> bool {
         match *self {
             #[cfg(target_os = "macos")]
-            WindowServerSurface::IOSurface { ref surface, .. } => surface.is_in_use(),
+            WindowServerSurface::IOSurface(ref surface) => surface.is_in_use(),
             #[cfg(windows)]
             WindowServerSurface::SharedTexture(ref texture) => texture.may_be_read_by_window_server(),
             // The swap chain a surface is copied into is another surface.
@@ -146,7 +140,7 @@ impl PresentableSurface {
     pub fn io_surface(&self) -> Option<crate::window_server::IOSurfaceRef> {
         self.window_server_surface
             .as_ref()
-            .map(|WindowServerSurface::IOSurface { surface, .. }| surface.as_ptr())
+            .map(|WindowServerSurface::IOSurface(surface)| surface.as_ptr())
     }
 
     /// The texture the window server shows the surface from as it is, where it is one it can.

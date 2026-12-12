@@ -22,7 +22,7 @@ use crate::core::messages::display_list_timing_enabled;
 use crate::frame_inputs::FrameInputs;
 use crate::host::{ContextTimer, Host, PendingFrame};
 use crate::layer_plan::{LayerPlan, LayerPlanForFrame, PendingLayerPlan, StackPreparationTask};
-use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling};
+use crate::raster_host::{LiveContent, PaintingResources, RasterHost, SurfaceBlend, SurfaceSampling, parts_on_axis};
 use crate::remote_layers::ShowingLayer;
 use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
 use crate::surfaces::presentable_surface::PresentableSurface;
@@ -32,11 +32,11 @@ use layer_overlay::LayerOverlaySwitch;
 use layers::ContextLayers;
 use libcompositing_rust::display_list::commands::CompositorContextId;
 use libcompositing_rust::display_list::layers::SpaceToFrame;
+use libcompositing_rust::display_list::paint_source::{CompositeSteps, PaintSource};
 use libcompositing_rust::display_list::replay::{
-    CompositedContexts, CompositedInto, CompositingInsideEffects, NoCompositedContexts, ReplayCanvas, ReplayFrame,
-    ReplaySelection, ResolvedCompositedContext, composite_inside_effects, replay_display_list,
+    CompositedContextUnavailable, CompositedContexts, CompositedInto, NoCompositedContexts, ReplayFrame,
+    ReplaySelection, ResolvedCompositedContext,
 };
-use libcompositing_rust::host::FfiRasterPainter;
 use libcompositing_rust::ipc_types::Compositing_CompositorLayersDescription as CompositorLayersDescription;
 use libcompositing_rust::scrolling::DisplayList;
 use libcompositing_rust::time::{Duration, MonotonicTime};
@@ -77,6 +77,7 @@ impl NestedContexts for NoCompositedContexts {
 }
 
 /// What presenting a frame of a context works with besides the context's own state.
+#[derive(Clone)]
 pub struct PresentingEnvironment<'a> {
     pub context_id: CompositorContextId,
     /// The remote layer that shows the context, if one does.
@@ -852,20 +853,31 @@ impl ContextPresenting {
         self.painted_frame = None;
     }
 
-    pub fn composited_surface(&self) -> Option<ResolvedCompositedContext> {
-        let surface = self.surface_drawn_by_parent.as_ref()?;
-        let painted_frame = self.painted_frame.as_ref()?;
+    pub(crate) fn composited_surface(
+        &self,
+    ) -> Result<Option<(&Rc<PaintingSurface>, ResolvedCompositedContext)>, CompositedContextUnavailable> {
+        if self.viewport_size.is_empty() {
+            return Ok(None);
+        }
+        let surface = self
+            .surface_drawn_by_parent
+            .as_ref()
+            .ok_or(CompositedContextUnavailable)?;
+        let painted_frame = self.painted_frame.as_ref().ok_or(CompositedContextUnavailable)?;
         let content_rect = FloatRect::new(
             self.raster_translation.x,
             self.raster_translation.y,
             painted_frame.viewport_size.width as f32 * self.raster_scale.width,
             painted_frame.viewport_size.height as f32 * self.raster_scale.height,
         );
-        Some(ResolvedCompositedContext {
-            surface: surface.as_ffi().cast_mut().cast(),
-            content_rect,
-            held_content_rect: content_rect.intersected(rect_of_size(surface.size()).to_float()),
-        })
+        Ok(Some((
+            surface,
+            ResolvedCompositedContext {
+                surface: surface.as_ffi().cast_mut().cast(),
+                content_rect,
+                held_content_rect: content_rect.intersected(rect_of_size(surface.size()).to_float()),
+            },
+        )))
     }
 
     /// What a parent that draws the context tells its frames apart by: it changes with each frame queued, and each time
@@ -1437,7 +1449,7 @@ impl ContextPresenting {
             frame_inputs,
             frame_damage.layers,
         );
-        env.raster.flush(&surface);
+        env.raster.flush_surface_drawn_by_parent(&surface);
         self.surface_drawn_by_parent = Some(surface);
         self.presented_frame = Some(pending_frame.viewport_rect);
         self.pending_present_frame = None;
@@ -1456,12 +1468,18 @@ impl ContextPresenting {
         display_list: &Rc<DisplayList>,
         frame_inputs: &FrameInputs,
     ) {
+        let target_size = target.size();
+        if let Some(largest_side) = env.raster.largest_surface_side()
+            && (target_size.width > largest_side || target_size.height > largest_side)
+        {
+            self.paint_screenshot_in_parts(env, target, origin, display_list, frame_inputs, largest_side);
+            return;
+        }
         let frame = FrameToPaint {
             display_list,
             frame_inputs,
             updates_layer_overlay: false,
         };
-        let target_size = target.size();
         self.with_layered_paint_state(LayeredPaintState::of_screenshot(target_size, origin), |this| {
             let live_content = this.live_content(env, &frame);
             let pending_frame = PendingFrame::within(rect_of_size(target_size));
@@ -1487,6 +1505,45 @@ impl ContextPresenting {
             );
         });
         env.raster.flush(target);
+    }
+
+    /// Each part is painted as a screenshot of its own, together with an overlap on each side for effects at its edges.
+    fn paint_screenshot_in_parts(
+        &mut self,
+        env: &PresentingEnvironment<'_>,
+        target: &Rc<PaintingSurface>,
+        origin: IntPoint,
+        display_list: &Rc<DisplayList>,
+        frame_inputs: &FrameInputs,
+        part_side: i32,
+    ) {
+        let target_size = target.size();
+        let rows = parts_on_axis(target_size.height, part_side);
+        for (x, width, painted_x, painted_width) in parts_on_axis(target_size.width, part_side) {
+            for &(y, height, painted_y, painted_height) in &rows {
+                let painted_size = IntSize {
+                    width: painted_width,
+                    height: painted_height,
+                };
+                let Some(painted) = env
+                    .raster
+                    .create_surface(painted_size, Some(target), true, target.pixel_range())
+                else {
+                    continue;
+                };
+                let painted_origin = IntPoint {
+                    x: origin.x + painted_x,
+                    y: origin.y + painted_y,
+                };
+                self.paint_screenshot(env, &painted, painted_origin, display_list, frame_inputs);
+                env.raster.copy_pixels(
+                    target,
+                    &painted,
+                    IntRect::new(x - painted_x, y - painted_y, width, height),
+                    IntPoint { x, y },
+                );
+            }
+        }
     }
 
     /// Runs `paint` with the state that painting through the layers reads and changes swapped for `state`, and then
@@ -1610,14 +1667,10 @@ impl ContextPresenting {
         self.layers.tile_raster_scratch_surface_release_timer_fired();
     }
 
-    fn apply_raster_transform(&self, raster: &RasterHost, surface: &Rc<PaintingSurface>) {
-        apply_raster_transform(raster, surface, self.raster_scale, self.raster_translation);
-    }
-
     fn allows_lcd_text(&self, frame_inputs: &FrameInputs) -> bool {
         let tree = &frame_inputs.visual_context_tree;
         // LCD coverage follows the physical pixel grid.
-        self.backing_stores.publication() == StorePublication::Published
+        (self.backing_stores.publication() == StorePublication::Published || lcd_text_without_window())
             && !self.scales_frames_to_fit
             // A pinch from zoom 1 keeps the tiles it starts with, scaled, until it rasters at another scale.
             && frame_inputs.raster_scale == 1
@@ -1633,33 +1686,19 @@ impl ContextPresenting {
         target: &Rc<PaintingSurface>,
         frame_inputs: &FrameInputs,
     ) {
-        env.raster.paint(
-            env.context_id,
-            target,
-            PaintingResources::Overlays,
-            false,
-            None,
-            |painter| {
-                let start = painter.start;
-                frame_inputs.overlays.paint(&mut ReplayCanvas::new(painter, start));
-            },
-        );
+        if !frame_inputs.overlays.bounds.is_empty() {
+            frame_inputs.overlays.with_paint_source(|source| {
+                env.raster
+                    .paint(env.context_id, target, PaintingResources::Overlays, false, None, source);
+            });
+        }
         let Some(layer_overlay_frame) = self.layer_overlay.latest_frame() else {
             return;
         };
-        env.raster.paint(
-            env.context_id,
-            target,
-            PaintingResources::Overlays,
-            false,
-            None,
-            |painter| {
-                let start = painter.start;
-                layer_overlay_frame
-                    .records
-                    .paint(&mut ReplayCanvas::new(painter, start));
-            },
-        );
+        layer_overlay_frame.records.with_paint_source(|source| {
+            env.raster
+                .paint(env.context_id, target, PaintingResources::Overlays, false, None, source);
+        });
     }
 
     /// Until when the compositor layers overlay needs frames without anything else changing.
@@ -1673,35 +1712,12 @@ impl ContextPresenting {
     }
 }
 
-pub(crate) fn apply_raster_transform(
-    raster: &RasterHost,
-    surface: &Rc<PaintingSurface>,
-    scale: FloatSize,
-    translation: FloatPoint,
-) {
-    raster.translate(surface, translation.x, translation.y);
-    raster.scale(surface, scale.width, scale.height);
-}
-
-/// Has what is drawn into the surface next go through `raster_to_frame`, a scale and a translation.
-pub(crate) fn apply_raster_to_frame(
-    raster: &RasterHost,
-    surface: &Rc<PaintingSurface>,
-    raster_to_frame: AffineTransform,
-) {
-    debug_assert!(raster_to_frame.b() == 0.0 && raster_to_frame.c() == 0.0);
-    apply_raster_transform(
-        raster,
-        surface,
-        FloatSize {
-            width: raster_to_frame.a(),
-            height: raster_to_frame.d(),
-        },
-        FloatPoint {
-            x: raster_to_frame.e(),
-            y: raster_to_frame.f(),
-        },
-    );
+/// With `LADYBIRD_LCD_TEXT_WITHOUT_WINDOW` set, frames whose stores no window shows, as in a headless run, allow LCD text.
+fn lcd_text_without_window() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        std::env::var_os("LADYBIRD_LCD_TEXT_WITHOUT_WINDOW").is_some_and(|value| !value.is_empty() && value != "0")
+    })
 }
 
 pub(crate) fn replay_into(
@@ -1711,7 +1727,7 @@ pub(crate) fn replay_into(
     selection: ReplaySelection<'_>,
 ) {
     let scroll_offsets = frame.frame_inputs.presented_scroll_state_snapshot.device_offsets();
-    replay_with_scroll_offsets(env, target, frame, selection, scroll_offsets);
+    replay_with_scroll_offsets(env, target, frame, selection, scroll_offsets, None);
 }
 
 pub(crate) fn replay_with_scroll_offsets(
@@ -1720,6 +1736,7 @@ pub(crate) fn replay_with_scroll_offsets(
     frame: &FrameToPaint<'_>,
     selection: ReplaySelection<'_>,
     scroll_offsets: &[FloatPoint],
+    tile_origin: Option<[i32; 2]>,
 ) {
     let frame_inputs = frame.frame_inputs;
     let display_list = frame.display_list;
@@ -1727,72 +1744,54 @@ pub(crate) fn replay_with_scroll_offsets(
         display_list.compatible_visual_context_tree_structural_epoch(),
         frame_inputs.visual_context_tree.structural_epoch
     );
+    let source = PaintSource::List {
+        tree: &frame_inputs.visual_context_tree,
+        display_list: display_list.storage(),
+        root_group_color: display_list.root_group_color(),
+        frame: ReplayFrame {
+            scroll_offsets,
+            scrollbars: &frame_inputs.scrollbars,
+            time_ns: frame_inputs.painted_at.nanoseconds(),
+            composited_contexts: env.nested_contexts,
+        },
+        selection,
+    };
     env.raster.paint(
         env.context_id,
         target,
         PaintingResources::Page,
         selection.allows_lcd_text,
-        selection.gain_map_headroom,
-        |painter| {
-            let replay_frame = ReplayFrame {
-                scroll_offsets,
-                scrollbars: &frame_inputs.scrollbars,
-                time_ns: frame_inputs.painted_at.nanoseconds(),
-                composited_contexts: env.nested_contexts,
-            };
-            let storage = display_list.storage();
-            let tree = &frame_inputs.visual_context_tree;
-            replay_display_list(
-                tree,
-                storage,
-                display_list.root_group_color(),
-                &replay_frame,
-                selection,
-                painter.start,
-                painter,
-            );
-        },
+        tile_origin,
+        &source,
     );
 }
 
-/// Composites rasters of the frame into the target, which is what `composited_into` says, through `composite`, which
-/// enters the effects the compositor applies to them as a replay of the frame's list enters them.
+/// Composites rasters of the frame into the target, which is what `composited_into` says, through `steps`, which
+/// enter the effects the compositor applies to them as a replay of the frame's list enters them.
 pub(crate) fn composite_inside_effects_of_frame(
     env: &PresentingEnvironment<'_>,
     target: &Rc<PaintingSurface>,
     frame: &FrameToPaint<'_>,
     composited_into: CompositedInto,
-    composite: impl FnOnce(&mut CompositingInsideEffects<'_, '_, FfiRasterPainter>),
+    steps: &CompositeSteps,
 ) {
     let frame_inputs = frame.frame_inputs;
     let display_list = frame.display_list;
-    env.raster.paint(
-        env.context_id,
-        target,
-        PaintingResources::Page,
-        false,
-        None,
-        |painter| {
-            let replay_frame = ReplayFrame {
-                scroll_offsets: frame_inputs.presented_scroll_state_snapshot.device_offsets(),
-                scrollbars: &frame_inputs.scrollbars,
-                time_ns: frame_inputs.painted_at.nanoseconds(),
-                composited_contexts: env.nested_contexts,
-            };
-            let storage = display_list.storage();
-            let tree = &frame_inputs.visual_context_tree;
-            composite_inside_effects(
-                tree,
-                storage,
-                display_list.root_group_color(),
-                &replay_frame,
-                composited_into,
-                painter.start,
-                painter,
-                composite,
-            );
+    let source = PaintSource::Composite {
+        tree: &frame_inputs.visual_context_tree,
+        display_list: display_list.storage(),
+        root_group_color: display_list.root_group_color(),
+        frame: ReplayFrame {
+            scroll_offsets: frame_inputs.presented_scroll_state_snapshot.device_offsets(),
+            scrollbars: &frame_inputs.scrollbars,
+            time_ns: frame_inputs.painted_at.nanoseconds(),
+            composited_contexts: env.nested_contexts,
         },
-    );
+        composited_into,
+        steps,
+    };
+    env.raster
+        .paint(env.context_id, target, PaintingResources::Page, false, None, &source);
 }
 
 #[cfg(test)]

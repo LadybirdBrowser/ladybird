@@ -41,6 +41,7 @@ members = [
     "Libraries/RustAllocator",
     "Meta/Fuzzers/WasmParser",
     "Meta/RustBuildSupport",
+    "Services/Compositor/Renderer",
     "Services/Compositor/Rust",
     "Services/RequestServer/Rust",
     "Services/WebRTCClient",

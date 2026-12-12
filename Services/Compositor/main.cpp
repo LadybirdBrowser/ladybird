@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <Compositor/BackingStoreFactory.h>
 #include <Compositor/ConnectionFromClient.h>
 #include <Compositor/FontSkia.h>
@@ -11,6 +12,7 @@
 #include <Compositor/Sandbox.h>
 #include <Compositor/SkiaBackendContext.h>
 #include <Compositor/VideoFrameSkia.h>
+#include <LibCompositing/Types.h>
 #include <LibCore/ArgsParser.h>
 #include <LibCore/CrashHandler.h>
 #include <LibCore/EventLoop.h>
@@ -21,11 +23,30 @@
 #include <LibCore/ResourceImplementationFile.h>
 #include <LibCore/StatsLog.h>
 #include <LibCore/System.h>
+#include <LibGfx/Direct3DContext.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/GpuDeviceIdentity.h>
 #include <LibIPC/SingleServer.h>
 #include <LibMain/Main.h>
 #include <LibPlatformFeatures/ProcessFeatures.h>
+
+static Compositing::AdapterType adapter_type_from_rust(Compositor::RustFFI::FfiRendererAdapterType type)
+{
+    using Compositor::RustFFI::FfiRendererAdapterType;
+    switch (type) {
+    case FfiRendererAdapterType::Other:
+        return Compositing::AdapterType::Other;
+    case FfiRendererAdapterType::IntegratedGpu:
+        return Compositing::AdapterType::IntegratedGPU;
+    case FfiRendererAdapterType::DiscreteGpu:
+        return Compositing::AdapterType::DiscreteGPU;
+    case FfiRendererAdapterType::VirtualGpu:
+        return Compositing::AdapterType::VirtualGPU;
+    case FfiRendererAdapterType::Cpu:
+        return Compositing::AdapterType::CPU;
+    }
+    VERIFY_NOT_REACHED();
+}
 
 ErrorOr<int> ladybird_main(Main::Arguments arguments)
 {
@@ -61,7 +82,15 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     args_parser.add_option(gpu_device, "The GPU to paint on, as the presentation identifies it", "gpu-device", 0, "identity");
     StringView drm_format_modifiers;
     args_parser.add_option(drm_format_modifiers, "The DRM format modifiers the presentation can import from that GPU", "drm-format-modifiers", 0, "hex,...");
+    bool use_software_wgpu_adapter = false;
+    args_parser.add_option(use_software_wgpu_adapter, "With wgpu_painting, paint on the software adapter, which runs on the CPU", "wgpu-software-adapter");
+    bool use_hardware_wgpu_adapter = false;
+    args_parser.add_option(use_hardware_wgpu_adapter, "With wgpu_painting, paint on a GPU adapter also where GPU painting is off, as in tests", "wgpu-hardware-adapter");
+    bool wgpu_self_check = false;
+    args_parser.add_option(wgpu_self_check, "With wgpu_painting, check that wgpu still draws once the sandbox is in place", "wgpu-self-check");
     args_parser.parse(arguments);
+    if (use_software_wgpu_adapter && use_hardware_wgpu_adapter)
+        return Error::from_string_literal("--wgpu-software-adapter and --wgpu-hardware-adapter are mutually exclusive");
 
     auto stats_log = TRY(Core::StatsLog::create(stats_log_directory, "ladybird-gpu"sv));
 
@@ -127,7 +156,68 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     // Test results must not depend on which of Skia's raster pipelines the CPU that runs them gets.
     if (!enable_test_mode)
         Gfx::SkiaBackendContext::initialize_cpu_raster_for_this_cpu();
-    if (features.is_enabled(PlatformFeatures::Feature::GpuPainting))
+
+    Compositor::RustFFI::RendererGpuDevice* renderer_gpu_device = nullptr;
+    ScopeGuard destroy_renderer_gpu_device = [&] {
+        if (renderer_gpu_device)
+            Compositor::RustFFI::compositor_renderer_gpu_device_destroy(renderer_gpu_device);
+    };
+    if (features.is_enabled(PlatformFeatures::Feature::WgpuPainting)) {
+#if defined(USE_VULKAN) || defined(AK_OS_MACOS) || defined(USE_DIRECTX)
+        auto preferred_renderer_device = preferred_gpu_device;
+#    ifdef USE_DIRECTX
+        // The UI shows the frames through Direct3D on the adapter that it takes, so the renderer prefers that adapter.
+        if (!preferred_renderer_device.has_value()) {
+            if (auto adapter_luid = Gfx::default_dxgi_adapter_luid(); adapter_luid.has_value())
+                preferred_renderer_device = Gfx::GpuDeviceIdentity::from_direct3d_adapter_luid(*adapter_luid);
+        }
+#    endif
+        auto preferred_device_identity = preferred_renderer_device.has_value() ? preferred_renderer_device->bytes.bytes() : ReadonlyBytes {};
+        auto paints_on_software_adapter = use_software_wgpu_adapter || (!use_hardware_wgpu_adapter && !features.is_enabled(PlatformFeatures::Feature::GpuPainting));
+#    ifdef AK_OS_MACOS
+        // macOS has no software adapter, so tests paint on the GPU there.
+        if (enable_test_mode && !use_software_wgpu_adapter)
+            paints_on_software_adapter = false;
+#    endif
+        // Test mode and the software device keep them in shared memory.
+        auto shares_frames_in_gpu_memory = features.is_enabled(PlatformFeatures::Feature::GpuPainting) && !enable_test_mode && !paints_on_software_adapter;
+        renderer_gpu_device = Compositor::RustFFI::compositor_renderer_gpu_device_create(preferred_device_identity, paints_on_software_adapter, shares_frames_in_gpu_memory);
+        // FIXME: Remove the host painter fallback once the renderer can replace it.
+        if (!renderer_gpu_device && stats_log)
+            stats_log->event("skia_paints_without_wgpu_device"sv, {});
+#    ifdef USE_VULKAN_DMABUF_IMAGES
+        Compositor::RustFFI::FfiRendererVulkanDevice renderer_vulkan_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_vulkan_device(renderer_gpu_device, &renderer_vulkan_device)) {
+            if (Compositor::make_shared_gpu_backing_stores_on_renderer_device(renderer_vulkan_device))
+                warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
+            else
+                warnln("Compositor: The wgpu device cannot make images to share, so frames are presented from shared memory");
+        }
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_vulkan_device_of_video_frames(renderer_gpu_device, &renderer_vulkan_device))
+            Compositor::sample_video_surfaces_on_renderer_device(renderer_vulkan_device);
+#    endif
+#    ifdef USE_DIRECTX
+        Compositor::RustFFI::FfiRendererDirect3DDevice renderer_direct3d_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_direct3d_device(renderer_gpu_device, &renderer_direct3d_device)) {
+            Compositor::make_shared_gpu_backing_stores_on_renderer_device(renderer_direct3d_device);
+            warnln("Compositor: Frames are presented from GPU memory of the wgpu device");
+        }
+#    endif
+#    ifdef AK_OS_MACOS
+        Compositor::RustFFI::FfiRendererMetalDevice renderer_metal_device {};
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_metal_device(renderer_gpu_device, &renderer_metal_device)) {
+            Compositor::draw_stores_on_renderer_device(renderer_metal_device);
+            warnln("Compositor: Frames are presented from IOSurfaces that the wgpu device draws into");
+        }
+        if (renderer_gpu_device && Compositor::RustFFI::compositor_renderer_gpu_device_metal_device_of_video_frames(renderer_gpu_device, &renderer_metal_device))
+            Compositor::sample_video_surfaces_on_renderer_device(renderer_metal_device);
+#    endif
+#else
+        warnln("Compositor: Painting through wgpu is not done on this platform yet, so the Compositor paints without it");
+#endif
+    }
+
+    if (features.is_enabled(PlatformFeatures::Feature::GpuPainting) && !renderer_gpu_device)
         Gfx::SkiaBackendContext::initialize_gpu_backend(preferred_gpu_device);
     auto skia_backend_context = Gfx::SkiaBackendContext::the_main_thread_context();
 
@@ -146,10 +236,16 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     Optional<Gfx::DrmRenderNode> gpu_render_node;
 #ifdef USE_VULKAN_DMABUF_IMAGES
     // Hardware decoding only starts once the GPU it decodes on is named, which is only done when its frames can be imported.
-    if (skia_backend_context && features.is_enabled(PlatformFeatures::Feature::YCbCrImport) && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
-        gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
-        gpu_render_node = skia_backend_context->vulkan_context().render_node;
-        Compositor::allow_video_surface_import();
+    if (features.is_enabled(PlatformFeatures::Feature::YCbCrImport)) {
+        if (skia_backend_context && skia_backend_context->vulkan_context().can_sample_through_ycbcr_conversion) {
+            gpu_device_identity = skia_backend_context->vulkan_context().device_identity;
+            gpu_render_node = skia_backend_context->vulkan_context().render_node;
+            Compositor::allow_video_surface_import();
+        } else if (auto const* renderer_vulkan_context = Compositor::vulkan_context_for_video_surfaces()) {
+            gpu_device_identity = renderer_vulkan_context->device_identity;
+            gpu_render_node = renderer_vulkan_context->render_node;
+            Compositor::allow_video_surface_import();
+        }
     }
 #endif
 #ifdef AK_OS_MACOS
@@ -163,9 +259,28 @@ ErrorOr<int> ladybird_main(Main::Arguments arguments)
     }
 #endif
 
+    auto skia_painter = skia_backend_context ? Compositing::Painter::SkiaOnGPU : Compositing::Painter::SkiaOnCPU;
     auto client = TRY(IPC::take_over_accepted_client_from_system_server<Compositor::ConnectionFromClient>(
-        mach_server_name, move(skia_backend_context), enable_test_mode));
+        mach_server_name, move(skia_backend_context), renderer_gpu_device, enable_test_mode));
     client->async_gpu_device_reported(move(gpu_device_identity), gpu_render_node);
+
+    if (renderer_gpu_device) {
+        Compositor::RustFFI::compositor_renderer_gpu_device_adapter_info(renderer_gpu_device, client.ptr(),
+            [](void* context, ReadonlyBytes name, ReadonlyBytes backend, Compositor::RustFFI::FfiRendererAdapterType adapter_type, ReadonlyBytes driver, ReadonlyBytes driver_info) {
+                auto& client = *static_cast<Compositor::ConnectionFromClient*>(context);
+                client.async_painter_reported(Compositing::Painter::Wgpu, StringView { name }, StringView { backend },
+                    adapter_type_from_rust(adapter_type), StringView { driver }, StringView { driver_info });
+            });
+    } else {
+        client->async_painter_reported(skia_painter, ""sv, ""sv, Compositing::AdapterType::Other, ""sv, ""sv);
+    }
+
+    // The check runs again from the event loop, after the sandbox covers every thread.
+    if (renderer_gpu_device && wgpu_self_check) {
+        Core::deferred_invoke([renderer_gpu_device] {
+            Compositor::RustFFI::compositor_renderer_gpu_device_self_check_in_sandbox(renderer_gpu_device);
+        });
+    }
 
     if (stats_log)
         stats_log->start_sampling([](JsonObject& values) {

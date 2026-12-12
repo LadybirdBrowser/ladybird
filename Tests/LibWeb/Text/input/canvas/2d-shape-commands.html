@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<canvas id="canvas" width="200" height="200"></canvas>
+<script>
+    test(() => {
+        const context = document.getElementById("canvas").getContext("2d");
+        const turn = 2 * Math.PI;
+
+        // Prints the commands that `draw` records. A dump sends the commands that it prints to the compositor, so
+        // each dump holds only the commands since the dump before it.
+        function dump(title, draw) {
+            draw();
+            println(`${title}:`);
+            println(internals.dumpCanvasCommands());
+        }
+        internals.dumpCanvasCommands();
+
+        const shapes = {
+            "rect": path => path.rect(10, 20, 30, 40),
+            "round rect": path => path.roundRect(10, 20, 30, 40, [2, 4]),
+            "circle": path => path.arc(50, 50, 20, 0, turn),
+            "ellipse": path => path.ellipse(50, 60, 20, 10, 0.5, 1, 1 - turn, true),
+            "line": path => { path.moveTo(1, 2); path.lineTo(30, 40); },
+        };
+
+        for (const [name, build] of Object.entries(shapes)) {
+            dump(`${name}, filled and stroked`, () => {
+                context.beginPath();
+                build(context);
+                context.fill();
+                context.stroke();
+            });
+        }
+
+        dump("closed ellipse", () => {
+            context.beginPath();
+            context.ellipse(50, 60, 20, 10, 0, 0, turn);
+            context.closePath();
+            context.stroke();
+        });
+
+        dump("fillRect and strokeRect", () => {
+            context.fillRect(1, 2, 3, 4);
+            context.strokeRect(5, 6, 7, 8);
+        });
+
+        dump("each shape built and drawn under one transform", () => {
+            context.save();
+            context.transform(0, 2, -0.5, 0, 100, 50);
+            for (const build of Object.values(shapes)) {
+                context.beginPath();
+                build(context);
+                context.fill();
+            }
+            context.fillRect(1, 2, 3, 4);
+            context.restore();
+        });
+
+        dump("each shape drawn after the transform changed", () => {
+            for (const build of Object.values(shapes)) {
+                context.save();
+                context.scale(2, 0.5);
+                context.beginPath();
+                build(context);
+                context.restore();
+                context.stroke();
+            }
+            context.beginPath();
+            context.rect(10, 20, 30, 40);
+            context.translate(5, 0);
+            context.scale(1, 4);
+            context.fill();
+            context.resetTransform();
+        });
+
+        dump("a further segment ends the shape", () => {
+            context.beginPath();
+            context.rect(10, 20, 30, 40);
+            context.lineTo(5, 5);
+            context.fill();
+
+            context.beginPath();
+            context.rect(10, 20, 30, 40);
+            context.closePath();
+            context.fill();
+
+            context.beginPath();
+            context.arc(50, 50, 20, 0, turn);
+            context.moveTo(0, 0);
+            context.fill();
+
+            context.beginPath();
+            context.moveTo(1, 2);
+            context.lineTo(30, 40);
+            context.lineTo(50, 5);
+            context.stroke();
+
+            context.beginPath();
+            context.rect(1, 1, 2, 2);
+            context.rect(5, 5, 2, 2);
+            context.fill();
+        });
+
+        dump("paths that are not a shape from their first segment", () => {
+            context.beginPath();
+            context.arc(50, 50, 20, 0, 1);
+            context.fill();
+
+            context.beginPath();
+            context.moveTo(3, 3);
+            context.arc(50, 50, 20, 0, turn);
+            context.fill();
+
+            context.beginPath();
+            context.arc(50, 50, 0, 0, turn);
+            context.fill();
+
+            context.beginPath();
+            context.rect(10, 20, Infinity, 40);
+            context.fill();
+            context.fillRect(1, 2, NaN, 4);
+        });
+
+        dump("Path2D", () => {
+            const circle = new Path2D();
+            circle.arc(50, 50, 20, 0, turn);
+            context.fill(circle);
+            context.stroke(circle);
+            context.translate(10, 0);
+            context.fill(circle);
+            context.resetTransform();
+            context.fill(new Path2D(circle));
+
+            const sum = new Path2D();
+            sum.addPath(circle);
+            context.fill(sum);
+
+            circle.lineTo(0, 0);
+            context.fill(circle);
+
+            context.stroke(new Path2D("M 1 2 L 30 40"));
+        });
+
+        dump("strokes with dashes", () => {
+            context.lineWidth = 3;
+            context.setLineDash([4, 2]);
+            context.lineDashOffset = 1;
+            for (const build of Object.values(shapes)) {
+                context.beginPath();
+                build(context);
+                context.stroke();
+            }
+            context.strokeRect(5, 6, 7, 8);
+            context.setLineDash([]);
+            context.lineDashOffset = 0;
+            context.lineWidth = 1;
+        });
+
+        dump("clips", () => {
+            context.save();
+            for (const build of Object.values(shapes)) {
+                context.beginPath();
+                build(context);
+                context.clip();
+            }
+            const roundRect = new Path2D();
+            roundRect.roundRect(10, 20, 30, 40, 5);
+            context.clip(roundRect, "evenodd");
+            context.beginPath();
+            context.rect(0, 0, 100, 100);
+            context.rect(10, 10, 80, 80);
+            context.clip("evenodd");
+            context.fillRect(0, 0, 200, 200);
+            context.restore();
+        });
+
+        dump("fill rules", () => {
+            context.beginPath();
+            context.rect(10, 20, 30, 40);
+            context.fill("evenodd");
+            context.fill("nonzero");
+        });
+    });
+</script>

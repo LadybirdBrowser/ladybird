@@ -22,7 +22,8 @@ use crate::raster_host::SharedMemory;
 use crate::webgl::host::{ContextOptions, MappedMemory};
 use crate::webgl::replay::ReplayError;
 use libcompositing_rust::display_list::commands::CanvasId;
-use libcompositing_rust::display_list::replay::{ReplayFrame, ReplayPainter, ReplaySelection, replay_display_list};
+use libcompositing_rust::display_list::paint_source::PaintSource;
+use libcompositing_rust::display_list::replay::{ReplayFrame, ReplaySelection};
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
     CommitSynchronizedResize, CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer,
@@ -295,23 +296,24 @@ impl MessagesFromWebContent<'_> {
             return not_rasterized("Display list draws resources that were not staged for it");
         }
         let time_ns = self.now.nanoseconds();
-        let success = raster.rasterize_staged(client, token, |painter| {
-            let frame = ReplayFrame {
+        let (origin, selection) = match &inside_context {
+            Some((inside_context, clips_left_to_composite)) => (
+                inside_context.origin,
+                inside_context.replay_selection(clips_left_to_composite),
+            ),
+            None => (FloatPoint::default(), ReplaySelection::default()),
+        };
+        let source = PaintSource::List {
+            tree: &tree,
+            display_list: &storage,
+            root_group_color,
+            frame: ReplayFrame {
                 scroll_offsets: &scroll_offsets,
                 ..ReplayFrame::unscrolled(time_ns)
-            };
-            let mut start = painter.start;
-            let selection = match &inside_context {
-                Some((inside_context, clips_left_to_composite)) => {
-                    start.matrix = inside_context.canvas_matrix();
-                    painter.set_matrix(&start.matrix);
-                    inside_context.replay_selection(clips_left_to_composite)
-                }
-                None => ReplaySelection::default(),
-            };
-            replay_display_list(&tree, &storage, root_group_color, &frame, selection, start, painter);
-        });
-        Ok(success)
+            },
+            selection,
+        };
+        Ok(raster.rasterize_staged(client, token, origin, &source))
     }
 }
 
@@ -351,7 +353,8 @@ impl DisplayListUpdateReceiver for MessagesFromWebContent<'_> {
     }
 
     fn context_holds_fonts(&self, context: CompositorContextId, fonts: &[u64]) -> bool {
-        self.core.raster().context_holds_fonts(context, fonts)
+        // NB: The wgpu painter skips a run whose font is missing and paints the rest, so a list that draws one is kept.
+        self.core.raster().composition().is_some() || self.core.raster().context_holds_fonts(context, fonts)
     }
 
     fn take_registered_image_frames(&self, context: CompositorContextId, frames: &[u64]) -> bool {
@@ -719,6 +722,21 @@ impl compositor_web_content_server::Stub for MessagesFromWebContent<'_> {
     ) -> Result<ReadBackCanvas2dPixelsResponse, Misbehavior> {
         let pixels = self.map_shared_memory(message.pixels)?;
         let size = pixels.and_then(|pixels| {
+            // SAFETY: The mapping holds as many writable bytes, which nothing else touches while WebContent waits for the
+            // answer.
+            let bytes = unsafe { ak::slice_from_raw_parts_mut(pixels.as_ptr(), pixels.len()) };
+            let native = self.core.canvas_2d_contexts().read_back(
+                self.client_id,
+                self.core.raster(),
+                message.canvas_id,
+                message.rect,
+                message.alpha_type,
+                message.color_space,
+                bytes,
+            );
+            if let Some(result) = native {
+                return result;
+            }
             self.core.raster().read_back_canvas_2d_pixels(
                 self.client_id.0,
                 message.canvas_id,

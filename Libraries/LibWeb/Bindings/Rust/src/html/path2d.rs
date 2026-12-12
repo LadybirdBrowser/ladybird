@@ -9,12 +9,12 @@
 use core::cell::RefCell;
 
 use ak::Utf16String;
-use libgfx_rust::path::Path;
 use libjs_rust::api::Trace;
 
 use super::canvas_path::{
     self, UnrestrictedDoubleOrDOMPointInitOrUnrestrictedDoubleOrDOMPointInitSequence, round_rect_radii,
 };
+use super::path_with_shape::{PathEdit, PathWithShape};
 use crate::bindings::WebIdlResult;
 use crate::bindings::interface::{Ref, Wrappable};
 use crate::bindings::world::BrandedCallContext;
@@ -29,7 +29,7 @@ pub(crate) enum Path2DOrDOMString {
 #[derive(Trace)]
 pub(crate) struct Path2D {
     #[gc(untraced)]
-    path: RefCell<Path>,
+    path: RefCell<PathWithShape>,
 }
 
 impl Wrappable for Path2D {}
@@ -48,20 +48,20 @@ impl Path2D {
     /// # Safety
     ///
     /// Nothing may change the path while the reference is in use.
-    pub(crate) unsafe fn path_unguarded(&self) -> &Path {
+    pub(crate) unsafe fn path_unguarded(&self) -> &PathWithShape {
         // SAFETY: The caller keeps the path from changing while it reads it.
         unsafe { self.path.try_borrow_unguarded() }.expect("nothing changes the path meanwhile")
     }
 
-    fn build<R>(&self, function: impl FnOnce(&mut Path) -> R) -> R {
-        function(&mut self.path.borrow_mut())
+    fn build<R>(&self, function: impl FnOnce(&mut PathEdit) -> R) -> R {
+        self.path.borrow_mut().edit(function)
     }
 
     /// https://html.spec.whatwg.org/multipage/canvas.html#dom-path2d
     pub(crate) fn construct(_: &BrandedCallContext<'_>, path: Option<Path2DOrDOMString>) -> WebIdlResult<Self> {
         // 1. Let output be a new Path2D object.
         let output = Self {
-            path: RefCell::new(Path::new()),
+            path: RefCell::new(PathWithShape::default()),
         };
 
         // 2. If path is not given, then return output.
@@ -88,7 +88,7 @@ impl Path2D {
             let xy = svg_path.last_point();
 
             // 6. Add all the subpaths, if any, from svgPath to output.
-            output.path.replace(svg_path);
+            output.path.replace(PathWithShape::from_path(svg_path));
 
             // 7. Create a new subpath in output with (x, y) as the only point in the subpath.
             output.build(|path| canvas_path::move_to(path, xy.x, xy.y));
@@ -108,7 +108,7 @@ impl Path2D {
         // The addPath(path, transform) method, when invoked on a Path2D object a, must run these steps:
 
         // 1. If the Path2D object path has no subpaths, then return.
-        if path.path.borrow().is_empty() {
+        if path.path.borrow().path().is_empty() {
             return Ok(());
         }
 
@@ -123,7 +123,11 @@ impl Path2D {
 
         // 4. Create a copy of all the subpaths in path. Let c be this copy.
         // 5. Transform all the coordinates and lines in c by the transform matrix matrix.
-        let copy = path.path.borrow().copy_transformed(matrix.to_affine_transform().values);
+        let copy = path
+            .path
+            .borrow()
+            .path()
+            .copy_transformed(matrix.to_affine_transform().values);
 
         // 6. Let (x, y) be the last point in the last subpath of c.
         let xy = copy.last_point();

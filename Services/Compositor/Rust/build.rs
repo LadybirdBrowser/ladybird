@@ -54,6 +54,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     // An ak::Span is laid out as an AK ReadonlySpan, which C++ passes it as.
     for (rust_name, cpp_name) in [
         ("Span", "AK::ReadonlySpan"),
+        ("SpanMut", "AK::Span"),
+        ("ExportFormat", "Gfx::ExportFormat"),
         ("Color", "Gfx::Color"),
         ("CornerRadii", "Gfx::CornerRadii"),
         ("FloatPoint", "Gfx::FloatPoint"),
@@ -87,6 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // The surfaces are the C++ classes that stand for them, and the C++ declares the rest, so they are only named.
     config.export.exclude.extend(
         [
+            "ExportFormat",
             "PaintingSurface",
             "PresentableSurface",
             "WeakPresentableSurface",
@@ -100,6 +103,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         [
             "AK/Span.h",
             "Compositor/PaintingSurface.h",
+            "LibGfx/ExportFormat.h",
             "Compositor/PresentableSurface.h",
             "LibCompositing/DisplayList/ContextRef.h",
             "LibCompositing/DisplayList/DisplayListCommandsGenerated.h",
@@ -131,7 +135,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         "src/core/presenting.rs",
         "src/core/mod.rs",
         "src/backing_stores.rs",
+        "src/color_spaces/mod.rs",
+        "src/color_spaces/pixels.rs",
         "src/cpp_object.rs",
+        "src/surfaces/gpu_composition.rs",
         "src/surfaces/painting_surface.rs",
         "src/surfaces/presentable_surface.rs",
         "src/webgl/host.rs",

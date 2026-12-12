@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<canvas width="120" height="120" style="display: block; width: 100px; height: 100px"></canvas>
+<script>
+    internals.setBrowserZoom(1.2);
+
+    const image = new Image();
+    image.src = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAABkCAIAAADITs03AAAAEklEQVQY02P4z8DAxDCKBwsGACnPAcZhKteIAAAAAElFTkSuQmCC";
+    image.decode().then(() => {
+        const strip = document.createElement("canvas");
+        strip.width = 100;
+        strip.height = 102;
+        // The source is solid red. Add transparent rows for filtering at its top and bottom.
+        strip.getContext("2d").drawImage(image, 0, 1, 100, 100);
+
+        const context = document.querySelector("canvas").getContext("2d");
+        context.scale(1.2, 1.2);
+        context.drawImage(strip, 0, -1);
+        document.documentElement.classList.remove("reftest-wait");
+    });
+</script>

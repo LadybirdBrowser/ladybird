@@ -7,13 +7,19 @@
 //! Works out what a tile holds over a part of its cell from its records, without rastering it.
 
 use super::{
-    KeyedTile, LayerBoundToListAndGeometry, LayerTileKeys, TileKeyingOfList, TileKeyingOfRasterSpace, TileReplayItem,
+    KeyedTile, LayerBoundToListAndGeometry, LayerTileKeys, PlacedRecordRange, TileKeyingOfList,
+    TileKeyingOfRasterSpace, TileReplayItem,
 };
-use crate::display_list::commands::{ClipMode, ClipNodeIndex, ContextRef, EffectNodeIndex};
+use crate::display_list::builder::read_command;
+use crate::display_list::commands::{
+    ClipMode, ClipNodeIndex, ContextRef, DisplayListCommandHeader, DisplayListCommandType, DisplayListDataSpan,
+    EffectNodeIndex, PaintConicGradient, PaintLinearGradient, PaintRadialGradient,
+};
 use crate::display_list::effect_geometry::nearest_effects_at_or_above_where;
+use crate::display_list::storage::ChunkIndexInList;
 use crate::display_list::window_server_placement::RoundedRect;
 use crate::visual_context::{ClipData, ClipNode, ClipNodeData, EffectNodeData, SpatialNodeTransforms};
-use libgfx_rust::{Color, CompositingAndBlendingOperator, FloatRect, IntRect};
+use libgfx_rust::{Color, CompositingAndBlendingOperator, CornerRadii, FloatRect, IntRect};
 use std::collections::HashSet;
 
 /// What a tile holds over a part of its cell, as its records tell without rastering it.
@@ -64,6 +70,72 @@ struct WhatLeavesAreaOfTileUnclipped {
 enum WhatOneFillDoesWithinArea {
     DrawsNothing,
     CoversItWith(Color),
+    /// Covers every pixel with an opaque color, which is not one color, as a gradient whose stops are all opaque does.
+    CoversItOpaquely,
+}
+
+/// The rect of a finite, nonempty source-over gradient whose stops are all opaque. None for any other record.
+fn rect_of_opaque_gradient(header: &DisplayListCommandHeader, payload: &[u8]) -> Option<IntRect> {
+    let (rect, stops, operator, numbers) = match header.command_type {
+        DisplayListCommandType::PaintLinearGradient => {
+            let gradient = read_command::<PaintLinearGradient>(payload);
+            if gradient.repeat_length.is_nan() || gradient.repeat_length <= 0.0 {
+                return None;
+            }
+            (
+                gradient.gradient_rect,
+                gradient.color_stops,
+                gradient.compositing_and_blending_operator,
+                [
+                    gradient.gradient_angle,
+                    gradient.first_stop_position,
+                    gradient.repeat_length,
+                ],
+            )
+        }
+        DisplayListCommandType::PaintRadialGradient => {
+            let gradient = read_command::<PaintRadialGradient>(payload);
+            if gradient.size.width <= 0 || gradient.size.height <= 0 {
+                return None;
+            }
+            (
+                gradient.rect,
+                gradient.color_stops,
+                gradient.compositing_and_blending_operator,
+                [0.0; 3],
+            )
+        }
+        DisplayListCommandType::PaintConicGradient => {
+            let gradient = read_command::<PaintConicGradient>(payload);
+            if gradient.repeat_length.is_nan() || gradient.repeat_length <= 0.0 {
+                return None;
+            }
+            (
+                gradient.rect,
+                gradient.color_stops,
+                gradient.compositing_and_blending_operator,
+                [
+                    gradient.start_angle,
+                    gradient.first_stop_position,
+                    gradient.repeat_length,
+                ],
+            )
+        }
+        _ => return None,
+    };
+    let span = |span: DisplayListDataSpan| payload.get(span.offset as usize..(span.offset + span.size) as usize);
+    let colors = span(stops.colors)?.as_chunks::<4>().0;
+    let positions = span(stops.positions)?.as_chunks::<4>().0;
+    let every_stop_is_opaque = !colors.is_empty()
+        && colors
+            .iter()
+            .all(|color| Color(u32::from_ne_bytes(*color)).alpha() == 255);
+    let is_placed_by_finite_numbers = numbers.iter().all(|number| number.is_finite())
+        && positions
+            .iter()
+            .all(|position| f32::from_ne_bytes(*position).is_finite());
+    (every_stop_is_opaque && is_placed_by_finite_numbers && operator == CompositingAndBlendingOperator::Normal)
+        .then_some(rect)
 }
 
 impl RoundedRect {
@@ -219,7 +291,11 @@ impl TileKeyingOfRasterSpace<'_> {
             return None;
         };
         let range = bound_layer.placed_record_range(chunk_index, range_index);
-        let fill = range.device_aligned_fill.as_ref()?;
+        let Some(fill) = range.device_aligned_fill.as_ref() else {
+            return self
+                .opaque_gradient_covers_area(chunk_index, range, area_in_device_pixels, known)
+                .then_some(WhatOneFillDoesWithinArea::CoversItOpaquely);
+        };
         // The inner rect's corners curve only within the outer rect's corners.
         let area_is_inside_unfilled_inner_rect = fill.rect.covers(area_in_device_pixels)
             && fill
@@ -238,6 +314,36 @@ impl TileKeyingOfRasterSpace<'_> {
             && fill.draws_recorded_color_with_source_over
             && self.context_applies_no_clip_or_effect_within(range.context, area_in_device_pixels, known))
         .then_some(WhatOneFillDoesWithinArea::CoversItWith(fill.color))
+    }
+
+    /// Whether the range is one gradient whose stops are all opaque, which covers the area with source-over, without a
+    /// clip or an effect there.
+    fn opaque_gradient_covers_area(
+        &self,
+        chunk_index: ChunkIndexInList,
+        range: &PlacedRecordRange,
+        area_in_device_pixels: FloatRect,
+        known: &mut WhatLeavesAreaOfTileUnclipped,
+    ) -> bool {
+        if range.end_record_index.0 != range.first_record_index.0 + 1 {
+            return false;
+        }
+        let chunk = self.list.display_list.chunk(chunk_index);
+        let (header, payload) = chunk.record_at(chunk.record_table().record(range.first_record_index).offset);
+        if header.inline_clip_count != 0 || header.has_inline_transform {
+            return false;
+        }
+        let Some(rect) = rect_of_opaque_gradient(&header, payload) else {
+            return false;
+        };
+        RoundedRect::device_aligned_of(
+            &self.geometry.world,
+            range.context.spatial,
+            rect.to_float(),
+            &CornerRadii::default(),
+        )
+        .is_some_and(|rect| rect.covers(area_in_device_pixels))
+            && self.context_applies_no_clip_or_effect_within(range.context, area_in_device_pixels, known)
     }
 
     fn item_can_lower_destination_alpha(
@@ -292,6 +398,7 @@ impl TileKeyingOfRasterSpace<'_> {
             ) {
                 Some(WhatOneFillDoesWithinArea::DrawsNothing) => coverage,
                 Some(WhatOneFillDoesWithinArea::CoversItWith(color)) => coverage.under_plain_fill_of(color),
+                Some(WhatOneFillDoesWithinArea::CoversItOpaquely) => TileCoverage::Opaque,
                 None => coverage
                     .under_content_other_than_plain_fill(self.item_can_lower_destination_alpha(bound_layer, item)),
             };

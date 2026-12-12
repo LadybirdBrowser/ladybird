@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <Compositor/BackingStoreFactory.h>
 #include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/PresentableSurface.h>
 #include <Compositor/SkiaBackendContext.h>
@@ -49,14 +50,9 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_for_st
 }
 
 #ifdef AK_OS_MACOS
-NonnullRefPtr<PresentableSurface> PresentableSurface::create_over_iosurface(NonnullRefPtr<Gfx::PaintingSurface> painting_surface, Gfx::PaintingSurface::Origin origin, Gfx::SharedImageBuffer const& buffer, OwnPtr<Gfx::SharedImageBuffer> owned_buffer)
+NonnullRefPtr<PresentableSurface> PresentableSurface::create_over_iosurface(NonnullRefPtr<Gfx::PaintingSurface> painting_surface, Gfx::PaintingSurface::Origin origin, Gfx::SharedImageBuffer const& buffer)
 {
-    RustFFI::FfiCppObject owner {};
-    if (owned_buffer) {
-        owner.object = owned_buffer.leak_ptr();
-        owner.destroy = [](void* buffer) { (void)adopt_own(*static_cast<Gfx::SharedImageBuffer*>(buffer)); };
-    }
-    return create_with_window_server_surface(move(painting_surface), origin, { .kind = RustFFI::WindowServerSurfaceKind::IOSurface, .handle = buffer.iosurface_handle().core_foundation_pointer(), .owner = owner });
+    return create_with_window_server_surface(move(painting_surface), origin, { .kind = RustFFI::WindowServerSurfaceKind::IOSurface, .handle = buffer.iosurface_handle().core_foundation_pointer(), .owner = {} });
 }
 
 ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_over_new_iosurface(Gfx::IntSize size, RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context, Gfx::PixelRange pixel_range)
@@ -68,7 +64,8 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurface::try_create_over_n
         ? TRY(Gfx::PaintingSurface::create_from_shared_image_buffer(*buffer, *skia_backend_context))
         : Gfx::PaintingSurface::wrap_bitmap(*buffer->bitmap());
     auto const& buffer_of_surface = *buffer;
-    return create_over_iosurface(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, buffer_of_surface, move(buffer));
+    painting_surface->adopt_shared_buffer(move(buffer));
+    return create_over_iosurface(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft, buffer_of_surface);
 }
 #endif
 
@@ -200,13 +197,15 @@ ErrorOr<NonnullRefPtr<PresentableSurface>> PresentableSurfacePool::create_surfac
 #ifdef AK_OS_MACOS
     if (gpu_can_hold_surface_as_one_texture)
         return PresentableSurface::try_create_over_new_iosurface(size, skia_backend_context, pixel_range);
+    if (!skia_backend_context && makes_shared_gpu_backing_stores_on_renderer_device())
+        return PresentableSurface::try_create_over_new_iosurface(size, nullptr, pixel_range);
 #elif defined(USE_DIRECTX)
     if (pixel_range == Gfx::PixelRange::Standard && gpu_can_hold_surface_as_one_texture)
         return create_surface_shown_by_window_server(size, *skia_backend_context);
 #endif
     if (pixel_range == Gfx::PixelRange::Extended)
         return Error::from_string_literal("No window server surface for extended-range tiles");
-    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context));
+    auto painting_surface = TRY(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, skia_backend_context, {}, Gfx::PaintingSurface::TextAntialiasing::Grayscale, Gfx::PixelRange::Standard, Gfx::PaintingSurface::HostView::Deferred));
     return PresentableSurface::create(move(painting_surface), Gfx::PaintingSurface::Origin::TopLeft);
 }
 

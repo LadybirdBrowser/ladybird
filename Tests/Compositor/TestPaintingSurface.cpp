@@ -51,8 +51,8 @@ TEST_CASE(stroke_then_blend_layer_on_gpu_surface)
     }
 
     Gfx::IntSize size { 200, 100 };
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
-    auto& canvas = surface->canvas();
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
+    auto& canvas = surface->host_canvas();
     canvas.clear(SK_ColorBLACK);
 
     Gfx::IntRect box_rect { 120, 20, 60, 60 };
@@ -76,7 +76,7 @@ TEST_CASE(stroke_then_blend_layer_on_gpu_surface)
     canvas.restore();
 
     auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size));
-    surface->read_into_bitmap(*bitmap);
+    surface->read_pixels(*bitmap);
 
     EXPECT_EQ(count_red_pixels(*bitmap, box_rect), box_rect.width() * box_rect.height());
     EXPECT(count_red_pixels(*bitmap, { 26, 26, 48, 48 }) > 0);
@@ -87,7 +87,7 @@ TEST_CASE(flush_surface_skia_allocated)
     // Only a surface wrapping an image shared with another process is presented when flushed. One Skia allocated
     // itself has no memory to present if allocating it failed during the flush, so it is flushed and read back.
 
-    auto cpu_surface = Gfx::PaintingSurface::create_with_size({ 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied);
+    auto cpu_surface = MUST(Gfx::PaintingSurface::try_create_with_size({ 1, 1 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied));
     EXPECT(!cpu_surface->wraps_shared_image());
 
     auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
@@ -97,18 +97,18 @@ TEST_CASE(flush_surface_skia_allocated)
     }
 
     Gfx::IntSize size { 20, 10 };
-    auto surface = Gfx::PaintingSurface::create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size(size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
     EXPECT(!surface->wraps_shared_image());
 
     bool flushed = false;
-    surface->canvas().clear(SK_ColorRED);
+    surface->host_canvas().clear(SK_ColorRED);
     context->flush_and_submit_async(*surface, [&] { flushed = true; });
-    surface->canvas().clear(SK_ColorRED);
+    surface->host_canvas().clear(SK_ColorRED);
     context->flush_and_submit(*surface);
     EXPECT(flushed);
 
     auto bitmap = MUST(Gfx::Bitmap::create(Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, size));
-    surface->read_into_bitmap(*bitmap);
+    surface->read_pixels(*bitmap);
     EXPECT_EQ(count_red_pixels(*bitmap, { {}, size }), size.width() * size.height());
 }
 
@@ -130,8 +130,8 @@ TEST_CASE(lost_gpu_context_child)
     auto context = Gfx::SkiaBackendContext::create_independent_gpu_backend();
     if (!context)
         _exit(77);
-    auto surface = Gfx::PaintingSurface::create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context);
-    surface->canvas().clear(SK_ColorRED);
+    auto surface = MUST(Gfx::PaintingSurface::try_create_with_size({ 4, 4 }, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, context));
+    surface->host_canvas().clear(SK_ColorRED);
     context->sk_context()->abandonContext();
     if (*kind == "synchronous"sv)
         context->flush_and_submit(*surface);

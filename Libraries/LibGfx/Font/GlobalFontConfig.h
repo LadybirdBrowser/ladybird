@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Utf16FlyString.h>
+#include <LibGfx/Font/FontRenderingOptions.h>
 #include <fontconfig/fontconfig.h>
 
 namespace AK {
@@ -18,27 +19,6 @@ class NeverDestroyed;
 
 namespace Gfx {
 
-enum class FontHintingStyle {
-    None,
-    Slight,
-    Normal,
-    Full,
-};
-
-enum class FontSubpixelOrder {
-    None,
-    RGB,
-    BGR,
-    VerticalRGB,
-    VerticalBGR,
-};
-
-struct FontRenderingOptions {
-    FontHintingStyle hinting_style { FontHintingStyle::Normal };
-    bool force_autohinting { false };
-    bool allows_lcd_text { false };
-};
-
 // The FC_SLANT value for a slope of 0 for upright, 1 for italic or 2 for oblique.
 int fontconfig_slant(u8 slope);
 
@@ -49,6 +29,7 @@ public:
 
     FontRenderingOptions rendering_options_for_font(Utf16FlyString const& family, float pixel_size, u16 weight, u8 slope);
     FontSubpixelOrder subpixel_order() const;
+    FontLcdFilter lcd_filter() const;
 
 private:
     friend class AK::NeverDestroyed<GlobalFontConfig>;

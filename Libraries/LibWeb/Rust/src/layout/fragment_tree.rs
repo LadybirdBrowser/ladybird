@@ -168,6 +168,8 @@ pub(crate) struct SvgPayload {
 
 pub(crate) struct CommittedSvgPath {
     pub(crate) path: libgfx_rust::path::Path,
+    /// The simple shape that the path is, if it is one, in the same coordinates.
+    pub(crate) shape: Option<crate::painting::display_list::path_shape::Shape>,
     latest_stroke_outline: std::sync::Mutex<Option<StrokeOutline>>,
 }
 
@@ -177,9 +179,13 @@ struct StrokeOutline {
 }
 
 impl CommittedSvgPath {
-    pub(crate) fn new(path: libgfx_rust::path::Path) -> Self {
+    pub(crate) fn new(
+        path: libgfx_rust::path::Path,
+        shape: Option<crate::painting::display_list::path_shape::Shape>,
+    ) -> Self {
         Self {
             path,
+            shape,
             latest_stroke_outline: std::sync::Mutex::new(None),
         }
     }

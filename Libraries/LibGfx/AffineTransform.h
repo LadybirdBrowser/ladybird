@@ -73,6 +73,9 @@ public:
     AffineTransform& skew_radians(float x_radians, float y_radians);
     AffineTransform& multiply(AffineTransform const&);
 
+    // The transform that undoes this one, or nothing where this one collapses the plane to a line or a point.
+    Optional<AffineTransform> inverse() const;
+
     Matrix<4, float> to_matrix() const;
 
 private:

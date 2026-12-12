@@ -4,13 +4,17 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/AnyOf.h>
+#include <AK/Array.h>
 #include <AK/Atomic.h>
 #include <AK/Math.h>
 #include <AK/NeverDestroyed.h>
+#include <AK/Once.h>
 #include <AK/ScopeGuard.h>
 #include <AK/TypeCasts.h>
 #include <Compositor/FontSkia.h>
 #include <LibGfx/Font/Font.h>
+#include <LibGfx/Font/FontTable.h>
 #include <LibGfx/RasterizerData.h>
 
 #include <core/SkData.h>
@@ -24,6 +28,7 @@
 #include <ports/SkFontMgr_empty.h>
 
 #if defined(USE_FONTCONFIG)
+#    include <LibCore/Environment.h>
 #    include <LibGfx/Font/GlobalFontConfig.h>
 #endif
 
@@ -214,13 +219,21 @@ sk_sp<SkTypeface> typeface_with_variations(Gfx::Font const& font)
 
 }
 
+static bool has_color_glyph_tables(Gfx::Typeface const& typeface)
+{
+    auto* face = typeface.harfbuzz_typeface();
+    return any_of(Array { "COLR", "CBDT", "sbix", "SVG " }, [&](char const* tag) { return Gfx::face_has_table(face, Gfx::FourCC { tag }); });
+}
+
 // What the compositor keeps with each font.
 struct Gfx::FontRasterizerData final : public Gfx::RasterizerData {
     explicit FontRasterizerData(Font const& font)
-        : typeface(typeface_with_variations(font))
+        : has_color_glyphs(has_color_glyph_tables(font.typeface()))
     {
     }
 
+    bool has_color_glyphs { false };
+    OnceFlag typeface_once;
     sk_sp<SkTypeface> typeface;
 #if defined(USE_FONTCONFIG)
     // A font is drawn at one scale most of the time, and fontconfig's answer is a pure function of the family, the
@@ -239,6 +252,9 @@ Gfx::FontRasterizerData& font_data(Gfx::Font const& font)
 #if defined(USE_FONTCONFIG)
 Gfx::FontRenderingOptions rendering_options(Gfx::Font const& font, float scale, Gfx::FontRasterizerData& data)
 {
+    if (s_use_test_font_rendering)
+        return { .hinting_style = Gfx::FontHintingStyle::Normal, .force_autohinting = false, .allows_lcd_text = false };
+
     auto& memo = data.rendering_options_memo;
     auto value = memo.load(AK::MemoryOrder::memory_order_relaxed);
     if ((value & rendering_options_memo_holds_answer) != 0 && bit_cast<float>(static_cast<u32>(value >> 32)) == scale) {
@@ -264,27 +280,52 @@ void set_font_rasterizer(FontRasterizer rasterizer)
     s_font_rasterizer = rasterizer;
 }
 
+FontRasterizer font_rasterizer()
+{
+    return s_font_rasterizer;
+}
+
 void use_test_font_rendering()
 {
     s_use_test_font_rendering = true;
 }
 
-#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
-static SkPixelGeometry configured_pixel_geometry()
+#if defined(USE_FONTCONFIG)
+// Fontconfig's LCD settings can depend on the desktop, which helper processes are not told.
+// LADYBIRD_LCD_TEXT_WITHOUT_WINDOW supplies the subpixel order where fontconfig gives none.
+static Gfx::FontSubpixelOrder subpixel_order_without_window()
 {
-    switch (Gfx::GlobalFontConfig::the().subpixel_order()) {
-    case Gfx::FontSubpixelOrder::None:
-        return kUnknown_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::RGB:
-        return kRGB_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::BGR:
-        return kBGR_H_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalRGB:
-        return kRGB_V_SkPixelGeometry;
-    case Gfx::FontSubpixelOrder::VerticalBGR:
-        return kBGR_V_SkPixelGeometry;
-    }
-    VERIFY_NOT_REACHED();
+    static auto const order = [] {
+        auto value = Core::Environment::get("LADYBIRD_LCD_TEXT_WITHOUT_WINDOW"sv);
+        if (!value.has_value() || value->is_empty() || *value == "0"sv)
+            return Gfx::FontSubpixelOrder::None;
+        if (*value == "bgr"sv)
+            return Gfx::FontSubpixelOrder::BGR;
+        if (*value == "vrgb"sv)
+            return Gfx::FontSubpixelOrder::VerticalRGB;
+        if (*value == "vbgr"sv)
+            return Gfx::FontSubpixelOrder::VerticalBGR;
+        return Gfx::FontSubpixelOrder::RGB;
+    }();
+    return order;
+}
+
+bool font_draws_lcd_text(Gfx::Font const& font, float scale)
+{
+    return font_rendering_options(font, scale).allows_lcd_text || subpixel_order_without_window() != Gfx::FontSubpixelOrder::None;
+}
+#endif
+
+#if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
+Gfx::FontSubpixelOrder lcd_subpixel_order()
+{
+    if (s_use_test_font_rendering)
+        return Gfx::FontSubpixelOrder::None;
+    static auto const order = [] {
+        auto order = Gfx::GlobalFontConfig::the().subpixel_order();
+        return order == Gfx::FontSubpixelOrder::None ? subpixel_order_without_window() : order;
+    }();
+    return order;
 }
 #endif
 
@@ -292,10 +333,10 @@ SkSurfaceProps skia_text_surface_properties(u32 flags, [[maybe_unused]] bool all
 {
     auto geometry = kUnknown_SkPixelGeometry;
 #if defined(AK_OS_LINUX) && defined(USE_FONTCONFIG)
-    if (allows_lcd_text && !s_use_test_font_rendering) {
-        static auto const configured_geometry = configured_pixel_geometry();
-        geometry = configured_geometry;
-    }
+    // NB: In the order of Gfx::FontSubpixelOrder.
+    static constexpr SkPixelGeometry geometries[] = { kUnknown_SkPixelGeometry, kRGB_H_SkPixelGeometry, kBGR_H_SkPixelGeometry, kRGB_V_SkPixelGeometry, kBGR_V_SkPixelGeometry };
+    if (allows_lcd_text)
+        geometry = geometries[to_underlying(lcd_subpixel_order())];
 #endif
 #if defined(AK_OS_LINUX)
     // Skia's default sRGB text gamma makes partially covered pixels too bright on dark backgrounds.
@@ -306,9 +347,15 @@ SkSurfaceProps skia_text_surface_properties(u32 flags, [[maybe_unused]] bool all
     return { flags, geometry };
 }
 
+bool font_has_color_glyphs(Gfx::Font const& font)
+{
+    return font_data(font).has_color_glyphs;
+}
+
 Optional<SkFont> skia_font(Gfx::Font const& font, float scale, [[maybe_unused]] bool requests_lcd_text)
 {
     auto& data = font_data(font);
+    call_once(data.typeface_once, [&] { data.typeface = typeface_with_variations(font); });
     if (!data.typeface)
         return {};
 
@@ -323,18 +370,26 @@ Optional<SkFont> skia_font(Gfx::Font const& font, float scale, [[maybe_unused]] 
         sk_font.setSkewX(-AK::tan(AK::to_radians(synthesis.oblique_angle)));
 
 #if defined(USE_FONTCONFIG)
-    if (s_use_test_font_rendering) {
-        sk_font.setHinting(SkFontHinting::kNormal);
-    } else {
-        auto options = rendering_options(font, scale, data);
-        sk_font.setHinting(to_skia_hinting(options.hinting_style));
-        sk_font.setForceAutoHinting(options.force_autohinting);
-        if (requests_lcd_text && options.allows_lcd_text)
-            sk_font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
-    }
+    auto options = rendering_options(font, scale, data);
+    sk_font.setHinting(to_skia_hinting(options.hinting_style));
+    sk_font.setForceAutoHinting(options.force_autohinting);
+    if (requests_lcd_text && font_draws_lcd_text(font, scale))
+        sk_font.setEdging(SkFont::Edging::kSubpixelAntiAlias);
 #endif
 
     return sk_font;
 }
+
+bool uses_test_font_rendering()
+{
+    return s_use_test_font_rendering;
+}
+
+#if defined(USE_FONTCONFIG)
+Gfx::FontRenderingOptions font_rendering_options(Gfx::Font const& font, float scale)
+{
+    return rendering_options(font, scale, font_data(font));
+}
+#endif
 
 }

@@ -28,6 +28,20 @@ namespace Compositing {
 
 AK_TYPEDEF_DISTINCT_ORDERED_ID(u64, ScreenshotRequestId);
 
+enum class Painter : u8 {
+    SkiaOnCPU,
+    SkiaOnGPU,
+    Wgpu,
+};
+
+enum class AdapterType : u8 {
+    Other,
+    IntegratedGPU,
+    DiscreteGPU,
+    VirtualGPU,
+    CPU,
+};
+
 // Where a reader of the compositor's async scroll updates takes them from: the ones the compositor pushed
 // (already here, in order with the input it forwarded), or the compositor's state as of now, asked for
 // synchronously, for a reader that routes input against the offsets the compositor holds this instant.
