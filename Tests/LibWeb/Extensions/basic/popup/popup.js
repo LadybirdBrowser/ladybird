@@ -122,6 +122,27 @@ channel.onmessage = async event => {
             document.body.replaceChildren(outer);
             return;
         }
+        case "fixed clip": {
+            // NB: A fixed box that clips its overflow, whose chain of containing blocks reaches the viewport without the
+            //     root.
+            const container = document.createElement("div");
+            container.style.cssText = "position: fixed; top: 0; left: 0; overflow: hidden; width: 100px; height: 100px";
+            const positioned = document.createElement("div");
+            positioned.style.cssText = "position: absolute; width: 300px; height: 300px";
+            container.append(positioned);
+            document.body.replaceChildren(container);
+            return;
+        }
+        case "fixed bottom": {
+            // NB: A fixed box at the bottom of the viewport, below content as tall as the height.
+            const content = document.createElement("div");
+            content.id = "content";
+            content.style.cssText = `width: 120px; height: ${command.height}px`;
+            const fixed = document.createElement("div");
+            fixed.style.cssText = "position: fixed; bottom: 0; left: 0; width: 60px; height: 20px";
+            document.body.replaceChildren(content, fixed);
+            return;
+        }
         case "svg":
             location.href = `size.svg#${token}`;
             return;

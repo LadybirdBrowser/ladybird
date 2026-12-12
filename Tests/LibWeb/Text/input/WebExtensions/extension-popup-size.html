@@ -69,6 +69,14 @@
             `Not clipped by a box outside its containing blocks: ${sizeOf(await popupState(state => sizeOf(state) === "150x200"))}`
         );
 
+        send({ type: "fixed clip" });
+        println(`Clipped by a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "100x100"))}`);
+        // NB: A fixed box at the bottom of the popup does not keep it from shrinking.
+        send({ type: "fixed bottom", height: 300 });
+        println(`Above a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x300"))}`);
+        send({ type: "fixed bottom", height: 40 });
+        println(`Shrunk above a fixed box: ${sizeOf(await popupState(state => sizeOf(state) === "120x40"))}`);
+
         // A popup that shows an SVG document is as big as its svg element.
         send({ type: "svg" });
         println(`An SVG document: ${sizeOf(await popupState(state => sizeOf(state) === "150x70"))}`);
