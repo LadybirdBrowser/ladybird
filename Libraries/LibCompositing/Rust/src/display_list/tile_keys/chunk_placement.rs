@@ -179,11 +179,12 @@ pub(super) struct PlacedRecordRange {
     pub(super) device_aligned_fill: Option<DeviceAlignedFill>,
 }
 
-/// The ranges of a run: those it is binned as, from `first_binned_range_index` up to the range of the whole run.
+/// The ranges a run is binned as, with an exclusive end. In a tree that can sort planes by depth,
+/// a range for replaying the whole run follows the binned ranges at that end.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct PlacedRecordRangesOfRun {
     pub(super) first_binned_range_index: PlacedRecordRangeIndex,
-    pub(super) whole_run_range_index: PlacedRecordRangeIndex,
+    pub(super) end_binned_range_index: PlacedRecordRangeIndex,
     pub(super) reach_of_binned_ranges: Reach<IntRect>,
 }
 
@@ -348,11 +349,13 @@ impl TileKeyingOfRasterSpace<'_> {
                     }
                 }
             }
-            let whole_run_range_index = PlacedRecordRangeIndex(record_ranges.len() as u32);
-            record_ranges.push(self.place_record_range(chunk, run_index, record_indices_of_run, run_reach));
+            let end_binned_range_index = PlacedRecordRangeIndex(record_ranges.len() as u32);
+            if self.list.tree_sorts_planes_by_depth {
+                record_ranges.push(self.place_record_range(chunk, run_index, record_indices_of_run, run_reach));
+            }
             ranges_of_each_run[run_index.0 as usize] = PlacedRecordRangesOfRun {
                 first_binned_range_index,
-                whole_run_range_index,
+                end_binned_range_index,
                 reach_of_binned_ranges,
             };
         }
@@ -370,6 +373,7 @@ impl TileKeyingOfRasterSpace<'_> {
     ) -> Arc<ChunkPlacedInRasterSpace> {
         let chunk = self.list.display_list.chunk(chunk_index);
         let mut hasher = ContentHasher::new();
+        hasher.write_bool(self.list.tree_sorts_planes_by_depth);
         for &run_index in run_indices {
             hasher.write_u32(run_index.0);
             hasher.write_content_hash(self.context_content_hash(

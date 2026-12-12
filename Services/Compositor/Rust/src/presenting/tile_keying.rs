@@ -149,7 +149,8 @@ pub(super) struct KeyedLayer {
     pub inputs: LayerTileKeyingInputs,
     pub keys: LayerTileKeys,
     pub cells_binned: u64,
-    pub coverage_by_cell: HashMap<TileCoord, (ContentHash, TileCoverage)>,
+    /// In the coordinate order of `LayerTileKeys::tiles_within`.
+    pub coverage_by_cell: Vec<(TileCoord, ContentHash, TileCoverage)>,
 }
 
 struct TileKeyingTiming {
@@ -247,10 +248,8 @@ impl TileKeyingJob {
                             (!needed.is_empty()).then(|| {
                                 (
                                     tile.coord,
-                                    (
-                                        tile.content_hash,
-                                        keying.coverage_of_tile(&keys, tile, needed, inputs.clear_color),
-                                    ),
+                                    tile.content_hash,
+                                    keying.coverage_of_tile(&keys, tile, needed, inputs.clear_color),
                                 )
                             })
                         })

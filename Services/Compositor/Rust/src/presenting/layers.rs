@@ -1461,7 +1461,7 @@ impl ContextPresenting {
             let geometry = &geometries[raster_space_index.0];
             let tile_keys_slot = &mut tile_keys_by_layer[position];
             let adopted = warmed_layers.peek().is_some_and(|layer| layer.index == layer_index);
-            let mut warmed_coverage = None;
+            let mut warmed_coverage = Vec::new();
             if adopted {
                 let warmed = warmed_layers.next().unwrap();
                 *tile_keys_slot = Some(LayerTileKeysOfFrame {
@@ -1472,7 +1472,7 @@ impl ContextPresenting {
                 if warmed.inputs.coverage_clip == inputs.coverage_clip
                     && warmed.inputs.clear_color == inputs.clear_color
                 {
-                    warmed_coverage = Some(warmed.coverage_by_cell);
+                    warmed_coverage = warmed.coverage_by_cell;
                 }
             }
             let tile_keys = match tile_keys_slot {
@@ -1485,7 +1485,8 @@ impl ContextPresenting {
             work_counts.cells_binned += inputs.key_tiles(tile_keying, &mut tile_keys.tile_keys, stack);
             // Coverage is keyed by the tile content, including effect samples that leave the binding intact.
             let warmed_coverage_of_tile = |tile: &KeyedTile| {
-                let &(hash, coverage) = warmed_coverage.as_ref()?.get(&tile.coord)?;
+                let index = warmed_coverage.binary_search_by_key(&tile.coord, |cell| cell.0).ok()?;
+                let (_, hash, coverage) = warmed_coverage[index];
                 (hash == tile.content_hash).then_some(coverage)
             };
             if adopted && verify_tile_keys_enabled() {

@@ -646,6 +646,8 @@ impl ContentHashesNearArea {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct HeldChunkIndex(u32);
 
+/// Chunks are held in paint order, and the placement appends ranges in run and record order.
+/// Ordering by these two indices therefore orders the records of any set of tiles of this layer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct TileReplayItem {
     slot: HeldChunkIndex,
@@ -716,9 +718,7 @@ impl LayerBoundToListAndGeometry {
         let held_chunk = self.held_chunk(slot);
         let chunk_index = held_chunk.chunk_index;
         let range = &held_chunk.placement.record_ranges[range_index.0 as usize];
-        let reach = if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(chunk_index, range.run_index))
-            && held_chunk.placement.ranges_of_each_run[range.run_index.0 as usize].whole_run_range_index == range_index
-        {
+        let reach = if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(chunk_index, range.run_index)) {
             run_replayed_whole.reach
         } else {
             self.backdrop_reads
@@ -727,13 +727,24 @@ impl LayerBoundToListAndGeometry {
         (range, reach)
     }
 
-    fn span_of(&self, item: TileReplayItem) -> ListSpan {
-        let chunk_index = self.held_chunk(item.slot).chunk_index;
-        let range = self.placed_record_range(item.slot, item.range_index);
-        ListSpan {
-            begin: ListPosition::new(chunk_index, range.begin_offset),
-            end: ListPosition::new(chunk_index, range.end_offset),
+    fn record_spans_in_paint_order(&self, items: &[TileReplayItem]) -> Vec<ListSpan> {
+        // Touching draws can merge within a chunk. A new chunk always starts a new span.
+        let mut spans: Vec<ListSpan> = Vec::with_capacity(items.len().min(self.held_chunks.len()));
+        for item in items {
+            let chunk_index = self.held_chunk(item.slot).chunk_index;
+            let range = self.placed_record_range(item.slot, item.range_index);
+            let begin = ListPosition::new(chunk_index, range.begin_offset);
+            let end = ListPosition::new(chunk_index, range.end_offset);
+            if let Some(last) = spans.last_mut() {
+                debug_assert!(last.begin <= begin);
+                if last.end >= begin {
+                    last.end = last.end.max(end);
+                    continue;
+                }
+            }
+            spans.push(ListSpan { begin, end });
         }
+        spans
     }
 
     fn for_each_held_item(&self, slot: HeldChunkIndex, mut visit: impl FnMut(TileReplayItem, Reach<IntRect>)) {
@@ -741,16 +752,17 @@ impl LayerBoundToListAndGeometry {
         for &run_index in &held_chunk.held_run_indices {
             let ranges_of_run = &held_chunk.placement.ranges_of_each_run[run_index.0 as usize];
             if let Some(run_replayed_whole) = self.runs_replayed_whole.get(&(held_chunk.chunk_index, run_index)) {
+                // A depth-sorted run uses only the whole-run range that follows its binned ranges.
                 visit(
                     TileReplayItem {
                         slot,
-                        range_index: ranges_of_run.whole_run_range_index,
+                        range_index: ranges_of_run.end_binned_range_index,
                     },
                     run_replayed_whole.reach,
                 );
                 continue;
             }
-            for range_index in (ranges_of_run.first_binned_range_index.0..ranges_of_run.whole_run_range_index.0)
+            for range_index in (ranges_of_run.first_binned_range_index.0..ranges_of_run.end_binned_range_index.0)
                 .map(PlacedRecordRangeIndex)
             {
                 let range = &held_chunk.placement.record_ranges[range_index.0 as usize];
@@ -876,7 +888,7 @@ impl LayerTileKeys {
         self.cells.get(&coord)?.as_ref()
     }
 
-    /// The keyed tiles within `rect`, by row and then by layer. A rect of any size costs no more than the cells the
+    /// The keyed tiles within `rect`, by row and then by column. A rect of any size costs no more than the cells the
     /// layer holds.
     pub fn tiles_within(&self, rect: IntRect) -> impl Iterator<Item = &KeyedTile> {
         entries_within(&self.cells, CellRange::touched_by(rect)).flat_map(|(_, tiles)| tiles)
@@ -888,24 +900,23 @@ impl LayerTileKeys {
         if bound_layer.replays_every_record_into_every_tile {
             return None;
         }
-        let mut spans: Vec<ListSpan> = tiles
+        let mut items_by_tile = tiles
             .into_iter()
-            .flat_map(|tile| {
-                tile.replay_items_in_paint_order
-                    .iter()
-                    .map(|item| bound_layer.span_of(*item))
-            })
-            .collect();
-        spans.sort_unstable_by_key(|span| (span.begin, span.end));
-        spans.dedup();
-        let mut merged: Vec<ListSpan> = Vec::with_capacity(spans.len());
-        for span in spans {
-            match merged.last_mut() {
-                Some(last) if last.end >= span.begin => last.end = last.end.max(span.end),
-                _ => merged.push(span),
-            }
+            .map(|tile| tile.replay_items_in_paint_order.as_slice());
+        let first = items_by_tile.next().unwrap_or_default();
+        let Some(second) = items_by_tile.next() else {
+            return Some(bound_layer.record_spans_in_paint_order(first));
+        };
+        // A draw can reach several tiles. Merge the compact indices before looking up any byte ranges.
+        let mut items = Vec::with_capacity(first.len() + second.len());
+        items.extend_from_slice(first);
+        items.extend_from_slice(second);
+        for tile_items in items_by_tile {
+            items.extend_from_slice(tile_items);
         }
-        Some(merged)
+        items.sort_unstable();
+        items.dedup();
+        Some(bound_layer.record_spans_in_paint_order(&items))
     }
 }
 
@@ -916,17 +927,17 @@ impl LayerTileKeys {
 /// nearest to the middle of the shown rect, and shows nothing in the others.
 pub const MAXIMUM_CELLS_ONE_LAYER_KEYS_IN_A_FRAME: usize = 4096;
 
-/// The cells of `shown_rect` that a layer keys in a frame: those where it can hold something and holds no tiles yet.
-/// The layer can hold the base layer and items replayed into every tile at every cell, and the records of a held chunk
-/// where the chunk reaches. Where those are more than `MAXIMUM_CELLS_ONE_LAYER_KEYS_IN_A_FRAME` cells, the layer keys
-/// only those nearest to the middle of `shown_rect`, and forgets its tiles at all other cells.
-fn coords_to_key(
+/// Make empty bins for the new cells the layer can draw into. The set of coordinates already
+/// lists each cell once in row order. Keep that order so binning can look up individual rows.
+/// If more cells qualify than the layer can key in a frame, keep only the window nearest
+/// the middle of the shown rect and forget every cell outside the window.
+fn bins_for_new_cells(
     cells: &mut BTreeMap<TileCoord, Option<KeyedTile>>,
     cells_looked_at: &mut CellRange,
     bound_layer: &LayerBoundToListAndGeometry,
     holds_base_layer: bool,
     shown_rect: IntRect,
-) -> Vec<TileCoord> {
+) -> Vec<(TileCoord, Option<KeyedTile>)> {
     let shown_cells = CellRange::touched_by(shown_rect);
     if cells_looked_at.holds_every_cell_of(shown_cells) {
         return Vec::new();
@@ -974,6 +985,7 @@ fn coords_to_key(
     coords_of_content
         .into_iter()
         .filter(|coord| !cells.contains_key(coord))
+        .map(|coord| (coord, None))
         .collect()
 }
 
@@ -1776,6 +1788,9 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         backdrop_reads: &BackdropReadsOfLayer,
     ) -> RunsReplayedWhole {
         let list = self.list;
+        if !list.tree_sorts_planes_by_depth {
+            return RunsReplayedWhole::default();
+        }
         let display_list = list.display_list;
         // A depth sort splits and orders the planes of its context by every one of them, so the runs of the context
         // replay whole wherever any of them shows.
@@ -1795,7 +1810,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
                 let position = ListPosition::new(held_chunk.chunk_index, run.offset);
                 let ranges_of_run = &held_chunk.placement.ranges_of_each_run[run_index.0 as usize];
                 let whole_run_reach =
-                    held_chunk.placement.record_ranges[ranges_of_run.whole_run_range_index.0 as usize].reach;
+                    held_chunk.placement.record_ranges[ranges_of_run.end_binned_range_index.0 as usize].reach;
                 reach_and_first_position_by_root_of_sorting_context
                     .entry(root_of_sorting_context.0)
                     .and_modify(|(united_reach, first_position)| {
@@ -1849,7 +1864,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             .retain(|coord, _| !coord.cell_rect().intersected(kept_rect).is_empty());
         tile_keys.cells_looked_at = tile_keys.cells_looked_at.intersected(CellRange::touched_by(kept_rect));
         let bound_layer = &tile_keys.bound_layer;
-        let new_coords = coords_to_key(
+        let mut bins = bins_for_new_cells(
             &mut tile_keys.cells,
             &mut tile_keys.cells_looked_at,
             bound_layer,
@@ -1886,16 +1901,17 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             }
         }
 
-        if new_coords.is_empty() {
+        if bins.is_empty() {
             return counts;
         }
-        for (coord, mut tiles) in self.bin_new_cells(bound_layer, stack, layer_index, &new_coords) {
-            if let Some(tile) = &mut tiles {
+        self.bin_new_cells(bound_layer, stack, layer_index, &mut bins);
+        for (coord, mut tile) in bins {
+            if let Some(tile) = &mut tile {
                 key_tile(tile);
                 counts.tiles_keyed += 1;
                 counts.cells_binned += 1;
             }
-            tile_keys.cells.insert(coord, tiles);
+            tile_keys.cells.insert(coord, tile);
         }
         counts
     }
@@ -1906,13 +1922,12 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         bound_layer: &LayerBoundToListAndGeometry,
         stack: &LayerStack,
         layer_index: LayerIndex,
-        new_coords: &[TileCoord],
-    ) -> Vec<(TileCoord, Option<KeyedTile>)> {
+        bins: &mut [(TileCoord, Option<KeyedTile>)],
+    ) {
         let is_base = stack.base_layer == layer_index;
         let new_cells_area_with_tile_borders = with_tile_border(
-            new_coords
-                .iter()
-                .fold(IntRect::default(), |cells, coord| cells.united(coord.cell_rect())),
+            bins.iter()
+                .fold(IntRect::default(), |cells, (coord, _)| cells.united(coord.cell_rect())),
         );
         let replays_nonempty_list =
             bound_layer.replays_every_record_into_every_tile && self.list.display_list.run_count() > 0;
@@ -1929,10 +1944,11 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             raster_margin_in_device_pixels: bound_layer.backdrop_reads.raster_margin_of_cell(coord.cell_rect()),
             replay_items_in_paint_order: Vec::new(),
         };
-        let mut bins: BTreeMap<_, _> = new_coords
-            .iter()
-            .map(|&coord| (coord, is_base.then(|| empty_tile(coord))))
-            .collect();
+        if is_base {
+            for (coord, bin) in bins.iter_mut() {
+                *bin = Some(empty_tile(*coord));
+            }
+        }
         let mut add_to_bins = |item: TileReplayItem, reach: Reach<IntRect>| {
             let reach_in_new_cells = reach.part_of(new_cells_area_with_tile_borders);
             if reach_in_new_cells.is_empty() {
@@ -1940,7 +1956,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             }
             let cells_whose_tile_borders_the_item_reaches = CellRange::touched_by(with_tile_border(reach_in_new_cells));
             // The new cells can lie far apart, with many more cells between them than they are.
-            for_each_entry_within(&mut bins, cells_whose_tile_borders_the_item_reaches, |coord, bin| {
+            for_each_entry_within(bins, cells_whose_tile_borders_the_item_reaches, |coord, bin| {
                 let tile = bin.get_or_insert_with(|| empty_tile(coord));
                 tile.content_bounds = tile.content_bounds.united(reach.part_of(coord.cell_rect()));
                 tile.replay_items_in_paint_order.push(item);
@@ -1956,8 +1972,6 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             }
             bound_layer.for_each_held_item(HeldChunkIndex(slot as u32), &mut add_to_bins);
         }
-
-        bins.into_iter().collect()
     }
 
     /// Hash the tile and its raster border. An empty cell in a transparent layer has no tile.
