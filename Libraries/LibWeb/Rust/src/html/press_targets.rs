@@ -19,6 +19,7 @@ use crate::html::form_controls::is_actually_disabled;
 use crate::html::hyperlink::creates_a_hyperlink;
 use crate::html::input_state;
 use crate::html::input_state::{INPUT_FACT_HAS_SELECTABLE_TEXT, INPUT_FACT_USES_BUTTON_LAYOUT};
+use crate::html::text_control::is_text_control;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -37,14 +38,6 @@ fn shadow_including_inclusive_ancestors(node: NodeRef) -> impl Iterator<Item = N
 /// Whether `node` is an input element whose type attribute state has `fact`, one of the INPUT_FACT_* bits.
 fn is_input_with(node: NodeRef, fact: u32) -> bool {
     node.class_id() == NodeClassId::HTMLInputElement && input_state::facts(input_state::type_state(node)) & fact != 0
-}
-
-/// Whether `node` is an input or a textarea element, a text control whose text the user can edit and select.
-fn is_text_control_element(node: NodeRef) -> bool {
-    matches!(
-        node.class_id(),
-        NodeClassId::HTMLInputElement | NodeClassId::HTMLTextAreaElement
-    )
 }
 
 /// Whether `node` is a form control that is disabled, as Element::is_disabled_form_control() tells it.
@@ -91,7 +84,7 @@ fn has_words_to_look_up(node: NodeRef) -> bool {
 fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     !shadow_including_inclusive_ancestors(node).any(|node| {
         is_editable_or_editing_host(main_thread, node)
-            || is_text_control_element(node)
+            || is_text_control(&node)
             || (node.is_element() && creates_a_hyperlink(main_thread, node))
     })
 }
@@ -100,7 +93,7 @@ fn middle_press_may_scroll(main_thread: &MainThread<'_>, node: NodeRef) -> bool 
 fn is_middle_click_paste_target(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
     // NB: A disabled input or textarea takes no paste, not even into the editable text inside it.
     if shadow_including_inclusive_ancestors(node)
-        .find(|node| is_text_control_element(*node))
+        .find(is_text_control)
         .is_some_and(|text_control| is_disabled_form_control(main_thread, text_control))
     {
         return false;
