@@ -329,6 +329,9 @@ struct CompetingEffects {
 
 /// One associated animation of the pass with its associated effect.
 struct Candidate {
+    timing: FfiAnimationTimingState,
+    offscreen: Option<bool>,
+    opacity_built: bool,
     animation: AnimationHandle,
     effect: EffectHandle,
     facts: EffectFacts,
@@ -570,18 +573,11 @@ impl Pass<'_> {
 
     /// Builds the compositor animation of `kind` for the effect, which it keeps pending, where the compositor can run
     /// it.
-    fn build(
-        &self,
-        effect: &EffectHandle,
-        facts: &EffectFacts,
-        kind: FfiVisualAnimationTargetKind,
-    ) -> FfiCompositorAnimationBuildOutcome {
-        let Some(animation) = effect.borrow().associated_animation() else {
-            return FfiCompositorAnimationBuildOutcome::default();
-        };
-        // NB: The record decides whether the compositor may run the effect as far as its timing goes, and where its
-        //     animation is anchored.
-        let state = animation.borrow().timing_state(None);
+    fn build(&self, candidate: &Candidate, kind: FfiVisualAnimationTargetKind) -> FfiCompositorAnimationBuildOutcome {
+        let effect = &candidate.effect;
+        let animation = &candidate.animation;
+        let facts = &candidate.facts;
+        let state = &candidate.timing;
         if state.compositor_anchor == FfiCompositorAnchorKind::None || !facts.has_target_properties() {
             return FfiCompositorAnimationBuildOutcome::default();
         }
@@ -614,10 +610,10 @@ impl Pass<'_> {
         {
             return FfiCompositorAnimationBuildOutcome::default();
         }
-        let default_easing = default_easing_of(&animation, &state);
+        let default_easing = default_easing_of(animation, state);
         let Some((request, keyframe_host)) = self.prepare(
             effect,
-            &animation,
+            animation,
             facts,
             CompositorAnimationAsk {
                 target,
@@ -639,7 +635,7 @@ impl Pass<'_> {
                 self.document_host,
                 request,
                 effect,
-                &animation,
+                animation,
                 &keyframe_host,
             )
         }
@@ -1294,6 +1290,9 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
 
         let state = animation.borrow().timing_state(None);
         let candidate = Candidate {
+            timing: state,
+            offscreen: None,
+            opacity_built: false,
             animation: animation.clone(),
             effect: effect.clone(),
             facts,
@@ -1395,12 +1394,18 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
     // NB: An opacity of 1 does not otherwise create an effects frame. Give an otherwise publishable opacity
     //     animation a target before the normal handoff loop, and retain that target while the effect remains live.
     let mut forced_opacity_effects_layer = false;
-    for index in 0..pass.competing_effects.len() {
-        let target = pass.competing_effects[index].0;
-        let Some((effect, _)) = pass.competing_effects[index].1.opacity.winner.clone() else {
+    for candidate in &mut candidates {
+        let facts = &candidate.facts;
+        let Some(target) = facts.target else {
             continue;
         };
-        let facts = EffectFacts::of(&effect);
+        if !facts.targets(property_id::OPACITY)
+            || !pass
+                .competing(&target)
+                .is_some_and(|effects| effects.opacity.is_won_by(&candidate.effect))
+        {
+            continue;
+        }
         let can_force_opacity_effects_layer = !facts.has_custom_properties()
             && facts.properties().iter().all(|&property| {
                 matches!(property, property_id::OPACITY | property_id::BACKGROUND_COLOR)
@@ -1411,9 +1416,16 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
             continue;
         }
 
-        let missing_visual_context_node = pass
-            .build(&effect, &facts, FfiVisualAnimationTargetKind::Opacity)
-            .missing_visual_context_node;
+        if candidate.timing.can_throttle_offscreen_effect {
+            let offscreen = pass.paint_only_effect_is_offscreen(facts, target);
+            candidate.offscreen = Some(offscreen);
+            if offscreen {
+                continue;
+            }
+        }
+        let build = pass.build(candidate, FfiVisualAnimationTargetKind::Opacity);
+        candidate.opacity_built = build.built;
+        let missing_visual_context_node = build.missing_visual_context_node;
         let Some(layout_node) = pass.layout_node(target) else {
             continue;
         };
@@ -1434,9 +1446,15 @@ pub unsafe extern "C" fn animations_document_update_compositor_animations(
     let mut wakeup_delay = None;
     let mut has_throttled_animation_style_update = host.has_throttled_animation_style_update;
     let mut only_translates_horizontally_cache: HashMap<AnimationEffectId, bool> = HashMap::new();
-    for candidate in &candidates {
+    for candidate in &mut candidates {
         let effect = &candidate.effect;
-        if let Some(state) = existing_state(effect) {
+        if forced_opacity_effects_layer {
+            candidate.opacity_built = false;
+            candidate.offscreen = None;
+        }
+        if !candidate.opacity_built
+            && let Some(state) = existing_state(effect)
+        {
             // SAFETY: The effect keeps its state for as long as it lives.
             unsafe { (*state).clear_pending() };
         }
@@ -1506,7 +1524,7 @@ fn update_candidate(
     if !facts.has_target_properties() {
         return false;
     }
-    let state = candidate.animation.borrow().timing_state(None);
+    let state = &candidate.timing;
     if state.play_state == AnimationPlayState::Idle
         || (!state.is_in_effect && state.phase != AnimationEffectPhase::Before)
     {
@@ -1523,9 +1541,13 @@ fn update_candidate(
     };
 
     // NB: The record decides whether the timing of the effect lets it be throttled.
-    if state.can_throttle_offscreen_effect && pass.paint_only_effect_is_offscreen(facts, target) {
+    if state.can_throttle_offscreen_effect
+        && candidate
+            .offscreen
+            .unwrap_or_else(|| pass.paint_only_effect_is_offscreen(facts, target))
+    {
         set_flag(EffectFlag::OffscreenThrottled, true);
-        schedule_next_phase_wakeup(&state);
+        schedule_next_phase_wakeup(state);
         return false;
     }
 
@@ -1558,7 +1580,7 @@ fn update_candidate(
         && !host.force_dark_applies
         && background_color_can_be_compositor_animated(pass.document_host, pass.read, layout_node)
     {
-        let build = pass.build(effect, facts, FfiVisualAnimationTargetKind::BackgroundColor);
+        let build = pass.build(candidate, FfiVisualAnimationTargetKind::BackgroundColor);
         background_color_animation_was_built = build.built;
         if build.built || build.missing_visual_context_node {
             background_color_layout_node = Some(layout_node);
@@ -1573,7 +1595,7 @@ fn update_candidate(
     let mut filter_layout_node = None;
     let mut filter_animation_was_built = false;
     if selected_for_filter && let Some(layout_node) = pass.layout_node(target) {
-        let build = pass.build(effect, facts, FfiVisualAnimationTargetKind::Filter);
+        let build = pass.build(candidate, FfiVisualAnimationTargetKind::Filter);
         filter_animation_was_built = build.built;
         if build.built || build.missing_visual_context_node {
             filter_layout_node = Some(layout_node);
@@ -1586,14 +1608,16 @@ fn update_candidate(
     if !selected_for_opacity && !selected_for_background_color && !selected_for_filter && !selected_for_transform {
         if all_targeted_properties_have_replace_winners && state.can_throttle_replaced_effect {
             set_flag(EffectFlag::CompositorReplaced, true);
-            schedule_next_phase_wakeup(&state);
+            schedule_next_phase_wakeup(state);
         }
         return false;
     }
 
     let compositor_animation_state = state_of(effect);
     let mut opacity_was_handed_off = !selected_for_opacity;
-    if selected_for_opacity && pass.build(effect, facts, FfiVisualAnimationTargetKind::Opacity).built {
+    if selected_for_opacity
+        && (candidate.opacity_built || pass.build(candidate, FfiVisualAnimationTargetKind::Opacity).built)
+    {
         opacity_was_handed_off = true;
     }
     let background_color_was_handed_off = !selected_for_background_color || background_color_animation_was_built;
@@ -1606,7 +1630,7 @@ fn update_candidate(
     let filter_was_handed_off = !selected_for_filter || filter_animation_was_built;
     let mut transform_was_handed_off = !selected_for_transform;
     if selected_for_transform {
-        let build = pass.build(effect, facts, FfiVisualAnimationTargetKind::Transform);
+        let build = pass.build(candidate, FfiVisualAnimationTargetKind::Transform);
         transform_was_handed_off = build.built;
         if build.only_translates_horizontally_is_known {
             only_translates_horizontally_cache.insert(facts.id, build.only_translates_horizontally);
@@ -1676,7 +1700,7 @@ fn update_candidate(
         EffectFlag::ObservationRelevantCompositorAnimation,
         transform_affects_observation,
     );
-    schedule_next_phase_wakeup(&state);
+    schedule_next_phase_wakeup(state);
     // OPTIMIZATION: Ordinary rendering updates advance the WebContent timeline without changing compositor
     //               playback. An effect published before keeps the anchors of the animations whose parameters
     //               did not change.

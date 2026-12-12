@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #target { width: 80px; height: 40px; background: red; opacity: 0.75; }
+</style>
+<div id="target"></div>
+<script>
+    asyncTest(async done => {
+        await animationFrame();
+        document.elementFromPoint(10, 10);
+        const before = internals.dumpVisualContextNodes(target);
+        const animation = target.animate([
+            { opacity: 0.5, backgroundColor: "green" },
+            { opacity: 0.25, backgroundColor: "blue" },
+        ], { duration: 100000, iterations: Infinity });
+        animation.startTime = document.timeline.currentTime;
+        internals.updateCompositorAnimations();
+        const animations = internals.dumpCompositorAnimations();
+        println("Initial nodes: " + before.replace(/^\[e\d+\] /gm, "").trim());
+        println(animations.trim());
+        done();
+    });
+</script>

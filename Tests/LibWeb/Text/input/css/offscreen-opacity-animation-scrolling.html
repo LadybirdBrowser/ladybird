@@ -1,0 +1,65 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #scroller { height: 120px; overflow-y: scroll; }
+    #spacer { height: 5000px; }
+    .target { height: 20px; background: green; }
+</style>
+<div id="scroller">
+    <div id="spacer"></div>
+    <div style="overflow: hidden">
+        <div id="running" class="target"></div>
+        <div id="paused" class="target"></div>
+        <div id="competing" class="target"></div>
+    </div>
+</div>
+<script>
+    asyncTest(async done => {
+        const timeline = internals.createInternalAnimationTimeline();
+        timeline.setTime(0);
+        timeline.setTimeForObservation(0);
+        function animate(element, from = 1, to = 0) {
+            const animation = new Animation(new KeyframeEffect(element, [{ opacity: from }, { opacity: to }],
+                { duration: 1000, iterations: Infinity }), timeline);
+            animation.play();
+            animation.startTime = 0;
+            return animation;
+        }
+        internals.beginRenderingTrace();
+        animate(running);
+        const stopped = animate(paused);
+        stopped.pause();
+        stopped.currentTime = 250;
+        animate(competing, 0, 1);
+        animate(competing);
+        async function settle() {
+            for (let i = 0; i < 4; ++i)
+                await animationFrame();
+        }
+        function hasLayer(element) {
+            return internals.dumpVisualContextNodes(element).split("\n").includes("compositor effects layer");
+        }
+        await settle();
+        println("Offscreen keyframe resolution: " + internals.takeRenderingTrace().includes("compositor keyframe values resolved"));
+        internals.beginRenderingTrace();
+        for (let i = 1; i <= 4; ++i) {
+            scroller.scrollTop = 10 * i;
+            await animationFrame();
+        }
+        const trace = internals.takeRenderingTrace();
+        println("Offscreen frame request: " + trace.includes("animation frame pump request"));
+        println("Offscreen layers: " + [running, paused, competing].map(hasLayer));
+        timeline.setTime(750);
+        timeline.setTimeForObservation(750);
+        internals.beginRenderingTrace();
+        scroller.scrollTop = scroller.scrollHeight;
+        await settle();
+        println("Visible keyframe resolution: " + internals.takeRenderingTrace().includes("compositor keyframe values resolved"));
+        for (const target of [running, paused, competing])
+            println(target.id + ": " + getComputedStyle(target).opacity);
+        scroller.scrollTop = 0;
+        await settle();
+        println("Offscreen again: " + [running, paused, competing].map(hasLayer));
+        done();
+    });
+</script>
