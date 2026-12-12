@@ -85,4 +85,7 @@ TEST_CASE(paste_shortcuts)
 
     paste_with(Web::UIEvents::KeyCode::Key_Insert, Web::UIEvents::Mod_Shift, "b"sv, "ab"sv);
     outln("Shift+Insert pastes");
+
+    paste_with(Web::UIEvents::KeyCode::Key_Paste, Web::UIEvents::Mod_None, "c"sv, "abc"sv);
+    outln("the Paste key pastes");
 }

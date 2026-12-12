@@ -1,0 +1,7 @@
+keydown key=Copy code=Copy keyCode=0
+copy: selection=0-5
+keydown key=Cut code=Cut keyCode=0
+cut: selection=0-5
+after the Cut key: " world"
+keydown key=Paste code=Paste keyCode=0
+paste: selection=0-0
