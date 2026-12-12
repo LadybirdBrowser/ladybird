@@ -63,12 +63,7 @@ private:
 SelectDropdown::SelectDropdown(QWidget* parent)
     : QMenu("Select Dropdown", parent)
 {
-    // NB: The options are sized to match the 13.333px font a select uses by default. A point size would grow with the
-    //     screen's DPI on some platforms, so the size is in pixels.
     setObjectName("LadybirdSelectDropdown");
-    auto menu_font = font();
-    menu_font.setPixelSize(13);
-    setFont(menu_font);
 }
 
 void SelectDropdown::keyPressEvent(QKeyEvent* event)
@@ -98,20 +93,20 @@ void SelectDropdown::keyPressEvent(QKeyEvent* event)
     event->accept();
 }
 
-void SelectDropdown::open(u64 request_id, QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const& items)
+void SelectDropdown::open(u64 request_id, QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
 {
     // A request while the menu shows comes from script changing the select's options, so the menu shows them in
     // place, and the event loop of the open() that showed it goes on.
     if (isVisible()) {
         m_request_id = request_id;
-        populate(global_position, minimum_width, items);
+        populate(global_position, minimum_width, item_font_size, items);
         return;
     }
 
     // NB: A menu that close_without_reporting() took down leaves the event loop of the open() that showed it only after
     //     the events queued with the close have run, so an open request among them waits for that open() to return.
     if (m_in_event_loop) {
-        m_pending_open = PendingOpen { request_id, global_position, minimum_width, items };
+        m_pending_open = PendingOpen { request_id, global_position, minimum_width, item_font_size, items };
         return;
     }
 
@@ -119,7 +114,7 @@ void SelectDropdown::open(u64 request_id, QPoint const& global_position, int min
     m_suppress_close_report = false;
     m_type_ahead = {};
     m_chosen_item_id = {};
-    populate(global_position, minimum_width, items);
+    populate(global_position, minimum_width, item_font_size, items);
 
     // NB: The menu's event loop can delete the dropdown, along with the view it reports to.
     QPointer self { this };
@@ -142,7 +137,7 @@ void SelectDropdown::open(u64 request_id, QPoint const& global_position, int min
             return;
     }
     if (pending_open.has_value())
-        open(pending_open->request_id, pending_open->global_position, pending_open->minimum_width, pending_open->items);
+        open(pending_open->request_id, pending_open->global_position, pending_open->minimum_width, pending_open->item_font_size, pending_open->items);
 }
 
 // A closing menu flashes the action the user chose, and runs the event loop while it holds that action, so a refresh
@@ -155,8 +150,13 @@ void SelectDropdown::retire_actions()
     }
 }
 
-void SelectDropdown::populate(QPoint const& global_position, int minimum_width, Vector<Web::HTML::SelectItem> const& items)
+void SelectDropdown::populate(QPoint const& global_position, int minimum_width, float item_font_size, Vector<Web::HTML::SelectItem> const& items)
 {
+    // The options take the select's font size in pixels, as a point size grows with the screen's DPI on some platforms.
+    auto menu_font = font();
+    menu_font.setPixelSize(qMax(1, qRound(item_font_size)));
+    setFont(menu_font);
+
     auto const refreshing = isVisible();
 
     // The item highlighted when the options of the showing menu change stays highlighted, if it's still there.
