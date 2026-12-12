@@ -27,7 +27,6 @@ use core::mem::offset_of;
 use core::num::NonZeroU32;
 use core::ops::ControlFlow;
 use core::ptr::NonNull;
-use std::alloc::Layout;
 
 use libgc_api::member::write_barrier;
 
@@ -44,6 +43,7 @@ use super::node::heap_region_base;
 use super::node_class::NodeClassId;
 use super::node_core::NodePointer;
 use super::node_ref::NodeRef;
+use super::raw_buffer::RawBuffer;
 use super::strings::BorrowedString;
 use crate::stage::MainThread;
 
@@ -257,12 +257,8 @@ impl EventListenerRef {
 /// GC::Member<DOM::DOMEventListener>s in a buffer Rust allocates, as many as the size, with room for the capacity. Only
 /// Rust writes it, and traces every listener of it as the target's edges are visited. C++ has Rust free the buffer as
 /// it destroys the target's data.
-#[repr(C)]
-pub struct EventListenerList {
-    items: Cell<*mut EventListenerMember>,
-    size: Cell<u32>,
-    capacity: Cell<u32>,
-}
+#[repr(transparent)]
+pub struct EventListenerList(RawBuffer<EventListenerMember>);
 
 /// A field that holds a listener, laid out as C++'s GC::Member<DOM::DOMEventListener>.
 #[repr(transparent)]
@@ -304,37 +300,29 @@ unsafe impl libgc_api::Trace for EventListenerList {
         libgc_api::Trace::trace(self.pointers(), visitor);
     }
 }
-const _: () = assert!(size_of::<EventListenerList>() == 16 && align_of::<EventListenerList>() == 8);
-const _: () = assert!(offset_of!(EventListenerList, items) == 0);
-const _: () = assert!(offset_of!(EventListenerList, size) == 8);
-const _: () = assert!(offset_of!(EventListenerList, capacity) == 12);
 
 impl EventListenerList {
     /// A list that never had a listener.
     pub(super) const fn new() -> Self {
-        Self {
-            items: Cell::new(core::ptr::null_mut()),
-            size: Cell::new(0),
-            capacity: Cell::new(0),
-        }
+        Self(RawBuffer::new())
     }
 
     /// The size of the buffer of the list.
     pub(super) fn external_memory_size(&self) -> usize {
-        self.capacity.get() as usize * size_of::<EventListenerMember>()
+        self.0.capacity() * size_of::<EventListenerMember>()
     }
 
     #[inline(always)]
     fn len(&self) -> usize {
-        self.size.get() as usize
+        self.0.len()
     }
 
     /// The compressed pointers of the listeners, read for as long as the list is borrowed, during which nothing may
     /// call into C++.
     #[inline(always)]
     fn pointers(&self) -> &[EventListenerMember] {
-        // SAFETY: The buffer holds `size` listeners, which only Rust writes, or is null where the list never had any.
-        unsafe { ak::slice_from_raw_parts(self.items.get(), self.len()) }
+        // SAFETY: Nothing grows or frees the buffer while the list is borrowed.
+        unsafe { self.0.as_slice() }
     }
 
     #[inline(always)]
@@ -359,19 +347,17 @@ impl EventListenerList {
 
     fn push(&self, listener: EventListenerRef) {
         let size = self.len();
-        if size == self.capacity.get() as usize {
-            self.grow();
-        }
+        self.0.reserve(size + 1, 4);
         let compressed = listener.compressed().get();
         // SAFETY: The buffer has room for one more listener past the `size` it holds.
         unsafe {
-            let slot = self.items.get().add(size);
+            let slot = self.0.as_ptr().add(size);
             slot.write(EventListenerMember(Cell::new(0)));
             write_barrier((*slot).0.as_ptr(), compressed);
             (*slot).0.set(compressed);
+            // NB: The listener counts, and so the target traces it, only once it is written.
+            self.0.set_len(size + 1);
         }
-        // NB: The listener counts, and so the target traces it, only once it is written.
-        self.size.set(size as u32 + 1);
     }
 
     fn remove(&self, index: usize) {
@@ -379,53 +365,15 @@ impl EventListenerList {
         assert!(index < size);
         // SAFETY: The buffer holds `size` listeners, which move down by one onto `index`.
         unsafe {
-            let items = self.items.get();
+            let items = self.0.as_ptr();
             core::ptr::copy(items.add(index + 1), items.add(index), size - index - 1);
+            self.0.set_len(size - 1);
         }
-        self.size.set(size as u32 - 1);
-    }
-
-    #[cold]
-    fn grow(&self) {
-        let capacity = self.capacity.get() as usize;
-        let new_capacity = (capacity * 2).max(4);
-        let new_layout =
-            Layout::array::<EventListenerMember>(new_capacity).expect("a listener list is never that long");
-        // SAFETY: The buffer was allocated with the layout of `capacity` listeners, or is null where `capacity` is 0,
-        //         and neither layout is zero-sized.
-        let items = unsafe {
-            match capacity {
-                0 => std::alloc::alloc(new_layout),
-                _ => std::alloc::realloc(
-                    self.items.get().cast(),
-                    Layout::array::<EventListenerMember>(capacity).unwrap(),
-                    new_layout.size(),
-                ),
-            }
-        };
-        if items.is_null() {
-            std::alloc::handle_alloc_error(new_layout);
-        }
-        self.items.set(items.cast());
-        self.capacity
-            .set(u32::try_from(new_capacity).expect("a listener list is never that long"));
     }
 
     /// Frees the buffer, which leaves the list empty.
     pub(super) fn free(&self) {
-        let capacity = self.capacity.get() as usize;
-        if capacity != 0 {
-            // SAFETY: The buffer was allocated with the layout of `capacity` listeners.
-            unsafe {
-                std::alloc::dealloc(
-                    self.items.get().cast(),
-                    Layout::array::<EventListenerMember>(capacity).unwrap(),
-                );
-            };
-        }
-        self.items.set(core::ptr::null_mut());
-        self.size.set(0);
-        self.capacity.set(0);
+        self.0.free();
     }
 }
 
