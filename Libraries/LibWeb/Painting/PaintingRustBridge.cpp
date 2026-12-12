@@ -8,6 +8,7 @@
 #include <AK/StringBuilder.h>
 #include <LibCore/ElapsedTimer.h>
 #include <LibCore/Environment.h>
+#include <LibGfx/CompositingAndBlendingOperator.h>
 #include <LibGfx/CornerRadii.h>
 #include <LibGfx/DecodedImageFrame.h>
 #include <LibGfx/GradientInterpolation.h>
@@ -38,7 +39,6 @@
 #include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/MiddleButtonScrollHandler.h>
 #include <LibWeb/Page/Page.h>
-#include <LibWeb/Painting/Blending.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/ChromeMetrics.h>
 #include <LibWeb/Painting/DocumentPaintState.h>

@@ -468,7 +468,6 @@ set(SOURCES
     Page/ScreenWakeLockHandle.cpp
     PaintTiming/PaintTiming.cpp
     PaintTiming/PerformancePaintTiming.cpp
-    Painting/Blending.cpp
     Painting/BoxViews.cpp
     Painting/PaintFacts.cpp
     Painting/DocumentPaintState.cpp
