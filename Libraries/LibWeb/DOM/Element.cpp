@@ -2915,6 +2915,12 @@ void Element::rust_prepare_geometry_read(Node* node, RustFFI::GeometryRead read,
     case RustFFI::GeometryRead::SVGGraphicsElementGetCTM:
         document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::SVGGraphicsElementGetCTM);
         break;
+    case RustFFI::GeometryRead::HTMLImageElementX:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLImageElementX);
+        break;
+    case RustFFI::GeometryRead::HTMLImageElementY:
+        document.update_layout_if_needed_for_node(element(), UpdateLayoutReason::HTMLImageElementY);
+        break;
     case RustFFI::GeometryRead::RangeClientRects:
         if (document.navigable())
             document.update_layout(UpdateLayoutReason::RangeGetClientRects);

@@ -43,7 +43,7 @@ interface HTMLImageElement : HTMLElement {
     [CEReactions, LegacyNullToEmptyString, Reflect] attribute DOMString border;
 
     // https://drafts.csswg.org/cssom-view/#extensions-to-the-htmlimageelement-interface
-    readonly attribute long x;
-    readonly attribute long y;
+    [ImplementedIn=Rust] readonly attribute long x;
+    [ImplementedIn=Rust] readonly attribute long y;
 
 };

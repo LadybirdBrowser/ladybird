@@ -473,23 +473,6 @@ pub extern "C" fn layout_script_paintable_absolute_padding_box_rect(
     });
 }
 
-/// The offset by which scrolling, sticky positioning and anchor scroll shifts move the box, without its transforms.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_script_offset_to_viewport_ignoring_transforms(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    viewport_mapping: FfiViewportMapping<'_>,
-    out: &mut FfiCssPixelPoint,
-) {
-    let viewport_mapping = viewport_mapping.resolve();
-    *out = read_rows(host, |arena| {
-        viewport_mapping
-            .mapping()
-            .offset_to_viewport_ignoring_transforms(arena, slot)
-    })
-    .into();
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn layout_script_paintable_absolute_border_box_rect(
     host: &DocumentHost,

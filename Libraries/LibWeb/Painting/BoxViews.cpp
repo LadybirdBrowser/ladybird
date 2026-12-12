@@ -497,11 +497,4 @@ CSSPixelRect bounding_client_rect(Layout::Node const& node, Layout::RustFFI::Ffi
     return rect;
 }
 
-CSSPixelPoint offset_to_viewport_ignoring_transforms(Layout::Node const& node)
-{
-    CSSPixelPoint offset;
-    Layout::RustFFI::layout_script_offset_to_viewport_ignoring_transforms(node.document_host(), committed_row_slot(node), viewport_mapping(node.document()), &offset);
-    return offset;
-}
-
 }

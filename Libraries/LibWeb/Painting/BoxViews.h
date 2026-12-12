@@ -97,6 +97,4 @@ WEB_API void repaint_after_style_change(Layout::Node const&, CSS::RequiredInvali
 
 WEB_API CSSPixelRect bounding_client_rect(Layout::Node const&, Layout::RustFFI::FfiViewportMapping const&);
 
-WEB_API CSSPixelPoint offset_to_viewport_ignoring_transforms(Layout::Node const&);
-
 }
