@@ -566,7 +566,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         inputs.accessibility_focus_target = Layout::Node::slot_id(accessibility_focus_target ? accessibility_focus_target->layout_node(read) : nullptr);
     }
     inputs.caret = resolve_document_caret_paint(read, document);
-    inputs.focused_area_outline = resolve_focused_area_outline(read, document);
+    inputs.focused_area_outline = Layout::RustFFI::render_state_focused_area_outline(&document, document_host(document), &read);
     {
         auto color_scheme = document.canvas_color_scheme(read);
         bool opaque_canvas = false;

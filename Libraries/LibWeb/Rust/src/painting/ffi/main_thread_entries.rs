@@ -1771,24 +1771,44 @@ fn hit_caret_position(
     Some(position)
 }
 
-/// The focus outline the image whose rendering makes the shape of the focused area element `area` of the document of
-/// `host` a focusable area paints along that shape, as of every write the host made, spending `read`.
+/// The focus outline the image whose rendering makes the shape of the focused area element of `document` a focusable
+/// area paints along that shape, where that element's outline-style is auto, as of every write `host` made, spending
+/// `read`.
 /// https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
 ///
 /// # Safety
 ///
-/// `host` must be the live document host of the document of the live area element `area`, and the call must be made on
-/// the main thread.
+/// `host` must be the live document host of the live document `document`, and the call must be made on the main
+/// thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_focused_area_outline(
-    area: &crate::dom::node::NodeCell,
+    document: &crate::dom::node::NodeCell,
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
 ) -> crate::painting::host::FfiFocusedAreaOutline {
+    let no_outline = crate::painting::host::FfiFocusedAreaOutline {
+        image: NodeSlotId::INVALID,
+        area: 0,
+    };
     // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+    let mut main_thread = unsafe { main_thread(host) };
     // SAFETY: Guaranteed by the caller.
-    let area = unsafe { crate::dom::node_ref::NodeRef::from_cell(area, &main_thread) };
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let Some(area) = crate::html::focus::focused_area(&mut main_thread, document)
+        .filter(|area| area.class_id() == crate::dom::node_class::NodeClassId::HTMLAreaElement)
+    else {
+        return no_outline;
+    };
+    let outline_is_auto = area
+        .read(&main_thread)
+        .as_element()
+        .and_then(|element| element.installed_style())
+        .is_some_and(|style| {
+            style.computed_values().misc_layout().outline_style == crate::css::css_enums::outline_style::AUTO
+        });
+    if !outline_is_auto {
+        return no_outline;
+    }
     // The shapes of area elements in an image map associated with an img element that is being rendered and is not
     // inert. Focused area elements have no box of their own, so the image whose rendering makes the area's shape a
     // focusable area paints the focus outline along that shape.
@@ -1807,9 +1827,6 @@ pub unsafe extern "C" fn render_state_focused_area_outline(
             image,
             area: area.raw(),
         },
-        None => crate::painting::host::FfiFocusedAreaOutline {
-            image: NodeSlotId::INVALID,
-            area: 0,
-        },
+        None => no_outline,
     }
 }

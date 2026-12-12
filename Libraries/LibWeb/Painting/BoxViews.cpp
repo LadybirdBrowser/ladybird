@@ -12,7 +12,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
-#include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/Window.h>
@@ -298,20 +297,6 @@ Layout::RustFFI::FfiCaretPaint resolve_document_caret_paint(Layout::BegunRead co
     caret_paint.blink_cycle_start_time_ns = document.cursor_blink_cycle_start_time_ns();
     caret_paint.should_blink = !HTML::Window::in_test_mode();
     return caret_paint;
-}
-
-Layout::RustFFI::FfiFocusedAreaOutline resolve_focused_area_outline(Layout::BegunRead const& read, DOM::Document const& document)
-{
-    auto const* area_element = as_if<HTML::HTMLAreaElement>(document.focused_area().ptr());
-    if (!area_element)
-        return {};
-    auto area_computed_values = area_element->computed_style();
-    if (!area_computed_values || area_computed_values->outline_style() != CSS::OutlineStyle::Auto)
-        return {};
-    auto const* arena = document.layout_node_arena_if_created();
-    if (!arena)
-        return {};
-    return Layout::RustFFI::render_state_focused_area_outline(area_element, arena->host(), &read);
 }
 
 CSSPixelRect transform_reference_box(Layout::Node const& node)
