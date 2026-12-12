@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<input id="text">
+<input id="date" type="date">
+<input id="time" type="time">
+<input id="datetime" type="datetime-local">
+<div id="container" style="width: 600px">
+    <input id="block-date" type="date" style="display: block">
+    <input id="block-date-without-appearance" type="date" style="display: block; appearance: none">
+</div>
+<script>
+    test(() => {
+        const width = id => document.getElementById(id).getBoundingClientRect().width;
+        const emptyDate = width("date");
+        const emptyTime = width("time");
+        println(`time narrower than date: ${emptyTime < emptyDate}`);
+        println(`date narrower than a text field: ${emptyDate < width("text")}`);
+        println(`date narrower than datetime-local: ${emptyDate < width("datetime")}`);
+
+        document.getElementById("date").value = "2026-12-12";
+        document.getElementById("time").value = "23:59";
+        println(`date keeps its width with a value: ${width("date") === emptyDate}`);
+        println(`time keeps its width with a value: ${width("time") === emptyTime}`);
+        document.getElementById("date").value = "275760-09-13";
+        println(`date keeps its width with a six-digit year: ${width("date") === emptyDate}`);
+
+        println(`block-level date fits its fields: ${width("block-date") === emptyDate}`);
+        println(`block-level date without appearance fits its fields: ${width("block-date-without-appearance") === emptyDate}`);
+    });
+</script>

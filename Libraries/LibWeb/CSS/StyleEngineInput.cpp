@@ -1562,7 +1562,7 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
             break;
         }
         auto number_size = input->number_input_size_in_characters();
-        set_replaced_content_input(style_engine, node, kind, 0, number_size.value_or(input->size()), number_size.has_value(), input->should_apply_middle_ellipsis());
+        set_replaced_content_input(style_engine, node, kind, 0, number_size.value_or(input->size()), number_size.has_value(), input->should_apply_middle_ellipsis(), input->has_date_picker());
         return;
     }
     if (auto const* video = as_if<HTML::HTMLVideoElement>(element)) {

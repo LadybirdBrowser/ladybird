@@ -249,10 +249,12 @@ fn replaced_content_facts(
     }
     if let ReplacedContentInput::Input {
         applies_middle_ellipsis,
+        is_sized_by_its_fields,
         ..
     } = input
     {
         facts.applies_middle_ellipsis = applies_middle_ellipsis;
+        facts.is_sized_by_its_fields = is_sized_by_its_fields;
     }
     if matches!(input, ReplacedContentInput::RangeInput) {
         facts.is_slider = true;
@@ -279,6 +281,8 @@ pub(crate) struct ReplacedContentFacts {
     /// Whether a text-overflow ellipsis on the box's lines takes the place of text in the middle of the line rather
     /// than at its end, as it does for a file input with at most one selected file.
     pub(crate) applies_middle_ellipsis: bool,
+    /// Whether the box is a date and time input's, which lays out as the block container it is to fit its fields.
+    pub(crate) is_sized_by_its_fields: bool,
     /// The default object size of an SVG `<image>`, which applies once something has decoded. The SVG formatting
     /// context reads it as it is: it is no preferred size the sizing of an ordinary replaced box would take.
     pub(crate) svg_image_default_object_size: CssPixelSize,
@@ -370,9 +374,17 @@ fn auto_content_size(
             }
         }
         NodeKind::TextInputBox => {
-            let ReplacedContentInput::Input { size, .. } = input else {
+            let ReplacedContentInput::Input {
+                size,
+                is_sized_by_its_fields,
+                ..
+            } = input
+            else {
                 panic!("an input publishes its size as it arrives");
             };
+            if is_sized_by_its_fields {
+                return ReplacedIntrinsicSize::default();
+            }
             ReplacedIntrinsicSize::of_size(style.text_control_default_preferred_size(size))
         }
         NodeKind::VideoBox => {
@@ -1588,8 +1600,14 @@ impl<'pass> NodeFacts<'pass> {
         self.replaced_content().auto_content_size
     }
 
+    /// A date and time input, which lays out as the block container it is, sized by its fields.
+    pub(crate) fn is_form_control_sized_by_its_content(&self) -> bool {
+        node_may_have_replaced_content_facts(self.data()) && self.replaced_content().is_sized_by_its_fields
+    }
+
     pub(crate) fn has_auto_content_box_size(&self) -> bool {
         node_has_auto_content_box_size(self.data())
+            && !(self.data().kind.get() == NodeKind::TextInputBox && self.replaced_content().is_sized_by_its_fields)
     }
 
     pub(crate) fn node_has_size_containment(&self) -> bool {
@@ -1868,6 +1886,7 @@ mod node_facts_tests {
             is_text_entry: true,
             include_number_stepper: false,
             applies_middle_ellipsis: false,
+            is_sized_by_its_fields: false,
         };
         let text_input = super::replaced_content_facts(NodeKind::TextInputBox, horizontal_style(), input);
         assert_eq!(auto_content_size(text_input), Some((160, 16)));
@@ -1887,6 +1906,7 @@ mod node_facts_tests {
             is_text_entry: false,
             include_number_stepper: false,
             applies_middle_ellipsis: false,
+            is_sized_by_its_fields: false,
         };
         let checkbox = super::replaced_content_facts(NodeKind::BlockContainer, primitive_style, checkbox_input);
         assert!(checkbox.default_preferred_width.is_none());
@@ -1899,6 +1919,7 @@ mod node_facts_tests {
             is_text_entry: true,
             include_number_stepper: false,
             applies_middle_ellipsis: false,
+            is_sized_by_its_fields: false,
         };
         for (maximum_advance, expected_width) in [(11, 20), (12, 28), (100, 36)] {
             let style = super::ReplacedContentStyle {

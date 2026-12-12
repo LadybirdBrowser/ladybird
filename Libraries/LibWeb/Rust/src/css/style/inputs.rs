@@ -30,12 +30,14 @@ pub enum ReplacedContentInput {
     TextArea { cols: u32, rows: u32 },
     /// An `<input>`'s preferred character count and whether its type makes it a text entry widget.
     /// Number inputs with a range-derived or explicit count reserve space for their stepper too. A file input with
-    /// at most one selected file elides the text that doesn't fit in the middle of its line.
+    /// at most one selected file elides the text that doesn't fit in the middle of its line. A date and time input is
+    /// as wide as its fields.
     Input {
         size: u32,
         is_text_entry: bool,
         include_number_stepper: bool,
         applies_middle_ellipsis: bool,
+        is_sized_by_its_fields: bool,
     },
     /// An `<input>` in the Range state, a slider.
     RangeInput,
@@ -79,6 +81,7 @@ impl ReplacedContentInput {
                 is_text_entry: kind == Kind::TextEntryInput as u8,
                 include_number_stepper: values[1] != 0,
                 applies_middle_ellipsis: values[2] != 0,
+                is_sized_by_its_fields: values[3] != 0,
             },
             kind if kind == Kind::RangeInput as u8 => Self::RangeInput,
             kind if kind == Kind::Canvas as u8 => Self::Canvas {
