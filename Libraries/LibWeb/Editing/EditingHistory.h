@@ -18,7 +18,6 @@ namespace Web::Editing {
 struct RustEditingHooks {
     static bool dispatch_history_input_event(DOM::Node* editing_host, DOM::RustFFI::HistoryAction, bool before_input);
     static void editing_history_state_changed(DOM::Node* document, bool can_undo, bool can_redo);
-    static DOM::Node* create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation);
     static void set_inline_style_property(DOM::Node* element, u16 property, size_t value);
     static bool parse_a_css_color(size_t value, DOM::Node* context, u32* rgba, u8* flags);
     static bool author_style_sheet_sets_white_space(DOM::Node* element);

@@ -763,16 +763,6 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
     document().page().client().page_did_request_hyperlink_download(settings.serialize(), url, proposed_filename, referrer_policy);
 }
 
-// https://dom.spec.whatwg.org/#validate-and-extract
-ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs, and says which exception to throw.
-    auto extracted = RustFFI::rust_dom_validate_and_extract(namespace_.has_value() ? namespace_->raw_identity() : 0, qualified_name.raw_identity(), context);
-    if (extracted.error != 0)
-        return static_cast<ValidateAndExtractError>(extracted.error);
-    return QualifiedName { *extracted.name, QualifiedName::AdoptReference };
-}
-
 GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError error)
 {
     switch (error) {

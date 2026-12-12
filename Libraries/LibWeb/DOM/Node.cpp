@@ -4908,7 +4908,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .editing = {
         .dispatch_history_input_event = Editing::RustEditingHooks::dispatch_history_input_event,
         .editing_history_state_changed = Editing::RustEditingHooks::editing_history_state_changed,
-        .create_element_named = Editing::RustEditingHooks::create_element_named,
         .set_inline_style_property = Editing::RustEditingHooks::set_inline_style_property,
         .parse_a_css_color = Editing::RustEditingHooks::parse_a_css_color,
         .author_style_sheet_sets_white_space = Editing::RustEditingHooks::author_style_sheet_sets_white_space,

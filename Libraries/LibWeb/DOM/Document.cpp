@@ -3921,48 +3921,9 @@ HTML::EnvironmentSettingsObject& Document::relevant_settings_object() const
     return HTML::relevant_settings_object(global_scope);
 }
 
-// https://dom.spec.whatwg.org/#dom-document-createelement
-WebIDL::ExceptionOr<GC::Ref<Element>> Document::create_element(Utf16FlyString const& local_name, ElementCreationOptions const& options)
+bool RustFFI::web_dom_document_content_type_is_xhtml(Node* document)
 {
-    auto normalized_local_name = local_name;
-    // 1. If localName is not a valid element local name, then throw an "InvalidCharacterError" DOMException.
-    if (!is_valid_element_local_name(local_name.view()))
-        return WebIDL::InvalidCharacterError::create("Invalid character in tag name."_utf16);
-
-    // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
-    if (document_type() == Type::HTML)
-        normalized_local_name = normalized_local_name.to_ascii_lowercase();
-
-    // 3. Let registry and is be the result of flattening element creation options given options and this.
-    auto [registry, is_value] = TRY(flatten_element_creation_options(options));
-
-    // 4. Let namespace be the HTML namespace, if this is an HTML document or this’s content type is
-    //    "application/xhtml+xml"; otherwise null.
-    Optional<Utf16FlyString> namespace_;
-    if (document_type() == Type::HTML || content_type() == u"application/xhtml+xml"sv)
-        namespace_ = Namespace::HTML;
-
-    // 5. Return the result of creating an element given this, localName, namespace, null, is, true, and registry.
-    return TRY(DOM::create_element(*this, move(normalized_local_name), move(namespace_), {}, move(is_value), true, registry));
-}
-
-// https://dom.spec.whatwg.org/#dom-document-createelementns
-// https://dom.spec.whatwg.org/#internal-createelementns-steps
-WebIDL::ExceptionOr<GC::Ref<Element>> Document::create_element_ns(Optional<Utf16String> const& namespace_, Utf16String const& qualified_name, ElementCreationOptions const& options)
-{
-    // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
-    //    given "element".
-    auto fly_namespace = namespace_.map([](auto const& value) { return Utf16FlyString::from_utf16(value.utf16_view()); });
-    auto extracted_qualified_name_or_error = validate_and_extract(move(fly_namespace), Utf16FlyString::from_utf16(qualified_name.utf16_view()), ValidationContext::Element);
-    if (extracted_qualified_name_or_error.is_error())
-        return validate_and_extract_error_to_dom_exception(extracted_qualified_name_or_error.release_error());
-    auto extracted_qualified_name = extracted_qualified_name_or_error.release_value();
-
-    // 2. Let registry and is be the result of flattening element creation options given options and this.
-    auto [registry, is_value] = TRY(flatten_element_creation_options(options));
-
-    // 3. Return the result of creating an element given document, localName, namespace, prefix, is, true, and registry.
-    return TRY(DOM::create_element(*this, extracted_qualified_name.local_name(), extracted_qualified_name.namespace_(), extracted_qualified_name.prefix(), move(is_value), true, registry));
+    return as<Document>(*document).content_type() == u"application/xhtml+xml"sv;
 }
 
 GC::Ref<Text> Document::create_text_node(Utf16String data)
@@ -10769,38 +10730,6 @@ void Document::run_csp_initialization() const
             VERIFY(result == ContentSecurityPolicy::Directives::Directive::Result::Allowed);
         }
     }
-}
-
-// https://dom.spec.whatwg.org/#flatten-element-creation-options
-WebIDL::ExceptionOr<Document::RegistryAndIs> Document::flatten_element_creation_options(ElementCreationOptions const& options) const
-{
-    // 1. Let registry be the result of looking up a custom element registry given document.
-    GC::Ptr<HTML::CustomElementRegistry> registry = custom_element_registry();
-
-    // 2. Let is be null.
-    Optional<Utf16FlyString> is;
-
-    // 3. If options["is"] exists, then set is to it.
-    if (options.is.has_value())
-        is = options.is;
-
-    // 4. If options["customElementRegistry"] exists:
-    if (options.custom_element_registry.has_value()) {
-        // 1. If is is non-null, then throw a "NotSupportedError" DOMException.
-        if (is.has_value())
-            return WebIDL::NotSupportedError::create("Cannot specify both 'is' and 'customElementRegistry' in ElementCreationOptions."_utf16);
-
-        // 2. Set registry to options["customElementRegistry"].
-        registry = options.custom_element_registry.value();
-    }
-
-    // 5. If registry is non-null, registry’s is scoped is false, and registry is not document’s custom element
-    //    registry, then throw a "NotSupportedError" DOMException.
-    if (registry && !registry->is_scoped() && registry != custom_element_registry())
-        return WebIDL::NotSupportedError::create("'customElementRegistry' in ElementCreationOptions must either be scoped or the document's custom element registry."_utf16);
-
-    // 6. Return registry and is.
-    return RegistryAndIs { registry, move(is) };
 }
 
 // https://drafts.csswg.org/css-view-transitions-1/#dom-document-startviewtransition

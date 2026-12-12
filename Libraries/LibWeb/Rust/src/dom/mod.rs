@@ -18,6 +18,7 @@ pub mod clone;
 pub mod collection;
 pub mod cssom_view;
 pub mod dispatch;
+pub mod document;
 pub mod editability;
 pub mod element;
 pub mod element_core;

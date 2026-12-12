@@ -52,17 +52,6 @@ void RustEditingHooks::editing_history_state_changed(DOM::Node* document, bool c
     document->document().page().client().page_did_update_editing_history_state(can_undo, can_redo);
 }
 
-DOM::Node* RustEditingHooks::create_element_named(DOM::Node* document, size_t local_name, DOM::RustFFI::ElementCreation creation)
-{
-    auto& owner_document = as<DOM::Document>(*document);
-    auto name = Utf16FlyString::from_raw(local_name);
-    // NB: No custom element definition has the name of an HTML element, so creating one runs no script, and throws
-    //     nothing.
-    if (creation == DOM::RustFFI::ElementCreation::CreateElementMethod)
-        return MUST(owner_document.create_element(name, DOM::Document::ElementCreationOptions {})).ptr();
-    return MUST(DOM::create_element(owner_document, name, Namespace::HTML)).ptr();
-}
-
 void RustEditingHooks::set_inline_style_property(DOM::Node* element, u16 property, size_t value)
 {
     auto& target = as<DOM::Element>(*element);

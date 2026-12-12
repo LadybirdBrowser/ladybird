@@ -726,13 +726,6 @@ public:
 
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
 
-    // https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
-    struct ElementCreationOptions {
-        Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
-        Optional<Utf16FlyString> is {};
-    };
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Utf16FlyString const& local_name, ElementCreationOptions const& options);
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element_ns(Optional<Utf16String> const& namespace_, Utf16String const& qualified_name, ElementCreationOptions const& options);
     GC::Ref<Text> create_text_node(Utf16String data);
 
     GC::Ref<Range> create_range();
@@ -2007,12 +2000,6 @@ private:
     void sync_custom_property_registrations_to_rust();
 
     void ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url = {});
-
-    struct RegistryAndIs {
-        GC::Ptr<HTML::CustomElementRegistry> registry;
-        Optional<Utf16FlyString> is;
-    };
-    WebIDL::ExceptionOr<RegistryAndIs> flatten_element_creation_options(ElementCreationOptions const&) const;
 
     void create_style_computer();
 

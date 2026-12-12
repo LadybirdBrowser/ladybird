@@ -89,7 +89,6 @@ u8 web_dom_document_ready_state(Document*);
 Element* web_dom_document_element(Document*, DocumentElement);
 void* web_dom_document_object(Document*, DocumentObject);
 HTML::WindowProxy* web_dom_document_default_view(Document*);
-bool web_dom_document_create_element(RustFFI::HookException*, Document*, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result);
 bool web_dom_document_import_node(RustFFI::HookException*, Document*, Node*, bool self_only, HTML::CustomElementRegistry* registry, Node** result);
 bool web_dom_document_open_window(RustFFI::HookException*, Document*, FlatPtr url, FlatPtr name, FlatPtr features, HTML::WindowProxy** result);
 void web_dom_document_run(Document*, DocumentSteps);
@@ -205,33 +204,6 @@ void* web_dom_document_object(Document* document, DocumentObject which)
 HTML::WindowProxy* web_dom_document_default_view(Document* document)
 {
     return document->default_view().ptr();
-}
-
-bool web_dom_document_create_element(RustFFI::HookException* exception, Document* document, bool is_namespaced, bool has_namespace, FlatPtr namespace_, FlatPtr name, bool options_is_string, bool has_is, FlatPtr is, bool has_registry, HTML::CustomElementRegistry* registry, Element** result)
-{
-    *result = nullptr;
-    Document::ElementCreationOptions options;
-    if (options_is_string) {
-        options.is = Utf16FlyString { Utf16String::from_raw(is) };
-    } else {
-        if (has_is)
-            options.is = Utf16FlyString { Utf16String::from_raw(is) };
-        if (has_registry)
-            options.custom_element_registry = GC::Ptr<HTML::CustomElementRegistry> { registry };
-    }
-
-    auto element = [&] {
-        if (!is_namespaced)
-            return document->create_element(Utf16FlyString { Utf16String::from_raw(name) }, options);
-        Optional<Utf16String> element_namespace;
-        if (has_namespace)
-            element_namespace = Utf16String::from_raw(namespace_);
-        return document->create_element_ns(element_namespace, Utf16String::from_raw(name), options);
-    }();
-    if (!completed_normally(*exception, element))
-        return false;
-    *result = element.release_value().ptr();
-    return true;
 }
 
 bool web_dom_document_import_node(RustFFI::HookException* exception, Document* document, Node* node, bool self_only, HTML::CustomElementRegistry* registry, Node** result)

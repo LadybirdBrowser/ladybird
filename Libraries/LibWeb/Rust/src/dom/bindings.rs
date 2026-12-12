@@ -56,6 +56,8 @@ pub use super::dispatch::PlatformKeyboardEvent;
 pub use super::dispatch::UserInputEventType;
 use super::dispatch::event_composed_path as dispatch_event_composed_path;
 use super::dispatch::retarget_node;
+use super::document as document_steps;
+pub use super::document::CreateElementError;
 pub use super::event::EventCell;
 use super::event::EventRef;
 use super::event_listeners::callback_object_identity;
@@ -5020,6 +5022,64 @@ pub unsafe fn create_attribute_ns<'a>(
     // NB: The reference to the name that validating and extracting passes on passes to the attribute.
     let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
     Ok(cell_of(this, attr))
+}
+
+/// The options that createElement() and createElementNS() get.
+/// https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
+pub struct ElementCreationOptions<'a> {
+    pub custom_element_registry: Option<RawCustomElementRegistry>,
+    pub is: Option<&'a ak::Utf16String>,
+}
+
+impl ElementCreationOptions<'_> {
+    /// # Safety
+    ///
+    /// The registry must be null or live.
+    unsafe fn to_dictionary(&self) -> document_steps::ElementCreationOptions {
+        document_steps::ElementCreationOptions {
+            // SAFETY: Guaranteed by the caller.
+            custom_element_registry: self.custom_element_registry.map(|registry| unsafe { registry.get() }),
+            is: self.is.map(|is| fly_string_of(borrowed(is))),
+        }
+    }
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createelement
+///
+/// # Safety
+///
+/// The node must be a live document, the registry of the options must be null or live, and the call must be made on the
+/// main thread. Creating the element may run script.
+pub unsafe fn create_element(
+    this: &NodeCell,
+    local_name: &ak::Utf16String,
+    options: &ElementCreationOptions<'_>,
+) -> Result<NonNull<NodeCell>, CreateElementError> {
+    // SAFETY: Guaranteed by the caller.
+    let ((mut main_thread, document), options) = unsafe { (main_thread_and_node(this), options.to_dictionary()) };
+    document_steps::create_element(&mut main_thread, document, borrowed(local_name), options)
+        .map(|element| NonNull::from(element.cell()))
+}
+
+/// https://dom.spec.whatwg.org/#dom-document-createelementns
+///
+/// # Safety
+///
+/// The node must be a live document, the registry of the options must be null or live, and the call must be made on the
+/// main thread. Creating the element may run script.
+pub unsafe fn create_element_ns(
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    qualified_name: &ak::Utf16String,
+    options: &ElementCreationOptions<'_>,
+) -> Result<NonNull<NodeCell>, CreateElementError> {
+    // NB: The parts of a qualified name are interned strings.
+    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
+    let qualified_name = fly_string_of(borrowed(qualified_name));
+    // SAFETY: Guaranteed by the caller.
+    let ((mut main_thread, document), options) = unsafe { (main_thread_and_node(this), options.to_dictionary()) };
+    document_steps::internal_create_element_ns(&mut main_thread, document, namespace.as_ref(), &qualified_name, options)
+        .map(|element| NonNull::from(element.cell()))
 }
 
 /// Why adoptNode() threw.

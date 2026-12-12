@@ -47,6 +47,7 @@ unsafe extern "C" {
         name: usize,
         local_name: usize,
     ) -> Option<CustomElementDefinition>;
+    fn web_rust_custom_element_registry_is_scoped(registry: CustomElementRegistry) -> bool;
     fn web_rust_custom_element_definition_name(definition: CustomElementDefinition, which: DefinitionName) -> usize;
 }
 
@@ -64,6 +65,12 @@ impl CustomElementRegistry {
     pub(crate) fn of_document(document: NodeRef) -> Option<Self> {
         // SAFETY: The document is live.
         unsafe { web_dom_document_custom_element_registry(NonNull::from(document.cell())).get() }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-scoped
+    pub(crate) fn is_scoped(self) -> bool {
+        // SAFETY: The registry is live.
+        unsafe { web_rust_custom_element_registry_is_scoped(self) }
     }
 
     /// The definition in the custom element definition set of this whose name is `name` and whose local name is
@@ -97,6 +104,14 @@ impl RawCustomElementRegistry {
     /// The registry must be null or live, and live for as long as what this returns is used.
     pub(crate) unsafe fn get(self) -> Option<CustomElementRegistry> {
         NonNull::new(self.0).map(CustomElementRegistry)
+    }
+}
+
+impl RawCustomElementRegistry {
+    /// The custom element registry at `registry`, or null.
+    #[inline(always)]
+    pub const fn from_raw(registry: *mut c_void) -> Self {
+        Self(registry)
     }
 }
 

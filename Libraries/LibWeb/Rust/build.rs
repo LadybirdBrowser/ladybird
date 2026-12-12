@@ -3214,6 +3214,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "web_html_upgrade_an_element_and_report",
         "web_rust_custom_element_definition_name",
         "web_rust_custom_element_registry_definition_with_name_and_local_name",
+        "web_rust_custom_element_registry_is_scoped",
     ] {
         dom_config.export.exclude.push(name.to_string());
     }
@@ -3227,6 +3228,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     generate_ffi_header_strict(
         dom_config,
         &[
+            manifest_dir.join("src/dom/document.rs"),
             manifest_dir.join("src/dom/element_core.rs"),
             manifest_dir.join("src/dom/element_factory.rs"),
             manifest_dir.join("src/dom/element_objects.rs"),

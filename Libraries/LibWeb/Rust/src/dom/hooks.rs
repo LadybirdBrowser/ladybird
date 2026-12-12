@@ -539,9 +539,6 @@ pub struct EditingHooks {
         unsafe extern "C" fn(editing_host: RawNodeRef, action: HistoryAction, before_input: bool) -> bool,
     /// See [`editing_history_state_changed`].
     pub editing_history_state_changed: unsafe extern "C" fn(document: RawNodeRef, can_undo: bool, can_redo: bool),
-    /// See [`create_element_named`].
-    pub create_element_named:
-        unsafe extern "C" fn(document: RawNodeRef, local_name: usize, creation: ElementCreation) -> RawNodeRef,
     /// See [`set_inline_style_property`].
     pub set_inline_style_property: unsafe extern "C" fn(element: RawNodeRef, property: u16, value: usize),
     /// See [`parse_a_css_color`].
@@ -5316,33 +5313,6 @@ pub(crate) fn editing_history_state_changed(
 ) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).editing.editing_history_state_changed)(document, can_undo, can_redo) }
-}
-
-/// How [`create_element_named`] creates an element.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ElementCreation {
-    /// As createElement() on the document does.
-    /// https://dom.spec.whatwg.org/#dom-document-createelement
-    CreateElementMethod,
-    /// As creating an element given the document, the local name and the HTML namespace does.
-    /// https://dom.spec.whatwg.org/#concept-create-element
-    HtmlNamespace,
-}
-
-/// The result of creating an element named `local_name` in `document`, as `creation` says. The editing algorithms
-/// only create elements whose names are those of HTML elements, which no custom element definition has.
-///
-/// Allocates from the heap. Runs no script, throws nothing, and leaves the tree as it is.
-#[inline]
-pub(crate) fn create_element_named(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    local_name: &ak::Utf16FlyString,
-    creation: ElementCreation,
-) -> NodeRef {
-    // SAFETY: The callback is called on the main thread with a live document, and reads the name during the call.
-    unsafe { (hooks(main_thread).editing.create_element_named)(document, local_name.raw_identity(), creation) }
 }
 
 /// Sets the property numbered `property` of the inline style of `element` to `value`, as setProperty() does, or

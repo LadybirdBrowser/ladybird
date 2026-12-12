@@ -22,6 +22,7 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
 use crate::dom::editability;
 use crate::dom::element::as_element;
+use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
 use crate::dom::node::NodeCell;
@@ -141,12 +142,7 @@ pub(crate) fn has_anchor_ancestor(node: NodeRef) -> bool {
 }
 
 pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
-    hooks::create_element_named(
-        main_thread,
-        document,
-        &ak::Utf16FlyString::from_utf8(local_name),
-        hooks::ElementCreation::HtmlNamespace,
-    )
+    create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(local_name))
 }
 
 pub(crate) fn string(ascii: &str) -> ak::Utf16String {

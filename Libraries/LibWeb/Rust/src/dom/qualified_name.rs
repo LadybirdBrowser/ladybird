@@ -578,9 +578,8 @@ pub fn is_valid_name(name: Utf16StringUnits<'_>) -> bool {
 
 /// What validating and extracting a namespace and a qualified name answers is valid for.
 /// https://dom.spec.whatwg.org/#validate-and-extract
-#[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValidationContext {
+pub(crate) enum ValidationContext {
     Attribute,
     Element,
 }
@@ -607,8 +606,7 @@ pub const VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX: u8 = 7;
 /// What validating and extracting a namespace and a qualified name answers: the error that it throws, one of
 /// VALIDATE_AND_EXTRACT_*, or 0 and the parts of the name it extracts, with a reference to them that passes to the
 /// caller.
-#[repr(C)]
-pub struct ExtractedName {
+pub(crate) struct ExtractedName {
     pub error: u8,
     pub name: Option<NonNull<QualifiedNameImpl>>,
 }
@@ -738,25 +736,6 @@ pub(crate) unsafe fn validate_and_extract(
         error: 0,
         name: Some(name),
     }
-}
-
-/// Validates and extracts the namespace whose raw word is `namespace`, 0 for null, and the qualified name whose raw
-/// word is `qualified_name`, given `context`, for C++, which throws the DOMException the answer names.
-/// https://dom.spec.whatwg.org/#validate-and-extract
-///
-/// # Safety
-///
-/// The strings must be live interned strings, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_validate_and_extract(
-    namespace: usize,
-    qualified_name: usize,
-    context: ValidationContext,
-) -> ExtractedName {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { validate_and_extract(&mut main_thread, namespace, qualified_name, context) }
 }
 
 /// Whether the string C++ passes as a view, see units_of_view(), is a valid element local name.

@@ -15,11 +15,12 @@ use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
 use liburl_rust::origin::{Host, Origin};
 use liburl_rust::{FfiOrigin, FfiUrlHost, Url};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateProcessingInstructionError,
-    DocumentBodyColor, HookException, RangeCell, SetBodyError,
+    self as dom_bindings, AdoptNodeError, CollectionFilter, CreateCDATASectionError, CreateElementError,
+    CreateProcessingInstructionError, DocumentBodyColor, HookException, RangeCell, SetBodyError,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::editing::exec_command::{self, ExecCommandError, QueryCommand};
+use libweb_rust::html::custom_element_registry::RawCustomElementRegistry;
 use libweb_rust::web_animations::TimelineRecordRef;
 
 use super::document_or_shadow_root::{NodeCollection, node_collection};
@@ -859,20 +860,6 @@ unsafe extern "C" {
     fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
-    fn web_dom_document_create_element(
-        exception: *mut HookException,
-        document: *mut c_void,
-        is_namespaced: bool,
-        has_namespace: bool,
-        namespace: usize,
-        name: usize,
-        options_is_string: bool,
-        has_is: bool,
-        is: usize,
-        has_registry: bool,
-        registry: *mut c_void,
-        result: *mut *mut c_void,
-    ) -> bool;
     fn web_dom_document_import_node(
         exception: *mut HookException,
         document: *mut c_void,
@@ -1231,38 +1218,49 @@ pub(crate) fn fonts(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
     Ok(unsafe { cell_from_abi(fonts) })
 }
 
-fn create_an_element(
-    this: &DomNode,
-    namespace: Option<Option<&Utf16String>>,
-    name: &Utf16String,
-    options: &DOMStringOrElementCreationOptions,
-) -> WebIdlResult<DomNode> {
-    let (options_is_string, is, registry) = match options {
-        DOMStringOrElementCreationOptions::DOMString(is) => (true, Some(is), None),
-        DOMStringOrElementCreationOptions::ElementCreationOptions(options) => {
-            (false, options.is.as_ref(), options.custom_element_registry)
+/// `options`, (DOMString or ElementCreationOptions), as the options of createElement() and createElementNS().
+fn element_creation_options(options: &DOMStringOrElementCreationOptions) -> dom_bindings::ElementCreationOptions<'_> {
+    match options {
+        DOMStringOrElementCreationOptions::DOMString(is) => dom_bindings::ElementCreationOptions {
+            custom_element_registry: None,
+            is: Some(is),
+        },
+        DOMStringOrElementCreationOptions::ElementCreationOptions(options) => dom_bindings::ElementCreationOptions {
+            custom_element_registry: options
+                .custom_element_registry
+                .map(|registry| RawCustomElementRegistry::from_raw(registry_pointer(registry))),
+            is: options.is.as_ref(),
+        },
+    }
+}
+
+/// The element that createElement() or createElementNS() created, or the exception it throws.
+#[inline(always)]
+fn created_element(result: Result<NonNull<NodeCell>, CreateElementError>) -> WebIdlResult<DomNode> {
+    match result {
+        // SAFETY: The element that the steps created is live.
+        Ok(element) => Ok(unsafe { DomNode::from_ptr(element.as_ptr().cast()) }.expect("the element is not null")),
+        Err(error) => Err(create_element_exception(error)),
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn create_element_exception(error: CreateElementError) -> Exception {
+    match error {
+        CreateElementError::InvalidLocalName => {
+            dom_exception("InvalidCharacterError", "Invalid character in tag name.")
         }
-    };
-    let mut element = core::ptr::null_mut();
-    // SAFETY: The node is a live document, the strings and the registry are lent for the call.
-    run_document_steps(this, |exception| unsafe {
-        web_dom_document_create_element(
-            exception,
-            document_ptr(this),
-            namespace.is_some(),
-            namespace.flatten().is_some(),
-            namespace.flatten().map_or(0, Utf16String::raw_identity),
-            name.raw_identity(),
-            options_is_string,
-            is.is_some(),
-            is.map_or(0, Utf16String::raw_identity),
-            registry.is_some(),
-            registry_pointer(registry.flatten()),
-            &raw mut element,
-        )
-    })?;
-    // SAFETY: LibWeb wrote a live element where the call completed normally.
-    Ok(unsafe { DomNode::from_ptr(element) }.expect("LibWeb creates an element"))
+        CreateElementError::ValidateAndExtract(error) => validate_and_extract_exception(error),
+        CreateElementError::IsAndCustomElementRegistry => dom_exception(
+            "NotSupportedError",
+            "Cannot specify both 'is' and 'customElementRegistry' in ElementCreationOptions.",
+        ),
+        CreateElementError::UnsuitableCustomElementRegistry => dom_exception(
+            "NotSupportedError",
+            "'customElementRegistry' in ElementCreationOptions must either be scoped or the document's custom element registry.",
+        ),
+    }
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createelement
@@ -1272,7 +1270,9 @@ pub(crate) fn create_element(
     local_name: Utf16String,
     options: DOMStringOrElementCreationOptions,
 ) -> WebIdlResult<DomNode> {
-    create_an_element(this, None, &local_name, &options)
+    let options = element_creation_options(&options);
+    // SAFETY: The node is a live document, the registry is live, and the bindings run on the main thread.
+    created_element(unsafe { dom_bindings::create_element(this.cell(), &local_name, &options) })
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createelementns
@@ -1283,7 +1283,11 @@ pub(crate) fn create_element_ns(
     qualified_name: Utf16String,
     options: DOMStringOrElementCreationOptions,
 ) -> WebIdlResult<DomNode> {
-    create_an_element(this, Some(namespace.as_ref()), &qualified_name, &options)
+    let options = element_creation_options(&options);
+    // SAFETY: The node is a live document, the registry is live, and the bindings run on the main thread.
+    created_element(unsafe {
+        dom_bindings::create_element_ns(this.cell(), namespace.as_ref(), &qualified_name, &options)
+    })
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-importnode

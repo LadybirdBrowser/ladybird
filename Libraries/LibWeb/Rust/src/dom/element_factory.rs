@@ -441,6 +441,34 @@ pub(crate) fn create_html_element(
     )
 }
 
+/// The result of creating an element given `document`, `local_name` and the HTML namespace.
+/// https://dom.spec.whatwg.org/#concept-create-element
+///
+/// The editing algorithms only create elements whose names are those of HTML elements, which no custom element definition
+/// has, so this runs no script.
+pub(crate) fn create_element_in_html_namespace(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    local_name: &ak::Utf16FlyString,
+) -> NodeRef {
+    with_qualified_name(
+        main_thread,
+        local_name,
+        None,
+        Some(&namespace::HTML),
+        |main_thread, name| {
+            create_an_element(
+                main_thread,
+                document,
+                name,
+                None,
+                false,
+                ElementRegistry::of_document(document),
+            )
+        },
+    )
+}
+
 /// Creates an element given `document`, the local name, namespace and prefix of `name`, the is value whose raw word is
 /// `is`, 0 for null, `synchronous_custom_elements`, and `registry`, or "default" where `registry_is_default`, for
 /// DOM::create_element().
