@@ -1,4 +1,4 @@
-echo: {"message":{"b":1,"a":[2,null]},"sender":{"id":"basic@extensions.tests.ladybird.org","url":"moz-extension://c0ffee00-0000-4000-8000-000000000001/war/messaging-page.html"}}
+echo: {"message":{"b":1,"a":[2,null]},"sender":{"id":"basic@extensions.tests.ladybird.org","url":"moz-extension://c0ffee00-0000-4000-8000-000000000001/war/messaging-page.html","tab":"undefined","frameId":"undefined"}}
 promise: "answered with a promise"
 later: "answered later"
 reject: error: the listener rejected

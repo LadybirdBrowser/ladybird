@@ -59,6 +59,10 @@ browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
         case "echo":
             sendResponse({ message: message.value, sender });
             return;
+        case "send back":
+            // NB: The message of the background page goes to the extension's other pages, as the page that asked for it.
+            browser.runtime.sendMessage({ kind: "sent back", id: message.id }).then(() => sendResponse(true));
+            return true;
         case "promise":
             return Promise.resolve("answered with a promise");
         case "later":
