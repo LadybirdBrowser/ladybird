@@ -61,6 +61,16 @@
             "run_at": "document_start"
         },
         {
+            "matches": ["*://*.contentscript.localhost/*stops-at-start*"],
+            "js": ["content/stop.js", "content/after-stop.js"],
+            "run_at": "document_start"
+        },
+        {
+            "matches": ["*://*.contentscript.localhost/*stops-at-start*"],
+            "js": ["content/stopped-end.js"],
+            "run_at": "document_end"
+        },
+        {
             "matches": ["*://*.contentscript.localhost/*imports*"],
             "js": ["content/imports.js"]
         },
