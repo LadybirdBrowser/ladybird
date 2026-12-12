@@ -252,7 +252,7 @@ pub(crate) static web_bindings_indexed_legacy_platform_object_hooks: JSHostObjec
 ///
 /// `wrapper` must be a live wrapper that the runtime lent the hook.
 #[inline(always)]
-unsafe fn wrapper_and_vm<'a>(wrapper: *mut JSObject) -> (Gc<Object>, &'a Vm) {
+pub(crate) unsafe fn wrapper_and_vm<'a>(wrapper: *mut JSObject) -> (Gc<Object>, &'a Vm) {
     // SAFETY: Guaranteed by the caller.
     unsafe {
         (
@@ -897,7 +897,7 @@ fn invoke_named_property_setter(
 
 /// OrdinaryDefineOwnProperty, after which a wrapper that gained an own property keeps its identity: the expando stays
 /// alive as long as the wrappable does.
-fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
+pub(crate) fn ordinary_define_own_property_and_preserve_wrapper_if_needed(
     vm: &Vm,
     wrapper: Gc<Object>,
     property_key: &PropertyKey,
