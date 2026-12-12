@@ -13,9 +13,13 @@
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
+#include <LibWebView/CanonicalDocument.h>
+#include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/HeadlessWebView.h>
 #include <LibWebView/Utilities.h>
+#include <LibWebView/WebContentPage.h>
 
 namespace {
 
@@ -106,7 +110,19 @@ TEST_CASE(only_browser_ui_shows_a_dialog_for_an_unhandled_scheme)
 
     app->dialogs.clear();
     auto external_url = URL::Parser::basic_parse("void:;"sv).release_value();
-    view->open_navigation_in_new_tab(view->traversable().prepare_navigation(external_url), Web::HTML::ActivateTab::Yes);
+    auto const& settings = view->traversable().active_document().relevant_global_object().relevant_settings_object();
+    auto fetch_client = settings.serialize({
+        .id = settings.id(),
+        .api_base_url = URL::about_blank(),
+        .policy_container = {},
+        .cross_origin_isolated_capability = Web::HTML::CanUseCrossOriginIsolatedAPIs::No,
+        .agent_cluster_id = {},
+        .time_origin = 0,
+        .global = Web::HTML::HostedEnvironmentSettings::Window { .document_url = URL::about_blank() },
+    });
+    auto source = WebView::WebContentPage::source_of_navigation(view->traversable(), view->page(), fetch_client);
+    VERIFY(source.has_value());
+    view->open_navigation_in_new_tab({ view->traversable().prepare_navigation(external_url), source.release_value(), {} }, Web::HTML::ActivateTab::Yes);
     EXPECT_EQ(app->dialogs.size(), 1u);
     if (!app->dialogs.is_empty())
         EXPECT_EQ(app->dialogs.first(), "No application is registered to open void:;"sv);

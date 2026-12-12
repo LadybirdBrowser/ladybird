@@ -427,10 +427,10 @@ void hub_forget_state_of_discarded_tab(u64 discarded_tab_state_id)
     WebView::ViewImplementation::forget_state_of_discarded_tab(discarded_tab_state_id);
 }
 
-void hub_release_held_source_of_navigation(Arguments::ReleaseHeldSourceOfNavigation& arguments)
+void hub_release_held_navigation(Arguments::ReleaseHeldNavigation& arguments)
 {
     auto& navigation_id = arguments.navigation_id;
-    WebView::WebContentPage::release_held_source_of_navigation(navigation_id);
+    (void)WebView::WebContentPage::take_held_navigation(navigation_id);
 }
 
 size_t hub_current_history_step_index(View const* view)
@@ -461,13 +461,12 @@ void hub_view_page_description(View* view, void* reply)
     return respond(reply, page.url, page.user_agent, page.viewport_size, page.device_pixel_ratio, page.zoom_level);
 }
 
-void hub_view_load_navigation(View* view, Arguments::ViewLoadNavigation& arguments)
+void hub_view_load_held_navigation(View* view, Arguments::ViewLoadHeldNavigation& arguments)
 {
-    auto& navigation = arguments.navigation;
-    if (view)
-        view->load(move(navigation));
-    else
-        WebView::WebContentPage::release_held_source_of_navigation(navigation.navigation_id);
+    auto& navigation_id = arguments.navigation_id;
+    auto navigation = WebView::WebContentPage::take_held_navigation(navigation_id);
+    if (view && navigation.has_value())
+        view->load(navigation.release_value());
 }
 
 void hub_view_translate_to(View* view, Arguments::ViewTranslateTo& arguments)
