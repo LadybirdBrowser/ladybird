@@ -1254,7 +1254,7 @@ pub unsafe fn create_document_type<'a>(
 
     // 2. Return the result of creating a doctype given the associated document of this, name, publicId, and systemId.
     // NB: A doctype keeps its name as an interned string.
-    let name = fly_string_of(borrowed(name));
+    let name = fly_string_of(BorrowedString::of(name));
     let (mut main_thread, document_ref) = main_thread_and_node(cx, document);
     let doctype = node_objects_create_document_type(&mut main_thread, document_ref, name, public_id, system_id);
     Some(cell_of(document, doctype))
@@ -1513,8 +1513,7 @@ pub fn text_area_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Ut
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
 pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
     let (mut main_thread, text_area) = main_thread_and_node(cx, this);
-    // SAFETY: The value lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     // SAFETY: The list lives on the stack of rooted node lists for the call.
     unsafe {
         with_rooted_node_list(|list| text_area::set_default_value(&mut main_thread, text_area, value, list));
@@ -2427,8 +2426,7 @@ pub fn title_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16St
 #[inline(always)]
 pub fn set_title_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    // SAFETY: The value lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     title::set_text(&mut main_thread, element, value);
 }
 
@@ -2788,7 +2786,11 @@ pub fn generate_a_css_selector(cx: impl OnMainThread, target: &EventTargetCell) 
     // 2. If target is an Element, run the following steps:
     if node.node_type() == NodeType::ELEMENT_NODE {
         let attribute = |main_thread: &mut MainThread<'_>, name: &[u8]| {
-            let index = get_an_attribute_by_name(main_thread, node, borrowed(&ak::Utf16String::from_ascii(name)))?;
+            let index = get_an_attribute_by_name(
+                main_thread,
+                node,
+                BorrowedString::of(&ak::Utf16String::from_ascii(name)),
+            )?;
             Some(attribute_value_at(node, index))
         };
 
@@ -3014,8 +3016,7 @@ fn locate_namespace(
     prefix: Option<&ak::Utf16String>,
 ) -> Option<ak::Utf16String> {
     let node = node(cx, this);
-    // SAFETY: The prefix lives for the call.
-    let prefix = prefix.map(|prefix| unsafe { BorrowedString::from_raw(prefix.raw_identity()) });
+    let prefix = prefix.map(BorrowedString::of);
     located_namespace(locate_a_namespace(node, prefix))
 }
 
@@ -3036,10 +3037,7 @@ pub fn lookup_prefix(
     let namespace = null_if_empty(namespace)?;
     let node = node(cx, this);
     // NB: queries::lookup_prefix() runs step 2.
-    // SAFETY: The namespace lives for the call.
-    located_namespace(queries_lookup_prefix(node, unsafe {
-        BorrowedString::from_raw(namespace.raw_identity())
-    }))
+    located_namespace(queries_lookup_prefix(node, BorrowedString::of(namespace)))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
@@ -3094,8 +3092,7 @@ pub fn replace_data(
     shares_data: bool,
 ) -> bool {
     let (mut main_thread, node) = main_thread_and_node(cx, this);
-    // SAFETY: The data lives for the call.
-    let data_string = shares_data.then(|| unsafe { BorrowedString::from_raw(data.raw_identity()) });
+    let data_string = shares_data.then(|| BorrowedString::of(data));
     character_data_replace_data(&mut main_thread, node, offset, count, data.as_units(), data_string)
 }
 
@@ -3335,13 +3332,6 @@ pub fn tag_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16FlyString {
     html_uppercased_qualified_name(node)
 }
 
-/// The string, borrowed for as long as the caller lends it.
-#[inline(always)]
-fn borrowed(string: &ak::Utf16String) -> BorrowedString {
-    // SAFETY: The caller lends the string for the call.
-    unsafe { BorrowedString::from_raw(string.raw_identity()) }
-}
-
 /// The index of the attribute that getting an attribute given `namespace` and `local_name` and the element finds, which
 /// interns the strings for the lookup, as the attribute list holds interned names.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-get-by-namespace
@@ -3352,17 +3342,12 @@ fn find_attribute_by_namespace_and_local_name(
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<usize> {
-    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
-    let local_name = fly_string_of(borrowed(local_name));
-    // SAFETY: The interned strings live for the call.
-    let (namespace_string, local_name_string) = unsafe {
-        (
-            namespace
-                .as_ref()
-                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
-            BorrowedString::from_raw(local_name.raw_identity()),
-        )
-    };
+    let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
+    let local_name = fly_string_of(BorrowedString::of(local_name));
+    let (namespace_string, local_name_string) = (
+        namespace.as_ref().map(BorrowedString::of),
+        BorrowedString::of(&local_name),
+    );
     get_an_attribute_by_namespace_and_local_name(main_thread, element, namespace_string, local_name_string)
 }
 
@@ -3390,7 +3375,7 @@ pub fn has_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak
     //    qualifiedName in ASCII lowercase.
     // 2. Return true if this has an attribute whose qualified name is qualifiedName; otherwise false.
     // NB: Getting an attribute by name runs both steps.
-    get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name)).is_some()
+    get_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name)).is_some()
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattributens
@@ -3447,7 +3432,7 @@ pub fn remove_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: 
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then
     // return undefined.
-    remove_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
+    remove_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-removeattributens
@@ -3461,17 +3446,12 @@ pub fn remove_attribute_ns(
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName,
     // and this, and then return undefined.
-    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
-    let local_name = fly_string_of(borrowed(local_name));
-    // SAFETY: The interned strings live for the call.
-    let (namespace_string, local_name_string) = unsafe {
-        (
-            namespace
-                .as_ref()
-                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
-            BorrowedString::from_raw(local_name.raw_identity()),
-        )
-    };
+    let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
+    let local_name = fly_string_of(BorrowedString::of(local_name));
+    let (namespace_string, local_name_string) = (
+        namespace.as_ref().map(BorrowedString::of),
+        BorrowedString::of(&local_name),
+    );
     remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_string, local_name_string);
 }
 
@@ -3485,7 +3465,7 @@ pub fn toggle_attribute(
     force: Option<bool>,
 ) -> bool {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    attributes_toggle_attribute(&mut main_thread, element, borrowed(qualified_name), force)
+    attributes_toggle_attribute(&mut main_thread, element, BorrowedString::of(qualified_name), force)
 }
 
 /// `qualified_name`, in ASCII lowercase where step 2 of setAttribute(qualifiedName, value) sets it so.
@@ -3511,7 +3491,12 @@ pub fn set_attribute(
     verified_value: ak::Utf16String,
 ) {
     let (mut main_thread, element) = main_thread_and_node(cx, this);
-    attributes_set_attribute(&mut main_thread, element, borrowed(qualified_name), verified_value);
+    attributes_set_attribute(
+        &mut main_thread,
+        element,
+        BorrowedString::of(qualified_name),
+        verified_value,
+    );
 }
 
 /// Why setAttributeNS() threw.
@@ -3535,8 +3520,8 @@ pub fn set_attribute_ns<E>(
     verify: impl FnOnce(&ak::Utf16String, Option<&ak::Utf16String>) -> Result<ak::Utf16String, E>,
 ) -> Result<(), SetAttributeNsError<E>> {
     // NB: The parts of a qualified name are interned strings.
-    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
-    let qualified_name = fly_string_of(borrowed(qualified_name));
+    let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
+    let qualified_name = fly_string_of(BorrowedString::of(qualified_name));
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
@@ -3618,7 +3603,7 @@ impl ReflectedAttribute {
     }
 
     #[inline(always)]
-    fn local_name(self) -> BorrowedString {
+    fn local_name(self) -> BorrowedString<'static> {
         // SAFETY: The interned local name lives for as long as the program does.
         unsafe { BorrowedString::from_raw(self.0) }
     }
@@ -3725,7 +3710,7 @@ pub unsafe fn get_attribute_node<'a>(
     let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
     // qualifiedName and this.
-    let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
+    let index = get_an_attribute_by_name(&mut main_thread, element, BorrowedString::of(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element, index, GetOrRemove::Get)?;
     Some(cell_of(this, attr))
 }
@@ -3840,7 +3825,7 @@ pub unsafe fn remove_attribute_node_by_name<'a>(
     qualified_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
     let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
-    let index = get_an_attribute_by_name(&mut main_thread, element_ref, borrowed(qualified_name));
+    let index = get_an_attribute_by_name(&mut main_thread, element_ref, BorrowedString::of(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(cell_of(element, attr))
 }
@@ -3882,14 +3867,10 @@ pub fn remove_attribute_node(cx: impl OnMainThread, this: &NodeCell, attr: &Node
     }
     // NB: The attribute list holds attr's attribute, whose Attr node attr is, under attr's namespace and local name.
     let name = core.qualified_name().parts();
-    // SAFETY: The Attr node keeps its name alive, and nothing runs script before the lookup ends.
-    let (namespace, local_name) = unsafe {
-        (
-            name.namespace()
-                .map(|namespace| BorrowedString::from_raw(namespace.raw_identity())),
-            BorrowedString::from_raw(name.local_name().raw_identity()),
-        )
-    };
+    let (namespace, local_name) = (
+        name.namespace().map(BorrowedString::of),
+        BorrowedString::of(name.local_name()),
+    );
     let Some(index) = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name)
     else {
         return false;
@@ -4090,7 +4071,7 @@ pub unsafe fn create_processing_instruction<'a>(
     // 3. Return a new ProcessingInstruction node, with target set to target, data set to data, and node document set
     //    to this.
     // NB: A processing instruction keeps its target as an interned string.
-    let target = fly_string_of(borrowed(target));
+    let target = fly_string_of(BorrowedString::of(target));
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
     Ok(cell_of(this, processing_instruction))
@@ -4120,8 +4101,8 @@ pub unsafe fn create_attribute<'a>(
     // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
     // NB: The parts of a qualified name are interned strings.
     let local_name = match document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
-        true => fly_string_of(borrowed(&local_name.to_ascii_lowercase())),
-        false => fly_string_of(borrowed(local_name)),
+        true => fly_string_of(BorrowedString::of(&local_name.to_ascii_lowercase())),
+        false => fly_string_of(BorrowedString::of(local_name)),
     };
 
     // 3. Return a new attribute whose local name is localName and node document is this.
@@ -4147,8 +4128,8 @@ pub unsafe fn create_attribute_ns<'a>(
     qualified_name: &ak::Utf16String,
 ) -> Result<&'a NodeCell, u8> {
     // NB: The parts of a qualified name are interned strings.
-    let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
-    let qualified_name = fly_string_of(borrowed(qualified_name));
+    let namespace = namespace.map(|namespace| fly_string_of(BorrowedString::of(namespace)));
+    let qualified_name = fly_string_of(BorrowedString::of(qualified_name));
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
@@ -4457,8 +4438,7 @@ pub fn document_title(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String
 #[inline(always)]
 pub fn set_document_title(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
-    // SAFETY: The caller's string lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     match crate::html::title::set_document_title(&mut main_thread, document, value) {
         Ok(()) => PreInsertValidity::Valid,
         Err(validity) => validity,

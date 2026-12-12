@@ -771,8 +771,7 @@ pub(crate) fn text(main_thread: &MainThread<'_>, anchor: NodeRef) -> ak::Utf16St
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
 pub(crate) fn set_text(main_thread: &mut MainThread<'_>, anchor: NodeRef, value: &ak::Utf16String) {
     // The text attribute's setter must string replace all with the given value within this element.
-    // SAFETY: The string lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, anchor, value, list)) };
 }

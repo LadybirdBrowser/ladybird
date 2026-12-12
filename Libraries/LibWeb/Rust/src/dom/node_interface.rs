@@ -164,7 +164,7 @@ pub(super) fn node_value(main_thread: &mut MainThread<'_>, node: NodeRef) -> Opt
 ///
 /// `raw` must be 0 or the raw word of a live string, which lives for as long as the string is used.
 #[inline(always)]
-pub(super) unsafe fn string_or_empty(raw: usize, empty: &ak::Utf16String) -> BorrowedString {
+pub(super) unsafe fn string_or_empty(raw: usize, empty: &ak::Utf16String) -> BorrowedString<'_> {
     // SAFETY: Guaranteed by the caller, and the empty string lives for as long as the caller borrows it.
     unsafe { BorrowedString::from_raw(if raw == 0 { empty.raw_identity() } else { raw }) }
 }

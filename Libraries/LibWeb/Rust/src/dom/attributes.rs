@@ -94,17 +94,17 @@ pub(crate) const HTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
 /// A qualified name to look an attribute up by.
 #[derive(Clone, Copy)]
-enum LookupName {
+enum LookupName<'a> {
     /// The name, whose raw word is this. A short name in ASCII lowercase is one too.
     Exact(usize),
     /// The name in ASCII lowercase, of a name that is not short.
-    Lowercased(BorrowedString),
+    Lowercased(BorrowedString<'a>),
 }
 
-impl LookupName {
+impl<'a> LookupName<'a> {
     /// `qualified_name`, in ASCII lowercase where `lowercase` says so.
     #[inline(always)]
-    fn new(qualified_name: BorrowedString, lowercase: bool) -> Self {
+    fn new(qualified_name: BorrowedString<'a>, lowercase: bool) -> Self {
         if !lowercase {
             return Self::Exact(qualified_name.raw());
         }
@@ -1790,13 +1790,7 @@ pub unsafe fn element_get_attribute_ns(
     local_name: &ak::Utf16FlyString,
 ) -> Option<ak::Utf16String> {
     let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
-    // SAFETY: The caller lends the strings for the call.
-    let (namespace_uri, local_name) = unsafe {
-        (
-            namespace_uri.map(|namespace_uri| BorrowedString::from_raw(namespace_uri.raw_identity())),
-            BorrowedString::from_raw(local_name.raw_identity()),
-        )
-    };
+    let (namespace_uri, local_name) = (namespace_uri.map(BorrowedString::of), BorrowedString::of(local_name));
     // 1. Let attr be the result of getting an attribute given namespace, localName, and this.
     // 2. If attr is null, return null.
     let index = get_an_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace_uri, local_name)?;

@@ -2155,8 +2155,7 @@ pub(crate) fn attribute_value(
     element: NodeRef,
     name: &ak::Utf16FlyString,
 ) -> Option<ak::Utf16String> {
-    // SAFETY: The name lives for the call.
-    let qualified_name = unsafe { crate::dom::strings::BorrowedString::from_raw(name.raw_identity()) };
+    let qualified_name = crate::dom::strings::BorrowedString::of(name);
     let index = crate::dom::attributes::get_an_attribute_by_name(main_thread, element, qualified_name)?;
     Some(crate::dom::attributes::attribute_value_at(element, index))
 }

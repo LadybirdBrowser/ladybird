@@ -342,8 +342,7 @@ pub(crate) fn next_in_subtree_skipping_children(node: NodeRef, root: NodeRef) ->
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-text
 pub(crate) fn set_text(main_thread: &mut MainThread<'_>, option: NodeRef, value: &ak::Utf16String) {
     // The text setter steps are to string replace all with the given value within this.
-    // SAFETY: The string lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, option, value, list)) };
 }

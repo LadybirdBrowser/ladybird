@@ -85,8 +85,7 @@ fn set_default_value_override(output: NodeRef, value: Option<ak::Utf16String>) {
 
 /// String replace all with `value` within `output`.
 fn string_replace_all_within(main_thread: &mut MainThread<'_>, output: NodeRef, value: &ak::Utf16String) {
-    // SAFETY: The string lives for the call.
-    let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
+    let value = BorrowedString::of(value);
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, output, value, list)) };
 }

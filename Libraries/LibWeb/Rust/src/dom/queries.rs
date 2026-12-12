@@ -755,7 +755,7 @@ impl SeenPrefix {
         }
     }
 
-    fn borrowed(&self) -> BorrowedString {
+    fn borrowed(&self) -> BorrowedString<'_> {
         // SAFETY: The prefix is the raw word of a string the node keeps, which lives for as long as the walk does.
         unsafe { BorrowedString::from_raw(self.string) }
     }

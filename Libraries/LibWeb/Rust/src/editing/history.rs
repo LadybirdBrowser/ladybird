@@ -573,8 +573,7 @@ fn set_or_remove_attribute(
             );
         }
         None => {
-            // SAFETY: The name lives for the call.
-            let name = unsafe { BorrowedString::from_raw(local_name.raw_identity()) };
+            let name = BorrowedString::of(local_name);
             crate::dom::attributes::remove_an_attribute_by_name(main_thread, element, name);
         }
     }

@@ -375,8 +375,7 @@ pub(crate) fn attribute_change_steps(
     // NB: These match the local name of the attribute, whatever its namespace.
     if body::WINDOW_EVENT_HANDLER_CONTENT_ATTRIBUTES.contains(&local_name) {
         let value = body::changed_attribute_value(main_thread, element, name, |value| value.raw());
-        // SAFETY: The name holds a reference to its local name for the call.
-        let local_name = unsafe { BorrowedString::from_raw(name.local_name().raw_identity()) };
+        let local_name = BorrowedString::of(name.local_name());
         event_handlers::element_event_handler_attribute_changed(
             main_thread,
             element,

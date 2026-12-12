@@ -298,8 +298,7 @@ fn replace_range_of_relevant_value(
 /// Sets the data of `text_node`, a Text node, to `data`, as its data setter does.
 pub(crate) fn set_text_node_data(main_thread: &mut MainThread<'_>, text_node: NodeRef, data: &ak::Utf16String) {
     let length = text_node.read(main_thread).data().units().len();
-    // SAFETY: The string lives for the call.
-    let data_string = unsafe { crate::dom::strings::BorrowedString::from_raw(data.raw_identity()) };
+    let data_string = crate::dom::strings::BorrowedString::of(data);
     // NB: Since the offset is 0, it can never be above data's length, so this can never throw.
     let replaced = character_data::replace_data(main_thread, text_node, 0, length, data.as_units(), Some(data_string));
     debug_assert!(replaced);

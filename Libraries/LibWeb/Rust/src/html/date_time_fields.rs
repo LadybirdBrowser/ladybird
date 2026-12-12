@@ -605,10 +605,7 @@ fn update_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
 
         let text_node = element.first_child().expect("a date and time field holds a text node");
         if !units_equal(text_node.read(main_thread).data().units(), text.as_units()) {
-            // SAFETY: The string lives for the call.
-            replace_all_data(main_thread, text_node, unsafe {
-                BorrowedString::from_raw(text.raw_identity())
-            });
+            replace_all_data(main_thread, text_node, BorrowedString::of(&text));
         }
 
         let is_active = is_focused && index == state.active_field.get();
