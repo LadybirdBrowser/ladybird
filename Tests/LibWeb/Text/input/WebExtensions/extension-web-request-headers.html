@@ -105,6 +105,23 @@
         const stored = await cacheStatus(notModified);
         println(`conditional request headers added: ${stored}, ${await cacheStatus(notModified, { "X-Change": "1" })}`);
 
+        // NB: The listener sees the validators of the stored response, and its change of the headers takes them out.
+        const validators = await cacheEcho(
+            "/send-headers-validators",
+            "stored",
+            { "Cache-Control": "no-cache", "ETag": '"tag"' },
+            cacheHeader
+        );
+        const validatorStatuses = [await cacheStatus(validators), await cacheStatus(validators)];
+        const recordedValidators = Object.fromEntries(
+            Object.entries(await (await fetch(server.recordedRequestHeadersURL(validators), { cache: "no-store" })).json()).map(
+                ([name, value]) => [name.toLowerCase(), value]
+            )
+        );
+        println(
+            `validators: ${validatorStatuses.join(", ")}, seen ${recordedValidators["x-seen-validators"] ?? "none"}, sent ${recordedValidators["if-none-match"] ?? "none"}`
+        );
+
         const canceledPut = await cacheEcho("/headers-canceled-put", "stored", { "Cache-Control": "max-age=60" }, cacheHeader);
         await server.createEcho("PUT", "/headers-canceled-put", {
             status: 204,
