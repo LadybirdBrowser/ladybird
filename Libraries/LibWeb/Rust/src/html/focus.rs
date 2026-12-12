@@ -57,6 +57,7 @@ use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::checked_element_in_group;
 use crate::html::radio_button_group::push_radio_button_group_members;
 use crate::html::radio_button_group::push_radio_button_group_members_in_any_order;
+use crate::html::script::script_blocking_style_sheet_set_is_empty;
 use crate::html::summary;
 use crate::stage::MainThread;
 
@@ -79,8 +80,6 @@ unsafe extern "C" {
         document: NonNull<NodeCell>,
         top_document: NonNull<NodeCell>,
     ) -> bool;
-    /// Whether the script-blocking style sheet set of `document` is not empty.
-    fn web_dom_document_has_script_blocking_style_sheets(document: NonNull<NodeCell>) -> bool;
     /// Whether `document` or the active document of an ancestor navigable of its has a target element.
     fn web_dom_document_or_an_ancestor_has_target_element(document: NonNull<NodeCell>) -> bool;
 }
@@ -1282,8 +1281,7 @@ fn flush_autofocus_candidates(main_thread: &mut MainThread<'_>, top_document: No
         }
 
         // 5. If doc's script-blocking style sheet set is not empty, then return.
-        // SAFETY: The document is live.
-        if unsafe { web_dom_document_has_script_blocking_style_sheets(doc.cell().into()) } {
+        if !script_blocking_style_sheet_set_is_empty(doc) {
             return;
         }
 

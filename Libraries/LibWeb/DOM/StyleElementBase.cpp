@@ -213,7 +213,7 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
     // 7. If element contributes a script-blocking style sheet, append element to its node document's script-blocking style sheet set.
     if (style_element.contributes_a_script_blocking_style_sheet()) {
         m_document_load_event_delayer.emplace(style_element.document());
-        style_element.document().script_blocking_style_sheet_set().set(style_element);
+        RustFFI::rust_html_script_blocking_style_sheet_set_append(&style_element.document(), &style_element);
         m_associated_css_style_sheet_is_blocking_scripts = true;
     }
 
@@ -272,10 +272,10 @@ void StyleElementBase::finished_loading_critical_subresources(AnyFailed any_fail
         // 3. If element contributes a script-blocking style sheet:
         if (element.contributes_a_script_blocking_style_sheet()) {
             // 1. Assert: element's node document's script-blocking style sheet set contains element.
-            VERIFY(element.document().script_blocking_style_sheet_set().contains(element));
+            VERIFY(RustFFI::rust_html_script_blocking_style_sheet_set_contains(&element.document(), &element));
             VERIFY(style_element_base->m_associated_css_style_sheet_is_blocking_scripts);
             // 2. Remove element from its node document's script-blocking style sheet set.
-            element.document().remove_from_script_blocking_style_sheet_set(element);
+            RustFFI::rust_html_script_blocking_style_sheet_set_remove(&element.document(), &element);
             style_element_base->m_associated_css_style_sheet_is_blocking_scripts = false;
         }
         // 4. Unblock rendering on element.
@@ -351,8 +351,8 @@ void StyleElementBase::remove_from_script_blocking_style_sheet_set_if_needed()
         return;
 
     auto& element = as_element();
-    if (element.document().script_blocking_style_sheet_set().contains(element))
-        element.document().remove_from_script_blocking_style_sheet_set(element);
+    if (RustFFI::rust_html_script_blocking_style_sheet_set_contains(&element.document(), &element))
+        RustFFI::rust_html_script_blocking_style_sheet_set_remove(&element.document(), &element);
 
     m_associated_css_style_sheet_is_blocking_scripts = false;
     m_document_load_event_delayer.clear();

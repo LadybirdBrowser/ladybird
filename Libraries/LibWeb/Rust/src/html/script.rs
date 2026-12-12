@@ -144,12 +144,11 @@ unsafe extern "C" {
     /// https://html.spec.whatwg.org/multipage/dom.html#unblock-rendering
     fn web_dom_element_unblock_rendering(element: NonNull<NodeCell>);
 
-    /// https://html.spec.whatwg.org/multipage/semantics.html#has-a-style-sheet-that-is-blocking-scripts
-    fn web_dom_document_has_a_style_sheet_that_is_blocking_scripts(document: NonNull<NodeCell>) -> bool;
     /// The name of the encoding of `document`, whose reference passes to the caller.
     /// https://dom.spec.whatwg.org/#concept-document-encoding
     fn web_dom_document_encoding_or_default(document: NonNull<NodeCell>) -> usize;
-    /// Has `document` see whether "the end" of its parser can go on, now that a script is ready.
+    /// Has `document` see whether its parser or "the end" of its parser can go on, now that a script is ready or a style
+    /// sheet no longer blocks scripts.
     fn web_dom_document_schedule_html_parser_end_check(document: NonNull<NodeCell>);
     /// Delays the load event of `document` until web_dom_document_stop_delaying_the_load_event() takes over what this
     /// returns.
@@ -393,7 +392,8 @@ impl ScriptCore {
     }
 }
 
-/// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
+/// The scripts that a document is going to execute, the elements whose style sheets block them, and its
+/// ignore-destructive-writes counter.
 struct DocumentScripts {
     /// https://html.spec.whatwg.org/multipage/scripting.html#pending-parsing-blocking-script
     pending_parsing_blocking_script: NodeMember,
@@ -403,6 +403,8 @@ struct DocumentScripts {
     scripts_to_execute_in_order_as_soon_as_possible: NodeListField,
     /// https://html.spec.whatwg.org/multipage/scripting.html#set-of-scripts-that-will-execute-as-soon-as-possible
     scripts_to_execute_as_soon_as_possible: NodeListField,
+    /// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+    script_blocking_style_sheet_set: NodeListField,
     /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#ignore-destructive-writes-counter
     ignore_destructive_writes_counter: Cell<u32>,
 }
@@ -414,6 +416,7 @@ impl Default for DocumentScripts {
             scripts_to_execute_when_parsing_has_finished: NodeListField::new(),
             scripts_to_execute_in_order_as_soon_as_possible: NodeListField::new(),
             scripts_to_execute_as_soon_as_possible: NodeListField::new(),
+            script_blocking_style_sheet_set: NodeListField::new(),
             ignore_destructive_writes_counter: Cell::new(0),
         }
     }
@@ -424,6 +427,7 @@ impl Drop for DocumentScripts {
         self.scripts_to_execute_when_parsing_has_finished.free();
         self.scripts_to_execute_in_order_as_soon_as_possible.free();
         self.scripts_to_execute_as_soon_as_possible.free();
+        self.script_blocking_style_sheet_set.free();
     }
 }
 
@@ -443,6 +447,7 @@ unsafe impl Trace for DocumentScriptsField {
         scripts.scripts_to_execute_when_parsing_has_finished.trace(visitor);
         scripts.scripts_to_execute_in_order_as_soon_as_possible.trace(visitor);
         scripts.scripts_to_execute_as_soon_as_possible.trace(visitor);
+        scripts.script_blocking_style_sheet_set.trace(visitor);
     }
 }
 
@@ -530,8 +535,88 @@ pub(crate) fn discard_pending_scripts_for_open(main_thread: &mut MainThread<'_>,
 /// Whether `document` has a style sheet that is blocking scripts.
 /// https://html.spec.whatwg.org/multipage/semantics.html#has-a-style-sheet-that-is-blocking-scripts
 pub(crate) fn has_a_style_sheet_that_is_blocking_scripts(document: NodeRef) -> bool {
+    // 1. If document's script-blocking style sheet set is not empty, then return true.
+    // INTEROP: The spec goes on to also return true when the container document's script-blocking style sheet set is
+    //          non-empty (steps 2-4). No engine implements that fully: Blink and WebKit only ever consult the
+    //          document's own set, and Gecko only consults ancestor documents for parser-blocking scripts, not for
+    //          deferred or module scripts. Blocking child document scripts on the container document's style sheets
+    //          makes iframes needlessly wait for the embedding page's CSS, so match Blink and WebKit by only
+    //          considering our own set.
+    !script_blocking_style_sheet_set_is_empty(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+pub(crate) fn script_blocking_style_sheet_set_is_empty(document: NodeRef) -> bool {
+    document_scripts(document).is_none_or(|scripts| scripts.script_blocking_style_sheet_set.is_empty())
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#has-a-style-sheet-that-is-blocking-scripts
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_has_a_style_sheet_that_is_blocking_scripts(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    has_a_style_sheet_that_is_blocking_scripts(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+///
+/// # Safety
+///
+/// The document and the element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_contains(
+    document: &NodeCell,
+    element: &NodeCell,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+    // SAFETY: As above.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    document_scripts(document).is_some_and(|scripts| scripts.script_blocking_style_sheet_set.contains(element))
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+///
+/// # Safety
+///
+/// The document and the element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_append(document: &NodeCell, element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    // SAFETY: As above.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    let set = &ensure_document_scripts(&mut main_thread, document).script_blocking_style_sheet_set;
+    if !set.contains(element) {
+        set.push(element);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
+///
+/// # Safety
+///
+/// The document and the element must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_script_blocking_style_sheet_set_remove(document: &NodeCell, element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, document) = unsafe { main_thread_and_node(document) };
+    // SAFETY: As above.
+    let element = unsafe { NodeRef::from_cell(element, &main_thread) };
+    if let Some(scripts) = document_scripts(document)
+        && let Some(index) = scripts.script_blocking_style_sheet_set.position(element)
+    {
+        scripts.script_blocking_style_sheet_set.remove(index);
+    }
+
+    // NB: Removing from the set can unblock this document's parser or parser end state, both of which wait for the set
+    //     to become empty. Always schedule the wake-up here so no removal site can forget it.
     // SAFETY: The document is live.
-    unsafe { web_dom_document_has_a_style_sheet_that_is_blocking_scripts(document.cell().into()) }
+    unsafe { web_dom_document_schedule_html_parser_end_check(document.cell().into()) };
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#script-force-async

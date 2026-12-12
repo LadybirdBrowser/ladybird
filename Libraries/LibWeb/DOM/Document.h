@@ -954,8 +954,6 @@ public:
 
     Utf16String dump_dom_tree_as_json() const;
 
-    [[nodiscard]] bool has_a_style_sheet_that_is_blocking_scripts() const;
-
     bool is_fully_active() const
     {
         // Whether a document is fully active rarely changes, so the answer is kept until invalidate_full_activity().
@@ -1768,10 +1766,6 @@ public:
     bool picture_in_picture_enabled() const;
     void exit_picture_in_picture(GC::Ref<WebIDL::Promise>);
 
-    auto& script_blocking_style_sheet_set() { return m_script_blocking_style_sheet_set; }
-    auto const& script_blocking_style_sheet_set() const { return m_script_blocking_style_sheet_set; }
-    void remove_from_script_blocking_style_sheet_set(Element&);
-
     Utf16String dump_display_list(Painting::DisplayListDumpOptions const&);
     Optional<Painting::ElementRaster> rasterize_element(Element&, Optional<CSSPixelSize> maximum_size = {}, Optional<CSSPixelPoint> point_in_viewport = {});
     Utf16String dump_stacking_context_tree();
@@ -2104,9 +2098,6 @@ private:
     mutable bool m_is_fully_active { false };
     mutable u64 m_full_activity_epoch { 0 };
     static u64 s_full_activity_epoch;
-
-    // https://html.spec.whatwg.org/multipage/semantics.html#script-blocking-style-sheet-set
-    HashTable<GC::Ref<DOM::Element>> m_script_blocking_style_sheet_set;
 
     HashTable<NonnullRefPtr<CSS::StyleSheetImport>> m_pending_css_import_rules;
     size_t m_number_of_pending_style_sheet_requests { 0 };
