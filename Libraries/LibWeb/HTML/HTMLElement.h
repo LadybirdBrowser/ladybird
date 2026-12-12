@@ -149,7 +149,7 @@ public:
     bool is_devolvable_widget() const
     {
         if (has_class_category(DOM::RustFFI::HTML_ELEMENT_IS_DEVOLVABLE_WIDGET))
-            return true;
+            return !is_html_button_element() || associated_shadow_host_pseudo_element() != CSS::PseudoElement::WebkitSearchCancelButton;
         return has_class_category(DOM::RustFFI::HTML_ELEMENT_CATEGORIES_DEPEND_ON_INPUT_TYPE) && input_element_is_devolvable_widget();
     }
 

@@ -99,6 +99,7 @@ pub(super) struct Cascade {
     /// Each block with the rule index entry it is of, or `u32::MAX` for an element's own, the
     /// tree scope its rule decides from, and whether it may declare custom properties.
     blocks: Vec<(CascadePriority, WinnerSource, bool, u32, TreeScopeID, bool)>,
+    native_appearance_sources: SmallVec<[WinnerSource; 2]>,
     decided: [u64; LONGHAND_WORDS],
     /// The best declaration of each longhand offered, by longhand, where `decided` says one was:
     /// the others are never written, so a cascade touches only the room of the longhands offered.
@@ -154,6 +155,7 @@ impl Cascade {
     pub(super) fn new() -> Self {
         Self {
             blocks: Vec::new(),
+            native_appearance_sources: SmallVec::new(),
             decided: [0; LONGHAND_WORDS],
             best: Box::new_uninit_slice(LONGHAND_COUNT),
             offered: Vec::new(),
@@ -275,6 +277,7 @@ impl Cascade {
         self.decided_names.clear();
         self.reverting_names.clear();
         self.blocks.clear();
+        self.native_appearance_sources.clear();
         self.animation_name_scope = DeclarationScope::Unscoped;
         self.position_try_fallbacks_scope = None;
 
@@ -295,6 +298,9 @@ impl Cascade {
             // NB: The entry is read in place, from the segment holding it where it is a bound one.
             let entry = index.entries.view(first.entry as usize);
             let placement = index.entries.placement_of(entry);
+            if placement.native_appearance_only {
+                self.native_appearance_sources.push(WinnerSource::Rule(first.rule));
+            }
             let declares_custom_properties = entry.declares_custom_properties();
             for important in [false, true] {
                 if important && !entry.declares_important() {
@@ -776,6 +782,10 @@ pub(super) struct CascadeBelow<'a> {
 }
 
 impl super::compute::CascadeBelow for CascadeBelow<'_> {
+    fn native_appearance_sources(&self) -> &[WinnerSource] {
+        &self.cascade.native_appearance_sources
+    }
+
     fn priority_of(&self, source: WinnerSource, important: bool) -> CascadePriority {
         self.cascade
             .blocks
