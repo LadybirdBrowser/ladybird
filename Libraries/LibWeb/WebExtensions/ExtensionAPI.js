@@ -35,6 +35,7 @@
     const PromisePrototypeThen = Promise.prototype.then;
     const ReflectApply = Reflect.apply;
     const StringConstructor = String;
+    const StringPrototypeCharCodeAt = String.prototype.charCodeAt;
     const StringPrototypeEndsWith = String.prototype.endsWith;
     const StringPrototypeSlice = String.prototype.slice;
     const StringPrototypeStartsWith = String.prototype.startsWith;
@@ -441,6 +442,23 @@
     // NB: A port that runtime.connect() opens learns its ID from the Hub, and keeps what it posts until then, but only
     //     so much.
     const maxMessagesBeforePortOpens = 1024;
+    // NB: The Hub reads the arguments of a request up to 64 MiB of UTF-8, which hold the ID of the port with the message.
+    const maxPortMessageUTF8Length = 64 * 1024 * 1024 - 64;
+
+    // The length in UTF-8 of the JSON text, in which each lone surrogate is escaped.
+    function utf8LengthOfJSON(json) {
+        let length = 0;
+        for (let i = 0; i < json.length; ++i) {
+            const codeUnit = call(StringPrototypeCharCodeAt, json, i);
+            if (codeUnit < 0x80) length += 1;
+            else if (codeUnit < 0x800) length += 2;
+            else if (codeUnit >= 0xd800 && codeUnit <= 0xdbff) {
+                length += 4;
+                ++i;
+            } else length += 3;
+        }
+        return length;
+    }
 
     // Sends a request whose arguments are JSON already, and whose answer nothing waits for.
     function requestWithoutAnswer(functionName, argumentsJSON) {
@@ -471,6 +489,13 @@
                 const messageJSON = serialize(message);
                 // NB: Serializing the message runs code of the extension, which may have disconnected the port.
                 if (!state.isOpen) throw new ErrorConstructor("Attempt to postMessage on disconnected port");
+                // NB: A message that the Hub would refuse is refused here, as nothing tells the sender otherwise.
+                // OPTIMIZATION: Only a message that may be too long is measured.
+                if (
+                    messageJSON.length * 3 > maxPortMessageUTF8Length &&
+                    utf8LengthOfJSON(messageJSON) > maxPortMessageUTF8Length
+                )
+                    throw new ErrorConstructor("The message is too long");
                 if (state.id === null) {
                     const count = call(MapPrototypeGetSize, state.queuedMessages);
                     if (count >= maxMessagesBeforePortOpens)
