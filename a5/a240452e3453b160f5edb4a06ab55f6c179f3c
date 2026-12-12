@@ -1,0 +1,18 @@
+When a select asks for its picker while another select’s picker, or
+any other picker or dialog of its page, is still pending, Ladybird
+refuses the request and leaves the second select closed: It doesn’t
+match :open, and the keyboard still changes it. A picker still pending
+for a select that’s gone, or whose document is no longer fully active,
+doesn’t refuse the next request.
+
+Blink does the same for the menus it draws itself: MenuListSelectType::
+ShowPopup() returns before it opens anything or marks the select open
+while ChromeClient::HasOpenedPopup() reports another popup. But the
+native menus Chromium shows on macOS aren’t page popups, so there, a
+new menu replaces the one showing. Gecko’s SelectChild ignores a second
+mozshowdropdown event while SelectContentHelper.open says a select menu
+is already showing in that content process, so the second select never
+opens. WebKit differs: HTMLSelectElement::showPopup() marks the select
+open before showing the menu, and in the UI process, the new menu
+replaces any menu showing, in WebPageProxy::showPopupMenuFromFrame().
+Each of these is from reading the engine’s source, not from running it.
