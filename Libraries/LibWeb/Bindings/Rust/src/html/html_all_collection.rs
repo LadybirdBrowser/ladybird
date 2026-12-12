@@ -49,8 +49,10 @@ fn get_the_all_indexed_or_named_elements(
     allow_index: bool,
 ) -> Option<CppInterface> {
     let collection = collection(this);
-    // SAFETY: The root is live, and the bindings run on the main thread.
-    match unsafe { dom_bindings::html_all_collection_indexed_or_named(root(collection), name_or_index, allow_index) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let found =
+        unsafe { dom_bindings::html_all_collection_indexed_or_named(cx, root(collection), name_or_index, allow_index) };
+    match found {
         AllIndexedOrNamed::None => None,
         // SAFETY: The wrapper of an element is a wrapper of an object of (HTMLCollection or Element).
         AllIndexedOrNamed::One(element) => Some(unsafe { CppInterface::from_wrapper(wrap_node(cx, node_of(element))) }),
@@ -69,10 +71,9 @@ fn get_the_all_indexed_or_named_elements(
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
-pub(crate) fn length(this: &CppInterface, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+pub(crate) fn length(this: &CppInterface, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
     // The length getter steps are to return the number of nodes represented by the collection.
-    // SAFETY: The root is live, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::html_all_collection_length(root(collection(this))) })
+    Ok(dom_bindings::html_all_collection_length(cx, root(collection(this))))
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-nameditem

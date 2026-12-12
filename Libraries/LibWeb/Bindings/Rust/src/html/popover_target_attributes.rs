@@ -15,10 +15,11 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-popovertargetelement
-pub(crate) fn popover_target_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+pub(crate) fn popover_target_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
     // SAFETY: The node is a live element that includes PopoverTargetAttributes, and the bindings run on the main thread.
+    // SAFETY: The node is wrapped before anything calls into C++.
     Ok(
-        unsafe { dom_bindings::attr_associated_element(this.cell(), ReflectedElementAttribute::PopoverTarget) }
+        unsafe { dom_bindings::attr_associated_element(cx, this.cell(), ReflectedElementAttribute::PopoverTarget) }
             .map(node_of),
     )
 }
@@ -26,12 +27,12 @@ pub(crate) fn popover_target_element(this: &DomNode, _: &BrandedCallContext<'_>)
 /// https://html.spec.whatwg.org/multipage/popover.html#dom-popovertargetelement
 pub(crate) fn set_popover_target_element(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     value: Option<DomNode>,
 ) -> WebIdlResult<()> {
-    // SAFETY: The nodes are live, the value an element, and the bindings run on the main thread.
-    unsafe {
+    {
         dom_bindings::set_attr_associated_element(
+            cx,
             this.cell(),
             ReflectedElementAttribute::PopoverTarget,
             value.as_ref().map(DomNode::cell),

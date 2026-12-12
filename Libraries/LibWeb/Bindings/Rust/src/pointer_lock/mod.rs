@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use ak::Utf16String;
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Realm, Trace, Vm};
 use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::OnMainThread;
 
 use crate::bindings::Exception;
 use crate::bindings::dom_node::DomNode;
@@ -35,6 +36,7 @@ use crate::bindings::event_target::{CppEvent, CppEventTarget};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::with_temporary_execution_context_and_callbacks;
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::world::on_main_thread;
 use crate::bindings::world::{self, StoredPromise};
 use crate::dom::document::CppDocument;
 use crate::dom::node::node_of;
@@ -140,19 +142,18 @@ fn pending_request_document(page_id: u64) -> Option<DomNode> {
         .map(|request| request.document)
 }
 
-fn node_document(node: DomNode) -> DomNode {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    node_of(unsafe { dom_bindings::node_document(node.cell()) })
+fn node_document(node: DomNode, cx: impl OnMainThread) -> DomNode {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    node_of(unsafe { dom_bindings::node_document(cx, node.cell()) })
 }
 
-fn shadow_including_root(node: DomNode) -> DomNode {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    node_of(unsafe { dom_bindings::get_root_node(node.cell(), true) })
+fn shadow_including_root(node: DomNode, cx: impl OnMainThread) -> DomNode {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    node_of(unsafe { dom_bindings::get_root_node(cx, node.cell(), true) })
 }
 
-fn is_connected(node: DomNode) -> bool {
-    // SAFETY: The node is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::is_connected(node.cell()) }
+fn is_connected(node: DomNode, cx: impl OnMainThread) -> bool {
+    dom_bindings::is_connected(cx, node.cell())
 }
 
 fn page_id_of_document(document: DomNode) -> u64 {
@@ -210,8 +211,8 @@ impl LockRequestError {
 }
 
 /// The relevant realm of the node, which is that of its node document.
-fn relevant_realm(node: DomNode) -> Gc<Realm> {
-    document_relevant_realm(node_document(node).as_ptr())
+fn relevant_realm(node: DomNode, cx: impl OnMainThread) -> Gc<Realm> {
+    document_relevant_realm(node_document(node, cx).as_ptr())
 }
 
 /// Queues an element task on the user interaction task source, given the element, to fire an event named
@@ -220,12 +221,13 @@ fn relevant_realm(node: DomNode) -> Gc<Realm> {
 /// NB: The event goes to the element's node document as the task is queued. An element that left the document, which
 ///     ends its request, may be in another one by the time the task runs.
 fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error: LockRequestError) {
-    let realm = relevant_realm(element);
+    let cx = on_main_thread(vm);
+    let realm = relevant_realm(element, cx);
     queue_a_global_task(
         vm,
         realm.global_object(),
         TaskSource::UserInteraction,
-        (node_document(element), realm, promise, error as u32),
+        (node_document(element, cx), realm, promise, error as u32),
         |vm, (document, realm, promise, error)| {
             fire_a_pointer_lock_event(realm, document, "pointerlockerror");
             with_temporary_execution_context_and_callbacks(promise.realm(), || {
@@ -240,12 +242,13 @@ fn queue_a_task_to_fail(vm: &Vm, element: DomNode, promise: StoredPromise, error
 ///
 /// NB: The event goes to the element's node document as the task is queued, see queue_a_task_to_fail().
 fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: StoredPromise) {
-    let realm = relevant_realm(element);
+    let cx = on_main_thread(vm);
+    let realm = relevant_realm(element, cx);
     queue_a_global_task(
         vm,
         realm.global_object(),
         TaskSource::UserInteraction,
-        (node_document(element), realm, promise),
+        (node_document(element, cx), realm, promise),
         |vm, (document, realm, promise)| {
             fire_a_pointer_lock_event(realm, document, "pointerlockchange");
             with_temporary_execution_context_and_callbacks(promise.realm(), || {
@@ -257,14 +260,15 @@ fn queue_a_task_to_succeed(vm: &Vm, element: DomNode, promise: StoredPromise) {
 
 /// https://w3c.github.io/pointerlock/#dom-element-requestpointerlock
 pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPromise, unadjusted_movement: bool) {
+    let cx = on_main_thread(vm);
     // 1. Let promise be a new promise.
-    let document = node_document(element);
+    let document = node_document(element, cx);
     let cpp_document = cpp_document(document);
 
     // 2. When a window is in focus, if the this's shadow-including root is the active document of a browsing context
     //    (or has an ancestor browsing context) that is not in focus:
     // NB: An element that is not connected has no document as its shadow-including root, which is no better.
-    if !is_connected(element) || !cpp_document.is_fully_active() || !cpp_document.has_focus() {
+    if !is_connected(element, cx) || !cpp_document.is_fully_active() || !cpp_document.has_focus() {
         // NB: A document that is not fully active runs no tasks, so the promise is rejected at once, and no event fires.
         if !cpp_document.is_fully_active() {
             with_temporary_execution_context_and_callbacks(promise.realm(), || {
@@ -292,7 +296,7 @@ pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPro
     //    2. Return promise.
     // NB: The chrome decides these as it answers the lock request, see handle_lock_request_response(), as it does not
     //     take the page's word for them. It hears whether the window has transient activation, which it may only doubt.
-    let has_transient_activation = window_from_global_object(relevant_realm(element).global_object())
+    let has_transient_activation = window_from_global_object(relevant_realm(element, cx).global_object())
         .is_some_and(|window| window.has_transient_activation());
 
     // 5. If options["unadjustedMovement"] is true and the platform does not support unadjustedMovement:
@@ -316,9 +320,9 @@ pub(crate) fn request_pointer_lock(vm: &Vm, element: DomNode, promise: StoredPro
     // NB: The document of a pending request is as good as the root of the pointer-lock target, as the chrome is about to
     //     lock the pointer for it. A request of that document joins the pending one below, also when the element that
     //     asked first left the document since, which locks nothing, see handle_lock_request_response().
-    let root = shadow_including_root(element);
+    let root = shadow_including_root(element, cx);
     if current_target
-        .map(shadow_including_root)
+        .map(|node| shadow_including_root(node, cx))
         .or_else(|| pending_request_document(page_id))
         .is_some_and(|locked_root| locked_root != root)
     {
@@ -374,6 +378,7 @@ const DENIED_AS_LOCKED_BY_ANOTHER_DOCUMENT: u8 = 3;
 
 /// Handles the chrome's response to the page's lock request, continuing step 6.3 of requestPointerLock().
 fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
+    let cx = on_main_thread(vm);
     // NB: A page has one lock request at a time, so the response is to that one. Its promises stay in the table, which
     //     the collector traces, until each has its task.
     let Some((locks, _)) = POINTER_LOCKS.get() else {
@@ -394,13 +399,13 @@ fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
             .get(&page_id)
             .map(|request| request.promises[index])
     };
-    let document = node_document(element);
+    let document = node_document(element, cx);
 
     // NB: An element that left its document while the chrome answered locks nothing, and neither does one that is in
     //     another document by now, for which the chrome did not decide the request. The chrome locked the pointer for the
     //     page that asked already, so it hears from that page that it let go.
     let element_can_lock =
-        is_connected(element) && cpp_document(document).is_fully_active() && document == request_document;
+        is_connected(element, cx) && cpp_document(document).is_fully_active() && document == request_document;
     if response != GRANTED || !element_can_lock {
         if response == GRANTED {
             // SAFETY: The node is a live document.
@@ -444,7 +449,7 @@ fn handle_lock_request_response(vm: &Vm, page_id: u64, response: u8) {
         page_id,
         PointerLockState {
             target: element,
-            realm: relevant_realm(element),
+            realm: relevant_realm(element, cx),
             cursor_position: (screen_x, screen_y),
             cursor_visual_viewport_position: (visual_viewport_x, visual_viewport_y),
         },
@@ -481,13 +486,14 @@ enum LockEnd {
 
 /// https://w3c.github.io/pointerlock/#dfn-exit-pointer-lock, given the user agent's pointer-lock target.
 fn exit_pointer_lock(vm: &Vm, page_id: u64, end: LockEnd) {
+    let cx = on_main_thread(vm);
     let Some(state) = POINTER_LOCKS
         .get()
         .and_then(|(locks, _)| locks.locks.borrow_mut(vm).remove(&page_id))
     else {
         return;
     };
-    let document = node_document(state.target);
+    let document = node_document(state.target, cx);
 
     // 1. The system mouse cursor must be displayed again and positioned at cursor position.
     // NB: The chrome shows the cursor again as it lets go of the pointer.
@@ -517,6 +523,7 @@ fn exit_pointer_lock(vm: &Vm, page_id: u64, end: LockEnd) {
 
 /// https://w3c.github.io/pointerlock/#dom-document-exitpointerlock
 pub(crate) fn exit_pointer_lock_of_document(vm: &Vm, document: DomNode) {
+    let cx = on_main_thread(vm);
     let page_id = page_id_of_document(document);
 
     // 1. If the user agent's pointer-lock target is null, then return.
@@ -525,7 +532,7 @@ pub(crate) fn exit_pointer_lock_of_document(vm: &Vm, document: DomNode) {
     };
 
     // 2. If pointer-lock target's shadow-including root is not equal to this's node document, return.
-    if shadow_including_root(target) != document {
+    if shadow_including_root(target, cx) != document {
         return;
     }
 
@@ -534,19 +541,20 @@ pub(crate) fn exit_pointer_lock_of_document(vm: &Vm, document: DomNode) {
 }
 
 /// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
-pub(crate) fn pointer_lock_element(document_or_shadow_root: DomNode) -> Option<DomNode> {
+pub(crate) fn pointer_lock_element(document_or_shadow_root: DomNode, cx: impl OnMainThread) -> Option<DomNode> {
     // Returns null if lock is pending or if pointer is unlocked.
     // NB: A page whose lock request is pending has no pointer-lock target yet.
-    let target = pointer_lock_target(page_id_of_document(node_document(document_or_shadow_root)))?;
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    unsafe { dom_bindings::pointer_lock_element(document_or_shadow_root.cell(), target.cell()) }.map(node_of)
+    let target = pointer_lock_target(page_id_of_document(node_document(document_or_shadow_root, cx)))?;
+    // SAFETY: The node is wrapped before anything calls into C++.
+    unsafe { dom_bindings::pointer_lock_element(cx, document_or_shadow_root.cell(), target.cell()) }.map(node_of)
 }
 
 /// Pointer lock must be exited if the pointer-lock target becomes disconnected.
 ///
 /// NB: The target of a pending request is looked at as the chrome answers, see handle_lock_request_response().
 fn removing_steps(vm: &Vm, page_id: u64) {
-    if pointer_lock_target(page_id).is_some_and(|target| !is_connected(target)) {
+    let cx = on_main_thread(vm);
+    if pointer_lock_target(page_id).is_some_and(|target| !is_connected(target, cx)) {
         exit_pointer_lock(vm, page_id, LockEnd::Released);
     }
 }
@@ -555,12 +563,13 @@ fn removing_steps(vm: &Vm, page_id: u64) {
 ///
 /// NB: Nor does an unloaded document keep its pending lock request. The chrome hears that it let go of it.
 fn unloading_cleanup_steps(vm: &Vm, page_id: u64, document: DomNode) {
+    let cx = on_main_thread(vm);
     if pending_request_document(page_id) == Some(document) {
         forget_pending_request(vm, page_id);
         // SAFETY: The node is a live document.
         unsafe { web_pointer_lock_release(document.as_ptr(), false) };
     }
-    if pointer_lock_target(page_id).is_some_and(|target| node_document(target) == document) {
+    if pointer_lock_target(page_id).is_some_and(|target| node_document(target, cx) == document) {
         exit_pointer_lock(vm, page_id, LockEnd::Released);
     }
 }

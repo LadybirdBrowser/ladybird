@@ -10,6 +10,7 @@
 use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThread;
 
 use ak::Utf16String;
 use libjs_rust::api::{GcRefCell, MarkedVec, Trace, Vm};
@@ -26,6 +27,7 @@ use crate::bindings::dom_node::{DomNode, wrap_wrappable};
 use crate::bindings::global_object::window_from_global_object;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::document::{CppDocument, WeakCppDocument};
 use crate::resize_observer::resize_observation::element_node_cell;
@@ -232,7 +234,7 @@ impl IntersectionObserver {
         let root = options.root.map(node_of);
         let document = match &root {
             // SAFETY: The root is a live node, whose node document is live.
-            Some(root) => unsafe { CppDocument::from_raw(node_document(root)) },
+            Some(root) => unsafe { CppDocument::from_raw(node_document(root, on_main_thread(vm))) },
             None => implicit_root_document,
         };
         let observer = allocate(vm, |_| Self {
@@ -499,9 +501,9 @@ impl IntersectionObserver {
     }
 }
 
-fn node_document(node: &CppCell) -> *mut c_void {
+fn node_document(node: &CppCell, cx: impl OnMainThread) -> *mut c_void {
     let cell = element_node_cell(node);
-    // SAFETY: The node is live, and this runs on the main thread.
-    let document = unsafe { dom_bindings::owner_document(cell) }.unwrap_or(cell);
+    // SAFETY: A node keeps its node document alive, and the caller holds the node.
+    let document = unsafe { dom_bindings::owner_document(cx, cell) }.unwrap_or(cell);
     core::ptr::from_ref(document).cast_mut().cast()
 }

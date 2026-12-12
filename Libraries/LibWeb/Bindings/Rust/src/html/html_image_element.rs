@@ -29,6 +29,7 @@ use crate::bindings::promise::{
 };
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::node::node_of;
 use crate::html::custom_element_algorithms::document_relevant_realm;
@@ -118,12 +119,12 @@ pub(crate) fn image(cx: &BrandedCallContext<'_>, width: Option<u32>, height: Opt
 
     // 3. If width is given, then set an attribute value for img using "width" and width.
     if let Some(width) = width {
-        set_an_attribute_value(img, "width", Utf16String::from_utf8(&width.to_string()));
+        set_an_attribute_value(img, cx, "width", Utf16String::from_utf8(&width.to_string()));
     }
 
     // 4. If height is given, then set an attribute value for img using "height" and height.
     if let Some(height) = height {
-        set_an_attribute_value(img, "height", Utf16String::from_utf8(&height.to_string()));
+        set_an_attribute_value(img, cx, "height", Utf16String::from_utf8(&height.to_string()));
     }
 
     // 5. Return img.
@@ -253,8 +254,8 @@ pub(crate) fn decode(this: &DomNode, _: &BrandedCallContext<'_>, promise: Stored
         // 1. Let global be this's relevant global object.
         // NB: The relevant settings object of the node document only names the global object that tasks are queued
         //     for, and the promise settles in its own realm.
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        let document = node_of(unsafe { dom_bindings::node_document(image.cell()) });
+        // SAFETY: The node is wrapped before anything calls into C++.
+        let document = node_of(unsafe { dom_bindings::node_document(on_main_thread(vm), image.cell()) });
         let global_realm = document_relevant_realm(document.as_ptr());
 
         // 2. If any of the following are true:
@@ -324,8 +325,8 @@ fn wait_for_fetch(vm: &Vm, waiter: DecodeWaiter) {
     //         CompletelyAvailable, leaving the image dimensions at zero when callers inspect them.
     let on_finish = OnceSteps::new(vm, waiter.clone(), |vm, waiter| {
         let image = waiter.image();
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        let document = node_of(unsafe { dom_bindings::node_document(image.cell()) }).as_ptr();
+        // SAFETY: The node is wrapped before anything calls into C++.
+        let document = node_of(unsafe { dom_bindings::node_document(on_main_thread(vm), image.cell()) }).as_ptr();
         let cell = pending_steps(vm, waiter, |vm, waiter| {
             let facts = decode_facts(waiter.image());
             if let Some(error) = waiter.error_once_fetched(&facts) {
@@ -504,8 +505,9 @@ fn queue_image_microtask(vm: &Vm, captures: ImageContinuationCaptures) {
 //     run even if the document goes away first, as they end what delays a load event and may belong to another document
 //     by then.
 fn queue_image_task(vm: &Vm, captures: ImageContinuationCaptures) {
-    // SAFETY: The img element is live, and the bindings run on the main thread.
-    let document = node_of(unsafe { dom_bindings::node_document(captures.image.cell()) });
+    let cx = on_main_thread(vm);
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let document = node_of(unsafe { dom_bindings::node_document(cx, captures.image.cell()) });
     let cell = pending_steps(vm, captures, |_, captures| {
         captures.run();
     });

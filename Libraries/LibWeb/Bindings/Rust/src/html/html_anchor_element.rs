@@ -24,22 +24,19 @@ pub(crate) use super::hyperlink_element_utils::{
 pub(crate) use super::hyperlink_element_utils::{href, set_href};
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
-pub(crate) fn rel_list(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    // SAFETY: The node is a live a element, and the bindings run on the main thread.
-    let list = unsafe { dom_bindings::hyperlink_element_rel_list(this.cell()) };
+pub(crate) fn rel_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    let list = dom_bindings::hyperlink_element_rel_list(cx, this.cell());
     // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
     Ok(unsafe { cell_from_abi(list.as_ptr()) })
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
-pub(crate) fn text(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live a element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::anchor_element_text(this.cell()) })
+pub(crate) fn text(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::anchor_element_text(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
-pub(crate) fn set_text(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live a element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_anchor_element_text(this.cell(), &value) };
+pub(crate) fn set_text(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_anchor_element_text(cx, this.cell(), &value);
     Ok(())
 }

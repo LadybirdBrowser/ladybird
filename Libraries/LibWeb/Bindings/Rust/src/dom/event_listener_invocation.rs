@@ -23,6 +23,7 @@ use crate::bindings::interface::{InterfaceCell, report_an_exception_to_global_ob
 use crate::bindings::realm_data::{is_of_another_world, wrapper_world_of};
 use crate::bindings::world;
 use crate::bindings::world::BrandedCallContext;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::world::with_call_context;
 use crate::html::error_event::ErrorEvent;
 use crate::html::promise_rejection_event::PromiseRejectionEvent;
@@ -59,8 +60,9 @@ fn non_node_target_global(
     callback_realm: Gc<Realm>,
     current_target: NonNull<EventTargetCell>,
 ) -> Option<NonNull<EventTargetCell>> {
+    let cx = on_main_thread(vm);
     // SAFETY: The event keeps its current target alive.
-    if unsafe { dom_bindings::event_target_is_window(current_target.as_ref()) } {
+    if unsafe { dom_bindings::event_target_is_window(cx, current_target.as_ref()) } {
         return Some(current_target);
     }
     // SAFETY: An event target is a live Bindings::GCAllocatedWrappable.
@@ -84,6 +86,7 @@ pub unsafe extern "C" fn web_dom_run_listener(
     passive: bool,
 ) -> bool {
     let vm = Vm::of_this_thread();
+    let cx = on_main_thread(vm);
     // SAFETY: The caller passes a live WebIDL::CallbackType.
     let callback_interface =
         CallbackInterface::from_lent(unsafe { callback.cast::<LentCppCell<cpp_class::CallbackType>>().as_ref() });
@@ -92,11 +95,10 @@ pub unsafe extern "C" fn web_dom_run_listener(
     // 6. Let targetGlobal be event's currentTarget's node document's relevant global object if event's currentTarget
     //    is a node; otherwise event's currentTarget's relevant global object.
     // NB: LibWeb's C++ code finds that of a node, see web_dom_run_listener_with_window().
-    // SAFETY: The event is live, and dispatched on this thread.
-    let current_target = unsafe { dom_bindings::event_current_target(event) };
+    let current_target = dom_bindings::event_current_target(cx, event);
     // SAFETY: The event keeps its current target alive.
     let current_target_is_node = current_target
-        .is_some_and(|current_target| unsafe { dom_bindings::event_target_is_node(current_target.as_ref()) });
+        .is_some_and(|current_target| unsafe { dom_bindings::event_target_is_node(cx, current_target.as_ref()) });
     let target_global = match current_target {
         Some(current_target) if !current_target_is_node => non_node_target_global(vm, callback_realm, current_target),
         _ => None,
@@ -130,8 +132,7 @@ pub unsafe extern "C" fn web_dom_run_listener(
 
     // 11. If listener's passive is true, then set event's in passive listener flag.
     if passive {
-        // SAFETY: The event is live, and dispatched on this thread.
-        unsafe { dom_bindings::set_event_state(event, EventState::InPassiveListener(true)) };
+        dom_bindings::set_event_state(cx, event, EventState::InPassiveListener(true));
     }
 
     // FIXME: 12. If listenerGlobal is a Window object, then record timing info for event listener given event and listener.
@@ -145,8 +146,7 @@ pub unsafe extern "C" fn web_dom_run_listener(
     let threw = invoke_event_listener(vm, &callback_interface, NonNull::from(event).cast());
 
     // 14. Unset event's in passive listener flag.
-    // SAFETY: The event is live, and dispatched on this thread.
-    unsafe { dom_bindings::set_event_state(event, EventState::InPassiveListener(false)) };
+    dom_bindings::set_event_state(cx, event, EventState::InPassiveListener(false));
 
     threw
 }

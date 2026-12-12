@@ -25,12 +25,12 @@ pub(crate) fn audio(cx: &BrandedCallContext<'_>, src: Option<Utf16String>) -> We
     let audio = create_element_for_legacy_factory_function(document, LegacyFactoryFunctionElement::Audio);
 
     // 3. Set an attribute value for audio using "preload" and "auto".
-    set_an_attribute_value(audio, "preload", Utf16String::from_utf8("auto"));
+    set_an_attribute_value(audio, cx, "preload", Utf16String::from_utf8("auto"));
 
     // 4. If src is given, then set an attribute value for audio using "src" and src. (This will cause the user agent
     //    to invoke the object's resource selection algorithm before returning.)
     if let Some(src) = src {
-        set_an_attribute_value(audio, "src", src);
+        set_an_attribute_value(audio, cx, "src", src);
     }
 
     // 5. Return audio.

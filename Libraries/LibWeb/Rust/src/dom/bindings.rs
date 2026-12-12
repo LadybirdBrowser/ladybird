@@ -238,10 +238,9 @@ use crate::html::text_control;
 pub use crate::html::text_control::SelectionMode;
 use crate::html::title;
 use crate::stage::MainThread;
+pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 // The offsets that the engine follows from a node to the node a direct getter returns, and on to that node's wrapper
 // in the main world, which it returns without calling the getter. See JS::DirectGetterConfiguration.
@@ -291,14 +290,9 @@ pub enum EventBoolean {
 }
 
 /// The boolean `which` of `this`, an event.
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_boolean(cx: impl OnMainThread, this: &EventCell, which: EventBoolean) -> bool {
+    let event = event(cx, this);
     let core = event.core();
     match which {
         // The cancelBubble getter steps are to return true if this's stop propagation flag is set; otherwise false.
@@ -317,27 +311,17 @@ pub unsafe fn event_boolean(this: &EventCell, which: EventBoolean) -> bool {
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-type
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_type(this: &EventCell) -> Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_type(cx: impl OnMainThread, this: &EventCell) -> Utf16FlyString {
+    let event = event(cx, this);
     // SAFETY: The event holds a reference to its type, which this takes one of its own of.
     unsafe { Utf16FlyString::from_raw_borrowed(event.type_raw()) }
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-timestamp
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_time_stamp(this: &EventCell) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { event(this) }.time_stamp()
+pub fn event_time_stamp(cx: impl OnMainThread, this: &EventCell) -> f64 {
+    event(cx, this).time_stamp()
 }
 
 /// The steps of an event that its methods and attribute setters run.
@@ -356,14 +340,9 @@ pub enum EventSteps {
 }
 
 /// Runs the steps `which` of `this`, an event.
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn run_event_steps(this: &EventCell, which: EventSteps) {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn run_event_steps(cx: impl OnMainThread, this: &EventCell, which: EventSteps) {
+    let event = event(cx, this);
     let core = event.core();
     match which {
         // The stopPropagation() method steps are to set this's stop propagation flag.
@@ -413,14 +392,9 @@ pub enum EventState {
 }
 
 /// Sets the state `which` of `this`, an event.
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn set_event_state(cx: impl OnMainThread, this: &EventCell, which: EventState) {
+    let event = event(cx, this);
     let core = event.core();
     match which {
         EventState::IsTrusted(is_trusted) => core.set_is_trusted(is_trusted),
@@ -433,29 +407,18 @@ pub unsafe fn set_event_state(this: &EventCell, which: EventState) {
 
 /// Sets the target of `this`, an event, to `target`.
 /// https://dom.spec.whatwg.org/#event-target
-///
-/// # Safety
-///
-/// The event, and the target if given, must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_event_target(this: &EventCell, target: Option<&EventTargetCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
-    // SAFETY: The target is live.
-    let target = target.map(|target| unsafe { event_target(target) });
+pub fn set_event_target(cx: impl OnMainThread, this: &EventCell, target: Option<&EventTargetCell>) {
+    let event = event(cx, this);
+    let target = target.map(|target| event_target(cx, target));
     event.core().set_target(target);
 }
 
 /// The relatedTarget of `this`, an event, unretargeted.
 /// https://dom.spec.whatwg.org/#event-relatedtarget
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_related_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_related_target(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    let event = event(cx, this);
     // SAFETY: The event is live, and keeps its related target alive.
     let related_target = unsafe { event.core().related_target() }?;
     NonNull::new(related_target.as_ptr().cast_mut())
@@ -463,16 +426,10 @@ pub unsafe fn event_related_target(this: &EventCell) -> Option<NonNull<EventTarg
 
 /// Sets the relatedTarget of `this`, an event, to `related_target`.
 /// https://dom.spec.whatwg.org/#event-relatedtarget
-///
-/// # Safety
-///
-/// The event, and the related target if given, must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_event_related_target(this: &EventCell, related_target: Option<&EventTargetCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
-    // SAFETY: The related target is live.
-    let related_target = related_target.map(|target| unsafe { event_target(target) });
+pub fn set_event_related_target(cx: impl OnMainThread, this: &EventCell, related_target: Option<&EventTargetCell>) {
+    let event = event(cx, this);
+    let related_target = related_target.map(|target| event_target(cx, target));
     event.core().set_related_target(related_target);
 }
 
@@ -486,14 +443,12 @@ pub enum DispatchEventError {
 
 /// Steps 1 and 2 of dispatchEvent(), which come before dispatching the event.
 /// https://dom.spec.whatwg.org/#dom-eventtarget-dispatchevent
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn prepare_to_dispatch_event_for_bindings(event: &EventCell) -> Result<(), DispatchEventError> {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { self::event(event) };
+pub fn prepare_to_dispatch_event_for_bindings(
+    cx: impl OnMainThread,
+    event: &EventCell,
+) -> Result<(), DispatchEventError> {
+    let event = self::event(cx, event);
     let core = event.core();
 
     // 1. If event's dispatch flag is set, or if its initialized flag is not set, then throw an "InvalidStateError"
@@ -514,25 +469,14 @@ pub unsafe fn prepare_to_dispatch_event_for_bindings(event: &EventCell) -> Resul
 /// dispatchEvent(), and returns false if the event's canceled flag is set, and true otherwise. `is_mouse_event` tells
 /// whether the event is a MouseEvent object.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
-///
-/// # Safety
-///
-/// The event and the target must be live, which the caller keeps them for as long as the call takes, and the call must
-/// be made on the main thread.
-pub unsafe fn dispatch_untrusted_event(
+pub fn dispatch_untrusted_event(
+    cx: impl OnMainThread,
     event: &EventCell,
     target: &EventTargetCell,
     is_mouse_event: impl FnOnce() -> bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The event and the target are live.
-    let (event, target) = unsafe {
-        (
-            EventRef::from_cell(event, &main_thread),
-            EventTargetRef::from_cell(target, &main_thread),
-        )
-    };
+    let mut main_thread = main_thread(cx);
+    let (event, target) = (self::event(cx, event), event_target(cx, target));
     super::dispatch::dispatch_untrusted_event(&mut main_thread, event, target, is_mouse_event)
 }
 
@@ -554,26 +498,16 @@ pub unsafe fn ui_event_detail(this: &EventCell) -> i32 {
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-eventphase
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_phase(this: &EventCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_phase(cx: impl OnMainThread, this: &EventCell) -> u16 {
+    let event = event(cx, this);
     u16::from(event.core().event_phase())
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-target
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_target_attribute(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_target_attribute(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    let event = event(cx, this);
     // SAFETY: The event is live, and keeps its target alive.
     let target = unsafe { event.core().target() }?;
     NonNull::new(target.as_ptr().cast_mut())
@@ -596,14 +530,9 @@ pub unsafe fn event_composed_path(this: &EventCell) -> Vec<NonNull<EventTargetCe
 }
 
 /// https://dom.spec.whatwg.org/#dom-event-currenttarget
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_current_target(this: &EventCell) -> Option<NonNull<EventTargetCell>> {
-    // SAFETY: Guaranteed by the caller.
-    let event = unsafe { event(this) };
+pub fn event_current_target(cx: impl OnMainThread, this: &EventCell) -> Option<NonNull<EventTargetCell>> {
+    let event = event(cx, this);
     // SAFETY: The event is live, and keeps its current target alive.
     let current_target = unsafe { event.core().current_target() }?;
     NonNull::new(current_target.as_ptr().cast_mut())
@@ -669,14 +598,9 @@ pub unsafe fn wrappable_is_event_target(wrappable: NonNull<c_void>) -> bool {
 }
 
 /// Whether the event target is a node.
-///
-/// # Safety
-///
-/// The event target must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_target_is_node(this: &EventTargetCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { event_target(this) };
+pub fn event_target_is_node(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
+    let target = event_target(cx, this);
     target.as_node().is_some()
 }
 
@@ -685,39 +609,32 @@ pub unsafe fn event_target_is_node(this: &EventTargetCell) -> bool {
 /// # Safety
 ///
 /// `wrappable` must be the start of a live Bindings::Wrappable, such as the cell in the wrappable slot of a platform
-/// object, and the call must be made on the main thread.
+/// object.
 #[inline(always)]
-pub unsafe fn wrappable_as_window(wrappable: NonNull<c_void>) -> Option<NonNull<EventTargetCell>> {
+pub unsafe fn wrappable_as_window(
+    cx: impl OnMainThread,
+    wrappable: NonNull<c_void>,
+) -> Option<NonNull<EventTargetCell>> {
     // NB: A Window is an event target whose cell starts where the Window's does, as EventTarget is its primary base
     //     class, and which has the EVENT_TARGET_IS_WINDOW flag from its construction on.
     // SAFETY: Guaranteed by the caller.
     let is_window = unsafe {
-        wrappable_is_event_target(wrappable) && event_target_is_window(wrappable.cast::<EventTargetCell>().as_ref())
+        wrappable_is_event_target(wrappable) && event_target_is_window(cx, wrappable.cast::<EventTargetCell>().as_ref())
     };
     is_window.then_some(wrappable.cast())
 }
 
 /// Whether the event target is a Window object.
-///
-/// # Safety
-///
-/// The event target must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn event_target_is_window(this: &EventTargetCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { event_target(this) };
+pub fn event_target_is_window(cx: impl OnMainThread, this: &EventTargetCell) -> bool {
+    let target = event_target(cx, this);
     target.core().flags() & EVENT_TARGET_IS_WINDOW != 0
 }
 
 /// Whether the event target's core has the flag, one of the EVENT_TARGET_* flags.
-///
-/// # Safety
-///
-/// The event target must be live, and the call must be made on the main thread of its agent.
 #[inline(always)]
-pub unsafe fn event_target_has_flag(this: &EventTargetCell, flag: u8) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { event_target(this) };
+pub fn event_target_has_flag(cx: impl OnMainThread, this: &EventTargetCell, flag: u8) -> bool {
+    let target = event_target(cx, this);
     target.core().flags() & flag != 0
 }
 
@@ -730,17 +647,17 @@ pub unsafe fn event_target_has_flag(this: &EventTargetCell, flag: u8) -> bool {
 ///
 /// # Safety
 ///
-/// The event target and the callback must be live, and the call must be made on the main thread.
+/// `callback` must be a live callback object.
 #[inline(always)]
 pub unsafe fn event_listener_to_append(
+    cx: impl OnMainThread,
     this: &EventTargetCell,
     event_type: &ak::Utf16FlyString,
     callback: NonNull<c_void>,
     capture: bool,
     passive: Option<bool>,
 ) -> Option<bool> {
-    // SAFETY: Guaranteed by the caller.
-    let target = unsafe { event_target(this) };
+    let target = event_target(cx, this);
     let type_raw = event_type.raw_identity();
     // NB: Step 4 sets the listener's passive before step 5 looks for a match, which only the type, callback and
     //     capture of a listener decide, so the default is worked out only for a listener that is appended.
@@ -757,19 +674,17 @@ pub unsafe fn event_listener_to_append(
 ///
 /// # Safety
 ///
-/// The event target, and the callback where it is not none, must be live, and the call must be made on the main
-/// thread.
+/// `callback`, where it is not none, must be a live callback object.
 #[inline(always)]
 pub unsafe fn remove_event_listener(
+    cx: impl OnMainThread,
     this: &EventTargetCell,
     event_type: &ak::Utf16FlyString,
     callback: Option<NonNull<c_void>>,
     capture: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The event target is live.
-    let target = unsafe { EventTargetRef::from_cell(this, &main_thread) };
+    let mut main_thread = main_thread(cx);
+    let target = event_target(cx, this);
     remove_matching_event_listener(
         &mut main_thread,
         target,
@@ -779,30 +694,46 @@ pub unsafe fn remove_event_listener(
     );
 }
 
-/// The event target, as the steps of a member of EventTarget hold it.
-///
-/// # Safety
-///
-/// The event target must be live, and the call must be made on the main thread.
+/// Proof that a call runs on the main thread, on its caller's word, for code that holds no context of a call of the
+/// bindings, such as an entry point that C++ calls.
+#[derive(Clone, Copy)]
+pub struct OnMainThreadByContract {
+    not_send_or_sync: core::marker::PhantomData<*const ()>,
+}
+
+impl OnMainThreadByContract {
+    /// # Safety
+    ///
+    /// The call must be made on the main thread.
+    #[inline(always)]
+    pub unsafe fn new() -> Self {
+        Self {
+            not_send_or_sync: core::marker::PhantomData,
+        }
+    }
+}
+
+// SAFETY: Only made on the main thread, see new(), and neither Send nor Sync.
+unsafe impl OnMainThread for OnMainThreadByContract {}
+
+/// The main thread token of a call of the bindings.
 #[inline(always)]
-unsafe fn event_target(this: &EventTargetCell) -> EventTargetRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event target is live.
-    unsafe { EventTargetRef::from_cell(this, &main_thread) }
+fn main_thread(cx: impl OnMainThread) -> MainThread<'static> {
+    MainThread::of(cx)
+}
+
+/// The event target, as the steps of a member of EventTarget hold it.
+#[inline(always)]
+fn event_target(cx: impl OnMainThread, this: &EventTargetCell) -> EventTargetRef {
+    // SAFETY: The reference to the cell is valid for the call, so the event target is live.
+    unsafe { EventTargetRef::from_cell(this, &main_thread(cx)) }
 }
 
 /// The event, as the steps of a member of Event hold it.
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
 #[inline(always)]
-unsafe fn event(this: &EventCell) -> EventRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    unsafe { EventRef::from_cell(this, &main_thread) }
+fn event(cx: impl OnMainThread, this: &EventCell) -> EventRef {
+    // SAFETY: The reference to the cell is valid for the call, so the event is live.
+    unsafe { EventRef::from_cell(this, &main_thread(cx)) }
 }
 
 /// The wrapper of the Bindings::Wrappable whose cell starts at `wrappable` in the main world, or none while it has
@@ -861,27 +792,23 @@ pub unsafe fn preserve_wrappable_main_world_wrapper(wrappable: NonNull<c_void>) 
 }
 
 /// The node, as the steps of a member of an interface it implements hold it.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-unsafe fn node(node: &NodeCell) -> NodeRef {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    unsafe { NodeRef::from_cell(node, &main_thread) }
+fn node(cx: impl OnMainThread, node: &NodeCell) -> NodeRef {
+    // SAFETY: The reference to the cell is valid for the call, so the node is live.
+    unsafe { NodeRef::from_cell(node, &main_thread(cx)) }
+}
+
+/// The main thread token of a call of the bindings, and the node, as the steps of a member of an interface it
+/// implements hold it.
+#[inline(always)]
+fn main_thread_and_node(cx: impl OnMainThread, cell: &NodeCell) -> (MainThread<'static>, NodeRef) {
+    (main_thread(cx), node(cx, cell))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodetype
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn node_type(this: &NodeCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    let this = unsafe { node(this) };
+pub fn node_type(cx: impl OnMainThread, this: &NodeCell) -> u16 {
+    let this = node(cx, this);
     // The nodeType getter steps are to return the first matching statement, switching on the interface this
     // implements:
     // NB: The core keeps the node's type as the value these steps return.
@@ -889,14 +816,9 @@ pub unsafe fn node_type(this: &NodeCell) -> u16 {
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isconnected
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn is_connected(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let this = unsafe { node(this) };
+pub fn is_connected(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let this = node(cx, this);
     // The isConnected getter steps are to return true, if this is connected; otherwise false.
     this.is_connected()
 }
@@ -912,11 +834,11 @@ pub(crate) fn cell_of(_this: &NodeCell, node: NodeRef) -> &NodeCell {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn owner_document(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn owner_document(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The ownerDocument getter steps are to return null, if this is a document; otherwise this’s node document.
     if node.node_type() == NodeType::DOCUMENT_NODE {
         return None;
@@ -928,11 +850,11 @@ pub unsafe fn owner_document(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_root_node(this: &NodeCell, composed: bool) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn get_root_node(cx: impl OnMainThread, this: &NodeCell, composed: bool) -> &NodeCell {
+    let node = node(cx, this);
     // The getRootNode(options) method steps are to return this’s shadow-including root if options["composed"] is
     // true; otherwise this’s root.
     let root = match composed {
@@ -946,10 +868,14 @@ pub unsafe fn get_root_node(this: &NodeCell, composed: bool) -> &NodeCell {
 ///
 /// # Safety
 ///
-/// The nodes must be live, and the call must be made on the main thread.
-pub unsafe fn pointer_lock_element<'a>(this: &'a NodeCell, pointer_lock_target: &NodeCell) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (this_node, target) = unsafe { (node(this), node(pointer_lock_target)) };
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn pointer_lock_element<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    pointer_lock_target: &NodeCell,
+) -> Option<&'a NodeCell> {
+    let (this_node, target) = (node(cx, this), node(cx, pointer_lock_target));
     // While the pointer is locked, returns the result of retargeting the element, which is the target for mouse events,
     // against this element if the result and this element are in the same tree, otherwise returns null.
     let candidate = retarget_node(target, this_node);
@@ -960,24 +886,19 @@ pub unsafe fn pointer_lock_element<'a>(this: &'a NodeCell, pointer_lock_target: 
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn node_document(this: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn node_document(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+    let node = node(cx, this);
     cell_of(this, node.document())
 }
 
 /// Whether `this` is a shadow-including inclusive ancestor of `other`.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-inclusive-ancestor
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn is_shadow_including_inclusive_ancestor_of(this: &NodeCell, other: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (this, other) = unsafe { (node(this), node(other)) };
+pub fn is_shadow_including_inclusive_ancestor_of(cx: impl OnMainThread, this: &NodeCell, other: &NodeCell) -> bool {
+    let (this, other) = (node(cx, this), node(cx, other));
     is_shadow_including_inclusive_descendant_of(other, this)
 }
 
@@ -986,11 +907,11 @@ pub unsafe fn is_shadow_including_inclusive_ancestor_of(this: &NodeCell, other: 
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn tree_link(this: &NodeCell, link: TreeLink) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn tree_link(cx: impl OnMainThread, this: &NodeCell, link: TreeLink) -> Option<&NodeCell> {
+    let node = node(cx, this);
     let linked = match link {
         // https://dom.spec.whatwg.org/#dom-node-parentnode
         // The parentNode getter steps are to return this’s parent.
@@ -1025,11 +946,11 @@ pub enum TreeLink {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn parent_element(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn parent_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The parentElement getter steps are to return this’s parent element.
     node.parent()
         .filter(|parent| parent.is_element())
@@ -1037,63 +958,42 @@ pub unsafe fn parent_element(this: &NodeCell) -> Option<&NodeCell> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-haschildnodes
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn has_child_nodes(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn has_child_nodes(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let node = node(cx, this);
     // The hasChildNodes() method steps are to return true if this has children; otherwise false.
     node.first_child().is_some()
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isequalnode
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn is_equal_node(this: &NodeCell, other_node: Option<&NodeCell>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub fn is_equal_node(cx: impl OnMainThread, this: &NodeCell, other_node: Option<&NodeCell>) -> bool {
+    let mut main_thread = main_thread(cx);
     // The isEqualNode(otherNode) method steps are to return true if otherNode is non-null and this equals otherNode;
     // otherwise false.
     let Some(other_node) = other_node else {
         return false;
     };
-    // SAFETY: The nodes are live.
-    let [this, other_node] = [this, other_node].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let [this, other_node] = [this, other_node].map(|cell| node(cx, cell));
     equals(&mut main_thread, this, other_node)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn compare_document_position(this: &NodeCell, other: &NodeCell) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    let [this, other] = [this, other].map(|cell| unsafe { node(cell) });
+pub fn compare_document_position(cx: impl OnMainThread, this: &NodeCell, other: &NodeCell) -> u16 {
+    let [this, other] = [this, other].map(|cell| node(cx, cell));
     node_compare_document_position(this, other)
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-contains
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn contains(this: &NodeCell, other: Option<&NodeCell>) -> bool {
-    // The contains(other) method steps are to return true if other is an inclusive descendant of this; otherwise false
+pub fn contains(cx: impl OnMainThread, this: &NodeCell, other: Option<&NodeCell>) -> bool {
+    // The contains(cx, other) method steps are to return true if other is an inclusive descendant of this; otherwise false
     // (including when other is null).
     let Some(other) = other else {
         return false;
     };
-    // SAFETY: Guaranteed by the caller.
-    let [this, other] = [this, other].map(|cell| unsafe { node(cell) });
+    let [this, other] = [this, other].map(|cell| node(cx, cell));
     core::iter::successors(Some(other), |node| node.parent()).any(|ancestor| ancestor == this)
 }
 
@@ -1101,11 +1001,11 @@ pub unsafe fn contains(this: &NodeCell, other: Option<&NodeCell>) -> bool {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn first_element_child(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn first_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The firstElementChild getter steps are to return the first child that is an element; otherwise null.
     node.children()
         .find(|child| child.is_element())
@@ -1116,11 +1016,11 @@ pub unsafe fn first_element_child(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn last_element_child(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn last_element_child(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The lastElementChild getter steps are to return the last child that is an element; otherwise null.
     core::iter::successors(node.last_child(), |child| child.previous_sibling())
         .find(|child| child.is_element())
@@ -1128,14 +1028,9 @@ pub unsafe fn last_element_child(this: &NodeCell) -> Option<&NodeCell> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-childelementcount
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn child_element_count(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn child_element_count(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let node = node(cx, this);
     // The childElementCount getter steps are to return the number of children of this that are elements.
     let count = node.children().filter(|child| child.is_element()).count();
     // NB: The bindings return the count as an unsigned long, as the C++ ones did.
@@ -1146,11 +1041,11 @@ pub unsafe fn child_element_count(this: &NodeCell) -> u32 {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn previous_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn previous_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The previousElementSibling getter steps are to return the first preceding sibling that is an element; otherwise
     // null.
     core::iter::successors(node.previous_sibling(), |sibling| sibling.previous_sibling())
@@ -1162,11 +1057,11 @@ pub unsafe fn previous_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn next_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn next_element_sibling(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The nextElementSibling getter steps are to return the first following sibling that is an element; otherwise
     // null.
     core::iter::successors(node.next_sibling(), |sibling| sibling.next_sibling())
@@ -1175,25 +1070,15 @@ pub unsafe fn next_element_sibling(this: &NodeCell) -> Option<&NodeCell> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-text-wholetext
-///
-/// # Safety
-///
-/// The node must be a live Text node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn whole_text(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn whole_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     text_whole_text(&main_thread, node)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-base-href
-///
-/// # Safety
-///
-/// The node must be a live base element, and the call must be made on the main thread.
-pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn base_element_href(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
 
     // 1. Let document be this's node document.
     let document = element.document();
@@ -1214,23 +1099,18 @@ pub unsafe fn base_element_href(this: &NodeCell) -> ak::Utf16String {
 ///
 /// # Safety
 ///
-/// The node must be a live legend element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn legend_element_form(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let legend = unsafe { node(this) };
+pub unsafe fn legend_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let legend = node(cx, this);
     let form = legend::form(legend)?;
     Some(cell_of(this, form))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-willvalidate
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_will_validate(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_will_validate(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     // The willValidate attribute's getter must return true, if this element is a candidate for constraint validation,
     // and false otherwise (i.e., false if any conditions are barring it from constraint validation).
     constraint_validation::is_candidate_for_constraint_validation(&main_thread, element)
@@ -1239,47 +1119,27 @@ pub unsafe fn constraint_validation_will_validate(this: &NodeCell) -> bool {
 /// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` the element is suffering from, for its
 /// ValidityState.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#validitystate
-///
-/// # Safety
-///
-/// The node must be a live form-associated element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_validity_flags(this: &NodeCell, wanted: u16) -> u16 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_validity_flags(cx: impl OnMainThread, this: &NodeCell, wanted: u16) -> u16 {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     constraint_validation::validity_flags(&mut main_thread, element, wanted)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-validationmessage
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_validation_message(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_validation_message(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     constraint_validation::validation_message(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-checkvalidity
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_check_validity(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_check_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The checkValidity() method, when invoked, must run the check validity steps on this element.
     constraint_validation::check_validity_steps(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-reportvalidity
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_report_validity(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_report_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The reportValidity() method, when invoked, must run the report validity steps on this element.
     constraint_validation::report_validity_steps(&mut main_thread, element)
 }
@@ -1303,14 +1163,9 @@ pub unsafe fn html_all_collection_root<'a>(collection: NonNull<c_void>) -> &'a N
 }
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmlallcollection-length
-///
-/// # Safety
-///
-/// The node must be the live root of an HTMLAllCollection, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_all_collection_length(root: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    all_collection::length(unsafe { node(root) })
+pub fn html_all_collection_length(cx: impl OnMainThread, root: &NodeCell) -> u32 {
+    all_collection::length(node(cx, root))
 }
 
 /// What getting the "all"-indexed or named element(s) of an HTMLAllCollection finds.
@@ -1329,14 +1184,15 @@ pub enum AllIndexedOrNamed<'a> {
 ///
 /// # Safety
 ///
-/// The node must be the live root of an HTMLAllCollection, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 pub unsafe fn html_all_collection_indexed_or_named<'a>(
+    cx: impl OnMainThread,
     root: &'a NodeCell,
     name_or_index: &ak::Utf16String,
     allow_index: bool,
 ) -> AllIndexedOrNamed<'a> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, root_ref) = unsafe { main_thread_and_node(root) };
+    let (main_thread, root_ref) = main_thread_and_node(cx, root);
     match all_collection::get_the_all_indexed_or_named_elements(
         &main_thread,
         root_ref,
@@ -1386,9 +1242,11 @@ fn is_valid_doctype_name(name: ak::Utf16StringUnits<'_>) -> bool {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn create_document_type<'a>(
+    cx: impl OnMainThread,
     document: &'a NodeCell,
     name: &ak::Utf16String,
     public_id: ak::Utf16String,
@@ -1402,8 +1260,7 @@ pub unsafe fn create_document_type<'a>(
     // 2. Return the result of creating a doctype given the associated document of this, name, publicId, and systemId.
     // NB: A doctype keeps its name as an interned string.
     let name = fly_string_of(borrowed(name));
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+    let (mut main_thread, document_ref) = main_thread_and_node(cx, document);
     let doctype = node_objects_create_document_type(&mut main_thread, document_ref, name, public_id, system_id);
     Some(cell_of(document, doctype))
 }
@@ -1429,121 +1286,80 @@ pub unsafe fn element_internals_target_element<'a>(internals: NonNull<c_void>) -
 
 /// Whether the element is a form-associated custom element.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#form-associated-custom-element
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn is_form_associated_custom_element(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(this) };
+pub fn is_form_associated_custom_element(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (_, element) = main_thread_and_node(cx, this);
     form_owner::is_form_associated_custom_element(element)
 }
 
 /// The validation message of the form-associated custom element.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#face-validation-message
-///
-/// # Safety
-///
-/// The node must be a live form-associated custom element, and the call must be made on the main thread.
-pub unsafe fn face_validation_message(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(this) };
+pub fn face_validation_message(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (_, element) = main_thread_and_node(cx, this);
     constraint_validation::face_validation_message(element)
 }
 
 /// Steps 6 to 8 of the setValidity() method of ElementInternals, with the VALIDITY_* bits of
 /// html/constraint_validation.rs of the flags that are true.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#dom-elementinternals-setvalidity
-///
-/// # Safety
-///
-/// The node must be a live form-associated custom element, and the call must be made on the main thread.
-pub unsafe fn set_face_validity(this: &NodeCell, flags: u16, message: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_face_validity(cx: impl OnMainThread, this: &NodeCell, flags: u16, message: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     constraint_validation::set_face_validity(&mut main_thread, element, flags, message);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-cva-setcustomvalidity
-///
-/// # Safety
-///
-/// The node must be a live submittable element, and the call must be made on the main thread.
-pub unsafe fn constraint_validation_set_custom_validity(this: &NodeCell, error: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn constraint_validation_set_custom_validity(cx: impl OnMainThread, this: &NodeCell, error: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     constraint_validation::set_custom_validity(&mut main_thread, element, &error.to_utf16());
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_value_as_number(this: &NodeCell) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_value_as_number(cx: impl OnMainThread, this: &NodeCell) -> f64 {
+    let (_main_thread, input) = main_thread_and_node(cx, this);
     input::value_as_number(input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_value_as_number(this: &NodeCell, value: f64) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_value_as_number(cx: impl OnMainThread, this: &NodeCell, value: f64) -> Result<(), InputException> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     input::set_value_as_number(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
 ///
 /// The time value of the Date object, or none for null.
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_value_as_date(this: &NodeCell) -> Option<f64> {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_value_as_date(cx: impl OnMainThread, this: &NodeCell) -> Option<f64> {
+    let (_main_thread, input) = main_thread_and_node(cx, this);
     input::value_as_date(input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
 ///
 /// `value` is the time value of the Date object, or none for null.
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_value_as_date(this: &NodeCell, value: Option<f64>) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_value_as_date(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: Option<f64>,
+) -> Result<(), InputException> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     input::set_value_as_date(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepdown
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_step_up_or_down(this: &NodeCell, is_down: bool, n: i32) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_step_up_or_down(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    is_down: bool,
+    n: i32,
+) -> Result<(), InputException> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_checked(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(this) };
+pub fn input_checked(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (_, input) = main_thread_and_node(cx, this);
     // The checked IDL attribute allows scripts to manipulate the checkedness of an input element. On getting, it must
     // return the current checkedness of the element; and on setting, it must set the element's checkedness to the new
     // value and set the element's dirty checkedness flag to true.
@@ -1551,48 +1367,28 @@ pub unsafe fn input_checked(this: &NodeCell) -> bool {
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_checked(this: &NodeCell, checked: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_checked(cx: impl OnMainThread, this: &NodeCell, checked: bool) {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     radio_button_group::set_checkedness(&mut main_thread, input, checked);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_indeterminate(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(this) };
+pub fn input_indeterminate(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (_, input) = main_thread_and_node(cx, this);
     // The indeterminate getter steps are to return this's indeterminateness.
     radio_button_group::is_indeterminate(input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_indeterminate(this: &NodeCell, indeterminate: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_indeterminate(cx: impl OnMainThread, this: &NodeCell, indeterminate: bool) {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     // The indeterminate setter steps are to set this's indeterminateness to the given value.
     radio_button_group::set_indeterminateness(&mut main_thread, input, indeterminate);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_type(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_type(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     // The type IDL attribute must reflect the respective content attribute of the same name, limited to only known
     // values.
     let local_name = ak::Utf16FlyString::from_utf8("type");
@@ -1601,13 +1397,8 @@ pub unsafe fn input_set_type(this: &NodeCell, value: ak::Utf16String) {
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_dimension(this: &NodeCell, is_height: bool, value: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_dimension(cx: impl OnMainThread, this: &NodeCell, is_height: bool, value: u32) {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     // On setting, they must act as if they reflected the respective content attributes of the same name.
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
     let value = if value > 2147483647 { 0 } else { value };
@@ -1617,180 +1408,116 @@ pub unsafe fn input_set_dimension(this: &NodeCell, is_height: bool, value: u32) 
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     input_state::value(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
-///
-/// # Safety
-///
-/// The node must be a live input element, and the call must be made on the main thread.
-pub unsafe fn input_set_value(this: &NodeCell, value: ak::Utf16String) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(this) };
+pub fn input_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) -> Result<(), InputException> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
     input_state::set_value_binding(&mut main_thread, input, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-select
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_select(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_select(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::select(&mut main_thread, text_control);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_selection_start(this: &NodeCell) -> Option<u32> {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_selection_start(cx: impl OnMainThread, this: &NodeCell) -> Option<u32> {
+    let (_main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::selection_start_binding(text_control)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_set_selection_start(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_set_selection_start(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: Option<u32>,
+) -> Result<(), InputException> {
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::set_selection_start_binding(&mut main_thread, text_control, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_selection_end(this: &NodeCell) -> Option<u32> {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_selection_end(cx: impl OnMainThread, this: &NodeCell) -> Option<u32> {
+    let (_main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::selection_end_binding(text_control)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_set_selection_end(this: &NodeCell, value: Option<u32>) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_set_selection_end(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: Option<u32>,
+) -> Result<(), InputException> {
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::set_selection_end_binding(&mut main_thread, text_control, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_selection_direction(this: &NodeCell) -> Option<&'static str> {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_control) = unsafe { main_thread_and_node(this) };
+pub fn text_control_selection_direction(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static str> {
+    let (_main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::selection_direction_binding(text_control)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_set_selection_direction(
+pub fn text_control_set_selection_direction(
+    cx: impl OnMainThread,
     this: &NodeCell,
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::set_selection_direction_binding(&mut main_thread, text_control, direction)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setrangetext
 /// `range` holds the second, third and fourth arguments, where the method has more than one.
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_set_range_text(
+pub fn text_control_set_range_text(
+    cx: impl OnMainThread,
     this: &NodeCell,
     replacement: &ak::Utf16String,
     range: Option<(u32, u32, SelectionMode)>,
 ) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::set_range_text_binding(&mut main_thread, text_control, replacement, range)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-setselectionrange
-///
-/// # Safety
-///
-/// The node must be a live input or textarea element, and the call must be made on the main thread.
-pub unsafe fn text_control_set_selection_range(
+pub fn text_control_set_selection_range(
+    cx: impl OnMainThread,
     this: &NodeCell,
     start: u32,
     end: u32,
     direction: Option<&ak::Utf16String>,
 ) -> Result<(), InputException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, text_control) = main_thread_and_node(cx, this);
     text_control::set_selection_range(&mut main_thread, text_control, Some(start), Some(end), direction)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
-///
-/// # Safety
-///
-/// The node must be a live textarea element, and the call must be made on the main thread.
-pub unsafe fn text_area_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_area) = unsafe { main_thread_and_node(this) };
+pub fn text_area_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (_main_thread, text_area) = main_thread_and_node(cx, this);
     text_area::api_value(text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-value
-///
-/// # Safety
-///
-/// The node must be a live textarea element, and the call must be made on the main thread.
-pub unsafe fn text_area_set_value(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { main_thread_and_node(this) };
+pub fn text_area_set_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, text_area) = main_thread_and_node(cx, this);
     text_area::set_value(&mut main_thread, text_area, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
-///
-/// # Safety
-///
-/// The node must be a live textarea element, and the call must be made on the main thread.
-pub unsafe fn text_area_default_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, text_area) = unsafe { main_thread_and_node(this) };
+pub fn text_area_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, text_area) = main_thread_and_node(cx, this);
     text_area::default_value(&main_thread, text_area)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-defaultvalue
-///
-/// # Safety
-///
-/// The node must be a live textarea element, and the call must be made on the main thread.
-pub unsafe fn text_area_set_default_value(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { main_thread_and_node(this) };
+pub fn text_area_set_default_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, text_area) = main_thread_and_node(cx, this);
     // SAFETY: The value lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     // SAFETY: The list lives on the stack of rooted node lists for the call.
@@ -1800,13 +1527,8 @@ pub unsafe fn text_area_set_default_value(this: &NodeCell, value: &ak::Utf16Stri
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-textlength
-///
-/// # Safety
-///
-/// The node must be a live textarea element, and the call must be made on the main thread.
-pub unsafe fn text_area_text_length(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (_main_thread, text_area) = unsafe { main_thread_and_node(this) };
+pub fn text_area_text_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (_main_thread, text_area) = main_thread_and_node(cx, this);
     text_area::text_length(text_area)
 }
 
@@ -1814,11 +1536,11 @@ pub unsafe fn text_area_text_length(this: &NodeCell) -> u32 {
 ///
 /// # Safety
 ///
-/// The node must be a live listed form-associated element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub unsafe fn form_associated_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let element = node(cx, this);
     // Listed form-associated elements except for form-associated custom elements have a form IDL attribute, which, on
     // getting, must return the element's form owner, or null if there isn't one.
     let form = form_owner::form_owner(element)?;
@@ -1826,24 +1548,14 @@ pub unsafe fn form_associated_element_form(this: &NodeCell) -> Option<&NodeCell>
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
-///
-/// # Safety
-///
-/// The node must be a live button or input element, and the call must be made on the main thread.
-pub unsafe fn form_associated_element_form_action(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn form_associated_element_form_action(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     form::form_action(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-formaction
-///
-/// # Safety
-///
-/// The node must be a live button or input element, and the call must be made on the main thread.
-pub unsafe fn set_form_associated_element_form_action(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_form_associated_element_form_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     form::set_form_action(&mut main_thread, element, value);
 }
 
@@ -1853,482 +1565,312 @@ pub unsafe fn set_form_associated_element_form_action(this: &NodeCell, value: ak
 ///
 /// # Safety
 ///
-/// The node must be a live element whose interface has the IDL attribute, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn attr_associated_element(this: &NodeCell, attribute: ReflectedElementAttribute) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub unsafe fn attr_associated_element(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedElementAttribute,
+) -> Option<&NodeCell> {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     let associated = attr_associated::get_the_attr_associated_element(&main_thread, element, attribute)?;
     Some(cell_of(this, associated))
 }
 
 /// The setter steps of the IDL attribute of type Element? of the element that reflects `attribute`, given `value`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-///
-/// # Safety
-///
-/// The nodes must be live, `this` an element whose interface has the IDL attribute, `value` an element, and the call
-/// must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_attr_associated_element(
+pub fn set_attr_associated_element(
+    cx: impl OnMainThread,
     this: &NodeCell,
     attribute: ReflectedElementAttribute,
     value: Option<&NodeCell>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (element, value) = unsafe {
-        (
-            NodeRef::from_cell(this, &main_thread),
-            value.map(|value| NodeRef::from_cell(value, &main_thread)),
-        )
-    };
+    let mut main_thread = main_thread(cx);
+    let (element, value) = (node(cx, this), value.map(|value| node(cx, value)));
     attr_associated::set_the_attr_associated_element(&mut main_thread, element, attribute, value);
 }
 
 pub use crate::html::button::ButtonMember;
 
 /// The value of the member `member` of `this`, a button element.
-///
-/// # Safety
-///
-/// The node must be a live button element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn button_member(this: &NodeCell, member: ButtonMember) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn button_member(cx: impl OnMainThread, this: &NodeCell, member: ButtonMember) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     button::member(&main_thread, element, member)
 }
 
 /// Sets the member `member` of `this`, a button element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live button element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_button_member(this: &NodeCell, member: ButtonMember, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_button_member(cx: impl OnMainThread, this: &NodeCell, member: ButtonMember, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     button::set_member(&mut main_thread, element, member, value);
 }
 
 /// The closedBy IDL attribute of `this`, a dialog element.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_closed_by(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn dialog_element_closed_by(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     dialog::closed_by(&main_thread, element)
 }
 
 /// Sets the closedBy IDL attribute of `this`, a dialog element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_dialog_element_closed_by(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_dialog_element_closed_by(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     dialog::set_closed_by(&mut main_thread, element, value);
 }
 
 /// The returnValue IDL attribute of `this`, a dialog element.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_return_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub fn dialog_element_return_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let element = node(cx, this);
     dialog::return_value(element)
 }
 
 /// Sets the returnValue IDL attribute of `this`, a dialog element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_dialog_element_return_value(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub fn set_dialog_element_return_value(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let element = node(cx, this);
     dialog::set_return_value(element, value);
 }
 
 /// Runs the show() method steps for `this`, a dialog element.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_show(this: &NodeCell) -> Result<(), DialogException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn dialog_element_show(cx: impl OnMainThread, this: &NodeCell) -> Result<(), DialogException> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     dialog::show(&mut main_thread, element)
 }
 
 /// Runs the showModal() method steps for `this`, a dialog element.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_show_modal(this: &NodeCell) -> Result<(), DialogException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn dialog_element_show_modal(cx: impl OnMainThread, this: &NodeCell) -> Result<(), DialogException> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     dialog::show_modal(&mut main_thread, element)
 }
 
 /// Runs the close() method steps for `this`, a dialog element, with `return_value`.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn dialog_element_close(cx: impl OnMainThread, this: &NodeCell, return_value: Option<ak::Utf16String>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     dialog::close(&mut main_thread, element, return_value);
 }
 
 /// Runs the requestClose() method steps for `this`, a dialog element, with `return_value`.
-///
-/// # Safety
-///
-/// The node must be a live dialog element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn dialog_element_request_close(this: &NodeCell, return_value: Option<ak::Utf16String>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn dialog_element_request_close(cx: impl OnMainThread, this: &NodeCell, return_value: Option<ak::Utf16String>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     dialog::request_close(&mut main_thread, element, return_value);
 }
 
 /// The member `member` of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_boolean_member(cx: impl OnMainThread, this: &NodeCell, member: HTMLElementBooleanMember) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::boolean_member(&mut main_thread, element, member)
 }
 
 /// Sets the member `member` of `this`, an HTML element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_html_element_boolean_member(this: &NodeCell, member: HTMLElementBooleanMember, value: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_html_element_boolean_member(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    member: HTMLElementBooleanMember,
+    value: bool,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::set_boolean_member(&mut main_thread, element, member, value);
 }
 
 /// The member `member` of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_string_member(this: &NodeCell, member: HTMLElementStringMember) -> &'static str {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_string_member(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    member: HTMLElementStringMember,
+) -> &'static str {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     html_element::string_member(&main_thread, element, member)
 }
 
 /// Sets the member `member` of `this`, an HTML element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_html_element_string_member(this: &NodeCell, member: HTMLElementStringMember, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_html_element_string_member(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    member: HTMLElementStringMember,
+    value: ak::Utf16String,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::set_string_member(&mut main_thread, element, member, value);
 }
 
 /// The contentEditable IDL attribute of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_content_editable(this: &NodeCell) -> &'static str {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub fn html_element_content_editable(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
+    let element = node(cx, this);
     html_element::content_editable(element)
 }
 
 /// Sets the contentEditable IDL attribute of `this`, an HTML element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_html_element_content_editable(
+pub fn set_html_element_content_editable(
+    cx: impl OnMainThread,
     this: &NodeCell,
     value: ak::Utf16String,
 ) -> Result<(), InvalidContentEditableValue> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::set_content_editable(&mut main_thread, element, value)
 }
 
 /// The isContentEditable IDL attribute of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_is_content_editable(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_is_content_editable(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::is_content_editable(&mut main_thread, element)
 }
 
 /// The accessKeyLabel IDL attribute of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_access_key_label(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_access_key_label(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     html_element::access_key_label(&main_thread, element)
 }
 
 /// Runs the click() method steps for `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_click(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_click(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::click(&mut main_thread, element);
 }
 
 /// The dir IDL attribute of `this`, a document.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn document_dir(this: &NodeCell) -> &'static str {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn document_dir(cx: impl OnMainThread, this: &NodeCell) -> &'static str {
+    let (main_thread, document) = main_thread_and_node(cx, this);
     html_element::document_dir(&main_thread, document)
 }
 
 /// Sets the dir IDL attribute of `this`, a document, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_document_dir(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn set_document_dir(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     html_element::set_document_dir(&mut main_thread, document, value);
 }
 
 /// The hidden IDL attribute of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_hidden(this: &NodeCell) -> Hidden {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_hidden(cx: impl OnMainThread, this: &NodeCell) -> Hidden {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     html_element::hidden(&main_thread, element)
 }
 
 /// Sets the hidden IDL attribute of `this`, an HTML element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_html_element_hidden(this: &NodeCell, value: HiddenValue) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_html_element_hidden(cx: impl OnMainThread, this: &NodeCell, value: HiddenValue) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     html_element::set_hidden(&mut main_thread, element, value);
 }
 
 /// The popover IDL attribute of `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_popover(this: &NodeCell) -> Option<&'static str> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_popover(cx: impl OnMainThread, this: &NodeCell) -> Option<&'static str> {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     popover::popover(&main_thread, element)
 }
 
 /// Sets the popover IDL attribute of `this`, an HTML element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_html_element_popover(this: &NodeCell, value: Option<ak::Utf16String>) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_html_element_popover(cx: impl OnMainThread, this: &NodeCell, value: Option<ak::Utf16String>) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     popover::set_popover(&mut main_thread, element, value);
 }
 
 /// Runs the set the inner text steps for `this`, an HTML element, with `value`, as the innerText setter does.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_set_inner_text(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_set_inner_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     inner_text::set_the_inner_text_steps(&mut main_thread, element, value.as_units());
 }
 
 /// Runs the outerText setter steps for `this`, an HTML element, with `value`.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_set_outer_text(this: &NodeCell, value: &ak::Utf16String) -> Result<(), OuterTextException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_set_outer_text(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: &ak::Utf16String,
+) -> Result<(), OuterTextException> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     inner_text::set_outer_text(&mut main_thread, element, value.as_units())
 }
 
 /// Runs the showPopover() method steps for `this`, an HTML element, with `source` as options["source"].
-///
-/// # Safety
-///
-/// The nodes must be live HTML elements, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_show_popover(this: &NodeCell, source: Option<&NodeCell>) -> Result<(), PopoverException> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (element, source) = unsafe {
-        (
-            NodeRef::from_cell(this, &main_thread),
-            source.map(|source| NodeRef::from_cell(source, &main_thread)),
-        )
-    };
+pub fn html_element_show_popover(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    source: Option<&NodeCell>,
+) -> Result<(), PopoverException> {
+    let mut main_thread = main_thread(cx);
+    let (element, source) = (node(cx, this), source.map(|source| node(cx, source)));
     popover::show_popover_method(&mut main_thread, element, source)
 }
 
 /// Runs the hidePopover() method steps for `this`, an HTML element.
-///
-/// # Safety
-///
-/// The node must be a live HTML element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_hide_popover(this: &NodeCell) -> Result<(), PopoverException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn html_element_hide_popover(cx: impl OnMainThread, this: &NodeCell) -> Result<(), PopoverException> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     popover::hide_popover_method(&mut main_thread, element)
 }
 
 /// Runs the togglePopover() method steps for `this`, an HTML element, with `force` and `source` as the options give
 /// them.
-///
-/// # Safety
-///
-/// The nodes must be live HTML elements, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn html_element_toggle_popover(
+pub fn html_element_toggle_popover(
+    cx: impl OnMainThread,
     this: &NodeCell,
     force: Option<bool>,
     source: Option<&NodeCell>,
 ) -> Result<bool, PopoverException> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (element, source) = unsafe {
-        (
-            NodeRef::from_cell(this, &main_thread),
-            source.map(|source| NodeRef::from_cell(source, &main_thread)),
-        )
-    };
+    let mut main_thread = main_thread(cx);
+    let (element, source) = (node(cx, this), source.map(|source| node(cx, source)));
     popover::toggle_popover(&mut main_thread, element, force, source)
 }
 
 /// The member `member` of `this`, an option element.
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn option_member(this: &NodeCell, member: OptionMember) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, option) = unsafe { main_thread_and_node(this) };
+pub fn option_member(cx: impl OnMainThread, this: &NodeCell, member: OptionMember) -> ak::Utf16String {
+    let (main_thread, option) = main_thread_and_node(cx, this);
     option::member(&main_thread, option, member)
 }
 
 /// Sets the member `member` of `this`, an option element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_option_member(this: &NodeCell, member: OptionMember, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
+pub fn set_option_member(cx: impl OnMainThread, this: &NodeCell, member: OptionMember, value: ak::Utf16String) {
+    let (mut main_thread, option) = main_thread_and_node(cx, this);
     option::set_member(&mut main_thread, option, member, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn option_selected(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let option = unsafe { node(this) };
+pub fn option_selected(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let option = node(cx, this);
     // The selected getter steps are to return this's selectedness.
     option::selectedness(option)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_option_selected(this: &NodeCell, selected: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
+pub fn set_option_selected(cx: impl OnMainThread, this: &NodeCell, selected: bool) {
+    let (mut main_thread, option) = main_thread_and_node(cx, this);
     option::set_selected(&mut main_thread, option, selected);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-index
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn option_index(this: &NodeCell) -> i32 {
-    // SAFETY: Guaranteed by the caller.
-    let option = unsafe { node(this) };
+pub fn option_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
+    let option = node(cx, this);
     // The index IDL attribute must return the element's index.
     option::index(option)
 }
@@ -2337,120 +1879,75 @@ pub unsafe fn option_index(this: &NodeCell) -> i32 {
 ///
 /// # Safety
 ///
-/// The node must be a live option element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn option_form(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let option = unsafe { node(this) };
+pub unsafe fn option_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let option = node(cx, this);
     let form = option::form(option)?;
     Some(cell_of(this, form))
 }
 
 /// The legacy factory function's step that sets the selectedness of `this`, a new option element, to `selected`.
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option
-///
-/// # Safety
-///
-/// The node must be a live option element, and the call must be made on the main thread.
-pub unsafe fn option_set_selectedness(this: &NodeCell, selected: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, option) = unsafe { main_thread_and_node(this) };
+pub fn option_set_selectedness(cx: impl OnMainThread, this: &NodeCell, selected: bool) {
+    let (mut main_thread, option) = main_thread_and_node(cx, this);
     option::set_selectedness(&mut main_thread, option, selected);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_selected_index(this: &NodeCell) -> i32 {
-    // SAFETY: Guaranteed by the caller.
-    let select = unsafe { node(this) };
+pub fn select_selected_index(cx: impl OnMainThread, this: &NodeCell) -> i32 {
+    let select = node(cx, this);
     select::selected_index(select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_select_selected_index(this: &NodeCell, index: i32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn set_select_selected_index(cx: impl OnMainThread, this: &NodeCell, index: i32) {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     select::set_selected_index(&mut main_thread, select, index);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, select) = main_thread_and_node(cx, this);
     select::value(&main_thread, select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_select_value(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn set_select_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     select::set_value(&mut main_thread, select, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fe-autocomplete
-///
-/// # Safety
-///
-/// The node must be a live input, select or textarea element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn autocomplete(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn autocomplete(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     html_autocomplete::autocomplete(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_type(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_type(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, select) = main_thread_and_node(cx, this);
     select::type_(&main_thread, select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_size(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_size(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (main_thread, select) = main_thread_and_node(cx, this);
     select::size(&main_thread, select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_select_size(this: &NodeCell, size: u32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn set_select_size(cx: impl OnMainThread, this: &NodeCell, size: u32) {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     select::set_size(&mut main_thread, select, size);
 }
 
@@ -2469,14 +1966,9 @@ pub unsafe fn html_collection_without_cpp_state<'a>(collection: NonNull<c_void>)
 }
 
 /// https://dom.spec.whatwg.org/#dom-htmlcollection-length
-///
-/// # Safety
-///
-/// The collection must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn collection_length(collection: &CollectionCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub fn collection_length(cx: impl OnMainThread, collection: &CollectionCell) -> u32 {
+    let mut main_thread = main_thread(cx);
     collection::length(&mut main_thread, collection)
 }
 
@@ -2484,15 +1976,15 @@ pub unsafe fn collection_length(collection: &CollectionCell) -> u32 {
 ///
 /// # Safety
 ///
-/// The collection must be live, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn collection_item(collection: &CollectionCell, index: u32) -> Option<&NodeCell> {
+pub unsafe fn collection_item(cx: impl OnMainThread, collection: &CollectionCell, index: u32) -> Option<&NodeCell> {
     // NB: A collection never represents as many nodes as its length then tells it does not know.
     if index == COLLECTION_LENGTH_UNKNOWN {
         return None;
     }
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = main_thread(cx);
     let node = collection::item(&mut main_thread, collection, index)?;
     // SAFETY: The collection keeps the nodes it represents alive for as long as the caller holds the collection.
     Some(unsafe { &*core::ptr::from_ref(node.cell()) })
@@ -2502,12 +1994,10 @@ pub unsafe fn collection_item(collection: &CollectionCell, index: u32) -> Option
 ///
 /// # Safety
 ///
-/// The list must be a live RadioNodeList whose nodes C++ brought up to date, and the call must be made on the main
-/// thread.
+/// The list must be a live RadioNodeList whose nodes C++ brought up to date.
 #[inline(always)]
-pub unsafe fn radio_node_list_value(list: NonNull<c_void>) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub unsafe fn radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>) -> ak::Utf16String {
+    let mut main_thread = main_thread(cx);
     // SAFETY: A RadioNodeList is a collection, see DOM::LiveNodeList.
     radio_node_list::value(&mut main_thread, unsafe { list.cast::<CollectionCell>().as_ref() })
 }
@@ -2516,13 +2006,10 @@ pub unsafe fn radio_node_list_value(list: NonNull<c_void>) -> ak::Utf16String {
 ///
 /// # Safety
 ///
-/// The list must be a live RadioNodeList whose nodes C++ brought up to date, and the call must be made on the main
-/// thread.
+/// The list must be a live RadioNodeList whose nodes C++ brought up to date.
 #[inline(always)]
-pub unsafe fn set_radio_node_list_value(list: NonNull<c_void>, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: A RadioNodeList is a collection, see DOM::LiveNodeList.
+pub unsafe fn set_radio_node_list_value(cx: impl OnMainThread, list: NonNull<c_void>, value: &ak::Utf16String) {
+    let mut main_thread = main_thread(cx);
     radio_node_list::set_value(
         &mut main_thread,
         unsafe { list.cast::<CollectionCell>().as_ref() },
@@ -2552,14 +2039,9 @@ pub unsafe fn set_script_element_force_async(this: &NodeCell, value: bool) {
 }
 
 /// https://dom.spec.whatwg.org/#concept-child-text-content
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn child_text_content(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn child_text_content(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     queries::child_text_content(&main_thread, node)
 }
 
@@ -2578,39 +2060,24 @@ pub unsafe fn options_collection_select<'a>(collection: NonNull<c_void>) -> &'a 
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_length(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     options_collection::length(&mut main_thread, select)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-length
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_select_length(this: &NodeCell, value: u32) -> Result<(), OptionsException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn set_select_length(cx: impl OnMainThread, this: &NodeCell, value: u32) -> Result<(), OptionsException> {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     options_collection::set_length(&mut main_thread, select, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_show_picker(this: &NodeCell) -> Result<(), ShowPickerException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_show_picker(cx: impl OnMainThread, this: &NodeCell) -> Result<(), ShowPickerException> {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     select_rendering::show_picker(&mut main_thread, select)
 }
 
@@ -2618,11 +2085,11 @@ pub unsafe fn select_show_picker(this: &NodeCell) -> Result<(), ShowPickerExcept
 ///
 /// # Safety
 ///
-/// The node must be a live select element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn select_item(this: &NodeCell, index: u32) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub unsafe fn select_item(cx: impl OnMainThread, this: &NodeCell, index: u32) -> Option<&NodeCell> {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     let option = options_collection::item(&mut main_thread, select, index)?;
     Some(cell_of(this, option))
 }
@@ -2631,11 +2098,15 @@ pub unsafe fn select_item(this: &NodeCell, index: u32) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be a live select element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn select_named_item<'a>(this: &'a NodeCell, name: &ak::Utf16String) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub unsafe fn select_named_item<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     let option = options_collection::named_item(&mut main_thread, select, name)?;
     Some(cell_of(this, option))
 }
@@ -2651,22 +2122,16 @@ pub enum OptionsAddBefore<'a> {
 /// The add() method of the options collection of `this`, or of `this` itself, as `of_select` says.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-add
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add
-///
-/// # Safety
-///
-/// The nodes must be live, `this` a select element and `element` an option or optgroup element, and the call must be
-/// made on the main thread.
 #[inline(always)]
-pub unsafe fn select_options_add(
+pub fn select_options_add(
+    cx: impl OnMainThread,
     this: &NodeCell,
     element: &NodeCell,
     before: OptionsAddBefore<'_>,
     of_select: bool,
 ) -> Result<(), OptionsException> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (select, element) = (reference(this), reference(element));
     let before = match before {
         OptionsAddBefore::Null => AddBefore::Null,
@@ -2681,14 +2146,9 @@ pub unsafe fn select_options_add(
 
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#dom-htmloptionscollection-remove
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
-///
-/// # Safety
-///
-/// The node must be a live select element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn select_options_remove(this: &NodeCell, index: i32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, select) = unsafe { main_thread_and_node(this) };
+pub fn select_options_remove(cx: impl OnMainThread, this: &NodeCell, index: i32) {
+    let (mut main_thread, select) = main_thread_and_node(cx, this);
     options_collection::remove_an_option(&mut main_thread, select, index);
 }
 
@@ -2696,11 +2156,11 @@ pub unsafe fn select_options_remove(this: &NodeCell, index: i32) {
 ///
 /// # Safety
 ///
-/// The node must be a live label element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn label_element_control(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, label) = unsafe { main_thread_and_node(this) };
+pub unsafe fn label_element_control(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let (main_thread, label) = main_thread_and_node(cx, this);
     // The control IDL attribute must return the label element's labeled control, if any, or null if there isn't one.
     let control = label::control(&main_thread, label)?;
     Some(cell_of(this, control))
@@ -2710,26 +2170,20 @@ pub unsafe fn label_element_control(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be a live label element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn label_element_form(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, label) = unsafe { main_thread_and_node(this) };
+pub unsafe fn label_element_form(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let (main_thread, label) = main_thread_and_node(cx, this);
     let form = label::form(&main_thread, label)?;
     Some(cell_of(this, form))
 }
 
 /// The collection rooted at `this` with the filter `filter`, which `this` keeps and returns each time, as the start of
 /// its cell, a Bindings::GCAllocatedWrappable.
-///
-/// # Safety
-///
-/// The node must be live, the filter one that a collection that the node keeps can have, and the call must be made on
-/// the main thread.
 #[inline(always)]
-pub unsafe fn kept_collection(this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, root) = unsafe { main_thread_and_node(this) };
+pub fn kept_collection(cx: impl OnMainThread, this: &NodeCell, filter: CollectionFilter) -> NonNull<c_void> {
+    let (mut main_thread, root) = main_thread_and_node(cx, this);
     cached_collection(&mut main_thread, root, filter).cast()
 }
 
@@ -2747,11 +2201,11 @@ pub enum TableChild {
 ///
 /// # Safety
 ///
-/// The node must be a live table element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn table_child(this: &NodeCell, child: TableChild) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, table_element) = unsafe { main_thread_and_node(this) };
+pub unsafe fn table_child(cx: impl OnMainThread, this: &NodeCell, child: TableChild) -> Option<&NodeCell> {
+    let (main_thread, table_element) = main_thread_and_node(cx, this);
     let child = match child {
         TableChild::Caption => table::caption(table_element),
         TableChild::THead => table::t_head(&main_thread, table_element),
@@ -2764,26 +2218,15 @@ pub unsafe fn table_child(this: &NodeCell, child: TableChild) -> Option<&NodeCel
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-caption
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-thead
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-tfoot
-///
-/// # Safety
-///
-/// The nodes must be live, `this` a table element, the value an element of the interface of the attribute, and the call
-/// must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_table_child(
+pub fn set_table_child(
+    cx: impl OnMainThread,
     this: &NodeCell,
     child: TableChild,
     value: Option<&NodeCell>,
 ) -> Result<(), TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (table_element, value) = unsafe {
-        (
-            NodeRef::from_cell(this, &main_thread),
-            value.map(|value| NodeRef::from_cell(value, &main_thread)),
-        )
-    };
+    let mut main_thread = main_thread(cx);
+    let (table_element, value) = (node(cx, this), value.map(|value| node(cx, value)));
     match child {
         TableChild::Caption => table::set_caption(&mut main_thread, table_element, value),
         TableChild::THead => table::set_t_head(&mut main_thread, table_element, value),
@@ -2797,11 +2240,15 @@ pub unsafe fn set_table_child(
 ///
 /// # Safety
 ///
-/// The node must be a live table element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_table_child(this: &NodeCell, child: TableChild) -> Result<&NodeCell, TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
+pub unsafe fn create_table_child(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    child: TableChild,
+) -> Result<&NodeCell, TableException> {
+    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
     let child = match child {
         TableChild::Caption => table::create_caption(&mut main_thread, table_element),
         TableChild::THead => table::create_t_head(&mut main_thread, table_element),
@@ -2813,14 +2260,9 @@ pub unsafe fn create_table_child(this: &NodeCell, child: TableChild) -> Result<&
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletecaption
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletethead
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deletetfoot
-///
-/// # Safety
-///
-/// The node must be a live table element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn delete_table_child(this: &NodeCell, child: TableChild) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
+pub fn delete_table_child(cx: impl OnMainThread, this: &NodeCell, child: TableChild) {
+    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
     match child {
         TableChild::Caption => table::delete_caption(&mut main_thread, table_element),
         TableChild::THead => table::delete_t_head(&mut main_thread, table_element),
@@ -2832,11 +2274,11 @@ pub unsafe fn delete_table_child(this: &NodeCell, child: TableChild) {
 ///
 /// # Safety
 ///
-/// The node must be a live table element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_t_body(this: &NodeCell) -> Result<&NodeCell, TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, table_element) = unsafe { main_thread_and_node(this) };
+pub unsafe fn create_t_body(cx: impl OnMainThread, this: &NodeCell) -> Result<&NodeCell, TableException> {
+    let (mut main_thread, table_element) = main_thread_and_node(cx, this);
     let tbody = table::create_t_body(&mut main_thread, table_element)?;
     Ok(cell_of(this, tbody))
 }
@@ -2853,11 +2295,16 @@ pub enum RowsOf {
 ///
 /// # Safety
 ///
-/// The node must be a live element of the kind `rows_of` says, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn insert_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<&NodeCell, TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub unsafe fn insert_row(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    rows_of: RowsOf,
+    index: i32,
+) -> Result<&NodeCell, TableException> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     let row = match rows_of {
         RowsOf::Table => table::insert_row_into_table(&mut main_thread, node, index),
         RowsOf::Section => table::insert_row_into_section(&mut main_thread, node, index),
@@ -2867,14 +2314,9 @@ pub unsafe fn insert_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-table-deleterow
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
-///
-/// # Safety
-///
-/// The node must be a live element of the kind `rows_of` says, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn delete_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<(), TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn delete_row(cx: impl OnMainThread, this: &NodeCell, rows_of: RowsOf, index: i32) -> Result<(), TableException> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     match rows_of {
         RowsOf::Table => table::delete_row_from_table(&mut main_thread, node, index),
         RowsOf::Section => table::delete_row_from_section(&mut main_thread, node, index),
@@ -2885,24 +2327,19 @@ pub unsafe fn delete_row(this: &NodeCell, rows_of: RowsOf, index: i32) -> Result
 ///
 /// # Safety
 ///
-/// The node must be a live tr element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn insert_cell(this: &NodeCell, index: i32) -> Result<&NodeCell, TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, row) = unsafe { main_thread_and_node(this) };
+pub unsafe fn insert_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<&NodeCell, TableException> {
+    let (mut main_thread, row) = main_thread_and_node(cx, this);
     let cell = table::insert_cell(&mut main_thread, row, index)?;
     Ok(cell_of(this, cell))
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tr-deletecell
-///
-/// # Safety
-///
-/// The node must be a live tr element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn delete_cell(this: &NodeCell, index: i32) -> Result<(), TableException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, row) = unsafe { main_thread_and_node(this) };
+pub fn delete_cell(cx: impl OnMainThread, this: &NodeCell, index: i32) -> Result<(), TableException> {
+    let (mut main_thread, row) = main_thread_and_node(cx, this);
     table::delete_cell(&mut main_thread, row, index)
 }
 
@@ -2918,14 +2355,9 @@ pub enum TableIndex {
 }
 
 /// The rowIndex and sectionRowIndex attributes of a tr element, and the cellIndex attribute of a table cell.
-///
-/// # Safety
-///
-/// The node must be a live element of the interface of the attribute, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn table_index(cx: impl OnMainThread, this: &NodeCell, index: TableIndex) -> i32 {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     match index {
         TableIndex::RowIndex => table::row_index(&main_thread, node),
         TableIndex::SectionRowIndex => table::section_row_index(&main_thread, node),
@@ -2940,16 +2372,17 @@ pub unsafe fn table_index(this: &NodeCell, index: TableIndex) -> i32 {
 ///
 /// # Safety
 ///
-/// The node must be a live slot, and the call must be made on the main thread. `callback` may not call into C++.
+/// `callback` runs while the slot's assigned nodes are iterated, so it must not call into C++, which any entry point
+/// that takes a call context may do, and it must root each node it keeps past its own return.
 #[inline(always)]
 pub unsafe fn slot_element_assigned_nodes<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     flatten: bool,
     elements_only: bool,
     mut callback: impl FnMut(&'a NodeCell),
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, slot) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, slot) = main_thread_and_node(cx, this);
     slots::for_each_assigned_node(&mut main_thread, slot, flatten, |node| {
         // NB: assignedElements() filters the nodes to contain only Element nodes.
         if !elements_only || node.is_element() {
@@ -2959,25 +2392,13 @@ pub unsafe fn slot_element_assigned_nodes<'a>(
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#dom-slot-assign
-///
-/// # Safety
-///
-/// The node must be a live slot, the nodes of `nodes` live elements and Text nodes that stay alive for the call, and
-/// the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn slot_element_assign(this: &NodeCell, nodes: &[&NodeCell]) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (slot, nodes) = unsafe {
-        (
-            NodeRef::from_cell(this, &main_thread),
-            nodes
-                .iter()
-                .map(|&node| NodeRef::from_cell(node, &main_thread))
-                .collect::<Vec<_>>(),
-        )
-    };
+pub fn slot_element_assign(cx: impl OnMainThread, this: &NodeCell, nodes: &[&NodeCell]) {
+    let mut main_thread = main_thread(cx);
+    let (slot, nodes) = (
+        node(cx, this),
+        nodes.iter().map(|&node| self::node(cx, node)).collect::<Vec<_>>(),
+    );
     slots::assign(&mut main_thread, slot, &nodes);
 }
 
@@ -2985,11 +2406,11 @@ pub unsafe fn slot_element_assign(this: &NodeCell, nodes: &[&NodeCell]) {
 ///
 /// # Safety
 ///
-/// The node must be a live template element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn template_element_content(this: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let template = unsafe { node(this) };
+pub unsafe fn template_element_content(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+    let template = node(cx, this);
     // 1. Assert: this's template contents is not a ShadowRoot node.
     let contents = template::template_contents(template);
     assert!(
@@ -3001,26 +2422,16 @@ pub unsafe fn template_element_content(this: &NodeCell) -> &NodeCell {
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
-///
-/// # Safety
-///
-/// The node must be a live title element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn title_element_text(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn title_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     title::text(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
-///
-/// # Safety
-///
-/// The node must be a live title element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_title_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // SAFETY: The value lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     title::set_text(&mut main_thread, element, value);
@@ -3028,62 +2439,37 @@ pub unsafe fn set_title_element_text(this: &NodeCell, value: &ak::Utf16String) {
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor, as the start of the cell of the
 /// DOMTokenList, which the element keeps alive.
-///
-/// # Safety
-///
-/// The node must be a live output element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn output_element_html_for(this: &NodeCell) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn output_element_html_for(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     output::html_for(&mut main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
-///
-/// # Safety
-///
-/// The node must be a live output element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn output_element_default_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn output_element_default_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     output::default_value(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
-///
-/// # Safety
-///
-/// The node must be a live output element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_output_element_default_value(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_output_element_default_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     output::set_default_value(&mut main_thread, element, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
-///
-/// # Safety
-///
-/// The node must be a live output element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn output_element_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn output_element_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     output::value(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
-///
-/// # Safety
-///
-/// The node must be a live output element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_output_element_value(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_output_element_value(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     output::set_value(&mut main_thread, element, value);
 }
 
@@ -3093,94 +2479,61 @@ pub use crate::html::gauges::MeterMember;
 pub use crate::html::gauges::ProgressMember;
 
 /// The value of the member `member` of `this`, a meter element.
-///
-/// # Safety
-///
-/// The node must be a live meter element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn meter_member(this: &NodeCell, member: MeterMember) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, meter) = unsafe { main_thread_and_node(this) };
+pub fn meter_member(cx: impl OnMainThread, this: &NodeCell, member: MeterMember) -> f64 {
+    let (main_thread, meter) = main_thread_and_node(cx, this);
     gauges::meter_member(&main_thread, meter, member)
 }
 
 /// Sets the member `member` of `this`, a meter element, to `value`, which `serialize` serializes.
-///
-/// # Safety
-///
-/// The node must be a live meter element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_meter_member(
+pub fn set_meter_member(
+    cx: impl OnMainThread,
     this: &NodeCell,
     member: MeterMember,
     value: f64,
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, meter) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, meter) = main_thread_and_node(cx, this);
     gauges::set_meter_member(&mut main_thread, meter, member, value, serialize);
 }
 
 /// The value of the member `member` of `this`, a progress element.
-///
-/// # Safety
-///
-/// The node must be a live progress element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn progress_member(this: &NodeCell, member: ProgressMember) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, progress) = unsafe { main_thread_and_node(this) };
+pub fn progress_member(cx: impl OnMainThread, this: &NodeCell, member: ProgressMember) -> f64 {
+    let (main_thread, progress) = main_thread_and_node(cx, this);
     gauges::progress_member(&main_thread, progress, member)
 }
 
 /// Sets the member `member` of `this`, a progress element, to `value`, which `serialize` serializes.
-///
-/// # Safety
-///
-/// The node must be a live progress element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_progress_member(
+pub fn set_progress_member(
+    cx: impl OnMainThread,
     this: &NodeCell,
     member: ProgressMember,
     value: f64,
     serialize: impl FnOnce(f64) -> ak::Utf16String,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, progress) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, progress) = main_thread_and_node(cx, this);
     gauges::set_progress_member(&mut main_thread, progress, member, value, serialize);
 }
 
 /// The loop IDL attribute of `this`, a marquee element.
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-marquee-loop
-///
-/// # Safety
-///
-/// The node must be a live marquee element, and the call must be made on the main thread.
-pub unsafe fn marquee_loop(this: &NodeCell) -> i32 {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, marquee) = unsafe { main_thread_and_node(this) };
+pub fn marquee_loop(cx: impl OnMainThread, this: &NodeCell) -> i32 {
+    let (main_thread, marquee) = main_thread_and_node(cx, this);
     marquee::loop_count(&main_thread, marquee)
 }
 
 /// Sets the loop IDL attribute of `this`, a marquee element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live marquee element, and the call must be made on the main thread.
-pub unsafe fn set_marquee_loop(this: &NodeCell, value: i32) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, marquee) = unsafe { main_thread_and_node(this) };
+pub fn set_marquee_loop(cx: impl OnMainThread, this: &NodeCell, value: i32) {
+    let (mut main_thread, marquee) = main_thread_and_node(cx, this);
     marquee::set_loop(&mut main_thread, marquee, value);
 }
 
 /// Turns `this`, a marquee element, on, where `start` is true, or off.
-///
-/// # Safety
-///
-/// The node must be a live marquee element, and the call must be made on the main thread.
-pub unsafe fn turn_marquee_on_or_off(this: &NodeCell, start: bool) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, marquee) = unsafe { main_thread_and_node(this) };
+pub fn turn_marquee_on_or_off(cx: impl OnMainThread, this: &NodeCell, start: bool) {
+    let (mut main_thread, marquee) = main_thread_and_node(cx, this);
     if start {
         marquee::start(&mut main_thread, marquee);
     } else {
@@ -3205,14 +2558,9 @@ pub enum HyperlinkMember {
 }
 
 /// The value of the member `member` of `this`, an element that creates hyperlinks.
-///
-/// # Safety
-///
-/// The node must be a live a, area, SVG a or MathML a element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn hyperlink_member(this: &NodeCell, member: HyperlinkMember) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: HyperlinkMember) -> ak::Utf16String {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     let getter = match member {
         HyperlinkMember::Href => hyperlink::href,
         HyperlinkMember::Origin => hyperlink::origin,
@@ -3230,14 +2578,9 @@ pub unsafe fn hyperlink_member(this: &NodeCell, member: HyperlinkMember) -> ak::
 }
 
 /// Sets the member `member` of `this`, an element that creates hyperlinks, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live a, area, SVG a or MathML a element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_hyperlink_member(this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_hyperlink_member(cx: impl OnMainThread, this: &NodeCell, member: HyperlinkMember, value: ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     let setter = match member {
         HyperlinkMember::Href => return hyperlink::set_href(&mut main_thread, element, value),
         HyperlinkMember::Origin => unreachable!("origin is read only"),
@@ -3255,28 +2598,17 @@ pub unsafe fn set_hyperlink_member(this: &NodeCell, member: HyperlinkMember, val
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-rellist
-///
-/// # Safety
-///
-/// The node must be a live a or area element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn hyperlink_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn hyperlink_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     hyperlink::rel_list(&mut main_thread, element)
 }
 
 /// The DOMTokenList of the reflected IDL attribute of `this` that reflects `attribute`, as the start of its cell.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-///
-/// # Safety
-///
-/// The node must be a live element of a class whose payload Rust does not define, and the call must be made on the main
-/// thread.
 #[inline(always)]
-pub unsafe fn reflected_token_list(this: &NodeCell, attribute: TokenListAttribute) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn reflected_token_list(cx: impl OnMainThread, this: &NodeCell, attribute: TokenListAttribute) -> NonNull<c_void> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     reflected_token_lists::reflected_token_list(&mut main_thread, element, attribute)
 }
 
@@ -3287,53 +2619,38 @@ pub unsafe fn reflected_token_list(this: &NodeCell, attribute: TokenListAttribut
 ///
 /// # Safety
 ///
-/// The node must be a live SVG element, and the call must be made on the main thread.
+/// `create` must return the start of the cell of a live object of the interface of the attribute and slot.
 #[inline(always)]
 pub unsafe fn svg_reflected_object(
+    cx: impl OnMainThread,
     this: &NodeCell,
     attribute: &'static str,
     slot: u8,
     synchronize: Option<SvgSynchronizeSteps>,
     create: impl FnOnce() -> NonNull<c_void>,
 ) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     reflected_objects::reflected_object(&mut main_thread, element, attribute, slot, synchronize, create)
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
-///
-/// # Safety
-///
-/// The node must be a live a element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn anchor_element_text(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn anchor_element_text(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, element) = main_thread_and_node(cx, this);
     hyperlink::text(&main_thread, element)
 }
 
 /// https://html.spec.whatwg.org/multipage/text-level-semantics.html#dom-a-text
-///
-/// # Safety
-///
-/// The node must be a live a element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_anchor_element_text(this: &NodeCell, value: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_anchor_element_text(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     hyperlink::set_text(&mut main_thread, element, value);
 }
 
 /// https://dom.spec.whatwg.org/#dom-processinginstruction-target
-///
-/// # Safety
-///
-/// The node must be a live processing instruction, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn processing_instruction_target(this: &NodeCell) -> ak::Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn processing_instruction_target(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16FlyString {
+    let node = node(cx, this);
     // The target getter steps are to return this’s target.
     node.processing_instruction_core()
         .expect("the node is a processing instruction")
@@ -3350,14 +2667,9 @@ pub enum DocumentTypeString {
 }
 
 /// https://dom.spec.whatwg.org/#dom-documenttype-name
-///
-/// # Safety
-///
-/// The node must be a live doctype, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn document_type_string(this: &NodeCell, string: DocumentTypeString) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn document_type_string(cx: impl OnMainThread, this: &NodeCell, string: DocumentTypeString) -> ak::Utf16String {
+    let node = node(cx, this);
     let core = node.document_type_core().expect("the node is a doctype");
     match string {
         // The name, publicId, and systemId getter steps are to return this’s name, public ID, and system ID,
@@ -3378,14 +2690,9 @@ pub enum AttrNamePart {
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-namespaceuri
-///
-/// # Safety
-///
-/// The node must be a live Attr node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn attr_name_part(this: &NodeCell, part: AttrNamePart) -> Option<ak::Utf16FlyString> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn attr_name_part(cx: impl OnMainThread, this: &NodeCell, part: AttrNamePart) -> Option<ak::Utf16FlyString> {
+    let node = node(cx, this);
     let name = node
         .attr_core()
         .expect("the node is an Attr node")
@@ -3407,11 +2714,11 @@ pub unsafe fn attr_name_part(this: &NodeCell, part: AttrNamePart) -> Option<ak::
 ///
 /// # Safety
 ///
-/// The node must be a live Attr node, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn attr_owner_element(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn attr_owner_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The ownerElement getter steps are to return this’s element.
     node.attr_core()
         .expect("the node is an Attr node")
@@ -3469,15 +2776,9 @@ pub(crate) fn html_uppercased_qualified_name(element: NodeRef) -> ak::Utf16FlySt
 }
 
 /// https://w3c.github.io/event-timing/#generate-a-css-selector
-///
-/// # Safety
-///
-/// The target must be live, and the call must be made on the main thread.
-pub unsafe fn generate_a_css_selector(target: &EventTargetCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The target is live.
-    let target_ref = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+pub fn generate_a_css_selector(cx: impl OnMainThread, target: &EventTargetCell) -> ak::Utf16String {
+    let mut main_thread = main_thread(cx);
+    let target_ref = event_target(cx, target);
 
     // 1. If target is a Node, run the following steps:
     let Some(node) = target_ref.as_node() else {
@@ -3487,7 +2788,7 @@ pub unsafe fn generate_a_css_selector(target: &EventTargetCell) -> ak::Utf16Stri
 
     // 1. Let selector be a string with an initial value of target's nodeName.
     // SAFETY: A node starts with its event target.
-    let selector = unsafe { node_name(&*core::ptr::from_ref(target).cast::<NodeCell>()) };
+    let selector = unsafe { node_name(cx, &*core::ptr::from_ref(target).cast::<NodeCell>()) };
 
     // 2. If target is an Element, run the following steps:
     if node.node_type() == NodeType::ELEMENT_NODE {
@@ -3523,14 +2824,9 @@ pub unsafe fn generate_a_css_selector(target: &EventTargetCell) -> ak::Utf16Stri
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodename
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     // The nodeName getter steps are to return the first matching statement, switching on the interface this
     // implements:
     match node.node_type() {
@@ -3585,22 +2881,17 @@ pub unsafe fn node_name(this: &NodeCell) -> ak::Utf16String {
 /// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the
 /// serialization of the element `node` itself, which outerHTML returns.
 /// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
-///
-/// # Safety
-///
-/// The node and the shadow roots must be live, and the call must be made on the main thread.
-pub unsafe fn html_fragment_serialization(
+pub fn html_fragment_serialization(
+    cx: impl OnMainThread,
     node: &NodeCell,
     serializable_shadow_roots: bool,
     shadow_roots: &[&NodeCell],
     outer: bool,
 ) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
     let shadow_roots: Vec<NodeRef> = shadow_roots
         .iter()
-        // SAFETY: The shadow roots are live.
-        .map(|shadow_root| unsafe { NodeRef::from_cell(shadow_root, &main_thread) })
+        .map(|&shadow_root| self::node(cx, shadow_root))
         .collect();
     super::html_serialization::html_fragment_serialization_given(
         &mut main_thread,
@@ -3614,31 +2905,23 @@ pub unsafe fn html_fragment_serialization(
 /// The XML serialization of `node` given `require_well_formed`, or with `children_only`, that of each of its children,
 /// concatenated, as the fragment serializing algorithm steps take it.
 /// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn fragment_xml_serialization(
+pub fn fragment_xml_serialization(
+    cx: impl OnMainThread,
     node: &NodeCell,
     require_well_formed: bool,
     children_only: bool,
 ) -> Result<ak::Utf16String, XmlSerializationException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
+    let (mut main_thread, node) = main_thread_and_node(cx, node);
     super::xml_serialization::fragment_xml_serialization(&mut main_thread, node, require_well_formed, children_only)
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn xml_serializer_serialize_to_string(
+pub fn xml_serializer_serialize_to_string(
+    cx: impl OnMainThread,
     root: &NodeCell,
 ) -> Result<ak::Utf16String, XmlSerializationException> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
+    let (mut main_thread, root) = main_thread_and_node(cx, root);
     xml_serialization_serialize_to_string(&mut main_thread, root)
 }
 
@@ -3649,14 +2932,9 @@ pub fn parse_floating_point_number(string: &str) -> Option<f64> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-textcontent
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn text_content(this: &NodeCell) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn text_content(cx: impl OnMainThread, this: &NodeCell) -> Option<ak::Utf16String> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     node_interface_text_content(&mut main_thread, node)
 }
 
@@ -3666,15 +2944,15 @@ pub unsafe fn text_content(this: &NodeCell) -> Option<ak::Utf16String> {
 ///
 /// # Safety
 ///
-/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
 pub unsafe fn set_text_content(
+    cx: impl OnMainThread,
     this: &NodeCell,
     value: Option<&ak::Utf16String>,
     exception: &mut HookException,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3685,14 +2963,9 @@ pub unsafe fn set_text_content(
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-nodevalue
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn node_value(this: &NodeCell) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn node_value(cx: impl OnMainThread, this: &NodeCell) -> Option<ak::Utf16String> {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     node_interface_node_value(&mut main_thread, node)
 }
 
@@ -3702,11 +2975,15 @@ pub unsafe fn node_value(this: &NodeCell) -> Option<ak::Utf16String> {
 ///
 /// # Safety
 ///
-/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
-pub unsafe fn set_node_value(this: &NodeCell, value: Option<&ak::Utf16String>, exception: &mut HookException) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub unsafe fn set_node_value(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: Option<&ak::Utf16String>,
+    exception: &mut HookException,
+) -> bool {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     let empty = ak::Utf16String::default();
     // SAFETY: The value lives for the call.
     let value = unsafe { string_or_empty(value.map_or(0, ak::Utf16String::raw_identity), &empty) };
@@ -3714,16 +2991,11 @@ pub unsafe fn set_node_value(this: &NodeCell, value: Option<&ak::Utf16String>, e
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-normalize
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn normalize(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn normalize(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     // NB: The list holds the descendant exclusive Text nodes as the steps remove them.
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: `cx` proves the call runs on the main thread.
     unsafe { with_rooted_node_list(|nodes| normalize_node(&mut main_thread, node, nodes)) }
 }
 
@@ -3740,14 +3012,13 @@ fn located_namespace(located: LocatedNamespace) -> Option<ak::Utf16String> {
 
 /// Runs locate a namespace for `this` using `prefix`.
 /// https://dom.spec.whatwg.org/#locate-a-namespace
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-unsafe fn locate_namespace(this: &NodeCell, prefix: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+fn locate_namespace(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    prefix: Option<&ak::Utf16String>,
+) -> Option<ak::Utf16String> {
+    let node = node(cx, this);
     // SAFETY: The prefix lives for the call.
     let prefix = prefix.map(|prefix| unsafe { BorrowedString::from_raw(prefix.raw_identity()) });
     located_namespace(locate_a_namespace(node, prefix))
@@ -3760,16 +3031,15 @@ fn null_if_empty(string: Option<&ak::Utf16String>) -> Option<&ak::Utf16String> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-lookupprefix
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn lookup_prefix(this: &NodeCell, namespace: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
+pub fn lookup_prefix(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+) -> Option<ak::Utf16String> {
     // 1. If namespace is null or the empty string, then return null.
     let namespace = null_if_empty(namespace)?;
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+    let node = node(cx, this);
     // NB: queries::lookup_prefix() runs step 2.
     // SAFETY: The namespace lives for the call.
     located_namespace(queries_lookup_prefix(node, unsafe {
@@ -3778,80 +3048,57 @@ pub unsafe fn lookup_prefix(this: &NodeCell, namespace: Option<&ak::Utf16String>
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-lookupnamespaceuri
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn lookup_namespace_uri(this: &NodeCell, prefix: Option<&ak::Utf16String>) -> Option<ak::Utf16String> {
+pub fn lookup_namespace_uri(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    prefix: Option<&ak::Utf16String>,
+) -> Option<ak::Utf16String> {
     // 1. If prefix is the empty string, then set it to null.
     // 2. Return the result of running locate a namespace for this using prefix.
-    // SAFETY: Guaranteed by the caller.
-    unsafe { locate_namespace(this, null_if_empty(prefix)) }
+    locate_namespace(cx, this, null_if_empty(prefix))
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-isdefaultnamespace
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn is_default_namespace(this: &NodeCell, namespace: Option<&ak::Utf16String>) -> bool {
+pub fn is_default_namespace(cx: impl OnMainThread, this: &NodeCell, namespace: Option<&ak::Utf16String>) -> bool {
     // 1. If namespace is the empty string, then set it to null.
     let namespace = null_if_empty(namespace);
     // 2. Let defaultNamespace be the result of running locate a namespace for this using null.
-    // SAFETY: Guaranteed by the caller.
-    let default_namespace = unsafe { locate_namespace(this, None) };
+    let default_namespace = locate_namespace(cx, this, None);
     // 3. Return true if defaultNamespace is the same as namespace; otherwise false.
     default_namespace.as_ref() == namespace
 }
 
 /// https://dom.spec.whatwg.org/#dom-characterdata-data
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn character_data_data(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn character_data_data(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     // The data getter steps are to return this’s data.
     node.read(&main_thread).data().to_utf16_string()
 }
 
 /// The length of the CharacterData node.
 /// https://dom.spec.whatwg.org/#concept-node-length
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn character_data_length_in_code_units(this: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The node is live.
-    unsafe { NodeRef::from_cell(this, &main_thread) }
-        .read(&main_thread)
-        .length()
+pub fn character_data_length_in_code_units(cx: impl OnMainThread, this: &NodeCell) -> usize {
+    let main_thread = main_thread(cx);
+    node(cx, this).read(&main_thread).length()
 }
 
 /// Replaces data with node `this`, offset `offset`, count `count`, and data `data`, and answers false where that throws
 /// an "IndexSizeError" DOMException. A replacement of the whole data shares `data` where `shares_data` says so.
 /// https://dom.spec.whatwg.org/#concept-cd-replace
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn replace_data(
+pub fn replace_data(
+    cx: impl OnMainThread,
     this: &NodeCell,
     offset: usize,
     count: usize,
     data: &ak::Utf16String,
     shares_data: bool,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     // SAFETY: The data lives for the call.
     let data_string = shares_data.then(|| unsafe { BorrowedString::from_raw(data.raw_identity()) });
     character_data_replace_data(&mut main_thread, node, offset, count, data.as_units(), data_string)
@@ -3860,14 +3107,9 @@ pub unsafe fn replace_data(
 /// https://dom.spec.whatwg.org/#concept-cd-substring
 ///
 /// Answers none where it throws an "IndexSizeError" DOMException.
-///
-/// # Safety
-///
-/// The node must be a live CharacterData node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn substring_data(this: &NodeCell, offset: usize, count: usize) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn substring_data(cx: impl OnMainThread, this: &NodeCell, offset: usize, count: usize) -> Option<ak::Utf16String> {
+    let (main_thread, node) = main_thread_and_node(cx, this);
     character_data_substring_data(&main_thread, node, offset, count)
 }
 
@@ -3883,21 +3125,20 @@ pub enum SplitTextError {
 ///
 /// # Safety
 ///
-/// The node must be a live Text node, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn split_text(this: &NodeCell, offset: usize) -> Result<&NodeCell, SplitTextError> {
+pub unsafe fn split_text(cx: impl OnMainThread, this: &NodeCell, offset: usize) -> Result<&NodeCell, SplitTextError> {
     // https://dom.spec.whatwg.org/#concept-text-split
     // 1. Let length be node’s length.
-    // SAFETY: Guaranteed by the caller.
-    let length = unsafe { character_data_length_in_code_units(this) };
+    let length = character_data_length_in_code_units(cx, this);
 
     // 2. If offset is greater than length, then throw an "IndexSizeError" DOMException.
     if offset > length {
         return Err(SplitTextError::OffsetIsGreaterThanLength);
     }
 
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     // NB: split_text_after_checking_offset() runs steps 3 to 9.
     let new_node = split_text_after_checking_offset(&mut main_thread, node, offset)
         .ok_or(SplitTextError::ReplacementOffsetOutOfRange)?;
@@ -3905,14 +3146,9 @@ pub unsafe fn split_text(this: &NodeCell, offset: usize) -> Result<&NodeCell, Sp
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-value
-///
-/// # Safety
-///
-/// The node must be a live Attr node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn attr_value(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, attr) = unsafe { main_thread_and_node(this) };
+pub fn attr_value(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, attr) = main_thread_and_node(cx, this);
     attr_core_value(
         &mut main_thread,
         attr.attr_core().expect("an Attr node has an Attr core"),
@@ -3922,34 +3158,33 @@ pub unsafe fn attr_value(this: &NodeCell) -> ak::Utf16String {
 /// https://dom.spec.whatwg.org/#dom-attr-value
 ///
 /// Answers false where it threw, whose exception `exception` then holds.
-///
-/// # Safety
-///
-/// The node must be a live Attr node, `exception` must hold no exception, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_attr_value(this: &NodeCell, value: ak::Utf16String, exception: &mut HookException) -> bool {
+pub fn set_attr_value(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    value: ak::Utf16String,
+    exception: &mut HookException,
+) -> bool {
     // The value setter steps are to set an existing attribute value with this and the given value.
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, attr) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, attr) = main_thread_and_node(cx, this);
     set_an_existing_attribute_value(&mut main_thread, exception, attr, value)
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-pre-insert
 ///
 /// Answers which DOMException to throw, if it throws one.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn pre_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn pre_insert(
+    cx: impl OnMainThread,
+    parent: &NodeCell,
+    node: &NodeCell,
+    child: Option<&NodeCell>,
+) -> PreInsertValidity {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), child.map(reference));
     // NB: The validity checks run no script, so the nodes are the same before and after them.
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: `cx` proves the call runs on the main thread.
     unsafe {
         with_rooted_node_list(|list| {
             with_nodes_to_insert(node, list, |nodes| {
@@ -3962,20 +3197,14 @@ pub unsafe fn pre_insert(parent: &NodeCell, node: &NodeCell, child: Option<&Node
 /// https://dom.spec.whatwg.org/#concept-node-replace
 ///
 /// Answers which DOMException to throw, if it throws one.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn replace_child(parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn replace_child(cx: impl OnMainThread, parent: &NodeCell, node: &NodeCell, child: &NodeCell) -> PreInsertValidity {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (parent, node, child) = (reference(parent), reference(node), reference(child));
     // 8. Let nodes be node’s children if node is a DocumentFragment node; otherwise « node ».
     // NB: Collected before step 1, see replace::replace().
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: `cx` proves the call runs on the main thread.
     unsafe {
         with_rooted_node_list(|list| {
             with_nodes_to_insert(node, list, |nodes| {
@@ -3988,29 +3217,18 @@ pub unsafe fn replace_child(parent: &NodeCell, node: &NodeCell, child: &NodeCell
 /// https://dom.spec.whatwg.org/#concept-node-pre-remove
 ///
 /// Answers false where it throws a "NotFoundError" DOMException.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn pre_remove(parent: &NodeCell, child: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn pre_remove(cx: impl OnMainThread, parent: &NodeCell, child: &NodeCell) -> bool {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (parent, child) = (reference(parent), reference(child));
     remove_pre_remove(&mut main_thread, child, parent)
 }
 
 /// https://dom.spec.whatwg.org/#dom-childnode-remove
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn remove_from_parent(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+pub fn remove_from_parent(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     // 1. If this’s parent is null, then return.
     if node.parent().is_none() {
         return;
@@ -4033,15 +3251,15 @@ pub enum CloneNodeError {
 ///
 /// # Safety
 ///
-/// The node must be live, `exception` must hold no exception, and the call must be made on the main thread.
+/// The node must be live, `exception` must hold no exception.
 #[inline(always)]
 pub unsafe fn clone_node<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     subtree: bool,
     exception: &mut HookException,
 ) -> Result<&'a NodeCell, CloneNodeError> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
 
     // 1. If this is a shadow root, then throw a "NotSupportedError" DOMException.
     if node.class_id().is_a(NodeClassId::ShadowRoot) {
@@ -4072,16 +3290,15 @@ pub unsafe fn clone_node<'a>(
 ///
 /// # Safety
 ///
-/// The node must be live, the nodes and strings of `nodes` live for the call, and the call must be made on the main
-/// thread.
+/// The node must be live, the nodes and strings of `nodes` live for the call.
 #[inline(always)]
 pub unsafe fn insert_nodes_or_strings(
+    cx: impl OnMainThread,
     this: &NodeCell,
     method: NodesOrStringsMethod,
     nodes: &[NodeOrString],
 ) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, node) = main_thread_and_node(cx, this);
     // SAFETY: Guaranteed by the caller.
     unsafe {
         with_rooted_node_list(|list| node_mixins_insert_nodes_or_strings(&mut main_thread, node, method, nodes, list))
@@ -4097,14 +3314,9 @@ pub enum ElementNamePart {
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-namespaceuri
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn element_name_part(this: &NodeCell, part: ElementNamePart) -> Option<ak::Utf16FlyString> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn element_name_part(cx: impl OnMainThread, this: &NodeCell, part: ElementNamePart) -> Option<ak::Utf16FlyString> {
+    let node = node(cx, this);
     let name = node
         .element_core()
         .expect("the node is an element")
@@ -4121,14 +3333,9 @@ pub unsafe fn element_name_part(this: &NodeCell, part: ElementNamePart) -> Optio
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-tagname
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn tag_name(this: &NodeCell) -> ak::Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub fn tag_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16FlyString {
+    let node = node(cx, this);
     // The tagName getter steps are to return this’s HTML-uppercased qualified name.
     html_uppercased_qualified_name(node)
 }
@@ -4165,18 +3372,14 @@ fn find_attribute_by_namespace_and_local_name(
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributens
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn get_attribute_ns(
+pub fn get_attribute_ns(
+    cx: impl OnMainThread,
     this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // 1. Let attr be the result of getting an attribute given namespace, localName, and this.
     // 2. If attr is null, return null.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name)?;
@@ -4185,14 +3388,9 @@ pub unsafe fn get_attribute_ns(
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn has_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn has_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // 1. If this is in the HTML namespace and its node document is an HTML document, then set qualifiedName to
     //    qualifiedName in ASCII lowercase.
     // 2. Return true if this has an attribute whose qualified name is qualifiedName; otherwise false.
@@ -4201,18 +3399,14 @@ pub unsafe fn has_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) -
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattributens
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn has_attribute_ns(
+pub fn has_attribute_ns(
+    cx: impl OnMainThread,
     this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // 1. If namespace is the empty string, then set it to null.
     // 2. Return true if this has an attribute whose namespace is namespace and local name is localName; otherwise
     //    false.
@@ -4221,14 +3415,9 @@ pub unsafe fn has_attribute_ns(
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-hasattributes
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn has_attributes(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn has_attributes(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which may then have to be appended first.
     synchronize_attribute(&mut main_thread, element, || true);
@@ -4241,14 +3430,9 @@ pub unsafe fn has_attributes(this: &NodeCell) -> bool {
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-getattributenames
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn get_attribute_names(this: &NodeCell) -> Vec<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn get_attribute_names(cx: impl OnMainThread, this: &NodeCell) -> Vec<ak::Utf16String> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // NB: See has_attributes().
     synchronize_attribute(&mut main_thread, element, || true);
     // The getAttributeNames() method steps are to return the qualified names of the attributes in this’s attribute
@@ -4263,28 +3447,23 @@ pub unsafe fn get_attribute_names(this: &NodeCell) -> Vec<ak::Utf16String> {
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-removeattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn remove_attribute(this: &NodeCell, qualified_name: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn remove_attribute(cx: impl OnMainThread, this: &NodeCell, qualified_name: &ak::Utf16String) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The removeAttribute(qualifiedName) method steps are to remove an attribute given qualifiedName and this, and then
     // return undefined.
     remove_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
 }
 
 /// https://dom.spec.whatwg.org/#dom-element-removeattributens
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn remove_attribute_ns(this: &NodeCell, namespace: Option<&ak::Utf16String>, local_name: &ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn remove_attribute_ns(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    namespace: Option<&ak::Utf16String>,
+    local_name: &ak::Utf16String,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The removeAttributeNS(namespace, localName) method steps are to remove an attribute given namespace, localName,
     // and this, and then return undefined.
     let namespace = namespace.map(|namespace| fly_string_of(borrowed(namespace)));
@@ -4303,41 +3482,40 @@ pub unsafe fn remove_attribute_ns(this: &NodeCell, namespace: Option<&ak::Utf16S
 
 /// Steps 2 to 6 of toggleAttribute(qualifiedName, force). The caller runs step 1 before.
 /// https://dom.spec.whatwg.org/#dom-element-toggleattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn toggle_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, force: Option<bool>) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn toggle_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    qualified_name: &ak::Utf16String,
+    force: Option<bool>,
+) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     attributes_toggle_attribute(&mut main_thread, element, borrowed(qualified_name), force)
 }
 
 /// `qualified_name`, in ASCII lowercase where step 2 of setAttribute(qualifiedName, value) sets it so.
 /// https://dom.spec.whatwg.org/#dom-element-setattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn qualified_name_to_set(this: &NodeCell, qualified_name: &ak::Utf16String) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub fn qualified_name_to_set(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    qualified_name: &ak::Utf16String,
+) -> ak::Utf16String {
+    let element = node(cx, this);
     attributes_qualified_name_to_set(element, qualified_name)
 }
 
 /// Steps 2 and 4 to 7 of setAttribute(qualifiedName, value), with the verified value. The caller runs steps 1 and 3
 /// before.
 /// https://dom.spec.whatwg.org/#dom-element-setattribute
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_attribute(this: &NodeCell, qualified_name: &ak::Utf16String, verified_value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    qualified_name: &ak::Utf16String,
+    verified_value: ak::Utf16String,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     attributes_set_attribute(&mut main_thread, element, borrowed(qualified_name), verified_value);
 }
 
@@ -4353,13 +3531,9 @@ pub enum SetAttributeNsError<E> {
 /// https://dom.spec.whatwg.org/#dom-element-setattributens
 ///
 /// `verify` gets the Trusted Types-compliant attribute value, given the local name and the namespace.
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread. `verify` may call into C++, which
-/// may run script.
 #[inline(always)]
-pub unsafe fn set_attribute_ns<E>(
+pub fn set_attribute_ns<E>(
+    cx: impl OnMainThread,
     this: &NodeCell,
     namespace: Option<&ak::Utf16String>,
     qualified_name: &ak::Utf16String,
@@ -4371,8 +3545,7 @@ pub unsafe fn set_attribute_ns<E>(
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = main_thread(cx);
     // SAFETY: The interned strings live for the call.
     let extracted = unsafe {
         validate_and_extract(
@@ -4400,8 +3573,7 @@ pub unsafe fn set_attribute_ns<E>(
     let verified_value = verified_value.map_err(SetAttributeNsError::Verify)?;
 
     // 3. Set an attribute value for this using localName, verifiedValue, and also prefix and namespace.
-    // SAFETY: The node is live.
-    let element = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let element = node(cx, this);
     let raw = |string: &Option<ak::Utf16FlyString>| string.as_ref().map_or(0, ak::Utf16FlyString::raw_identity);
     set_an_attribute_value(
         &mut main_thread,
@@ -4471,14 +3643,9 @@ fn get_the_content_attribute(
 
 /// The getter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn reflected_attribute(cx: impl OnMainThread, this: &NodeCell, attribute: ReflectedAttribute) -> ak::Utf16String {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // 1. Let element be the result of running this's get the element.
     // 2. Let contentAttributeValue be the result of running this's get the content attribute.
     let index = get_the_content_attribute(&mut main_thread, element, attribute);
@@ -4489,14 +3656,9 @@ pub unsafe fn reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute
 
 /// Whether the element has its content attribute `attribute`, which the getter steps of a reflected IDL attribute of
 /// type boolean return.
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn has_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn has_reflected_attribute(cx: impl OnMainThread, this: &NodeCell, attribute: ReflectedAttribute) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     get_the_content_attribute(&mut main_thread, element, attribute).is_some()
 }
 
@@ -4505,15 +3667,15 @@ pub unsafe fn has_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
 ///
 /// # Safety
 ///
-/// The node must be a live element, and the call must be made on the main thread.
+/// `callback` must not change the attributes of the element, which it borrows the value from.
 #[inline(always)]
 pub unsafe fn with_reflected_attribute_value<R>(
+    cx: impl OnMainThread,
     this: &NodeCell,
     attribute: ReflectedAttribute,
     callback: impl FnOnce(Option<&StringField>) -> R,
 ) -> R {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     let Some(index) = get_the_content_attribute(&mut main_thread, element, attribute) else {
         return callback(None);
     };
@@ -4524,14 +3686,14 @@ pub unsafe fn with_reflected_attribute_value<R>(
 /// The setter steps of an IDL attribute of type DOMString that reflects the element's content attribute `attribute`,
 /// which set the content attribute to the given value.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn set_reflected_attribute(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    attribute: ReflectedAttribute,
+    value: ak::Utf16String,
+) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // If a reflected IDL attribute has the type DOMString, then its setter steps are to run this's set the content
     // attribute with the given value.
     set_an_attribute_value(&mut main_thread, element, attribute.raw(), value, 0, 0);
@@ -4540,26 +3702,16 @@ pub unsafe fn set_reflected_attribute(this: &NodeCell, attribute: ReflectedAttri
 /// "Delete the content attribute" `attribute` of the element, which removes an attribute given null, the local name
 /// and the element.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn remove_reflected_attribute(this: &NodeCell, attribute: ReflectedAttribute) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub fn remove_reflected_attribute(cx: impl OnMainThread, this: &NodeCell, attribute: ReflectedAttribute) {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     remove_an_attribute_by_namespace_and_local_name(&mut main_thread, element, None, attribute.local_name());
 }
 
 /// The start of the cell of the element's NamedNodeMap, or none while it has none.
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn attribute_map(this: &NodeCell) -> Option<NonNull<c_void>> {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub fn attribute_map(cx: impl OnMainThread, this: &NodeCell) -> Option<NonNull<c_void>> {
+    let element = node(cx, this);
     element.attribute_map_cell().map(NonNull::cast)
 }
 
@@ -4567,11 +3719,15 @@ pub unsafe fn attribute_map(this: &NodeCell) -> Option<NonNull<c_void>> {
 ///
 /// # Safety
 ///
-/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_attribute_node<'a>(this: &'a NodeCell, qualified_name: &ak::Utf16String) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+pub unsafe fn get_attribute_node<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    qualified_name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The getAttributeNode(qualifiedName) method steps are to return the result of getting an attribute given
     // qualifiedName and this.
     let index = get_an_attribute_by_name(&mut main_thread, element, borrowed(qualified_name));
@@ -4583,15 +3739,16 @@ pub unsafe fn get_attribute_node<'a>(this: &'a NodeCell, qualified_name: &ak::Ut
 ///
 /// # Safety
 ///
-/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn get_attribute_node_ns<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, element) = main_thread_and_node(cx, this);
     // The getAttributeNodeNS(namespace, localName) method steps are to return the result of getting an attribute given
     // namespace, localName, and this.
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element, namespace, local_name);
@@ -4608,18 +3765,17 @@ pub use super::attr::SetAnAttributeResult;
 ///
 /// # Safety
 ///
-/// The nodes must be live, `this` an element that has a NamedNodeMap and `attr` an Attr node, `exception` must hold no
-/// exception, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn set_attribute_node<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     attr: &NodeCell,
     exception: &mut HookException,
 ) -> Result<Option<&'a NodeCell>, SetAnAttributeResult> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (element, attr) = (reference(this), reference(attr));
     // The setAttributeNode(attr) and setAttributeNodeNS(attr) methods steps are to return the result of setting an
     // attribute given attr and this.
@@ -4649,14 +3805,9 @@ pub unsafe fn named_node_map_element<'a>(map: NonNull<c_void>) -> &'a NodeCell {
 
 /// The size of the attribute list of the element whose NamedNodeMap the bindings run on.
 /// https://dom.spec.whatwg.org/#dom-namednodemap-length
-///
-/// # Safety
-///
-/// The node must be a live element, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn attribute_list_size(element: &NodeCell) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub fn attribute_list_size(cx: impl OnMainThread, element: &NodeCell) -> usize {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
     // NB: Script may have changed the declarations of the element's inline style since they were last written to its
     //     style attribute, which may then have to be appended first.
     synchronize_attribute(&mut main_thread, element, || true);
@@ -4671,11 +3822,11 @@ pub unsafe fn attribute_list_size(element: &NodeCell) -> usize {
 ///
 /// # Safety
 ///
-/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn named_node_map_item(element: &NodeCell, index: u32) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
+pub unsafe fn named_node_map_item(cx: impl OnMainThread, element: &NodeCell, index: u32) -> Option<&NodeCell> {
+    let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let attr = attr_named_node_map_item(&mut main_thread, element_ref, index as usize)?;
     Some(cell_of(element, attr))
 }
@@ -4685,14 +3836,15 @@ pub unsafe fn named_node_map_item(element: &NodeCell, index: u32) -> Option<&Nod
 ///
 /// # Safety
 ///
-/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn remove_attribute_node_by_name<'a>(
+    cx: impl OnMainThread,
     element: &'a NodeCell,
     qualified_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let index = get_an_attribute_by_name(&mut main_thread, element_ref, borrowed(qualified_name));
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(cell_of(element, attr))
@@ -4704,15 +3856,16 @@ pub unsafe fn remove_attribute_node_by_name<'a>(
 ///
 /// # Safety
 ///
-/// The node must be a live element that has a NamedNodeMap, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn remove_attribute_node_by_namespace_and_local_name<'a>(
+    cx: impl OnMainThread,
     element: &'a NodeCell,
     namespace: Option<&ak::Utf16String>,
     local_name: &ak::Utf16String,
 ) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element_ref) = main_thread_and_node(cx, element);
     let index = find_attribute_by_namespace_and_local_name(&mut main_thread, element_ref, namespace, local_name);
     let attr = get_or_remove_attribute_node(&mut main_thread, element_ref, index, GetOrRemove::Remove)?;
     Some(cell_of(element, attr))
@@ -4721,16 +3874,10 @@ pub unsafe fn remove_attribute_node_by_namespace_and_local_name<'a>(
 /// https://dom.spec.whatwg.org/#dom-element-removeattributenode
 ///
 /// Answers false where it throws a "NotFoundError" DOMException.
-///
-/// # Safety
-///
-/// The nodes must be live, `this` an element and `attr` an Attr node, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn remove_attribute_node(this: &NodeCell, attr: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn remove_attribute_node(cx: impl OnMainThread, this: &NodeCell, attr: &NodeCell) -> bool {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (element, attr) = (reference(this), reference(attr));
     let core = attr.attr_core().expect("the node is an Attr node");
 
@@ -4764,11 +3911,15 @@ pub unsafe fn remove_attribute_node(this: &NodeCell, attr: &NodeCell) -> bool {
 ///
 /// # Safety
 ///
-/// The node must be a live document or DocumentFragment node, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn get_element_by_id<'a>(this: &'a NodeCell, element_id: &ak::Utf16String) -> Option<&'a NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn get_element_by_id<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    element_id: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
+    let node = node(cx, this);
     // The getElementById(elementId) method steps are to return the result of getting an element by ID given this and
     // elementId.
     get_an_element_by_id(node, element_id.as_units()).map(|element| cell_of(this, element))
@@ -4778,11 +3929,11 @@ pub unsafe fn get_element_by_id<'a>(this: &'a NodeCell, element_id: &ak::Utf16St
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn doctype(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn doctype(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The doctype getter steps are to return the child of this that is a doctype; otherwise null.
     node.children()
         .find(|child| child.node_type() == NodeType::DOCUMENT_TYPE_NODE)
@@ -4793,11 +3944,11 @@ pub unsafe fn doctype(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn document_element(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let node = node(cx, this);
     // The documentElement getter steps are to return this’s document element.
     // NB: The document element of a document is the element whose parent is that document, if it exists; otherwise
     //     null.
@@ -4812,11 +3963,11 @@ pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_current_script(this: &NodeCell) -> Option<(&NodeCell, bool)> {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(this) };
+pub unsafe fn document_current_script(cx: impl OnMainThread, this: &NodeCell) -> Option<(&NodeCell, bool)> {
+    let node = node(cx, this);
     let script = node.document_core().current_script()?;
     let is_html_script = script
         .element_core()
@@ -4832,11 +3983,11 @@ pub unsafe fn document_current_script(this: &NodeCell) -> Option<(&NodeCell, boo
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_document_fragment(this: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub unsafe fn create_document_fragment(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createDocumentFragment() method steps are to return a new DocumentFragment node whose node document is
     // this.
     let fragment = node_objects_create_document_fragment(&mut main_thread, document);
@@ -4847,11 +3998,11 @@ pub unsafe fn create_document_fragment(this: &NodeCell) -> &NodeCell {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_text_node(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub unsafe fn create_text_node(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createTextNode(data) method steps are to return a new Text node whose data is data and node document is
     // this.
     let text = create_text(&mut main_thread, document, data);
@@ -4862,11 +4013,11 @@ pub unsafe fn create_text_node(this: &NodeCell, data: ak::Utf16String) -> &NodeC
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_comment(this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub unsafe fn create_comment(cx: impl OnMainThread, this: &NodeCell, data: ak::Utf16String) -> &NodeCell {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     // The createComment(data) method steps are to return a new Comment node whose data is data and node document is
     // this.
     let comment = node_objects_create_comment(&mut main_thread, document, data);
@@ -4885,14 +4036,15 @@ pub enum CreateCDATASectionError {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn create_cdata_section(
+    cx: impl OnMainThread,
     this: &NodeCell,
     data: ak::Utf16String,
 ) -> Result<&NodeCell, CreateCDATASectionError> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
 
     // 1. If this is an HTML document, then throw a "NotSupportedError" DOMException.
     if document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT != 0 {
@@ -4921,9 +4073,11 @@ pub enum CreateProcessingInstructionError {
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn create_processing_instruction<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     target: &ak::Utf16String,
     data: ak::Utf16String,
@@ -4942,8 +4096,7 @@ pub unsafe fn create_processing_instruction<'a>(
     //    to this.
     // NB: A processing instruction keeps its target as an interned string.
     let target = fly_string_of(borrowed(target));
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     let processing_instruction = node_objects_create_processing_instruction(&mut main_thread, document, data, target);
     Ok(cell_of(this, processing_instruction))
 }
@@ -4954,16 +4107,20 @@ pub unsafe fn create_processing_instruction<'a>(
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn create_attribute<'a>(this: &'a NodeCell, local_name: &ak::Utf16String) -> Option<&'a NodeCell> {
+pub unsafe fn create_attribute<'a>(
+    cx: impl OnMainThread,
+    this: &'a NodeCell,
+    local_name: &ak::Utf16String,
+) -> Option<&'a NodeCell> {
     // 1. If localName is not a valid attribute local name, then throw an "InvalidCharacterError" DOMException.
     if !qualified_name_is_valid_attribute_local_name(local_name.as_units()) {
         return None;
     }
 
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
 
     // 2. If this is an HTML document, then set localName to localName in ASCII lowercase.
     // NB: The parts of a qualified name are interned strings.
@@ -4985,9 +4142,11 @@ pub unsafe fn create_attribute<'a>(this: &'a NodeCell, local_name: &ak::Utf16Str
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
 pub unsafe fn create_attribute_ns<'a>(
+    cx: impl OnMainThread,
     this: &'a NodeCell,
     namespace: Option<&ak::Utf16String>,
     qualified_name: &ak::Utf16String,
@@ -4998,8 +4157,7 @@ pub unsafe fn create_attribute_ns<'a>(
 
     // 1. Let (namespace, prefix, localName) be the result of validating and extracting namespace and qualifiedName
     //    given "attribute".
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = main_thread(cx);
     // SAFETY: The interned strings live for the call.
     let extracted = unsafe {
         validate_and_extract(
@@ -5015,8 +4173,7 @@ pub unsafe fn create_attribute_ns<'a>(
 
     // 2. Return a new attribute whose namespace is namespace, namespace prefix is prefix, local name is localName, and
     //    node document is this.
-    // SAFETY: The node is live.
-    let document = unsafe { NodeRef::from_cell(this, &main_thread) };
+    let document = node(cx, this);
     // NB: The reference to the name that validating and extracting passes on passes to the attribute.
     let attr = create_attr(&mut main_thread, document, name, ak::Utf16String::default(), None);
     Ok(cell_of(this, attr))
@@ -5031,17 +4188,10 @@ pub enum AdoptNodeError {
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-adoptnode
-///
-/// # Safety
-///
-/// The nodes must be live, `this` a document, and the call must be made on the main thread. Adopting the node calls
-/// into C++, which may enqueue custom element reactions.
 #[inline(always)]
-pub unsafe fn adopt_node(this: &NodeCell, node: &NodeCell) -> Result<(), AdoptNodeError> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn adopt_node(cx: impl OnMainThread, this: &NodeCell, node: &NodeCell) -> Result<(), AdoptNodeError> {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (document, node) = (reference(this), reference(node));
 
     // 1. If node is a document, then throw a "NotSupportedError" DOMException.
@@ -5066,11 +4216,11 @@ pub unsafe fn adopt_node(this: &NodeCell, node: &NodeCell) -> Result<(), AdoptNo
 ///
 /// # Safety
 ///
-/// The node must be a live element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn open_shadow_root(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub unsafe fn open_shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let element = node(cx, this);
     // 1. Let shadow be this’s shadow root.
     let shadow = element.shadow_root()?;
 
@@ -5088,25 +4238,20 @@ pub unsafe fn open_shadow_root(this: &NodeCell) -> Option<&NodeCell> {
 ///
 /// # Safety
 ///
-/// The node must be a live element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn shadow_root(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { node(this) };
+pub unsafe fn shadow_root(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let element = node(cx, this);
     Some(cell_of(this, element.shadow_root()?))
 }
 
 /// https://dom.spec.whatwg.org/#dom-shadowroot-mode
 ///
 /// Answers whether the mode is "closed", rather than "open".
-///
-/// # Safety
-///
-/// The node must be a live shadow root, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn shadow_root_mode_is_closed(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let shadow_root = unsafe { node(this) };
+pub fn shadow_root_mode_is_closed(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let shadow_root = node(cx, this);
     // The mode getter steps are to return this’s mode.
     shadow_root.is_closed_shadow_root()
 }
@@ -5175,36 +4320,31 @@ unsafe fn shadow_root_core_of(this: &NodeCell) -> &ShadowRootCore {
 ///
 /// # Safety
 ///
-/// The node must be a live shadow root, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn shadow_root_host(this: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let shadow_root = unsafe { node(this) };
+pub unsafe fn shadow_root_host(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+    let shadow_root = node(cx, this);
     // The host getter steps are to return this’s host.
     let host = shadow_root.host().expect("a shadow root has a host");
     cell_of(this, host)
 }
 
 /// Whether the node is an object of the C++ class `class`, or of a class that descends from it.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn node_is_a(this: &NodeCell, class: NodeClassId) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { node(this) }.class_id().is_a(class)
+pub fn node_is_a(cx: impl OnMainThread, this: &NodeCell, class: NodeClassId) -> bool {
+    node(cx, this).class_id().is_a(class)
 }
 
 /// https://html.spec.whatwg.org/multipage/scripting.html#template-contents
 ///
 /// # Safety
 ///
-/// The node must be a live template element, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn template_contents(this: &NodeCell) -> &NodeCell {
-    // SAFETY: Guaranteed by the caller.
-    let template = unsafe { node(this) };
+pub unsafe fn template_contents(cx: impl OnMainThread, this: &NodeCell) -> &NodeCell {
+    let template = node(cx, this);
     cell_of(this, template::template_contents(template))
 }
 
@@ -5212,187 +4352,116 @@ pub unsafe fn template_contents(this: &NodeCell) -> &NodeCell {
 ///
 /// # Safety
 ///
-/// The node must be a live DocumentFragment node, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_fragment_host(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let fragment = unsafe { node(this) };
+pub unsafe fn document_fragment_host(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let fragment = node(cx, this);
     fragment.host().map(|host| cell_of(this, host))
 }
 
 /// https://dom.spec.whatwg.org/#concept-node-replace-all
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn replace_all(parent: &NodeCell, node: Option<&NodeCell>) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn replace_all(cx: impl OnMainThread, parent: &NodeCell, node: Option<&NodeCell>) {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (parent, node) = (reference(parent), node.map(reference));
-    // SAFETY: Guaranteed by the caller.
+    // SAFETY: `cx` proves the call runs on the main thread.
     unsafe { with_rooted_node_list(|list| replace_all_collecting(&mut main_thread, node, parent, list)) };
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_action(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_action(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::action(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-fs-action
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn set_form_element_action(this: &NodeCell, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn set_form_element_action(cx: impl OnMainThread, this: &NodeCell, value: ak::Utf16String) {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::set_action(&mut main_thread, form, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-rellist
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_rel_list(this: &NodeCell) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_rel_list(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::rel_list(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-elements
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_elements(this: &NodeCell) -> NonNull<c_void> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_elements(cx: impl OnMainThread, this: &NodeCell) -> NonNull<c_void> {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::elements(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-length
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_length(this: &NodeCell) -> u32 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::length(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-submit
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_submit(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_submit(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::submit(&mut main_thread, form);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-requestsubmit
-///
-/// # Safety
-///
-/// The node must be a live form element, the submitter a live node, and the call must be made on the main thread.
-pub unsafe fn form_element_request_submit(
+pub fn form_element_request_submit(
+    cx: impl OnMainThread,
     this: &NodeCell,
     submitter: Option<&NodeCell>,
 ) -> Result<(), RequestSubmitError> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
-    // SAFETY: The submitter is live.
-    let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
+    let submitter = submitter.map(|submitter| node(cx, submitter));
     form::request_submit(&mut main_thread, form, submitter)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reset
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_reset(this: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_reset(cx: impl OnMainThread, this: &NodeCell) {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::reset(&mut main_thread, form);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-checkvalidity
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_check_validity(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_check_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::check_validity(&mut main_thread, form)
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-form-reportvalidity
-///
-/// # Safety
-///
-/// The node must be a live form element, and the call must be made on the main thread.
-pub unsafe fn form_element_report_validity(this: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(this) };
+pub fn form_element_report_validity(cx: impl OnMainThread, this: &NodeCell) -> bool {
+    let (mut main_thread, form) = main_thread_and_node(cx, this);
     form::report_validity(&mut main_thread, form)
 }
 
 /// The entry list that the FormData constructor sets its entry list to, given `form` and `submitter`, a handle that
 /// the caller takes, see Bindings/Rust/src/html/form_submission.rs.
 /// https://xhr.spec.whatwg.org/#dom-formdata
-///
-/// # Safety
-///
-/// The nodes must be live, the form must be a form element, and the call must be made on the main thread.
-pub unsafe fn form_data_entry_list(
+pub fn form_data_entry_list(
+    cx: impl OnMainThread,
     form: &NodeCell,
     submitter: Option<&NodeCell>,
 ) -> Result<NonNull<c_void>, FormDataError> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, form) = unsafe { main_thread_and_node(form) };
-    // SAFETY: The submitter is live.
-    let submitter = submitter.map(|submitter| unsafe { NodeRef::from_cell(submitter, &main_thread) });
+    let (mut main_thread, form) = main_thread_and_node(cx, form);
+    let submitter = submitter.map(|submitter| node(cx, submitter));
     form_submission::form_data_entry_list(&mut main_thread, form, submitter).map(form_submission::EntryList::into_raw)
 }
 
 pub use crate::html::title::SetBodyError;
 
 /// The title IDL attribute of `this`, a document.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn document_title(this: &NodeCell) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn document_title(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
+    let (main_thread, document) = main_thread_and_node(cx, this);
     crate::html::title::document_title(&main_thread, document)
 }
 
 /// Sets the title IDL attribute of `this`, a document, to `value`, answering which DOMException to throw, if it throws
 /// one.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_document_title(this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn set_document_title(cx: impl OnMainThread, this: &NodeCell, value: &ak::Utf16String) -> PreInsertValidity {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     // SAFETY: The caller's string lives for the call.
     let value = unsafe { BorrowedString::from_raw(value.raw_identity()) };
     match crate::html::title::set_document_title(&mut main_thread, document, value) {
@@ -5405,25 +4474,23 @@ pub unsafe fn set_document_title(this: &NodeCell, value: &ak::Utf16String) -> Pr
 ///
 /// # Safety
 ///
-/// The node must be a live document, and the call must be made on the main thread.
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
 #[inline(always)]
-pub unsafe fn document_body(this: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let document = unsafe { node(this) };
+pub unsafe fn document_body(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let document = node(cx, this);
     crate::html::title::body_element(document).map(|body| cell_of(this, body))
 }
 
 /// Sets the body IDL attribute of `this`, a document, to `new_body`.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_document_body(this: &NodeCell, new_body: Option<&NodeCell>) -> Result<(), SetBodyError> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+pub fn set_document_body(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    new_body: Option<&NodeCell>,
+) -> Result<(), SetBodyError> {
+    let mut main_thread = main_thread(cx);
+    let reference = |cell| self::node(cx, cell);
     let (document, new_body) = (reference(this), new_body.map(reference));
     crate::html::title::set_document_body(&mut main_thread, document, new_body)
 }
@@ -5431,26 +4498,21 @@ pub unsafe fn set_document_body(this: &NodeCell, new_body: Option<&NodeCell>) ->
 pub use crate::html::body::DocumentBodyColor;
 
 /// The member `color` of `this`, a document, which reflects a content attribute of its body element.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn document_body_color(this: &NodeCell, color: DocumentBodyColor) -> ak::Utf16String {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn document_body_color(cx: impl OnMainThread, this: &NodeCell, color: DocumentBodyColor) -> ak::Utf16String {
+    let (main_thread, document) = main_thread_and_node(cx, this);
     crate::html::body::document_body_color(&main_thread, document, color)
 }
 
 /// Sets the member `color` of `this`, a document, which reflects a content attribute of its body element, to `value`.
-///
-/// # Safety
-///
-/// The node must be a live document, and the call must be made on the main thread.
 #[inline(always)]
-pub unsafe fn set_document_body_color(this: &NodeCell, color: DocumentBodyColor, value: ak::Utf16String) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(this) };
+pub fn set_document_body_color(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    color: DocumentBodyColor,
+    value: ak::Utf16String,
+) {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
     crate::html::body::set_document_body_color(&mut main_thread, document, color, value);
 }
 

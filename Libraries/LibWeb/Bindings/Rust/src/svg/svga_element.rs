@@ -23,9 +23,9 @@ pub(crate) use crate::html::hyperlink_element_utils::{
 pub(crate) use crate::svg::svg_uri_reference::href;
 
 /// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__relList
-pub(crate) fn rel_list(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+pub(crate) fn rel_list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
     // The relList IDL attribute reflects the ‘rel’ content attribute.
-    reflected_token_list(this, TokenListAttribute::Rel)
+    reflected_token_list(this, cx, TokenListAttribute::Rel)
 }
 
 /// https://svgwg.org/svg2-draft/linking.html#__svg__SVGAElement__target

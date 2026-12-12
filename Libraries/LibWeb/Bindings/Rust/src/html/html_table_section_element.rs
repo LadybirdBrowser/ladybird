@@ -23,13 +23,12 @@ pub(crate) fn rows(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-insertrow
-pub(crate) fn insert_row(this: &DomNode, _: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live table section, and the bindings run on the main thread.
-    node_or_exception(unsafe { dom_bindings::insert_row(this.cell(), RowsOf::Section, index) })
+pub(crate) fn insert_row(this: &DomNode, cx: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    node_or_exception(unsafe { dom_bindings::insert_row(cx, this.cell(), RowsOf::Section, index) })
 }
 
 /// https://html.spec.whatwg.org/multipage/tables.html#dom-tbody-deleterow
-pub(crate) fn delete_row(this: &DomNode, _: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live table section, and the bindings run on the main thread.
-    unsafe { dom_bindings::delete_row(this.cell(), RowsOf::Section, index) }.map_err(table_exception)
+pub(crate) fn delete_row(this: &DomNode, cx: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<()> {
+    dom_bindings::delete_row(cx, this.cell(), RowsOf::Section, index).map_err(table_exception)
 }

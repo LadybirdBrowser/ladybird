@@ -22,9 +22,8 @@ pub(crate) use super::form_associated_element::{
 };
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-htmlfor
-pub(crate) fn html_for(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
-    // SAFETY: The node is a live output element, and the bindings run on the main thread.
-    let list = unsafe { dom_bindings::output_element_html_for(this.cell()) };
+pub(crate) fn html_for(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<DOMTokenList>> {
+    let list = dom_bindings::output_element_html_for(cx, this.cell());
     // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
     Ok(unsafe { cell_from_abi(list.as_ptr()) })
 }
@@ -36,27 +35,23 @@ pub(crate) fn r#type(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Ut
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
-pub(crate) fn default_value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live output element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::output_element_default_value(this.cell()) })
+pub(crate) fn default_value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::output_element_default_value(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-defaultvalue
-pub(crate) fn set_default_value(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live output element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_output_element_default_value(this.cell(), &value) };
+pub(crate) fn set_default_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_output_element_default_value(cx, this.cell(), &value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
-pub(crate) fn value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live output element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::output_element_value(this.cell()) })
+pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::output_element_value(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-output-value
-pub(crate) fn set_value(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live output element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_output_element_value(this.cell(), &value) };
+pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_output_element_value(cx, this.cell(), &value);
     Ok(())
 }

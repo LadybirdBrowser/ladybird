@@ -25,47 +25,40 @@ pub(crate) use super::form_associated_element::{
 };
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
-pub(crate) fn size(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_size(this.cell()) })
+pub(crate) fn size(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::select_size(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-size
-pub(crate) fn set_size(this: &DomNode, _: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_select_size(this.cell(), value) };
+pub(crate) fn set_size(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    dom_bindings::set_select_size(cx, this.cell(), value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-type
-pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_type(this.cell()) })
+pub(crate) fn r#type(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::select_type(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-pub(crate) fn selected_index(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_selected_index(this.cell()) })
+pub(crate) fn selected_index(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<i32> {
+    Ok(dom_bindings::select_selected_index(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-selectedindex
-pub(crate) fn set_selected_index(this: &DomNode, _: &BrandedCallContext<'_>, value: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_select_selected_index(this.cell(), value) };
+pub(crate) fn set_selected_index(this: &DomNode, cx: &BrandedCallContext<'_>, value: i32) -> WebIdlResult<()> {
+    dom_bindings::set_select_selected_index(cx, this.cell(), value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
-pub(crate) fn value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_value(this.cell()) })
+pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::select_value(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-value
-pub(crate) fn set_value(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_select_value(this.cell(), &value) };
+pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_select_value(cx, this.cell(), &value);
     Ok(())
 }
 
@@ -81,6 +74,7 @@ pub(crate) fn options_exception(exception: OptionsException) -> Exception {
 /// Runs add() on the options collection of `select`, or on `select` itself, as `of_select` says.
 pub(crate) fn add_to_options(
     select: &NodeCell,
+    cx: &BrandedCallContext<'_>,
     element: &CppInterface,
     before: Option<&HTMLElementOrLong>,
     of_select: bool,
@@ -98,9 +92,7 @@ pub(crate) fn add_to_options(
         (_, Some(before_element)) => OptionsAddBefore::Element(before_element.cell()),
         _ => OptionsAddBefore::Null,
     };
-    // SAFETY: The nodes are live, the select a select element and the element an option or optgroup element, and the
-    //         bindings run on the main thread.
-    unsafe { dom_bindings::select_options_add(select, element.cell(), before, of_select) }.map_err(options_exception)
+    dom_bindings::select_options_add(cx, select, element.cell(), before, of_select).map_err(options_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-options
@@ -110,49 +102,46 @@ pub(crate) fn options(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResu
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
-pub(crate) fn length(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_length(this.cell()) })
+pub(crate) fn length(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
+    Ok(dom_bindings::select_length(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-length
-pub(crate) fn set_length(this: &DomNode, _: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_select_length(this.cell(), value) }.map_err(options_exception)
+pub(crate) fn set_length(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    dom_bindings::set_select_length(cx, this.cell(), value).map_err(options_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker
-pub(crate) fn show_picker(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::select_show_picker(this.cell()) }
+pub(crate) fn show_picker(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    dom_bindings::select_show_picker(cx, this.cell())
         .map_err(|exception| dom_exception(exception.name, exception.message))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-item
-pub(crate) fn item(this: &DomNode, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_item(this.cell(), index) }.map(node_of))
+pub(crate) fn item(this: &DomNode, cx: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::select_item(cx, this.cell(), index) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-nameditem
 pub(crate) fn named_item(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     name: Utf16String,
 ) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::select_named_item(this.cell(), &name) }.map(node_of))
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::select_named_item(cx, this.cell(), &name) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-add
 pub(crate) fn add(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     element: CppInterface,
     before: Option<HTMLElementOrLong>,
 ) -> WebIdlResult<()> {
     // Similarly, the add(element, before) method must act like its namesake method on that same options collection.
-    add_to_options(this.cell(), &element, before.as_ref(), true)
+    add_to_options(this.cell(), cx, &element, before.as_ref(), true)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
@@ -164,9 +153,8 @@ pub(crate) fn remove(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResul
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-select-remove
-pub(crate) fn remove_option(this: &DomNode, _: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live select element, and the bindings run on the main thread.
-    unsafe { dom_bindings::select_options_remove(this.cell(), index) };
+pub(crate) fn remove_option(this: &DomNode, cx: &BrandedCallContext<'_>, index: i32) -> WebIdlResult<()> {
+    dom_bindings::select_options_remove(cx, this.cell(), index);
     Ok(())
 }
 

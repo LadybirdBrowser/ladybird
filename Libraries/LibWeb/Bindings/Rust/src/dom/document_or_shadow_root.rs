@@ -190,8 +190,8 @@ pub(crate) fn picture_in_picture_element(this: &DomNode, _: &BrandedCallContext<
 }
 
 /// https://w3c.github.io/pointerlock/#dom-documentorshadowroot-pointerlockelement
-pub(crate) fn pointer_lock_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    Ok(crate::pointer_lock::pointer_lock_element(*this))
+pub(crate) fn pointer_lock_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    Ok(crate::pointer_lock::pointer_lock_element(*this, cx))
 }
 
 /// https://dom.spec.whatwg.org/#dom-parentnode-children

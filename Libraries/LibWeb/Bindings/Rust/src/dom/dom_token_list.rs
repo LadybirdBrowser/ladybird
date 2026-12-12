@@ -479,10 +479,12 @@ fn serialize_ordered_set(token_set: &[Utf16String]) -> Utf16String {
 /// The DOMTokenList of the reflected IDL attribute of `this`, an element of a class whose payload Rust does not define,
 /// that reflects `attribute`.
 /// https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes
-pub(crate) fn reflected_token_list(this: &DomNode, attribute: TokenListAttribute) -> WebIdlResult<Ref<DOMTokenList>> {
-    // SAFETY: The node is a live element of an interface whose bindings call this, and the bindings run on the main
-    //         thread.
-    let list = unsafe { dom_bindings::reflected_token_list(this.cell(), attribute) };
+pub(crate) fn reflected_token_list(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    attribute: TokenListAttribute,
+) -> WebIdlResult<Ref<DOMTokenList>> {
+    let list = dom_bindings::reflected_token_list(cx, this.cell(), attribute);
     // SAFETY: The element keeps the DOMTokenList, a cell of an interface implemented in Rust, alive.
     Ok(unsafe { cell_from_abi(list.as_ptr()) })
 }

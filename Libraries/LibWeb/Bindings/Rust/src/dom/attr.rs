@@ -13,36 +13,35 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::world::BrandedCallContext;
 
-fn name_part(this: &DomNode, part: AttrNamePart) -> Option<Utf16String> {
-    // SAFETY: The node is a live Attr node, and the bindings run on the main thread.
-    unsafe { dom_bindings::attr_name_part(this.cell(), part) }.map(Utf16String::from)
+fn name_part(this: &DomNode, cx: &BrandedCallContext<'_>, part: AttrNamePart) -> Option<Utf16String> {
+    dom_bindings::attr_name_part(cx, this.cell(), part).map(Utf16String::from)
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-namespaceuri
-pub(crate) fn namespace_uri(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-    Ok(name_part(this, AttrNamePart::Namespace))
+pub(crate) fn namespace_uri(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(name_part(this, cx, AttrNamePart::Namespace))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-prefix
-pub(crate) fn prefix(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-    Ok(name_part(this, AttrNamePart::Prefix))
+pub(crate) fn prefix(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(name_part(this, cx, AttrNamePart::Prefix))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-localname
-pub(crate) fn local_name(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(name_part(this, AttrNamePart::LocalName).expect("an Attr node has a local name"))
+pub(crate) fn local_name(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(name_part(this, cx, AttrNamePart::LocalName).expect("an Attr node has a local name"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-name
-pub(crate) fn name(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(name_part(this, AttrNamePart::QualifiedName).expect("an Attr node has a qualified name"))
+pub(crate) fn name(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(name_part(this, cx, AttrNamePart::QualifiedName).expect("an Attr node has a qualified name"))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-ownerelement
 #[inline(always)]
-pub(crate) fn owner_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live Attr node, and the bindings run on the main thread.
-    let element = unsafe { dom_bindings::attr_owner_element(this.cell()) };
+pub(crate) fn owner_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let element = unsafe { dom_bindings::attr_owner_element(cx, this.cell()) };
     // SAFETY: An Attr node keeps its element alive.
     Ok(element.map(|element| unsafe { DomNode::from_cell(element) }))
 }
@@ -55,18 +54,16 @@ pub(crate) fn specified(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult
 
 /// https://dom.spec.whatwg.org/#dom-attr-value
 #[inline(always)]
-pub(crate) fn value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // The value getter steps are to return this’s value.
-    // SAFETY: The node is a live Attr node, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::attr_value(this.cell()) })
+    Ok(dom_bindings::attr_value(cx, this.cell()))
 }
 
 /// https://dom.spec.whatwg.org/#dom-attr-value
 #[inline(always)]
 pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
     let mut exception = HookException::new();
-    // SAFETY: The node is a live Attr node, the slot holds no exception, and the bindings run on the main thread.
-    if !unsafe { dom_bindings::set_attr_value(this.cell(), value, &mut exception) } {
+    if !dom_bindings::set_attr_value(cx, this.cell(), value, &mut exception) {
         return Err(hook_exception(cx.vm(), &mut exception));
     }
     Ok(())

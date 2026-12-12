@@ -36,8 +36,8 @@ pub(crate) fn enable_internal_port(vm: &Vm, global_scope: *mut c_void) {
 }
 
 /// https://html.spec.whatwg.org/multipage/workers.html#dom-dedicatedworkerglobalscope-name
-pub(crate) fn name(this: &DomEventTarget, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    Ok(global_scope_string(this, GlobalScopeString::WorkerName))
+pub(crate) fn name(this: &DomEventTarget, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(global_scope_string(this, cx, GlobalScopeString::WorkerName))
 }
 
 /// The postMessage(message, transfer) and postMessage(message, options) methods on DedicatedWorkerGlobalScope objects

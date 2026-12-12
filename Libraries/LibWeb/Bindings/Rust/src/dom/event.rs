@@ -63,14 +63,12 @@ mod members {
         unsafe { web_dom_event_create_for_constructor(r#type.raw_identity(), false, false, false, time_stamp) }
     }
 
-    fn boolean(this: &DomEvent, which: EventBoolean) -> bool {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_boolean(this.cell(), which) }
+    fn boolean(this: &DomEvent, cx: &BrandedCallContext<'_>, which: EventBoolean) -> bool {
+        dom_bindings::event_boolean(cx, this.cell(), which)
     }
 
-    fn steps(this: &DomEvent, which: EventSteps) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::run_event_steps(this.cell(), which) }
+    fn steps(this: &DomEvent, cx: &BrandedCallContext<'_>, which: EventSteps) {
+        dom_bindings::run_event_steps(cx, this.cell(), which);
     }
 
     /// An event target as the bindings of Event convert it to a JS value in the realm of the call context: a Window
@@ -86,7 +84,7 @@ mod members {
         which: EventWindowValue,
     ) -> Gc<Object> {
         // SAFETY: Guaranteed by the caller, and the bindings run on the main thread.
-        if unsafe { dom_bindings::event_target_is_window(target.as_ref()) } {
+        if unsafe { dom_bindings::event_target_is_window(cx, target.as_ref()) } {
             // SAFETY: The Window is live, and LibWeb returns a live WindowProxy or null, which the object that scripts of
             //         the realm of the call see for it stands for.
             if let Some(window_proxy) =
@@ -101,22 +99,19 @@ mod members {
 
     /// The event's currentTarget attribute value in the realm of the call context, which is None for null.
     pub(crate) fn current_target_wrapper(cx: &BrandedCallContext<'_>, event: &EventCell) -> Option<Gc<Object>> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        let current_target = unsafe { dom_bindings::event_current_target(event) }?;
+        let current_target = dom_bindings::event_current_target(cx, event)?;
         // SAFETY: The event keeps its current target alive.
         Some(unsafe { event_target_to_js(cx, current_target, EventWindowValue::CurrentTarget) })
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-type
-    pub(crate) fn r#type(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        Ok(unsafe { dom_bindings::event_type(this.cell()) })
+    pub(crate) fn r#type(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16FlyString> {
+        Ok(dom_bindings::event_type(cx, this.cell()))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-target
     pub(crate) fn target(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<Value> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        let Some(target) = (unsafe { dom_bindings::event_target_attribute(this.cell()) }) else {
+        let Some(target) = dom_bindings::event_target_attribute(cx, this.cell()) else {
             return Ok(Value::NULL);
         };
         // SAFETY: The event keeps its target alive.
@@ -151,80 +146,78 @@ mod members {
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-eventphase
-    pub(crate) fn event_phase(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        Ok(unsafe { dom_bindings::event_phase(this.cell()) })
+    pub(crate) fn event_phase(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<u16> {
+        Ok(dom_bindings::event_phase(cx, this.cell()))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-stoppropagation
-    pub(crate) fn stop_propagation(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        steps(this, EventSteps::StopPropagation);
+    pub(crate) fn stop_propagation(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        steps(this, cx, EventSteps::StopPropagation);
         Ok(())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
-    pub(crate) fn cancel_bubble(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::CancelBubble))
+    pub(crate) fn cancel_bubble(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::CancelBubble))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-cancelbubble
-    pub(crate) fn set_cancel_bubble(this: &DomEvent, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
-        steps(this, EventSteps::SetCancelBubble(value));
+    pub(crate) fn set_cancel_bubble(this: &DomEvent, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+        steps(this, cx, EventSteps::SetCancelBubble(value));
         Ok(())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-stopimmediatepropagation
-    pub(crate) fn stop_immediate_propagation(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        steps(this, EventSteps::StopImmediatePropagation);
+    pub(crate) fn stop_immediate_propagation(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        steps(this, cx, EventSteps::StopImmediatePropagation);
         Ok(())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-bubbles
-    pub(crate) fn bubbles(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::Bubbles))
+    pub(crate) fn bubbles(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::Bubbles))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-cancelable
-    pub(crate) fn cancelable(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::Cancelable))
+    pub(crate) fn cancelable(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::Cancelable))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-returnvalue
-    pub(crate) fn return_value(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::ReturnValue))
+    pub(crate) fn return_value(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::ReturnValue))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-returnvalue
-    pub(crate) fn set_return_value(this: &DomEvent, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
-        steps(this, EventSteps::SetReturnValue(value));
+    pub(crate) fn set_return_value(this: &DomEvent, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+        steps(this, cx, EventSteps::SetReturnValue(value));
         Ok(())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-preventdefault
-    pub(crate) fn prevent_default(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-        steps(this, EventSteps::PreventDefault);
+    pub(crate) fn prevent_default(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+        steps(this, cx, EventSteps::PreventDefault);
         Ok(())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-defaultprevented
-    pub(crate) fn default_prevented(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::DefaultPrevented))
+    pub(crate) fn default_prevented(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::DefaultPrevented))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-composed
-    pub(crate) fn composed(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::Composed))
+    pub(crate) fn composed(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::Composed))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
-    pub(crate) fn is_trusted(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-        Ok(boolean(this, EventBoolean::IsTrusted))
+    pub(crate) fn is_trusted(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+        Ok(boolean(this, cx, EventBoolean::IsTrusted))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-timestamp
-    pub(crate) fn time_stamp(this: &DomEvent, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        Ok(unsafe { dom_bindings::event_time_stamp(this.cell()) })
+    pub(crate) fn time_stamp(this: &DomEvent, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+        Ok(dom_bindings::event_time_stamp(cx, this.cell()))
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-initevent

@@ -30,49 +30,47 @@ use crate::bindings::{Exception, WebIdlResult};
 use crate::file_api::file_list::FileList;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-pub(crate) fn selection_start(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<u32>> {
-    Ok(selection_start_or_null(this))
+pub(crate) fn selection_start(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<u32>> {
+    Ok(selection_start_or_null(this, cx))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
-pub(crate) fn set_selection_start(this: &DomNode, _: &BrandedCallContext<'_>, value: Option<u32>) -> WebIdlResult<()> {
-    set_selection_start_or_null(this, value)
+pub(crate) fn set_selection_start(this: &DomNode, cx: &BrandedCallContext<'_>, value: Option<u32>) -> WebIdlResult<()> {
+    set_selection_start_or_null(this, cx, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-pub(crate) fn selection_end(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<u32>> {
-    Ok(selection_end_or_null(this))
+pub(crate) fn selection_end(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<u32>> {
+    Ok(selection_end_or_null(this, cx))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionend
-pub(crate) fn set_selection_end(this: &DomNode, _: &BrandedCallContext<'_>, value: Option<u32>) -> WebIdlResult<()> {
-    set_selection_end_or_null(this, value)
+pub(crate) fn set_selection_end(this: &DomNode, cx: &BrandedCallContext<'_>, value: Option<u32>) -> WebIdlResult<()> {
+    set_selection_end_or_null(this, cx, value)
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
-pub(crate) fn selection_direction(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
-    Ok(selection_direction_or_null(this))
+pub(crate) fn selection_direction(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<Utf16String>> {
+    Ok(selection_direction_or_null(this, cx))
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectiondirection
 pub(crate) fn set_selection_direction(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     direction: Option<Utf16String>,
 ) -> WebIdlResult<()> {
-    set_selection_direction_or_null(this, direction.as_ref())
+    set_selection_direction_or_null(this, cx, direction.as_ref())
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
-pub(crate) fn value(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::input_value(this.cell()) })
+pub(crate) fn value(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::input_value(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value
-pub(crate) fn set_value(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_value(this.cell(), value) }.map_err(input_exception)
+pub(crate) fn set_value(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::input_set_value(cx, this.cell(), value).map_err(input_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
@@ -80,8 +78,7 @@ pub(crate) fn value_as_date<'w>(
     this: &DomNode,
     cx: &mut BrandedCallContext<'w>,
 ) -> WebIdlResult<Option<world::Value<'w>>> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    let time_value = unsafe { dom_bindings::input_value_as_date(this.cell()) };
+    let time_value = dom_bindings::input_value_as_date(&*cx, this.cell());
     Ok(time_value.map(|time_value| {
         Value::from_object(Date::create(cx.vm(), cx.realm(), time_value).upcast::<Object>()).to_world_value(cx)
     }))
@@ -90,7 +87,7 @@ pub(crate) fn value_as_date<'w>(
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasdate
 pub(crate) fn set_value_as_date<'w>(
     this: &DomNode,
-    _: &mut BrandedCallContext<'w>,
+    cx: &mut BrandedCallContext<'w>,
     value: Option<world::Object<'w>>,
 ) -> WebIdlResult<()> {
     let time_value = match value {
@@ -100,32 +97,27 @@ pub(crate) fn set_value_as_date<'w>(
             None => return Err(Exception::type_error("valueAsDate: input is not a Date")),
         },
     };
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_value_as_date(this.cell(), time_value) }.map_err(input_exception)
+    dom_bindings::input_set_value_as_date(&*cx, this.cell(), time_value).map_err(input_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-pub(crate) fn value_as_number(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::input_value_as_number(this.cell()) })
+pub(crate) fn value_as_number(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f64> {
+    Ok(dom_bindings::input_value_as_number(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-valueasnumber
-pub(crate) fn set_value_as_number(this: &DomNode, _: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_value_as_number(this.cell(), value) }.map_err(input_exception)
+pub(crate) fn set_value_as_number(this: &DomNode, cx: &BrandedCallContext<'_>, value: f64) -> WebIdlResult<()> {
+    dom_bindings::input_set_value_as_number(cx, this.cell(), value).map_err(input_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepup
-pub(crate) fn step_up(this: &DomNode, _: &BrandedCallContext<'_>, n: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_step_up_or_down(this.cell(), false, n) }.map_err(input_exception)
+pub(crate) fn step_up(this: &DomNode, cx: &BrandedCallContext<'_>, n: i32) -> WebIdlResult<()> {
+    dom_bindings::input_step_up_or_down(cx, this.cell(), false, n).map_err(input_exception)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-stepdown
-pub(crate) fn step_down(this: &DomNode, _: &BrandedCallContext<'_>, n: i32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_step_up_or_down(this.cell(), true, n) }.map_err(input_exception)
+pub(crate) fn step_down(this: &DomNode, cx: &BrandedCallContext<'_>, n: i32) -> WebIdlResult<()> {
+    dom_bindings::input_step_up_or_down(cx, this.cell(), true, n).map_err(input_exception)
 }
 
 #[derive(Clone, Copy)]
@@ -149,15 +141,13 @@ fn dimension(this: &DomNode, which: InputElementDimension) -> u32 {
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
-pub(crate) fn checked(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::input_checked(this.cell()) })
+pub(crate) fn checked(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::input_checked(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
-pub(crate) fn set_checked(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_checked(this.cell(), value) };
+pub(crate) fn set_checked(this: &DomNode, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+    dom_bindings::input_set_checked(cx, this.cell(), value);
     Ok(())
 }
 
@@ -183,22 +173,19 @@ pub(crate) fn height(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-height
-pub(crate) fn set_height(this: &DomNode, _: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_dimension(this.cell(), true, value) };
+pub(crate) fn set_height(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    dom_bindings::input_set_dimension(cx, this.cell(), true, value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
-pub(crate) fn indeterminate(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::input_indeterminate(this.cell()) })
+pub(crate) fn indeterminate(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(dom_bindings::input_indeterminate(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-indeterminate
-pub(crate) fn set_indeterminate(this: &DomNode, _: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_indeterminate(this.cell(), value) };
+pub(crate) fn set_indeterminate(this: &DomNode, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
+    dom_bindings::input_set_indeterminate(cx, this.cell(), value);
     Ok(())
 }
 
@@ -209,9 +196,8 @@ pub(crate) fn r#type(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type
-pub(crate) fn set_type(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_type(this.cell(), value) };
+pub(crate) fn set_type(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::input_set_type(cx, this.cell(), value);
     Ok(())
 }
 
@@ -221,9 +207,8 @@ pub(crate) fn width(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-width
-pub(crate) fn set_width(this: &DomNode, _: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
-    // SAFETY: The node is a live input element, and the bindings run on the main thread.
-    unsafe { dom_bindings::input_set_dimension(this.cell(), false, value) };
+pub(crate) fn set_width(this: &DomNode, cx: &BrandedCallContext<'_>, value: u32) -> WebIdlResult<()> {
+    dom_bindings::input_set_dimension(cx, this.cell(), false, value);
     Ok(())
 }
 

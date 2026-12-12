@@ -9,6 +9,7 @@
 
 use core::cell::Cell;
 use core::ffi::c_void;
+use libweb_rust::dom::bindings::OnMainThread;
 
 use libweb_rust::dom::bindings::{TreeLink, tree_link};
 use libweb_rust::dom::node::NodeCell;
@@ -35,15 +36,15 @@ pub(crate) fn element_node_cell(target: &CppCell) -> &NodeCell {
 }
 
 // https://drafts.csswg.org/resize-observer-1/#calculate-depth-for-node
-pub(crate) fn calculate_depth_for_node(node: &CppCell) -> usize {
+pub(crate) fn calculate_depth_for_node(node: &CppCell, cx: impl OnMainThread) -> usize {
     // 1. Let p be the parent-traversal path from node to a root Element of this element’s flattened DOM tree.
     // 2. Return number of nodes in p.
     let mut depth = 0;
     let mut current = Some(element_node_cell(node));
     while let Some(node) = current {
         depth += 1;
-        // SAFETY: The node is live, as the ancestors of a live node are, and this runs on the main thread.
-        current = unsafe { tree_link(node, TreeLink::Parent) };
+        // SAFETY: The walk calls into no C++, so the ancestors of the node stay alive while it runs.
+        current = unsafe { tree_link(cx, node, TreeLink::Parent) };
     }
     depth
 }

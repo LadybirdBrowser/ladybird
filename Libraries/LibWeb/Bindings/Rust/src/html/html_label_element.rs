@@ -15,13 +15,13 @@ use crate::bindings::world::BrandedCallContext;
 use crate::dom::node::node_of;
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-control
-pub(crate) fn control(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live label element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::label_element_control(this.cell()) }.map(node_of))
+pub(crate) fn control(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::label_element_control(cx, this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#dom-label-form
-pub(crate) fn form(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live label element, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::label_element_form(this.cell()) }.map(node_of))
+pub(crate) fn form(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::label_element_form(cx, this.cell()) }.map(node_of))
 }

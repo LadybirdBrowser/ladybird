@@ -15,7 +15,8 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{FunctionObject, Gc, Realm, Trace, Value, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, EventBoolean, EventCell, EventState, EventSteps, InputType, UserInputEventType,
+    self as dom_bindings, EventBoolean, EventCell, EventState, EventSteps, InputType, OnMainThreadByContract,
+    UserInputEventType,
 };
 use libweb_rust::dom::event_handlers;
 use libweb_rust::dom::event_target::EventTargetCell;
@@ -401,8 +402,7 @@ impl CppEvent {
 
     /// The related target of the event, an EventTarget that the event keeps alive.
     pub(crate) fn related_target(&self) -> Option<NonNull<c_void>> {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_related_target(self.event_cell()) }.map(NonNull::cast)
+        dom_bindings::event_related_target(self.on_main_thread(), self.event_cell()).map(NonNull::cast)
     }
 
     /// Sets the related target of the event to the EventTarget whose cell starts at `related_target`, or to null.
@@ -415,6 +415,7 @@ impl CppEvent {
         //         thread.
         unsafe {
             dom_bindings::set_event_related_target(
+                self.on_main_thread(),
                 self.event_cell(),
                 related_target.cast::<EventTargetCell>().as_ref(),
             );
@@ -431,6 +432,7 @@ impl CppEvent {
         // SAFETY: The event and the related target are live, and the bindings run on the main thread.
         unsafe {
             dom_bindings::set_event_related_target(
+                self.on_main_thread(),
                 self.event_cell(),
                 related_target.map(|cell| cell.cast::<EventTargetCell>().as_ref()),
             );
@@ -583,13 +585,19 @@ impl CppEvent {
     ///
     /// `target` must be a live EventTarget or null.
     pub(crate) unsafe fn set_target(&self, target: *mut c_void) {
-        // SAFETY: The event is live, the caller passes a live EventTarget or null, and the bindings run on the main
-        //         thread.
-        unsafe { dom_bindings::set_event_target(self.event_cell(), target.cast::<EventTargetCell>().as_ref()) };
+        // SAFETY: The caller passes a live EventTarget or null.
+        let target = unsafe { target.cast::<EventTargetCell>().as_ref() };
+        dom_bindings::set_event_target(self.on_main_thread(), self.event_cell(), target);
     }
 
     pub(crate) fn as_ptr(&self) -> *mut c_void {
         self.0.as_ptr()
+    }
+
+    /// The proof that the bindings of the event run on the main thread.
+    fn on_main_thread(&self) -> OnMainThreadByContract {
+        // SAFETY: The bindings run on the main thread.
+        unsafe { OnMainThreadByContract::new() }
     }
 
     fn event_cell(&self) -> &EventCell {
@@ -600,44 +608,45 @@ impl CppEvent {
     /// Makes the event one that is dispatched only to the listeners of one wrapper world, which the object that owns it
     /// knows, see crate::dom::event_listener_invocation.
     pub(crate) fn set_for_one_world(&self) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::ForOneWorld) };
+        dom_bindings::set_event_state(self.on_main_thread(), self.event_cell(), EventState::ForOneWorld);
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     pub(crate) fn set_is_trusted(&self, is_trusted: bool) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::IsTrusted(is_trusted)) };
+        dom_bindings::set_event_state(
+            self.on_main_thread(),
+            self.event_cell(),
+            EventState::IsTrusted(is_trusted),
+        );
     }
 
     /// https://dom.spec.whatwg.org/#initialized-flag
     pub(crate) fn set_initialized(&self, initialized: bool) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::Initialized(initialized)) };
+        dom_bindings::set_event_state(
+            self.on_main_thread(),
+            self.event_cell(),
+            EventState::Initialized(initialized),
+        );
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-type
     pub(crate) fn r#type(&self) -> Utf16String {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_type(self.event_cell()) }.into()
+        dom_bindings::event_type(self.on_main_thread(), self.event_cell()).into()
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-istrusted
     pub(crate) fn is_trusted(&self) -> bool {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_boolean(self.event_cell(), EventBoolean::IsTrusted) }
+        dom_bindings::event_boolean(self.on_main_thread(), self.event_cell(), EventBoolean::IsTrusted)
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-timestamp
     pub(crate) fn time_stamp(&self) -> f64 {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_time_stamp(self.event_cell()) }
+        dom_bindings::event_time_stamp(self.on_main_thread(), self.event_cell())
     }
 
     /// https://dom.spec.whatwg.org/#dom-event-cancelable
     pub(crate) fn cancelable(&self) -> bool {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_boolean(self.event_cell(), EventBoolean::Cancelable) }
+        dom_bindings::event_boolean(self.on_main_thread(), self.event_cell(), EventBoolean::Cancelable)
     }
 
     /// The result of retargeting the object, an EventTarget, against the event's currentTarget,
@@ -654,26 +663,26 @@ impl CppEvent {
 
     /// Sets the event's stop propagation flag and stop immediate propagation flag.
     pub(crate) fn stop_immediate_propagation(&self) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::run_event_steps(self.event_cell(), EventSteps::StopImmediatePropagation) };
+        dom_bindings::run_event_steps(
+            self.on_main_thread(),
+            self.event_cell(),
+            EventSteps::StopImmediatePropagation,
+        );
     }
 
     /// https://dom.spec.whatwg.org/#canceled-flag
     pub(crate) fn canceled(&self) -> bool {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_boolean(self.event_cell(), EventBoolean::DefaultPrevented) }
+        dom_bindings::event_boolean(self.on_main_thread(), self.event_cell(), EventBoolean::DefaultPrevented)
     }
 
     /// Sets the canceled flag, https://dom.spec.whatwg.org/#canceled-flag
     pub(crate) fn set_canceled(&self) {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::set_event_state(self.event_cell(), EventState::Canceled) };
+        dom_bindings::set_event_state(self.on_main_thread(), self.event_cell(), EventState::Canceled);
     }
 
     /// https://dom.spec.whatwg.org/#dispatch-flag
     pub(crate) fn dispatched(&self) -> bool {
-        // SAFETY: The event is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::event_boolean(self.event_cell(), EventBoolean::Dispatch) }
+        dom_bindings::event_boolean(self.on_main_thread(), self.event_cell(), EventBoolean::Dispatch)
     }
 
     /// https://dom.spec.whatwg.org/#concept-event-initialize

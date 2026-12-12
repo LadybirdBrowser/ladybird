@@ -9,6 +9,7 @@
 //! https://svgwg.org/svg2-draft/types.html#TermReflect
 
 use core::ptr::NonNull;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::Vm;
@@ -30,12 +31,19 @@ pub(crate) fn reflected_object<T: Interface>(
 ) -> Ref<T> {
     // SAFETY: The node is a live SVG element, and the bindings run on the main thread.
     let cell = unsafe {
-        svg_reflected_object(this.cell(), attribute, slot, synchronize, || {
-            // SAFETY: As above.
-            let element = CppElement::from_raw(this.as_ptr());
-            let object = create(Vm::of_this_thread(), element, Utf16FlyString::from_utf8(attribute));
-            NonNull::new(cell_into_abi(object)).expect("an object has a cell")
-        })
+        svg_reflected_object(
+            OnMainThreadByContract::new(),
+            this.cell(),
+            attribute,
+            slot,
+            synchronize,
+            || {
+                // SAFETY: As above.
+                let element = CppElement::from_raw(this.as_ptr());
+                let object = create(Vm::of_this_thread(), element, Utf16FlyString::from_utf8(attribute));
+                NonNull::new(cell_into_abi(object)).expect("an object has a cell")
+            },
+        )
     };
     // SAFETY: The element keeps the object that `create` made for the attribute and slot, which is of the interface.
     unsafe { cell_from_abi(cell.as_ptr()) }

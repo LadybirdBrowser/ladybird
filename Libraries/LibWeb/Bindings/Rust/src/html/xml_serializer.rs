@@ -32,15 +32,14 @@ impl XMLSerializer {
     // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-xmlserializer-serializetostring
     pub(crate) fn serialize_to_string(
         &self,
-        _: &BrandedCallContext<'_>,
+        cx: &BrandedCallContext<'_>,
         root: CppInterface,
     ) -> WebIdlResult<Utf16String> {
         let root = DomNode::of_wrapper(&root.wrapper(), NodeClassId::Node).expect("the root is a node");
 
         // The serializeToString(root) method steps are:
         // 1. Return the XML serialization of root given false.
-        // SAFETY: The node is live, and the bindings run on the main thread.
-        unsafe { dom_bindings::xml_serializer_serialize_to_string(root.cell()) }.map_err(|exception| {
+        dom_bindings::xml_serializer_serialize_to_string(cx, root.cell()).map_err(|exception| {
             // NB: Without the require well-formed flag, the XML serialization of a node throws nothing else.
             assert_eq!(exception, XmlSerializationException::NotANodeOrAttribute);
             Exception::type_error("Can only serialize Nodes or Attributes.")

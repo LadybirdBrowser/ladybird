@@ -130,8 +130,7 @@ impl FormData {
         });
         // NB: libweb_rust runs the substeps, see Rust/src/html/form_submission.rs, and constructs the entry list, whose
         //     clone is the FormData object that no one else references, which becomes this.
-        // SAFETY: The nodes are live, and the bindings run on the main thread.
-        match unsafe { dom_bindings::form_data_entry_list(form.cell(), submitter.as_ref().map(DomNode::cell)) } {
+        match dom_bindings::form_data_entry_list(cx, form.cell(), submitter.as_ref().map(DomNode::cell)) {
             // SAFETY: libweb_rust hands over the entry list.
             Ok(entry_list) => Ok(unsafe { EntryList::from_raw(entry_list) }.into_form_data()),
             Err(FormDataError::NotASubmitButton) => {

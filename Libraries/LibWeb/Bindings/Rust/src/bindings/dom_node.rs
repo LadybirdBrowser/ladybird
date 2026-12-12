@@ -169,9 +169,7 @@ pub(crate) fn wrap_node_in_realm(realm: Gc<Realm>, node: &NodeCell) -> Gc<Object
 /// attributes of the HTML elements that return a collection with the [SameObject] extended attribute do.
 #[inline(always)]
 pub(crate) fn kept_collection(this: &DomNode, cx: &BrandedCallContext<'_>, filter: CollectionFilter) -> CppInterface {
-    // SAFETY: The node is live, a collection with the filter is one a node of its interface keeps, and the bindings
-    //         run on the main thread.
-    let collection = unsafe { dom_bindings::kept_collection(this.cell(), filter) };
+    let collection = dom_bindings::kept_collection(cx, this.cell(), filter);
     // SAFETY: The node keeps the collection alive, a Bindings::GCAllocatedWrappable whose wrapper is a wrapper of an
     //         HTMLCollection.
     unsafe { CppInterface::from_wrapper(wrap_wrappable(cx, collection)) }
@@ -246,9 +244,13 @@ pub(crate) fn create_element_for_legacy_factory_function(
 /// Sets an attribute value for the element using the local name and the value, as the attribute's local name, which
 /// has no namespace and no prefix, is also its qualified name.
 /// https://dom.spec.whatwg.org/#concept-element-attributes-set-value
-pub(crate) fn set_an_attribute_value(element: DomNode, local_name: &str, value: Utf16String) {
-    // SAFETY: The element is live, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_attribute(element.cell(), &Utf16String::from_utf8(local_name), value) };
+pub(crate) fn set_an_attribute_value(
+    element: DomNode,
+    cx: &BrandedCallContext<'_>,
+    local_name: &str,
+    value: Utf16String,
+) {
+    dom_bindings::set_attribute(cx, element.cell(), &Utf16String::from_utf8(local_name), value);
 }
 
 impl ConstructedCppObject for DomNode {
@@ -276,6 +278,7 @@ pub(crate) enum NodeOrDOMString {
 /// Runs `method`, a method of the ParentNode or ChildNode mixin that takes nodes and strings, on `this` with `nodes`.
 pub(crate) fn insert_nodes_or_strings(
     this: &DomNode,
+    cx: &BrandedCallContext<'_>,
     method: NodesOrStringsMethod,
     nodes: &[NodeOrDOMString],
 ) -> WebIdlResult<()> {
@@ -301,11 +304,11 @@ pub(crate) fn insert_nodes_or_strings(
         }
         // SAFETY: The node is live, the nodes and strings of the arguments live for the call, and the bindings run on
         //         the main thread.
-        unsafe { dom_bindings::insert_nodes_or_strings(this.cell(), method, &arguments[..nodes.len()]) }
+        unsafe { dom_bindings::insert_nodes_or_strings(cx, this.cell(), method, &arguments[..nodes.len()]) }
     } else {
         let arguments: Vec<NodeOrString> = nodes.iter().map(argument).collect();
         // SAFETY: As above.
-        unsafe { dom_bindings::insert_nodes_or_strings(this.cell(), method, &arguments) }
+        unsafe { dom_bindings::insert_nodes_or_strings(cx, this.cell(), method, &arguments) }
     };
     check_validity(validity)
 }

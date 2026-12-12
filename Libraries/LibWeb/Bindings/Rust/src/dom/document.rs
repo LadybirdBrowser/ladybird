@@ -347,29 +347,29 @@ pub(crate) fn get_animations<'vm>(
 
 /// https://dom.spec.whatwg.org/#dom-document-doctype
 #[inline(always)]
-pub(crate) fn doctype(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::doctype(this.cell()) }.map(node_of))
+pub(crate) fn doctype(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::doctype(cx, this.cell()) }.map(node_of))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-documentelement
 #[inline(always)]
-pub(crate) fn document_element(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_element(this.cell()) }.map(node_of))
+pub(crate) fn document_element(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::document_element(cx, this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-currentscript
 pub(crate) fn current_script(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
 ) -> WebIdlResult<Option<HTMLOrSVGScriptElement>> {
     // The currentScript attribute, on getting, must return the value to which it was most recently set. When the
     // Document is created, the currentScript must be initialized to null.
     // NB: The engine reads the field itself, without calling the getter, when the script has a main world wrapper.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
+    // SAFETY: The node is wrapped before anything calls into C++.
     Ok(
-        unsafe { dom_bindings::document_current_script(this.cell()) }.map(|(script, is_html_script)| {
+        unsafe { dom_bindings::document_current_script(cx, this.cell()) }.map(|(script, is_html_script)| {
             if is_html_script {
                 HTMLOrSVGScriptElement::HTMLScriptElement(node_of(script))
             } else {
@@ -380,42 +380,35 @@ pub(crate) fn current_script(
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-pub(crate) fn dir(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(Utf16String::from_utf8(unsafe {
-        dom_bindings::document_dir(this.cell())
-    }))
+pub(crate) fn dir(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(Utf16String::from_utf8(dom_bindings::document_dir(cx, this.cell())))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir
-pub(crate) fn set_dir(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_dir(this.cell(), value) };
+pub(crate) fn set_dir(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_dir(cx, this.cell(), value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
-pub(crate) fn title(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_title(this.cell()) })
+pub(crate) fn title(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_title(cx, this.cell()))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#document.title
-pub(crate) fn set_title(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    check_validity(unsafe { dom_bindings::set_document_title(this.cell(), &value) })
+pub(crate) fn set_title(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    check_validity(dom_bindings::set_document_title(cx, this.cell(), &value))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
-pub(crate) fn body(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body(this.cell()) }.map(node_of))
+pub(crate) fn body(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::document_body(cx, this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-body
-pub(crate) fn set_body(this: &DomNode, _: &BrandedCallContext<'_>, value: Option<DomNode>) -> WebIdlResult<()> {
-    // SAFETY: The nodes are live, and the bindings run on the main thread.
-    match unsafe { dom_bindings::set_document_body(this.cell(), value.as_ref().map(DomNode::cell)) } {
+pub(crate) fn set_body(this: &DomNode, cx: &BrandedCallContext<'_>, value: Option<DomNode>) -> WebIdlResult<()> {
+    match dom_bindings::set_document_body(cx, this.cell(), value.as_ref().map(DomNode::cell)) {
         Ok(()) => Ok(()),
         Err(SetBodyError::NotABodyOrFrameset) => Err(dom_exception(
             "HierarchyRequestError",
@@ -429,67 +422,77 @@ pub(crate) fn set_body(this: &DomNode, _: &BrandedCallContext<'_>, value: Option
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
-pub(crate) fn fg_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Fg) })
+pub(crate) fn fg_color(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_body_color(
+        cx,
+        this.cell(),
+        DocumentBodyColor::Fg,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-fgcolor
-pub(crate) fn set_fg_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Fg, value) };
+pub(crate) fn set_fg_color(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_body_color(cx, this.cell(), DocumentBodyColor::Fg, value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-linkcolor
-pub(crate) fn link_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Link) })
+pub(crate) fn link_color(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_body_color(
+        cx,
+        this.cell(),
+        DocumentBodyColor::Link,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-linkcolor
-pub(crate) fn set_link_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Link, value) };
+pub(crate) fn set_link_color(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_body_color(cx, this.cell(), DocumentBodyColor::Link, value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-vlinkcolor
-pub(crate) fn vlink_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Vlink) })
+pub(crate) fn vlink_color(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_body_color(
+        cx,
+        this.cell(),
+        DocumentBodyColor::Vlink,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-vlinkcolor
-pub(crate) fn set_vlink_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Vlink, value) };
+pub(crate) fn set_vlink_color(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_body_color(cx, this.cell(), DocumentBodyColor::Vlink, value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-alinkcolor
-pub(crate) fn alink_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Alink) })
+pub(crate) fn alink_color(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_body_color(
+        cx,
+        this.cell(),
+        DocumentBodyColor::Alink,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-alinkcolor
-pub(crate) fn set_alink_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Alink, value) };
+pub(crate) fn set_alink_color(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_body_color(cx, this.cell(), DocumentBodyColor::Alink, value);
     Ok(())
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-bgcolor
-pub(crate) fn bg_color(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(unsafe { dom_bindings::document_body_color(this.cell(), DocumentBodyColor::Bg) })
+pub(crate) fn bg_color(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
+    Ok(dom_bindings::document_body_color(
+        cx,
+        this.cell(),
+        DocumentBodyColor::Bg,
+    ))
 }
 
 /// https://html.spec.whatwg.org/multipage/obsolete.html#dom-document-bgcolor
-pub(crate) fn set_bg_color(this: &DomNode, _: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { dom_bindings::set_document_body_color(this.cell(), DocumentBodyColor::Bg, value) };
+pub(crate) fn set_bg_color(this: &DomNode, cx: &BrandedCallContext<'_>, value: Utf16String) -> WebIdlResult<()> {
+    dom_bindings::set_document_body_color(cx, this.cell(), DocumentBodyColor::Bg, value);
     Ok(())
 }
 
@@ -567,27 +570,35 @@ pub(crate) fn applets(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResu
 
 /// https://dom.spec.whatwg.org/#dom-document-createdocumentfragment
 #[inline(always)]
-pub(crate) fn create_document_fragment(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(node_of(unsafe { dom_bindings::create_document_fragment(this.cell()) }))
+pub(crate) fn create_document_fragment(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(node_of(unsafe {
+        dom_bindings::create_document_fragment(cx, this.cell())
+    }))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createtextnode
 #[inline(always)]
-pub(crate) fn create_text_node(this: &DomNode, _: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(node_of(unsafe { dom_bindings::create_text_node(this.cell(), data) }))
+pub(crate) fn create_text_node(
+    this: &DomNode,
+    cx: &BrandedCallContext<'_>,
+    data: Utf16String,
+) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(node_of(unsafe {
+        dom_bindings::create_text_node(cx, this.cell(), data)
+    }))
 }
 
 /// https://dom.spec.whatwg.org/#dom-document-createcdatasection
 #[inline(always)]
 pub(crate) fn create_cdata_section(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    match unsafe { dom_bindings::create_cdata_section(this.cell(), data) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::create_cdata_section(cx, this.cell(), data) } {
         Ok(section) => Ok(node_of(section)),
         Err(CreateCDATASectionError::IsAnHTMLDocument) => Err(dom_exception(
             "NotSupportedError",
@@ -601,9 +612,9 @@ pub(crate) fn create_cdata_section(
 
 /// https://dom.spec.whatwg.org/#dom-document-createcomment
 #[inline(always)]
-pub(crate) fn create_comment(this: &DomNode, _: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    Ok(node_of(unsafe { dom_bindings::create_comment(this.cell(), data) }))
+pub(crate) fn create_comment(this: &DomNode, cx: &BrandedCallContext<'_>, data: Utf16String) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(node_of(unsafe { dom_bindings::create_comment(cx, this.cell(), data) }))
 }
 
 /// The callback interface value of the object, with the incumbent realm as its callback context.
@@ -716,12 +727,12 @@ pub(crate) fn create_tree_walker(
 #[inline(always)]
 pub(crate) fn create_processing_instruction(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     target: Utf16String,
     data: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    match unsafe { dom_bindings::create_processing_instruction(this.cell(), &target, data) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::create_processing_instruction(cx, this.cell(), &target, data) } {
         Ok(processing_instruction) => Ok(node_of(processing_instruction)),
         Err(CreateProcessingInstructionError::InvalidTarget) => Err(dom_exception(
             "InvalidCharacterError",
@@ -735,9 +746,8 @@ pub(crate) fn create_processing_instruction(
 
 /// https://dom.spec.whatwg.org/#dom-document-adoptnode
 #[inline(always)]
-pub(crate) fn adopt_node(this: &DomNode, _: &BrandedCallContext<'_>, node: DomNode) -> WebIdlResult<DomNode> {
-    // SAFETY: The nodes are live, this is a document, and the bindings run on the main thread.
-    match unsafe { dom_bindings::adopt_node(this.cell(), node.cell()) } {
+pub(crate) fn adopt_node(this: &DomNode, cx: &BrandedCallContext<'_>, node: DomNode) -> WebIdlResult<DomNode> {
+    match dom_bindings::adopt_node(cx, this.cell(), node.cell()) {
         Ok(()) => Ok(node),
         Err(AdoptNodeError::IsADocument) => Err(dom_exception(
             "NotSupportedError",
@@ -754,11 +764,11 @@ pub(crate) fn adopt_node(this: &DomNode, _: &BrandedCallContext<'_>, node: DomNo
 #[inline(always)]
 pub(crate) fn create_attribute(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     local_name: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    match unsafe { dom_bindings::create_attribute(this.cell(), &local_name) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::create_attribute(cx, this.cell(), &local_name) } {
         Some(attr) => Ok(node_of(attr)),
         None => Err(dom_exception(
             "InvalidCharacterError",
@@ -771,12 +781,12 @@ pub(crate) fn create_attribute(
 #[inline(always)]
 pub(crate) fn create_attribute_ns(
     this: &DomNode,
-    _: &BrandedCallContext<'_>,
+    cx: &BrandedCallContext<'_>,
     namespace: Option<Utf16String>,
     qualified_name: Utf16String,
 ) -> WebIdlResult<DomNode> {
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    match unsafe { dom_bindings::create_attribute_ns(this.cell(), namespace.as_ref(), &qualified_name) } {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    match unsafe { dom_bindings::create_attribute_ns(cx, this.cell(), namespace.as_ref(), &qualified_name) } {
         Ok(attr) => Ok(node_of(attr)),
         Err(error) => Err(validate_and_extract_exception(error)),
     }

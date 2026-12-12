@@ -39,6 +39,7 @@ use crate::bindings::generated::reflected_attributes::{REFLECTED_ATTRIBUTE_ACCES
 use crate::bindings::interface::{SecurityCheckType, define_attribute, perform_a_security_check};
 use crate::bindings::realm_data::wrapper_world_of;
 use crate::bindings::services::web_bindings_encoding_parse_and_serialize_url_relative_to_node_document;
+use crate::bindings::world::on_main_thread;
 use crate::bindings::{CallContext, Exception, with_custom_element_reactions};
 
 /// The type of a reflected IDL attribute, which says how it reflects its content attribute.
@@ -478,6 +479,7 @@ fn this_element<const NUMBER: usize>(vm: &Vm, check_type: SecurityCheckType) -> 
 /// NB: It is inlined into the native function that calls it, which is its only caller.
 #[inline(always)]
 pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let cx = on_main_thread(vm);
     if let ReflectedType::Element | ReflectedType::Elements = const { REFLECTED_ATTRIBUTES[NUMBER].reflected_type } {
         return reflected_element_getter::<NUMBER>(vm);
     }
@@ -494,8 +496,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // 5. If contentAttributeValue is null, then return the empty string.
         // 6. Return contentAttributeValue.
         ReflectedType::String | ReflectedType::StringTreatingNullAsEmpty => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
-            let value = unsafe { dom_bindings::reflected_attribute(element, content_attribute) };
+            let value = dom_bindings::reflected_attribute(cx, element, content_attribute);
             Value::from_string(PrimitiveString::create(vm, value))
         }
         // If a reflected IDL attribute has the type USVString:
@@ -504,29 +505,30 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // 5. Return contentAttributeValue, converted to a scalar value string.
         // NB: The empty string stands for a missing content attribute, as in the C++ bindings.
         ReflectedType::UsvString => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
-            let value = unsafe { dom_bindings::reflected_attribute(element, content_attribute) };
+            let value = dom_bindings::reflected_attribute(cx, element, content_attribute);
             Value::from_string(PrimitiveString::create(vm, UsvString::from_utf16_string(&value).into()))
         }
         // If a reflected IDL attribute has the type USVString, optionally treated as a URL:
         ReflectedType::Url => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
-            let value = unsafe {
+            let value = {
                 // 1. Let element be the result of running this's get the element.
                 // 2. Let contentAttributeValue be the result of running this's get the content attribute.
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
-                    // 3. If the reflected IDL attribute is treated as a URL:
-                    //    1. If contentAttributeValue is null, then return the empty string.
-                    let value = value?;
-                    //    2. Let urlString be the result of encoding-parsing-and-serializing a URL given
-                    //       contentAttributeValue, relative to element's node document.
-                    //    3. If urlString is not failure, then return urlString.
-                    if let Some(url_string) = encoding_parse_and_serialize_url(element, value) {
-                        return Some(url_string);
-                    }
-                    // 4. Return contentAttributeValue, converted to a scalar value string.
-                    Some(UsvString::from_utf16_string(&value.to_utf16_string()).into())
-                })
+                // SAFETY: The callback does not change the attributes of the element.
+                unsafe {
+                    dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
+                        // 3. If the reflected IDL attribute is treated as a URL:
+                        //    1. If contentAttributeValue is null, then return the empty string.
+                        let value = value?;
+                        //    2. Let urlString be the result of encoding-parsing-and-serializing a URL given
+                        //       contentAttributeValue, relative to element's node document.
+                        //    3. If urlString is not failure, then return urlString.
+                        if let Some(url_string) = encoding_parse_and_serialize_url(element, value) {
+                            return Some(url_string);
+                        }
+                        // 4. Return contentAttributeValue, converted to a scalar value string.
+                        Some(UsvString::from_utf16_string(&value.to_utf16_string()).into())
+                    })
+                }
             };
             Value::from_string(PrimitiveString::create(vm, value.unwrap_or_default()))
         }
@@ -540,9 +542,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         //        ReflectedType::NullableEnumerated.
         // 5. Return contentAttributeValue.
         ReflectedType::NullableString => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            // SAFETY: The callback does not change the attributes of the element.
             let value = unsafe {
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
                     value.map(|value| value.to_utf16_string())
                 })
             };
@@ -555,8 +557,7 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // 2. If contentAttributeValue is null, then return false.
         // 3. Return true.
         ReflectedType::Boolean => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
-            Value::from_bool(unsafe { dom_bindings::has_reflected_attribute(element, content_attribute) })
+            Value::from_bool(dom_bindings::has_reflected_attribute(cx, element, content_attribute))
         }
         // If a reflected IDL attribute has the type long, optionally limited to only non-negative numbers and
         // optionally with a default value defaultValue:
@@ -571,9 +572,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // 5. Return 0.
         ReflectedType::Long { default_value } => {
             let non_negative = const { matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::NonNegative) };
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            // SAFETY: The callback does not change the attributes of the element.
             let value = unsafe {
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
                     let value = value?;
                     if non_negative {
                         return parse_non_negative_integer(value.units()).and_then(|value| i32::try_from(value).ok());
@@ -608,9 +609,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         } => {
             let positive = const { !matches!(REFLECTED_ATTRIBUTES[NUMBER].limit, NumberLimit::None) };
             let (minimum, maximum) = clamped_range.unwrap_or((u32::from(positive), MAXIMUM_UNSIGNED_LONG));
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            // SAFETY: The callback does not change the attributes of the element.
             let value = unsafe {
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
                     let parsed_value = parse_non_negative_integer(value?.units())?;
                     if (u64::from(minimum)..=u64::from(maximum)).contains(&parsed_value) {
                         return u32::try_from(parsed_value).ok();
@@ -628,9 +629,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         }
         // If a reflected IDL attribute is an enumerated attribute:
         ReflectedType::Enumerated(enumeration) => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            // SAFETY: The callback does not change the attributes of the element.
             let keyword = unsafe {
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
                     // 1. Let contentAttributeValue be the result of running this's get the content attribute.
                     // 2. If contentAttributeValue is null, then set contentAttributeValue to the missing value
                     //    default.
@@ -658,9 +659,9 @@ pub(crate) fn reflected_getter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
         // NB: As in the C++ bindings, a missing content attribute is in the state without a keyword, and a value that
         //     is no keyword is in the state of the invalid value default.
         ReflectedType::NullableEnumerated(enumeration) => {
-            // SAFETY: The node is a live element, and the bindings run on the main thread.
+            // SAFETY: The callback does not change the attributes of the element.
             let keyword = unsafe {
-                dom_bindings::with_reflected_attribute_value(element, content_attribute, |value| {
+                dom_bindings::with_reflected_attribute_value(cx, element, content_attribute, |value| {
                     value.map(|value| enumeration.keyword_or_invalid_value_default(&value.units()))
                 })
             };
@@ -693,6 +694,7 @@ const MAXIMUM_UNSIGNED_LONG: u32 = 2_147_483_647;
 /// NB: It is inlined into the native function that calls it, which is its only caller.
 #[inline(always)]
 pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let cx = on_main_thread(vm);
     if let ReflectedType::Element | ReflectedType::Elements = const { REFLECTED_ATTRIBUTES[NUMBER].reflected_type } {
         return reflected_element_setter::<NUMBER>(vm);
     }
@@ -715,8 +717,7 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             // NB: Undefined converts to null.
             ReflectedType::NullableString | ReflectedType::NullableEnumerated(_) => {
                 if value.is_nullish() {
-                    // SAFETY: The node is a live element, and the bindings run on the main thread.
-                    unsafe { dom_bindings::remove_reflected_attribute(element, content_attribute) };
+                    dom_bindings::remove_reflected_attribute(cx, element, content_attribute);
                     return Ok(());
                 }
                 to_dom_string(vm, value)?
@@ -730,8 +731,7 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             // 2. If the given value is true, then run this's set the content attribute with the empty string.
             ReflectedType::Boolean => {
                 if !value.to_boolean() {
-                    // SAFETY: The node is a live element, and the bindings run on the main thread.
-                    unsafe { dom_bindings::remove_reflected_attribute(element, content_attribute) };
+                    dom_bindings::remove_reflected_attribute(cx, element, content_attribute);
                     return Ok(());
                 }
                 Utf16String::default()
@@ -781,8 +781,7 @@ pub(crate) fn reflected_setter<const NUMBER: usize>(vm: &Vm) -> ThrowCompletionO
             }
             ReflectedType::Element | ReflectedType::Elements => unreachable!("reflected_element_setter() sets it"),
         };
-        // SAFETY: The node is a live element, and the bindings run on the main thread.
-        unsafe { dom_bindings::set_reflected_attribute(element, content_attribute, new_value) };
+        dom_bindings::set_reflected_attribute(cx, element, content_attribute, new_value);
         Ok(())
     };
     if const { REFLECTED_ATTRIBUTES[NUMBER].custom_element_reactions } {
