@@ -4848,9 +4848,13 @@ fn concatenations_that_are_keys_take_the_strings_the_vm_remembers() {
         assert_eq!(result, rope);
     }
 
-    // Short strings never come from this cache.
+    // Short strings never come from the key cache. With no fly string
+    // cache, the runtime makes them directly.
     let (short_lhs, short_rhs) = (fake_string_of_length(3, 0), fake_string_of_length(4, 0));
     let entry = 4 * index(short_lhs, short_rhs);
     cache[entry..entry + 3].copy_from_slice(&[short_lhs, short_rhs, remembered]);
-    assert_eq!(concatenate(&cache, short_lhs, short_rhs, true).0, MARKER);
+    let from_runtime = u64::from(STRING_TAG) << 48 | ROPE_FROM_RUNTIME;
+    for key in [false, true] {
+        assert_eq!(concatenate(&cache, short_lhs, short_rhs, key).0, from_runtime);
+    }
 }
