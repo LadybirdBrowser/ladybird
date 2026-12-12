@@ -508,6 +508,16 @@ impl MatchPattern {
     pub fn matches_every_path(&self) -> bool {
         self.path.is_none()
     }
+
+    /// The text of the pattern with the path "/*": the pattern of the URLs that it grants as a host permission, which
+    /// does not look at the path. The text of a pattern that is not valid stays as it is.
+    pub fn with_every_path(pattern: &str) -> String {
+        let Some((scheme, rest)) = pattern.split_once("://") else {
+            return pattern.to_owned();
+        };
+        let host = rest.split_once('/').map_or(rest, |(host, _)| host);
+        format!("{scheme}://{host}/*")
+    }
 }
 
 /// A list of match patterns, which matches a URL that any of them matches.
@@ -627,6 +637,26 @@ impl MatchPatternSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_host_permission_grants_every_path_of_its_hosts() {
+        let set = MatchPatternSet::parse(["https://a.example/only/*", "*://*.b.example:8080/x"]).unwrap();
+        assert!(!set.matches(&url("https://a.example/other")));
+        assert!(set.grants_host_of(&url("https://a.example/other")));
+        assert!(set.grants_host_of(&url("http://c.b.example:8080/")));
+        assert!(!set.grants_host_of(&url("http://c.b.example/")));
+        assert!(!set.grants_host_of(&url("http://a.example/only/")));
+        assert_eq!(
+            MatchPattern::with_every_path("https://a.example/only/*"),
+            "https://a.example/*"
+        );
+        assert_eq!(
+            MatchPattern::with_every_path("*://*.b.example:8080/x"),
+            "*://*.b.example:8080/*"
+        );
+        assert_eq!(MatchPattern::with_every_path("file:///home/*"), "file:///*");
+        assert_eq!(MatchPattern::with_every_path("<all_urls>"), "<all_urls>");
+    }
+
     #[test]
     fn a_pattern_grants_the_hosts_of_the_patterns_that_it_covers() {
         let grants = |pattern: &str, other: &str| {

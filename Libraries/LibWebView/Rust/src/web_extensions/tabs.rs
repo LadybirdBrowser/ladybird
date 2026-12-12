@@ -261,7 +261,7 @@ impl TabAccess {
     fn sees_details_of(&self, url: &str) -> bool {
         self.has_tabs_permission
             || url.starts_with(&self.own_base_url)
-            || parse_url(url).is_some_and(|url| self.host_permissions.matches(&url))
+            || parse_url(url).is_some_and(|url| self.host_permissions.grants_host_of(&url))
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab
@@ -345,8 +345,8 @@ impl TabAccess {
         Ok(url.as_str().to_owned())
     }
 
-    /// Whether the extension may put scripts and style sheets into a document with the URL, which it may with the host
-    /// permission for the URL. An about:blank or about:srcdoc document counts as the document that it inherits its
+    /// Whether the extension may put scripts and style sheets into a document with the URL, which it may with a host
+    /// permission that grants the host of the URL. An about:blank or about:srcdoc document counts as the document that it inherits its
     /// origin from, whose URL is `principal_url`, if the injection asks for it with `match_about_blank`.
     // FIXME: Let an extension with the activeTab permission inject into the tab that the user invoked it in, once
     //        something grants activeTab.
@@ -358,9 +358,9 @@ impl TabAccess {
             return match_about_blank
                 && principal_url
                     .and_then(parse_url)
-                    .is_some_and(|url| self.host_permissions.matches(&url));
+                    .is_some_and(|url| self.host_permissions.grants_host_of(&url));
         }
-        self.host_permissions.matches(&url)
+        self.host_permissions.grants_host_of(&url)
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
@@ -723,6 +723,17 @@ mod tests {
             assert_eq!(with["favIconUrl"], "https://a.example/favicon.ico");
         }
         assert!(access(&["*://b.example/*"]).tab_json(tab).get("url").is_none());
+    }
+
+    #[test]
+    fn host_permissions_grant_every_path_of_their_hosts() {
+        let access = access(&["https://a.example/other/*"]);
+        let tab = &tabs()[0];
+        assert_eq!(access.tab_json(tab)["url"], "https://a.example/page");
+        assert!(access.may_inject_into("https://a.example/page", None, false));
+        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true));
+        assert!(!access.may_inject_into("http://a.example/page", None, false));
+        assert!(!access.may_inject_into("https://b.example/other/", None, false));
     }
 
     #[test]

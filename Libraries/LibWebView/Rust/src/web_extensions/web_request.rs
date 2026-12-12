@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 
 use liburl_rust::url::{ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
 use liburl_rust::{BasicParseOptions, Url, basic_parse};
-use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
+use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
 
 use super::manifest::Manifest;
@@ -325,15 +325,19 @@ impl WebRequestListeners {
     }
 
     /// The match patterns of the URLs whose requests a listener of a page of the extension may see, or of more URLs.
-    /// NB: A listener sees a request only if both its patterns and the host permissions match the URL, so either list
-    ///     covers them, and the patterns of the listeners name fewer URLs unless one matches every web URL.
+    /// NB: A listener sees a request only if its patterns match the URL and the host permissions grant its host, so
+    ///     either list covers them, and the patterns of the listeners name fewer URLs unless one matches every web URL.
     pub fn observed_url_patterns(&self) -> Vec<String> {
         let listeners = || self.listeners.values().flat_map(BTreeMap::values);
         if listeners().next().is_none() {
             return Vec::new();
         }
         if listeners().any(|listener| listener.urls.matches_all_web_urls()) {
-            return self.host_permission_patterns.clone();
+            return self
+                .host_permission_patterns
+                .iter()
+                .map(|pattern| MatchPattern::with_every_path(pattern))
+                .collect();
         }
         let mut patterns: Vec<String> = listeners()
             .flat_map(|listener| listener.url_patterns.iter().cloned())
@@ -348,7 +352,7 @@ impl WebRequestListeners {
         let Some(url) = parse_url(request.url) else {
             return Vec::new();
         };
-        if !self.host_permissions.matches(&url) {
+        if !self.host_permissions.grants_host_of(&url) {
             return Vec::new();
         }
         let document_url = request.document_url.and_then(parse_url);
@@ -372,7 +376,7 @@ impl WebRequestListeners {
         //          the document that started it.
         // FIXME: Let an extension that the user allows to access files see the requests of file: documents.
         let may_see_document = document_url.as_ref().is_some_and(|document_url| {
-            is_own_document || (document_url.scheme() != "file" && self.host_permissions.matches(document_url))
+            is_own_document || (document_url.scheme() != "file" && self.host_permissions.grants_host_of(document_url))
         });
         if document_url.is_some() && !may_see_document && resource_type != "main_frame" {
             return Vec::new();
@@ -1032,9 +1036,35 @@ mod tests {
             ["*://a.example.com/*", "*://b.example.com/*", "*://c.example.com/*"]
         );
         // A listener of every URL sees the requests of the URLs of the host permissions.
-        let mut wide = listeners(&["webRequest", "*://*.example.org/*"]);
+        let mut wide = listeners(&["webRequest", "*://*.example.org/*", "https://example.net/only/*"]);
         assert!(add(&mut wide, r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},null]"#).is_ok());
-        assert_eq!(wide.observed_url_patterns(), ["*://*.example.org/*"]);
+        assert_eq!(
+            wide.observed_url_patterns(),
+            ["*://*.example.org/*", "https://example.net/*"]
+        );
+    }
+
+    #[test]
+    fn host_permissions_grant_every_path_of_their_hosts() {
+        let mut listeners = listeners(&["webRequest", "https://a.example.com/only/*"]);
+        assert!(add(&mut listeners, r#"["onBeforeRequest",1,{"urls":["<all_urls>"]},null]"#).is_ok());
+        let request_of_other_path = request(
+            "https://a.example.com/other/x.js",
+            "script",
+            Some("https://a.example.com/page.html"),
+        );
+        let recipients = listeners.recipients("onBeforeRequest", &request_of_other_path);
+        assert_eq!(recipients.len(), 1);
+        let arguments: Value = serde_json::from_str(&recipients[0].arguments_json).unwrap();
+        assert_eq!(arguments[1]["documentUrl"], json!("https://a.example.com/page.html"));
+        let of_other_host = request("https://b.example.com/only/x.js", "script", None);
+        assert!(recipient_ids(&listeners, &of_other_host).is_empty());
+        let for_other_host = request(
+            "https://a.example.com/only/x.js",
+            "script",
+            Some("https://b.example.com/only/"),
+        );
+        assert!(recipient_ids(&listeners, &for_other_host).is_empty());
     }
 
     #[test]
