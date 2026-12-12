@@ -529,9 +529,6 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     fn intrinsic_size_for_replaced_sizing(&self, node: Node) -> formatting_context::ReplacedIntrinsicSize {
         let auto_size = self.auto_content_size(node);
-        if auto_size.width.is_some() || auto_size.height.is_some() || auto_size.aspect_ratio.is_some() {
-            return auto_size;
-        }
         let facts = self.facts(node);
         // https://drafts.csswg.org/css-ui-4/#appearance-switching
         // The element is rendered following the usual rules of CSS. Replaced elements other than widgets are not affected
@@ -541,10 +538,11 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         // https://html.spec.whatwg.org/multipage/rendering.html#the-input-element-as-a-text-entry-widget
         // An input element whose type attribute is in one of the above states is an element with default preferred size,
         // and user agents are expected to apply the 'field-sizing' CSS property to the element.
+        // Inline-size containment gives only the inline axis an auto size, so the block axis keeps its default.
         formatting_context::ReplacedIntrinsicSize {
-            width: facts.default_preferred_width(),
-            height: facts.default_preferred_height(),
-            aspect_ratio: None,
+            width: auto_size.width.or(facts.default_preferred_width()),
+            height: auto_size.height.or(facts.default_preferred_height()),
+            aspect_ratio: auto_size.aspect_ratio,
         }
     }
 
