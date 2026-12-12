@@ -1,0 +1,21 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    section { display: flex; width: 400px; }
+    div { display: flex; line-height: 20px; }
+</style>
+<section><div><img>text</div></section>
+<section><div><img>text</div></section>
+<section><div style="width: 400px"><img style="max-width: 180px">text</div></section>
+<section><div><img style="height: 20px">text</div></section>
+<script>
+    for (const [i, image] of Array.from(document.images).entries()) {
+        const size = i === 0 ? "" : "width='100%25' height='100%25'";
+        image.src = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' ${size} viewBox='0 0 300 45'/%3E`;
+    }
+    asyncTest(done => addEventListener("load", () => {
+        for (const image of document.images)
+            println(`${image.offsetWidth}x${image.offsetHeight}`);
+        done();
+    }));
+</script>
