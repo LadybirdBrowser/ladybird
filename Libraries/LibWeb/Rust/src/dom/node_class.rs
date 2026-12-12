@@ -149,7 +149,6 @@ pub const NODE_CLASS_HAS_ADOPTING_STEPS: u16 = 1 << 9;
 pub const NODE_CLASS_HAS_RESET_ALGORITHM: u16 = 1 << 10;
 
 #[cfg(not(test))]
-#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 unsafe extern "C" {
     /// The NODE_CLASS_HAS_* bits of each class of nodes, by class id, which DOM/NodeClassSteps.cpp defines.
     safe static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT];
@@ -169,7 +168,6 @@ static ladybird_dom_node_class_steps: [u16; NODE_CLASS_ID_COUNT] = {
 };
 
 #[cfg(not(test))]
-#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 unsafe extern "C" {
     /// The subtree name filter bits of the local names that the attribute change steps of each C++ class of nodes act
     /// on, by class id, which DOM/NodeClassSteps.cpp defines.
@@ -257,7 +255,6 @@ pub const NODE_OBJECT_PAYLOAD_HAS_EXTERNAL_MEMORY: u32 = 1 << 2;
 pub const NODE_OBJECT_PAYLOAD_NEEDS_FINALIZE: u32 = 1 << 3;
 
 #[cfg(not(test))]
-#[allow(non_upper_case_globals, reason = "the table is named as in C++")]
 unsafe extern "C" {
     /// The facts of each class of nodes, by class id, which DOM/NodeObjects.cpp defines.
     safe static ladybird_dom_node_class_facts: [NodeClassFacts; NODE_CLASS_ID_COUNT];

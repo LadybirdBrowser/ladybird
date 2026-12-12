@@ -574,7 +574,6 @@ fn fragment_with_text_directive(current_fragment: Option<&[u8]>, generated_direc
 /// The fragment of a URL whose fragment is `current_fragment` with a text directive for the selection of `document`
 /// from `selection_start` to `selection_end`, which is eligible for text fragment generation, or none where no text
 /// directive indicates the selection alone.
-#[allow(clippy::too_many_arguments, reason = "the steps take these inputs")]
 pub(super) fn generate_text_fragment(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,

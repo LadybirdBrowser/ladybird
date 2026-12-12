@@ -1002,7 +1002,6 @@ fn target_is_disabled_form_control(main_thread: &mut MainThread<'_>, target: Eve
 /// summaries of the targets' cores, and `flags` are DISPATCH_* flags. Returns the event's target as its listeners last
 /// saw it, before dispatch may clear it, and whether the event went through its path.
 /// https://dom.spec.whatwg.org/#concept-event-dispatch
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn dispatch(
     main_thread: &mut MainThread<'_>,
     event: EventRef,
