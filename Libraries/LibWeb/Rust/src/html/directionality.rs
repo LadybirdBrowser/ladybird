@@ -116,7 +116,7 @@ fn directionality_unless_from_parent(main_thread: &mut MainThread<'_>, element: 
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality-form-associated-elements
-fn is_auto_directionality_form_associated_element(element: NodeRef) -> bool {
+pub(crate) fn is_auto_directionality_form_associated_element(element: NodeRef) -> bool {
     // The auto-directionality form-associated elements are:
     // input elements whose type attribute is in the Hidden, Text, Search, Telephone, URL, Email, Password, Submit Button, Reset Button, or Button state,
     // and textarea elements.
