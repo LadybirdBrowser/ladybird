@@ -67,6 +67,30 @@ private:
 
 GC_DEFINE_ALLOCATOR(WeakCreatingCell);
 
+bool s_foreign_allocating_cell_was_destroyed = false;
+
+class ForeignAllocatingCell final : public GC::Cell {
+    GC_CELL(ForeignAllocatingCell, GC::Cell);
+    GC_DECLARE_ALLOCATOR(ForeignAllocatingCell);
+
+public:
+    virtual ~ForeignAllocatingCell() override
+    {
+        (void)m_foreign_heap.allocate<LinkedCell>();
+        s_foreign_allocating_cell_was_destroyed = true;
+    }
+
+private:
+    explicit ForeignAllocatingCell(GC::Heap& foreign_heap)
+        : m_foreign_heap(foreign_heap)
+    {
+    }
+
+    GC::Heap& m_foreign_heap;
+};
+
+GC_DEFINE_ALLOCATOR(ForeignAllocatingCell);
+
 NEVER_INLINE GC::Root<LinkedCell> allocate_holder_and_foreign_target(GC::Heap& holder_heap, GC::Heap& target_heap)
 {
     auto holder = GC::make_root(holder_heap.allocate<LinkedCell>());
@@ -234,6 +258,31 @@ static NEVER_INLINE void group_collection_finalizer_creates_null_weak_to_dead_fo
     group.remove(heap_b);
 }
 
+static NEVER_INLINE void group_collection_finishes_a_sweep_that_a_destructor_starts_in_another_heap()
+{
+    GC::Heap heap_a([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::Heap heap_b([](auto&) { }, GC::Heap::BecomeThreadDefault::No);
+    GC::HeapGroup group;
+    group.add(heap_a);
+    group.add(heap_b);
+    s_foreign_allocating_cell_was_destroyed = false;
+
+    // Gives heap A a block to sweep, so that the sweep its collection starts outlasts the allocation that starts it.
+    auto kept = GC::make_root(heap_a.allocate<LinkedCell>());
+    // The sweep of heap B destroys this cell, whose destructor allocates in heap A and so starts a collection of it.
+    (void)heap_b.allocate<ForeignAllocatingCell>(heap_a);
+    heap_b.collect_garbage_without_scanning_the_stack();
+    EXPECT(heap_b.is_incremental_sweep_active());
+    heap_a.set_should_collect_on_every_allocation(true);
+
+    group.collect_garbage();
+
+    EXPECT(s_foreign_allocating_cell_was_destroyed);
+
+    group.remove(heap_a);
+    group.remove(heap_b);
+}
+
 // Under ASan with detect_stack_use_after_return, a function's locals live on a fake stack, but its frame on the real
 // stack still reserves room for them — room it never writes, so it keeps whatever earlier calls left there, and the
 // conservative scan reads it. A stale pointer there can keep a dropped cell alive. So each case runs in a frame of its
@@ -266,4 +315,10 @@ TEST_CASE(group_collection_finalizer_creates_null_weak_to_dead_foreign_cell)
 {
     GC::scrub_stack_for_testing();
     group_collection_finalizer_creates_null_weak_to_dead_foreign_cell();
+}
+
+TEST_CASE(group_collection_finishes_a_sweep_that_a_destructor_starts_in_another_heap)
+{
+    GC::scrub_stack_for_testing();
+    group_collection_finishes_a_sweep_that_a_destructor_starts_in_another_heap();
 }
