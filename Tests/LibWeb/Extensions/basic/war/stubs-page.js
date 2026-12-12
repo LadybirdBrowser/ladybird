@@ -132,12 +132,14 @@
         `privacy.websites.hyperlinkAuditingEnabled.clear(): ${await settle(browser.privacy.websites.hyperlinkAuditingEnabled.clear({}))}`
     );
 
-    report(`browserAction.setIcon(): ${await settle(browser.browserAction.setIcon({ path: "icon.png" }))}`);
-    report(`browserAction.setBadgeText(): ${await settle(browser.browserAction.setBadgeText({ text: "1" }))}`);
     report(`browserAction.getTitle(): ${await settle(browser.browserAction.getTitle({}))}`);
     report(`browserAction.getPopup(): ${await settle(browser.browserAction.getPopup({}))}`);
     report(`browserAction.openPopup(): ${await settle(browser.browserAction.openPopup())}`);
     report(`browserAction.onClicked: ${isEvent(browser.browserAction.onClicked)}`);
+    report(`pageAction.show(): ${await settle(browser.pageAction.show(1))}`);
+    report(`pageAction.isShown(): ${await settle(browser.pageAction.isShown({ tabId: 1 }))}`);
+    report(`pageAction.getTitle(): ${await settle(browser.pageAction.getTitle({ tabId: 1 }))}`);
+    report(`pageAction.onClicked: ${isEvent(browser.pageAction.onClicked)}`);
 
     report(`storage.managed.get(): ${await settle(browser.storage.managed.get())}`);
     report(`storage.managed.onChanged: ${isEvent(browser.storage.managed.onChanged)}`);

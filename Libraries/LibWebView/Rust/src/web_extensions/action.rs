@@ -4,15 +4,23 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The Hub's side of the action API: what a click on the toolbar button of an extension does, as the extension changes
-//! it. Manifest V3 calls the API action, and Manifest V2 calls it browserAction.
+//! The Hub's side of the action API: what the toolbar button of an extension shows, and what a click on it does, as
+//! the extension changes it. Manifest V3 calls the API action, and Manifest V2 calls it browserAction, or pageAction
+//! for a page action, which has no badge and shows only for the tabs that the extension shows it for.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/action
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
 //!
 //! Each value has a global default, which the manifest gives until the extension sets another, and may have a value
 //! for each tab, which a tab keeps until its next navigation to another document.
+//!
+//! Icons come as pixels: the page that calls setIcon() decodes the images of its paths itself, so that the Hub never
+//! decodes the images of an extension. The page also scales each image down to a size that the toolbar can use, and
+//! sends its pixels as hexadecimal, so that the Hub reads little JSON for an icon.
 
 use std::collections::HashMap;
+use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use liburl_rust::{BasicParseOptions, basic_parse};
 use serde_json::{Map, Value, json};
@@ -20,32 +28,75 @@ use serde_json::{Map, Value, json};
 use super::manifest::Manifest;
 use super::popup;
 use super::registry::Extension;
+use super::tabs::bounded_title;
+use super::toolbar;
+use super::ui_text::{self, MAX_BADGE_LENGTH, MAX_TITLE_LENGTH};
 
-/// The name of the API of the extension's toolbar button, if it has one: action in Manifest V3, and browserAction in
-/// Manifest V2.
+/// The widest and the tallest icon that setIcon() takes, in pixels.
+// NB: The page scales the images that it sends to fit twice the toolbar's icons, which is less than this.
+pub const MAX_ICON_SIZE: u32 = 128;
+
+/// The most images of different sizes that one call of setIcon() gives.
+const MAX_ICON_IMAGES: usize = 16;
+
+/// The name of the API of the extension's toolbar button, if it has one: action in Manifest V3, and browserAction or
+/// pageAction in Manifest V2.
 pub fn namespace_of(manifest: &Manifest) -> Option<&'static str> {
-    manifest.browser_action.as_ref()?;
+    let action = manifest.browser_action.as_ref()?;
     Some(if manifest.manifest_version >= 3 {
         "action"
+    } else if action.is_page_action {
+        "pageAction"
     } else {
         "browserAction"
     })
 }
 
+/// An icon that the extension set, as pixels of RGBA, four bytes each, row by row. Its serial tells it apart from
+/// every other icon that any extension set, so that the browser can keep what it makes of it.
+#[derive(Debug, PartialEq)]
+pub struct ActionIcon {
+    pub serial: u64,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+static NEXT_ICON_SERIAL: AtomicU64 = AtomicU64::new(1);
+
 /// The values of the button for a tab, or its global defaults. A value that is not set is that of the global defaults,
 /// or that of the manifest.
 #[derive(Clone, Debug, Default)]
 struct Values {
+    title: Option<String>,
     // The path of the extension URL of the popup, or none for a button without one.
     popup: Option<Option<String>>,
+    badge_text: Option<String>,
+    badge_background_color: Option<[u8; 4]>,
+    badge_text_color: Option<[u8; 4]>,
+    enabled: Option<bool>,
+    icon: Option<Rc<ActionIcon>>,
 }
 
-/// Whether a click on the button opens a popup for a tab.
+/// What the button shows for a tab, and whether a click on it opens a popup.
 #[derive(Debug)]
 pub struct Resolved<'a> {
+    pub title: &'a str,
+    pub badge_text: &'a str,
+    pub badge_background_color: [u8; 4],
+    pub badge_text_color: [u8; 4],
+    pub enabled: bool,
     pub popup_url_path: Option<&'a str>,
     /// Whether the popup is one that the extension set, rather than that of the manifest.
     pub popup_is_set: bool,
+    /// The icon that the extension set, if it set one: otherwise the button shows that of the manifest.
+    pub icon: Option<&'a ActionIcon>,
+}
+
+/// What the button shows, as the UI may show it: its texts are made safe to show, see ui_text.rs.
+pub struct Shown {
+    pub title: String,
+    pub badge_text: String,
 }
 
 /// A request of the action API, with the IDs of the tabs that the extension sees.
@@ -56,7 +107,7 @@ pub struct Request<'a> {
     pub tab_ids: &'a [u64],
 }
 
-/// What a request gives: the result of the call, and whether what the button does may have changed.
+/// What a request gives: the result of the call, and whether what the button shows may have changed.
 #[derive(Debug, PartialEq)]
 pub struct Outcome {
     pub result: Value,
@@ -80,8 +131,11 @@ impl Outcome {
 pub struct ActionState {
     namespace: &'static str,
     base_url: String,
-    // The popup of the manifest.
+    // The title and the popup of the manifest.
+    manifest_title: String,
     manifest_popup: Option<String>,
+    // NB: A page action shows for no tab until the extension shows it.
+    manifest_enabled: bool,
     global: Values,
     tabs: HashMap<u64, Values>,
 }
@@ -96,16 +150,18 @@ fn tab_of(details: Option<&Map<String, Value>>, tab_ids: &[u64]) -> Result<Optio
     }
     match details.get("tabId") {
         None | Some(Value::Null) => Ok(None),
-        Some(tab_id) => {
-            let Some(tab_id) = tab_id.as_u64() else {
-                return Err("The tab ID is not a tab ID".to_owned());
-            };
-            if !tab_ids.contains(&tab_id) {
-                return Err(format!("No tab with ID {tab_id}"));
-            }
-            Ok(Some(tab_id))
-        }
+        Some(tab_id) => tab_id_of(tab_id, tab_ids).map(Some),
     }
+}
+
+fn tab_id_of(value: &Value, tab_ids: &[u64]) -> Result<u64, String> {
+    let Some(tab_id) = value.as_u64() else {
+        return Err("The tab ID is not a tab ID".to_owned());
+    };
+    if !tab_ids.contains(&tab_id) {
+        return Err(format!("No tab with ID {tab_id}"));
+    }
+    Ok(tab_id)
 }
 
 // The details of a setter, which are an object.
@@ -125,6 +181,127 @@ fn optional_details(arguments: &[Value]) -> Result<Option<&Map<String, Value>>, 
     }
 }
 
+// The tab of enable(), disable() and isEnabled(), which take its ID, or details that name it.
+fn tab_of_tab_id_argument(arguments: &[Value], tab_ids: &[u64]) -> Result<Option<u64>, String> {
+    match arguments {
+        [] | [Value::Null] => Ok(None),
+        [Value::Object(details)] => tab_of(Some(details), tab_ids),
+        [tab_id] => tab_id_of(tab_id, tab_ids).map(Some),
+        _ => Err("Wrong number of arguments".to_owned()),
+    }
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserAction/ColorArray
+// NB: The page sends a CSS color as its bytes, as the engine parsed it.
+fn color_of(value: &Value) -> Result<[u8; 4], String> {
+    let color = match value {
+        Value::Array(components) if components.len() == 4 => {
+            let mut color = [0; 4];
+            let all_bytes = components.iter().zip(color.iter_mut()).all(|(component, byte)| {
+                match component.as_u64().and_then(|component| u8::try_from(component).ok()) {
+                    Some(component) => {
+                        *byte = component;
+                        true
+                    }
+                    None => false,
+                }
+            });
+            all_bytes.then_some(color)
+        }
+        _ => None,
+    };
+    color.ok_or_else(|| "The color is not a color".to_owned())
+}
+
+// The icon that the image data gives: its width, its height, and its pixels as hexadecimal of RGBA, four bytes each.
+fn icon_of_image_data(image: &Value) -> Result<ActionIcon, String> {
+    let error = || "The image data is not an image".to_owned();
+    let Value::Object(image) = image else {
+        return Err(error());
+    };
+    let dimension = |name: &str| {
+        image
+            .get(name)
+            .and_then(Value::as_u64)
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|value| (1..=MAX_ICON_SIZE).contains(value))
+    };
+    let (Some(width), Some(height)) = (dimension("width"), dimension("height")) else {
+        return Err(format!("The image is not 1 to {MAX_ICON_SIZE} pixels wide and high"));
+    };
+    let Some(Value::String(data)) = image.get("data") else {
+        return Err(error());
+    };
+    // NB: Neither dimension is larger than MAX_ICON_SIZE, so this cannot overflow.
+    // NB: from_str_radix() takes a sign too, which is no digit.
+    if data.len() != width as usize * height as usize * 8 || !data.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err(error());
+    }
+    let rgba = data
+        .as_bytes()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|digits| {
+            let digits = std::str::from_utf8(digits).ok()?;
+            u8::from_str_radix(digits, 16).ok()
+        })
+        .collect::<Option<Vec<u8>>>()
+        .ok_or_else(error)?;
+    Ok(ActionIcon {
+        serial: NEXT_ICON_SERIAL.fetch_add(1, Ordering::Relaxed),
+        width,
+        height,
+        rgba,
+    })
+}
+
+// The icon of setIcon(), from the images of each size that its imageData gives, as the page decoded them: the
+// smallest that is at least as wide as the toolbar's icons, or else the widest. Gives none for an imageData of null.
+fn icon_of_details(details: &Map<String, Value>) -> Result<Option<ActionIcon>, String> {
+    // NB: The page loads and decodes the images of paths, and sends their pixels.
+    if details.contains_key("path") {
+        return Err("The icon's path was not loaded".to_owned());
+    }
+    let images = match details.get("imageData") {
+        Some(Value::Null) => return Ok(None),
+        Some(Value::Object(images)) if !images.is_empty() => images,
+        _ => return Err("Either the path or imageData property must be specified".to_owned()),
+    };
+    if images.len() > MAX_ICON_IMAGES {
+        return Err(format!("The icon has more than {MAX_ICON_IMAGES} sizes"));
+    }
+    let mut icons = images.values().map(icon_of_image_data).collect::<Result<Vec<_>, _>>()?;
+    let index = icons
+        .iter()
+        .enumerate()
+        .filter(|(_, icon)| icon.width >= toolbar::TOOLBAR_ICON_SIZE)
+        .min_by_key(|(_, icon)| icon.width)
+        .or_else(|| icons.iter().enumerate().max_by_key(|(_, icon)| icon.width))
+        .map(|(index, _)| index)
+        .ok_or_else(|| "The icon has no image".to_owned())?;
+    Ok(Some(icons.swap_remove(index)))
+}
+
+// The value of the property of the details, which is null or missing to unset it, or else what `read` gives for it.
+fn optional_value<T>(
+    details: &Map<String, Value>,
+    name: &str,
+    read: impl FnOnce(&Value) -> Result<T, String>,
+) -> Result<Option<T>, String> {
+    match details.get(name) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value).map(Some),
+    }
+}
+
+fn string_of(value: &Value, name: &str) -> Result<String, String> {
+    value
+        .as_str()
+        .map(|string| bounded_title(string).to_owned())
+        .ok_or_else(|| format!("The {name} is not a string"))
+}
+
 impl ActionState {
     /// The state of the toolbar button of the extension, if it has one.
     pub fn new(extension: &Extension) -> Option<Self> {
@@ -132,7 +309,9 @@ impl ActionState {
         Some(Self {
             namespace,
             base_url: extension.base_url(),
+            manifest_title: toolbar::action_title(&extension.manifest, extension.display_name()),
             manifest_popup: popup::popup_url_path(extension).ok(),
+            manifest_enabled: namespace != "pageAction",
             global: Values::default(),
             tabs: HashMap::new(),
         })
@@ -175,13 +354,54 @@ impl ActionState {
         popup::popup_file_url_path(extension, path).map_err(|error| error.to_string())
     }
 
-    /// What a click on the button does for the tab, or for any tab without values of its own.
+    /// What the button shows for the tab, or for any tab without values of its own.
     pub fn resolved(&self, tab_id: Option<u64>) -> Resolved<'_> {
-        let popup = self.value(tab_id, |values| values.popup.as_ref());
         Resolved {
-            popup_url_path: popup.map_or(self.manifest_popup.as_deref(), Option::as_deref),
-            popup_is_set: popup.is_some(),
+            title: self
+                .value(tab_id, |values| values.title.as_ref())
+                .map_or(self.manifest_title.as_str(), String::as_str),
+            badge_text: self
+                .value(tab_id, |values| values.badge_text.as_ref())
+                .map_or("", String::as_str),
+            badge_background_color: self
+                .value(tab_id, |values| values.badge_background_color.as_ref())
+                .copied()
+                .unwrap_or_default(),
+            badge_text_color: self
+                .value(tab_id, |values| values.badge_text_color.as_ref())
+                .copied()
+                .unwrap_or_default(),
+            enabled: self
+                .value(tab_id, |values| values.enabled.as_ref())
+                .copied()
+                .unwrap_or(self.manifest_enabled),
+            popup_url_path: self
+                .value(tab_id, |values| values.popup.as_ref())
+                .map_or(self.manifest_popup.as_deref(), Option::as_deref),
+            popup_is_set: self.value(tab_id, |values| values.popup.as_ref()).is_some(),
+            icon: self.value(tab_id, |values| values.icon.as_ref()).map(Rc::as_ref),
         }
+    }
+
+    /// The texts of the button for the tab, as the UI may show them. A title that shows as nothing is the manifest's.
+    pub fn shown(&self, tab_id: Option<u64>) -> Shown {
+        let resolved = self.resolved(tab_id);
+        let title = ui_text::sanitize_ui_text(resolved.title, MAX_TITLE_LENGTH);
+        Shown {
+            title: if title.is_empty() {
+                self.manifest_title.clone()
+            } else {
+                title
+            },
+            badge_text: ui_text::sanitize_ui_text(resolved.badge_text, MAX_BADGE_LENGTH),
+        }
+    }
+
+    /// The tabs that have values of their own, in the order of their IDs.
+    pub fn tabs_with_values(&self) -> Vec<u64> {
+        let mut tab_ids: Vec<u64> = self.tabs.keys().copied().collect();
+        tab_ids.sort_unstable();
+        tab_ids
     }
 
     /// Forgets the values of the tab, as it navigates to another document or closes. Returns whether it had any.
@@ -206,28 +426,96 @@ impl ActionState {
         if namespace != self.namespace {
             return Err(format!("The extension has no {namespace} API"));
         }
+        // NB: A page action has no badge, and is shown or hidden rather than enabled or disabled.
+        let function = match (namespace, function) {
+            ("pageAction", "show") => "enable",
+            ("pageAction", "hide") => "disable",
+            ("pageAction", "isShown") => "isEnabled",
+            (
+                "pageAction",
+                "enable"
+                | "disable"
+                | "isEnabled"
+                | "getBadgeText"
+                | "setBadgeText"
+                | "getBadgeBackgroundColor"
+                | "setBadgeBackgroundColor"
+                | "getBadgeTextColor"
+                | "setBadgeTextColor",
+            ) => return Err(format!("{function}() is not supported")),
+            _ => function,
+        };
         match function {
-            "getPopup" => {
+            "getTitle" | "getBadgeText" | "getBadgeBackgroundColor" | "getBadgeTextColor" | "getPopup" => {
                 let tab_id = tab_of(optional_details(arguments)?, tab_ids)?;
                 let resolved = self.resolved(tab_id);
-                Ok(Outcome::unchanged(json!(self.popup_url(resolved.popup_url_path))))
+                let result = match function {
+                    "getTitle" => json!(resolved.title),
+                    "getBadgeText" => json!(resolved.badge_text),
+                    "getBadgeBackgroundColor" => json!(resolved.badge_background_color),
+                    "getBadgeTextColor" => json!(resolved.badge_text_color),
+                    _ => json!(self.popup_url(resolved.popup_url_path)),
+                };
+                Ok(Outcome::unchanged(result))
+            }
+            "isEnabled" => {
+                let tab_id = tab_of_tab_id_argument(arguments, tab_ids)?;
+                Ok(Outcome::unchanged(json!(self.resolved(tab_id).enabled)))
+            }
+            "enable" | "disable" => {
+                let tab_id = tab_of_tab_id_argument(arguments, tab_ids)?;
+                self.values_mut(tab_id).enabled = Some(function == "enable");
+                Ok(Outcome::changed())
+            }
+            "setTitle" => {
+                let details = required_details(arguments)?;
+                let tab_id = tab_of(Some(details), tab_ids)?;
+                let title = optional_value(details, "title", |value| string_of(value, "title"))?;
+                self.values_mut(tab_id).title = title;
+                Ok(Outcome::changed())
+            }
+            "setBadgeText" => {
+                let details = required_details(arguments)?;
+                let tab_id = tab_of(Some(details), tab_ids)?;
+                let text = optional_value(details, "text", |value| string_of(value, "text"))?;
+                self.values_mut(tab_id).badge_text = text;
+                Ok(Outcome::changed())
+            }
+            "setBadgeBackgroundColor" | "setBadgeTextColor" => {
+                let details = required_details(arguments)?;
+                let tab_id = tab_of(Some(details), tab_ids)?;
+                let color = optional_value(details, "color", color_of)?;
+                let values = self.values_mut(tab_id);
+                if function == "setBadgeBackgroundColor" {
+                    values.badge_background_color = color;
+                } else {
+                    // NB: Text that cannot be seen is no text color.
+                    if color.is_some_and(|color| color[3] == 0) {
+                        return Err("The color is not a color".to_owned());
+                    }
+                    values.badge_text_color = color;
+                }
+                Ok(Outcome::changed())
             }
             "setPopup" => {
                 let details = required_details(arguments)?;
                 let tab_id = tab_of(Some(details), tab_ids)?;
-                let popup = match details.get("popup") {
-                    None | Some(Value::Null) => None,
-                    Some(value) => {
-                        let path = value.as_str().ok_or_else(|| "The popup is not a string".to_owned())?;
-                        // NB: An empty popup is none, so that a click fires onClicked.
-                        if path.is_empty() {
-                            Some(None)
-                        } else {
-                            Some(Some(self.popup_url_path_of(extension, path)?))
-                        }
+                let popup = optional_value(details, "popup", |value| {
+                    let path = value.as_str().ok_or_else(|| "The popup is not a string".to_owned())?;
+                    // NB: An empty popup is none, so that a click fires onClicked.
+                    if path.is_empty() {
+                        return Ok(None);
                     }
-                };
+                    self.popup_url_path_of(extension, path).map(Some)
+                })?;
                 self.values_mut(tab_id).popup = popup;
+                Ok(Outcome::changed())
+            }
+            "setIcon" => {
+                let details = required_details(arguments)?;
+                let tab_id = tab_of(Some(details), tab_ids)?;
+                let icon = icon_of_details(details)?;
+                self.values_mut(tab_id).icon = icon.map(Rc::new);
                 Ok(Outcome::changed())
             }
             _ => Err(format!("{function}() is not supported")),
@@ -279,6 +567,100 @@ mod tests {
     }
 
     #[test]
+    fn tab_values_override_global_values_until_cleared() {
+        let (extension, _directory) = load(MANIFEST);
+        let mut state = ActionState::new(&extension).unwrap();
+        assert_eq!(
+            call(&mut state, &extension, "getTitle", json!([{}])),
+            Ok(json!("Title"))
+        );
+        call(&mut state, &extension, "setTitle", json!([{ "title": "Global" }])).unwrap();
+        call(
+            &mut state,
+            &extension,
+            "setTitle",
+            json!([{ "title": "Tab", "tabId": 1 }]),
+        )
+        .unwrap();
+        assert_eq!(
+            call(&mut state, &extension, "getTitle", json!([{ "tabId": 1 }])),
+            Ok(json!("Tab"))
+        );
+        assert_eq!(
+            call(&mut state, &extension, "getTitle", json!([{ "tabId": 2 }])),
+            Ok(json!("Global"))
+        );
+        assert_eq!(state.tabs_with_values(), [1]);
+        assert!(state.clear_tab(1));
+        assert!(!state.clear_tab(1));
+        assert_eq!(
+            call(&mut state, &extension, "getTitle", json!([{ "tabId": 1 }])),
+            Ok(json!("Global"))
+        );
+        call(&mut state, &extension, "setTitle", json!([{ "title": null }])).unwrap();
+        assert_eq!(call(&mut state, &extension, "getTitle", json!([])), Ok(json!("Title")));
+    }
+
+    #[test]
+    fn refuses_tabs_that_the_extension_does_not_see_and_windows() {
+        let (extension, _directory) = load(MANIFEST);
+        let mut state = ActionState::new(&extension).unwrap();
+        assert_eq!(
+            call(
+                &mut state,
+                &extension,
+                "setBadgeText",
+                json!([{ "text": "1", "tabId": 3 }])
+            ),
+            Err("No tab with ID 3".to_owned())
+        );
+        assert_eq!(
+            call(&mut state, &extension, "getBadgeText", json!([{ "windowId": 1 }])),
+            Err("windowId is not supported".to_owned())
+        );
+        assert_eq!(
+            call(&mut state, &extension, "disable", json!([3])),
+            Err("No tab with ID 3".to_owned())
+        );
+    }
+
+    #[test]
+    fn badge_colors_are_arrays_of_bytes() {
+        let (extension, _directory) = load(MANIFEST);
+        let mut state = ActionState::new(&extension).unwrap();
+        let get = |state: &mut ActionState| call(state, &extension, "getBadgeBackgroundColor", json!([{}]));
+        assert_eq!(get(&mut state), Ok(json!([0, 0, 0, 0])));
+        call(
+            &mut state,
+            &extension,
+            "setBadgeBackgroundColor",
+            json!([{ "color": [1, 2, 3, 255] }]),
+        )
+        .unwrap();
+        assert_eq!(get(&mut state), Ok(json!([1, 2, 3, 255])));
+        for color in [json!([1, 2, 3]), json!([1, 2, 3, 256]), json!("red"), json!({})] {
+            assert_eq!(
+                call(
+                    &mut state,
+                    &extension,
+                    "setBadgeBackgroundColor",
+                    json!([{ "color": color }])
+                ),
+                Err("The color is not a color".to_owned())
+            );
+        }
+        assert_eq!(
+            call(
+                &mut state,
+                &extension,
+                "setBadgeTextColor",
+                json!([{ "color": [1, 2, 3, 0] }])
+            ),
+            Err("The color is not a color".to_owned())
+        );
+    }
+
+    #[test]
     fn popup_names_a_file_of_the_extension_or_none() {
         let (extension, _directory) = load(MANIFEST);
         let mut state = ActionState::new(&extension).unwrap();
@@ -320,7 +702,7 @@ mod tests {
     }
 
     #[test]
-    fn tab_values_override_global_values_until_cleared() {
+    fn popups_of_tabs_override_the_global_popup_until_cleared() {
         let (extension, _directory) = load(MANIFEST);
         let mut state = ActionState::new(&extension).unwrap();
         let base_url = extension.base_url();
@@ -354,16 +736,117 @@ mod tests {
     }
 
     #[test]
-    fn refuses_tabs_that_the_extension_does_not_see_and_windows() {
+    fn icon_is_the_image_closest_to_the_toolbar_size() {
         let (extension, _directory) = load(MANIFEST);
         let mut state = ActionState::new(&extension).unwrap();
+        let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let image =
+            |size: u32| json!({ "width": size, "height": size, "data": hex(&vec![7; (size * size * 4) as usize]) });
+        call(
+            &mut state,
+            &extension,
+            "setIcon",
+            json!([{ "imageData": { "16": image(16), "48": image(48), "64": image(64) }, "tabId": 1 }]),
+        )
+        .unwrap();
+        let icon = state.resolved(Some(1)).icon.unwrap();
+        assert_eq!((icon.width, icon.height, icon.rgba.len()), (48, 48, 48 * 48 * 4));
+        assert!(state.resolved(Some(2)).icon.is_none());
+
+        let too_large = image(MAX_ICON_SIZE + 1);
+        let wrong_length = json!({ "width": 2, "height": 2, "data": hex(&[0; 15]) });
+        let not_hex = json!({ "width": 1, "height": 1, "data": "+1020304" });
+        let numbers = json!({ "width": 1, "height": 1, "data": [0, 0, 0, 255] });
+        for image_data in [
+            json!({ "1": too_large }),
+            json!({ "2": wrong_length }),
+            json!({ "1": not_hex }),
+            json!({ "1": numbers }),
+            json!({}),
+        ] {
+            assert!(call(&mut state, &extension, "setIcon", json!([{ "imageData": image_data }])).is_err());
+        }
+        assert!(call(&mut state, &extension, "setIcon", json!([{ "path": "icon.png" }])).is_err());
+        call(
+            &mut state,
+            &extension,
+            "setIcon",
+            json!([{ "imageData": null, "tabId": 1 }]),
+        )
+        .unwrap();
+        assert!(state.resolved(Some(1)).icon.is_none());
+    }
+
+    #[test]
+    fn shown_texts_are_safe_and_short() {
+        let (extension, _directory) = load(MANIFEST);
+        let mut state = ActionState::new(&extension).unwrap();
+        call(
+            &mut state,
+            &extension,
+            "setBadgeText",
+            json!([{ "text": "123456789\u{202E}" }]),
+        )
+        .unwrap();
+        call(&mut state, &extension, "setTitle", json!([{ "title": "\u{200B}" }])).unwrap();
+        let shown = state.shown(None);
+        assert_eq!(shown.badge_text, "1234567…");
+        assert_eq!(shown.title, "Title");
         assert_eq!(
-            call(&mut state, &extension, "setPopup", json!([{ "popup": "", "tabId": 3 }])),
-            Err("No tab with ID 3".to_owned())
+            call(&mut state, &extension, "getBadgeText", json!([{}])),
+            Ok(json!("123456789\u{202E}"))
+        );
+    }
+
+    #[test]
+    fn a_page_action_shows_for_the_tabs_that_the_extension_shows_it_for() {
+        let (extension, _directory) = load(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "page_action": { "default_title": "Page" } }"#,
+        );
+        assert_eq!(namespace_of(&extension.manifest), Some("pageAction"));
+        let mut state = ActionState::new(&extension).unwrap();
+        assert_eq!(
+            call(&mut state, &extension, "isShown", json!([{ "tabId": 1 }])),
+            Ok(json!(false))
+        );
+        call(&mut state, &extension, "show", json!([1])).unwrap();
+        assert_eq!(
+            call(&mut state, &extension, "isShown", json!([{ "tabId": 1 }])),
+            Ok(json!(true))
+        );
+        assert!(!state.resolved(Some(2)).enabled);
+        assert_eq!(
+            call(&mut state, &extension, "getTitle", json!([{ "tabId": 1 }])),
+            Ok(json!("Page"))
+        );
+        assert!(call(&mut state, &extension, "setBadgeText", json!([{ "text": "1" }])).is_err());
+        assert!(call(&mut state, &extension, "enable", json!([1])).is_err());
+        let wrong_namespace = state.handle(
+            &extension,
+            Request {
+                namespace: "browserAction",
+                function: "getTitle",
+                arguments: &[],
+                tab_ids: &[1],
+            },
         );
         assert_eq!(
-            call(&mut state, &extension, "getPopup", json!([{ "windowId": 1 }])),
-            Err("windowId is not supported".to_owned())
+            wrong_namespace,
+            Err("The extension has no browserAction API".to_owned())
         );
+    }
+
+    #[test]
+    fn enabled_is_per_tab() {
+        let (extension, _directory) = load(MANIFEST);
+        let mut state = ActionState::new(&extension).unwrap();
+        call(&mut state, &extension, "disable", json!([1])).unwrap();
+        assert_eq!(
+            call(&mut state, &extension, "isEnabled", json!([{ "tabId": 1 }])),
+            Ok(json!(false))
+        );
+        assert_eq!(call(&mut state, &extension, "isEnabled", json!([2])), Ok(json!(true)));
+        call(&mut state, &extension, "disable", json!([])).unwrap();
+        assert_eq!(call(&mut state, &extension, "isEnabled", json!([])), Ok(json!(false)));
     }
 }

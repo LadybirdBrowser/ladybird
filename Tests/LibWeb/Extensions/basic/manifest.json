@@ -28,6 +28,9 @@
     "background": {
         "scripts": ["background.js"]
     },
+    "page_action": {
+        "default_title": "Basic page"
+    },
     "browser_action": {
         "default_title": "Basic",
         "default_popup": "popup/popup.html?from=manifest"

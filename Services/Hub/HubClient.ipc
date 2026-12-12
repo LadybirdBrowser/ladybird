@@ -123,16 +123,37 @@ struct Hub::DownloadState {
     Vector<WebView::FileDownloader::SegmentProgress> segments;
 }
 
-// The toolbar button of an extension, with the extension's name as the UI may show it.
-struct Hub::ExtensionAction {
-    String extension_id;
-    String display_name;
+// What the toolbar button of an extension shows, with its texts as the UI may show them.
+struct Hub::ExtensionActionState {
     // The tooltip of the button.
     String title;
     // The icon of the button, once it is decoded, if the extension has one.
     Optional<Gfx::ShareableBitmap> icon;
+    // The text of the badge over the icon, if any, and its colors. A transparent color is the UI's own.
+    String badge_text;
+    Gfx::Color badge_background_color;
+    Gfx::Color badge_text_color;
+    // Whether a click on the button does anything.
+    bool enabled;
+}
+
+// What the toolbar button of an extension shows for a tab, as the extension set it.
+struct Hub::ExtensionActionTab {
+    u64 tab_id;
+    Hub::ExtensionActionState state;
+}
+
+// The toolbar button of an extension, with the extension's name as the UI may show it.
+struct Hub::ExtensionAction {
+    String extension_id;
+    String display_name;
+    // What the button shows for any tab that is not one of the tabs.
+    Hub::ExtensionActionState state;
+    Vector<Hub::ExtensionActionTab> tabs;
     // Whether the button shows in the toolbar, rather than only in the extensions menu.
     bool pinned;
+    // Whether the button is a page action, which shows only for the tabs that it is enabled for.
+    bool is_page_action;
 }
 
 // A group of what an extension may do, with its heading. See LibWebView/ExtensionRegistry.h.

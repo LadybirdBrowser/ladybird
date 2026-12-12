@@ -15,6 +15,7 @@
 #include <LibWebView/CanonicalNavigable.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -264,6 +265,8 @@ static void when_active(ViewImplementation& view, Function<void(ViewImplementati
 void view_did_become_active(ViewImplementation const& view)
 {
     settle_awaited_activations(view);
+    if (s_an_extension_is_loaded)
+        ExtensionActions::tab_did_become_shown(view.view_id());
     if (!s_an_extension_is_loaded || !tab_states().contains(view.view_id()))
         return;
     auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"windowId\":{}}}]", view.view_id(), window_id));

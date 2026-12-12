@@ -9,6 +9,65 @@ const describe = async promise => {
 };
 
 const commands = {
+    async values(tabId) {
+        const lines = [];
+        lines.push(`title: ${await describe(browser.action.getTitle({}))}`);
+        await browser.action.setTitle({ title: "Global" });
+        await browser.action.setTitle({ title: "Tab", tabId });
+        lines.push(`title of the tab: ${await describe(browser.action.getTitle({ tabId }))}`);
+        lines.push(`global title: ${await describe(browser.action.getTitle({}))}`);
+        await browser.action.setBadgeText({ text: "7", tabId });
+        await browser.action.setBadgeBackgroundColor({ color: "#ff0000", tabId });
+        await browser.action.setBadgeTextColor({ color: [1, 2, 3, 255], tabId });
+        lines.push(`badge: ${await describe(browser.action.getBadgeText({ tabId }))}`);
+        lines.push(
+            `badge colors: ${await describe(browser.action.getBadgeBackgroundColor({ tabId }))}, ${await describe(browser.action.getBadgeTextColor({ tabId }))}`
+        );
+        lines.push(`not a color: ${await describe(browser.action.setBadgeBackgroundColor({ color: "nope" }))}`);
+        lines.push(`user settings: ${await describe(browser.action.getUserSettings())}`);
+        await browser.action.disable(tabId);
+        lines.push(
+            `enabled: ${await describe(browser.action.isEnabled(tabId))}, ${await describe(browser.action.isEnabled({}))}`
+        );
+        return lines;
+    },
+    async enable(tabId) {
+        await browser.action.enable(tabId);
+        return [];
+    },
+    async "badge color"(tabId) {
+        const lines = [];
+        for (const color of ["rgb(255 0 0)", "rgba(0, 0, 255, 0.5)", "transparent", "nope"]) {
+            const set = await describe(browser.action.setBadgeBackgroundColor({ color, tabId }));
+            lines.push(`${color}: ${set}, ${await describe(browser.action.getBadgeBackgroundColor({ tabId }))}`);
+        }
+        return lines;
+    },
+    async "image data icon"(tabId) {
+        const imageData = new ImageData(
+            new Uint8ClampedArray([0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]),
+            2,
+            2
+        );
+        return [`set: ${await describe(browser.action.setIcon({ imageData, tabId }))}`];
+    },
+    async "large icon"(tabId) {
+        const imageData = new ImageData(200, 100);
+        imageData.data.fill(255);
+        return [`set: ${await describe(browser.action.setIcon({ imageData, tabId }))}`];
+    },
+    async "reset icon"(tabId) {
+        return [
+            `null: ${await describe(browser.action.setIcon({ imageData: null, tabId }))}`,
+            `empty: ${await describe(browser.action.setIcon({ tabId }))}`,
+        ];
+    },
+    async "path icon"(tabId) {
+        return [
+            `set: ${await describe(browser.action.setIcon({ path: { 16: "icon.png" }, tabId }))}`,
+            `outside: ${await describe(browser.action.setIcon({ path: "https://example.com/icon.png", tabId }))}`,
+        ];
+    },
     async listen(tabId) {
         browser.action.onClicked.addListener((tab, info) =>
             parent.postMessage({ clicked: `tab ${tab.id === tabId}, button ${info.button}` }, "*")

@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Badge.h>
 #include <AK/ByteBuffer.h>
 #include <AK/ByteString.h>
@@ -89,12 +90,24 @@ struct ExtensionActionAnswer {
     String value;
 };
 
-// What a click on the toolbar button of an extension does for a tab.
+// What the toolbar button of an extension shows for a tab. Its texts are as the UI may show them, and its colors are
+// RGBA.
 struct ExtensionActionState {
+    String title;
+    String badge_text;
+    Array<u8, 4> badge_background_color {};
+    Array<u8, 4> badge_text_color {};
+    bool enabled { true };
     // The path of the extension URL of the popup that a click opens, if one does.
     Optional<String> popup_url_path;
     // Whether the popup is one that the extension set, rather than that of the manifest.
     bool popup_is_set { false };
+    // The icon that the extension set, if it set one, with the serial that tells it apart from any other, and its
+    // pixels as RGBA.
+    u64 icon_serial { 0 };
+    u32 icon_width { 0 };
+    u32 icon_height { 0 };
+    ByteBuffer icon_rgba;
 };
 
 // A navigation, or a change of a frame's document, that the webNavigation listeners of extensions may see.
@@ -260,8 +273,6 @@ public:
 
     // Whether the extension has a button in the toolbar, as browser_action in its manifest asks for.
     bool has_browser_action() const { return m_has_browser_action; }
-    // The tooltip of the extension's toolbar button.
-    String const& action_title() const { return m_action_title; }
     // The path of the extension URL of the icon of the extension's toolbar button, if it has one.
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
@@ -273,9 +284,11 @@ public:
     ExtensionActionAnswer handle_action_request(StringView namespace_name, StringView function_name, StringView arguments_json, ReadonlySpan<u64> tab_ids);
     // The name of the API of the extension's toolbar button, if it has one: action, browserAction or pageAction.
     Optional<String> action_namespace() const;
-    // What a click on the extension's toolbar button does for the tab, or for any tab without values of its own.
+    // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
-    // Forgets what the extension set its toolbar button to do for the tab. Returns whether it set anything.
+    // The tabs for which the extension's toolbar button has values of its own.
+    Vector<u64> action_tabs() const;
+    // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.
     bool clear_action_tab(u64 tab_id);
 
     // The longest file of an extension that the browser reads.
@@ -393,7 +406,6 @@ private:
     u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
-    String m_action_title;
     Optional<String> m_action_icon_url_path;
     OwnPtr<ExtensionBackgroundPage> m_background_page;
     String m_api_bootstrap_json;

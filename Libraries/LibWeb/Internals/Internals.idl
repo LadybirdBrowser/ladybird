@@ -429,6 +429,8 @@ interface Internals {
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
     Promise<DOMString> clickExtensionAction(DOMString id);
+    // Resolves with what the toolbar button of the extension with the ID shows for the tab of this page, as JSON.
+    Promise<DOMString> extensionActionState(DOMString id);
     // Resolves with the empty string once the background page of the loaded extension with the ID has loaded, or with
     // why it will not.
     Promise<DOMString> extensionBackgroundPageLoaded(DOMString id);

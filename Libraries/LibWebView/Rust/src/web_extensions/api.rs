@@ -39,8 +39,12 @@ const MAX_ALARMS_ARGUMENTS_LENGTH: usize = 16 * 1024;
 /// The longest JSON of the arguments of runtime.connect() and tabs.connect(), whose port has a name.
 const MAX_CONNECT_ARGUMENTS_LENGTH: usize = 64 * 1024;
 
-/// The longest JSON of the arguments of the functions of the action API that take a path.
+/// The longest JSON of the arguments of the functions of the action API that take a text, such as a title.
 const MAX_ACTION_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
+/// The longest JSON of the arguments of setIcon() of the action API, whose images of each size come as their pixels in
+/// hexadecimal: room for 16 images of the largest size that it takes.
+const MAX_SET_ICON_ARGUMENTS_LENGTH: usize = 3 * 1024 * 1024;
 
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
@@ -236,8 +240,26 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
-        ("action" | "browserAction", "setPopup") => Some(MAX_ACTION_ARGUMENTS_LENGTH),
-        ("action" | "browserAction", "getPopup") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("action" | "browserAction" | "pageAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
+        (
+            "action" | "browserAction" | "pageAction",
+            "setTitle" | "setBadgeText" | "setBadgeBackgroundColor" | "setBadgeTextColor" | "setPopup",
+        ) => Some(MAX_ACTION_ARGUMENTS_LENGTH),
+        (
+            "action" | "browserAction" | "pageAction",
+            "getTitle"
+            | "getBadgeText"
+            | "getBadgeBackgroundColor"
+            | "getBadgeTextColor"
+            | "getPopup"
+            | "enable"
+            | "disable"
+            | "isEnabled"
+            | "show"
+            | "hide"
+            | "isShown"
+            | "getUserSettings",
+        ) => Some(SMALL_ARGUMENTS_LENGTH),
         _ => None,
     }
 }

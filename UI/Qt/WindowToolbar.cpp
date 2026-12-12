@@ -1873,9 +1873,12 @@ void WindowToolbar::bind(Tab* tab)
         m_reload_button->show_loading_at_once(false);
         if (tab)
             QObject::connect(tab, &Tab::loaded, this, [this, tab] { show_tab(*tab); }, Qt::SingleShotConnection);
+        update_extensions_button();
         return;
     }
     show_tab(*tab);
+    // NB: The toolbar buttons of extensions show what they show for the tab.
+    update_extensions_button();
 }
 
 void WindowToolbar::show_tab(Tab& tab)
@@ -2239,36 +2242,63 @@ void WindowToolbar::update_extensions_button()
             m_extension_popover->close();
     }
 
-    for (auto* button : m_extension_buttons)
-        button->deleteLater();
-    m_extension_buttons.clear();
-
     // FIXME: Let the user allow an extension to run in private windows. Until then, none does, so the buttons of a
     //        private window are disabled.
     auto in_private_window = m_is_private == WebView::IsPrivate::Yes;
     auto activity = ChromeStyle::window_activity(*this);
-    auto* bar_layout = static_cast<QHBoxLayout*>(m_extension_buttons_bar->layout());
+    auto tab_id = m_tab && m_tab->is_loaded() ? Optional<u64> { m_tab->view().view_id() } : Optional<u64> {};
+    Vector<Hub::ExtensionAction const*> pinned;
     for (auto const& action : actions) {
-        if (!action.pinned)
-            continue;
-        auto* button = new ToolbarButton(m_extension_buttons_bar);
-        auto icon = icon_of_extension_action(action);
+        // NB: A page action shows only for the tabs that the extension shows it for, and a disabled browser action
+        //     shows greyed out.
+        if (action.pinned && (!action.is_page_action || extension_action_state(action, tab_id).enabled))
+            pinned.append(&action);
+    }
+    auto show_state = [&](QToolButton& button, Hub::ExtensionAction const& action) {
+        auto const& state = extension_action_state(action, tab_id);
+        auto icon = icon_of_extension_action(state);
         if (icon.isNull())
             icon = create_chrome_icon(ChromeIcon::Extensions, Theme::chrome_palette(*this), activity, TOOLBAR_ICON_SIZE);
-        button->setIcon(icon);
-        button->setToolTip(qstring_from_ak_string(action.title));
-        button->setAccessibleName(qstring_from_ak_string(action.display_name));
+        // NB: A button that the extension disabled for the tab shows so, but stays enabled for its context menu.
+        if (!state.enabled)
+            icon = QIcon(icon.pixmap(TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE, QIcon::Disabled));
+        button.setIcon(icon_with_extension_badge(icon, state, TOOLBAR_ICON_SIZE, palette()));
+        button.setToolTip(qstring_from_ak_string(state.title));
+        button.setAccessibleName(qstring_from_ak_string(action.display_name));
         // NB: The button stays checked while the popup of its extension is open.
+        button.setChecked(m_extension_popover && m_extension_popover->isVisible() && m_extension_popover_extension_id == action.extension_id);
+        button.setEnabled(!in_private_window);
+    };
+
+    // NB: The buttons that are there already show what changed, so that a button that the user presses is not replaced
+    //     under the pointer. Only a change in which buttons there are, or in their order, makes them again.
+    auto has_same_buttons = m_extension_buttons.size() == pinned.size();
+    for (size_t i = 0; has_same_buttons && i < pinned.size(); ++i)
+        has_same_buttons = m_extension_buttons[i]->property("extensionId").toString() == qstring_from_ak_string(pinned[i]->extension_id);
+    if (has_same_buttons) {
+        for (size_t i = 0; i < pinned.size(); ++i)
+            show_state(*m_extension_buttons[i], *pinned[i]);
+        m_extension_buttons_bar->setVisible(!m_extension_buttons.is_empty());
+        return;
+    }
+
+    for (auto* button : m_extension_buttons)
+        button->deleteLater();
+    m_extension_buttons.clear();
+
+    auto* bar_layout = static_cast<QHBoxLayout*>(m_extension_buttons_bar->layout());
+    for (auto const* pinned_action : pinned) {
+        auto const& action = *pinned_action;
+        auto* button = new ToolbarButton(m_extension_buttons_bar);
         button->setCheckable(true);
-        button->setChecked(m_extension_popover && m_extension_popover->isVisible() && m_extension_popover_extension_id == action.extension_id);
         button->setAutoRaise(true);
         button->setFocusPolicy(Qt::NoFocus);
         button->setIconSize({ TOOLBAR_ICON_SIZE, TOOLBAR_ICON_SIZE });
         button->set_size(TOOLBAR_BUTTON_SIZE);
         button->setAttribute(Qt::WA_LayoutUsesWidgetRect);
         // FIXME: Give the toolbar button of an extension a keyboard shortcut.
-        button->setEnabled(!in_private_window);
         button->setProperty("extensionId", qstring_from_ak_string(action.extension_id));
+        show_state(*button, action);
         QObject::connect(button, &QToolButton::clicked, this, [this, button, extension_id = action.extension_id] {
             // NB: The Hub decides what the click does: it opens the popup that is in effect for the tab, or tells the
             //     extension of the click.
@@ -2318,7 +2348,7 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
 
 // A row of the extensions menu: the extension, which a click on runs as one on its toolbar button, and a button that puts
 // it in the toolbar.
-static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, bool can_open, Function<void()> on_open, Function<void()> on_pin)
+static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const& action, Hub::ExtensionActionState const& state, bool can_open, Function<void()> on_open, Function<void()> on_pin)
 {
     auto* row_action = new QWidgetAction(&menu);
     auto* row = new QWidget(&menu);
@@ -2330,10 +2360,10 @@ static QWidgetAction* extension_menu_row(QMenu& menu, Hub::ExtensionAction const
     open_button->setAutoRaise(true);
     open_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     open_button->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
-    open_button->setIcon(icon_of_extension_action(action));
+    open_button->setIcon(icon_of_extension_action(state));
     // NB: A button takes '&' as the start of a shortcut, so the name escapes it to show as written.
     open_button->setText(escape_ampersands(qstring_from_ak_string(action.display_name)));
-    open_button->setToolTip(qstring_from_ak_string(action.title));
+    open_button->setToolTip(qstring_from_ak_string(state.title));
     open_button->setEnabled(can_open);
     QObject::connect(open_button, &QToolButton::clicked, &menu, [&menu, on_open = move(on_open)] {
         menu.close();
@@ -2366,13 +2396,17 @@ void WindowToolbar::show_extensions_menu()
         m_extensions_menu->addSeparator();
     }
     bool has_rows = false;
+    auto tab_id = m_tab && m_tab->is_loaded() ? Optional<u64> { m_tab->view().view_id() } : Optional<u64> {};
     for (auto const& action : extension_actions()) {
         if (action.pinned)
             continue;
-        auto can_open = !in_private_window;
+        auto const& state = extension_action_state(action, tab_id);
+        if (action.is_page_action && !state.enabled)
+            continue;
+        auto can_open = state.enabled && !in_private_window;
         auto open = [this, extension_id = action.extension_id] { click_extension_action(extension_id); };
         auto pin = [extension_id = action.extension_id] { HubConnection::the().async_set_extension_pinned(extension_id, true); };
-        m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, can_open, AK::move(open), AK::move(pin)));
+        m_extensions_menu->addAction(extension_menu_row(*m_extensions_menu, action, state, can_open, AK::move(open), AK::move(pin)));
         has_rows = true;
     }
     if (has_rows)
