@@ -131,7 +131,7 @@ fn one_layer(
     PlannedLayers {
         stack: LayerStack::one_layer_replaying_whole_list(
             inputs.viewport_rect,
-            inputs.list.whole_span(),
+            inputs.list.run_count(),
             Some(why_list_is_one_layer),
             layering_obstacles,
         ),
@@ -280,6 +280,16 @@ impl InputsOfLayerPlan {
 
     pub fn list(&self) -> &Arc<DisplayListStorage> {
         &self.list
+    }
+
+    /// The nodes whose scroll offsets affect the plan, in tree index order.
+    pub fn nodes_whose_scroll_offset_plan_reads(&self) -> impl Iterator<Item = u32> {
+        self.anchors_of_tree
+            .leaves_out_scroll_offset_of_node
+            .iter()
+            .enumerate()
+            .filter(|&(_, &leaves_out)| !leaves_out)
+            .map(|(index, _)| index as u32)
     }
 
     /// Compares the offsets a plan would read without allocating another input snapshot.

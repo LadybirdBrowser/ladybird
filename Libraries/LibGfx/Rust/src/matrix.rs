@@ -401,6 +401,7 @@ impl FloatMatrix4x4 {
         self.generic().map_vector4(vector)
     }
 
+    #[inline]
     pub fn is_2d_affine(self) -> bool {
         self.generic().is_2d_affine()
     }

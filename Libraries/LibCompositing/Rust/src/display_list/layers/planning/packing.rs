@@ -19,14 +19,22 @@ pub(super) struct SpaceGraph<'a> {
 
 impl LayerPlacement {
     pub(super) fn in_parent_space(&self, parent: RasterSpaceIndex) -> Self {
-        Self {
-            raster_space_index: parent,
-            composite_clips: self
-                .composite_clips
+        let composite_clips = if self
+            .composite_clips
+            .iter()
+            .any(|clip| clip.raster_space_index == parent)
+        {
+            self.composite_clips
                 .iter()
                 .filter(|clip| clip.raster_space_index != parent)
                 .cloned()
-                .collect(),
+                .collect()
+        } else {
+            self.composite_clips.clone()
+        };
+        Self {
+            raster_space_index: parent,
+            composite_clips,
         }
     }
 }

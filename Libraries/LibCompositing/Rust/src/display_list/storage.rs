@@ -22,10 +22,12 @@ use super::validate::validate_tape;
 use crate::visual_context::VisualContextTree;
 use libipc_rust::wire::{Decode, Encode};
 use std::collections::HashMap;
+use std::ops::Range;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 // Room for the spaces a chunk shows in and those of a moment before, which a scroll that comes back needs again.
 const PLACEMENTS_CACHED_PER_CHUNK: usize = 4;
+type CachedPlacements = [Option<Arc<ChunkPlacedInRasterSpace>>; PLACEMENTS_CACHED_PER_CHUNK];
 
 // Backed by u64 words, as a Vec<u8> does not promise the alignment command structs need.
 struct AlignedBytes {
@@ -93,6 +95,13 @@ pub struct ListSpan {
 }
 
 impl ListSpan {
+    pub(super) fn of_run(chunk_index: ChunkIndexInList, run: &DisplayListCommandRun) -> Self {
+        Self {
+            begin: ListPosition::new(chunk_index, run.offset),
+            end: ListPosition::new(chunk_index, run.offset + run.size),
+        }
+    }
+
     pub fn contains(&self, position: ListPosition) -> bool {
         self.begin <= position && position < self.end
     }
@@ -107,7 +116,7 @@ pub struct ListChunk {
     runs: Vec<DisplayListCommandRun>,
     summary: OnceLock<DisplayListSummary>,
     record_table: OnceLock<RecordTable>,
-    cached_placements_least_recently_used_first: Mutex<Vec<Arc<ChunkPlacedInRasterSpace>>>,
+    cached_placements_most_recently_used_first: Mutex<CachedPlacements>,
 }
 
 impl ListChunk {
@@ -118,7 +127,7 @@ impl ListChunk {
             runs,
             summary: OnceLock::new(),
             record_table: OnceLock::new(),
-            cached_placements_least_recently_used_first: Mutex::new(Vec::new()),
+            cached_placements_most_recently_used_first: Mutex::default(),
         }
     }
 
@@ -171,29 +180,31 @@ impl ListChunk {
         place: impl FnOnce() -> ChunkPlacedInRasterSpace,
     ) -> (Arc<ChunkPlacedInRasterSpace>, bool) {
         let lock_placements = || {
-            self.cached_placements_least_recently_used_first
+            self.cached_placements_most_recently_used_first
                 .lock()
                 .unwrap_or_else(PoisonError::into_inner)
         };
-        let take_cached = |placements: &mut Vec<Arc<ChunkPlacedInRasterSpace>>| {
-            let index = placements
-                .iter()
-                .position(|placement| placement.placement_inputs_hash() == placement_inputs_hash)?;
-            let placement = placements.remove(index);
-            placements.push(placement.clone());
-            Some(placement)
+        let find_cached = |placements: &mut CachedPlacements| {
+            let index = placements.iter().position(|slot| {
+                slot.as_ref()
+                    .is_some_and(|placement| placement.placement_inputs_hash() == placement_inputs_hash)
+            })?;
+            if index != 0 {
+                placements[..=index].rotate_right(1);
+            }
+            placements[0].clone()
         };
-        if let Some(placement) = take_cached(&mut lock_placements()) {
+        if let Some(placement) = find_cached(&mut lock_placements()) {
             return (placement, false);
         }
         // A synchronous frame can place the same chunk independently of a keying job.
         let placement = Arc::new(place());
         let mut placements = lock_placements();
-        if let Some(placement) = take_cached(&mut placements) {
+        if let Some(placement) = find_cached(&mut placements) {
             return (placement, false);
         }
-        let evicted = (placements.len() == PLACEMENTS_CACHED_PER_CHUNK).then(|| placements.remove(0));
-        placements.push(placement.clone());
+        placements.rotate_right(1);
+        let evicted = placements[0].replace(placement.clone());
         drop(placements);
         drop(evicted);
         (placement, true)
@@ -343,6 +354,34 @@ impl DisplayListStorage {
         )
     }
 
+    /// Split a range of list runs into the nonempty ranges it holds in successive chunks.
+    pub(super) fn parts_of_run_range(
+        &self,
+        runs: Range<usize>,
+    ) -> impl Iterator<Item = (ChunkIndexInList, Range<u32>)> + '_ {
+        let (first_chunk, _) = self.chunk_of_run(runs.start);
+        self.first_run_index_of_each_chunk_then_run_count
+            .windows(2)
+            .enumerate()
+            .skip(first_chunk.0 as usize)
+            .take_while(move |(_, bounds)| (bounds[0] as usize) < runs.end)
+            .filter_map(move |(index, bounds)| {
+                let start = (runs.start as u32).saturating_sub(bounds[0]);
+                let end = (runs.end as u32).min(bounds[1]) - bounds[0];
+                (start < end).then_some((ChunkIndexInList(index as u32), start..end))
+            })
+    }
+
+    /// Locate a run whose chunk is already known from its record.
+    pub(super) fn run_in_known_chunk(
+        &self,
+        chunk: ChunkIndexInList,
+        run: RunIndexInList,
+    ) -> (&ListChunk, RunIndexInChunk) {
+        let run = RunIndexInChunk(run.0 - self.first_run_of_chunk(chunk) as u32);
+        (self.chunk(chunk), run)
+    }
+
     pub fn run(&self, run_index: usize) -> &DisplayListCommandRun {
         let (chunk_index, run_index_in_chunk) = self.chunk_of_run(run_index);
         &self.chunk(chunk_index).runs()[run_index_in_chunk]
@@ -352,10 +391,7 @@ impl DisplayListStorage {
     pub fn span_of_run(&self, run_index: usize) -> ListSpan {
         let (chunk_index, run_index_in_chunk) = self.chunk_of_run(run_index);
         let run = &self.chunk(chunk_index).runs()[run_index_in_chunk];
-        ListSpan {
-            begin: ListPosition::new(chunk_index, run.offset),
-            end: ListPosition::new(chunk_index, run.offset + run.size),
-        }
+        ListSpan::of_run(chunk_index, run)
     }
 
     /// The span of every record of the list.
@@ -455,12 +491,11 @@ impl DisplayListStorage {
         {
             return depth_sorting.clone();
         }
+        let current = DepthSorting::new(tree);
         let depth_sorting = cached
             .map(|(_, depth_sorting)| depth_sorting)
-            .filter(|depth_sorting| {
-                depth_sorting.match_depth_sorting_roots(&tree.roots_of_contexts_sorting_planes_by_depth())
-            })
-            .unwrap_or_else(|| Arc::new(DepthSorting::new(tree, self.runs())));
+            .filter(|depth_sorting| **depth_sorting == current)
+            .unwrap_or_else(|| Arc::new(current));
         let replaced = lock_depth_sorting().replace((tree_copy_without_animation_samples, depth_sorting.clone()));
         drop(replaced);
         depth_sorting
@@ -832,15 +867,19 @@ mod tests {
 
         let sliding = tree.with_visual_animation_samples(450_000_000);
         assert!(!sliding.sorts_planes_by_depth());
-        assert!(!storage.depth_sorting(&sliding).run_is_sorted_by_depth(1));
+        assert!(!storage.depth_sorting(&sliding).run_is_sorted_by_depth(storage.run(1)));
 
         let before_the_slide = tree.with_visual_animation_samples(0);
         assert!(before_the_slide.sorts_planes_by_depth());
-        assert!(storage.depth_sorting(&before_the_slide).run_is_sorted_by_depth(1));
+        assert!(
+            storage
+                .depth_sorting(&before_the_slide)
+                .run_is_sorted_by_depth(storage.run(1))
+        );
 
         let stack = LayerStack::one_layer_replaying_whole_list(
             VIEWPORT,
-            storage.whole_span(),
+            storage.run_count(),
             None,
             LayeringObstacles::default(),
         );
@@ -849,7 +888,7 @@ mod tests {
             &sliding,
             &spaces,
             RasterSpaceIndex::VIEWPORT,
-            &[],
+            Arc::default(),
             &WhatEverySpaceOfTreeShares::of(&sliding),
         );
         let list = TileKeyingOfList::new(&storage, &sliding, &stack, NO_FRAME_STATE);

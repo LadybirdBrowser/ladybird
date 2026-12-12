@@ -16,13 +16,12 @@ use crate::display_list::commands::{
 };
 use crate::display_list::layers::{
     AnimatedContentReach, LARGEST_SUMMED_READ_REACH_OF_COMPOSITED_FILTERS_IN_DEVICE_PIXELS, LayerContent,
-    LayerIdentity, LayerIndex, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
+    LayerIdentity, LayerIndex, LayerPresentation, MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD,
     MAXIMUM_NESTING_OF_COMPOSITED_EFFECTS, MAXIMUM_REACH_OF_NESTED_CONTEXT_SHOWN_FROM_OWN_SURFACE_IN_VIEWPORTS,
     NodeNamesFromIndices, WhatWindowServerShowsOfFrame, WhyCompositorCannotCompositeEffect, WhyFrameHoldsLayer,
     WindowServerCompositing, WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::placement::{RasterSpaceAnchorKind, RasterSpaceIndex, RasterSpaces, raster_space_anchors};
-use crate::display_list::storage::ListSpan;
 use crate::display_list::summary::LiveContent;
 use crate::display_list::test_fixtures::{
     GREEN, ListOfOneChunk, VIEWPORT, animation_of, box_sticking_to_top_of_document, canvas, caret, chunk_of, effects,
@@ -94,8 +93,7 @@ fn a_fixed_header_painted_after_a_scrolling_document_leaves_the_base_layer_in_th
         .with(fill(IntRect::new(0, 0, 800, 50), GREEN), viewport);
     let planned = list.planned(&tree, &[]);
     assert_eq!(layer_kinds(&planned.stack), ["base document", "painted viewport"]);
-    let storage = DisplayListStorage::of_builder(&list.builder);
-    assert!(planned.layer_of_record(storage.span_of_run(1).begin).is_some());
+    assert!(planned.stack.layer_of_run(1).is_some());
 }
 
 #[test]
@@ -297,7 +295,6 @@ fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
         .with(canvas(ELEMENT, 1), scrolled)
         .with(fill(ELEMENT, GREEN), glass)
         .with(canvas(ELEMENT, 2), document);
-    let storage = list.storage();
     let planned = list.planned(&tree, &[]);
     assert_eq!(planned.stack.why_list_is_one_layer, None);
     assert_eq!(media_with_layers(&planned), [LiveContent::Canvas(CanvasId(2))]);
@@ -307,10 +304,7 @@ fn a_raster_only_filter_flattens_its_children_and_keeps_a_sibling_canvas() {
             planned.placement.runs[run].location.raster_space_index,
             RasterSpaceIndex::VIEWPORT
         );
-        assert_eq!(
-            planned.layer_of_record(storage.span_of_run(run).begin),
-            Some(planned.stack.base_layer)
-        );
+        assert_eq!(planned.stack.layer_of_run(run), Some(planned.stack.base_layer));
     }
     assert_eq!(
         planned.placement.runs[3].location.raster_space_index,
@@ -1085,16 +1079,9 @@ fn a_disjoint_run_after_a_canvas_returns_to_the_base_layer() {
         .with(fill(IntRect::new(20, 250, 100, 40), GREEN), fade);
     let stack = list.stack(&tree, &[]);
     assert_eq!(layer_kinds(&stack), ["base document", "canvas #0 document"]);
-    let storage = list.storage();
     assert_eq!(
-        stack.layer(stack.base_layer).record_spans,
-        &[
-            storage.span_of_run(0),
-            ListSpan {
-                begin: storage.span_of_run(2).begin,
-                end: storage.span_of_run(3).end
-            }
-        ]
+        stack.layer(stack.base_layer).content,
+        LayerContent::Painted(&[0..1, 2..4])
     );
 }
 
@@ -1133,13 +1120,10 @@ fn a_still_canvas_gets_no_layer_and_does_not_split_the_content_around_it() {
         layer_kinds(&planned.stack),
         ["base document", "canvas #0 document", "painted document"]
     );
-    assert_eq!(
-        planned.stack.layer(planned.stack.base_layer).record_spans,
-        &[ListSpan {
-            begin: storage.span_of_run(0).begin,
-            end: storage.span_of_run(2).end
-        }]
-    );
+    assert!(matches!(
+        planned.stack.layer(planned.stack.base_layer).content,
+        LayerContent::Painted([runs]) if *runs == (0..3)
+    ));
 
     let inputs_with_every_canvas_still = InputsOfLayerPlan::new(storage, tree, Arc::default(), &[], VIEWPORT)
         .with_still_canvases([CanvasId(1), CanvasId(2)].into());
@@ -1900,8 +1884,11 @@ fn a_plane_whose_animation_turns_it_out_of_its_sorting_context_is_sorted_by_dept
             Some(root)
         );
         let depth_sorting = storage.depth_sorting(&sample);
-        assert!(!depth_sorting.run_is_sorted_by_depth(0));
-        assert!(depth_sorting.run_is_sorted_by_depth(1) && depth_sorting.run_is_sorted_by_depth(2));
+        assert!(!depth_sorting.run_is_sorted_by_depth(storage.run(0)));
+        assert!(
+            depth_sorting.run_is_sorted_by_depth(storage.run(1))
+                && depth_sorting.run_is_sorted_by_depth(storage.run(2))
+        );
     }
     let stack = layers_planned_alike_for_every_sample(&list, &tree).stack;
     assert!(stack.layering_obstacles.sorts_planes_by_depth);
@@ -1954,11 +1941,10 @@ fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
         let planned = list.planned(&tree, &[]);
         assert_eq!(planned.stack.why_list_is_one_layer, None);
         assert!(planned.stack.groups().next().is_none());
-        let storage = DisplayListStorage::of_builder(&list.builder);
-        assert_eq!(
-            planned.stack.layer(planned.stack.base_layer).record_spans,
-            &[storage.whole_span()]
-        );
+        assert!(matches!(
+            planned.stack.layer(planned.stack.base_layer).content,
+            LayerContent::Painted([runs]) if *runs == (0..list.storage().run_count())
+        ));
     }
 }
 
@@ -2000,14 +1986,10 @@ fn a_canvas_replayed_with_a_backdrop_leaves_the_first_foreign_layer_at_ordinal_z
             WhyMediaHasNoLayer::ReplayedWithBackdrop
         )]
     );
-    let storage = list.storage();
-    assert_eq!(
-        planned.stack.layer(planned.stack.base_layer).record_spans,
-        &[ListSpan {
-            begin: storage.span_of_run(0).begin,
-            end: storage.span_of_run(2).end,
-        }]
-    );
+    assert!(matches!(
+        planned.stack.layer(planned.stack.base_layer).content,
+        LayerContent::Painted([runs]) if *runs == (0..3)
+    ));
 }
 
 #[test]
@@ -2202,9 +2184,7 @@ fn content_painted_after_a_sticky_toolbar_covers_a_spinner_in_it() {
             "animated@s3 in sticky@s2 in document"
         ]
     );
-    let storage = DisplayListStorage::of_builder(&list.builder);
-    let card_position = storage.span_of_run(3).begin;
-    let layer_of_card = planned.layer_of_record(card_position).unwrap();
+    let layer_of_card = planned.stack.layer_of_run(3).unwrap();
     assert_ne!(layer_of_card, planned.stack.base_layer);
 }
 
@@ -2224,7 +2204,9 @@ fn raster_scale_preserves_run_ownership_and_scales_offsets() {
         assert_eq!(stack.layers().len(), stack_at_scale.layers().len());
         for (original, scaled) in stack.layers().zip(stack_at_scale.layers()) {
             assert_eq!(original.identity, scaled.identity);
-            assert_eq!(original.record_spans, scaled.record_spans);
+        }
+        for run in 0..3 {
+            assert_eq!(stack.layer_of_run(run), stack_at_scale.layer_of_run(run));
         }
         let composite_offsets_at_scale: Vec<libgfx_rust::IntPoint> = composite_offsets_of_plan
             .iter()
@@ -2878,7 +2860,7 @@ fn page_with_canvas_in_nested_groups(group_count: usize, canvas_depth: usize) ->
 fn media_layer_count(stack: &LayerStack) -> usize {
     stack
         .layers()
-        .filter(|layer| matches!(layer.content, LayerContent::Media { .. }))
+        .filter(|layer| matches!(layer.content, LayerContent::Media(_)))
         .count()
 }
 
@@ -2936,7 +2918,7 @@ fn composited_effects_nest_in_a_plan_as_deep_as_the_limit() {
     let (canvas_layer_index, _) = stack
         .layers()
         .enumerate()
-        .find(|(_, layer)| matches!(layer.content, LayerContent::Media { .. }))
+        .find(|(_, layer)| matches!(layer.content, LayerContent::Media(_)))
         .expect("the canvas has a layer");
     assert_eq!(
         stack.groups_around_layer(LayerIndex(canvas_layer_index)).count(),
@@ -3036,12 +3018,16 @@ fn a_window_server_shows_carets_and_the_base_layer() {
     };
     let caret_layers: Vec<LayerIndex> = (0..stack.layers().len())
         .map(LayerIndex)
-        .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface { .. }))
+        .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface(_)))
         .collect();
     assert_eq!(caret_layers.len(), 2);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server[stack.base_layer.0]);
-    assert!(caret_layers.iter().all(|layer| shown_by_window_server[layer.0]));
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
+    assert!(
+        caret_layers
+            .iter()
+            .all(|layer| presentation[layer.0] == LayerPresentation::ShownByWindowServer)
+    );
 }
 
 #[test]
@@ -3065,11 +3051,14 @@ fn a_window_server_is_given_no_canvas_it_cannot_show_below_the_viewport() {
         can_precomposite_effect_of_node: &|_| false,
     };
     assert_eq!(media_layer_count(&stack), 1);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server[stack.base_layer.0]);
-    let layers_above_base = stack.layers().zip(&shown_by_window_server).skip(stack.base_layer.0 + 1);
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
+    let layers_above_base = stack.layers().zip(&presentation).skip(stack.base_layer.0 + 1);
     for (layer, shown) in layers_above_base {
-        assert_eq!(*shown, !matches!(layer.content, LayerContent::Media { .. }));
+        assert_eq!(
+            shown.is_held_by_frame(),
+            matches!(layer.content, LayerContent::Media(_))
+        );
     }
 }
 
@@ -3118,11 +3107,15 @@ fn a_window_server_shows_a_nested_context_from_a_surface_of_its_own_and_the_laye
     assert_eq!(layers_of_nested_contexts.len(), 1);
     assert!(matches!(
         stack.layer(layers_of_nested_contexts[0]).content,
-        LayerContent::OwnSurface { .. }
+        LayerContent::OwnSurface(_)
     ));
     assert_eq!(media_layer_count(&stack), 0);
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    assert!(shown_by_window_server.iter().all(|shown| *shown));
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    assert!(
+        presentation
+            .iter()
+            .all(|&shown| shown == LayerPresentation::ShownByWindowServer)
+    );
 }
 
 #[test]
@@ -3150,9 +3143,9 @@ fn the_frame_holds_a_nested_context_that_reaches_farther_than_a_surface_of_its_o
         stack.why_frame_holds_layer(layer_of_nested_context, &window_server),
         WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds
     );
-    let shown_by_window_server = stack.layers_the_window_server_shows(&composite_offsets, &window_server);
-    for (index, shown) in shown_by_window_server.iter().enumerate() {
-        assert_eq!(*shown, index > layer_of_nested_context.0);
+    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    for (index, choice) in presentation.iter().enumerate() {
+        assert_eq!(choice.is_held_by_frame(), index <= layer_of_nested_context.0);
     }
 }
 

@@ -7,11 +7,13 @@
 //! Gives canvases, videos, nested contexts, carets and scroll bars layers of their own.
 
 use super::*;
+use crate::display_list::storage::ListSpan;
 
 impl ListBeingPlaced<'_> {
     pub(super) fn place_media(&self, runs: &[PlacedRun]) -> (Vec<PlacedMedia>, Vec<(LiveContent, WhyMediaHasNoLayer)>) {
         let (tree, list) = (self.tree, self.list);
         let mut placed_media: Vec<PlacedMedia> = Vec::new();
+        let mut caret_and_scroll_bar_count = 0;
         let mut media_without_layers = Vec::new();
         let spatial_node_is_under_transform_animation_leaving_plane =
             spatial_nodes_under_transform_animations(tree, |node| tree.transform_animation_of_node_leaves_plane(node));
@@ -20,17 +22,21 @@ impl ListBeingPlaced<'_> {
             if matches!(content, LiveContent::ImageFrame(_)) {
                 continue;
             }
-            let record: IndexedRecord = live_content_record.record;
-            let (run_index, record_position) = (record.run_index, record.position);
-            let why_no_layer = if self.depth_sorting.run_is_sorted_by_depth(run_index as usize) {
+            let record = live_content_record.record;
+            let run_index = RunIndexInList(record.run_index);
+            let (chunk, local_index) = list.run_in_known_chunk(record.position.chunk_index, run_index);
+            let run = &chunk.runs()[local_index.0 as usize];
+            let why_no_layer = if self.depth_sorting.run_is_sorted_by_depth(run) {
                 Some(WhyMediaHasNoLayer::SortedByDepthInA3DSortingContext)
+            } else if live_content_record.draw_offset_in_record != 0 {
+                Some(WhyMediaHasNoLayer::DrawnInsideAnotherCommand)
             } else {
                 self.why_media_has_no_layer(
-                    runs,
+                    &runs[record.run_index as usize],
                     content,
-                    record,
+                    run.context,
                     spatial_node_is_under_transform_animation_leaving_plane
-                        .get(list.run(run_index as usize).context.spatial.0 as usize)
+                        .get(run.context.spatial.0 as usize)
                         .copied()
                         .unwrap_or(false),
                 )
@@ -41,22 +47,29 @@ impl ListBeingPlaced<'_> {
             });
             match why_no_layer {
                 None => {
-                    let record_span = list.span_of_run(run_index as usize);
+                    let record_span = ListSpan::of_run(record.position.chunk_index, run);
                     debug_assert_eq!(
-                        record_position, record_span.begin,
+                        record.position, record_span.begin,
                         "live content with a layer is alone in its run"
                     );
-                    let reach = runs[run_index as usize].reach;
+                    if content.is_drawn_by_its_record() {
+                        caret_and_scroll_bar_count += 1;
+                    }
                     placed_media.push(PlacedMedia {
                         content,
                         ordinal: 0,
                         record_span,
-                        run_index: RunIndexInList(run_index),
-                        reach,
+                        run_index,
+                        // Only emitting a layer gives it a reach. A painted prefix may still absorb this candidate.
+                        reach: IntRect::default(),
                     });
                 }
                 Some(why_no_layer) => media_without_layers.push((content, why_no_layer)),
             }
+        }
+        // The summary already visits records in paint order. Only sort when we have to choose which layers to keep.
+        if caret_and_scroll_bar_count <= MAXIMUM_LAYER_COUNT_OF_LIVE_CONTENT_DRAWN_BY_ITS_RECORD {
+            return (placed_media, media_without_layers);
         }
         // Past the most layers that carets and scroll bars get, carets keep theirs before scroll bars, and the scroll bars
         // of the viewport before those of other scrollers.
@@ -97,38 +110,30 @@ impl ListBeingPlaced<'_> {
     // live content does: it has no layer inside an effect that a replay draws into a layer of its own.
     fn why_media_has_no_layer(
         &self,
-        runs: &[PlacedRun],
+        placed: &PlacedRun,
         content: LiveContent,
-        record: IndexedRecord,
+        context: ContextRef,
         is_under_transform_animation_leaving_plane: bool,
     ) -> Option<WhyMediaHasNoLayer> {
-        let run_index = record.run_index as usize;
-        let (header, _) = self.list.record_at(record.position);
-        // Live content nested in another command is noted at the top-level record around it.
-        if !header.command_type.is_alone_in_its_run() {
-            return Some(WhyMediaHasNoLayer::DrawnInsideAnotherCommand);
-        }
-        let run = self.list.run(run_index);
-        let geometry = &self.geometries[runs[run_index].location.raster_space_index.0].raster;
-        if is_under_transform_animation_leaving_plane || !geometry.world.draw_matrix(run.context.spatial).is_2d_affine()
-        {
+        let geometry = &self.geometries[placed.location.raster_space_index.0].raster;
+        if is_under_transform_animation_leaving_plane || !geometry.world.draw_matrix(context.spatial).is_2d_affine() {
             return Some(WhyMediaHasNoLayer::UnderTransformThatIsNot2DAffine);
         }
         if content.is_drawn_by_its_record() {
             if !self
                 .tree
-                .content_under_effect_composites_into_root_group(run.context.effect)
+                .content_under_effect_composites_into_root_group(context.effect)
             {
                 return Some(WhyMediaHasNoLayer::InsideAnEffectThatPushesALayerAtReplay);
             }
             // Its reach is then wherever its fixed clips let it show.
-            if runs[run_index].moves_within_space {
+            if placed.moves_within_space {
                 return Some(WhyMediaHasNoLayer::MovesWithinItsSpace);
             }
-        } else if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(run.context.effect) {
+        } else if let Some(why) = self.why_compositor_cannot_composite_effect_or_effects_around(context.effect) {
             return Some(WhyMediaHasNoLayer::InsideAnEffectTheCompositorCannotComposite(why));
         }
-        if runs[run_index].reach.is_empty() {
+        if placed.reach.is_empty() {
             return Some(WhyMediaHasNoLayer::DrawsNothingVisible);
         }
         None

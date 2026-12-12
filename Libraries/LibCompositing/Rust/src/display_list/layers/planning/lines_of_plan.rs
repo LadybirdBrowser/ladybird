@@ -12,7 +12,6 @@ use crate::display_list::layers::{
     WindowServerPresentationOfMedia, media_name,
 };
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::ListPosition;
 use libgfx_rust::{CornerRadii, IntRect};
 
 // The most note lines a plan holds, and the most bytes a line holds. A plan holds only the first lines, each cut to that
@@ -181,7 +180,7 @@ impl PlannedLayers {
                 stack.name_of_layer(layer_index, node_namer),
                 records_suffix_of(layer_index)
             );
-            for clip in &node.composite_clips {
+            for clip in node.composite_clips.iter() {
                 let clip_rect = clip.rect;
                 line.push_str(&format!(
                     " composited within {}[{},{} {}x{}]{} of {}",
@@ -194,7 +193,7 @@ impl PlannedLayers {
                     stack.name_of_space(clip.raster_space_index, node_namer)
                 ));
             }
-            if matches!(layer.content, LayerContent::Media { .. }) {
+            if matches!(layer.content, LayerContent::Media(_)) {
                 match presentation.placements.of_layer(layer_index) {
                     Some(Ok(placement)) if presentation.layer_is_shown_by_window_server(layer_index) => {
                         line.push_str(&format!(" can be shown by the window server: {placement}"));
@@ -221,19 +220,6 @@ impl PlannedLayers {
                 .map(|line| (None, line)),
         );
         lines
-    }
-
-    /// The unique owner of a record that was placed.
-    pub fn layer_of_record(&self, position: ListPosition) -> Option<LayerIndex> {
-        self.stack
-            .layers()
-            .position(|layer| {
-                let spans = layer.record_spans;
-                spans
-                    .get(spans.partition_point(|span| span.end <= position))
-                    .is_some_and(|span| span.contains(position))
-            })
-            .map(LayerIndex)
     }
 }
 

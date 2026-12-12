@@ -11,13 +11,10 @@
 //! that enters such an effect twice, or whose depth sort replays some of what such an effect applies to, has no scene.
 
 use super::*;
-use crate::display_list::placement::DepthSorting;
-use crate::display_list::summary::LiveContentRecord;
 use std::ops::Range;
 
 pub(super) enum SceneItem {
     DrawRun,
-    Foreign(LiveContentRecord),
     SortingContext3D {
         root: SpatialNodeIndex,
         enclosing: EffectNodeIndex,
@@ -47,14 +44,14 @@ struct OpenScope {
 }
 
 impl Scene {
-    pub fn new(
-        list: &DisplayListStorage,
-        tree: &VisualContextTree,
-        sorting: &DepthSorting,
-        nesting: &NestingOfLiveEffects,
-    ) -> Result<Self, WhyListIsOneLayer> {
+    pub fn new(placing: &ListBeingPlaced<'_>) -> Result<Self, WhyListIsOneLayer> {
+        let list = placing.list;
+        let tree = placing.tree;
+        let sorting = &placing.depth_sorting;
+        let nesting = placing.nesting_of_live_effects;
+        // A draw takes at most one item per run. Each effect that holds runs can add one scope.
         let mut scene = Self {
-            items: Vec::new(),
+            items: Vec::with_capacity(list.run_count() + placing.effects_in_paint_order_with_outer_before_inner.len()),
             roots: Vec::new(),
             has_scope_by_effect_index: vec![false; tree.effect_nodes.len()],
         };
@@ -63,19 +60,6 @@ impl Scene {
         let mut first_run_of_what_enters_effect = vec![NOT_ENTERED; tree.effect_nodes.len()];
         let mut open: Vec<OpenScope> = Vec::new();
         let mut entering = Vec::new();
-        let mut foreign = list
-            .summary()
-            .live_content_records
-            .iter()
-            .filter(|entry| {
-                !matches!(entry.content, LiveContent::ImageFrame(_))
-                    && list
-                        .record_at(entry.record.position)
-                        .0
-                        .command_type
-                        .is_alone_in_its_run()
-            })
-            .peekable();
         let layers = crate::display_list::effect_geometry::nearest_effects_at_or_above_where(tree, |effect, _| {
             tree.effect_pushes_layer_at_replay(effect)
         });
@@ -121,14 +105,13 @@ impl Scene {
                     enclosing: effect,
                 }
             } else {
-                while foreign
-                    .next_if(|entry| (entry.record.run_index as usize) < first)
-                    .is_some()
-                {}
-                foreign
-                    .next_if(|entry| entry.record.run_index as usize == first)
-                    .map_or(SceneItem::DrawRun, |entry| SceneItem::Foreign(*entry))
+                SceneItem::DrawRun
             };
+            let item = Item { kind, runs: first..end };
+            if effect == open.last().map_or(EffectNodeIndex::NONE, |scope| scope.effect) {
+                scene.append(&mut open, item);
+                continue;
+            }
             while open
                 .last()
                 .is_some_and(|scope| !nesting.is_or_is_inside(effect, scope.effect))
@@ -153,7 +136,7 @@ impl Scene {
                     children: Vec::new(),
                 });
             }
-            scene.append(&mut open, Item { kind, runs: first..end });
+            scene.append(&mut open, item);
         }
         while !open.is_empty() {
             scene.close(&mut open, list.run_count());

@@ -204,23 +204,29 @@ pub fn entries_within<V>(cells: &BTreeMap<TileCoord, V>, range: CellRange) -> im
         .chain(entries_walked.into_iter().flatten())
 }
 
-/// Visits the entries of `cells` within `range`, row by row, at the cost `entries_within` has.
-pub fn for_each_entry_within<V>(
-    cells: &mut BTreeMap<TileCoord, V>,
+/// Visits the entries in a slice sorted by row and column. For a small number of new cells
+/// a single pass avoids a binary search per row. A sparse range can cover many more rows
+/// than there are cells, so walk the slice in that case too.
+pub(super) fn for_each_entry_within<V>(
+    cells: &mut [(TileCoord, V)],
     range: CellRange,
     mut visit: impl FnMut(TileCoord, &mut V),
 ) {
     if range.is_empty() {
         return;
     }
-    if !looks_up_rows_of_range(cells, range) {
-        for (coord, value) in cells.iter_mut().filter(|(coord, _)| range.contains(**coord)) {
+    // In a release replay, scanning about twelve cells cost as much as looking up one row.
+    const CELLS_PER_ROW_LOOKUP: u64 = 12;
+    if range.row_count() * CELLS_PER_ROW_LOOKUP >= cells.len() as u64 {
+        for (coord, value) in cells.iter_mut().filter(|(coord, _)| range.contains(*coord)) {
             visit(*coord, value);
         }
         return;
     }
     for row in range.first_row..=range.last_row {
-        for (coord, value) in cells.range_mut(first_and_last_coord_of_row(range, row)) {
+        let coords = first_and_last_coord_of_row(range, row);
+        let first = cells.partition_point(|(coord, _)| coord < coords.start());
+        for (coord, value) in cells[first..].iter_mut().take_while(|(coord, _)| coord <= coords.end()) {
             visit(*coord, value);
         }
     }
@@ -311,7 +317,8 @@ mod tests {
                 .collect();
             assert_eq!(found, expected);
             let mut visited = Vec::new();
-            for_each_entry_within(&mut held.clone(), range, |coord, value| visited.push((coord, *value)));
+            let mut bins: Vec<_> = held.clone().into_iter().collect();
+            for_each_entry_within(&mut bins, range, |coord, value| visited.push((coord, *value)));
             assert_eq!(visited, expected);
         }
     }

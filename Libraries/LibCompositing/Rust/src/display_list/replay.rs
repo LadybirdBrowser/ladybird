@@ -1747,14 +1747,9 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                     chunk
                         .runs()
                         .iter()
-                        .enumerate()
                         .skip(first_run_index_in_chunk)
-                        .take_while(|(_, run)| run.offset < end_offset)
-                        .any(|(run_index_in_chunk, _)| {
-                            depth_sorting.run_is_sorted_by_depth(
-                                display_list.first_run_of_chunk(chunk_index) + run_index_in_chunk,
-                            )
-                        })
+                        .take_while(|run| run.offset < end_offset)
+                        .any(|run| depth_sorting.run_is_sorted_by_depth(run))
                 })
         })
     }

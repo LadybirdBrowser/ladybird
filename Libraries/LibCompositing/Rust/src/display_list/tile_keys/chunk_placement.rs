@@ -15,7 +15,7 @@ use crate::display_list::commands::{
 };
 use crate::display_list::nested_records::for_each_command_including_nested;
 use crate::display_list::reach::Reach;
-use crate::display_list::storage::{ChunkIndexInList, ListChunk, RunIndexInChunk};
+use crate::display_list::storage::{ListChunk, RunIndexInChunk};
 use crate::display_list::summary::live_content_of;
 use crate::display_list::window_server_placement::RoundedRect;
 use crate::visual_context::SpatialNodeTransforms;
@@ -55,7 +55,6 @@ pub struct RecordIndexInChunk(pub u32);
 pub struct RecordTable {
     records: Vec<ChunkRecord>,
     first_record_index_of_each_run: Vec<RecordIndexInChunk>,
-    run_reads_frame_state_hashed_for_the_list_by_run_index: Vec<bool>,
 }
 
 fn frame_state_read_flags_of_record(record_bytes: &[u8]) -> u8 {
@@ -88,10 +87,8 @@ impl RecordTable {
     pub fn new(records_of_chunk: &[u8], command_runs: &[DisplayListCommandRun]) -> Self {
         let mut records = Vec::new();
         let mut first_record_index_of_each_run = Vec::with_capacity(command_runs.len() + 1);
-        let mut run_reads_frame_state_hashed_for_the_list_by_run_index = Vec::with_capacity(command_runs.len());
         for (run_index, run) in command_runs.iter().enumerate() {
-            let first_record_index_of_run = records.len();
-            first_record_index_of_each_run.push(RecordIndexInChunk(first_record_index_of_run as u32));
+            first_record_index_of_each_run.push(RecordIndexInChunk(records.len() as u32));
             let run_bytes = &records_of_chunk[run.offset as usize..(run.offset + run.size) as usize];
             for_each_command(run_bytes, |header, offset_in_run, payload| {
                 let offset = run.offset + offset_in_run as u32;
@@ -111,22 +108,12 @@ impl RecordTable {
                     content_hash_of_bytes: hasher.finish(),
                 });
             });
-            run_reads_frame_state_hashed_for_the_list_by_run_index.push(
-                records[first_record_index_of_run..]
-                    .iter()
-                    .any(ChunkRecord::reads_frame_state_hashed_for_the_list),
-            );
         }
         first_record_index_of_each_run.push(RecordIndexInChunk(records.len() as u32));
         Self {
             records,
             first_record_index_of_each_run,
-            run_reads_frame_state_hashed_for_the_list_by_run_index,
         }
-    }
-
-    pub(super) fn run_reads_frame_state_hashed_for_the_list(&self, run_index: RunIndexInChunk) -> bool {
-        self.run_reads_frame_state_hashed_for_the_list_by_run_index[run_index.0 as usize]
     }
 
     pub(crate) fn record(&self, index: RecordIndexInChunk) -> &ChunkRecord {
@@ -179,11 +166,13 @@ pub(super) struct PlacedRecordRange {
     pub(super) device_aligned_fill: Option<DeviceAlignedFill>,
 }
 
-/// The ranges of a run: those it is binned as, from `first_binned_range_index` up to the range of the whole run.
-#[derive(Clone, Copy, Debug, Default)]
+/// The ranges a run is binned as, with an exclusive end. In a tree that can sort planes by depth,
+/// a range for replaying the whole run follows the binned ranges at that end.
+#[derive(Clone, Copy, Debug)]
 pub(super) struct PlacedRecordRangesOfRun {
+    pub(super) run_index: RunIndexInChunk,
     pub(super) first_binned_range_index: PlacedRecordRangeIndex,
-    pub(super) whole_run_range_index: PlacedRecordRangeIndex,
+    pub(super) end_binned_range_index: PlacedRecordRangeIndex,
     pub(super) reach_of_binned_ranges: Reach<IntRect>,
 }
 
@@ -193,7 +182,10 @@ pub(super) struct PlacedRecordRangesOfRun {
 pub struct ChunkPlacedInRasterSpace {
     placement_inputs_hash: ContentHash,
     pub(super) record_ranges: Vec<PlacedRecordRange>,
-    pub(super) ranges_of_each_run: Vec<PlacedRecordRangesOfRun>,
+    /// Only the runs this layer holds, in paint order. A canvas can split a chunk across layers.
+    pub(super) runs: Vec<PlacedRecordRangesOfRun>,
+    /// Only the records of the selected runs. Their enclosing masks belong to the list.
+    pub(super) reads_frame_state_hashed_for_the_list: bool,
 }
 
 impl ChunkPlacedInRasterSpace {
@@ -305,15 +297,21 @@ impl TileKeyingOfRasterSpace<'_> {
     fn place_runs_of_chunk(
         &self,
         chunk: &ListChunk,
-        run_indices: &[RunIndexInChunk],
+        run_indices: impl ExactSizeIterator<Item = RunIndexInChunk>,
         placement_inputs_hash: ContentHash,
     ) -> ChunkPlacedInRasterSpace {
         let table = chunk.record_table();
         let mut record_ranges = Vec::new();
-        let mut ranges_of_each_run = vec![PlacedRecordRangesOfRun::default(); chunk.runs().len()];
-        for &run_index in run_indices {
+        let mut runs = Vec::with_capacity(run_indices.len());
+        let mut reads_frame_state_hashed_for_the_list = false;
+        for run_index in run_indices {
             let run = &chunk.runs()[run_index.0 as usize];
             let record_indices_of_run = table.record_indices_of_run(run_index);
+            reads_frame_state_hashed_for_the_list = reads_frame_state_hashed_for_the_list
+                || table
+                    .records_in(record_indices_of_run.clone())
+                    .iter()
+                    .any(ChunkRecord::reads_frame_state_hashed_for_the_list);
             let run_reach = self.reach_of_content_within(run.ink_bounds.to_float(), run.context);
             let first_binned_range_index = PlacedRecordRangeIndex(record_ranges.len() as u32);
             let mut reach_of_binned_ranges = Reach::Nothing;
@@ -348,36 +346,48 @@ impl TileKeyingOfRasterSpace<'_> {
                     }
                 }
             }
-            let whole_run_range_index = PlacedRecordRangeIndex(record_ranges.len() as u32);
-            record_ranges.push(self.place_record_range(chunk, run_index, record_indices_of_run, run_reach));
-            ranges_of_each_run[run_index.0 as usize] = PlacedRecordRangesOfRun {
+            let end_binned_range_index = PlacedRecordRangeIndex(record_ranges.len() as u32);
+            if self.list.tree_sorts_planes_by_depth {
+                record_ranges.push(self.place_record_range(chunk, run_index, record_indices_of_run, run_reach));
+            }
+            runs.push(PlacedRecordRangesOfRun {
+                run_index,
                 first_binned_range_index,
-                whole_run_range_index,
+                end_binned_range_index,
                 reach_of_binned_ranges,
-            };
+            });
         }
         ChunkPlacedInRasterSpace {
             placement_inputs_hash,
             record_ranges,
-            ranges_of_each_run,
+            runs,
+            reads_frame_state_hashed_for_the_list,
         }
     }
 
-    pub(super) fn placement_of_runs_of_chunk(
+    pub(super) fn placement_inputs_hash(
         &self,
-        chunk_index: ChunkIndexInList,
-        run_indices: &[RunIndexInChunk],
-    ) -> Arc<ChunkPlacedInRasterSpace> {
-        let chunk = self.list.display_list.chunk(chunk_index);
+        chunk: &ListChunk,
+        run_indices: impl Iterator<Item = RunIndexInChunk>,
+    ) -> ContentHash {
         let mut hasher = ContentHasher::new();
-        for &run_index in run_indices {
+        hasher.write_bool(self.list.tree_sorts_planes_by_depth);
+        for run_index in run_indices {
             hasher.write_u32(run_index.0);
             hasher.write_content_hash(self.context_content_hash(
                 chunk.runs()[run_index.0 as usize].context,
                 EffectHashScope::WhatPlacingReads,
             ));
         }
-        let placement_inputs_hash = hasher.finish();
+        hasher.finish()
+    }
+
+    pub(super) fn placement_of_runs_of_chunk(
+        &self,
+        chunk: &ListChunk,
+        run_indices: impl ExactSizeIterator<Item = RunIndexInChunk>,
+        placement_inputs_hash: ContentHash,
+    ) -> Arc<ChunkPlacedInRasterSpace> {
         let (placement, newly_placed) = chunk.find_or_make_placement(placement_inputs_hash, || {
             self.place_runs_of_chunk(chunk, run_indices, placement_inputs_hash)
         });

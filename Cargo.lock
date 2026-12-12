@@ -1908,7 +1908,6 @@ dependencies = [
  "libipc_rust",
  "rustc-demangle",
  "serde_json",
- "smallvec",
 ]
 
 [[package]]
