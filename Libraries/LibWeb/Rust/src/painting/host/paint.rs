@@ -534,6 +534,7 @@ pub struct FfiFormControlPaintFacts {
 #[repr(C)]
 pub struct FfiCanvasPaintFacts {
     pub has_content: bool,
+    pub has_context: bool,
     pub content_width: i32,
     pub content_height: i32,
     pub canvas_id: u64,

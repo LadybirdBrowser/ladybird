@@ -67,6 +67,7 @@ static void queue_canvas_paint_facts(HTML::HTMLCanvasElement const& canvas)
     }
 
     Layout::RustFFI::FfiCanvasPaintFacts facts {};
+    facts.has_context = !canvas.context().has<Empty>();
     if (auto content_size = canvas.canvas_surface_content_size(); content_size.has_value()) {
         facts.has_content = true;
         facts.content_width = content_size->width();

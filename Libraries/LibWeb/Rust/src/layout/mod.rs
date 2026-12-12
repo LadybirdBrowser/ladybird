@@ -47,6 +47,7 @@ mod memo_invalidations;
 pub(crate) mod memory_report;
 pub mod node_data;
 pub(crate) mod node_facts;
+pub(crate) mod paint_timing;
 mod parallel_layout;
 mod pass_column;
 pub(crate) mod tree_shape;

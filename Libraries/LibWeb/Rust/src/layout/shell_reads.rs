@@ -186,17 +186,6 @@ pub extern "C" fn layout_row_bound_to_style_node(host: &DocumentHost, read: &Beg
         .unwrap_or(NodeSlotId::INVALID)
 }
 
-/// Whether a row of `host`'s document may make an element contentful, as paint timing defines it: by holding text that
-/// is not all white space or replaced content, or by observing an image its style holds. It errs towards yes, as the
-/// rows do not say whether an image is available, and it makes no layout node. It follows `is_contentful()` of
-/// PaintTiming.cpp.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_rows_may_be_contentful(host: &DocumentHost, read: &BegunRead) -> bool {
-    // NB: The rows come first, as bringing them up to date may give a row its image observers.
-    let rows = rows(host, read);
-    !host.host_tables().image_observer_sets.borrow().is_empty() || rows.any_row_may_be_contentful()
-}
-
 /// Whether a text row of `host`'s document may have been given new rendered text since paint timing last took the text
 /// rows, which it answers without asking the render state: it errs towards yes while a frame flies.
 #[unsafe(no_mangle)]

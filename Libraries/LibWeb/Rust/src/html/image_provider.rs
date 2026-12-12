@@ -102,7 +102,7 @@ unsafe fn image_data_of_shared_resource_request(request: NonNull<c_void>) -> Opt
 /// The decoded image data that `element` shows in its image box, or none, and the pixel density it shows the image at:
 /// the current pixel density of the current request of an img element, and 1 for any other image. None for an element
 /// that shows no image in an image box.
-fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_void>>, f32)> {
+pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_void>>, f32)> {
     if element.class_id() == NodeClassId::HTMLImageElement {
         return Some(crate::html::image::current_image_data(element));
     }

@@ -157,7 +157,6 @@ inline Gfx::ScalingMode to_gfx_scaling_mode(ImageRendering css_value, Gfx::IntSi
     VERIFY_NOT_REACHED();
 }
 
-
 // Every ComputedValues style value group, in vtable registration order:
 // G(enumerator, member path, sharing-info name).
 #define LIBWEB_ENUMERATE_COMPUTED_VALUE_STYLE_GROUPS(G)                          \
@@ -421,7 +420,6 @@ public:
     // counter style.
     bool reads_counter_style_environment(bool is_pseudo) const { return ComputedValuesFFI::rust_style_reads_counter_style_environment(static_cast<StyleValueFFI::StyleValueData const*>(m_noninherited.content_data->content.pointer), list_style_type_data(), is_pseudo); }
 
-
     Gfx::FontCascadeList const& font_list() const { return m_inherited.font->font_list_value(); }
     CSSPixels font_size() const { return m_inherited.font->font_size; }
     double font_size_for_lengths() const { return m_inherited.font->font_size_for_lengths(); }
@@ -516,7 +514,6 @@ public:
 
     struct InheritedSVGValues : ComputedValuesFFI::InheritedSVGValues {
         static constexpr size_t style_group_index = to_underlying(StyleGroupIndex::InheritedSVGValues);
-
     };
 
     struct InheritedTextValues : ComputedValuesFFI::InheritedTextValues {
@@ -638,8 +635,6 @@ public:
 
         BorderData border_left_value(Color current_color) const { return side(border_left, current_color); }
         BorderData border_top_value(Color current_color) const { return side(border_top, current_color); }
-        BorderData border_right_value(Color current_color) const { return side(border_right, current_color); }
-        BorderData border_bottom_value(Color current_color) const { return side(border_bottom, current_color); }
 
         static BorderData side(ComputedValuesFFI::ComputedBorderSide const& side, Color current_color)
         {
