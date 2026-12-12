@@ -882,7 +882,7 @@ unsafe extern "C" fn move_all_children(from: usize, to: usize) {
     // SAFETY: Tree construction passes live nodes.
     let (from, to) = unsafe { (node_from_handle(from, &main_thread), node_from_handle(to, &main_thread)) };
     // NB: The children of `from` as the call starts, each of which is its first child as its turn comes.
-    let child_count = core::iter::successors(from.first_child(), |child| child.next_sibling()).count();
+    let child_count = from.children().count();
     for _ in 0..child_count {
         let child = from.first_child().expect("the children of from stay until they move");
         remove(&mut main_thread, child, false);
@@ -918,7 +918,7 @@ unsafe extern "C" fn child_at_index(parent: usize, index: usize) -> usize {
     let main_thread = unsafe { main_thread() };
     // SAFETY: Tree construction passes live nodes.
     let parent = unsafe { node_from_handle(parent, &main_thread) };
-    handle_of(core::iter::successors(parent.first_child(), |child| child.next_sibling()).nth(index))
+    handle_of(parent.children().nth(index))
 }
 
 unsafe extern "C" fn node_index(node: usize) -> usize {

@@ -102,8 +102,7 @@ fn allows_name_from_content(role: AriaRole) -> bool {
 
 /// The first child of `parent` of the class `class_id`.
 fn first_child_of_class(parent: NodeRef, class_id: NodeClassId) -> Option<NodeRef> {
-    core::iter::successors(parent.first_child(), |child| child.next_sibling())
-        .find(|child| child.class_id().is_a(class_id))
+    parent.children().find(|child| child.class_id().is_a(class_id))
 }
 
 struct Computation<'a, 'b> {

@@ -117,7 +117,7 @@ pub(crate) fn set_text(main_thread: &mut MainThread<'_>, element: NodeRef, value
 
 /// The first child of `node` for which `predicate` holds, if any.
 fn first_child_where(node: NodeRef, predicate: impl Fn(NodeRef) -> bool) -> Option<NodeRef> {
-    core::iter::successors(node.first_child(), |child| child.next_sibling()).find(|&child| predicate(child))
+    node.children().find(|&child| predicate(child))
 }
 
 /// The first SVG title element that is a child of `element`, if any.

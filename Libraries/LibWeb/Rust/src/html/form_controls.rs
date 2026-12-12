@@ -225,7 +225,8 @@ fn is_in_disabled_field_set(main_thread: &MainThread<'_>, element: NodeRef) -> b
     let mut child = element;
     while let Some(ancestor) = child.parent() {
         if ancestor.class_id() == NodeClassId::HTMLFieldSetElement && has_disabled_attribute(main_thread, ancestor) {
-            let first_legend_element_child = core::iter::successors(ancestor.first_child(), |node| node.next_sibling())
+            let first_legend_element_child = ancestor
+                .children()
                 .find(|node| node.class_id() == NodeClassId::HTMLLegendElement);
             if child == element || first_legend_element_child != Some(child) {
                 return true;

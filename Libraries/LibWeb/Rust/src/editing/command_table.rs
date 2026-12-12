@@ -537,9 +537,7 @@ fn select_all_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> boo
 
     // 1. Let target be the body element of the context object.
     // 2. If target is null, let target be the context object's documentElement.
-    let target = body_element(document).or_else(|| {
-        core::iter::successors(document.first_child(), |child| child.next_sibling()).find(|child| child.is_element())
-    });
+    let target = body_element(document).or_else(|| document.children().find(|child| child.is_element()));
 
     match target {
         // 3. If target is null, call getSelection() on the context object, and call removeAllRanges() on the result.

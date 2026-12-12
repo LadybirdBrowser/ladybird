@@ -1014,9 +1014,7 @@ impl Serializer<'_, '_> {
         // If the require well-formed flag is set (its value is true), and this node has no documentElement (the
         // documentElement attribute's value is null), then throw an exception; the serialization of this node would
         // not be a well-formed document.
-        if self.require_well_formed
-            && !core::iter::successors(document.first_child(), |child| child.next_sibling()).any(NodeRef::is_element)
-        {
+        if self.require_well_formed && !document.children().any(NodeRef::is_element) {
             return Err(XmlSerializationException::DocumentWithoutDocumentElement);
         }
 
@@ -1254,7 +1252,8 @@ pub unsafe extern "C" fn rust_dom_xml_serialization(
     let serialized = match children_only {
         // AD-HOC: XML serialization algorithm returns the "outer" XML serialization of the node.
         //         For inner, concatenate the serialization of all children.
-        true => core::iter::successors(node.first_child(), |child| child.next_sibling())
+        true => node
+            .children()
             .try_for_each(|child| xml_serialization(&mut main_thread, child, require_well_formed, &mut markup)),
         false => xml_serialization(&mut main_thread, node, require_well_formed, &mut markup),
     };
@@ -1279,7 +1278,7 @@ pub(crate) fn xml_serialization_of_children(
     require_well_formed: bool,
 ) -> core::result::Result<Vec<u16>, XmlSerializationException> {
     let mut markup = Vec::new();
-    core::iter::successors(node.first_child(), |child| child.next_sibling())
+    node.children()
         .try_for_each(|child| xml_serialization(main_thread, child, require_well_formed, &mut markup))?;
     Ok(markup)
 }

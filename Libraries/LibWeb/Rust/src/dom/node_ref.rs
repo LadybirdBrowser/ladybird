@@ -281,6 +281,12 @@ impl NodeRef {
         Self::follow(self.core().parent())
     }
 
+    /// https://dom.spec.whatwg.org/#concept-tree-child
+    #[inline(always)]
+    pub fn children(self) -> impl Iterator<Item = NodeRef> {
+        core::iter::successors(self.first_child(), |child| child.next_sibling())
+    }
+
     /// https://dom.spec.whatwg.org/#concept-tree-first-child
     #[inline(always)]
     pub fn first_child(self) -> Option<NodeRef> {

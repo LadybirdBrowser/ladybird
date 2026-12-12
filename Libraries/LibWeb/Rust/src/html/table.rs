@@ -58,11 +58,6 @@ fn is_cell(node: NodeRef) -> bool {
     node.class_id() == NodeClassId::HTMLTableCellElement
 }
 
-/// The children of `parent`, in tree order.
-fn children(parent: NodeRef) -> impl Iterator<Item = NodeRef> {
-    core::iter::successors(parent.first_child(), |child| child.next_sibling())
-}
-
 /// The children of `parent`, in reverse tree order.
 fn children_in_reverse(parent: NodeRef) -> impl Iterator<Item = NodeRef> {
     core::iter::successors(parent.last_child(), |child| child.previous_sibling())
@@ -105,7 +100,7 @@ fn rows_of_child<T>(
             .filter(|&row| is_row(row))
             .try_for_each(steps)
     } else {
-        children(child).filter(|&row| is_row(row)).try_for_each(steps)
+        child.children().filter(|&row| is_row(row)).try_for_each(steps)
     }
 }
 
@@ -124,7 +119,7 @@ pub(crate) fn for_each_row<T>(
     // in tree order.
     // NB: A section is any element with the section's local name, whatever its namespace.
     for group in [RowGroup::Head, RowGroup::Body, RowGroup::Foot] {
-        for child in children(table) {
+        for child in table.children() {
             if let ControlFlow::Break(value) = rows_of_child(main_thread, group, child, false, &mut steps) {
                 return Some(value);
             }
@@ -182,12 +177,12 @@ fn index_in_rows_of_table(main_thread: &MainThread<'_>, table: NodeRef, row: Nod
 
 /// The number of the children of `parent` that `matches` matches.
 fn count_children(parent: NodeRef, matches: fn(NodeRef) -> bool) -> i32 {
-    children(parent).filter(|&child| matches(child)).count() as i32
+    parent.children().filter(|&child| matches(child)).count() as i32
 }
 
 /// The `index`th child of `parent` that `matches` matches, if any.
 fn child_at(parent: NodeRef, matches: fn(NodeRef) -> bool, index: i32) -> Option<NodeRef> {
-    children(parent).filter(|&child| matches(child)).nth(index as usize)
+    parent.children().filter(|&child| matches(child)).nth(index as usize)
 }
 
 /// The last child of `parent` that `matches` matches, if any.
@@ -225,12 +220,14 @@ fn create_a_table_element(main_thread: &mut MainThread<'_>, table: NodeRef, loca
 
 /// The first child of `table` that is a caption element, if any.
 fn first_caption(table: NodeRef) -> Option<NodeRef> {
-    children(table).find(|child| child.class_id() == NodeClassId::HTMLTableCaptionElement)
+    table
+        .children()
+        .find(|child| child.class_id() == NodeClassId::HTMLTableCaptionElement)
 }
 
 /// The first child of `table` that is a table section element whose local name is `local_name`, if any.
 fn first_section(main_thread: &MainThread<'_>, table: NodeRef, local_name: &str) -> Option<NodeRef> {
-    children(table).find(|&child| {
+    table.children().find(|&child| {
         child.class_id() == NodeClassId::HTMLTableSectionElement && has_local_name(main_thread, child, local_name)
     })
 }
@@ -292,7 +289,7 @@ pub(crate) fn t_head(main_thread: &MainThread<'_>, table: NodeRef) -> Option<Nod
 /// caption element nor a colgroup element, if any.
 fn child_before_new_thead(main_thread: &MainThread<'_>, table: NodeRef) -> Option<NodeRef> {
     // NB: Only children that are HTML elements are looked at.
-    children(table).find(|&child| {
+    table.children().find(|&child| {
         child.class_id().is_a(NodeClassId::HTMLElement)
             && child.class_id() != NodeClassId::HTMLTableCaptionElement
             && !(child.class_id() == NodeClassId::HTMLTableColElement && has_local_name(main_thread, child, "colgroup"))

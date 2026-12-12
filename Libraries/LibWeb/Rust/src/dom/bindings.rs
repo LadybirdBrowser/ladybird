@@ -1118,7 +1118,7 @@ pub unsafe fn first_element_child(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
     let node = unsafe { node(this) };
     // The firstElementChild getter steps are to return the first child that is an element; otherwise null.
-    core::iter::successors(node.first_child(), |child| child.next_sibling())
+    node.children()
         .find(|child| child.is_element())
         .map(|child| cell_of(this, child))
 }
@@ -1148,9 +1148,7 @@ pub unsafe fn child_element_count(this: &NodeCell) -> u32 {
     // SAFETY: Guaranteed by the caller.
     let node = unsafe { node(this) };
     // The childElementCount getter steps are to return the number of children of this that are elements.
-    let count = core::iter::successors(node.first_child(), |child| child.next_sibling())
-        .filter(|child| child.is_element())
-        .count();
+    let count = node.children().filter(|child| child.is_element()).count();
     // NB: The bindings return the count as an unsigned long, as the C++ ones did.
     count as u32
 }
@@ -4751,7 +4749,7 @@ pub unsafe fn doctype(this: &NodeCell) -> Option<&NodeCell> {
     // SAFETY: Guaranteed by the caller.
     let node = unsafe { node(this) };
     // The doctype getter steps are to return the child of this that is a doctype; otherwise null.
-    core::iter::successors(node.first_child(), |child| child.next_sibling())
+    node.children()
         .find(|child| child.node_type() == NodeType::DOCUMENT_TYPE_NODE)
         .map(|child| cell_of(this, child))
 }
@@ -4768,7 +4766,7 @@ pub unsafe fn document_element(this: &NodeCell) -> Option<&NodeCell> {
     // The documentElement getter steps are to return this’s document element.
     // NB: The document element of a document is the element whose parent is that document, if it exists; otherwise
     //     null.
-    core::iter::successors(node.first_child(), |child| child.next_sibling())
+    node.children()
         .find(|child| child.is_element())
         .map(|child| cell_of(this, child))
 }

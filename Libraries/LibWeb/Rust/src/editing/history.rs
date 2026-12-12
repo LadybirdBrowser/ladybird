@@ -1641,7 +1641,7 @@ pub(crate) fn insert_node_into_range(main_thread: &mut MainThread<'_>, range: &R
     let mut reference_node = if is_text {
         Some(start_container)
     } else {
-        core::iter::successors(start_container.first_child(), |child| child.next_sibling()).nth(start_offset as usize)
+        start_container.children().nth(start_offset as usize)
     };
 
     // 5. Let parent be range's start node if referenceNode is null, and referenceNode's parent otherwise.

@@ -31,7 +31,8 @@ fn is_details_element(node: NodeRef) -> bool {
 // NB: A details element hosts no shadow root but its internal one, whose only summary element is its default summary.
 fn associated_details_element(summary: NodeRef) -> Option<NodeRef> {
     if let Some(parent) = summary.parent().filter(|parent| is_details_element(*parent)) {
-        let first_summary_child = core::iter::successors(parent.first_child(), |child| child.next_sibling())
+        let first_summary_child = parent
+            .children()
             .find(|child| child.class_id().is_a(NodeClassId::HTMLSummaryElement));
         if first_summary_child == Some(summary) {
             return Some(parent);
