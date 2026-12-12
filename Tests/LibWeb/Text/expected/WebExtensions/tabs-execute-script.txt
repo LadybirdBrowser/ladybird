@@ -10,6 +10,7 @@ message from the injected script: top.executescript.localhost
 message to the injected script: "pong from top.executescript.localhost"
 insertCSS: undefined, color ["rgb(1, 2, 3)"]
 removeCSS: undefined, color ["rgb(0, 0, 0)"]
+removeCSS of a sheet of another: undefined, background ["rgba(0, 0, 0, 0)"]
 throws: error: The script threw an error
 code and file: error: The details must have either code or file
 missing file: error: The file moz-extension://c0ffee00-0000-4000-8000-000000000001/content/missing.js could not be read

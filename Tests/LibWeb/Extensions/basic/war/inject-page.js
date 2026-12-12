@@ -34,6 +34,12 @@ addEventListener("message", async event => {
     const css = { code: "body { color: rgb(1, 2, 3) }" };
     lines.push(`insertCSS: ${await describe(browser.tabs.insertCSS(tab.id, css))}, color ${await color()}`);
     lines.push(`removeCSS: ${await describe(browser.tabs.removeCSS(tab.id, css))}, color ${await color()}`);
+    // NB: The page put in a style sheet with this text, which the extension does not take out.
+    const background = () => run({ code: "getComputedStyle(document.body).backgroundColor" });
+    const pageCss = { code: "body { background-color: rgb(4, 5, 6) }" };
+    lines.push(
+        `removeCSS of a sheet of another: ${await describe(browser.tabs.removeCSS(tab.id, pageCss))}, background ${await background()}`
+    );
 
     lines.push(`throws: ${await run({ code: "throw new Error('thrown')" })}`);
     lines.push(`code and file: ${await run({ code: "1", file: "content/injected.js" })}`);
