@@ -24,3 +24,4 @@ missing frame: null
 missing tab: Invalid tab ID: 1000000000
 onBeforeNavigate: refused
 onErrorOccurred: refused, net::ERR_FAILED
+failed frame: true, error occurred true

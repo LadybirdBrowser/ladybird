@@ -100,6 +100,7 @@ struct ExtensionFrame {
     u64 frame_id { 0 };
     Optional<u64> parent_frame_id;
     ByteString url;
+    bool error_occurred { false };
 };
 
 // A request that the webRequest listeners of extensions may see.

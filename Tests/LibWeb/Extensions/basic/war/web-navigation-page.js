@@ -108,7 +108,7 @@
         report(`missing tab: ${error.message}`);
     }
 
-    // A navigation of a frame that fails ends with an error.
+    // A frame whose navigation fails sees it end with an error, and then shows that it failed.
     // NB: Nothing listens on port 2.
     const refusedURL = `http://${url.hostname}:2/refused`;
     const failures = () => events.filter(event => event.details.url === refusedURL);
@@ -117,5 +117,8 @@
     document.body.appendChild(failingFrame);
     await until(() => failures().some(event => event.name === "onErrorOccurred"));
     for (const { name, details } of failures()) report(`${name}: refused${details.error ? `, ${details.error}` : ""}`);
+    const failed = failures()[0].details;
+    const failedFrame = await browser.webNavigation.getFrame({ tabId: failed.tabId, frameId: failed.frameId });
+    report(`failed frame: ${failedFrame.url === refusedURL}, error occurred ${failedFrame.errorOccurred}`);
     parent.postMessage(lines, "*");
 })();

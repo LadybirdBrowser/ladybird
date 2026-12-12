@@ -1076,6 +1076,7 @@ pub struct FfiFrame {
     pub frame_id: u64,
     pub parent_frame_id: i64,
     pub url: FfiBytes,
+    pub error_occurred: bool,
 }
 
 /// Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the extension, with the arguments, on the frames
@@ -1117,6 +1118,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_navigation_frames_request(
                 frame_id: frame.frame_id,
                 parent_frame_id: frame.parent_frame_id,
                 url,
+                error_occurred: frame.error_occurred,
             })
             .collect();
         let answer = if extension.web_navigation.is_none() {

@@ -179,7 +179,7 @@ void handle_frames_request(WebContentPage& page, Extension const& extension, Web
         view->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             auto frame = navigation_of(navigable, navigable.active_document_url());
             if (frame.has_value())
-                frames.append({ frame->tab_id, frame->frame_id, frame->parent_frame_id, frame->url.serialize().to_byte_string() });
+                frames.append({ frame->tab_id, frame->frame_id, frame->parent_frame_id, frame->url.serialize().to_byte_string(), shows_error_document(navigable) });
             return IterationDecision::Continue;
         });
     }
