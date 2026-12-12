@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    #outer {
+        display: grid;
+        width: 1376px;
+        grid-template-columns: repeat(12, minmax(0, 1fr));
+        gap: 32px;
+    }
+    #cards {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 32px;
+    }
+    #cards > div { height: 10px; }
+</style>
+<div id="outer">
+    <div id="full" style="grid-column: 1 / -1"></div>
+    <div id="half" style="grid-column: span 6"></div>
+    <div id="cards"><div></div><div></div><div></div><div></div></div>
+</div>
+<script>
+    test(() => {
+        for (const id of ["full", "half", "cards"])
+            println(document.getElementById(id).getBoundingClientRect().width);
+        const cards = document.getElementById("cards");
+        println(getComputedStyle(cards).gridTemplateColumns.split(" ").length);
+
+        const outer = document.getElementById("outer");
+        const full = document.getElementById("full");
+        outer.replaceChildren(full);
+        outer.style.width = "100px";
+        outer.style.gap = "0";
+        const templates = [
+            "repeat(3, 2fr 1fr)",
+            "minmax(60px, 1fr) repeat(3, 1fr)",
+            "0.25fr 0.25fr",
+            "repeat(3, 1e10fr)",
+        ];
+        for (const tracks of templates) {
+            outer.style.gridTemplateColumns = tracks;
+            println(full.getBoundingClientRect().width);
+        }
+
+        outer.style.display = "inline-grid";
+        outer.style.width = "auto";
+        outer.style.gridTemplateColumns = "repeat(3, minmax(0, 1fr))";
+        full.style.width = "100px";
+        println(outer.getBoundingClientRect().width);
+    });
+</script>

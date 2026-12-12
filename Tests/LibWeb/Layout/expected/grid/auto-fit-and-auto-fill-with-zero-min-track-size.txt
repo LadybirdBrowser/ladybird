@@ -16,8 +16,8 @@ Viewport <#document> at [0,0] [0+0+0 800 0+0+0] [0+0+0 600 0+0+0] [BFC] children
           TextNode <#text> (not painted)
       Box <div.grid.fill> at [8,48] [0+0+0 530 0+0+254] [0+0+0 40 0+0+0] [GFC] children: not-inline
         BlockContainer <div.item> at [8,48] [0+0+0 1.015625 0+0+0] [0+0+0 40 0+0+0] [BFC] children: not-inline
-        BlockContainer <div.item> at [19.015625,48] [0+0+0 1.015625 0+0+0] [0+0+0 40 0+0+0] [BFC] children: not-inline
-        BlockContainer <div.item> at [30.03125,48] [0+0+0 1.015625 0+0+0] [0+0+0 40 0+0+0] [BFC] children: not-inline
+        BlockContainer <div.item> at [19.015625,48] [0+0+0 1.03125 0+0+0] [0+0+0 40 0+0+0] [BFC] children: not-inline
+        BlockContainer <div.item> at [30.046875,48] [0+0+0 1.015625 0+0+0] [0+0+0 40 0+0+0] [BFC] children: not-inline
 
 SC for Viewport<#document> [0,0 800x600] (z-index: auto)
  SC for BlockContainer<HTML> [0,0 800x96] (z-index: auto)
