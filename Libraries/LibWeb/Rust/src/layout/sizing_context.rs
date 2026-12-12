@@ -138,13 +138,6 @@ impl ContentInlineSizeAnswers {
         }
     }
 
-    fn of_both(answer: ContentInlineSizeAnswer) -> Self {
-        Self {
-            min: answer,
-            max: answer,
-        }
-    }
-
     fn of_kind(self, kind: IntrinsicSizeCacheKind) -> ContentInlineSizeAnswer {
         match kind {
             IntrinsicSizeCacheKind::MinContentInline => self.min,
@@ -3412,18 +3405,50 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         }
     }
 
-    fn content_inline_size_ignoring_content(&self, node: Node) -> Option<ContentInlineSizeAnswer> {
+    fn content_inline_size_ignoring_content(&self, node: Node) -> Option<ContentInlineSizeAnswers> {
         // Boxes with no children have zero intrinsic inline size.
         let size = if !self.has_children(node) && !self.has_size_without_children(node) {
             CssPixels::default()
         } else {
             self.size_contained_content_inline_size(node)?
         };
-        Some(ContentInlineSizeAnswer {
+        let answer = |size| ContentInlineSizeAnswer {
             size,
             first_line_max_content: None,
             dependencies: IntrinsicMeasurementDependencies::default(),
+        };
+        Some(ContentInlineSizeAnswers {
+            min: answer(self.size_contained_columns_inline_size(node, size, true)),
+            max: answer(self.size_contained_columns_inline_size(node, size, false)),
         })
+    }
+
+    /// The min-content or max-content inline size of `node`, given the inline size of its contents, which size
+    /// containment makes as if it had none.
+    // https://drafts.csswg.org/css-contain-2/#containment-size
+    // NB: A size-contained multi-column container sizes as if it had no content, but its columns and the gaps between
+    //     them still contribute to its intrinsic sizes.
+    fn size_contained_columns_inline_size(
+        &self,
+        node: Node,
+        content_size: CssPixels,
+        is_min_content: bool,
+    ) -> CssPixels {
+        let facts = self.facts(node);
+        // NB: The columns lie along the box's own inline axis, which is not this context's where the box establishes an
+        //     orthogonal flow. An explicit intrinsic width stands for the whole content box, columns and all.
+        if facts.is_replaced_box()
+            || !facts.lays_out_in_columns()
+            || self.establishes_orthogonal_flow(node)
+            || facts.style().contain_intrinsic_width_has_length()
+        {
+            return content_size;
+        }
+        clamp_to_max_dimension_value(fragmentation::multicol_intrinsic_inline_size(
+            facts.style(),
+            content_size,
+            is_min_content,
+        ))
     }
 
     fn size_contained_content_inline_size(&self, node: Node) -> Option<CssPixels> {
@@ -3518,7 +3543,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         }
         let auto_size = self.auto_content_size(node);
         if let Some(width) = auto_size.width {
-            return answered_from_style(width);
+            return answered_from_style(self.size_contained_columns_inline_size(node, width, true));
         }
         // https://drafts.csswg.org/css-forms-1/#valdef-field-sizing-fixed
         // For element with default preferred size, the UA must set the intrinsic size to the default preferred size
@@ -3587,7 +3612,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             };
         }
         if let Some(width) = auto_size.width {
-            return answered_from_style(width);
+            return answered_from_style(self.size_contained_columns_inline_size(node, width, false));
         }
         if facts.is_replaced_box() {
             let definite_block_size = block_size.filter(|_| auto_size.height.is_none());
@@ -3787,8 +3812,8 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         kind: IntrinsicSizeCacheKind,
     ) -> ContentInlineSizeAnswers {
         self.state.note_content_size_asked_for();
-        if let Some(answer) = self.content_inline_size_ignoring_content(node) {
-            return ContentInlineSizeAnswers::of_both(answer);
+        if let Some(answers) = self.content_inline_size_ignoring_content(node) {
+            return answers;
         }
         // NB: Sizes that depend on the container are not cached on the node, which may be measured on its own too.
         //     They are measured in a run of their own, so their dependencies are assumed as for a skipped child.
