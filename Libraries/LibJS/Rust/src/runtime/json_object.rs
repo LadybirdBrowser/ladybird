@@ -47,7 +47,7 @@ use crate::runtime::string_conversions::parse_first_number_f64;
 use crate::runtime::string_object::StringObject;
 use crate::runtime::value::{DecimalDigits, append_number_to_string, same_value};
 use crate::simdjson;
-use crate::utf16::{Utf16StringBuilder, Utf16View};
+use crate::utf16::{MAX_STRING_LENGTH, Utf16StringBuilder, Utf16View};
 
 /// A JSON Parse Record is a Record value used to describe the initial state of a value parsed from JSON text.
 /// https://tc39.es/ecma262/#sec-json-parse-record
@@ -280,24 +280,90 @@ impl Drop for StringifyObjectStack<'_> {
     }
 }
 
+/// A property name is written before we know whether the value will be omitted. Keep overflow reversible until
+/// the property is committed, and stop allocating output while the result is too long.
+#[derive(Default)]
+struct StringifyBuilder {
+    text: Utf16StringBuilder,
+    overflowed: bool,
+}
+
+impl StringifyBuilder {
+    fn len(&self) -> usize {
+        if self.overflowed {
+            MAX_STRING_LENGTH + 1
+        } else {
+            self.text.len()
+        }
+    }
+
+    fn truncate(&mut self, mark: usize) {
+        if mark <= MAX_STRING_LENGTH {
+            self.text.truncate(mark);
+            self.overflowed = false;
+        }
+    }
+
+    fn can_append(&mut self, length: usize) -> bool {
+        self.overflowed |= self.text.len() + length > MAX_STRING_LENGTH;
+        !self.overflowed
+    }
+
+    fn append(&mut self, view: Utf16View<'_>) {
+        if self.can_append(view.length_in_code_units()) {
+            self.text.append(view);
+        }
+    }
+
+    fn append_ascii(&mut self, text: &str) {
+        if self.can_append(text.len()) {
+            self.text.append_ascii(text);
+        }
+    }
+
+    fn append_string(&mut self, string: Gc<PrimitiveString>) {
+        // Avoid flattening a rope if the string and its quotes alone would exceed the limit.
+        if self.can_append(string.length_in_utf16_code_units() + 2) {
+            self.append_quoted_escaped_for_json(string.utf16_string_view());
+        }
+    }
+
+    fn append_quoted_escaped_for_json(&mut self, view: Utf16View<'_>) {
+        if !self.overflowed {
+            self.overflowed = self
+                .text
+                .try_append_quoted_escaped_for_json(view, MAX_STRING_LENGTH)
+                .is_none();
+        }
+    }
+
+    fn finish(&self) -> Option<Utf16String> {
+        (!self.overflowed).then(|| self.text.to_utf16_string())
+    }
+}
+
 struct StringifyCachedProperty {
     property: NonSymbolPropertyKey,
     offset: u32,
     /// A comma, the key as a JSON string, and a colon.
-    separator_and_serialized_key: Utf16String,
+    separator_and_serialized_key: Option<Utf16String>,
 }
 
 impl StringifyCachedProperty {
     /// What comes before the value of the property in the JSON text of an object without a gap: the key as a JSON
     /// string and a colon, after a comma unless the property is the first one.
     #[inline]
-    fn serialized_key(&self, first: bool) -> Utf16View<'_> {
-        let view = Utf16View::of_string(&self.separator_and_serialized_key);
-        if first {
+    fn append_serialized_key(&self, builder: &mut StringifyBuilder, first: bool) {
+        let Some(key) = &self.separator_and_serialized_key else {
+            builder.overflowed = true;
+            return;
+        };
+        let view = Utf16View::of_string(key);
+        builder.append(if first {
             view.substring_view(1, view.length_in_code_units() - 1)
         } else {
             view
-        }
+        });
     }
 }
 
@@ -319,7 +385,7 @@ impl StringifyShapeInfo {
             }
             assert!(property_key.is_string());
 
-            let mut key_builder = Utf16StringBuilder::new();
+            let mut key_builder = StringifyBuilder::default();
             key_builder.append_ascii(",");
             key_builder.append_quoted_escaped_for_json(Utf16View::of_fly_string(property_key.as_string()));
             key_builder.append_ascii(":");
@@ -327,7 +393,7 @@ impl StringifyShapeInfo {
             properties.push(StringifyCachedProperty {
                 property,
                 offset: metadata.offset,
-                separator_and_serialized_key: key_builder.to_utf16_string(),
+                separator_and_serialized_key: key_builder.finish(),
             });
             ControlFlow::Continue(())
         });
@@ -412,7 +478,7 @@ struct StringifyState<'vm> {
     property_list: Option<Rc<Vec<Utf16String>>>,
     /// The shape that was looked up last with what is known of it, which the next object likely has too.
     last_shape_info: Option<(Gc<Shape>, Rc<StringifyShapeInfo>)>,
-    builder: Utf16StringBuilder,
+    builder: StringifyBuilder,
 }
 
 impl StringifyState<'_> {
@@ -464,21 +530,26 @@ fn can_use_direct_property_access(object: &Object) -> bool {
         && object.indexed_real_size() == 0
 }
 
-fn append_json_number(builder: &mut Utf16StringBuilder, value: Value) {
-    if !value.is_int32() {
-        append_number_to_string(builder, value.as_f64());
+fn append_json_number(builder: &mut StringifyBuilder, value: Value) {
+    if builder.overflowed {
         return;
     }
-
-    builder.append_ascii_bytes(DecimalDigits::new_signed(i64::from(value.as_i32())).as_bytes());
+    if value.is_int32() {
+        builder
+            .text
+            .append_ascii_bytes(DecimalDigits::new_signed(i64::from(value.as_i32())).as_bytes());
+    } else {
+        append_number_to_string(&mut builder.text, value.as_f64());
+    }
+    builder.overflowed = builder.text.len() > MAX_STRING_LENGTH;
 }
 
 /// Appends the JSON text of `value` if serializing it runs no code: a string, a number, a boolean, null, or undefined,
 /// which is null where it is not left out. Returns whether it did.
 #[inline(always)]
-fn append_json_primitive(builder: &mut Utf16StringBuilder, value: Value) -> bool {
+fn append_json_primitive(builder: &mut StringifyBuilder, value: Value) -> bool {
     if value.is_string() {
-        builder.append_quoted_escaped_for_json(value.as_string().utf16_string_view());
+        builder.append_string(value.as_string());
     } else if value.is_finite_number() {
         append_json_number(builder, value);
     } else if value.is_boolean() {
@@ -502,7 +573,7 @@ fn append_json_property_prefix<const HAS_GAP: bool>(
     first: bool,
 ) {
     if !HAS_GAP {
-        state.builder.append(property.serialized_key(first));
+        property.append_serialized_key(&mut state.builder, first);
         return;
     }
     append_json_property_prefix_with_gap(state, property, first);
@@ -519,7 +590,7 @@ fn append_json_property_prefix_with_gap(
     }
     state.builder.append_ascii("\n");
     write_indent(&mut state.builder, &state.gap, state.indent_depth);
-    state.builder.append(property.serialized_key(true));
+    property.append_serialized_key(&mut state.builder, true);
     state.builder.append_ascii(" ");
 }
 
@@ -527,7 +598,7 @@ fn append_json_property_prefix_with_gap(
 /// separator before each of them, also before that one. Returns how many elements it appended and that element.
 #[inline(always)]
 fn append_json_array_primitives(
-    builder: &mut Utf16StringBuilder,
+    builder: &mut StringifyBuilder,
     elements: &[Value],
     mut is_first: bool,
     gap_and_indent_depth: Option<(&Utf16String, usize)>,
@@ -548,8 +619,11 @@ fn append_json_array_primitives(
     (elements.len(), None)
 }
 
-fn write_indent(builder: &mut Utf16StringBuilder, gap: &Utf16String, depth: usize) {
-    builder.append_repeated(Utf16View::of_string(gap), depth);
+fn write_indent(builder: &mut StringifyBuilder, gap: &Utf16String, depth: usize) {
+    let gap = Utf16View::of_string(gap);
+    if builder.can_append(gap.length_in_code_units() * depth) {
+        builder.text.append_repeated(gap, depth);
+    }
 }
 
 fn json_malformed<T>(vm: &Vm) -> ThrowCompletionOr<T> {
@@ -1334,7 +1408,10 @@ impl JSONObject {
             has_gap: false,
             property_list: None,
             last_shape_info: None,
-            builder,
+            builder: StringifyBuilder {
+                text: builder,
+                overflowed: false,
+            },
         };
 
         if replacer.is_object() {
@@ -1417,10 +1494,12 @@ impl JSONObject {
             return Ok(None);
         }
 
+        let Some(text) = state.builder.finish() else {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        };
         stringify_cache.last_text_length.set(state.builder.len());
         // NB: A builder that starts with UTF-16 storage keeps it, so the storage of the text itself tells whether the
         //     text needed it.
-        let text = state.builder.to_utf16_string();
         stringify_cache
             .last_was_utf16
             .set(matches!(text.as_units(), ak::Utf16StringUnits::Utf16(_)));
@@ -1453,6 +1532,16 @@ impl JSONObject {
             return vm.throw_completion(ErrorKind::TypeError, ErrorType::JsonCircular, &[]);
         }
         state.object_stack.code_may_have_run = true;
+        Ok(())
+    }
+
+    /// Throws a RangeError if the text is already too long. Only the name of a property whose value is left out is
+    /// taken back, so an overflow is final by the time the next property or element is serialized.
+    #[inline]
+    fn check_text_length(vm: &Vm, state: &StringifyState<'_>) -> ThrowCompletionOr<()> {
+        if state.builder.overflowed {
+            return vm.throw_completion(ErrorKind::RangeError, ErrorType::StringSizeMustNotOverflow, &[]);
+        }
         Ok(())
     }
 
@@ -1494,9 +1583,7 @@ impl JSONObject {
                 return Ok(true);
             }
             if value.is_string() {
-                state
-                    .builder
-                    .append_quoted_escaped_for_json(value.as_string().utf16_string_view());
+                state.builder.append_string(value.as_string());
                 return Ok(true);
             }
             if value.is_finite_number() {
@@ -1608,9 +1695,7 @@ impl JSONObject {
 
         // 8. If Type(value) is String, return QuoteJSONString(value).
         if value.is_string() {
-            state
-                .builder
-                .append_quoted_escaped_for_json(value.as_string().utf16_string_view());
+            state.builder.append_string(value.as_string());
             return Ok(true);
         }
 
@@ -1720,6 +1805,7 @@ impl JSONObject {
             Ok(())
         })?;
         for index in 0..property_list.len() {
+            Self::check_text_length(vm, state)?;
             let property = property_list.get(index).expect("the index is in bounds");
             Self::serialize_json_object_property(vm, state, object, &property, first)?;
         }
@@ -1764,6 +1850,7 @@ impl JSONObject {
         let mut first = true;
 
         for property in &info.properties {
+            Self::check_text_length(vm, state)?;
             if object.shape() == initial_shape {
                 let value = object.get_direct(property.offset);
                 if !value.is_accessor() {
@@ -1829,17 +1916,19 @@ impl JSONObject {
 
         if let Some(property_list) = state.property_list.clone() {
             for property in property_list.iter() {
+                Self::check_text_length(vm, state)?;
                 Self::serialize_json_object_property(vm, state, object, &PropertyKey::from(property), &mut first)?;
             }
         } else if state.replacer_function.is_none() && !state.has_gap && can_use_direct_property_access(&object) {
             let initial_shape = object.shape();
             let info = shape_info.unwrap_or_else(|| state.shape_info(vm, initial_shape));
             for property in &info.properties {
+                Self::check_text_length(vm, state)?;
                 if object.shape() == initial_shape && !object.get_direct(property.offset).is_accessor() {
                     let value = object.get_direct(property.offset);
 
                     let mark = state.builder.len();
-                    state.builder.append(property.serialized_key(first));
+                    property.append_serialized_key(&mut state.builder, first);
 
                     let wrote_value = Self::serialize_json_value(vm, state, &property.property, Some(object), value)?;
                     if wrote_value {
@@ -1930,6 +2019,7 @@ impl JSONObject {
                 let Some(value) = value_that_is_not_primitive else {
                     break;
                 };
+                Self::check_text_length(vm, state)?;
                 if value.is_object() && state.property_list.is_none() && is_fast_plain_json_object(value.as_object()) {
                     Self::serialize_fast_plain_object(vm, state, value.as_object())?;
                 } else {
@@ -1945,6 +2035,7 @@ impl JSONObject {
         }
 
         for i in first_generic_index..length {
+            Self::check_text_length(vm, state)?;
             // Write separator
             if i > 0 {
                 state.builder.append_ascii(",");
