@@ -27,6 +27,33 @@ test("oversized deferred concatenations throw", () => {
     expect(() => string.concat("a")).toThrowWithMessage(RangeError, "Invalid string length");
 });
 
+test("join and JSON.stringify count separators, quotes, and preceding output", () => {
+    // Keep the string as a rope so the length checks do not require a gigabyte of storage.
+    let string = "abcd";
+    for (let i = 0; i < 27; ++i) string = string + string + "abcd";
+    expect(string.length).toBe(2 ** 30 - 4);
+
+    expect(() => ["ab", string].join(",")).toThrow(RangeError);
+    expect(() => JSON.stringify([string])).toThrow(RangeError);
+    expect(() => JSON.stringify({ key: string })).toThrow(RangeError);
+    expect(() => JSON.stringify(string + "a")).toThrow(RangeError);
+    expect(JSON.stringify({ key: string }, (key, value) => (key === "key" ? undefined : value))).toBe("{}");
+});
+
+test("JSON.stringify stops once the text is too long", () => {
+    let string = "abcd";
+    for (let i = 0; i < 27; ++i) string = string + string + "abcd";
+
+    let array = 0;
+    let object = 0;
+    for (let i = 0; i < 60; ++i) {
+        array = [array, array];
+        object = { a: object, b: object };
+    }
+    expect(() => JSON.stringify([string, array])).toThrow(RangeError);
+    expect(() => JSON.stringify({ key: string, object })).toThrow(RangeError);
+});
+
 test("adding strings with non-strings", () => {
     expect("a" + 1).toBe("a1");
     expect(1 + "a").toBe("1a");

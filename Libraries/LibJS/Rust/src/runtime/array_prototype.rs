@@ -18,7 +18,9 @@ use crate::layout::cell::Gc;
 use crate::layout::object::{IndexedStorageKind, Object};
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::abstract_operations::{call_function_object, construct, get_function_realm, length_of_array_like};
+use crate::runtime::abstract_operations::{
+    call_function_object, checked_js_string_length_sum, construct, get_function_realm, length_of_array_like,
+};
 use crate::runtime::array::{ARRAY_OBJECT_METHODS, Array, Holes, compare_array_elements, sort_indexed_properties};
 use crate::runtime::array_iterator::ArrayIterator;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
@@ -715,12 +717,16 @@ impl ArrayPrototype {
         let element_capacity = length.min(1024) as usize * 8;
         let separator_capacity = length.saturating_sub(1).min(1024) as usize * separator.length_in_code_units().min(8);
         let mut builder = Utf16StringBuilder::with_capacity(element_capacity + separator_capacity);
+        let check_length = |length, additional| {
+            checked_js_string_length_sum(vm, length, additional, ErrorType::StringSizeMustNotOverflow)
+        };
 
         // 6. Let k be 0.
         // 7. Repeat, while k < length,
         for k in 0..length {
             // a. If k > 0, set result to the string-concatenation of result and sep.
             if k > 0 {
+                check_length(builder.len(), separator.length_in_code_units())?;
                 builder.append(separator);
             }
 
@@ -744,11 +750,15 @@ impl ArrayPrototype {
                     element
                 };
                 if primitive.is_string() {
-                    builder.append(primitive.as_string().utf16_string_view());
+                    let string = primitive.as_string();
+                    check_length(builder.len(), string.length_in_utf16_code_units())?;
+                    builder.append(string.utf16_string_view());
                 } else if primitive.is_number() {
                     append_number_to_string(&mut builder, primitive.as_f64());
+                    check_length(builder.len(), 0)?;
                 } else {
                     let element_string = primitive.to_utf16_string(vm)?;
+                    check_length(builder.len(), element_string.length_in_code_units())?;
                     builder.append(Utf16View::of_string(&element_string));
                 }
             }
