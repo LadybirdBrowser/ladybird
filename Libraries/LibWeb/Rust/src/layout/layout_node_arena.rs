@@ -42,7 +42,7 @@ use std::sync::Arc;
 crate::render_state::held_node_entries!();
 
 mod installed_styles;
-mod main_thread_entries;
+pub(crate) mod main_thread_entries;
 mod planned_rows;
 
 pub(crate) use installed_styles::{ElementInstall, StyledRows};

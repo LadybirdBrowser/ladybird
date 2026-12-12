@@ -1109,7 +1109,7 @@ void Node::set_document(Document& document)
 
         // NB: The set of elements with rendered text is the old document's, and the element is not in the new
         //     document's.
-        element->remove_from_set_of_elements_with_rendered_text();
+        m_core.cpp_flags.is_in_set_of_elements_with_rendered_text = false;
     }
 }
 

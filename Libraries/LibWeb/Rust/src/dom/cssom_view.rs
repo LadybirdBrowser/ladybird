@@ -115,7 +115,7 @@ pub(crate) fn layout_node(main_thread: &MainThread<'_>, host: &DocumentHost, ele
 
 /// The row of the principal box of the element whose layout node is in `slot`.
 /// https://drafts.csswg.org/css-tables-3/#table-wrapper-box
-fn principal_box(rows: &impl PaintRead, slot: NodeSlotId) -> NodeSlotId {
+pub(crate) fn principal_box(rows: &impl PaintRead, slot: NodeSlotId) -> NodeSlotId {
     // The table wrapper box is the principal box of a table, and contains its caption boxes.
     if !style_queries::display(rows, slot).is_table_inside() {
         return slot;

@@ -103,13 +103,17 @@ impl CppElement {
         self.0.as_ptr()
     }
 
+    pub(crate) fn as_cell(&self) -> &CppCell {
+        &self.0
+    }
+
     /// The proof that the element's steps run on the main thread.
     fn on_main_thread(&self) -> OnMainThreadByContract {
         // SAFETY: This runs on the main thread.
         unsafe { OnMainThreadByContract::new() }
     }
 
-    fn cell(&self) -> &NodeCell {
+    pub(crate) fn cell(&self) -> &NodeCell {
         // SAFETY: The cell is a live Element, which is a node.
         unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
     }

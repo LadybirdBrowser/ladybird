@@ -18,7 +18,6 @@
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Namespace.h>
-#include <LibWeb/PaintTiming/PaintTiming.h>
 #include <LibWeb/Painting/PaintFacts.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 
@@ -157,7 +156,7 @@ void SVGImageElement::fetch_the_document(URL::URL const& url)
             // When an Element element's associated image request has become completely available, run the algorithm
             // to process an image that finished loading passing in element and its associated image request as
             // inputs.
-            PaintTiming::process_an_image_that_finished_loading(self, PaintTiming::image_request_info(Utf16String::from_utf8(self.resource_request()->url().serialize()), self.resource_request()->image_data()));
+            HTML::web_rust_paint_timing_process_an_image_that_finished_loading(self, Utf16String::from_utf8(self.resource_request()->url().serialize()).into_raw(), self.resource_request()->image_data().ptr(), false, 0, 0);
 
             self.fire_event_for_fetch(fetch_id, HTML::EventNames::load);
         }),

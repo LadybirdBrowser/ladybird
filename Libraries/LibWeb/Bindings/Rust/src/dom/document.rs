@@ -188,6 +188,10 @@ impl CppDocument {
         self.0.as_ptr()
     }
 
+    pub(crate) fn as_cell(&self) -> &CppCell {
+        &self.0
+    }
+
     pub(crate) fn downgrade(&self, vm: &Vm) -> WeakCppDocument {
         WeakCppDocument(WeakCppCell::new(vm, &self.0))
     }

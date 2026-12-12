@@ -420,7 +420,6 @@ set(SOURCES
     Internals/InternalsBase.cpp
     Internals/WebUI.cpp
     IntersectionObserver/IntersectionObserver.cpp
-    LargestContentfulPaint/LargestContentfulPaint.cpp
     Layout/LayoutRustBridge.cpp
     Layout/Node.cpp
     Layout/NodeArena.cpp
@@ -458,8 +457,6 @@ set(SOURCES
     Page/PageHoverLink.cpp
     Page/RenderingStats.cpp
     Page/ScreenWakeLockHandle.cpp
-    PaintTiming/PaintTiming.cpp
-    PaintTiming/PerformancePaintTiming.cpp
     Painting/BoxViews.cpp
     Painting/PaintFacts.cpp
     Painting/DocumentPaintState.cpp
