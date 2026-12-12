@@ -130,10 +130,10 @@ public:
     // https://html.spec.whatwg.org/multipage/browsing-the-web.html#navigate
     void navigate(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
     Web::HTML::PreparedNavigationDescriptor prepare_navigation(URL::URL, Web::HTML::DocumentResource = {}, Web::Bindings::NavigationHistoryBehavior = Web::Bindings::NavigationHistoryBehavior::Auto);
-    // NB: A held source is the one the UI process found for the navigation before the browser's UI held on to it.
     // The popup of a WebExtension shows pages of its extension only.
     bool is_navigation_refused_by_extension_popup(URL::URL const&) const;
-    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, RefPtr<WebContentPage> source_page = {}, Optional<WebContentPage::SourceOfNavigation> held_source = {}, StartedInBrowserUI = StartedInBrowserUI::No);
+    // NB: A navigation with a source document that the UI process found no source for makes no request.
+    void begin_navigation(Web::HTML::PreparedNavigationDescriptor, Optional<WebContentPage::SourceOfNavigation> = {}, StartedInBrowserUI = StartedInBrowserUI::No);
     void admit_navigation(Web::HTML::NavigationStartRequest, Optional<WebContentPage::SourceOfNavigation>, WebContentPage& worker, StartedInBrowserUI);
 
     CanonicalBrowsingContext::BrowsingContextAndDocument obtain_a_browsing_context_to_use_for_a_navigation_response(NavigationParams const&);
@@ -313,8 +313,7 @@ private:
 
     struct WaitingNavigation {
         Web::HTML::PreparedNavigationDescriptor navigation;
-        RefPtr<WebContentPage> source_page;
-        Optional<WebContentPage::SourceOfNavigation> held_source;
+        Optional<WebContentPage::SourceOfNavigation> source;
         StartedInBrowserUI started_in_browser_ui { StartedInBrowserUI::No };
         BlobURLHandle blob_url;
     };

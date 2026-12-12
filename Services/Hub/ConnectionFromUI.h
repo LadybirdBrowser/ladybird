@@ -102,14 +102,14 @@ private:
     virtual Messages::HubServer::ViewUnloadByUserCheckResponse view_unload_by_user_check(u64 view_id) override;
     virtual void view_unload_by_user(u64 view_id) override;
     virtual void forget_state_of_discarded_tab(u64 discarded_tab_state_id) override;
-    virtual void release_held_source_of_navigation(Utf16String navigation_id) override;
+    virtual void release_held_navigation(Utf16String navigation_id) override;
     virtual Messages::HubServer::ViewHistoryStepAtDeltaResponse view_history_step_at_delta(u64 view_id, i32 delta) override;
     virtual Messages::HubServer::ViewLookUpSelectedTextAtResponse view_look_up_selected_text_at(u64 view_id, Gfx::IntPoint position) override;
     virtual Messages::HubServer::ViewPageDescriptionResponse view_page_description(u64 view_id) override;
     virtual void view_set_site_permission(u64 view_id, URL::Origin origin, Web::Permissions::PermissionName name, Optional<WebView::PermissionDecision> decision) override;
     virtual void view_did_show_permission_prompt(u64 view_id, WebView::PermissionPromptRequest request) override;
     virtual void view_did_choose_permission_prompt_device(u64 view_id, WebView::PermissionPromptRequest request, ByteString device_id) override;
-    virtual void view_load_navigation(u64 view_id, Web::HTML::PreparedNavigationDescriptor navigation) override;
+    virtual void view_load_held_navigation(u64 view_id, Utf16String navigation_id) override;
     virtual void view_traverse_the_history_to_step(u64 view_id, i32 step) override;
     virtual void view_set_reports_session_history(u64 view_id, bool reports_session_history) override;
     virtual void view_set_compositor_layer_hidden(u64 view_id, u64 layer_id, bool hidden) override;
