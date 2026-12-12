@@ -78,20 +78,3 @@ fn bitstream_metadata_with_a_scene_peak_that_is_not_a_positive_luminance_is_refu
         Err(DecodeError::InvalidValue("IPC: Maximum scene luminance is not finite"))
     );
 }
-
-#[test]
-fn bitstream_metadata_crosses_to_cpp_with_presence_flags() {
-    let ffi_metadata = FfiBitstreamMetadata::from_bitstream_metadata(&metadata_with_light_levels_and_a_scene_peak());
-    assert!(!ffi_metadata.has_mastering_display_color_volume);
-    assert!(ffi_metadata.has_content_light_level_information);
-    assert_eq!(ffi_metadata.maximum_content_light_level, 1000);
-    assert_eq!(ffi_metadata.maximum_frame_average_light_level, 400);
-    assert!(ffi_metadata.has_maximum_scene_luminance);
-    assert_eq!(ffi_metadata.maximum_scene_luminance, 100.0);
-    assert!(ffi_metadata.has_declared_alpha_type);
-    assert_eq!(ffi_metadata.declared_alpha_type, AlphaType::Premultiplied as u8);
-    assert_eq!(
-        ffi_metadata.alpha_type_of_configuration,
-        AlphaType::Unpremultiplied as u8
-    );
-}

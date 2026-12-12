@@ -11,17 +11,6 @@
 static_assert(sizeof(LadybirdMediaBytes) == 16);
 static_assert(sizeof(LadybirdMediaDuration) == 16);
 static_assert(sizeof(LadybirdMediaError) == 24);
-static_assert(sizeof(LadybirdMediaBitstreamMetadata) == 56);
-static_assert(offsetof(LadybirdMediaBitstreamMetadata, declared_alpha_type) == 4);
-static_assert(offsetof(LadybirdMediaBitstreamMetadata, alpha_type_of_configuration) == 5);
-static_assert(offsetof(LadybirdMediaBitstreamMetadata, mastering_display_color_volume) == 8);
-static_assert(offsetof(LadybirdMediaBitstreamMetadata, content_light_level_information) == 48);
-static_assert(offsetof(LadybirdMediaBitstreamMetadata, maximum_scene_luminance) == 52);
-static_assert(sizeof(LadybirdMediaCodedFrame) == 192);
-static_assert(offsetof(LadybirdMediaCodedFrame, data) == 80);
-static_assert(offsetof(LadybirdMediaCodedFrame, maximum_scene_luminance) == 128);
-static_assert(offsetof(LadybirdMediaCodedFrame, has_new_codec_configuration) == 134);
-static_assert(offsetof(LadybirdMediaCodedFrame, bitstream_metadata) == 136);
 static_assert(sizeof(Media::MasteringDisplayColorVolume) == 10 * sizeof(float));
 static_assert(sizeof(Media::ContentLightLevelInformation) == 2 * sizeof(u16));
 static_assert(sizeof(LadybirdMediaColorMetadata) == 56);
@@ -80,21 +69,6 @@ LadybirdMediaColorMetadata color_metadata_to_ffi(ColorMetadata const& metadata)
         .content_light_level_information = metadata.content_light_level_information.value_or({}),
         .maximum_scene_luminance = metadata.maximum_scene_luminance.value_or(0),
     };
-}
-
-VideoBitstreamMetadata bitstream_metadata_from_ffi(LadybirdMediaBitstreamMetadata const& ffi_metadata)
-{
-    VideoBitstreamMetadata metadata;
-    if (ffi_metadata.has_mastering_display_color_volume)
-        metadata.high_dynamic_range_metadata.mastering_display_color_volume = ffi_metadata.mastering_display_color_volume;
-    if (ffi_metadata.has_content_light_level_information)
-        metadata.high_dynamic_range_metadata.content_light_level_information = ffi_metadata.content_light_level_information;
-    if (ffi_metadata.has_maximum_scene_luminance)
-        metadata.high_dynamic_range_metadata.maximum_scene_luminance = ffi_metadata.maximum_scene_luminance;
-    if (ffi_metadata.has_declared_alpha_type)
-        metadata.declared_alpha_type = ffi_metadata.declared_alpha_type;
-    metadata.alpha_type_of_configuration = ffi_metadata.alpha_type_of_configuration;
-    return metadata;
 }
 
 LadybirdMediaError to_ffi_error(Error const& error)

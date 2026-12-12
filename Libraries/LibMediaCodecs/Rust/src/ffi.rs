@@ -6,17 +6,14 @@
 
 use crate::rust_panic::abort_on_panic;
 use ak::error::{Error, ErrorOr};
-use ak::shared_memory_value::{DurationRepresentation, SharedMemoryCodec};
+use ak::shared_memory_value::DurationRepresentation;
 use core::ffi::c_void;
 use libcore_rust::anonymous_buffer::{AnonymousBuffer, SharedMemoryHandle};
-use libmedia_rust::codec_id::CodecID;
-use libmedia_rust::coded_frame::CodedFrame;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
-use libmedia_rust::video_bitstream_metadata::{FfiBitstreamMetadata, VideoBitstreamMetadata};
 use libmedia_rust::video_decoder::StorageFreedCallback;
 use libmedia_rust::video_frame::VideoFramePixels;
 use libmedia_rust::video_frame_pool::VideoFrameStorage;
-use std::mem::{ManuallyDrop, MaybeUninit, offset_of};
+use std::mem::{ManuallyDrop, MaybeUninit};
 use std::ptr::NonNull;
 use std::sync::Arc;
 
@@ -28,23 +25,6 @@ type ReceiveBytes = unsafe extern "C" fn(context: *mut c_void, data: *const u8, 
 pub struct FfiError {
     code: i32,
     string_literal: ak::Span<'static, u8>,
-}
-
-#[repr(C)]
-pub struct FfiCodedFrame<'a> {
-    presentation_timestamp: DurationRepresentation,
-    decode_timestamp: DurationRepresentation,
-    duration: DurationRepresentation,
-    leading_discard: DurationRepresentation,
-    trailing_discard: DurationRepresentation,
-    data: ak::Span<'a, u8>,
-    new_codec_configuration: ak::Span<'a, u8>,
-    alpha_data: ak::Span<'a, u8>,
-    maximum_scene_luminance: f32,
-    codec_id: CodecID,
-    flags: u8,
-    has_new_codec_configuration: bool,
-    bitstream_metadata: FfiBitstreamMetadata,
 }
 
 #[repr(C)]
@@ -65,11 +45,6 @@ struct FfiVideoFramePoolSlot {
 const _: () = assert!(size_of::<ak::Span<'_, u8>>() == 16);
 const _: () = assert!(size_of::<DurationRepresentation>() == 16);
 const _: () = assert!(size_of::<FfiError>() == 24);
-const _: () = assert!(size_of::<FfiCodedFrame>() == 192);
-const _: () = assert!(offset_of!(FfiCodedFrame, data) == 80);
-const _: () = assert!(offset_of!(FfiCodedFrame, maximum_scene_luminance) == 128);
-const _: () = assert!(offset_of!(FfiCodedFrame, has_new_codec_configuration) == 134);
-const _: () = assert!(offset_of!(FfiCodedFrame, bitstream_metadata) == 136);
 const _: () = assert!(size_of::<FfiVideoFramePoolSlot>() == 32);
 
 #[repr(C)]
@@ -176,32 +151,6 @@ pub fn result_from_ffi(error: &FfiError) -> ErrorOr<()> {
 pub fn load_bundled_ffmpeg() -> ErrorOr<()> {
     // SAFETY: The function takes nothing, and may be called more than once.
     result_from_ffi(&unsafe { ladybird_media_load_bundled_ffmpeg() })
-}
-
-pub fn coded_frame_to_ffi(coded_frame: &CodedFrame) -> FfiCodedFrame<'_> {
-    FfiCodedFrame {
-        presentation_timestamp: coded_frame.presentation_timestamp().to_shared_memory_representation(),
-        decode_timestamp: coded_frame.decode_timestamp().to_shared_memory_representation(),
-        duration: coded_frame.duration().to_shared_memory_representation(),
-        leading_discard: coded_frame.leading_discard().to_shared_memory_representation(),
-        trailing_discard: coded_frame.trailing_discard().to_shared_memory_representation(),
-        data: ak::Span::new(coded_frame.data()),
-        new_codec_configuration: coded_frame
-            .new_codec_configuration()
-            .map_or_else(ak::Span::default, ak::Span::new),
-        alpha_data: coded_frame.alpha_data().map_or_else(ak::Span::default, ak::Span::new),
-        maximum_scene_luminance: coded_frame.maximum_scene_luminance().unwrap_or(0.0),
-        codec_id: coded_frame.codec_id(),
-        flags: coded_frame.flags().to_underlying(),
-        has_new_codec_configuration: coded_frame.new_codec_configuration().is_some(),
-        bitstream_metadata: FfiBitstreamMetadata::from_bitstream_metadata(&VideoBitstreamMetadata::default()),
-    }
-}
-
-impl FfiCodedFrame<'_> {
-    pub fn set_bitstream_metadata(&mut self, metadata: &VideoBitstreamMetadata) {
-        self.bitstream_metadata = FfiBitstreamMetadata::from_bitstream_metadata(metadata);
-    }
 }
 
 // The reference to a C++ VideoFrameStorage that a frame descriptor carries. Giving it back frees the pool slot.
