@@ -46,6 +46,30 @@
     report(`popups of the tab: ${chrome.extension.getViews({ tabId: tab.id, type: "popup" }).length}`);
     report(`views of another window: ${chrome.extension.getViews({ windowId: 12345 }).length}`);
     report(`views of a tab ID above any: ${chrome.extension.getViews({ tabId: 1e300 }).length}`);
+    const contexts = await browser.runtime.getContexts({});
+    const tabContexts = await browser.runtime.getContexts({ tabIds: [tab.id] });
+    const [tabContext] = tabContexts;
+    const [backgroundContext] = await new Promise(resolve =>
+        chrome.runtime.getContexts({ contextTypes: ["BACKGROUND"] }, resolve)
+    );
+    report(`getContexts() has the background page: ${contexts.some(context => context.contextType === "BACKGROUND")}`);
+    report(`getContexts() has this frame: ${contexts.some(context => context.documentUrl === location.href)}`);
+    report(
+        `context of the tab: ${tabContexts.length} ${tabContext.contextType} ${tabContext.documentUrl.endsWith(id)} ` +
+            `frame ${tabContext.frameId}, window ${tabContext.windowId === tab.windowId}, ` +
+            `origin ${tabContext.documentOrigin === location.origin}, incognito ${tabContext.incognito}`
+    );
+    report(
+        `context of the background page: tab ${backgroundContext.tabId}, window ${backgroundContext.windowId}, ` +
+            `ids ${backgroundContext.contextId === backgroundContext.documentId}`
+    );
+    report(
+        `getContexts() by contextId: ${
+            (await browser.runtime.getContexts({ contextIds: [tabContext.contextId] }))[0]?.tabId === tab.id
+        }`
+    );
+    report(`getContexts() in private: ${(await browser.runtime.getContexts({ incognito: true })).length}`);
+    report(`getContexts(): ${await browser.runtime.getContexts().catch(error => `error: ${error.message}`)}`);
     await browser.tabs.remove(tab.id);
     parent.postMessage(lines, "*");
 })();

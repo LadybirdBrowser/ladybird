@@ -16,6 +16,8 @@ i18n.getMessage("greeting"): Hello, extension!
 i18n.getMessage("price"): $5
 i18n.getMessage("@@extension_id"): c0ffee00-0000-4000-8000-000000000001
 i18n.getMessage("missing"): ""
+i18n.getAcceptLanguages(): true, a copy: true
+chrome.i18n.getAcceptLanguages(callback): true
 runtime.getPlatformInfo(): string string
 runtime.getPlatformInfo(1): Too many arguments
 runtime.getPlatformInfo(function): A function cannot be sent

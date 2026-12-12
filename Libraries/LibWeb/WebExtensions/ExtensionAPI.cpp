@@ -191,7 +191,7 @@ double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, Fl
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
-void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*));
+void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, u64 document_namespace_id, u64 document_local_id));
 }
 
 double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json)
@@ -299,7 +299,8 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
 // https://developer.chrome.com/docs/extensions/reference/api/extension#method-getViews
 // The Windows of the top-level pages of the extension in this process that are of the type, and in the tab, if it is
 // not negative, or in the window of tabs, if asked for, which the context's document can reach. A type of None is any.
-void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*))
+// Each comes with its type, its tab, or -1 if it is not in one, and the ID of its document.
+void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, u64 document_namespace_id, u64 document_local_id))
 {
     using enum ExtensionViewType;
     auto type = static_cast<ExtensionViewType>(raw_type);
@@ -307,7 +308,15 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
     if (context.content_script_extension_uuid().has_value())
         return;
     auto const& origin = context.document().origin();
-    GC::RootVector<GC::Ref<HTML::WindowProxy>> views;
+    // NB: The WindowProxy of each view is at the same index of the rooted list, which keeps it alive while the callbacks
+    //     run script.
+    struct View {
+        ExtensionViewType type;
+        i64 tab_id;
+        HTML::CrossProcessId document_id;
+    };
+    Vector<View> views;
+    GC::RootVector<GC::Ref<HTML::WindowProxy>> window_proxies;
     for (auto const& it : contexts()) {
         for (auto const& weak_context : it.value) {
             auto view_context = weak_context.ptr();
@@ -327,12 +336,18 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
                 continue;
             if (!document.origin().is_same_origin(origin))
                 continue;
-            if (auto* window_proxy = document.browsing_context()->window_proxy())
-                views.append(*window_proxy);
+            auto* window_proxy = document.browsing_context()->window_proxy();
+            if (!window_proxy)
+                continue;
+            window_proxies.append(*window_proxy);
+            auto view_tab_id = view_type == Tab && page.extension_tab_id().has_value() ? static_cast<i64>(*page.extension_tab_id()) : -1;
+            views.append({ view_type, view_tab_id, document.optional_id().value_or({}) });
         }
     }
-    for (auto view : views)
-        on_view(ctx, view.ptr());
+    for (size_t i = 0; i < views.size(); ++i) {
+        auto const& view = views[i];
+        on_view(ctx, window_proxies[i].ptr(), to_underlying(view.type), view.tab_id, view.document_id.namespace_id, view.document_id.local_id);
+    }
 }
 
 // The URLs of the hosts that the extension has permissions for, whose responses its pages read without CORS.

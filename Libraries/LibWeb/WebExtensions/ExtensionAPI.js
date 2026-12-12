@@ -17,6 +17,7 @@
 
     const ArrayIsArray = Array.isArray;
     const ArrayPrototypePush = Array.prototype.push;
+    const ArrayPrototypeIncludes = Array.prototype.includes;
     const ErrorConstructor = Error;
     const JSONParse = JSON.parse;
     const JSONStringify = JSON.stringify;
@@ -62,6 +63,10 @@
     const navigatorGlobalPrivacyControlGetter = ObjectGetOwnPropertyDescriptor(
         ObjectGetPrototypeOf(navigatorObject),
         "globalPrivacyControl"
+    ).get;
+    const navigatorLanguagesGetter = ObjectGetOwnPropertyDescriptor(
+        ObjectGetPrototypeOf(navigatorObject),
+        "languages"
     ).get;
 
     function call(func, thisValue, ...args) {
@@ -1345,6 +1350,7 @@
             runtime.getPlatformInfo = asyncFunction("runtime", "getPlatformInfo", takesCallbacks);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
             runtime.openOptionsPage = asyncFunction("runtime", "openOptionsPage", takesCallbacks, () => []);
+            runtime.getContexts = stubFunction(takesCallbacks, args => getContexts(args[0]));
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
             // NB: The browser does not update extensions, so this never fires.
@@ -1431,6 +1437,14 @@
             getUILanguage() {
                 return bootstrap.uiLanguage;
             },
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getAcceptLanguages
+            // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
+            getAcceptLanguages: stubFunction(takesCallbacks, () => {
+                const languages = call(navigatorLanguagesGetter, navigatorObject);
+                const copy = [];
+                for (let i = 0; i < languages.length; ++i) call(ArrayPrototypePush, copy, languages[i]);
+                return copy;
+            }),
         };
         const tabs = {
             TAB_ID_NONE: -1,
@@ -1716,6 +1730,61 @@
             }
         }
         return views(type, tabId, inWindow);
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getContexts
+    // NB: As for getViews(), these are the top-level pages of the extension in this process, which are all of them. The
+    //     ID of the document of each is its contextId and its documentId.
+    function getContexts(filter) {
+        if (filter === null || typeof filter !== "object")
+            throw new TypeErrorConstructor("The filter is not an object");
+        const filterKeys = [
+            ["contextIds", "contextId"],
+            ["contextTypes", "contextType"],
+            ["documentIds", "documentId"],
+            ["documentOrigins", "documentOrigin"],
+            ["documentUrls", "documentUrl"],
+            ["frameIds", "frameId"],
+            ["tabIds", "tabId"],
+            ["windowIds", "windowId"],
+        ];
+        const filters = [];
+        for (let i = 0; i < filterKeys.length; ++i) {
+            const values = filter[filterKeys[i][0]];
+            if (values === undefined || values === null) continue;
+            if (!ArrayIsArray(values)) throw new TypeErrorConstructor(`${filterKeys[i][0]} is not an array`);
+            call(ArrayPrototypePush, filters, [filterKeys[i][1], values]);
+        }
+        const incognito = filter.incognito;
+        if (incognito !== undefined && incognito !== null && typeof incognito !== "boolean")
+            throw new TypeErrorConstructor("incognito is not a boolean");
+        // NB: The types are those of Web::WebExtensions::ExtensionViewType.
+        const contextTypes = [null, "TAB", "POPUP", "BACKGROUND"];
+        const documentOrigin = new URLConstructor(bootstrap.baseURL).origin;
+        const described = views(0, -1, false, true);
+        const contexts = [];
+        for (let i = 0; i < described.length; ++i) {
+            const view = described[i];
+            const contextType = contextTypes[view[1]];
+            const documentId = view[3];
+            if (contextType === null) continue;
+            const context = {
+                contextId: documentId,
+                contextType,
+                documentId,
+                documentOrigin,
+                documentUrl: view[0].location.href,
+                frameId: 0,
+                incognito: false,
+                tabId: view[2],
+                windowId: contextType === "BACKGROUND" ? -1 : windowId,
+            };
+            let matches = incognito !== true;
+            for (let j = 0; matches && j < filters.length; ++j)
+                matches = call(ArrayPrototypeIncludes, filters[j][1], context[filters[j][0]]);
+            if (matches) call(ArrayPrototypePush, contexts, context);
+        }
+        return contexts;
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getBackgroundPage
