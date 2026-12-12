@@ -1063,7 +1063,9 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 answer("No loaded extension with the ID has a background page"_string);
                 return;
             }
-            background_page->when_loaded_for_testing([answer = move(answer)] { answer(String {}); });
+            background_page->when_loaded_for_testing([answer = move(answer)](Optional<String> error) {
+                answer(error.has_value() ? error.release_value() : String {});
+            });
             return;
         }
         auto directory = action == "load"sv ? Application::the().test_extension_directory(argument) : Optional<ByteString> {};
@@ -1084,7 +1086,9 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(loaded.serialized());
             return;
         }
-        background_page->when_loaded_for_testing([loaded = loaded.serialized(), answer = move(answer)] { answer(loaded); });
+        background_page->when_loaded_for_testing([loaded = loaded.serialized(), answer = move(answer)](Optional<String> error) {
+            answer(error.has_value() ? error.release_value() : loaded);
+        });
     });
 }
 
