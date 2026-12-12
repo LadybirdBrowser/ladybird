@@ -10,6 +10,7 @@
 #include <LibWeb/HTML/HTMLEmbedElement.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
+#include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/PaintingRustBridge.h>
 
@@ -22,6 +23,52 @@ NodeArena::NodeArena(RenderDocument& render_document)
 }
 
 NodeArena::~NodeArena() = default;
+
+// The right edge of the margin box of an absolutely positioned box, where no ancestor that clips its overflow, from its
+// containing block up to the root, cuts it off.
+static CSSPixels right_edge_of_positioned_box(NodeWithStyle const& box, Node const& root)
+{
+    auto right = Painting::absolute_border_box_rect(box).right() + Painting::box_model(box).margin.right;
+    for (auto const* ancestor = box.containing_block(); ancestor && ancestor != &root; ancestor = ancestor->parent()) {
+        if (ancestor->overflow_x() != CSS::Overflow::Visible && Painting::has_committed_box(*ancestor))
+            right = min(right, Painting::absolute_padding_box_rect(*ancestor).right());
+    }
+    return right;
+}
+
+Optional<CSSPixelSize> NodeArena::size_of_content() const
+{
+    if (!m_document)
+        return {};
+    ForcedReadScope read { *m_document };
+    i32 raw_max_content_width = 0;
+    if (!RustFFI::render_state_max_content_inline_size(host(), read, &raw_max_content_width))
+        return {};
+    auto const* document_element = m_document->document_element();
+    auto const* root = document_element ? document_element->layout_node(read) : nullptr;
+    if (!root || !Painting::has_committed_box(*root))
+        return {};
+
+    // NB: The content's height is that of the document element's margin box, and of what overflows it, which is in the
+    //     coordinates of the document as well. The viewport is not part of it, so that a page whose content shrinks
+    //     asks for less.
+    auto border_box = Painting::absolute_border_box_rect(*root);
+    auto bottom = border_box.bottom() + Painting::box_model(*root).margin.bottom;
+    if (auto overflow = Painting::scrollable_overflow_rect(*root); overflow.has_value())
+        bottom = max(bottom, overflow->bottom());
+
+    // NB: The max-content width leaves out absolutely positioned boxes, so the content is at least as wide as where
+    //     their margin boxes end, as far as they show. The document element's own box is not part of it, as that is as
+    //     wide as the viewport.
+    auto width = CSSPixels::from_raw(raw_max_content_width);
+    root->for_each_in_inclusive_subtree([&](Node const& node) {
+        auto const* box = as_if<NodeWithStyle>(node);
+        if (box && box->is_absolutely_positioned() && Painting::has_committed_box(*box))
+            width = max(width, right_edge_of_positioned_box(*box, *root) - border_box.left());
+        return TraversalDecision::Continue;
+    });
+    return CSSPixelSize { width, bottom };
+}
 
 Node* NodeArena::node_if_live(Layout::BegunRead const& read, Compositing::RustFFI::NodeSlotId slot) const
 {

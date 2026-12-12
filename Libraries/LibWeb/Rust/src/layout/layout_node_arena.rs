@@ -1386,6 +1386,8 @@ pub(crate) struct LayoutNodeArena {
     /// The natural size layout last negotiated for the box of an `<svg>` document element, and that
     /// box. An `<object>` showing the document is sized from it.
     document_svg_root_natural_size: Option<(NodeSlotId, crate::css::style::NaturalSize)>,
+    /// The max-content inline size of the document's content as the last full layout measured it, if it was asked to.
+    max_content_inline_size: Option<CssPixels>,
     container_bases_read_by_committed_layout:
         CowMap<NodeSlotId, Vec<(StyleNodeID, crate::css::style::ContainerUnitBases)>>,
     /// The document element's natural size as it was last handed to the `<object>` showing the
@@ -1550,6 +1552,7 @@ impl LayoutNodeArena {
             nodes_enrolled_for_replaced_content_facts_sync: Vec::new(),
             owned_image_natural_sizes: Default::default(),
             document_svg_root_natural_size: None,
+            max_content_inline_size: None,
             container_bases_read_by_committed_layout: Default::default(),
             handed_over_document_svg_root_natural_size: (None),
             layout_style_snapshot_commit: Vec::new(),
@@ -3546,6 +3549,14 @@ impl LayoutNodeArena {
         natural_size: crate::css::style::NaturalSize,
     ) {
         self.document_svg_root_natural_size = Some((root_box, natural_size));
+    }
+
+    pub(crate) fn note_max_content_inline_size(&mut self, size: Option<CssPixels>) {
+        self.max_content_inline_size = size;
+    }
+
+    pub(crate) fn max_content_inline_size(&self) -> Option<CssPixels> {
+        self.max_content_inline_size
     }
 
     pub(crate) fn note_container_bases_read_by_committed_layout(
