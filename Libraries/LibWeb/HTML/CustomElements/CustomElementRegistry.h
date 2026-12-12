@@ -24,13 +24,13 @@ public:
     [[nodiscard]] static GC::Ref<CustomElementRegistry> create_global(DOM::Document&);
 
     bool is_scoped() const;
-    void append_scoped_document(GC::Ref<DOM::Document>);
-
-    GC::Ptr<CustomElementDefinition> get_definition_with_name_and_local_name(Utf16FlyString const& name, Utf16FlyString const& local_name) const;
 };
 
 GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);
-GC::Ptr<CustomElementDefinition> look_up_a_custom_element_definition(GC::Ptr<CustomElementRegistry> registry, Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& is);
+
+// The result of looking up a custom element definition given the custom element registry, the namespace and the local
+// name of the element, and is.
+GC::Ptr<CustomElementDefinition> look_up_a_custom_element_definition(DOM::Element const&, Optional<Utf16FlyString> const& is);
 
 bool is_a_global_custom_element_registry(GC::Ptr<CustomElementRegistry>);
 

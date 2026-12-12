@@ -24,6 +24,9 @@ use crate::dom::node_class::NODE_CLASS_HAS_RESET_ALGORITHM;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
+use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
+use crate::html::custom_element_reactions::enqueue_a_form_disabled_callback_reaction;
+use crate::html::custom_element_registry::LifecycleCallback;
 use crate::html::form_owner::associated_elements;
 use crate::html::form_owner::face_disabled_state;
 use crate::html::form_owner::form_attribute_changed;
@@ -66,7 +69,7 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, element: NodeRef
         // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-elements-core-concepts:concept-form-reset-control
         // The reset algorithm for form-associated custom elements is to enqueue a custom element callback reaction with
         // the element, callback name "formResetCallback", and « ».
-        hooks::enqueue_form_reset_callback_reaction(main_thread, element);
+        enqueue_a_custom_element_callback_reaction(main_thread, element, LifecycleCallback::FormResetCallback);
     }
 }
 
@@ -346,7 +349,7 @@ fn update_disabled_state_of_form_associated_custom_element(main_thread: &mut Mai
         return;
     }
     set_face_disabled_state(main_thread, element, is_disabled);
-    hooks::enqueue_form_disabled_callback_reaction(main_thread, element, is_disabled);
+    enqueue_a_form_disabled_callback_reaction(main_thread, element, is_disabled);
 }
 
 /// Has the form-associated elements among the descendants of `field_set`, a fieldset element, refresh their disabled
@@ -401,17 +404,4 @@ pub unsafe extern "C" fn rust_html_push_form_control_paint_facts(
         being_activated,
     };
     set_form_control_paint_facts(host, input_style_node, facts);
-}
-
-/// Enqueues the formDisabledCallback of `element`, where it is a form-associated custom element whose disabled state
-/// changed since its callback was last enqueued, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_update_face_disabled_state(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    update_face_disabled_state(&mut main_thread, element);
 }

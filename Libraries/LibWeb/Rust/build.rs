@@ -3181,7 +3181,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("FlyStringField", "AK::Utf16FlyString"),
         ("MoveScope", "Web::DOM::MoveScope"),
         // NB: Rust hands the registry back to C++, which alone names it.
-        ("FallbackRegistry", "Web::HTML::CustomElementRegistry*"),
+        ("RawCustomElementDefinition", "Web::HTML::CustomElementDefinition*"),
+        ("RawCustomElementRegistry", "Web::HTML::CustomElementRegistry*"),
         // NB: Rust hands the event handler of a navigable back to C++, which alone names it.
         ("EventHandlerRef", "Web::EventHandler*"),
         ("RangeCell", "Web::DOM::AbstractRange"),
@@ -3207,17 +3208,39 @@ fn main() -> Result<(), Box<dyn Error>> {
         .export
         .exclude
         .push("ladybird_html_element_categories".to_string());
+    // NB: These are exports of the Rust bindings, which libweb_rust calls.
+    for name in [
+        "web_html_construct_autonomous_custom_element_and_report",
+        "web_html_invoke_custom_element_adopted_callback",
+        "web_html_invoke_custom_element_attribute_changed_callback",
+        "web_html_invoke_custom_element_callback",
+        "web_html_invoke_custom_element_form_associated_callback",
+        "web_html_invoke_custom_element_form_disabled_callback",
+        "web_html_upgrade_an_element_and_report",
+        "web_rust_custom_element_definition_flag",
+        "web_rust_custom_element_definition_lifecycle_callback",
+        "web_rust_custom_element_definition_name",
+        "web_rust_custom_element_definition_observes_attribute",
+        "web_rust_custom_element_registry_append_scoped_document",
+        "web_rust_custom_element_registry_definition_with_name_and_local_name",
+        "web_rust_custom_element_registry_is_scoped",
+    ] {
+        dom_config.export.exclude.push(name.to_string());
+    }
     // NB: C++ declares the table of what applies to the type attribute states of an input element itself, as it does
     //     the table above.
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }",
     );
     generate_ffi_header_strict(
         dom_config,
         &[
+            manifest_dir.join("src/dom/document.rs"),
+            manifest_dir.join("src/dom/element.rs"),
             manifest_dir.join("src/dom/element_core.rs"),
+            manifest_dir.join("src/dom/element_factory.rs"),
             manifest_dir.join("src/dom/element_objects.rs"),
             manifest_dir.join("src/dom/element_interface.rs"),
             manifest_dir.join("src/dom/html_serialization.rs"),
@@ -3292,6 +3315,8 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/inner_text.rs"),
             manifest_dir.join("src/html/microsyntaxes.rs"),
             manifest_dir.join("src/html/text_directive.rs"),
+            manifest_dir.join("src/html/custom_element_reactions.rs"),
+            manifest_dir.join("src/html/custom_element_registry.rs"),
             manifest_dir.join("src/html/data_list.rs"),
             manifest_dir.join("src/html/details.rs"),
             manifest_dir.join("src/html/dialog.rs"),

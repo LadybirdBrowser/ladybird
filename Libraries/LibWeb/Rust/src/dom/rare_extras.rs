@@ -6,14 +6,15 @@
 
 //! The state of a node that Rust keeps in its node rare data: one allocation, which Rust makes as the node first keeps
 //! something in it, and which Node::RareData points at from its RareExtrasField. It holds the collections the node
-//! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), and behind one
-//! more pointer, the state that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs),
-//! the explicitly set attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover
-//! lists of documents (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top
-//! layers of documents (see top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and
-//! the constraint validation state of submittable elements (see html/constraint_validation.rs), and the DOMTokenLists
-//! of the reflected IDL attributes of elements (see html/reflected_token_lists.rs). Most nodes have none of
-//! these, so a node spends no more than the one pointer of its rare data on them.
+//! keeps (see collection.rs), the state of forms and form-associated elements (see html/form_owner.rs), the custom
+//! element reaction queues of elements (see html/custom_element_reactions.rs), and behind one more pointer, the state
+//! that even fewer nodes keep: the url of the SVG and MathML a elements (see html/hyperlink.rs), the explicitly set
+//! attr-elements of elements (see html/attr_associated.rs), the state of popovers and the popover lists of documents
+//! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
+//! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
+//! validation state of submittable elements (see html/constraint_validation.rs), and the DOMTokenLists of the reflected
+//! IDL attributes of elements (see html/reflected_token_lists.rs). Most nodes have none of these, so a node spends no
+//! more than the one pointer of its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -31,6 +32,7 @@ use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
+use crate::html::custom_element_reactions::CustomElementReactionQueueField;
 use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
 use crate::html::form_owner::FormAssociation;
@@ -64,6 +66,10 @@ pub(crate) struct RareExtras {
     pub(crate) form_association: FormAssociation,
     /// The lists of a form element, or of a document.
     pub(crate) form_lists: FormListsField,
+    /// The custom element reaction queue of an element.
+    // NB: Pages can have many custom elements that keep nothing else in their extras, so it is not one of the rarer
+    //     extras, whose allocation is much larger.
+    pub(crate) custom_element_reaction_queue: CustomElementReactionQueueField,
     /// The state that even fewer nodes keep, from the first time the node keeps some.
     rarer: OnceCell<Box<RarerExtras>>,
 }
@@ -121,6 +127,7 @@ unsafe impl Trace for RareExtrasField {
         if let Some(extras) = self.get() {
             extras.collections.trace(visitor);
             extras.form_lists.trace(visitor);
+            extras.custom_element_reaction_queue.trace(visitor);
             if let Some(rarer) = extras.rarer() {
                 rarer.popover.trace(visitor);
                 rarer.popover_lists.trace(visitor);

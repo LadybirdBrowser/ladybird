@@ -519,12 +519,33 @@ pub(crate) fn fragment_serializing_algorithm_steps(
         .map_err(xml_serialization_exception)
 }
 
+/// Runs the fragment serializing algorithm steps for C++, with outer as fragment_serializing_algorithm_steps() takes
+/// it: false if the steps threw, or else true, with the markup in `result`.
+///
+/// # Safety
+///
+/// The node must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_rust_fragment_serializing_algorithm_steps(
+    node: &NodeCell,
+    require_well_formed: bool,
+    outer: bool,
+    result: &mut usize,
+) -> bool {
+    match fragment_serializing_algorithm_steps(&node_of(node), require_well_formed, outer) {
+        Ok(markup) => {
+            *result = markup.into_raw();
+            true
+        }
+        Err(_) => false,
+    }
+}
+
 /// The exception that the XML serialization of a node throws.
 #[cold]
 #[inline(never)]
 fn xml_serialization_exception(exception: XmlSerializationException) -> Exception {
     let message = match exception {
-        XmlSerializationException::None => unreachable!("the serialization threw"),
         XmlSerializationException::NotANodeOrAttribute => {
             return Exception::type_error("Can only serialize Nodes or Attributes.");
         }

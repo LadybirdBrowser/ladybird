@@ -15,7 +15,8 @@ use ak::Utf16StringUnits;
 use crate::css::css_enums::keyword;
 use crate::css::property_metadata::property_id;
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, ElementCreation};
+use crate::dom::element_factory::create_element_in_html_namespace;
+use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
@@ -51,7 +52,7 @@ use crate::selection::core as selection_core;
 use crate::stage::MainThread;
 
 fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name: &ak::Utf16FlyString) -> NodeRef {
-    hooks::create_element_named(main_thread, document, name, ElementCreation::HtmlNamespace)
+    create_element_in_html_namespace(main_thread, document, name)
 }
 
 fn create_br(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {

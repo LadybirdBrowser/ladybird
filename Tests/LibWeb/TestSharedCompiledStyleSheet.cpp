@@ -8,9 +8,11 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/Element.h>
+#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/HTMLDocument.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/FontPlugin.h>
 
 static GC::Ref<Web::DOM::Document> create_document()
@@ -26,14 +28,14 @@ static GC::Ref<Web::DOM::Document> create_document()
     document->set_document_type(Web::DOM::Document::Type::HTML);
     document->set_window(*window);
     window->set_associated_document(document);
-    auto root = MUST(document->create_element("html"_utf16, Web::DOM::Document::ElementCreationOptions {}));
+    auto root = MUST(Web::DOM::create_element(*document, "html"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->append_child(root));
     return document;
 }
 
 static GC::Ref<Web::DOM::Element> append_style(Web::DOM::Document& document, Utf16String text, Web::DOM::Node* parent = nullptr)
 {
-    auto style = MUST(document.create_element("style"_utf16, Web::DOM::Document::ElementCreationOptions {}));
+    auto style = MUST(Web::DOM::create_element(document, "style"_utf16_fly_string, Web::Namespace::HTML));
     MUST(style->set_text_content(move(text)));
     MUST((parent ? parent : document.document_element())->append_child(style));
     return style;
@@ -61,7 +63,7 @@ TEST_CASE(shared_sheet_contents_are_released_after_the_last_detachment)
 {
     auto document = create_document();
     auto second = append_style(document, "div { color: red; }"_utf16);
-    auto host = MUST(document->create_element("div"_utf16, Web::DOM::Document::ElementCreationOptions {}));
+    auto host = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->document_element()->append_child(host));
     auto shadow = MUST(host->attach_shadow({ .mode = Web::Bindings::ShadowRootMode::Open }));
     auto third = append_style(document, "div { color: red; }"_utf16, shadow.ptr());
@@ -114,7 +116,7 @@ TEST_CASE(first_instance_uses_shared_compiled_contents)
     EXPECT_EQ(shared->contents().style_engine_sheet_id(), shared->sheet_id());
     EXPECT_NE(&shared->contents(), &first_sheet);
 
-    auto host = MUST(document->create_element("div"_utf16, Web::DOM::Document::ElementCreationOptions {}));
+    auto host = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->document_element()->append_child(host));
     auto shadow = MUST(host->attach_shadow({ .mode = Web::Bindings::ShadowRootMode::Open }));
     auto second = append_style(document, "div { color: green; }"_utf16, shadow.ptr());

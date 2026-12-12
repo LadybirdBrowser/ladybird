@@ -36,10 +36,4 @@ Utf16FlyString const& QualifiedName::ascii_uppercased_as_string() const
     return m_impl->ascii_uppercased_as_string.ensure([&] { return m_impl->as_string.to_ascii_uppercase(); });
 }
 
-void QualifiedName::set_prefix(Optional<Utf16FlyString> value)
-{
-    auto* impl = rust_dom_qualified_name_ensure(m_impl->local_name.raw_identity(), raw_or_zero(value), raw_or_zero(m_impl->namespace_));
-    release(exchange(m_impl, impl));
-}
-
 }

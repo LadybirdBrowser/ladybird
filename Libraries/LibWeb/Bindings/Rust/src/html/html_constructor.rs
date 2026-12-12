@@ -6,15 +6,19 @@
 
 //! The [HTMLConstructor] steps of the interfaces of the HTML elements, which are implemented in C++:
 //! https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor. The generated bindings of each interface give the
-//! steps what they need of the interface, and C++ runs the steps that only change the state of the new element.
+//! steps what they need of the interface, and Rust/src/html/custom_element_algorithms.rs has
+//! the steps that only change the state of the new element.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{ErrorKind, Gc, Object, RawNativeFunctionResult, ThrowCompletionOr, Value, Vm, object_from_abi};
+use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::html::custom_element_registry::{RawCustomElementDefinition, RawCustomElementRegistry};
 
 use crate::bindings::custom_element_prototype::remember_custom_element_definition_prototype;
+use crate::bindings::dom_node::DomNode;
 use crate::bindings::global_object::realm_window_associated_document;
 use crate::bindings::interface::{InterfaceCell, prototype_from_new_target, set_prototype_from_new_target};
 use crate::bindings::wrapper::{set_prototype_of_main_world_wrapper, wrap_wrappable_in_realm};
@@ -44,18 +48,6 @@ impl HtmlConstructorInterface {
         // SAFETY: The generated bindings give the name and its length.
         unsafe { ak::slice_from_raw_parts(self.name, self.name_length) }
     }
-}
-
-unsafe extern "C" {
-    /// Steps 9.6 to 9.9 of the HTMLConstructor steps: sets the custom element registry of the element to the registry,
-    /// its custom element state to "custom", its custom element definition to the definition, and its is value to the
-    /// name of the definition if `has_is_value` is true, or else to null.
-    fn web_html_finish_html_constructor(
-        element: *mut c_void,
-        registry: *mut c_void,
-        definition: *mut c_void,
-        has_is_value: bool,
-    );
 }
 
 fn throw_type_error<T>(vm: &Vm, message: &str) -> ThrowCompletionOr<T> {
@@ -129,8 +121,7 @@ fn html_constructor(
     };
 
     // 6. Let isValue be null.
-    // NB: isValue is null or definition's name, which has_is_value says.
-    let mut has_is_value = false;
+    let mut is_value = None;
 
     // 7. If definition's local name is equal to definition's name (i.e., definition is for an autonomous custom element):
     let local_name = definition.local_name().raw_identity();
@@ -155,7 +146,7 @@ fn html_constructor(
         }
 
         // 3. Set isValue to definition's name.
-        has_is_value = true;
+        is_value = Some(definition.name());
     }
 
     // 9. If definition's construction stack is empty:
@@ -182,7 +173,14 @@ fn html_constructor(
         // 9. Set element's is value to isValue.
         // SAFETY: The element, the registry and the definition are live.
         unsafe {
-            web_html_finish_html_constructor(element.as_ptr(), registry, definition.as_ptr().cast(), has_is_value);
+            dom_bindings::finish_html_element_constructor(
+                DomNode::from_ptr(element.as_ptr())
+                    .expect("C++ creates an element")
+                    .cell(),
+                RawCustomElementRegistry::from_raw(registry),
+                RawCustomElementDefinition::from_raw(definition.as_ptr().cast()),
+                is_value,
+            );
         }
 
         // 10. Return element.

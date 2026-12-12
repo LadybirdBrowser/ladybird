@@ -9,8 +9,8 @@
 
 #include <AK/OwnPtr.h>
 #include <AK/Vector.h>
+#include <LibGC/RootVector.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionsStack.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 
 namespace Web::HTML {
@@ -35,17 +35,15 @@ struct SimilarOriginWindowAgent : public Agent {
     // Each similar-origin window agent also has a mutation observer counter (a number), which is initially 0.
     u64 mutation_observer_counter { 0 };
 
-    // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-element-reactions-stack
-    // Each similar-origin window agent has a custom element reactions stack, which is initially empty.
-    CustomElementReactionsStack custom_element_reactions_stack {};
-
     // https://dom.spec.whatwg.org/#signal-slot-list
     // Each similar-origin window agent has signal slots (a set of slots), which is initially empty. [HTML]
     GC::RootVector<GC::Ref<HTMLSlotElement>> signal_slots;
 
+    // https://html.spec.whatwg.org/multipage/custom-elements.html#custom-element-reactions-stack
+    // Each similar-origin window agent has a custom element reactions stack, which is initially empty.
     // https://html.spec.whatwg.org/multipage/custom-elements.html#current-element-queue
     // A similar-origin window agent's current element queue is the element queue at the top of its custom element reactions stack.
-    // NB: See CustomElementReactionsStack::add_to_current_element_queue().
+    // NB: Both live in libweb_rust, see Rust/src/html/custom_element_reactions.rs.
 
     // NB: The active custom element constructor map lives in the Rust bindings, see
     //     Bindings/Rust/src/html/custom_element_algorithms.rs.

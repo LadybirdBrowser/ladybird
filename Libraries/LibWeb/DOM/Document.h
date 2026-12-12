@@ -726,13 +726,6 @@ public:
 
     HTML::EnvironmentSettingsObject& relevant_settings_object() const;
 
-    // https://dom.spec.whatwg.org/#dictdef-elementcreationoptions
-    struct ElementCreationOptions {
-        Optional<GC::Ptr<HTML::CustomElementRegistry>> custom_element_registry {};
-        Optional<Utf16FlyString> is {};
-    };
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element(Utf16FlyString const& local_name, ElementCreationOptions const& options);
-    WebIDL::ExceptionOr<GC::Ref<Element>> create_element_ns(Optional<Utf16String> const& namespace_, Utf16String const& qualified_name, ElementCreationOptions const& options);
     GC::Ref<Text> create_text_node(Utf16String data);
 
     GC::Ref<Range> create_range();
@@ -808,12 +801,6 @@ public:
     // https://dom.spec.whatwg.org/#xml-document
     bool is_xml_document() const { return document_type() == Type::XML; }
 
-    // https://dom.spec.whatwg.org/#dictdef-importnodeoptions
-    struct ImportNodeOptions {
-        GC::Ptr<HTML::CustomElementRegistry> custom_element_registry {};
-        bool self_only { false };
-    };
-    WebIDL::ExceptionOr<GC::Ref<Node>> import_node(GC::Ref<Node> node, ImportNodeOptions const&);
     void adopt_node_from_other_document(Node&, Document& old_document);
 
     DocumentType const* doctype() const;
@@ -900,12 +887,27 @@ public:
 
     void set_window(HTML::Window&);
 
-    WebIDL::ExceptionOr<void> write(Utf16View text);
-    WebIDL::ExceptionOr<void> writeln(Utf16View text);
-
-    WebIDL::ExceptionOr<Document*> open(Optional<Utf16String> const& = {}, Optional<Utf16String> const& = {});
     WebIDL::ExceptionOr<GC::Ptr<HTML::WindowProxy>> open(Utf16View url, Utf16View name, Utf16View features);
-    WebIDL::ExceptionOr<void> close();
+    u32 throw_on_dynamic_markup_insertion_counter() const { return m_throw_on_dynamic_markup_insertion_counter; }
+    u32 ignore_destructive_writes_counter() const { return m_ignore_destructive_writes_counter; }
+    size_t document_write_depth() const { return m_document_write_depth; }
+    bool document_write_limit_reached() const { return m_document_write_limit_reached; }
+    void set_document_write_depth(size_t depth, bool limit_reached)
+    {
+        m_document_write_depth = depth;
+        m_document_write_limit_reached = limit_reached;
+    }
+
+    // NB: Steps of LibWeb that the document open steps run, see Bindings/Rust/src/dom/document.rs.
+    void erase_all_event_listeners_and_handlers_of_shadow_including_inclusive_descendants();
+    void erase_all_event_listeners_and_handlers_of_relevant_global_object_if_associated();
+    void abort_pending_navigation_parser_for_open();
+    void reset_editing_state_for_open();
+    void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
+    void reset_load_completion_for_open();
+    void cancel_parser_completion_for_open();
+    void discard_pending_scripts_for_open();
+    void create_script_created_parser();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
@@ -1860,8 +1862,6 @@ public:
     void set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry>);
     GC::Ptr<HTML::CustomElementRegistry> effective_global_custom_element_registry() const;
 
-    void upgrade_particular_elements(GC::Ref<HTML::CustomElementRegistry>, GC::Ref<HTML::CustomElementDefinition>, Utf16FlyString local_name, Optional<Utf16FlyString> name = {});
-
     Vector<URL::Origin> internal_ancestor_origin_objects_list_creation_steps(ReferrerPolicy::ReferrerPolicy, GC::Ptr<Element> embedder = {}) const;
     Optional<Vector<URL::Origin>>& internal_ancestor_origin_objects_list() { return m_internal_ancestor_origin_objects_list; }
     void set_internal_ancestor_origin_objects_list(Optional<Vector<URL::Origin>>&& list) { m_internal_ancestor_origin_objects_list = move(list); }
@@ -1971,12 +1971,6 @@ private:
 
     void evaluate_media_rules();
 
-    enum class AddLineFeed {
-        Yes,
-        No,
-    };
-    WebIDL::ExceptionOr<void> run_the_document_write_steps(Utf16View text, AddLineFeed line_feed);
-
     Element* find_a_potential_indicated_element(Utf16View fragment) const;
 
     template<typename GetNotifier, typename... Args>
@@ -1998,12 +1992,6 @@ private:
     void sync_custom_property_registrations_to_rust();
 
     void ensure_cookie_version_index(URL::URL const& new_url, URL::URL const& old_url = {});
-
-    struct RegistryAndIs {
-        GC::Ptr<HTML::CustomElementRegistry> registry;
-        Optional<Utf16FlyString> is;
-    };
-    WebIDL::ExceptionOr<RegistryAndIs> flatten_element_creation_options(ElementCreationOptions const&) const;
 
     void create_style_computer();
 

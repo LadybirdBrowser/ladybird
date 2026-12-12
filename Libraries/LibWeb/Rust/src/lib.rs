@@ -41,6 +41,7 @@ pub mod editing;
 pub mod html;
 pub(crate) mod layout;
 pub(crate) mod mathml;
+pub(crate) mod namespace;
 pub(crate) mod paint_stage;
 pub(crate) mod painting;
 pub(crate) mod render_state;

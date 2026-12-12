@@ -97,46 +97,6 @@ enum class ScrollIntoViewMode {
 
 void scroll_a_target_into_view(Layout::BegunRead const&, ScrollIntoViewTarget, Bindings::ScrollBehavior, Bindings::ScrollLogicalPosition block, Bindings::ScrollLogicalPosition inline_, GC::Ptr<Element> container = nullptr, GC::Ptr<WebIDL::Promise> promise = nullptr, ScrollIntoViewMode = ScrollIntoViewMode::Always);
 
-// https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-reaction
-// An upgrade reaction, which will upgrade the custom element and contains a custom element definition; or
-struct CustomElementUpgradeReaction {
-    GC::Ref<HTML::CustomElementDefinition> custom_element_definition;
-};
-
-struct CustomElementAdoptedCallbackReactionArguments {
-    GC::Ref<Document> old_document;
-    GC::Ref<Document> new_document;
-};
-
-struct CustomElementAttributeChangedCallbackReactionArguments {
-    Utf16FlyString attribute_name;
-    Optional<Utf16String> old_value;
-    Optional<Utf16String> new_value;
-    Optional<Utf16FlyString> namespace_uri;
-};
-
-struct CustomElementFormAssociatedCallbackReactionArguments {
-    GC::Ptr<HTML::HTMLFormElement> form;
-};
-
-struct CustomElementFormDisabledCallbackReactionArguments {
-    bool is_disabled { false };
-};
-
-using CustomElementCallbackReactionArguments = Variant<Empty, CustomElementAdoptedCallbackReactionArguments, CustomElementAttributeChangedCallbackReactionArguments, CustomElementFormAssociatedCallbackReactionArguments, CustomElementFormDisabledCallbackReactionArguments>;
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#callback-reaction
-// A callback reaction, which will call a lifecycle callback, and contains a callback function as well as a list of arguments.
-struct CustomElementCallbackReaction {
-    GC::Ref<WebIDL::CallbackType> callback;
-    CustomElementCallbackReactionArguments arguments;
-};
-
-struct CustomElementConnectedMoveCallbackReaction {
-    GC::Ptr<WebIDL::CallbackType> disconnected_callback;
-    GC::Ptr<WebIDL::CallbackType> connected_callback;
-};
-
 // https://dom.spec.whatwg.org/#concept-element-custom-element-state
 // An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
 enum class CustomElementState : u8 {
@@ -189,8 +149,6 @@ public:
     Utf16FlyString const& tag_name() const { return html_uppercased_qualified_name(); }
 
     Optional<Utf16FlyString> const& prefix() const { return m_element_core.qualified_name.prefix(); }
-
-    void set_prefix(Optional<Utf16FlyString> value);
 
     // NOTE: This is for the JS bindings
     Optional<Utf16FlyString> const& namespace_uri() const { return m_element_core.qualified_name.namespace_(); }
@@ -532,7 +490,8 @@ public:
 
     [[nodiscard]] GC::Ptr<Element const> element_to_inherit_style_from(Optional<CSS::PseudoElement>) const;
 
-    WebIDL::ExceptionOr<Utf16String> inner_html() const;
+    // NB: Empty if the steps threw.
+    Optional<Utf16String> inner_html() const;
     // NB: False if the steps threw.
     bool set_inner_html(Utf16String const& html);
 
@@ -552,7 +511,8 @@ public:
 
     bool is_picture_in_picture_element() const;
 
-    WebIDL::ExceptionOr<Utf16String> outer_html() const;
+    // NB: Empty if the steps threw.
+    Optional<Utf16String> outer_html() const;
     // NB: False if the steps threw.
     bool set_outer_html(Utf16String const& html);
 
@@ -724,25 +684,11 @@ public:
     bool is_referenced() const;
     bool has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const;
 
-    void enqueue_a_custom_element_upgrade_reaction(HTML::CustomElementDefinition& custom_element_definition);
-    void enqueue_a_custom_element_callback_reaction(Utf16FlyString const& callback_name);
-    void enqueue_an_adopted_callback_reaction(Document& old_document, Document& new_document);
-    void enqueue_an_attribute_changed_callback_reaction(Utf16FlyString const& attribute_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_uri);
-    void enqueue_a_form_associated_callback_reaction(GC::Ptr<HTML::HTMLFormElement> form);
-    void enqueue_a_form_disabled_callback_reaction(bool is_disabled);
-    void enqueue_a_custom_element_callback_reaction(Utf16FlyString const& callback_name, CustomElementCallbackReactionArguments arguments);
-
-    using CustomElementReactionQueue = Vector<Variant<CustomElementUpgradeReaction, CustomElementCallbackReaction, CustomElementConnectedMoveCallbackReaction>>;
-    CustomElementReactionQueue* custom_element_reaction_queue();
-    CustomElementReactionQueue const* custom_element_reaction_queue() const;
-    CustomElementReactionQueue& ensure_custom_element_reaction_queue();
-
     GC::Ptr<HTML::CustomStateSet const> custom_state_set() const;
     HTML::CustomStateSet& ensure_custom_state_set();
 
+    GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
     bool has_custom_element_definition() const { return !!custom_element_definition(); }
-    bool can_upgrade_custom_element() const { return m_custom_element_state == CustomElementState::Undefined || m_custom_element_state == CustomElementState::Uncustomized; }
-    void try_to_upgrade();
 
     bool is_defined() const;
     bool is_custom() const;
@@ -750,10 +696,7 @@ public:
     Optional<Utf16FlyString> const& is_value() const;
     void set_is_value(Optional<Utf16FlyString> const& is);
 
-    void set_custom_element_state(CustomElementState);
     void set_custom_element_definition(GC::Ptr<HTML::CustomElementDefinition>);
-    void clear_custom_element_reaction_queue();
-    void setup_custom_element_from_constructor(HTML::CustomElementDefinition& custom_element_definition, Optional<Utf16FlyString> const& is_value);
 
     // https://drafts.csswg.org/cssom-view/#dictdef-checkvisibilityoptions
     struct CheckVisibilityOptions {
@@ -946,9 +889,7 @@ protected:
     bool id_reference_exists(Utf16View) const;
 
     CustomElementState custom_element_state() const { return m_custom_element_state; }
-    GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;
 
-    friend GC::Ptr<HTML::CustomElementDefinition> Bindings::custom_element_definition_of_custom_element(Element const&);
     template<typename>
     friend class HTML::HTMLOrSVGOrMathMLElement;
 
@@ -1107,8 +1048,6 @@ bool call_with_code_units(Utf16View const& string)
 // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs.
 inline bool is_valid_element_local_name(Utf16View const& name) { return call_with_code_units<RustFFI::rust_dom_is_valid_element_local_name>(name); }
 
-using ValidationContext = RustFFI::ValidationContext;
-
 enum class ValidateAndExtractError : u8 {
     InvalidNamespacePrefix = RustFFI::VALIDATE_AND_EXTRACT_INVALID_NAMESPACE_PREFIX,
     InvalidAttributeLocalName = RustFFI::VALIDATE_AND_EXTRACT_INVALID_ATTRIBUTE_LOCAL_NAME,
@@ -1119,7 +1058,6 @@ enum class ValidateAndExtractError : u8 {
     XMLNSNamespaceWithoutXMLNSPrefix = RustFFI::VALIDATE_AND_EXTRACT_XMLNS_NAMESPACE_WITHOUT_XMLNS_PREFIX,
 };
 
-ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context);
 GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError);
 
 }

@@ -1746,7 +1746,7 @@ Web::WebDriver::Response WebDriverConnection::element_clear_impl(StringView elem
     // https://w3c.github.io/webdriver/#dfn-clear-a-content-editable-element
     auto clear_content_editable_element = [&](Web::DOM::Element& element) {
         // 1. If element's innerHTML IDL attribute is an empty string do nothing and return.
-        if (auto result = element.inner_html(); result.is_error() || result.value().is_empty())
+        if (auto result = element.inner_html(); !result.has_value() || result->is_empty())
             return;
 
         // 2. Run the focusing steps for element.
@@ -2048,13 +2048,12 @@ Web::WebDriver::Response WebDriverConnection::get_source()
         // 3. Let source be the result of invoking the fragment serializing algorithm on a fictional node whose only
         //    child is the document element providing true for the require well-formed flag. If this causes an exception
         //    to be thrown, let source be null.
-        if (auto result = document->document_element()->serialize_fragment(Web::HTML::RequireWellFormed::Yes, Web::DOM::FragmentSerializationMode::Outer); !result.is_error())
-            source = result.release_value();
+        source = document->document_element()->serialize_fragment(Web::HTML::RequireWellFormed::Yes, Web::DOM::FragmentSerializationMode::Outer);
 
         // 4. Let source be the result of serializing to string session's current browsing context's active document,
         //    if source is null.
         if (!source.has_value())
-            source = MUST(document->serialize_fragment(Web::HTML::RequireWellFormed::No));
+            source = document->serialize_fragment(Web::HTML::RequireWellFormed::No).release_value();
 
         // 5. Return success with data source.
         connection->driver_execution_complete({ source.release_value().to_utf8_but_should_be_ported_to_utf16() });

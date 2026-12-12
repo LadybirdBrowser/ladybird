@@ -7,6 +7,7 @@
 //! Removing a node from its parent.
 //! https://dom.spec.whatwg.org/#concept-node-remove
 
+use super::element::is_custom;
 use super::hooks;
 use super::hooks::IsSubtreeRoot;
 use super::hooks::RemovalFacts;
@@ -30,6 +31,8 @@ use super::tree::for_each_shadow_including_descendant;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
 use super::tree_version::dom_tree_version;
+use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
+use crate::html::custom_element_registry::LifecycleCallback;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -293,8 +296,8 @@ fn run_removing_steps_for_subtree(
     // 12. If node is custom and isParentConnected is true, then enqueue a custom element callback reaction with node,
     //     callback name "disconnectedCallback", and « ».
     // 13. Run the removing steps with node, true, and parent.
-    // AD-HOC: The removing steps run first, and isParentConnected is read after them, by the callback for node. The
-    //         same goes for each descendant below, whose removing steps run before its reaction is enqueued.
+    // AD-HOC: The removing steps run first, and isParentConnected is read after them. The same goes for each
+    //         descendant below, whose removing steps run before its reaction is enqueued.
     // OPTIMIZATION: The cores tell which nodes of a subtree the style engine did not track the removing steps have
     //               nothing to do for, and which character data and doctypes they have nothing to do for in any
     //               subtree, see steps.rs. Neither is such a node custom with a connected parent.
@@ -326,8 +329,9 @@ fn run_removing_steps_for_subtree(
             parent,
             parent_root,
             was_tracked_by_style_engine,
-            false,
         );
+        // NB: For node, isParentConnected is read after its removing steps.
+        enqueue_disconnected_callback_reaction(main_thread, node, parent.is_connected());
         facts = RemovalSubtreeFacts::of(parent, parent_root);
     }
     let is_parent_connected = parent.is_connected();
@@ -347,10 +351,18 @@ fn run_removing_steps_for_subtree(
             parent,
             parent_root,
             was_tracked_by_style_engine,
-            is_parent_connected,
         );
+        enqueue_disconnected_callback_reaction(main_thread, descendant, is_parent_connected);
         facts = RemovalSubtreeFacts::of(parent, parent_root);
     });
+}
+
+/// Enqueues a custom element callback reaction with `node`, callback name "disconnectedCallback", and « », if `node` is
+/// custom and `is_parent_connected` is true.
+fn enqueue_disconnected_callback_reaction(main_thread: &mut MainThread<'_>, node: NodeRef, is_parent_connected: bool) {
+    if is_parent_connected && is_custom(node) {
+        enqueue_a_custom_element_callback_reaction(main_thread, node, LifecycleCallback::DisconnectedCallback);
+    }
 }
 
 /// Removes `node` from its parent, for DOM::Node.

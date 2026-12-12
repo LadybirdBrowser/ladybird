@@ -14,12 +14,10 @@
 #include <LibWeb/DOM/DocumentObserver.h>
 #include <LibWeb/FileSystem/Locks.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactions.h>
 #include <LibWeb/HTML/DedicatedWorkerGlobalScope.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/StructuredSerialize.h>
 #include <LibWeb/HTML/Window.h>
@@ -79,8 +77,6 @@ u64 web_bindings_currently_running_task(HTML::EnvironmentSettingsObject*);
 void web_bindings_spin_until(GC::Cell* cell, bool (*condition)(GC::Cell*));
 bool web_bindings_settings_objects_are_same_origin_domain(HTML::EnvironmentSettingsObject*, HTML::EnvironmentSettingsObject*);
 bool web_bindings_is_settings_object_of_inactive_window(HTML::EnvironmentSettingsObject*);
-HTML::CustomElementReactionsStack* web_bindings_push_element_queue();
-void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack*);
 u8 web_navigator_compatibility_mode();
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject*, ReadonlyBytes name);
 void web_bindings_for_each_active_window(void* ctx, void (*on_window)(void*, HTML::Window*));
@@ -212,25 +208,6 @@ size_t web_bindings_encoding_parse_and_serialize_url_relative_to_node_document(v
 bool web_bindings_settings_object_exposes_experimental_member(HTML::EnvironmentSettingsObject* settings_object, ReadonlyBytes name)
 {
     return HTML::WindowOrWorkerGlobalScopeMixin::expose_experimental_interface(*settings_object, StringView { name });
-}
-
-HTML::CustomElementReactionsStack* web_bindings_push_element_queue()
-{
-    auto& reactions_stack = main_thread_similar_origin_window_agent().custom_element_reactions_stack;
-    reactions_stack.push_element_queue();
-    return &reactions_stack;
-}
-
-void web_bindings_pop_element_queue_and_invoke_reactions(HTML::CustomElementReactionsStack* reactions_stack)
-{
-    // OPTIMIZATION: Invoking the custom element reactions in an empty queue does nothing.
-    if (reactions_stack->current_element_queue_is_empty()) {
-        reactions_stack->element_queue_starts.take_last();
-        return;
-    }
-    HTML::CustomElementReactionsStack::ElementQueue queue;
-    reactions_stack->pop_element_queue(queue);
-    HTML::invoke_custom_element_reactions(queue);
 }
 
 // The navigator compatibility mode, numbered as Web::NavigatorCompatibilityMode is: Chrome, Gecko, WebKit.

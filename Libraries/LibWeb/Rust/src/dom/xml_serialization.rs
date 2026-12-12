@@ -15,7 +15,6 @@ use ak::Utf16StringUnits;
 
 use super::attributes::HTML_NAMESPACE;
 use super::attributes::synchronize_attribute;
-use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
 use super::qualified_name::XML_NAMESPACE;
@@ -29,14 +28,10 @@ use super::strings::{code_units, push_units};
 use crate::html::template::template_contents;
 use crate::stage::MainThread;
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
-/// Why the XML serialization of a node throws. Each but the last is an "InvalidStateError" DOMException.
-#[repr(u8)]
+/// Why the XML serialization of a node throws. Each but NotANodeOrAttribute, a TypeError, is an "InvalidStateError"
+/// DOMException.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum XmlSerializationException {
-    /// The serialization threw nothing.
-    None,
     /// A TypeError: the node is neither a node nor an Attr object.
     NotANodeOrAttribute,
     /// The local name of an element contains a colon.
@@ -1228,35 +1223,6 @@ impl Serializer<'_, '_> {
 
         // 2. Return markup.
         Ok(())
-    }
-}
-
-/// The XML serialization of `node` given `require_well_formed`, or with `children_only`, the concatenation of the XML
-/// serializations of each of its children, which the fragment serializing algorithm steps produce for innerHTML.
-/// Returns the raw word of the markup, owned, or 0 where it threw, which `exception` then names. Runs no script.
-/// https://w3c.github.io/DOM-Parsing/#dfn-xml-serialization
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_xml_serialization(
-    node: &NodeCell,
-    require_well_formed: bool,
-    children_only: bool,
-    exception: &mut XmlSerializationException,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    match fragment_xml_serialization(&mut main_thread, node, require_well_formed, children_only) {
-        Ok(markup) => {
-            *exception = XmlSerializationException::None;
-            markup.into_raw()
-        }
-        Err(error) => {
-            *exception = error;
-            0
-        }
     }
 }
 

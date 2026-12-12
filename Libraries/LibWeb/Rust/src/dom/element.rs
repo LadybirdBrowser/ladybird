@@ -6,10 +6,19 @@
 
 //! Elements as Rust reaches them: nodes whose cells embed an element core, which Rust reads in place.
 
+use core::ptr::NonNull;
+
 use super::element_core::Attribute;
+use super::element_core::ELEMENT_IS_CUSTOM;
 use super::element_core::ElementCore;
 use super::node::Node;
+use super::node::NodeCell;
 use super::node_ref::NodeRef;
+use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
+use super::prefix::CUSTOM_ELEMENT_STATE_FAILED;
+use super::prefix::CUSTOM_ELEMENT_STATE_PRECUSTOMIZED;
+use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
+use super::prefix::CUSTOM_ELEMENT_STATE_UNDEFINED;
 use super::prefix::ElementPrefix;
 use super::prefix::prefix_of;
 use super::strings::FlyStringField;
@@ -109,6 +118,92 @@ impl<'a> Element<'a> {
 /// `element` as an element, to read its attributes, for as long as `main_thread` is borrowed.
 pub(crate) fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<'a> {
     element.read(main_thread).as_element().expect("the node is an element")
+}
+
+unsafe extern "C" {
+    /// Invalidates the style of `element`, which became defined or stopped being defined.
+    fn web_dom_element_invalidate_style_after_custom_element_state_change(element: NonNull<NodeCell>);
+}
+
+/// https://dom.spec.whatwg.org/#concept-element-custom-element-state
+/// An element’s custom element state is one of "undefined", "failed", "uncustomized", "precustomized", or "custom".
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CustomElementState {
+    Undefined = CUSTOM_ELEMENT_STATE_UNDEFINED,
+    Failed = CUSTOM_ELEMENT_STATE_FAILED,
+    Uncustomized = CUSTOM_ELEMENT_STATE_UNCUSTOMIZED,
+    Precustomized = CUSTOM_ELEMENT_STATE_PRECUSTOMIZED,
+    Custom = CUSTOM_ELEMENT_STATE_CUSTOM,
+}
+
+impl CustomElementState {
+    /// https://dom.spec.whatwg.org/#concept-element-defined
+    fn is_defined(self) -> bool {
+        // An element whose custom element state is "uncustomized" or "custom" is said to be defined.
+        matches!(self, Self::Uncustomized | Self::Custom)
+    }
+}
+
+fn element_prefix(element: &NodeRef) -> &ElementPrefix {
+    element.element_prefix().expect("only an element has an element prefix")
+}
+
+/// The custom element state of `element`.
+#[inline(always)]
+pub(crate) fn custom_element_state(element: NodeRef) -> CustomElementState {
+    match element_prefix(&element).custom_element_state.get() {
+        CUSTOM_ELEMENT_STATE_UNDEFINED => CustomElementState::Undefined,
+        CUSTOM_ELEMENT_STATE_FAILED => CustomElementState::Failed,
+        CUSTOM_ELEMENT_STATE_UNCUSTOMIZED => CustomElementState::Uncustomized,
+        CUSTOM_ELEMENT_STATE_PRECUSTOMIZED => CustomElementState::Precustomized,
+        _ => CustomElementState::Custom,
+    }
+}
+
+/// Whether `node` is an element that is custom.
+/// https://dom.spec.whatwg.org/#concept-element-custom
+#[inline(always)]
+pub(crate) fn is_custom(node: NodeRef) -> bool {
+    // An element whose custom element state is "custom" is said to be custom.
+    // NB: The flag says so too, see set_custom_element_state().
+    node.element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_IS_CUSTOM != 0)
+}
+
+/// Sets the custom element state of `element` to `state`.
+///
+/// Runs no script.
+pub(crate) fn set_custom_element_state(_main_thread: &mut MainThread<'_>, element: NodeRef, state: CustomElementState) {
+    let old_state = custom_element_state(element);
+    if old_state == state {
+        return;
+    }
+    // Several custom element states are `:defined` and several are not, so the state moving is not the same as
+    // `:defined` moving. Saying it moved when it did not has the engine note a change from a value the element never
+    // held.
+    let prefix = element_prefix(&element);
+    prefix.custom_element_state.set(state as u8);
+    prefix
+        .core
+        .set_flag(ELEMENT_IS_CUSTOM, state == CustomElementState::Custom);
+    if old_state.is_defined() == state.is_defined() {
+        return;
+    }
+
+    // SAFETY: The element is live.
+    unsafe { web_dom_element_invalidate_style_after_custom_element_state_change(NonNull::from(element.cell())) };
+}
+
+/// Sets the namespace prefix of `element` to `prefix`.
+pub(crate) fn set_prefix(main_thread: &mut MainThread<'_>, element: NodeRef, prefix: Option<&ak::Utf16FlyString>) {
+    // SAFETY: Nothing borrows the parts of the element's name across the call.
+    unsafe {
+        element_prefix(&element)
+            .core
+            .qualified_name()
+            .set_prefix(main_thread, prefix);
+    }
 }
 
 #[cfg(test)]

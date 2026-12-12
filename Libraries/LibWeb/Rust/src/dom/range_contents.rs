@@ -21,7 +21,6 @@ use super::clone::CloneError;
 use super::clone::Cloning;
 use super::clone::clone_a_node;
 use super::hooks;
-use super::hooks::FallbackRegistry;
 use super::hooks::HookException;
 use super::node::Node;
 use super::node::NodeCell;
@@ -47,6 +46,7 @@ use super::replace::replace_all_collecting;
 use super::rooted_nodes::RootedNodes;
 use super::rooted_nodes::with_rooted_node_list;
 use super::strings::BorrowedString;
+use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -229,7 +229,7 @@ impl Contents<'_, '_> {
         // NB: Cloning a node without a document clones it into node's node document, with a null fallbackRegistry.
         let mut cloning = Cloning {
             exception: &mut *self.exception,
-            fallback_registry: FallbackRegistry::null(),
+            fallback_registry: RawCustomElementRegistry::null(),
             document: node.document(),
         };
         Ok(clone_a_node(

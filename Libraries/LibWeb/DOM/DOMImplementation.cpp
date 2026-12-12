@@ -44,8 +44,6 @@ void DOMImplementation::visit_edges(GC::Cell::Visitor& visitor)
 WebIDL::ExceptionOr<GC::Ref<XMLDocument>> DOMImplementation::create_document(Optional<Utf16FlyString> const& namespace_, Utf16FlyString const& qualified_name, GC::Ptr<DocumentType> doctype)
 {
     auto& associated_document = document();
-    auto namespace_utf16 = namespace_.map([](auto const& value) { return value.to_utf16_string(); });
-    auto qualified_name_utf16 = qualified_name.to_utf16_string();
 
     // 1. Let document be a new XMLDocument
     auto xml_document = XMLDocument::create(associated_document.page(), associated_document.relevant_global_event_target());
@@ -56,8 +54,14 @@ WebIDL::ExceptionOr<GC::Ref<XMLDocument>> DOMImplementation::create_document(Opt
     GC::Ptr<Element> element;
 
     // 3. If qualifiedName is not the empty string, then set element to the result of running the internal createElementNS steps, given document, namespace, qualifiedName, and an empty dictionary.
-    if (!qualified_name.is_empty())
-        element = TRY(xml_document->create_element_ns(namespace_utf16, qualified_name_utf16, Document::ElementCreationOptions {}));
+    // NB: libweb_rust runs these steps, see Rust/src/dom/document.rs, and says which exception to throw.
+    if (!qualified_name.is_empty()) {
+        GC::Ptr<Node> new_element;
+        auto error = RustFFI::rust_dom_internal_create_element_ns(xml_document.ptr(), namespace_.has_value() ? namespace_->raw_identity() : 0, qualified_name.raw_identity(), &new_element);
+        if (error != 0)
+            return validate_and_extract_error_to_dom_exception(static_cast<ValidateAndExtractError>(error));
+        element = as<Element>(*new_element);
+    }
 
     // 4. If doctype is non-null, append doctype to document.
     if (doctype)

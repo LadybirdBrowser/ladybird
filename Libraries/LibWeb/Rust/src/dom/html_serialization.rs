@@ -13,7 +13,6 @@ use super::attributes::HTML_NAMESPACE;
 use super::attributes::synchronize_attribute;
 use super::hooks;
 use super::hooks::HtmlSerializationStep;
-use super::node::NodeCell;
 use super::node_class::NodeClassId;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -26,8 +25,6 @@ use super::slots::SHADOW_ROOT_SERIALIZABLE;
 use super::strings::{push_units, units_equal_ascii};
 use crate::html::template::template_contents;
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 const MATHML_NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
 const SVG_NAMESPACE: &str = "http://www.w3.org/2000/svg";
@@ -433,29 +430,6 @@ pub(crate) fn html_fragment_serialization(main_thread: &mut MainThread<'_>, node
     };
     serializer.serialize_fragment(node);
     markup
-}
-
-/// The HTML fragment serialization of `node` given `serializable_shadow_roots` and the `shadow_root_count` shadow roots
-/// at `shadow_roots`, or with `outer`, the serialization of the element `node` itself, which outerHTML returns.
-/// Returns the raw word of the markup, owned.
-/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
-///
-/// # Safety
-///
-/// The node and the shadow roots must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_html_fragment_serialization(
-    node: &NodeCell,
-    serializable_shadow_roots: bool,
-    shadow_roots: *const RawNodeRef,
-    shadow_root_count: usize,
-    outer: bool,
-) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, node) = unsafe { main_thread_and_node(node) };
-    // SAFETY: Guaranteed by the caller.
-    let shadow_roots = unsafe { ak::slice_from_raw_parts(shadow_roots, shadow_root_count) };
-    html_fragment_serialization_given(&mut main_thread, node, serializable_shadow_roots, shadow_roots, outer).into_raw()
 }
 
 /// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the

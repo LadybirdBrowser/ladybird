@@ -17,8 +17,9 @@ use crate::dom::character_data::units_of_view;
 use core::ffi::c_void;
 
 use crate::css::css_enums;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::hooks;
-use crate::dom::hooks::CreatedElementName;
 use crate::dom::hooks::RENDERED_TEXT_BOX_ATOMIC_INLINE;
 use crate::dom::hooks::RENDERED_TEXT_BOX_BLOCK_LEVEL_OR_TABLE_CAPTION;
 use crate::dom::hooks::RENDERED_TEXT_BOX_CONTENT_VISIBILITY_HIDDEN;
@@ -117,7 +118,7 @@ fn rendered_text_fragment_of<T: Copy + Into<u16>>(
             position += 1;
 
             // 3. Append the result of creating an element given document, "br", and the HTML namespace to fragment.
-            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
             append_to_fragment(main_thread, br, fragment);
         }
     }

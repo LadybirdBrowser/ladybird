@@ -84,8 +84,6 @@
 #include <LibWeb/Geometry/DOMRect.h>
 #include <LibWeb/HTML/BrowsingContext.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactions.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/CustomElements/CustomStateSet.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
@@ -98,7 +96,6 @@
 #include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLFrameSetElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLIFrameElement.h>
@@ -125,7 +122,6 @@
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
-#include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Scripting/TemporaryExecutionContext.h>
 #include <LibWeb/HTML/ScrollOptions.h>
 #include <LibWeb/HTML/Window.h>
@@ -159,7 +155,6 @@
 #include <LibWeb/TrustedTypes/TrustedTypePolicy.h>
 #include <LibWeb/UIEvents/MouseEvent.h>
 #include <LibWeb/WebIDL/AbstractOperations.h>
-#include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/WebIDL/DOMException.h>
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
@@ -180,32 +175,6 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
     SlottableMixin::RareData::visit_edges(visitor);
     visitor.visit(class_list);
     visitor.visit(part_list);
-    if (custom_element_reaction_queue) {
-        for (auto const& reaction : *custom_element_reaction_queue) {
-            reaction.visit(
-                [&](CustomElementUpgradeReaction const& upgrade_reaction) {
-                    visitor.visit(upgrade_reaction.custom_element_definition);
-                },
-                [&](CustomElementCallbackReaction const& callback_reaction) {
-                    visitor.visit(callback_reaction.callback);
-                    callback_reaction.arguments.visit(
-                        [](Empty) { },
-                        [&](CustomElementAdoptedCallbackReactionArguments const& adopted_arguments) {
-                            visitor.visit(adopted_arguments.old_document);
-                            visitor.visit(adopted_arguments.new_document);
-                        },
-                        [&](CustomElementAttributeChangedCallbackReactionArguments const&) { },
-                        [&](CustomElementFormAssociatedCallbackReactionArguments const& form_associated_arguments) {
-                            visitor.visit(form_associated_arguments.form);
-                        },
-                        [&](CustomElementFormDisabledCallbackReactionArguments const&) { });
-                },
-                [&](CustomElementConnectedMoveCallbackReaction const& connected_move_reaction) {
-                    visitor.visit(connected_move_reaction.disconnected_callback);
-                    visitor.visit(connected_move_reaction.connected_callback);
-                });
-        }
-    }
     visitor.visit(custom_state_set);
     visitor.visit(computed_style_map_cache);
     visitor.visit(attribute_style_map);
@@ -379,12 +348,7 @@ void RustAttributeHooks::attribute_changed(Node* node, QualifiedName::Impl* name
     if (!(steps & RustFFI::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL))
         new_value = Utf16String::from_raw(new_raw_value);
 
-    // NB: libweb_rust queues the mutation record of step 1 before this, see Rust/src/dom/attributes.rs.
-
-    // 2. If element is custom, then enqueue a custom element callback reaction with element, callback name "attributeChangedCallback",
-    //    and « attribute’s local name, oldValue, newValue, attribute’s namespace ».
-    if (steps & RustFFI::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION)
-        element.enqueue_an_attribute_changed_callback_reaction(name.local_name(), old_value, new_value, name.namespace_());
+    // NB: libweb_rust runs steps 1 and 2 before this, see Rust/src/dom/attributes.rs.
 
     // 3. Run the attribute change steps with element, attribute’s local name, oldValue, newValue, and attribute’s namespace.
     // NB: libweb_rust compared the values, and says whether they differ.
@@ -761,16 +725,6 @@ void Element::download_the_hyperlink(Optional<Utf16String> hyperlink_suffix, HTM
     // NB: The UI process runs the remaining steps.
     auto& settings = document().relevant_settings_object();
     document().page().client().page_did_request_hyperlink_download(settings.serialize(), url, proposed_filename, referrer_policy);
-}
-
-// https://dom.spec.whatwg.org/#validate-and-extract
-ErrorOr<QualifiedName, ValidateAndExtractError> validate_and_extract(Optional<Utf16FlyString> namespace_, Utf16FlyString const& qualified_name, ValidationContext context)
-{
-    // NB: libweb_rust runs the algorithm, see Rust/src/dom/qualified_name.rs, and says which exception to throw.
-    auto extracted = RustFFI::rust_dom_validate_and_extract(namespace_.has_value() ? namespace_->raw_identity() : 0, qualified_name.raw_identity(), context);
-    if (extracted.error != 0)
-        return static_cast<ValidateAndExtractError>(extracted.error);
-    return QualifiedName { *extracted.name, QualifiedName::AdoptReference };
 }
 
 GC::Ref<WebIDL::DOMException> validate_and_extract_error_to_dom_exception(ValidateAndExtractError error)
@@ -1945,9 +1899,9 @@ bool Element::set_inner_html(Utf16String const& html)
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-innerhtml
-WebIDL::ExceptionOr<Utf16String> Element::inner_html() const
+Optional<Utf16String> Element::inner_html() const
 {
-    return TRY(serialize_fragment(HTML::RequireWellFormed::Yes));
+    return serialize_fragment(HTML::RequireWellFormed::Yes);
 }
 
 bool Element::is_focused() const
@@ -3048,9 +3002,9 @@ bool Element::is_disabled_form_control() const
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
-WebIDL::ExceptionOr<Utf16String> Element::outer_html() const
+Optional<Utf16String> Element::outer_html() const
 {
-    return TRY(serialize_fragment(HTML::RequireWellFormed::Yes, FragmentSerializationMode::Outer));
+    return serialize_fragment(HTML::RequireWellFormed::Yes, FragmentSerializationMode::Outer);
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-element-outerhtml
@@ -3682,97 +3636,6 @@ bool Element::include_in_accessibility_tree() const
     return false;
 }
 
-// https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-an-element-on-the-appropriate-element-queue
-void Element::enqueue_an_element_on_the_appropriate_element_queue()
-{
-    // 1. Let reactionsStack be element's relevant agent's custom element reactions stack.
-    auto& relevant_agent = HTML::relevant_similar_origin_window_agent(*this);
-    auto& reactions_stack = relevant_agent.custom_element_reactions_stack;
-
-    // 2. If reactionsStack is empty, then:
-    if (reactions_stack.is_empty()) {
-        // 1. Add element to reactionsStack's backup element queue.
-        reactions_stack.backup_element_queue.append(*this);
-
-        // 2. If reactionsStack's processing the backup element queue flag is set, then return.
-        if (reactions_stack.processing_the_backup_element_queue)
-            return;
-
-        // 3. Set reactionsStack's processing the backup element queue flag.
-        reactions_stack.processing_the_backup_element_queue = true;
-
-        // 4. Queue a microtask to perform the following steps:
-        // NOTE: `this` is protected by GC::Function
-        HTML::queue_a_microtask(&document(), GC::create_function(GC::Heap::the(), GC::captures(*this), [](Element& self) {
-            auto& reactions_stack = HTML::relevant_similar_origin_window_agent(self).custom_element_reactions_stack;
-
-            // 1. Invoke custom element reactions in reactionsStack's backup element queue.
-            HTML::invoke_custom_element_reactions(reactions_stack.backup_element_queue);
-
-            // 2. Unset reactionsStack's processing the backup element queue flag.
-            reactions_stack.processing_the_backup_element_queue = false;
-        }));
-
-        return;
-    }
-
-    // 3. Otherwise, add element to element's relevant agent's current element queue.
-    reactions_stack.add_to_current_element_queue(*this);
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-upgrade-reaction
-void Element::enqueue_a_custom_element_upgrade_reaction(HTML::CustomElementDefinition& custom_element_definition)
-{
-    // 1. Add a new upgrade reaction to element's custom element reaction queue, with custom element definition definition.
-    ensure_custom_element_reaction_queue().append(CustomElementUpgradeReaction { .custom_element_definition = custom_element_definition });
-
-    // 2. Enqueue an element on the appropriate element queue given element.
-    enqueue_an_element_on_the_appropriate_element_queue();
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-callback-reaction
-void Element::enqueue_a_custom_element_callback_reaction(Utf16FlyString const& callback_name)
-{
-    enqueue_a_custom_element_callback_reaction(callback_name, Empty {});
-}
-
-void Element::enqueue_an_adopted_callback_reaction(Document& old_document, Document& new_document)
-{
-    enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::adoptedCallback, CustomElementAdoptedCallbackReactionArguments {
-                                                                                                      .old_document = old_document,
-                                                                                                      .new_document = new_document,
-                                                                                                  });
-}
-
-void Element::enqueue_an_attribute_changed_callback_reaction(Utf16FlyString const& attribute_name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value, Optional<Utf16FlyString> const& namespace_uri)
-{
-    // OPTIMIZATION: A definition is told of the attributes it observes only, which are few of those that change, so
-    //               the arguments of the others are never put together.
-    if (!custom_element_definition()->observes_attribute(attribute_name))
-        return;
-
-    enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::attributeChangedCallback, CustomElementAttributeChangedCallbackReactionArguments {
-                                                                                                               .attribute_name = attribute_name,
-                                                                                                               .old_value = old_value,
-                                                                                                               .new_value = new_value,
-                                                                                                               .namespace_uri = namespace_uri,
-                                                                                                           });
-}
-
-void Element::enqueue_a_form_associated_callback_reaction(GC::Ptr<HTML::HTMLFormElement> form)
-{
-    enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::formAssociatedCallback, CustomElementFormAssociatedCallbackReactionArguments {
-                                                                                                             .form = form,
-                                                                                                         });
-}
-
-void Element::enqueue_a_form_disabled_callback_reaction(bool is_disabled)
-{
-    enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::formDisabledCallback, CustomElementFormDisabledCallbackReactionArguments {
-                                                                                                           .is_disabled = is_disabled,
-                                                                                                       });
-}
-
 GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() const
 {
     auto const* rare_data = element_rare_data();
@@ -3841,76 +3704,6 @@ void Element::set_keep_custom_element_registry_null(bool keep)
         rare_data->keep_custom_element_registry_null = false;
 }
 
-void Element::enqueue_a_custom_element_callback_reaction(Utf16FlyString const& callback_name, CustomElementCallbackReactionArguments arguments)
-{
-    // 1. Let definition be element's custom element definition.
-    auto definition = custom_element_definition();
-    VERIFY(definition);
-
-    // 2. Let callback be the value of the entry in definition's lifecycle callbacks with key callbackName.
-    auto lifecycle_callback = HTML::CustomElementDefinition::lifecycle_callback_with_name(callback_name);
-    auto callback = definition->lifecycle_callback(lifecycle_callback);
-
-    // 3. If callbackName is "connectedMoveCallback" and callback is null:
-    if (lifecycle_callback == HTML::CustomElementDefinition::LifecycleCallback::ConnectedMoveCallback && !callback) {
-        // 1. Let disconnectedCallback be the value of the entry in definition's lifecycle callbacks with key "disconnectedCallback".
-        auto disconnected_callback = definition->lifecycle_callback(HTML::CustomElementDefinition::LifecycleCallback::DisconnectedCallback);
-
-        // 2. Let connectedCallback be the value of the entry in definition's lifecycle callbacks with key "connectedCallback".
-        auto connected_callback = definition->lifecycle_callback(HTML::CustomElementDefinition::LifecycleCallback::ConnectedCallback);
-
-        // 3. If connectedCallback and disconnectedCallback are null, then return.
-        if (!connected_callback && !disconnected_callback)
-            return;
-
-        // 4. Set callback to the following steps.
-        ensure_custom_element_reaction_queue().append(CustomElementConnectedMoveCallbackReaction {
-            .disconnected_callback = disconnected_callback,
-            .connected_callback = connected_callback,
-        });
-        enqueue_an_element_on_the_appropriate_element_queue();
-        return;
-    }
-
-    // 3. If callback is null, then return.
-    if (!callback)
-        return;
-
-    // 5. If callbackName is "attributeChangedCallback":
-    if (lifecycle_callback == HTML::CustomElementDefinition::LifecycleCallback::AttributeChangedCallback) {
-        // 1. Let attributeName be the first element of args.
-        VERIFY(arguments.has<CustomElementAttributeChangedCallbackReactionArguments>());
-        auto const& attribute_name = arguments.get<CustomElementAttributeChangedCallbackReactionArguments>().attribute_name;
-
-        // 2. If definition's observed attributes does not contain attributeName, then return.
-        if (!definition->observes_attribute(attribute_name))
-            return;
-    }
-
-    // 6. Add a new callback reaction to element's custom element reaction queue, with callback function callback and arguments args.
-    ensure_custom_element_reaction_queue().append(CustomElementCallbackReaction { .callback = *callback, .arguments = move(arguments) });
-
-    // 7. Enqueue an element on the appropriate element queue given element.
-    enqueue_an_element_on_the_appropriate_element_queue();
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#concept-try-upgrade
-void Element::try_to_upgrade()
-{
-    // OPTIMIZATION: Only elements in the "undefined" custom element state can match a custom element definition.
-    //               Standard built-in elements without an `is` value and non-HTML elements are "uncustomized".
-    if (m_custom_element_state != CustomElementState::Undefined)
-        return;
-
-    // 1. Let definition be the result of looking up a custom element definition given element's custom element
-    //    registry, element's namespace, element's local name, and element's is value.
-    auto definition = HTML::look_up_a_custom_element_definition(custom_element_registry(), namespace_uri(), local_name(), is_value());
-
-    // 2. If definition is not null, then enqueue a custom element upgrade reaction given element and definition.
-    if (definition)
-        enqueue_a_custom_element_upgrade_reaction(*definition);
-}
-
 // https://dom.spec.whatwg.org/#concept-element-defined
 bool Element::is_defined() const
 {
@@ -3923,46 +3716,6 @@ bool Element::is_custom() const
 {
     // An element whose custom element state is "custom" is said to be custom.
     return m_custom_element_state == CustomElementState::Custom;
-}
-
-void Element::set_custom_element_state(CustomElementState state)
-{
-    if (m_custom_element_state == state)
-        return;
-    // Several custom element states are `:defined` and several are not, so the state moving is not
-    // the same as `:defined` moving. Saying it moved when it did not has the engine note a change
-    // from a value the element never held.
-    auto was_defined = is_defined();
-    m_custom_element_state = state;
-    set_element_core_flag(RustFFI::ELEMENT_IS_CUSTOM, state == CustomElementState::Custom);
-    if (was_defined == is_defined())
-        return;
-
-    CSS::Invalidation::invalidate_style_after_custom_element_state_change(*this);
-}
-
-void Element::clear_custom_element_reaction_queue()
-{
-    if (auto* rare_data = element_rare_data(); rare_data && rare_data->custom_element_reaction_queue)
-        rare_data->custom_element_reaction_queue->clear();
-}
-
-// https://html.spec.whatwg.org/multipage/dom.html#html-element-constructors
-void Element::setup_custom_element_from_constructor(HTML::CustomElementDefinition& custom_element_definition, Optional<Utf16FlyString> const& is_value)
-{
-    // 7.6. Set element's custom element state to "custom".
-    set_custom_element_state(CustomElementState::Custom);
-
-    // 7.7. Set element's custom element definition to definition.
-    set_custom_element_definition(custom_element_definition);
-
-    // 7.8. Set element's is value to is value.
-    set_is_value(is_value);
-}
-
-void Element::set_prefix(Optional<Utf16FlyString> value)
-{
-    m_element_core.qualified_name.set_prefix(move(value));
 }
 
 void Element::move_attribute_nodes_to_document(Badge<Document>, Document& document)
@@ -5019,26 +4772,6 @@ Optional<Utf16FlyString> Element::name() const
     return rare_data->name;
 }
 
-auto Element::ensure_custom_element_reaction_queue() -> CustomElementReactionQueue&
-{
-    auto& custom_element_reaction_queue = ensure_element_rare_data().custom_element_reaction_queue;
-    if (!custom_element_reaction_queue)
-        custom_element_reaction_queue = make<CustomElementReactionQueue>();
-    return *custom_element_reaction_queue;
-}
-
-auto Element::custom_element_reaction_queue() -> CustomElementReactionQueue*
-{
-    auto* rare_data = element_rare_data();
-    return rare_data ? rare_data->custom_element_reaction_queue.ptr() : nullptr;
-}
-
-auto Element::custom_element_reaction_queue() const -> CustomElementReactionQueue const*
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->custom_element_reaction_queue.ptr() : nullptr;
-}
-
 HTML::CustomStateSet& Element::ensure_custom_state_set()
 {
     auto& custom_state_set = ensure_element_rare_data().custom_state_set;
@@ -5634,6 +5367,61 @@ bool web_element_keeps_custom_element_registry_null(DOM::Node* element)
 {
     auto const& as_element = as<DOM::Element>(*element);
     return !as_element.custom_element_registry() && as_element.keep_custom_element_registry_null();
+}
+
+size_t web_dom_element_is_value(DOM::Node* element)
+{
+    auto const& is = as<DOM::Element>(*element).is_value();
+    return is.has_value() ? is->raw_identity() : 0;
+}
+
+void web_dom_element_set_is_value(DOM::Node* element, size_t is)
+{
+    as<DOM::Element>(*element).set_is_value(is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {});
+}
+
+void web_dom_element_invalidate_style_after_custom_element_state_change(DOM::Node* element)
+{
+    CSS::Invalidation::invalidate_style_after_custom_element_state_change(as<DOM::Element>(*element));
+}
+
+void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::Node* node)
+{
+    auto& element = as<DOM::Element>(*node);
+    // NOTE: `element` is protected by GC::Function
+    HTML::queue_a_microtask(&element.document(), GC::create_function(GC::Heap::the(), GC::captures(element), [](DOM::Element&) {
+        rust_html_process_the_backup_element_queue();
+    }));
+}
+
+HTML::CustomElementDefinition* web_dom_element_custom_element_definition(DOM::Node* element)
+{
+    return as<DOM::Element>(*element).custom_element_definition().ptr();
+}
+
+void web_dom_element_set_custom_element_definition(DOM::Node* element, HTML::CustomElementDefinition* definition)
+{
+    as<DOM::Element>(*element).set_custom_element_definition(definition);
+}
+
+HTML::CustomElementRegistry* web_dom_element_custom_element_registry(DOM::Node* element)
+{
+    return as<DOM::Element>(*element).custom_element_registry().ptr();
+}
+
+void web_dom_element_set_custom_element_registry(DOM::Node* element, HTML::CustomElementRegistry* registry)
+{
+    as<DOM::Element>(*element).set_custom_element_registry(registry);
+}
+
+bool web_dom_element_keep_custom_element_registry_null(DOM::Node* element)
+{
+    return as<DOM::Element>(*element).keep_custom_element_registry_null();
+}
+
+void web_dom_element_set_keep_custom_element_registry_null(DOM::Node* element, bool keep)
+{
+    as<DOM::Element>(*element).set_keep_custom_element_registry_null(keep);
 }
 
 }

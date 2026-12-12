@@ -13,7 +13,7 @@ use core::ops::ControlFlow;
 use ak::Utf16StringUnits;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host};
-use crate::dom::hooks::{self, ElementCreation};
+use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_nodes;
@@ -402,14 +402,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
                             && is_html_element_named_units(sibling, tag_name.as_units())
                             && !has_attributes(sibling)
                     },
-                    |main_thread| {
-                        Some(hooks::create_element_named(
-                            main_thread,
-                            document,
-                            &tag_name,
-                            ElementCreation::HtmlNamespace,
-                        ))
-                    },
+                    |main_thread| Some(create_element_in_html_namespace(main_thread, document, &tag_name)),
                     false,
                 );
                 if let Some(result) = result {

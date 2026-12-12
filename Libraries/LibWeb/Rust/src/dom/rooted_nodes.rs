@@ -169,6 +169,17 @@ impl<'a> RootedNodes<'a> {
         unsafe { core::ptr::swap(self.core.nodes.get().add(a), self.core.nodes.get().add(b)) };
     }
 
+    /// How many nodes the list has room for.
+    #[inline(always)]
+    pub(crate) fn capacity(&self) -> usize {
+        self.core.capacity.get()
+    }
+
+    /// Lets go of every node, and frees the storage.
+    pub(crate) fn clear_and_free(&mut self) {
+        self.core.destroy();
+    }
+
     /// Keeps the first `length` nodes, and lets go of the rest.
     #[inline(always)]
     pub fn truncate(&mut self, length: usize) {
@@ -185,7 +196,7 @@ impl<'a> RootedNodes<'a> {
 #[repr(C)]
 pub struct RustRootedNodeList {
     pub core: RootedNodeListCore,
-    /// The list made before this one, which outlives it, or null.
+    /// The list made before this one, which outlives it, or null for the one at the bottom of the stack.
     pub next: *const RustRootedNodeList,
 }
 
@@ -196,7 +207,28 @@ struct RustRootedNodeListStack(Cell<*const RustRootedNodeList>);
 // SAFETY: Only the main thread, which alone has nodes, reads or writes the stack.
 unsafe impl Sync for RustRootedNodeListStack {}
 
-static RUST_ROOTED_NODE_LISTS: RustRootedNodeListStack = RustRootedNodeListStack(Cell::new(core::ptr::null()));
+static RUST_ROOTED_NODE_LISTS: RustRootedNodeListStack =
+    RustRootedNodeListStack(Cell::new(&raw const ELEMENTS_OF_ELEMENT_QUEUES.0));
+
+/// A list of nodes that lives as long as the process, at the bottom of the stack.
+struct LastingRootedNodeList(RustRootedNodeList);
+
+// SAFETY: Only the main thread, which alone has nodes, reads or writes the list.
+unsafe impl Sync for LastingRootedNodeList {}
+
+/// See [`elements_of_element_queues`].
+static ELEMENTS_OF_ELEMENT_QUEUES: LastingRootedNodeList = LastingRootedNodeList(RustRootedNodeList {
+    core: RootedNodeListCore::empty(),
+    next: core::ptr::null(),
+});
+
+/// The elements of the element queues of the custom element reactions stack, see html/custom_element_reactions.rs,
+/// which alone uses the list, and never through two of these at once.
+#[inline(always)]
+pub(crate) fn elements_of_element_queues(_main_thread: &MainThread<'_>) -> RootedNodes<'static> {
+    // SAFETY: The list lives as long as the process, in the stack that the heap gathers its roots from.
+    unsafe { RootedNodes::from_core(&ELEMENTS_OF_ELEMENT_QUEUES.0.core) }
+}
 
 /// Runs `steps` with an empty list of nodes, which roots the nodes pushed to it for as long as `steps` run, and answers
 /// what they answer. This is how Rust code that C++ does not call, such as the Rust bindings, makes the list that C++
@@ -231,8 +263,8 @@ pub(crate) fn with_rooted_nodes<R>(
     unsafe { with_rooted_node_list(|list| steps(main_thread, list)) }
 }
 
-/// The innermost list that Rust code made in a frame of its own, the top of the stack of them, or null, for
-/// DOM::RustRootedNodeLists as it gathers the roots of the heap.
+/// The innermost list that Rust code made in a frame of its own, the top of the stack of them, or the list at the bottom
+/// of the stack, see elements_of_element_queues(), for DOM::RustRootedNodeLists as it gathers the roots of the heap.
 ///
 /// # Safety
 ///

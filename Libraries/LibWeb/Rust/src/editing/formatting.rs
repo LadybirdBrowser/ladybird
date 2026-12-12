@@ -19,8 +19,11 @@ use crate::css::property_metadata::property_id;
 use crate::css::serialize::serialize_style_value_to_utf16;
 use crate::css::style_value::StyleValueData;
 use crate::dom::attributes::synchronize_attribute;
+use crate::dom::document::{ElementCreationOptions, create_element};
 use crate::dom::editability::{self, is_editable};
-use crate::dom::hooks::{self, CreatedElementName, ElementCreation};
+use crate::dom::element_factory::create_element_in_html_namespace;
+use crate::dom::element_factory::{self, CreatedElementName};
+use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::range::{
@@ -28,6 +31,7 @@ use crate::dom::range::{
     range_boundary_points, set_the_start_or_end,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
+use crate::dom::strings::BorrowedString;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal, units_equal_ascii};
 use crate::editing::algorithms::{
     BoundaryPoint, EffectivelyContainedFilter, JustifyAlignment, NodeOrName, active_range, alignment_value_of_node,
@@ -483,12 +487,14 @@ pub(crate) fn set_the_tag_name(
     };
 
     // 3. Let replacement element be the result of calling createElement(new name) on the ownerDocument of element.
-    let replacement_element = hooks::create_element_named(
+    let replacement_element = create_element(
         main_thread,
         element.document(),
-        new_name,
-        ElementCreation::CreateElementMethod,
-    );
+        // SAFETY: The name lives for the call.
+        unsafe { BorrowedString::from_raw(new_name.raw_identity()) },
+        ElementCreationOptions::default(),
+    )
+    .unwrap_or_else(|_| unreachable!("the editing algorithms only pass valid local names"));
 
     // 4. Insert replacement element into element's parent immediately before element.
     history::insert_node_before(main_thread, replacement_element, parent, Some(element));
@@ -685,7 +691,7 @@ fn wrap_steps(
                 && is_inline_node(main_thread, first_visible_member)
                 && !new_parent.last_child().is_some_and(is_br)
             {
-                let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+                let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
                 history::insert_node_before(main_thread, br, new_parent, None);
             }
         }
@@ -723,7 +729,7 @@ fn wrap_steps(
                 && is_inline_node(main_thread, last_visible_member)
                 && !is_br(list.last())
             {
-                let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+                let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
                 history::insert_node_before(main_thread, br, new_parent, new_parent.first_child());
             }
         }
@@ -759,7 +765,7 @@ fn wrap_steps(
                 .is_some_and(|first_child| is_inline_node(main_thread, first_child))
             && !new_parent.last_child().is_some_and(is_br)
         {
-            let br = hooks::create_html_element(main_thread, document, CreatedElementName::Br);
+            let br = element_factory::create_html_element(main_thread, document, CreatedElementName::Br);
             history::insert_node_before(main_thread, br, new_parent, None);
         }
 
@@ -1026,12 +1032,7 @@ pub(crate) fn force_the_value(main_thread: &mut MainThread<'_>, node: NodeRef, c
     let mut new_parent: Option<NodeRef> = None;
     let document = node.document();
     let create = |main_thread: &mut MainThread<'_>, name: &str| {
-        hooks::create_element_named(
-            main_thread,
-            document,
-            &ak::Utf16FlyString::from_utf8(name),
-            ElementCreation::HtmlNamespace,
-        )
+        create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8(name))
     };
 
     // 10. If the CSS styling flag is false:
@@ -1658,11 +1659,10 @@ pub(crate) fn fix_disallowed_ancestors_of_node(main_thread: &mut MainThread<'_>,
                             && !has_attributes(sibling)
                     },
                     |main_thread| {
-                        Some(hooks::create_element_named(
+                        Some(create_element_in_html_namespace(
                             main_thread,
                             node.document(),
                             &ak::Utf16FlyString::from_utf8("dl"),
-                            ElementCreation::HtmlNamespace,
                         ))
                     },
                     false,
@@ -1773,14 +1773,7 @@ pub(crate) fn indent(main_thread: &mut MainThread<'_>, node_list: &[NodeRef]) {
             main_thread,
             node_list,
             |_, sibling| sibling.is_element() && is_element_named(sibling, tag.as_units()),
-            |main_thread| {
-                Some(hooks::create_element_named(
-                    main_thread,
-                    document,
-                    &tag,
-                    ElementCreation::HtmlNamespace,
-                ))
-            },
+            |main_thread| Some(create_element_in_html_namespace(main_thread, document, &tag)),
             false,
         );
 
@@ -1796,11 +1789,10 @@ pub(crate) fn indent(main_thread: &mut MainThread<'_>, node_list: &[NodeRef]) {
         node_list,
         is_simple_indentation_element,
         |main_thread| {
-            Some(hooks::create_element_named(
+            Some(create_element_in_html_namespace(
                 main_thread,
                 document,
                 &ak::Utf16FlyString::from_utf8("blockquote"),
-                ElementCreation::HtmlNamespace,
             ))
         },
         false,
@@ -2128,12 +2120,8 @@ pub(crate) fn justify_the_selection(main_thread: &mut MainThread<'_>, document: 
                         == number_of_matching_attributes
                 },
                 |main_thread| {
-                    let div = hooks::create_element_named(
-                        main_thread,
-                        document,
-                        &ak::Utf16FlyString::from_utf8("div"),
-                        ElementCreation::HtmlNamespace,
-                    );
+                    let div =
+                        create_element_in_html_namespace(main_thread, document, &ak::Utf16FlyString::from_utf8("div"));
                     hooks::set_inline_style_property(main_thread, div, property_id::TEXT_ALIGN, Some(&string(keyword)));
                     Some(div)
                 },
@@ -2320,9 +2308,8 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
     // 2. Let other tag name be "ol" if tag name is "ul", and "ul" if tag name is "ol".
     let other_tag_name = ak::Utf16FlyString::from_utf8(if tag_name_is_ol { "ul" } else { "ol" });
     let is_html_element_named_tag_name = |node: NodeRef| is_html_element_named_units(node, tag_name.as_units());
-    let create_tag_name = |main_thread: &mut MainThread<'_>| {
-        hooks::create_element_named(main_thread, document, tag_name, ElementCreation::HtmlNamespace)
-    };
+    let create_tag_name =
+        |main_thread: &mut MainThread<'_>| create_element_in_html_namespace(main_thread, document, tag_name);
 
     with_rooted_nodes(main_thread, |main_thread, items| {
         // 3. Let items be a list of all lis that are inclusive ancestors of the active range's start and/or end node.
@@ -2527,11 +2514,10 @@ pub(crate) fn toggle_lists(main_thread: &mut MainThread<'_>, document: NodeRef, 
                             &node_list.as_slice()[nodes_to_wrap_start..first],
                             |_, _| false,
                             |main_thread| {
-                                Some(hooks::create_element_named(
+                                Some(create_element_in_html_namespace(
                                     main_thread,
                                     document,
                                     &ak::Utf16FlyString::from_utf8("li"),
-                                    ElementCreation::HtmlNamespace,
                                 ))
                             },
                             false,

@@ -8,6 +8,10 @@
 //! https://dom.spec.whatwg.org/#concept-node-insert
 
 use super::adopt::adopt;
+use super::element::CustomElementState;
+use super::element::custom_element_state;
+use super::element::is_custom;
+use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::hooks;
 use super::hooks::DomInserter;
 use super::hooks::Inserter;
@@ -35,6 +39,10 @@ use super::steps::insertion_steps_do_nothing;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
 use crate::editing::algorithms::is_li;
+use crate::html::custom_element_algorithms::try_to_upgrade;
+use crate::html::custom_element_reactions::enqueue_a_custom_element_callback_reaction;
+use crate::html::custom_element_registry::LifecycleCallback;
+use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -478,6 +486,10 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             return;
         }
         hooks::run_insertion_steps::<I>(main_thread, inclusive_descendant);
+        // NB: The parser's insertions leave out the custom element steps, see InsertionKind::Parser.
+        if matches!(I::KIND, InsertionKind::Dom) && inclusive_descendant.is_connected() {
+            run_custom_element_steps_of_insertion(main_thread, inclusive_descendant);
+        }
         if in_scope {
             facts = Some(ConnectingSubtreeFacts::of(
                 node,
@@ -490,6 +502,66 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             *any_node_has_post_connection_steps = true;
         }
     });
+}
+
+/// Steps 7.7.1 and 7.7.2 of inserting nodes, for `inclusive_descendant`, which is connected.
+/// https://dom.spec.whatwg.org/#concept-node-insert
+///
+/// Runs no script, and leaves the tree as it is.
+fn run_custom_element_steps_of_insertion(main_thread: &mut MainThread<'_>, inclusive_descendant: NodeRef) {
+    // 1. If inclusiveDescendant is connected, inclusiveDescendant is an element, and inclusiveDescendant’s custom
+    //    element registry is non-null:
+    // INTEROP: Already-custom elements still receive connectedCallback after adoption into a document with
+    //          no registry, as in Chromium and Firefox. Their definition supplies the callback independently of
+    //          the registry available to upgrade new elements.
+    if let Some(core) = inclusive_descendant.element_core() {
+        // OPTIMIZATION: An uncustomized element is not custom and tries no upgrade, and the registry of an element that
+        //               uses its document's effective global custom element registry is not scoped, so such an element,
+        //               which most are, has nothing to do here, and its registry is not looked up.
+        //               connecting_element_insertion_steps_do_nothing() in steps.rs relies on this.
+        let uses_document_global_registry = core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0;
+        if uses_document_global_registry
+            && custom_element_state(inclusive_descendant) == CustomElementState::Uncustomized
+        {
+            return;
+        }
+
+        let registry = look_up_a_custom_element_registry(inclusive_descendant);
+        // 1. If inclusiveDescendant’s custom element registry’s is scoped is true, then append inclusiveDescendant’s
+        //    node document to inclusiveDescendant’s custom element registry’s scoped document set.
+        // OPTIMIZATION: The registry of an element that uses its document's effective global custom element registry is
+        //               a global custom element registry, which is not scoped, so it is not asked.
+        if let Some(registry) = registry
+            && !uses_document_global_registry
+            && registry.is_scoped()
+        {
+            registry.append_scoped_document(inclusive_descendant.document());
+        }
+
+        // 2. If inclusiveDescendant is custom, then enqueue a custom element callback reaction with
+        //    inclusiveDescendant, callback name "connectedCallback", and « ».
+        if is_custom(inclusive_descendant) {
+            enqueue_a_custom_element_callback_reaction(
+                main_thread,
+                inclusive_descendant,
+                LifecycleCallback::ConnectedCallback,
+            );
+        }
+        // 3. Otherwise, try to upgrade inclusiveDescendant.
+        else if registry.is_some() {
+            try_to_upgrade(main_thread, inclusive_descendant);
+        }
+    }
+    // 2. Otherwise, if inclusiveDescendant is connected, inclusiveDescendant is a shadow root, inclusiveDescendant’s
+    //    custom element registry is non-null, and inclusiveDescendant’s custom element registry’s is scoped is true,
+    //    then append inclusiveDescendant’s node document to inclusiveDescendant’s custom element registry’s scoped
+    //    document set.
+    else if inclusive_descendant.is_shadow_root()
+        && let Some(registry) = look_up_a_custom_element_registry(inclusive_descendant)
+        && registry.is_scoped()
+    {
+        registry.append_scoped_document(inclusive_descendant.document());
+    }
 }
 
 /// Inserts `node` into `parent` before `child`, for DOM::Node. `list` holds the nodes of step 1.

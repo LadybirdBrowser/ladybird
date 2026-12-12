@@ -44,6 +44,7 @@ use crate::dom::rare_extras::ensure_rare_extras;
 use crate::dom::rare_extras::rare_extras;
 use crate::dom::slots::NodeListField;
 use crate::dom::strings::units_hash;
+use crate::html::custom_element_reactions::enqueue_a_form_associated_callback_reaction;
 use crate::html::form_controls::is_submit_button;
 use crate::html::form_controls::update_face_disabled_state;
 use crate::html::presentational_hints::attribute;
@@ -544,7 +545,7 @@ fn reset_form_owner_during(
     //         However, this is not specified as algorithmic steps, so we have to do this ourselves.
     //         Spec issue: https://github.com/whatwg/html/issues/12169
     if is_form_associated_custom_element(element) {
-        hooks::enqueue_form_associated_callback_reaction(main_thread, element, new_form);
+        enqueue_a_form_associated_callback_reaction(main_thread, element, new_form);
     }
 
     // NB: The element may have been the default button of its old form, and may be that of its new one.
@@ -777,21 +778,6 @@ pub(crate) fn form_attribute_changed(main_thread: &mut MainThread<'_>, element: 
     // When a listed form-associated element's form attribute is set, changed, or removed, then the user agent must
     // reset the form owner of that element.
     reset_form_owner(main_thread, element);
-}
-
-/// Resets the form owner of `element`, a form-associated custom element that was just upgraded, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_reset_form_owner_after_upgrade(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // NB: The element was not form-associated yet when its form attribute was set, so it is not among the elements
-    //     with a form attribute, whose form owners change with the IDs of the document's elements. This keeps it there
-    //     as it resets its form owner.
-    form_attribute_changed(&mut main_thread, element, true);
 }
 
 /// Resets the form owners of the elements with a form attribute of `document`, whose elements' IDs changed, for C++.
