@@ -435,13 +435,45 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
 
     /// A frame state of the function being walked at its current
     /// instruction, resuming with `mode`, for the slots in `live`: every one
-    /// is listed, with its value (`frame_state_values()`) or as held by
+    /// is listed, with its value or as held by
     /// frame memory. The destination of a `ResumeAfter` has the value it had
     /// before the instruction, which is what the frame needs if the
     /// instruction did not write it (see `ir::FrameState`).
     pub(super) fn new_frame_state(&self, live: &ZoneBitSet<'_>, mode: ResumeMode) -> FrameState<'z> {
-        let values = self.frame_state_values(live);
-        let in_frame = self.frame_state_in_frame(live);
+        let function = &self.function;
+        let layout = function.layout;
+        let mut in_frame = ZoneVec::new_in(self.graph.zone);
+        // Virtual frames need a value for every live slot except the exception register.
+        // Leave room for the closure and any arguments beyond the tracked slots too.
+        let capacity = function.inline.as_ref().map_or(0, |call| {
+            live.count() + usize::from(call.closure.is_some()) + call.untracked_arguments.len()
+        });
+        let mut values = ZoneVec::with_capacity_in(capacity, self.graph.zone);
+        let exception = layout.tracked_index(Operand::from_raw(crate::bytecode::EXCEPTION_REGISTER));
+        for slot in live.iter() {
+            let SlotState { node, in_sync } = self.frame.slots[slot];
+            if in_sync && !function.is_virtual() {
+                // NB: Exits never clear the reserved registers, which frames keep.
+                if slot >= crate::bytecode::RESERVED_REGISTER_COUNT as usize {
+                    in_frame.push(layout.operand_for_tracked_index(slot).raw());
+                }
+            } else if Some(slot) != exception {
+                // Only the runtime writes the exception register when a handler catches an exception.
+                values.push((layout.operand_for_tracked_index(slot).raw(), node));
+            }
+        }
+        // An inlined call's legacy `arguments` also shows arguments that are not live here.
+        for (operand, node) in self.legacy_argument_values() {
+            let argument = operand - layout.arguments_base();
+            if argument >= layout.number_of_arguments
+                || !live.contains((layout.registers_and_locals_count + argument) as usize)
+            {
+                values.push((operand, node));
+            }
+        }
+        if let Some(closure) = function.inline.as_ref().and_then(|call| call.closure) {
+            values.push((CALLEE_SLOT, closure));
+        }
         FrameState {
             executable: self.function.index,
             pc: self.function.pc,
@@ -485,61 +517,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         }
         self.release_slot_set(live);
         self.graph.add_frame_state(frame_state)
-    }
-
-    /// The slots in `live` whose value frame memory holds, which a frame
-    /// state of the function being walked lists without a value: the
-    /// compiled function's slots that are in sync. Reserved registers are
-    /// not listed.
-    fn frame_state_in_frame(&self, live: &ZoneBitSet<'_>) -> ZoneVec<'z, u32> {
-        if self.function.is_virtual() {
-            return ZoneVec::new_in(self.graph.zone);
-        }
-        // NB: Exits never clear the reserved registers, which frames keep.
-        ZoneVec::from_iter_in(
-            live.iter()
-                .filter(|slot| {
-                    *slot >= crate::bytecode::RESERVED_REGISTER_COUNT as usize && self.frame.slots[*slot].in_sync
-                })
-                .map(|slot| self.function.layout.operand_for_tracked_index(slot).raw()),
-            self.graph.zone,
-        )
-    }
-
-    /// The values a frame state of the function being walked lists for the
-    /// slots in `live`: those frame memory does not hold, or every one for
-    /// virtual frames, but the exception register. Inlined callees that are
-    /// not strict list all their passed arguments too, since their legacy
-    /// `arguments` shows them in the frames exits and slow paths materialize.
-    fn frame_state_values(&self, live: &ZoneBitSet<'_>) -> ZoneVec<'z, (u32, NodeId)> {
-        let is_virtual = self.function.is_virtual();
-        // NB: Only the runtime writes the exception register (materialized frames start with it empty): when a
-        //     handler of the frame catches an exception, before a leave writes the rest of the frame, which must keep
-        //     it. Compiled code only ever holds what frame memory holds.
-        let exception_register = self
-            .function
-            .layout
-            .tracked_index(Operand::from_raw(crate::bytecode::EXCEPTION_REGISTER));
-        let mut values = ZoneVec::from_iter_in(
-            live.iter()
-                .filter(|slot| Some(*slot) != exception_register)
-                .filter_map(|slot| {
-                    let SlotState { node, in_sync } = self.frame.slots[slot];
-                    (is_virtual || !in_sync).then(|| (self.function.layout.operand_for_tracked_index(slot).raw(), node))
-                }),
-            self.graph.zone,
-        );
-        for (operand, node) in self.legacy_argument_values() {
-            if !values.iter().any(|(slot, _)| *slot == operand) {
-                values.push((operand, node));
-            }
-        }
-        // NB: Exits materialize frames of inlined closures with the closure
-        //     that was called.
-        if let Some(closure) = self.function.inline.as_ref().and_then(|call| call.closure) {
-            values.push((CALLEE_SLOT, closure));
-        }
-        values
     }
 
     /// For an inlined callee with legacy `arguments`: the values of
