@@ -17,7 +17,6 @@ use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPU
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
-use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::event::EventRef;
 use crate::dom::hooks;
@@ -41,6 +40,7 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::slots;
 use crate::dom::strings::BorrowedString;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::html_element::set_attribute_value;
 use crate::html::option;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
@@ -83,14 +83,8 @@ fn is_mutable(main_thread: &mut MainThread<'_>, select: NodeRef) -> bool {
     !is_disabled_form_control(main_thread, select)
 }
 
-/// Sets the attribute named `name` of `element` to `value`.
-fn set_attribute(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str, value: ak::Utf16String) {
-    let local_name = ak::Utf16FlyString::from_utf8(name);
-    set_an_attribute_value(main_thread, element, local_name.raw_identity(), value, 0, 0);
-}
-
 /// Appends `child`, a node no tree holds, to `parent`, a node of an internal shadow tree.
-fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
+pub(crate) fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
     let validity = pre_insert(main_thread, child, parent, None, &[child]);
     debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
 }
@@ -103,7 +97,7 @@ fn create_element(main_thread: &mut MainThread<'_>, select: NodeRef, name: Creat
 /// A new div element whose style attribute is `style`, appended to `parent`.
 fn append_div(main_thread: &mut MainThread<'_>, select: NodeRef, parent: NodeRef, style: &str) -> NodeRef {
     let div = create_element(main_thread, select, CreatedElementName::Div);
-    set_attribute(main_thread, div, "style", ak::Utf16String::from_utf8(style));
+    set_attribute_value(main_thread, div, "style", ak::Utf16String::from_utf8(style));
     append(main_thread, parent, div);
     div
 }
@@ -202,7 +196,7 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     // NB: The chevron icon is positioned out of flow so that the label is the wrapper's only flex item, keeping the
     //     baseline of the select derived from the label text. The label's margin-inline-end reserves its space.
     let chevron_icon = create_element(main_thread, select, CreatedElementName::Div);
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_icon,
         "style",
@@ -213,13 +207,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     set_member(&core.chevron_icon_element, Some(chevron_icon));
 
     let chevron_svg = create_element(main_thread, select, CreatedElementName::Svg);
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_svg,
         "xmlns",
         ak::Utf16String::from_utf8("http://www.w3.org/2000/svg"),
     );
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_svg,
         "viewBox",
@@ -228,13 +222,13 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
     append(main_thread, chevron_icon, chevron_svg);
 
     let chevron_path = create_element(main_thread, select, CreatedElementName::SvgPath);
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_path,
         "fill",
         ak::Utf16String::from_utf8("currentcolor"),
     );
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_path,
         "d",
@@ -299,7 +293,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     } else {
         ("block", "20px")
     };
-    set_attribute(
+    set_attribute_value(
         main_thread,
         chevron_icon,
         "style",
@@ -308,7 +302,7 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
              height: 16px;"
         )),
     );
-    set_attribute(
+    set_attribute_value(
         main_thread,
         inner_text,
         "style",
@@ -537,7 +531,7 @@ fn update_list_box(main_thread: &mut MainThread<'_>, select: NodeRef) {
     let list_box = element_of(&core.list_box_element).expect("the select element has a list box");
 
     let rows = select::display_size(main_thread, select).max(1);
-    set_attribute(
+    set_attribute_value(
         main_thread,
         list_box,
         "style",

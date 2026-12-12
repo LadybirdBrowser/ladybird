@@ -34,8 +34,9 @@ use crate::editing::algorithms::{
     split_the_parent_of_nodes,
 };
 use crate::editing::commands::{
-    canonicalize_collapsed_selection_for_editing, default_single_line_container_name, record_current_overrides,
-    restore_overrides_that_add_formatting, restore_states_and_values, unset_link_overrides_of,
+    canonicalize_collapsed_selection_for_editing, collapse_selection_after, default_single_line_container_name,
+    record_current_overrides, restore_overrides_that_add_formatting, restore_states_and_values,
+    unset_link_overrides_of,
 };
 use crate::editing::deletion::{
     DeletionDirection, active_range_points, delete_the_selection, white_space_is_from_default_style,
@@ -55,14 +56,6 @@ fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, name
 
 fn create_br(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
     create_html_element(main_thread, document, &ak::Utf16FlyString::from_utf8("br"))
-}
-
-/// Collapses the selection of `document` after `node`, at its parent and one plus its index.
-fn collapse_after(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
-    if let Some(parent) = node.parent() {
-        let index = index_of(main_thread, node);
-        selection_core::collapse_selection(main_thread, document, (parent, index + 1));
-    }
 }
 
 /// Calls insertNode(`node`) on the active range of `document`, if there is one.
@@ -132,7 +125,7 @@ pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document
     //    collapse() on the context object's selection, with first argument equal to the active range's start node's
     //    parent and second argument equal to one plus the active range's start node's index.
     if is_text(start_node) && start_offset == length_of(main_thread, start_node) {
-        collapse_after(main_thread, document, start_node);
+        collapse_selection_after(main_thread, document, start_node);
     }
 
     // AD-HOC: In preformatted white-space contexts, use newlines instead of <br> for line breaks. This matches
@@ -156,7 +149,7 @@ pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document
             if active_range_points(main_thread, document)
                 .is_some_and(|(start, _)| start.1 == length_of(main_thread, start_node))
             {
-                collapse_after(main_thread, document, start_node);
+                collapse_selection_after(main_thread, document, start_node);
                 let br = create_br(main_thread, document);
                 insert_node_into_active_range(main_thread, document, br);
 
@@ -179,7 +172,7 @@ pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document
             let text = create_text(main_thread, document, ak::Utf16String::from_ascii(b"\n"));
             // SAFETY: The range is on the stack, where the conservative scan finds it.
             history::insert_node_into_range(main_thread, unsafe { range.as_ref() }, text);
-            collapse_after(main_thread, document, text);
+            collapse_selection_after(main_thread, document, text);
             if text.next_sibling().is_none() {
                 let br = create_br(main_thread, document);
                 insert_node_into_active_range(main_thread, document, br);
@@ -199,7 +192,7 @@ pub(crate) fn insert_linebreak_action(main_thread: &mut MainThread<'_>, document
 
     // 9. Call collapse() on the context object's selection, with br's parent as the first argument and one plus br's
     //    index as the second argument.
-    collapse_after(main_thread, document, br);
+    collapse_selection_after(main_thread, document, br);
 
     // 10. If br is a collapsed line break, call createElement("br") on the context object and let extra br be the
     //     result, then call insertNode(extra br) on the active range.
