@@ -32,6 +32,8 @@
     const ObjectCreate = Object.create;
     const ObjectDefineProperty = Object.defineProperty;
     const ObjectEntries = Object.entries;
+    const ObjectGetOwnPropertyDescriptor = Object.getOwnPropertyDescriptor;
+    const ObjectGetPrototypeOf = Object.getPrototypeOf;
     const ObjectFreeze = Object.freeze;
     const ObjectKeys = Object.keys;
     const PromiseConstructor = Promise;
@@ -47,6 +49,11 @@
     const URLConstructor = URL;
     const consoleError = console.error;
     const reportError = globalObject.reportError;
+    const navigatorObject = globalObject.navigator;
+    const navigatorGlobalPrivacyControlGetter = ObjectGetOwnPropertyDescriptor(
+        ObjectGetPrototypeOf(navigatorObject),
+        "globalPrivacyControl"
+    ).get;
 
     function call(func, thisValue, ...args) {
         return ReflectApply(func, thisValue, args);
@@ -1217,18 +1224,64 @@
             api.management.onDisabled = makeEvent().event;
         }
 
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy/services
-        // NB: A stub. The browser saves no passwords, and no extension can change that.
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy
+        // https://developer.chrome.com/docs/extensions/reference/api/privacy
+        // NB: Each setting tells what the browser does, which no extension can change, so set() and clear() resolve
+        //     with false.
         if (hasPermission("privacy")) {
+            const makeSetting = valueOf => ({
+                get: stubFunction(takesCallbacks, () => ({ value: valueOf(), levelOfControl: "not_controllable" })),
+                set: stubFunction(takesCallbacks, () => false),
+                clear: stubFunction(takesCallbacks, () => false),
+                // FIXME: Fire onChange as the user changes the Global Privacy Control setting.
+                onChange: makeEvent().event,
+            });
+            const settingsOf = values => {
+                const settings = {};
+                const entries = ObjectEntries(values);
+                for (let i = 0; i < entries.length; ++i) {
+                    const value = entries[i][1];
+                    settings[entries[i][0]] = makeSetting(typeof value === "function" ? value : () => value);
+                }
+                return settings;
+            };
             api.privacy = {
-                services: {
-                    passwordSavingEnabled: {
-                        get: stubFunction(takesCallbacks, () => ({ value: false, levelOfControl: "not_controllable" })),
-                        set: stubFunction(takesCallbacks, () => false),
-                        clear: stubFunction(takesCallbacks, () => false),
-                        onChange: makeEvent().event,
-                    },
-                },
+                network: settingsOf({
+                    // NB: The browser resolves and connects ahead for dns-prefetch, preconnect, and prefetch links.
+                    networkPredictionEnabled: true,
+                    peerConnectionEnabled: true,
+                    // NB: A page that may not capture audio gets mDNS names in place of local addresses.
+                    webRTCIPHandlingPolicy: "default",
+                    webRTCMultipleRoutesEnabled: true,
+                    webRTCNonProxiedUdpEnabled: true,
+                    httpsOnlyMode: "never",
+                    // NB: The setting that the user chose, which the navigator of this page tells.
+                    globalPrivacyControl: () => call(navigatorGlobalPrivacyControlGetter, navigatorObject),
+                }),
+                services: settingsOf({
+                    alternateErrorPagesEnabled: false,
+                    autofillAddressEnabled: false,
+                    autofillCreditCardEnabled: false,
+                    autofillEnabled: false,
+                    passwordSavingEnabled: false,
+                    safeBrowsingEnabled: false,
+                    safeBrowsingExtendedReportingEnabled: false,
+                    spellingServiceEnabled: false,
+                }),
+                websites: settingsOf({
+                    // NB: The browser sends no hyperlink auditing pings.
+                    hyperlinkAuditingEnabled: false,
+                    referrersEnabled: true,
+                    // NB: A cookie that a site sets under another site is kept for that other site only.
+                    thirdPartyCookiesAllowed: false,
+                    doNotTrackEnabled: false,
+                    resistFingerprinting: false,
+                    firstPartyIsolate: false,
+                    topicsEnabled: false,
+                    fledgeEnabled: false,
+                    adMeasurementEnabled: false,
+                    relatedWebsiteSetsEnabled: false,
+                }),
             };
         }
 

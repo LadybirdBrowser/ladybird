@@ -124,6 +124,13 @@
     const setting = browser.privacy.services.passwordSavingEnabled;
     report(`privacy.services.passwordSavingEnabled.get(): ${await settle(setting.get({}))}`);
     report(`privacy.services.passwordSavingEnabled.set(): ${await settle(setting.set({ value: true }))}`);
+    for (const [group, names] of Object.entries(browser.privacy)) {
+        for (const name of Object.keys(names).sort())
+            report(`privacy.${group}.${name}: ${await settle(browser.privacy[group][name].get({}))}`);
+    }
+    report(
+        `privacy.websites.hyperlinkAuditingEnabled.clear(): ${await settle(browser.privacy.websites.hyperlinkAuditingEnabled.clear({}))}`
+    );
 
     report(`browserAction.setIcon(): ${await settle(browser.browserAction.setIcon({ path: "icon.png" }))}`);
     report(`browserAction.setBadgeText(): ${await settle(browser.browserAction.setBadgeText({ text: "1" }))}`);
