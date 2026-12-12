@@ -8,9 +8,7 @@
 
 namespace Media {
 
-class CodedFrame;
 class DecoderError;
-class VideoDecoder;
 class VideoFrame;
 class VideoSurface;
 class VideoSurfaceContents;
