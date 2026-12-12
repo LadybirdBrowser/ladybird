@@ -959,37 +959,6 @@ pub(crate) fn sanitizer_config_allows_comments(configuration: &SanitizerConfigur
     configuration.comments == Some(true)
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-processing-instruction-target
-pub(crate) fn sanitizer_config_allows_processing_instruction_target(
-    pi_target: Utf16View<'_>,
-    configuration: &SanitizerConfiguration,
-) -> bool {
-    // 1. Let pi be «[ "target" → piTarget ]».
-    let contains = |list: &[Utf16String]| {
-        list.iter()
-            .any(|target| Utf16View::of_string(target).code_units().eq(pi_target.code_units()))
-    };
-
-    // 2. If configuration["processingInstructions"] exists, then return whether
-    //    configuration["processingInstructions"] contains pi.
-    if let Some(list) = &configuration.processing_instructions {
-        return contains(list);
-    }
-
-    // 3. If configuration["removeProcessingInstructions"] exists and configuration["removeProcessingInstructions"]
-    //    contains pi, then return false.
-    if configuration
-        .remove_processing_instructions
-        .as_ref()
-        .is_some_and(|list| contains(list))
-    {
-        return false;
-    }
-
-    // 4. Return true.
-    true
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
 pub(crate) fn sanitizer_action_for_element_name(
     local_name: &Utf16String,
@@ -1642,15 +1611,6 @@ fn event_handler_content_attributes() -> &'static [usize] {
 #[unsafe(no_mangle)]
 pub extern "C" fn web_rust_sanitizer_config_allows_comments(configuration: &SanitizerConfiguration) -> bool {
     sanitizer_config_allows_comments(configuration)
-}
-
-/// Checks whether the configuration allows a processing-instruction target.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_sanitizer_config_allows_processing_instruction_target(
-    configuration: &SanitizerConfiguration,
-    target: StringViewAbi<'_>,
-) -> bool {
-    sanitizer_config_allows_processing_instruction_target(target.view(), configuration)
 }
 
 /// Returns the sanitizer action for the element name.

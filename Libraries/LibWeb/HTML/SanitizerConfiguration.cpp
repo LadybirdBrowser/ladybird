@@ -32,7 +32,6 @@ void web_rust_sanitizer_configuration_retain(void const*);
 void web_rust_sanitizer_configuration_release(void const*);
 SanitizerConfigurationStatus web_rust_get_a_sanitizer_config_from_options(TrustedTypes::TrustedHTMLParserOptions const*, bool safe, void const** out_configuration);
 bool web_rust_sanitizer_config_allows_comments(void const*);
-bool web_rust_sanitizer_config_allows_processing_instruction_target(void const*, SanitizerStringView);
 SanitizerAction web_rust_sanitizer_action_for_element_name(void const*, FlatPtr name, FlatPtr namespace_);
 bool web_rust_sanitizer_config_allows_attribute(void const*, FlatPtr name, FlatPtr namespace_, SanitizerStringView, FlatPtr element_name, FlatPtr element_namespace);
 void web_sanitizer_event_handler_content_attributes(ReadonlySpan<FlatPtr>*);
@@ -112,11 +111,6 @@ static SanitizerStringView to_string_view(Utf16View value)
 bool sanitizer_config_allows_comments(SanitizerConfiguration const& configuration)
 {
     return web_rust_sanitizer_config_allows_comments(configuration.rust_configuration());
-}
-
-bool sanitizer_config_allows_processing_instruction_target(Utf16View const& target, SanitizerConfiguration const& configuration)
-{
-    return web_rust_sanitizer_config_allows_processing_instruction_target(configuration.rust_configuration(), to_string_view(target));
 }
 
 SanitizerAction sanitizer_action_for_element_name(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, SanitizerConfiguration const& configuration)
