@@ -572,7 +572,7 @@ impl NodeRef {
     /// The core of a shadow root, read for as long as the reference is borrowed, during which nothing may call into
     /// C++, or none for a node that is no shadow root.
     #[inline(always)]
-    pub(super) fn shadow_root_core(&self) -> Option<&ShadowRootCore> {
+    pub(crate) fn shadow_root_core(&self) -> Option<&ShadowRootCore> {
         if !self.is_shadow_root() {
             return None;
         }

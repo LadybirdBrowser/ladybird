@@ -28,11 +28,6 @@ bool CustomElementDefinition::observes_attribute(Utf16FlyString const& attribute
     return web_rust_custom_element_definition_observes_attribute(this, attribute_name.raw_identity());
 }
 
-bool CustomElementDefinition::form_associated() const
-{
-    return web_rust_custom_element_definition_flag(this, DefinitionFlag::FormAssociated);
-}
-
 bool CustomElementDefinition::disable_internals() const
 {
     return web_rust_custom_element_definition_flag(this, DefinitionFlag::DisableInternals);

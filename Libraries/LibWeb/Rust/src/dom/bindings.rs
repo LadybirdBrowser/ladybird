@@ -4205,6 +4205,11 @@ pub fn custom_element_registry_of_element(cx: impl OnMainThread, element: &NodeC
     custom_element_registry::look_up_a_custom_element_registry(node(cx, element)).into()
 }
 
+/// The custom element definition of `element`, or null.
+pub fn custom_element_definition_of_element(cx: impl OnMainThread, element: &NodeCell) -> RawCustomElementDefinition {
+    custom_element_registry::custom_element_definition(node(cx, element)).into()
+}
+
 /// Step 9.2 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
 pub fn precustomize_an_element(cx: impl OnMainThread, element: &NodeCell) {
     let (mut main_thread, element) = main_thread_and_node(cx, element);
@@ -4214,7 +4219,8 @@ pub fn precustomize_an_element(cx: impl OnMainThread, element: &NodeCell) {
 /// The steps of upgrading an element where the steps that construct it threw an exception, but for rethrowing it.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
 pub fn fail_to_upgrade_an_element(cx: impl OnMainThread, element: &NodeCell) {
-    custom_element_algorithms::fail_to_upgrade_an_element(node(cx, element));
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    custom_element_algorithms::fail_to_upgrade_an_element(&mut main_thread, element);
 }
 
 /// Steps 10 and 11 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element

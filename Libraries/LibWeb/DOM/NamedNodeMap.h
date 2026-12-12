@@ -38,8 +38,6 @@ public:
     GC::Ptr<Attr> item(u32 index) const;
     GC::Ptr<Attr> get_named_item(Utf16FlyString const& qualified_name) const;
 
-    void move_attribute_nodes_to_document(Badge<Element>, Document&);
-
 private:
     explicit NamedNodeMap(Element&);
 
@@ -47,8 +45,6 @@ private:
 
     Element& associated_element() { return *m_core.element; }
     Element const& associated_element() const { return *m_core.element; }
-
-    ReadonlySpan<GC::Member<Node>> attribute_nodes() const { return { m_core.attribute_nodes.items, m_core.attribute_nodes.size }; }
 
     // The element and the Attr nodes the map made, whose layout libweb_rust defines (see Rust/src/dom/attr.rs), which
     // detaches them from the element as their attributes go.

@@ -95,11 +95,7 @@ void* web_dom_node_object(Node* node, NodeObject which)
 {
     switch (which) {
     case NodeObject::CustomElementRegistry:
-        if (auto* document = as_if<Document>(*node))
-            return document->custom_element_registry().ptr();
-        if (auto* shadow_root = as_if<ShadowRoot>(*node))
-            return shadow_root->custom_element_registry().ptr();
-        return as<Element>(*node).custom_element_registry().ptr();
+        return HTML::look_up_a_custom_element_registry(*node).ptr();
     case NodeObject::StyleSheets:
         if (auto* document = as_if<Document>(*node))
             return Bindings::style_sheets(*document).ptr();

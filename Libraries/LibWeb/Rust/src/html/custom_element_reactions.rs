@@ -481,28 +481,21 @@ pub(crate) fn enqueue_a_custom_element_callback_reaction(
 }
 
 /// Enqueues a custom element callback reaction with `element`, callback name "adoptedCallback", and « `old_document`,
-/// `new_document` », for C++.
+/// `new_document` ».
 ///
-/// # Safety
-///
-/// The nodes must be live, `element` a custom element and the others documents, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_enqueue_an_adopted_callback_reaction(
-    element: &NodeCell,
-    old_document: &NodeCell,
-    new_document: &NodeCell,
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn enqueue_an_adopted_callback_reaction(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    old_document: NodeRef,
+    new_document: NodeRef,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    // SAFETY: The documents are live.
-    let member = |document| NodeMember::new(unsafe { NodeRef::from_cell(document, &main_thread) }.pointer());
     let arguments = CallbackReactionArguments::Adopted {
-        old_document: member(old_document),
-        new_document: member(new_document),
+        old_document: NodeMember::new(old_document.pointer()),
+        new_document: NodeMember::new(new_document.pointer()),
     };
     enqueue_a_custom_element_callback_reaction_with_arguments(
-        &mut main_thread,
+        main_thread,
         element,
         LifecycleCallback::AdoptedCallback,
         arguments,

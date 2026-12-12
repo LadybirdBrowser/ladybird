@@ -343,9 +343,8 @@ pub struct DomHooks {
         parent_root: RawNodeRef,
         was_tracked_by_style_engine: bool,
     ),
-    /// See [`adopt_from_other_document`].
-    pub adopt_from_other_document:
-        unsafe extern "C" fn(node: RawNodeRef, old_document: RawNodeRef, document: RawNodeRef),
+    /// See [`preserve_main_world_wrapper`].
+    pub preserve_main_world_wrapper: unsafe extern "C" fn(node: RawNodeRef),
     /// The callbacks of moving a node.
     pub moving: MoveHooks,
     /// The callbacks of cloning a node.
@@ -939,9 +938,8 @@ pub struct ElementStepHooks {
         arguments: &ScrollStepArguments,
         promise: *mut c_void,
     ) -> bool,
-    /// See [`html_serialization_step`].
-    pub html_serialization_step:
-        unsafe extern "C" fn(node: RawNodeRef, step: HtmlSerializationStep, string: &mut usize) -> bool,
+    /// See [`scripting_is_disabled`].
+    pub scripting_is_disabled: unsafe extern "C" fn(node: RawNodeRef) -> bool,
     /// See [`accessible_name_step`].
     pub accessible_name_step: unsafe extern "C" fn(
         context: *const c_void,
@@ -4096,22 +4094,12 @@ pub(crate) fn run_removing_steps(
     }
 }
 
-/// Step 3 of adopting `node`, which has no parent, into `document`, which is not `old_document`, its node document
-/// before the adoption: runs the steps for each of its shadow-including inclusive descendants, and moves what the
-/// systems whose state C++ keeps keep for the subtree, such as adopted style sheets, and the document registry of
-/// live ranges, from `old_document` to `document`.
-/// https://dom.spec.whatwg.org/#concept-node-adopt
-///
-/// Can run script, allocate and change the tree.
+/// Preserves the wrapper of `node` in the main world, so that the node keeps the realm it was created in.
+/// https://dom.spec.whatwg.org/#create-a-node
 #[inline]
-pub(crate) fn adopt_from_other_document(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    old_document: NodeRef,
-    document: NodeRef,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).adopt_from_other_document)(node, old_document, document) }
+pub(crate) fn preserve_main_world_wrapper(main_thread: &mut MainThread<'_>, node: NodeRef) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).preserve_main_world_wrapper)(node) }
 }
 
 /// What moving `node` from `old_parent`, whose root is `old_parent_root`, into `new_parent` does before it runs the
@@ -4934,49 +4922,12 @@ pub(crate) fn scroll_step(
     unsafe { (hooks(main_thread).element_steps.scroll_step)(element, step, arguments, promise) }
 }
 
-/// What the HTML fragment serialization algorithm asks C++ about a node, see [`html_serialization_step`].
-/// https://html.spec.whatwg.org/multipage/parsing.html#html-fragment-serialisation-algorithm
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HtmlSerializationStep {
-    /// Whether the element has an is value, which C++ then lends as the raw word of a Utf16FlyString.
-    /// https://dom.spec.whatwg.org/#concept-element-is-value
-    IsValue,
-    /// Whether scripting is disabled for the node.
-    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
-    ScriptingIsDisabled,
-    /// Whether the serialization of the shadow root gets a shadowrootcustomelementregistry attribute, which the
-    /// shouldAppendRegistryAttribute steps decide from the custom element registries of the shadow root and of its
-    /// node document.
-    ShouldAppendRegistryAttribute,
-}
-
-/// Asks C++ `step` about `node`. Runs no script.
+/// Whether scripting is disabled for `node`. Runs no script.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-n-noscript
 #[inline]
-pub(crate) fn html_serialization_step(
-    main_thread: &mut MainThread<'_>,
-    node: NodeRef,
-    step: HtmlSerializationStep,
-) -> bool {
-    let mut unused = 0;
+pub(crate) fn scripting_is_disabled(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
     // SAFETY: The callback is called on the main thread with a live node.
-    unsafe { (hooks(main_thread).element_steps.html_serialization_step)(node, step, &mut unused) }
-}
-
-/// The is value of `element`, or none.
-/// https://dom.spec.whatwg.org/#concept-element-is-value
-#[inline]
-pub(crate) fn html_serialization_is_value(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-) -> Option<ak::Utf16FlyString> {
-    let mut raw = 0;
-    // SAFETY: The callback is called on the main thread with a live element.
-    let has_is_value = unsafe {
-        (hooks(main_thread).element_steps.html_serialization_step)(element, HtmlSerializationStep::IsValue, &mut raw)
-    };
-    // SAFETY: C++ lends the raw word of the element's is value, which stays alive for the call.
-    has_is_value.then(|| unsafe { ak::Utf16FlyString::from_raw_borrowed(raw) })
+    unsafe { (hooks(main_thread).element_steps.scripting_is_disabled)(node) }
 }
 
 /// What the accessible name and description computation asks C++ about a node, see [`accessible_name_step`]. A step

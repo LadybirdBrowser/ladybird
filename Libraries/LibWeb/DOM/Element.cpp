@@ -177,8 +177,6 @@ void Element::RareData::visit_edges(Cell::Visitor& visitor)
     visitor.visit(custom_state_set);
     visitor.visit(computed_style_map_cache);
     visitor.visit(attribute_style_map);
-    visitor.visit(custom_element_definition);
-    visitor.visit(custom_element_registry);
     visitor.visit(dataset);
     if (pseudo_element_data) {
         for (auto& pseudo_element : *pseudo_element_data)
@@ -3667,70 +3665,7 @@ bool Element::include_in_accessibility_tree() const
 
 GC::Ptr<HTML::CustomElementDefinition> Element::custom_element_definition() const
 {
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->custom_element_definition : nullptr;
-}
-
-void Element::set_custom_element_definition(GC::Ptr<HTML::CustomElementDefinition> definition)
-{
-    auto old_definition = custom_element_definition();
-    bool was_form_associated = old_definition && old_definition->form_associated();
-    bool is_form_associated = definition && definition->form_associated();
-
-    if (!definition) {
-        if (auto* rare_data = element_rare_data())
-            rare_data->custom_element_definition = nullptr;
-    } else {
-        ensure_element_rare_data().custom_element_definition = definition;
-    }
-
-    // NB: A form-associated custom element runs the tree steps and attribute change steps of a form-associated
-    //     element, which libweb_rust otherwise skips for some elements (see Rust/src/dom/steps.rs and
-    //     Rust/src/dom/attributes.rs).
-    set_element_core_flag(RustFFI::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM, is_form_associated);
-
-    if (was_form_associated != is_form_associated)
-        document().bump_form_controls_version();
-}
-
-GC::Ptr<HTML::CustomElementRegistry> Element::custom_element_registry() const
-{
-    if (has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY))
-        return document().effective_global_custom_element_registry();
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->custom_element_registry : nullptr;
-}
-
-void Element::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> registry)
-{
-    if (HTML::is_a_global_custom_element_registry(registry) && registry == document().custom_element_registry()) {
-        set_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY, true);
-        if (auto* rare_data = element_rare_data())
-            rare_data->custom_element_registry = nullptr;
-        return;
-    }
-
-    set_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY, false);
-    if (!registry) {
-        if (auto* rare_data = element_rare_data())
-            rare_data->custom_element_registry = nullptr;
-        return;
-    }
-    ensure_element_rare_data().custom_element_registry = registry;
-}
-
-bool Element::keep_custom_element_registry_null() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data && rare_data->keep_custom_element_registry_null;
-}
-
-void Element::set_keep_custom_element_registry_null(bool keep)
-{
-    if (keep)
-        ensure_element_rare_data().keep_custom_element_registry_null = true;
-    else if (auto* rare_data = element_rare_data())
-        rare_data->keep_custom_element_registry_null = false;
+    return RustFFI::rust_html_custom_element_definition(this);
 }
 
 // https://dom.spec.whatwg.org/#concept-element-defined
@@ -3745,12 +3680,6 @@ bool Element::is_custom() const
 {
     // An element whose custom element state is "custom" is said to be custom.
     return m_custom_element_state == CustomElementState::Custom;
-}
-
-void Element::move_attribute_nodes_to_document(Badge<Document>, Document& document)
-{
-    if (auto* attribute_map = m_element_core.data.attribute_map_slot())
-        (*attribute_map)->move_attribute_nodes_to_document({}, document);
 }
 
 void Element::for_each_attribute(Function<void(Attr const&)> callback) const
@@ -4815,19 +4744,10 @@ GC::Ptr<HTML::CustomStateSet const> Element::custom_state_set() const
     return rare_data ? rare_data->custom_state_set : nullptr;
 }
 
-Optional<Utf16FlyString> const& Element::is_value() const
+Optional<Utf16FlyString> Element::is_value() const
 {
-    static NeverDestroyed<Optional<Utf16FlyString>> empty_is_value;
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->is_value : *empty_is_value;
-}
-
-void Element::set_is_value(Optional<Utf16FlyString> const& is)
-{
-    if (is.has_value())
-        ensure_element_rare_data().is_value = is;
-    else if (auto* rare_data = element_rare_data())
-        rare_data->is_value.clear();
+    auto is = RustFFI::rust_html_is_value(this);
+    return is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {};
 }
 
 CSS::StyleScope& Element::document_or_shadow_root_style_scope()
@@ -5394,21 +5314,18 @@ bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::ForeignCe
 
 namespace Web::DOM::RustFFI {
 
-bool web_element_keeps_custom_element_registry_null(DOM::Node* element)
+// NB: What changes for an element as it is adopted into another document, see Rust/src/dom/adopt.rs.
+void web_dom_element_did_change_document(DOM::Node* node, DOM::Node* old_document_node, DOM::Node* document_node)
 {
-    auto const& as_element = as<DOM::Element>(*element);
-    return !as_element.custom_element_registry() && as_element.keep_custom_element_registry_null();
-}
+    auto& element = as<DOM::Element>(*node);
+    auto& old_document = as<DOM::Document>(*old_document_node);
+    auto& document = as<DOM::Document>(*document_node);
 
-size_t web_dom_element_is_value(DOM::Node* element)
-{
-    auto const& is = as<DOM::Element>(*element).is_value();
-    return is.has_value() ? is->raw_identity() : 0;
-}
-
-void web_dom_element_set_is_value(DOM::Node* element, size_t is)
-{
-    as<DOM::Element>(*element).set_is_value(is ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(is) } : OptionalNone {});
+    // NB: The note is settled against the style engine of the document the element is in, and it has left that one.
+    old_document.forget_assigned_slot_change_note(element);
+    if (element.style_uses_if_css_function() || element.style_uses_custom_function() || element.style_depends_on_viewport_metrics())
+        document.add_element_with_viewport_dependent_style(element);
+    element.on_document_changed(old_document, document);
 }
 
 void web_dom_element_invalidate_style_after_custom_element_state_change(DOM::Node* element)
@@ -5423,36 +5340,6 @@ void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::
     HTML::queue_a_microtask(&element.document(), GC::create_function(GC::Heap::the(), GC::captures(element), [](DOM::Element&) {
         rust_html_process_the_backup_element_queue();
     }));
-}
-
-HTML::CustomElementDefinition* web_dom_element_custom_element_definition(DOM::Node* element)
-{
-    return as<DOM::Element>(*element).custom_element_definition().ptr();
-}
-
-void web_dom_element_set_custom_element_definition(DOM::Node* element, HTML::CustomElementDefinition* definition)
-{
-    as<DOM::Element>(*element).set_custom_element_definition(definition);
-}
-
-HTML::CustomElementRegistry* web_dom_element_custom_element_registry(DOM::Node* element)
-{
-    return as<DOM::Element>(*element).custom_element_registry().ptr();
-}
-
-void web_dom_element_set_custom_element_registry(DOM::Node* element, HTML::CustomElementRegistry* registry)
-{
-    as<DOM::Element>(*element).set_custom_element_registry(registry);
-}
-
-bool web_dom_element_keep_custom_element_registry_null(DOM::Node* element)
-{
-    return as<DOM::Element>(*element).keep_custom_element_registry_null();
-}
-
-void web_dom_element_set_keep_custom_element_registry_null(DOM::Node* element, bool keep)
-{
-    as<DOM::Element>(*element).set_keep_custom_element_registry_null(keep);
 }
 
 }

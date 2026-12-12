@@ -51,7 +51,6 @@
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/HighlightRegistry.h>
-#include <LibWeb/CSS/Invalidation/AdoptedStyleSheetInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/MediaQueryInvalidator.h>
@@ -1208,7 +1207,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_session_storage_holder);
     visitor.visit(m_render_blocking_elements);
     visitor.visit(m_deferred_parser_start);
-    visitor.visit(m_custom_element_registry);
     visitor.visit(m_ancestor_origins_list);
 }
 
@@ -3922,149 +3920,31 @@ void Document::add_script_to_execute_when_parsing_has_finished(Badge<HTML::HTMLO
     m_scripts_to_execute_when_parsing_has_finished.append(script.as_element());
 }
 
-// https://dom.spec.whatwg.org/#concept-node-adopt
-void Document::adopt_node_from_other_document(Node& node, Document& old_document)
+void Document::take_over_live_ranges(Document& old_document)
 {
-    // 3. If document is not oldDocument, then:
-    VERIFY(&old_document != this);
-
-    // NB: A node brings its blocking wheel listeners and the state it inherited from them with it, and this
-    //     document was never told that either exists. The old document's answer covers both, and both only ever
-    //     make the answer more conservative.
-    if (old_document.may_have_blocking_wheel_event_listener())
-        set_may_have_blocking_wheel_event_listener();
-
-    GC::RootVector<GC::Ref<ShadowRoot>> shadow_roots_with_adopted_sheets;
-
-    // INTEROP: The adopted style sheets of a shadow root are constructed for its document, so other engines empty them
-    //          when the shadow root moves to another document. A move between a document and the document of its
-    //          template contents keeps them.
-    auto is_template_contents_document_of = [](Document& template_contents_document, Document& document) {
-        return template_contents_document.created_for_appropriate_template_contents() && !document.created_for_appropriate_template_contents()
-            && document.appropriate_template_contents_owner_document().ptr() == &template_contents_document;
-    };
-    bool keeps_adopted_style_sheets = is_template_contents_document_of(*this, old_document) || is_template_contents_document_of(old_document, *this);
-
-    // A sheet adopted into a shadow root travels with it, and its identity in the style engine
-    // belongs to the document it is leaving. Give it up here, while that document is still the
-    // one the sheet answers to, and take a new one below.
-    node.for_each_shadow_including_inclusive_descendant([&](DOM::Node& inclusive_descendant) {
-        if (auto* shadow_root = as_if<ShadowRoot>(inclusive_descendant)) {
-            // NB: Removing the sheets detaches them, while the shadow root is still in the document they left.
-            if (!keeps_adopted_style_sheets) {
-                clear_adopted_style_sheets(AdoptedStyleSheetsAccess::adopted_style_sheets(*shadow_root));
-                return TraversalDecision::Continue;
-            }
-            shadow_roots_with_adopted_sheets.append(*shadow_root);
-            for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(*shadow_root), [&](CSS::StyleSheetState& sheet) {
-                CSS::record_stylesheet_detached(sheet, *shadow_root);
-            });
-        }
-        return TraversalDecision::Continue;
+    GC::RootVector<GC::Ref<Range>> ranges_to_transfer;
+    old_document.m_live_ranges.for_each([&](Range& range) {
+        if (&range.start_container()->document() == this)
+            ranges_to_transfer.append(range);
     });
+    for (auto range : ranges_to_transfer)
+        range->update_owner_document({});
+}
 
-    // 1. For each inclusiveDescendant in node’s shadow-including inclusive descendants:
-    node.for_each_shadow_including_inclusive_descendant([&](DOM::Node& inclusive_descendant) {
-        // 1. Set inclusiveDescendant’s node document to document.
-        inclusive_descendant.set_document(Badge<Document> {}, *this);
+// NB: What adopting a node asks of documents, see Rust/src/dom/adopt.rs.
+void RustFFI::web_dom_document_take_over_live_ranges(Node* document, Node* old_document)
+{
+    as<Document>(*document).take_over_live_ranges(as<Document>(*old_document));
+}
 
-        // NB: The document notes the record types the registered observers of the node ask for, see
-        //     Rust/src/dom/mutation_observers.rs.
-        if (inclusive_descendant.has_registered_observers())
-            RustFFI::rust_dom_note_observed_types(&inclusive_descendant);
+bool RustFFI::web_dom_documents_have_same_relevant_settings_object(Node* a, Node* b)
+{
+    return &as<Document>(*a).relevant_settings_object() == &as<Document>(*b).relevant_settings_object();
+}
 
-        // 2. If inclusiveDescendant is a shadow root and if any of the following are true:
-        //    - inclusiveDescendant’s custom element registry is null and inclusiveDescendant’s keep custom element
-        //      registry null is false; or
-        //    - inclusiveDescendant’s custom element registry is a global custom element registry,
-        //    then set inclusiveDescendant’s custom element registry to document’s effective global custom element
-        //    registry.
-        if (auto* shadow_root = as_if<ShadowRoot>(inclusive_descendant); shadow_root
-            && ((shadow_root->custom_element_registry() == nullptr && !shadow_root->keep_custom_element_registry_null())
-                || HTML::is_a_global_custom_element_registry(shadow_root->custom_element_registry()))) {
-
-            shadow_root->set_custom_element_registry(effective_global_custom_element_registry());
-
-        }
-
-        // 3. Otherwise, if inclusiveDescendant is an element:
-        else if (auto* element = as_if<Element>(inclusive_descendant)) {
-            // 1. Set the node document of each attribute in inclusiveDescendant’s attribute list to document.
-            // NB: An attribute node that has not been created yet takes its document when it is.
-            element->move_attribute_nodes_to_document({}, *this);
-
-            // 2. If any of the following are true:
-            //    - inclusiveDescendant’s custom element registry is null and inclusiveDescendant’s keep custom element
-            //      registry null is false; or
-            //    - inclusiveDescendant’s custom element registry is a global custom element registry,
-            //    then:
-            auto current_registry = element->custom_element_registry();
-            if ((!current_registry && !element->keep_custom_element_registry_null()) || HTML::is_a_global_custom_element_registry(current_registry)) {
-                // 1. Let registry be null.
-                GC::Ptr<HTML::CustomElementRegistry> registry;
-
-                // 2. If inclusiveDescendant’s custom element registry is non-null, inclusiveDescendant’s parent is
-                //    null, or inclusiveDescendant’s parent is an exclusive DocumentFragment node, then set registry
-                //    to document’s custom element registry.
-                auto* parent = element->parent();
-                if (current_registry || !parent || (parent->is_document_fragment() && !parent->is_shadow_root()))
-                    registry = custom_element_registry();
-
-                // 3. Otherwise, set registry to the result of looking up a custom element registry given
-                //    inclusiveDescendant’s parent.
-                else
-                    registry = HTML::look_up_a_custom_element_registry(*parent);
-
-                // 4. Set inclusiveDescendant’s custom element registry to registry’s effective global custom element
-                //    registry.
-                element->set_custom_element_registry(HTML::is_a_global_custom_element_registry(registry) ? registry : nullptr);
-            }
-        }
-
-        return TraversalDecision::Continue;
-    });
-
-    // 2. For each inclusiveDescendant in node’s shadow-including inclusive descendants that is custom, in
-    //    shadow-including tree order:
-    //    enqueue a custom element callback reaction with inclusiveDescendant, callback name "adoptedCallback", and
-    //    « oldDocument, document ».
-    node.for_each_shadow_including_inclusive_descendant([&](DOM::Node& inclusive_descendant) {
-        if (auto* element = as_if<Element>(inclusive_descendant); element && element->is_custom())
-            RustFFI::rust_html_enqueue_an_adopted_callback_reaction(element, &old_document, this);
-
-        return TraversalDecision::Continue;
-    });
-
-    // 3. For each inclusiveDescendant in node’s shadow-including inclusive descendants, in shadow-including tree
-    //     order:
-    //    run the adopting steps with inclusiveDescendant and oldDocument.
-    node.for_each_shadow_including_inclusive_descendant([&](auto& inclusive_descendant) {
-        inclusive_descendant.adopted_from(old_document);
-        return TraversalDecision::Continue;
-    });
-
-    // The engine the adopted sheets were attached to belongs to the document they left;
-    // attaching them again is what tells this one that they decide here. Do this after the
-    // adopting steps have minted the shadow root's identities for its new document.
-    for (auto shadow_root : shadow_roots_with_adopted_sheets) {
-        for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(shadow_root), [&](CSS::StyleSheetState& sheet) {
-            CSS::record_stylesheet_attached(sheet, shadow_root, nullptr);
-            CSS::Invalidation::invalidate_style_after_adopting_style_sheet(shadow_root, sheet);
-        });
-    }
-
-    // AD-HOC: Live ranges are registered with the document their boundary points belong to. The removal in step 2
-    //         only clamps ranges anchored in node's own tree, so ranges anchored in a parentless node's tree cross
-    //         into this document with their boundaries intact and must be re-registered here.
-    if (!old_document.m_live_ranges.is_empty()) {
-        GC::RootVector<GC::Ref<Range>> ranges_to_transfer;
-        old_document.m_live_ranges.for_each([&](Range& range) {
-            if (&range.start_container()->document() == this)
-                ranges_to_transfer.append(range);
-        });
-        for (auto range : ranges_to_transfer)
-            range->update_owner_document({});
-    }
+void RustFFI::web_dom_document_bump_form_controls_version(Node* document)
+{
+    as<Document>(*document).bump_form_controls_version();
 }
 
 DocumentType const* Document::doctype() const
@@ -6872,7 +6752,7 @@ GC::Ref<DOM::Document> Document::appropriate_template_contents_owner_document()
             // 1. Let newDocument be a new Document (whose browsing context is null). This is "a Document created by
             //    this algorithm" for the purposes of the step above.
             auto new_document = HTML::HTMLDocument::create(page(), *m_relevant_global_event_target);
-            new_document->m_created_for_appropriate_template_contents = true;
+            new_document->m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS;
 
             // 2. If document is an HTML document, then mark newDocument as an HTML document also.
             if (document_type() == Type::HTML)
@@ -10361,32 +10241,18 @@ GC::Ptr<HTML::CustomElementRegistry> Document::custom_element_registry() const
 {
     // 1. If this is a document, then return this’s custom element registry.
     // NB: Always true.
-    return m_custom_element_registry;
+    return m_document_core.custom_element_registry;
 
     // 2. Assert: this is a ShadowRoot node.
     // 3. Return this’s custom element registry.
 }
 
-HTML::CustomElementRegistry* RustFFI::web_dom_document_custom_element_registry(Node* document)
+void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
 {
-    return as<Document>(*document).custom_element_registry().ptr();
-}
-
-void RustFFI::web_dom_document_set_custom_element_registry(Node* document, HTML::CustomElementRegistry* registry)
-{
-    as<Document>(*document).set_custom_element_registry(registry);
+    RustFFI::rust_html_set_custom_element_registry_of_document(this, custom_element_registry.ptr());
 }
 
 // https://dom.spec.whatwg.org/#effective-global-custom-element-registry
-void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
-{
-    m_custom_element_registry = custom_element_registry;
-    if (HTML::is_a_global_custom_element_registry(custom_element_registry))
-        m_document_core.extra_flags |= RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL;
-    else
-        m_document_core.extra_flags &= ~RustFFI::DOCUMENT_EXTRA_CUSTOM_ELEMENT_REGISTRY_IS_GLOBAL;
-}
-
 GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_registry() const
 {
     // A document document’s effective global custom element registry is:

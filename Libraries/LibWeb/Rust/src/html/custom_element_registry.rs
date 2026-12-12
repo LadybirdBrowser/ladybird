@@ -15,19 +15,29 @@
 //! Looking up custom element registries and custom element definitions, which the Rust bindings define, see
 //! Bindings/Rust/src/html/custom_element_registry.rs, and the steps of a registry that walk the elements of a tree.
 
+use core::cell::Cell;
+use core::cell::RefCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
+
+use libgc_api::Trace;
 
 use super::custom_element_algorithms::try_to_upgrade;
 use super::custom_element_reactions::enqueue_a_custom_element_upgrade_reaction;
 use crate::dom::attributes::HTML_NAMESPACE;
+use crate::dom::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
+use crate::dom::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
+use crate::dom::element_factory::ElementRegistry;
 use crate::dom::hooks::custom_element_hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::dom::rare_extras::rare_extras;
 use crate::dom::shadow_root::is_valid_custom_element_name;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::trace::WrappableMember;
 use crate::dom::tree::for_each_shadow_including_descendant;
 use crate::dom::tree::for_each_shadow_including_inclusive_descendant;
 use crate::stage::MainThread;
@@ -67,30 +77,8 @@ pub enum LifecycleCallback {
 }
 
 unsafe extern "C" {
-    /// The custom element registry of the document.
-    fn web_dom_document_custom_element_registry(document: NonNull<NodeCell>) -> RawCustomElementRegistry;
-    /// The custom element registry of the element.
-    fn web_dom_element_custom_element_registry(element: NonNull<NodeCell>) -> RawCustomElementRegistry;
-    /// The custom element registry of the shadow root.
-    fn web_dom_shadow_root_custom_element_registry(shadow_root: NonNull<NodeCell>) -> RawCustomElementRegistry;
-    fn web_dom_document_set_custom_element_registry(document: NonNull<NodeCell>, registry: RawCustomElementRegistry);
-    fn web_dom_shadow_root_set_custom_element_registry(
-        shadow_root: NonNull<NodeCell>,
-        registry: RawCustomElementRegistry,
-    );
-    fn web_dom_element_set_custom_element_registry(element: NonNull<NodeCell>, registry: RawCustomElementRegistry);
-    fn web_dom_element_keep_custom_element_registry_null(element: NonNull<NodeCell>) -> bool;
-    fn web_dom_element_set_keep_custom_element_registry_null(element: NonNull<NodeCell>, keep: bool);
-    /// The custom element definition of the element, or null.
-    fn web_dom_element_custom_element_definition(element: NonNull<NodeCell>) -> RawCustomElementDefinition;
-    fn web_dom_element_set_custom_element_definition(
-        element: NonNull<NodeCell>,
-        definition: RawCustomElementDefinition,
-    );
-    /// The is value of the element, as the raw word of an interned string that it lends, or 0 for null.
-    fn web_dom_element_is_value(element: NonNull<NodeCell>) -> usize;
-    /// Sets the is value of the element to the interned string whose raw word is `is`, or null for 0.
-    fn web_dom_element_set_is_value(element: NonNull<NodeCell>, is: usize);
+    /// Has the collections of the form controls of the document filter its elements again.
+    fn web_dom_document_bump_form_controls_version(document: NonNull<NodeCell>);
 }
 
 /// A live HTML::CustomElementRegistry.
@@ -105,8 +93,7 @@ impl CustomElementRegistry {
 
     /// The custom element registry of `document`.
     pub(crate) fn of_document(document: NodeRef) -> Option<Self> {
-        // SAFETY: The document is live.
-        unsafe { web_dom_document_custom_element_registry(NonNull::from(document.cell())).get() }
+        document.document_core().custom_element_registry().get()
     }
 
     /// https://html.spec.whatwg.org/multipage/custom-elements.html#is-scoped
@@ -128,6 +115,32 @@ impl CustomElementRegistry {
         // SAFETY: The registry and the strings are live.
         unsafe {
             (custom_element_hooks().definition_with_name_and_local_name)(Some(self).into(), name, local_name).get()
+        }
+    }
+}
+
+/// A field that holds a custom element registry or null, laid out as C++'s GC::Member<HTML::CustomElementRegistry>,
+/// which is what C++ sees it as.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct CustomElementRegistryMember(WrappableMember);
+
+impl CustomElementRegistryMember {
+    #[inline(always)]
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<CustomElementRegistry> {
+        self.0.get().map(CustomElementRegistry)
+    }
+
+    #[inline(always)]
+    pub(crate) fn set(&self, registry: Option<CustomElementRegistry>) {
+        match registry {
+            Some(registry) => self.0.set(registry.0),
+            None => self.0.clear(),
         }
     }
 }
@@ -196,6 +209,12 @@ impl RawCustomElementDefinition {
         Self(definition)
     }
 
+    /// The start of the cell of the definition, or null.
+    #[inline(always)]
+    pub fn as_ptr(self) -> *mut c_void {
+        self.0
+    }
+
     /// The definition, if it is not null.
     ///
     /// # Safety
@@ -259,6 +278,12 @@ impl CustomElementDefinition {
         unsafe { (custom_element_hooks().definition_observes_attribute)(Some(self).into(), attribute_name) }
     }
 
+    /// https://html.spec.whatwg.org/multipage/custom-elements.html#concept-custom-element-definition-form-associated
+    fn is_form_associated(self) -> bool {
+        // SAFETY: The definition is live.
+        unsafe { (custom_element_hooks().definition_flag)(Some(self).into(), DefinitionFlag::FormAssociated) }
+    }
+
     /// Whether the name of the definition equals its local name, which it does for an autonomous custom element.
     pub(crate) fn name_equals_local_name(self) -> bool {
         let name = |which| {
@@ -270,53 +295,154 @@ impl CustomElementDefinition {
     }
 }
 
+/// What an element that is or can become a custom element keeps of its custom elements state beyond the state itself,
+/// in its rare extras. Most elements use the global custom element registry of their document, which a flag says.
+pub(crate) struct CustomElementFields {
+    /// https://dom.spec.whatwg.org/#element-custom-element-registry
+    registry: CustomElementRegistryMember,
+    /// https://dom.spec.whatwg.org/#concept-element-custom-element-definition
+    definition: WrappableMember,
+    /// https://dom.spec.whatwg.org/#concept-element-is-value
+    is_value: RefCell<Option<ak::Utf16FlyString>>,
+    /// https://dom.spec.whatwg.org/#element-keep-custom-element-registry-null
+    keep_registry_null: Cell<bool>,
+}
+
+impl Default for CustomElementFields {
+    fn default() -> Self {
+        Self {
+            registry: CustomElementRegistryMember::null(),
+            definition: WrappableMember::null(),
+            is_value: RefCell::new(None),
+            keep_registry_null: Cell::new(false),
+        }
+    }
+}
+
+// SAFETY: Visits the cells the fields hold, in memory the element owns.
+unsafe impl Trace for CustomElementFields {
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        self.registry.trace(visitor);
+        self.definition.trace(visitor);
+    }
+}
+
+/// The custom element fields of `element`, if it keeps any.
+#[inline(always)]
+fn fields<'a>(element: NodeRef) -> Option<&'a CustomElementFields> {
+    rare_extras(element).map(|extras| &extras.custom_element)
+}
+
+/// The custom element fields of `element`, which it is given if it keeps none yet.
+#[inline(always)]
+fn ensure_fields<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a CustomElementFields {
+    &ensure_rare_extras(main_thread, element).custom_element
+}
+
+/// The custom element registry of `element`.
+/// https://dom.spec.whatwg.org/#element-custom-element-registry
+fn custom_element_registry(element: NodeRef) -> Option<CustomElementRegistry> {
+    let core = element.element_core().expect("an element has an element core");
+    if core.flags() & ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY != 0 {
+        let document = element.document();
+        return ElementRegistry::of_effective_global_registry(document).registry(document);
+    }
+    fields(element)?.registry.get()
+}
+
 /// Sets the custom element registry of `element` to `registry`.
-pub(crate) fn set_custom_element_registry(element: NodeRef, registry: Option<CustomElementRegistry>) {
-    // SAFETY: The element and the registry are live.
-    unsafe { web_dom_element_set_custom_element_registry(NonNull::from(element.cell()), registry.into()) };
+pub(crate) fn set_custom_element_registry(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    registry: Option<CustomElementRegistry>,
+) {
+    let uses_document_global_registry = is_a_global_custom_element_registry(registry)
+        && registry == CustomElementRegistry::of_document(element.document());
+    element
+        .element_core()
+        .expect("an element has an element core")
+        .set_flag(
+            ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY,
+            uses_document_global_registry,
+        );
+    if registry.is_some() && !uses_document_global_registry {
+        ensure_fields(main_thread, element).registry.set(registry);
+    } else if let Some(fields) = fields(element) {
+        fields.registry.set(None);
+    }
+}
+
+/// Sets the custom element registry of `document` to `registry`.
+/// https://dom.spec.whatwg.org/#document-custom-element-registry
+fn set_custom_element_registry_of_document(document: NodeRef, registry: Option<CustomElementRegistry>) {
+    let core = document.document_core();
+    core.custom_element_registry().set(registry);
+    core.set_custom_element_registry_is_global(is_a_global_custom_element_registry(registry));
 }
 
 /// Sets the keep custom element registry null of `element` to `keep`.
-pub(crate) fn set_keep_custom_element_registry_null(element: NodeRef, keep: bool) {
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_set_keep_custom_element_registry_null(NonNull::from(element.cell()), keep) };
+pub(crate) fn set_keep_custom_element_registry_null(main_thread: &mut MainThread<'_>, element: NodeRef, keep: bool) {
+    if keep {
+        ensure_fields(main_thread, element).keep_registry_null.set(true);
+    } else if let Some(fields) = fields(element) {
+        fields.keep_registry_null.set(false);
+    }
 }
 
 /// The keep custom element registry null of `element`.
 /// https://dom.spec.whatwg.org/#element-keep-custom-element-registry-null
 pub(crate) fn keep_custom_element_registry_null(element: NodeRef) -> bool {
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_keep_custom_element_registry_null(NonNull::from(element.cell())) }
+    fields(element).is_some_and(|fields| fields.keep_registry_null.get())
 }
 
 /// The custom element definition of `element`.
 /// https://dom.spec.whatwg.org/#concept-element-custom-element-definition
 pub(crate) fn custom_element_definition(element: NodeRef) -> Option<CustomElementDefinition> {
-    // SAFETY: The element is live.
-    unsafe { web_dom_element_custom_element_definition(NonNull::from(element.cell())).get() }
+    fields(element)?.definition.get().map(CustomElementDefinition)
 }
 
 /// Sets the custom element definition of `element` to `definition`.
-pub(crate) fn set_custom_element_definition(element: NodeRef, definition: Option<CustomElementDefinition>) {
-    // SAFETY: The element and the definition are live.
-    unsafe { web_dom_element_set_custom_element_definition(NonNull::from(element.cell()), definition.into()) };
+pub(crate) fn set_custom_element_definition(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    definition: Option<CustomElementDefinition>,
+) {
+    let was_form_associated =
+        custom_element_definition(element).is_some_and(CustomElementDefinition::is_form_associated);
+    let is_form_associated = definition.is_some_and(CustomElementDefinition::is_form_associated);
+
+    if let Some(definition) = definition {
+        ensure_fields(main_thread, element).definition.set(definition.0);
+    } else if let Some(fields) = fields(element) {
+        fields.definition.clear();
+    }
+
+    // NB: A form-associated custom element runs the tree steps and attribute change steps of a form-associated element,
+    //     which are otherwise skipped for some elements, see steps.rs and attributes.rs in dom.
+    element
+        .element_core()
+        .expect("an element has an element core")
+        .set_flag(ELEMENT_IS_FORM_ASSOCIATED_CUSTOM, is_form_associated);
+
+    if was_form_associated != is_form_associated {
+        // SAFETY: The document is live.
+        unsafe { web_dom_document_bump_form_controls_version(NonNull::from(element.document().cell())) };
+    }
 }
 
 /// The is value of `element`.
 /// https://dom.spec.whatwg.org/#concept-element-is-value
 pub(crate) fn is_value(element: NodeRef) -> Option<ak::Utf16FlyString> {
-    // SAFETY: The element is live, and lends a live string.
-    unsafe {
-        let is = web_dom_element_is_value(NonNull::from(element.cell()));
-        (is != 0).then(|| ak::Utf16FlyString::from_raw_borrowed(is))
-    }
+    fields(element)?.is_value.borrow().clone()
 }
 
 /// Sets the is value of `element` to `is`.
-pub(crate) fn set_is_value(element: NodeRef, is: Option<&ak::Utf16FlyString>) {
-    let is = is.map_or(0, ak::Utf16FlyString::raw_identity);
-    // SAFETY: The element and the string are live.
-    unsafe { web_dom_element_set_is_value(NonNull::from(element.cell()), is) };
+pub(crate) fn set_is_value(main_thread: &mut MainThread<'_>, element: NodeRef, is: Option<&ak::Utf16FlyString>) {
+    if is.is_some() {
+        *ensure_fields(main_thread, element).is_value.borrow_mut() = is.cloned();
+    } else if let Some(fields) = fields(element) {
+        *fields.is_value.borrow_mut() = None;
+    }
 }
 
 /// https://dom.spec.whatwg.org/#is-a-global-custom-element-registry
@@ -331,14 +457,12 @@ pub(crate) fn look_up_a_custom_element_registry(node: NodeRef) -> Option<CustomE
     // To look up a custom element registry, given a Node object node:
     // 1. If node is an Element object, then return node's custom element registry.
     if node.is_element() {
-        // SAFETY: The element is live.
-        return unsafe { web_dom_element_custom_element_registry(NonNull::from(node.cell())).get() };
+        return custom_element_registry(node);
     }
 
     // 2. If node is a ShadowRoot object, then return node's custom element registry.
-    if node.is_shadow_root() {
-        // SAFETY: The shadow root is live.
-        return unsafe { web_dom_shadow_root_custom_element_registry(NonNull::from(node.cell())).get() };
+    if let Some(shadow_root) = node.shadow_root_core() {
+        return shadow_root.custom_element_registry().get();
     }
 
     // 3. If node is a Document object, then return node's custom element registry.
@@ -417,7 +541,7 @@ pub(crate) fn upgrade_particular_elements_within_a_document(
         let Some(core) = inclusive_descendant.element_core() else {
             return;
         };
-        // NB: C++ keeps the registry of the element, so it is compared last.
+        // NB: Looking up the registry of the element takes the longest, so it is compared last.
         let qualified_name = core.qualified_name();
         if qualified_name.local_name().raw_identity() != local_name
             || !qualified_name
@@ -484,14 +608,14 @@ pub(crate) fn initialize(
     // 2. If root is a Document node whose custom element registry is null, then set root's custom element registry to
     //    this.
     if root_is_document && CustomElementRegistry::of_document(root).is_none() {
-        // SAFETY: The document and the registry are live.
-        unsafe { web_dom_document_set_custom_element_registry(NonNull::from(root.cell()), Some(registry).into()) };
+        set_custom_element_registry_of_document(root, Some(registry));
     }
     // 3. Otherwise, if root is a ShadowRoot node whose custom element registry is null, then set root's custom element
     //    registry to this.
-    else if root.is_shadow_root() && look_up_a_custom_element_registry(root).is_none() {
-        // SAFETY: The shadow root and the registry are live.
-        unsafe { web_dom_shadow_root_set_custom_element_registry(NonNull::from(root.cell()), Some(registry).into()) };
+    else if let Some(shadow_root) = root.shadow_root_core()
+        && shadow_root.custom_element_registry().get().is_none()
+    {
+        shadow_root.custom_element_registry().set(Some(registry));
     }
 
     // 4. For each inclusive descendant inclusiveDescendant of root, in tree order:
@@ -508,11 +632,11 @@ pub(crate) fn initialize(
         let mut descendant_registry = look_up_a_custom_element_registry(inclusive_descendant);
         if descendant_registry.is_none() {
             // 1. Set inclusiveDescendant's custom element registry to this.
-            set_custom_element_registry(inclusive_descendant, Some(registry));
+            set_custom_element_registry(main_thread, inclusive_descendant, Some(registry));
             descendant_registry = Some(registry);
 
             // 2. Set inclusiveDescendant's keep custom element registry null to false.
-            set_keep_custom_element_registry_null(inclusive_descendant, false);
+            set_keep_custom_element_registry_null(main_thread, inclusive_descendant, false);
 
             // 3. If this's is scoped is true, then append inclusiveDescendant's node document to this's scoped
             //    document set.
@@ -533,28 +657,68 @@ pub(crate) fn initialize(
     Ok(())
 }
 
-/// The result of looking up a custom element definition given `registry`, the namespace and local name of `name`, and
-/// the interned string whose raw word is `is`, 0 for null, for C++.
+/// The result of looking up a custom element definition given the custom element registry, the namespace and the local
+/// name of `element`, and null, for C++.
 /// https://html.spec.whatwg.org/multipage/custom-elements.html#look-up-a-custom-element-definition
 ///
 /// # Safety
 ///
-/// `registry` must be null or live, `name` live parts of a qualified name, and `is` 0 or the raw word of a live interned
-/// string.
+/// `element` must be a live element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_look_up_a_custom_element_definition(
-    registry: RawCustomElementRegistry,
-    name: &QualifiedNameImpl,
-    is: usize,
+pub unsafe extern "C" fn rust_html_look_up_a_custom_element_definition_of_element(
+    element: &NodeCell,
 ) -> RawCustomElementDefinition {
     // SAFETY: Guaranteed by the caller.
-    let (registry, is) = unsafe {
-        (
-            registry.get(),
-            (is != 0).then(|| ak::Utf16FlyString::from_raw_borrowed(is)),
-        )
-    };
-    look_up_a_custom_element_definition(registry, name, is.as_ref()).into()
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    let core = element.element_core().expect("an element has an element core");
+    look_up_a_custom_element_definition(custom_element_registry(element), core.qualified_name().parts(), None).into()
+}
+
+/// The custom element definition of `element`, or null, for C++.
+/// https://dom.spec.whatwg.org/#concept-element-custom-element-definition
+///
+/// # Safety
+///
+/// `element` must be a live element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_custom_element_definition(element: &NodeCell) -> RawCustomElementDefinition {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    custom_element_definition(element).into()
+}
+
+/// The is value of `element`, as the raw word of an interned string that the element lends, or 0 for null, for C++.
+/// https://dom.spec.whatwg.org/#concept-element-is-value
+///
+/// # Safety
+///
+/// `element` must be a live element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_is_value(element: &NodeCell) -> usize {
+    // SAFETY: Guaranteed by the caller.
+    let (_, element) = unsafe { main_thread_and_node(element) };
+    fields(element).map_or(0, |fields| {
+        fields
+            .is_value
+            .borrow()
+            .as_ref()
+            .map_or(0, ak::Utf16FlyString::raw_identity)
+    })
+}
+
+/// Sets the custom element registry of `document` to `registry`, for C++.
+///
+/// # Safety
+///
+/// `document` must be a live document, `registry` null or live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_set_custom_element_registry_of_document(
+    document: &NodeCell,
+    registry: RawCustomElementRegistry,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let ((_, document), registry) = unsafe { (main_thread_and_node(document), registry.get()) };
+    set_custom_element_registry_of_document(document, registry);
 }
 
 /// The result of looking up a custom element registry given `node`, for C++.

@@ -502,12 +502,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
     // 17. If sanitizerAction is "Replace with children", then set element's custom element registry to registry.
     if sanitizer_action == SanitizerAction::ReplaceWithChildren {
-        set_custom_element_registry(element, registry.registry(document));
+        set_custom_element_registry(&mut main_thread, element, registry.registry(document));
     }
 
     // 24. If keepRegistryNull is true, then set element's keep custom element registry null to true.
     if keep_registry_null {
-        set_keep_custom_element_registry_null(element, true);
+        set_keep_custom_element_registry_null(&mut main_thread, element, true);
     }
 
     // 18. For each attribute of token's attributes:

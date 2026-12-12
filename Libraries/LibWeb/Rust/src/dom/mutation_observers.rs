@@ -461,6 +461,17 @@ fn note_observed_types(node: NodeRef, options: u8) {
     node.document_core().add_flags(flags);
 }
 
+/// Has the node document of `node` note the record types the registered observers of `node` ask for, as the node is
+/// adopted into it.
+pub(super) fn note_observed_types_of_registered_observers(node: NodeRef) {
+    let options = registered_observer_list(node).map_or(0, |list| {
+        list.entries()
+            .iter()
+            .fold(0, |options, entry| options | entry.options.get())
+    });
+    note_observed_types(node, options);
+}
+
 /// Removes the registered observers for which `predicate` answers true from `node`'s registered observer list.
 fn remove_registered_observers(node: NodeRef, predicate: impl FnMut(&RegisteredObserver) -> bool) {
     let Some(list) = registered_observer_list(node) else {
@@ -908,24 +919,6 @@ pub fn remove_registered_observers_of(
                 }
             }
     });
-}
-
-/// Has the node document of `node` note the record types the registered observers of `node` ask for, as the node is
-/// adopted into it.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_note_observed_types(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
-    let options = registered_observer_list(node).map_or(0, |list| {
-        list.entries()
-            .iter()
-            .fold(0, |options, entry| options | entry.options.get())
-    });
-    note_observed_types(node, options);
 }
 
 /// Frees the buffer of a registered observer list, and the attribute filters of its entries, as C++ destroys the rare

@@ -1635,7 +1635,7 @@ impl ElementCore {
 
     /// Sets or unsets `flag`, one of the ELEMENT_* flags.
     #[inline(always)]
-    pub(super) fn set_flag(&self, flag: u8, value: bool) {
+    pub(crate) fn set_flag(&self, flag: u8, value: bool) {
         let flags = self.flags.get();
         self.flags.set(if value { flags | flag } else { flags & !flag });
     }

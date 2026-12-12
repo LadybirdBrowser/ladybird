@@ -91,10 +91,4 @@ GC::Ptr<Attr> NamedNodeMap::get_named_item(Utf16FlyString const& qualified_name)
     return as_attr(RustFFI::rust_dom_named_node_map_attribute_node_by_name(&associated_element(), qualified_name.raw_identity(), RustFFI::GetOrRemove::Get));
 }
 
-void NamedNodeMap::move_attribute_nodes_to_document(Badge<Element>, Document& document)
-{
-    for (auto const& attribute : attribute_nodes())
-        attribute->set_document(Badge<NamedNodeMap> {}, document);
-}
-
 }

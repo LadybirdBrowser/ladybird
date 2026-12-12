@@ -18,8 +18,6 @@
 //! list that C++ roots, see rooted_nodes.rs, and runs step 6 for a node once it has cloned all of its children, as the
 //! recursion does when the call for it returns.
 
-use core::ptr::NonNull;
-
 use super::attributes::copy_attributes;
 use super::element_factory::ElementRegistry;
 use super::element_factory::create_an_element;
@@ -47,21 +45,16 @@ use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-unsafe extern "C" {
-    /// Whether the element `element` has a null custom element registry, and its keep custom element registry null is
-    /// true.
-    fn web_element_keeps_custom_element_registry_null(element: NonNull<NodeCell>) -> bool;
-}
-
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
 /// `uses_fallback_registry` says so, are cloned with it too, as childFallbackRegistry of step 5 says.
 fn children_use_fallback_registry(node: NodeRef, uses_fallback_registry: bool) -> bool {
     // 1. Let childFallbackRegistry be fallbackRegistry.
     // 2. If node is an element, its custom element registry is null, and its keep custom element registry null is
     //    true, then set childFallbackRegistry to null.
-    // SAFETY: The node is a live element.
     uses_fallback_registry
-        && !(node.is_element() && unsafe { web_element_keeps_custom_element_registry_null(NonNull::from(node.cell())) })
+        && !(node.is_element()
+            && look_up_a_custom_element_registry(node).is_none()
+            && keep_custom_element_registry_null(node))
 }
 
 /// Step 2 of cloning a single node `element`, with `document` and `fallback_registry`, but for step 2.6, which copies
@@ -102,7 +95,7 @@ fn clone_single_element(
     // 5. Set copy's keep custom element registry null to node's keep custom element registry null.
     // NB: It is false for a new element.
     if keep_registry_null {
-        set_keep_custom_element_registry_null(copy, true);
+        set_keep_custom_element_registry_null(main_thread, copy, true);
     }
     copy
 }
