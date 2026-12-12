@@ -1,0 +1,40 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    #target {
+        font: 20px/32px monospace;
+        padding: 20px;
+    }
+    #target:hover {
+        cursor: url(../../../Assets/120.png), crosshair;
+    }
+    #override { cursor: pointer; }
+</style>
+<div id="target">Direct <span>inherited</span> <span id="override">override</span></div>
+<script>
+    promiseTest(async () => {
+        const target = document.getElementById("target");
+        const box = target.getBoundingClientRect();
+        await waitForCondition(() => {
+            internals.mouseMove(box.x + 5, box.y + 5);
+            return internals.currentCursor() === "Image";
+        });
+        println(`loaded: ${internals.currentCursor()}`);
+        const range = document.createRange();
+        for (const node of [target.firstChild, ...target.children]) {
+            range.selectNodeContents(node);
+            const rect = range.getBoundingClientRect();
+            internals.mouseMove(rect.x + 4, rect.y + rect.height / 2);
+            await animationFrame();
+            await animationFrame();
+            println(`${node.textContent.trim()}: ${internals.currentCursor()}`);
+        }
+        target.style.cursor = "auto";
+        internals.mouseMove(box.x + 5, box.y + 5);
+        println(`padding: ${internals.currentCursor()}`);
+        target.style.cursor = "";
+        await animationFrame();
+        await animationFrame();
+        println(`restored: ${internals.currentCursor()}`);
+    });
+</script>
