@@ -20,7 +20,6 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
-#include <LibWeb/ValueParserRustFFI.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 
 // The C++ side of the Rust implementation of IntersectionObserver, in Bindings/Rust/src/intersection_observer: what the
@@ -52,8 +51,6 @@ void* web_intersection_observer_create_lazy_load_callback(DOM::Document&, HTML::
 
 // Called by Bindings/Rust/src/intersection_observer.
 void web_dom_document_process_lazy_load_intersection_observer_entry(DOM::Document*, DOM::Element*, bool is_intersecting);
-bool web_intersection_observer_parse_a_margin(size_t margin_string, Margin* margins);
-size_t web_intersection_observer_serialize_margins(Margin const* margins);
 DOM::Document* web_intersection_observer_implicit_root_document(DOM::Document* associated_document);
 void web_intersection_observer_did_observe(DOM::Document* document, DOM::Element* target);
 HTML::EnvironmentSettingsObject* web_intersection_observer_document_settings_object(DOM::Document*);
@@ -99,107 +96,7 @@ static CSS::LengthPercentage length_percentage_from_margin(Margin const& margin)
 {
     if (margin.is_percentage)
         return CSS::Percentage(margin.value);
-    return CSS::Length(margin.value, static_cast<CSS::LengthUnit>(margin.unit));
-}
-
-static Margin margin_from_length_percentage(CSS::LengthPercentage const& value)
-{
-    if (value.is_percentage())
-        return { .value = value.percentage().value(), .unit = 0, .is_percentage = true };
-    auto const& length = value.length();
-    return { .value = length.raw_value(), .unit = to_underlying(length.unit()), .is_percentage = false };
-}
-
-// https://w3c.github.io/IntersectionObserver/#parse-a-margin
-static Optional<Vector<CSS::LengthPercentage>> parse_a_margin(Utf16String const& source)
-{
-    // 1. Parse a list of component values marginString, storing the result as tokens.
-    // 2. Remove all whitespace tokens from tokens.
-    // 3. If the length of tokens is greater than 4, return failure.
-    // 4. If there are zero elements in tokens, set tokens to ["0px"].
-    struct MarginParsingContext {
-        Vector<CSS::LengthPercentage>* values;
-        bool* valid;
-    };
-
-    // 5. Replace each token in tokens:
-    // NOTE: In the spec, tokens miraculously changes type from a list of component values
-    //       to a list of pixel lengths or percentages.
-    Vector<CSS::LengthPercentage> tokens_length_percentage;
-    bool valid = true;
-    auto source_view = source.utf16_view();
-    CSS::Parser::ValueParserFFI::FfiUtf16View ffi_source {
-        .latin1 = source_view.has_latin1_storage() ? source_view.latin1_span().data() : nullptr,
-        .utf16 = source_view.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(source_view.utf16_span().data()),
-        .length = source_view.length_in_code_units(),
-    };
-    auto visit = [](void* context, u8 type, double value, u16 const* unit, size_t unit_length) {
-        auto& state = *static_cast<MarginParsingContext*>(context);
-        if (type == 1) {
-            // If token is a <percentage> token, replace it with an equivalent percentage.
-            state.values->append(CSS::Percentage(value));
-            return;
-        }
-        // If token is an absolute length dimension token, replace it with a an equivalent pixel length.
-        auto unit_name = Utf16View { reinterpret_cast<char16_t const*>(unit), unit_length };
-        if (auto length_unit = CSS::string_to_length_unit(unit_name); length_unit.has_value()) {
-            if (auto length = CSS::Length(value, length_unit.release_value()); length.is_absolute()) {
-                state.values->append(length);
-                return;
-            }
-        }
-        // Otherwise, return failure.
-        *state.valid = false;
-    };
-    MarginParsingContext context { &tokens_length_percentage, &valid };
-    if (!CSS::Parser::ValueParserFFI::rust_visit_margin_components(ffi_source, &context, visit) || !valid)
-        return {};
-    if (tokens_length_percentage.is_empty())
-        tokens_length_percentage.append(CSS::Length::make_px(0));
-
-    // 6.
-    switch (tokens_length_percentage.size()) {
-    // If there is one element in tokens, append three duplicates of that element to tokens.
-    case 1:
-        tokens_length_percentage.append(tokens_length_percentage.first());
-        tokens_length_percentage.append(tokens_length_percentage.first());
-        tokens_length_percentage.append(tokens_length_percentage.first());
-        break;
-    // Otherwise, if there are two elements are tokens, append a duplicate of each element to tokens.
-    case 2:
-        tokens_length_percentage.append(tokens_length_percentage.at(0));
-        tokens_length_percentage.append(tokens_length_percentage.at(1));
-        break;
-    // Otherwise, if there are three elements in tokens, append a duplicate of the second element to tokens.
-    case 3:
-        tokens_length_percentage.append(tokens_length_percentage.at(1));
-        break;
-    }
-
-    // 7. Return tokens.
-    return tokens_length_percentage;
-}
-
-bool web_intersection_observer_parse_a_margin(size_t margin_string, Margin* margins)
-{
-    auto margin = parse_a_margin(Utf16String::adopt_raw(margin_string));
-    if (!margin.has_value())
-        return false;
-    for (size_t i = 0; i < 4; ++i)
-        margins[i] = margin_from_length_percentage(margin->at(i));
-    return true;
-}
-
-size_t web_intersection_observer_serialize_margins(Margin const* margins)
-{
-    Utf16StringBuilder builder;
-    for (size_t i = 0; i < 4; ++i) {
-        if (i != 0)
-            builder.append_ascii(' ');
-        auto serialized = length_percentage_from_margin(margins[i]).to_string(CSS::SerializationMode::ResolvedValue);
-        builder.append_ascii(serialized.bytes_as_string_view());
-    }
-    return builder.to_string().into_raw();
+    return CSS::Length(margin.value, CSS::LengthUnit::Px);
 }
 
 DOM::Document* web_intersection_observer_implicit_root_document(DOM::Document* associated_document)

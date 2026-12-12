@@ -57,6 +57,9 @@ pub use animations::animation::AnimationRecordRef;
 pub use animations::bindings_api as web_animations;
 pub use css::font_feature_values::FontFeatureValuesRuleKind;
 pub use css::media_list::{MediaList as NativeMediaList, MediaListDeleteResult};
+pub use css::parser::value_parser::{
+    IntersectionObserverMargin, parse_an_intersection_observer_margin, serialize_intersection_observer_margins,
+};
 pub use css::rule::cssom;
 pub use css::rule::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RuleRemovalResult};
 pub use css::style_sheet::NativeStyleSheetFlag;

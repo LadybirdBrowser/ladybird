@@ -37,11 +37,10 @@ public:
 
 GC::Ref<WebIDL::CallbackType> create_lazy_load_intersection_observer_callback(DOM::Document&);
 
-// Margin in intersection_observer.rs: a pixel length or a percentage of [[rootMargin]] or [[scrollMargin]].
+// IntersectionObserverMargin in Rust/src/css/parser/value_parser.rs: a pixel length or a percentage of [[rootMargin]]
+// or [[scrollMargin]].
 struct Margin {
     double value { 0 };
-    // The CSS::LengthUnit of a length.
-    u8 unit { 0 };
     bool is_percentage { false };
 };
 
