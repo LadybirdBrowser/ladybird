@@ -143,8 +143,7 @@ impl NodeIterator {
         // 3. Set iterator’s pointer before reference to true.
         // 4. Set iterator’s whatToShow to whatToShow.
         // 5. Set iterator’s filter to filter.
-        // SAFETY: The root is live, and the bindings run on the main thread.
-        let core = unsafe { traversal::new_node_iterator_core(root.cell(), what_to_show) };
+        let core = traversal::new_node_iterator_core(cx, root.cell(), what_to_show);
         let iterator = allocate(cx.vm(), |_| Self { core, filter });
 
         // NB: The iterator's root's node document holds it weakly, for the NodeIterator pre-remove steps.
@@ -190,8 +189,7 @@ impl NodeIterator {
         direction: NodeIteratorDirection,
     ) -> WebIdlResult<Option<CppInterface>> {
         traverse_with_filter(cx, self.filter.as_ref(), "NodeIterator is already active", |filter| {
-            // SAFETY: The caller keeps the iterator alive, and the bindings run on the main thread.
-            unsafe { traversal::node_iterator_traverse(&self.core, filter, direction) }
+            traversal::node_iterator_traverse(cx, &self.core, filter, direction)
         })
     }
 

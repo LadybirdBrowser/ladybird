@@ -150,7 +150,7 @@ impl DocumentResizeObservers {
                 }
 
                 // 1. If observation.isActive() is true
-                if observation.is_active() {
+                if observation.is_active(cx) {
                     let target = observation.target().expect("an active observation has a target");
 
                     // 1. Let targetDepth be result of calculate depth for node for observation.target.

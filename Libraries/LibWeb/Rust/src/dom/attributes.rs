@@ -19,6 +19,7 @@
 //! is left of the attribute change steps is done here: the collection and tree versions, and, for an element the style
 //! engine does not see, the steps for its id and its classes, which are core state.
 
+use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::ptr::NonNull;
 use smallvec::SmallVec;
@@ -1765,13 +1766,8 @@ pub unsafe extern "C" fn rust_dom_bump_dom_tree_version_for_attribute_change(ele
 //     functions rather than through C++.
 
 /// The local name of the element.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_local_name(element: &NodeCell) -> ak::Utf16FlyString {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+pub fn element_local_name(cx: impl OnMainThread, element: &NodeCell) -> ak::Utf16FlyString {
+    let (_, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     element
         .element_core()
         .expect("the node is an element")
@@ -1786,14 +1782,14 @@ pub unsafe fn element_local_name(element: &NodeCell) -> ak::Utf16FlyString {
 ///
 /// # Safety
 ///
-/// The element must be live, and the call must be made on the main thread.
+/// The element must be live.
 pub unsafe fn element_get_attribute_ns(
+    cx: impl OnMainThread,
     element: &NodeCell,
     namespace_uri: Option<&ak::Utf16FlyString>,
     local_name: &ak::Utf16FlyString,
 ) -> Option<ak::Utf16String> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     // SAFETY: The caller lends the strings for the call.
     let (namespace_uri, local_name) = unsafe {
         (
@@ -1905,13 +1901,8 @@ pub unsafe fn element_remove_attribute(element: &NodeCell, qualified_name: &ak::
 }
 
 /// The qualified name and the value of each attribute in the element's attribute list, in order.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_attributes(element: &NodeCell) -> Vec<(ak::Utf16FlyString, ak::Utf16String)> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub fn element_attributes(cx: impl OnMainThread, element: &NodeCell) -> Vec<(ak::Utf16FlyString, ak::Utf16String)> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     synchronize_attribute(&mut main_thread, element, || true);
     element
         .element_core()

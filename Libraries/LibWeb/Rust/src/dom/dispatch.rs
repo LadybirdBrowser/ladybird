@@ -1988,16 +1988,7 @@ enum ComposedPathPosition {
 
 /// The composed path of `event`, whose targets the event keeps alive for as long as it is not dispatched anew.
 /// https://dom.spec.whatwg.org/#dom-event-composedpath
-///
-/// # Safety
-///
-/// The event must be live, and the call must be made on the main thread.
-pub(crate) unsafe fn event_composed_path(event: &EventCell) -> VecDeque<EventTargetRef> {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The event is live.
-    let event = unsafe { EventRef::from_cell(event, &main_thread) };
-
+pub(crate) fn event_composed_path(event: EventRef) -> VecDeque<EventTargetRef> {
     // 1. Let composedPath be an empty list.
     let mut composed_path = VecDeque::new();
     let mut add = |target: EventTargetRef, position: ComposedPathPosition| match position {

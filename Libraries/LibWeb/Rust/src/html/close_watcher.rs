@@ -22,6 +22,7 @@
 //! The state of the window itself and the cancel event of dialogs are C++'s, which the algorithms here reach through
 //! hooks.
 
+use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -563,14 +564,14 @@ unsafe fn window_from_bindings(window: NonNull<c_void>, main_thread: &MainThread
 ///
 /// # Safety
 ///
-/// `window` and `object` must be live, and the call must be made on the main thread.
+/// `window` and `object` must be live.
 pub unsafe fn establish_for_script(
+    cx: impl OnMainThread,
     window: NonNull<c_void>,
     object: NonNull<c_void>,
     ops: &'static CloseWatcherScriptOps,
 ) -> Result<CloseWatcherId, CloseWatcherException> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: Guaranteed by the caller.
     let window = unsafe { window_from_bindings(window, &main_thread) };
     SCRIPT_OPS.0.set(Some(ops));
@@ -607,10 +608,9 @@ pub unsafe fn establish_for_script(
 ///
 /// # Safety
 ///
-/// `window` must be live, and the call must be made on the main thread.
-pub unsafe fn request_to_close_for_script(window: NonNull<c_void>, id: CloseWatcherId) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+/// `window` must be live.
+pub unsafe fn request_to_close_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: Guaranteed by the caller.
     let window = unsafe { window_from_bindings(window, &main_thread) };
     request_to_close(&mut main_thread, window, id, false);
@@ -621,10 +621,9 @@ pub unsafe fn request_to_close_for_script(window: NonNull<c_void>, id: CloseWatc
 ///
 /// # Safety
 ///
-/// `window` must be live, and the call must be made on the main thread.
-pub unsafe fn close_for_script(window: NonNull<c_void>, id: CloseWatcherId) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+/// `window` must be live.
+pub unsafe fn close_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: Guaranteed by the caller.
     let window = unsafe { window_from_bindings(window, &main_thread) };
     let Some(close_watcher) = manager_of(&mut main_thread, window).find(id) else {
@@ -639,10 +638,9 @@ pub unsafe fn close_for_script(window: NonNull<c_void>, id: CloseWatcherId) {
 ///
 /// # Safety
 ///
-/// `window` must be live, and the call must be made on the main thread.
-pub unsafe fn destroy_for_script(window: NonNull<c_void>, id: CloseWatcherId) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+/// `window` must be live.
+pub unsafe fn destroy_for_script(cx: impl OnMainThread, window: NonNull<c_void>, id: CloseWatcherId) {
+    let mut main_thread = MainThread::of(cx);
     // SAFETY: Guaranteed by the caller.
     let window = unsafe { window_from_bindings(window, &main_thread) };
     destroy(&mut main_thread, window, id);

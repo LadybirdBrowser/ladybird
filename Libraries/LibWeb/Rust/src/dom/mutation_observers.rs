@@ -25,6 +25,7 @@
 //! works out the interested observers here, and calls into C++ only when there are some, or when something but the
 //! observers hears of the mutation.
 
+use crate::stage::OnMainThread;
 use core::alloc::Layout;
 use core::cell::Cell;
 use core::ffi::c_void;
@@ -863,13 +864,8 @@ pub enum RegisteredObserversToRemove {
 /// Whether `target`'s registered observer list holds a registered observer that is not a transient registered
 /// observer and whose observer is `observer`, for step 7 of observe().
 /// https://dom.spec.whatwg.org/#dom-mutationobserver-observe
-///
-/// # Safety
-///
-/// The node and the observer must be live, and the call must be made on the main thread.
-pub unsafe fn has_registered_observer_of(target: &NodeCell, observer: &MutationObserverCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (_, target) = unsafe { main_thread_and_node(target) };
+pub fn has_registered_observer_of(cx: impl OnMainThread, target: &NodeCell, observer: &MutationObserverCell) -> bool {
+    let (_, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let observer = compress_observer(observer);
     registered_observer_list(target).is_some_and(|list| {
         list.entries()
@@ -886,16 +882,15 @@ pub unsafe fn has_registered_observer_of(target: &NodeCell, observer: &MutationO
 ///
 /// # Safety
 ///
-/// The node and the observer must be live, the strings must be live for the call, and the call must be made on the main
-/// thread.
+/// The node and the observer must be live, the strings must be live for the call.
 pub unsafe fn set_registered_observer(
+    cx: impl OnMainThread,
     target: &NodeCell,
     observer: &MutationObserverCell,
     options: u8,
     attribute_filter: ak::Span<'_, usize>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+    let (mut main_thread, target) = crate::dom::bindings::main_thread_and_node(cx, target);
     let observer = compress_observer(observer);
     let attribute_filter: Vec<ak::Utf16FlyString> = attribute_filter
         .as_slice()
@@ -928,20 +923,14 @@ pub unsafe fn set_registered_observer(
 
 /// Removes the registered observers `which` names whose observer is `observer` from `node`'s registered observer
 /// list. `source` is the source node of RegisteredObserversToRemove::TransientWithSource, and null otherwise.
-///
-/// # Safety
-///
-/// The nodes and the observer must be live, and the call must be made on the main thread.
-pub unsafe fn remove_registered_observers_of(
+pub fn remove_registered_observers_of(
+    cx: impl OnMainThread,
     node: &NodeCell,
     observer: &MutationObserverCell,
     which: RegisteredObserversToRemove,
     source: Option<&NodeCell>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let reference = |cell| unsafe { NodeRef::from_cell(cell, &main_thread) };
+    let reference = |cell| crate::dom::bindings::node(cx, cell);
     let (node, source) = (reference(node), source.map(reference));
     let observer = compress_observer(observer);
     remove_registered_observers(node, |entry| {

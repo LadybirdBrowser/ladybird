@@ -19,14 +19,17 @@ use super::resize_observer::ResizeObserverBoxOptions;
 use crate::bindings::cpp_cell::{CppCell, WeakCppCell};
 
 /// https://drafts.csswg.org/resize-observer-1/#calculate-box-size
-pub(crate) fn compute_box_size(target: &CppCell, observed_box: ResizeObserverBoxOptions) -> BoxSize {
+pub(crate) fn compute_box_size(
+    target: &CppCell,
+    observed_box: ResizeObserverBoxOptions,
+    cx: impl OnMainThread,
+) -> BoxSize {
     let observed_box = match observed_box {
         ResizeObserverBoxOptions::BorderBox => ObservedBox::BorderBox,
         ResizeObserverBoxOptions::ContentBox => ObservedBox::ContentBox,
         ResizeObserverBoxOptions::DevicePixelContentBox => ObservedBox::DevicePixelContentBox,
     };
-    // SAFETY: The cell is a live Element, and observers run on the main thread.
-    unsafe { calculate_box_size(element_node_cell(target), observed_box) }
+    calculate_box_size(cx, element_node_cell(target), observed_box)
 }
 
 /// The node whose cell the CppCell of an Element holds.
@@ -103,13 +106,13 @@ impl ResizeObservation {
     }
 
     // https://drafts.csswg.org/resize-observer-1/#dom-resizeobservation-isactive
-    pub(crate) fn is_active(&self) -> bool {
+    pub(crate) fn is_active(&self, cx: impl OnMainThread) -> bool {
         let Some(target) = self.target.get() else {
             return false;
         };
 
         // 1. Set currentSize by calculate box size given target and observedBox.
-        let current_size = compute_box_size(&target, self.observed_box);
+        let current_size = compute_box_size(&target, self.observed_box, cx);
 
         // 2. Return true if currentSize is not equal to the first entry in this.lastReportedSizes.
         // 3. Return false.

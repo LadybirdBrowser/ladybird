@@ -18,6 +18,7 @@
 //! IDL attributes are of that world: they are in an event handler map of the target for that world, apart from the
 //! main world's, which content attributes set.
 
+use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
@@ -900,18 +901,16 @@ fn erase_all_event_listeners_and_handlers(main_thread: &mut MainThread<'_>, even
 ///
 /// # Safety
 ///
-/// The object, and the world if given, must be live, the caller must hold a reference to the name, and the call must be
-/// made on the main thread.
+/// The world, if given, must be live, and the caller must hold a reference to the name.
 pub unsafe fn event_handler_attribute(
+    cx: impl OnMainThread,
     object: &super::event_target::EventTargetCell,
     name: usize,
     owner: EventHandlerOwner,
     world: Option<NonNull<c_void>>,
 ) -> CurrentEventHandlerValue {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The object is live.
-    let object = unsafe { EventTargetRef::from_cell(object, &main_thread) };
+    let mut main_thread = MainThread::of(cx);
+    let object = crate::dom::bindings::event_target(cx, object);
     let Some(this) = event_handler_owner(&mut main_thread, object, name, owner) else {
         return CurrentEventHandlerValue::Null;
     };
@@ -937,19 +936,17 @@ pub unsafe fn event_handler_attribute(
 ///
 /// # Safety
 ///
-/// The object, the value and the world if given must be live, the caller must hold a reference to the name, and the
-/// call must be made on the main thread.
+/// The value and the world, if given, must be live, and the caller must hold a reference to the name.
 pub unsafe fn set_event_handler_attribute_of(
+    cx: impl OnMainThread,
     object: &super::event_target::EventTargetCell,
     name: usize,
     owner: EventHandlerOwner,
     world: Option<NonNull<c_void>>,
     value: Option<NonNull<c_void>>,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The object is live.
-    let object = unsafe { EventTargetRef::from_cell(object, &main_thread) };
+    let mut main_thread = MainThread::of(cx);
+    let object = crate::dom::bindings::event_target(cx, object);
     let Some(this) = event_handler_owner(&mut main_thread, object, name, owner) else {
         return;
     };
@@ -965,13 +962,13 @@ pub unsafe fn set_event_handler_attribute_of(
 ///
 /// # Safety
 ///
-/// The event, and the world if given, must be live, and the call must be made on the main thread.
+/// The event, and the world if given, must be live.
 pub unsafe fn current_event_handler_for_event(
+    cx: impl OnMainThread,
     event: &super::event::EventCell,
     world: Option<NonNull<c_void>>,
 ) -> CurrentEventHandlerValue {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
+    let main_thread = MainThread::of(cx);
     // SAFETY: The event is live.
     let event = unsafe { super::event::EventRef::from_cell(event, &main_thread) };
     // SAFETY: The event is live, which keeps its current target alive.

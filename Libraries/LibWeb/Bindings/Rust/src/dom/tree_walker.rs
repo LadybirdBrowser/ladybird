@@ -47,8 +47,7 @@ impl TreeWalker {
         // 2. Set walker’s root and walker’s current to root.
         // 3. Set walker’s whatToShow to whatToShow.
         // 4. Set walker’s filter to filter.
-        // SAFETY: The root is live, and the bindings run on the main thread.
-        let core = unsafe { traversal::new_tree_walker_core(root.cell(), what_to_show) };
+        let core = traversal::new_tree_walker_core(cx, root.cell(), what_to_show);
 
         // 5. Return walker.
         allocate(cx.vm(), |_| Self { core, filter })
@@ -94,8 +93,7 @@ impl TreeWalker {
         traversal: TreeWalkerTraversal,
     ) -> WebIdlResult<Option<CppInterface>> {
         traverse_with_filter(cx, self.filter.as_ref(), "TreeWalker is already active", |filter| {
-            // SAFETY: The caller keeps the walker alive, and the bindings run on the main thread.
-            unsafe { traversal::tree_walker_traverse(&self.core, filter, traversal) }
+            traversal::tree_walker_traverse(cx, &self.core, filter, traversal)
         })
     }
 

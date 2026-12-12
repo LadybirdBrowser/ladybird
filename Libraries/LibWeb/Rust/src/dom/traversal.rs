@@ -13,6 +13,7 @@
 //! anything else. So the traversals hold nodes as [`NodeRef`]s, and read the traverser's core anew after each filter.
 //! The caller keeps the traverser alive for the call.
 
+use crate::stage::OnMainThread;
 use core::cell::Cell;
 use core::ffi::c_void;
 use core::mem::offset_of;
@@ -883,24 +884,14 @@ fn next_node(
 
 /// The state of a new NodeIterator with `root` and `what_to_show`, which `register_node_iterator()` registers once the
 /// object that holds it is allocated.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn new_node_iterator_core(root: &NodeCell, what_to_show: u32) -> NodeIteratorCore {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
+pub fn new_node_iterator_core(cx: impl OnMainThread, root: &NodeCell, what_to_show: u32) -> NodeIteratorCore {
+    let (_, root) = crate::dom::bindings::main_thread_and_node(cx, root);
     NodeIteratorCore::new(root, what_to_show)
 }
 
 /// The state of a new TreeWalker with `root` and `what_to_show`.
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-pub unsafe fn new_tree_walker_core(root: &NodeCell, what_to_show: u32) -> TreeWalkerCore {
-    // SAFETY: Guaranteed by the caller.
-    let (_, root) = unsafe { main_thread_and_node(root) };
+pub fn new_tree_walker_core(cx: impl OnMainThread, root: &NodeCell, what_to_show: u32) -> TreeWalkerCore {
+    let (_, root) = crate::dom::bindings::main_thread_and_node(cx, root);
     TreeWalkerCore::new(root, what_to_show)
 }
 
@@ -997,32 +988,24 @@ impl TreeWalkerCore {
 }
 
 /// Traverses `iterator` to its next or previous node, as nextNode() and previousNode() do, with `filter`.
-///
-/// # Safety
-///
-/// The caller must keep the object that holds the iterator alive, and the call must be made on the main thread.
-pub unsafe fn node_iterator_traverse(
+pub fn node_iterator_traverse(
+    cx: impl OnMainThread,
     iterator: &NodeIteratorCore,
     filter: &mut Filter<'_>,
     direction: NodeIteratorDirection,
 ) -> Result<Option<NonNull<NodeCell>>, TraversalError> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     Ok(traverse(&mut main_thread, iterator, filter, direction)?.map(|node| NonNull::from(node.cell())))
 }
 
 /// Runs `traversal` on `walker`, a TreeWalker method, with `filter`.
-///
-/// # Safety
-///
-/// The caller must keep the object that holds the walker alive, and the call must be made on the main thread.
-pub unsafe fn tree_walker_traverse(
+pub fn tree_walker_traverse(
+    cx: impl OnMainThread,
     walker: &TreeWalkerCore,
     filter: &mut Filter<'_>,
     traversal: TreeWalkerTraversal,
 ) -> Result<Option<NonNull<NodeCell>>, TraversalError> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     let main_thread = &mut main_thread;
     Ok(match traversal {
         TreeWalkerTraversal::ParentNode => parent_node(main_thread, walker, filter),

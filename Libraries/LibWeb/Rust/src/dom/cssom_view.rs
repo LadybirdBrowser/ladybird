@@ -29,6 +29,7 @@ use crate::painting::viewport_mapping::{ResolvedViewportMapping, ViewportMapping
 use crate::painting::{client_rects, paintable_geometry, style_queries};
 use crate::render_state::{DocumentHost, ScriptForcedRead};
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 use core::ptr::NonNull;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -891,15 +892,15 @@ pub enum ElementScroll {
 ///
 /// # Safety
 ///
-/// The element must be live, the promise live or null, and the call must be made on the main thread.
+/// The promise must be live or null.
 pub unsafe fn element_scroll(
+    cx: impl OnMainThread,
     element: &NodeCell,
     method: ElementScroll,
     options: ScrollToOptions,
     promise: *mut core::ffi::c_void,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     match method {
         ElementScroll::Scroll => scroll(&mut main_thread, element, options, promise, None),
         ElementScroll::ScrollBy => scroll_by(&mut main_thread, element, options, promise),
@@ -909,14 +910,9 @@ pub unsafe fn element_scroll(
 /// Sets scrollTop or scrollLeft, as `metric` names, of `element` to `value`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrolltop
 /// https://drafts.csswg.org/cssom-view/#dom-element-scrollleft
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
+pub fn element_set_scroll_position(cx: impl OnMainThread, element: &NodeCell, metric: LayoutMetric, value: f64) {
     assert!(matches!(metric, LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft));
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     set_scroll_position(&mut main_thread, element, metric, value);
 }
 
@@ -928,17 +924,19 @@ pub unsafe fn element_set_scroll_position(element: &NodeCell, metric: LayoutMetr
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_set_scroll_position(element: &NodeCell, metric: LayoutMetric, value: f64) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { element_set_scroll_position(element, metric, value) }
+    unsafe {
+        element_set_scroll_position(
+            crate::dom::bindings::OnMainThreadByContract::new(),
+            element,
+            metric,
+            value,
+        );
+    }
 }
 
 /// The member `metric` of `element`, an HTML element for the members of HTMLElement.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub fn element_layout_metric(cx: impl OnMainThread, element: &NodeCell, metric: LayoutMetric) -> f64 {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     match metric {
         LayoutMetric::ScrollTop | LayoutMetric::ScrollLeft => scroll_position(&mut main_thread, element, metric),
         LayoutMetric::ScrollWidth | LayoutMetric::ScrollHeight => {
@@ -961,10 +959,9 @@ pub unsafe fn element_layout_metric(element: &NodeCell, metric: LayoutMetric) ->
 ///
 /// # Safety
 ///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn html_element_offset_parent(element: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element_ref) = unsafe { main_thread_and_node(element) };
+/// The element must be live.
+pub unsafe fn html_element_offset_parent(cx: impl OnMainThread, element: &NodeCell) -> Option<&NodeCell> {
+    let (mut main_thread, element_ref) = crate::dom::bindings::main_thread_and_node(cx, element);
     offset_parent(&mut main_thread, element_ref)
         // SAFETY: The offset parent is a flat tree ancestor of the element, which keeps it alive.
         .map(|offset_parent| unsafe { &*core::ptr::from_ref(offset_parent.cell()) })
@@ -978,7 +975,7 @@ pub unsafe fn html_element_offset_parent(element: &NodeCell) -> Option<&NodeCell
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_layout_metric(element: &NodeCell, metric: LayoutMetric) -> f64 {
     // SAFETY: Guaranteed by the caller.
-    unsafe { element_layout_metric(element, metric) }
+    unsafe { element_layout_metric(crate::dom::bindings::OnMainThreadByContract::new(), element, metric) }
 }
 
 /// Answers `query` of the boxes of `element` that getClientRects() reads, with the mapping of the viewport it reads them
@@ -1060,25 +1057,15 @@ fn bounding_client_rect_of(main_thread: &mut MainThread<'_>, element: NodeRef) -
 
 /// The rects that getClientRects() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getclientrects
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_client_rects(element: &NodeCell) -> Vec<CssPixelRect> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub fn element_client_rects(cx: impl OnMainThread, element: &NodeCell) -> Vec<CssPixelRect> {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     client_rects_of(&mut main_thread, element)
 }
 
 /// The rect that getBoundingClientRect() answers for `element`.
 /// https://drafts.csswg.org/cssom-view/#dom-element-getboundingclientrect
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-pub unsafe fn element_bounding_client_rect(element: &NodeCell) -> CssPixelRect {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub fn element_bounding_client_rect(cx: impl OnMainThread, element: &NodeCell) -> CssPixelRect {
+    let (mut main_thread, element) = crate::dom::bindings::main_thread_and_node(cx, element);
     bounding_client_rect_of(&mut main_thread, element)
 }
 
@@ -1095,7 +1082,7 @@ pub unsafe extern "C" fn rust_dom_element_client_rects(
     push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, FfiCssPixelRect),
 ) {
     // SAFETY: Guaranteed by the caller.
-    for rect in unsafe { element_client_rects(element) } {
+    for rect in unsafe { element_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), element) } {
         // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
         unsafe { push_rect(context, rect.into()) };
     }
@@ -1109,7 +1096,7 @@ pub unsafe extern "C" fn rust_dom_element_client_rects(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_element_bounding_client_rect(element: &NodeCell, out: &mut FfiCssPixelRect) {
     // SAFETY: Guaranteed by the caller.
-    *out = unsafe { element_bounding_client_rect(element) }.into();
+    *out = unsafe { element_bounding_client_rect(crate::dom::bindings::OnMainThreadByContract::new(), element) }.into();
 }
 
 /// Whether the rectangle that getBoundingClientRect() answers for `element` contains the point (`x`, `y`), in the
@@ -1352,25 +1339,15 @@ fn range_bounding_client_rect(main_thread: &mut MainThread<'_>, range: &RangeCel
 
 /// The rects that getClientRects() answers for `range`.
 /// https://drafts.csswg.org/cssom-view/#dom-range-getclientrects
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-pub unsafe fn range_get_client_rects(range: &RangeCell) -> Vec<ClientRect> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub fn range_get_client_rects(cx: impl OnMainThread, range: &RangeCell) -> Vec<ClientRect> {
+    let mut main_thread = MainThread::of(cx);
     range_client_rects(&mut main_thread, range)
 }
 
 /// The rect that getBoundingClientRect() answers for `range`.
 /// https://drafts.csswg.org/cssom-view/#dom-range-getboundingclientrect
-///
-/// # Safety
-///
-/// The range must be live, and the call must be made on the main thread.
-pub unsafe fn range_get_bounding_client_rect(range: &RangeCell) -> ClientRect {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+pub fn range_get_bounding_client_rect(cx: impl OnMainThread, range: &RangeCell) -> ClientRect {
+    let mut main_thread = MainThread::of(cx);
     range_bounding_client_rect(&mut main_thread, range)
 }
 
@@ -1387,7 +1364,7 @@ pub unsafe extern "C" fn rust_dom_range_client_rects(
     push_rect: unsafe extern "C" fn(*mut core::ffi::c_void, ClientRect),
 ) {
     // SAFETY: Guaranteed by the caller.
-    for rect in unsafe { range_get_client_rects(range) } {
+    for rect in unsafe { range_get_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), range) } {
         // SAFETY: Guaranteed by the caller; the consumer copies the plain-data rect synchronously.
         unsafe { push_rect(context, rect) };
     }
@@ -1404,7 +1381,7 @@ pub unsafe extern "C" fn rust_dom_range_client_rects_contain_point(range: &Range
     // NB: A rect contains the points of its left and top edges, but not those of its right and bottom edges, so that
     //     the empty rect of a collapsed range contains no point.
     // SAFETY: Guaranteed by the caller.
-    unsafe { range_get_client_rects(range) }
+    unsafe { range_get_client_rects(crate::dom::bindings::OnMainThreadByContract::new(), range) }
         .iter()
         .any(|rect| x >= rect.x && x < rect.x + rect.width && y >= rect.y && y < rect.y + rect.height)
 }
@@ -1417,5 +1394,5 @@ pub unsafe extern "C" fn rust_dom_range_client_rects_contain_point(range: &Range
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_dom_range_bounding_client_rect(range: &RangeCell) -> ClientRect {
     // SAFETY: Guaranteed by the caller.
-    unsafe { range_get_bounding_client_rect(range) }
+    unsafe { range_get_bounding_client_rect(crate::dom::bindings::OnMainThreadByContract::new(), range) }
 }

@@ -15,9 +15,9 @@ use crate::bindings::world::BrandedCallContext;
 
 /// https://dom.spec.whatwg.org/#dom-range-startcontainer
 #[inline(always)]
-pub(crate) fn start_container(this: &DomRange, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The range is live, and the bindings run on the main thread.
-    let node = unsafe { dom_bindings::range_start_container(this.cell()) };
+pub(crate) fn start_container(this: &DomRange, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let node = unsafe { dom_bindings::range_start_container(cx, this.cell()) };
     // SAFETY: A range keeps its start node alive.
     Ok(unsafe { DomNode::from_cell(node) })
 }
@@ -31,9 +31,9 @@ pub(crate) fn start_offset(this: &DomRange, _: &BrandedCallContext<'_>) -> WebId
 
 /// https://dom.spec.whatwg.org/#dom-range-endcontainer
 #[inline(always)]
-pub(crate) fn end_container(this: &DomRange, _: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
-    // SAFETY: The range is live, and the bindings run on the main thread.
-    let node = unsafe { dom_bindings::range_end_container(this.cell()) };
+pub(crate) fn end_container(this: &DomRange, cx: &BrandedCallContext<'_>) -> WebIdlResult<DomNode> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    let node = unsafe { dom_bindings::range_end_container(cx, this.cell()) };
     // SAFETY: A range keeps its end node alive.
     Ok(unsafe { DomNode::from_cell(node) })
 }

@@ -1069,22 +1069,20 @@ fn change_contents(
 ///
 /// # Safety
 ///
-/// The range must be live, `node` a live node for insertNode() and surroundContents(), `exception` must hold no
-/// exception, and the call must be made on the main thread.
+/// `exception` must hold no exception.
 #[inline(always)]
 pub unsafe fn range_change_contents<'a>(
+    cx: impl crate::stage::OnMainThread,
     this: &'a RangeCell,
     method: RangeContentsMethod,
     node: Option<&NodeCell>,
     exception: &mut HookException,
 ) -> Result<Option<&'a NodeCell>, RangeOutcome> {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
+    let mut main_thread = MainThread::of(cx);
     let range = RangeRef {
         cell: NonNull::from(this),
     };
-    // SAFETY: The node is live.
-    let node = node.map(|node| unsafe { NodeRef::from_cell(node, &main_thread) });
+    let node = node.map(|node| crate::dom::bindings::node(cx, node));
     // SAFETY: Guaranteed by the caller. The list holds the nodes the steps collect.
     let changed = unsafe {
         with_rooted_node_list(|list| change_contents(&mut main_thread, range, method, node, exception, list))

@@ -7,6 +7,7 @@
 
 //! ResizeObserverEntry, https://drafts.csswg.org/resize-observer-1/#resize-observer-entry-interface
 
+use crate::bindings::world::on_main_thread;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{MarkedVec, Trace, Vm};
@@ -49,8 +50,7 @@ impl ResizeObserverEntry {
     // https://drafts.csswg.org/resize-observer-1/#create-and-populate-resizeobserverentry-h
     pub(crate) fn create_and_populate(vm: &Vm, target: CppCell) -> Ref<Self> {
         // NB: libweb_rust calculates the box sizes and the content rect, which steps 3 to 8 read from layout.
-        // SAFETY: The cell is a live Element, and observers run on the main thread.
-        let geometry = unsafe { resize_observer_entry_geometry(element_node_cell(&target)) };
+        let geometry = resize_observer_entry_geometry(on_main_thread(vm), element_node_cell(&target));
 
         // 3. Set this.borderBoxSize slot to result of calculating box size given target and observedBox of "border-box".
         let border_box_size = ResizeObserverSize::create(vm, geometry.border_box_size);
