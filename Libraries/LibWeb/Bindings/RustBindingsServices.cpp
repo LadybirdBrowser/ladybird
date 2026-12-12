@@ -135,6 +135,7 @@ bool web_bindings_document_is_fully_active_descendant_of_a_top_level_traversable
 DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Document*, GC::Cell*, void (*steps)(GC::Cell*, bool visible));
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
+void web_bindings_document_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
 NavigationTiming::PerformanceNavigationTiming* web_bindings_document_navigation_timing_entry(DOM::Document const*);
@@ -389,6 +390,14 @@ bool web_bindings_document_has_been_destroyed(DOM::Document* document)
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document* document)
 {
     return document->url().to_rust();
+}
+
+void web_bindings_document_base_url(DOM::Document* document, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
+{
+    // NB: The base URL is a temporary that the Rust URL may point into, so it is lent for the call.
+    auto base_url = document->base_url();
+    auto rust_url = base_url.to_rust();
+    on_url(url, &rust_url);
 }
 
 void web_bindings_document_load_timing_info(DOM::Document const* document, DOM::DocumentLoadTimingInfo* load_timing_info)

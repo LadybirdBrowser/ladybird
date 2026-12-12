@@ -332,11 +332,6 @@ bool ComputedValues::ContentValues::content_is_normal() const
     return value->is_keyword() && value->to_keyword() == Keyword::Normal;
 }
 
-RefPtr<AbstractImageStyleValue const> ComputedValues::BorderValues::border_image_source_value() const
-{
-    return abstract_image_value(static_cast<StyleValueFFI::StyleValueData const*>(border_image_source.pointer));
-}
-
 Vector<RefPtr<AbstractImageStyleValue const>> ComputedValues::BackgroundValues::background_images_value() const
 {
     return abstract_image_items(background_image);
@@ -357,16 +352,6 @@ Optional<URL> ComputedValues::MaskValues::clip_path_value() const
     if (value_data->tag == StyleValueFFI::StyleValueData::Tag::Url)
         return url_from_rust_data(value_data->url._0->url, value_data->url._0->url_type, value_data->url._0->modifiers);
     return {};
-}
-
-Vector<RefPtr<AbstractImageStyleValue const>> ComputedValues::MaskValues::mask_images_value() const
-{
-    return abstract_image_items(mask_image);
-}
-
-RefPtr<AbstractImageStyleValue const> ComputedValues::MaskValues::mask_border_source_value() const
-{
-    return abstract_image_value(static_cast<StyleValueFFI::StyleValueData const*>(mask_border_source.pointer));
 }
 
 ComputedValues::ComputedValues() = default;

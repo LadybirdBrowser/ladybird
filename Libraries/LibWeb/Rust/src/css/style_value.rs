@@ -4383,14 +4383,6 @@ pub(crate) unsafe fn retain_style_value(value: *const StyleValueData) -> *const 
     value
 }
 
-/// The option of an image-set() that a device shows, and its resolution in dots per CSS pixel.
-#[repr(C)]
-pub struct FfiImageSetSelection {
-    pub has_option: bool,
-    pub option_index: u32,
-    pub resolution: f64,
-}
-
 impl RetainedImageSetOption {
     /// Whether the option has no type() or one of a supported image MIME type.
     fn has_supported_type(&self) -> bool {
@@ -4416,23 +4408,14 @@ fn image_set_option_resolution(resolution: &StyleValueData) -> Option<f64> {
 
 /// The option of the image-set() `image_set` that a device with `device_pixels_per_css_pixel` device pixels per CSS
 /// pixel shows: of the options of a supported type, the one of the lowest resolution at least the device's, or else the
-/// one of the highest resolution.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_image_set_select_option(
-    image_set: &StyleValueData,
+/// one of the highest resolution. Answers the index of the option and its resolution in dots per CSS pixel.
+pub(crate) fn image_set_select_option(
+    image_set: &ImageSetPayload,
     device_pixels_per_css_pixel: f64,
-) -> FfiImageSetSelection {
-    let mut selection = FfiImageSetSelection {
-        has_option: false,
-        option_index: 0,
-        resolution: 1.0,
-    };
-    let StyleValueData::ImageSet(payload) = image_set else {
-        return selection;
-    };
+) -> Option<(u32, f64)> {
     let mut best_below: Option<(u32, f64)> = None;
     let mut best_above: Option<(u32, f64)> = None;
-    for (option_index, option) in payload.options.as_slice().iter().enumerate() {
+    for (option_index, option) in image_set.options.as_slice().iter().enumerate() {
         if !option.has_supported_type() {
             continue;
         }
@@ -4453,14 +4436,7 @@ pub extern "C" fn rust_css_image_set_select_option(
             best_below = Some((option_index, resolution));
         }
     }
-    if let Some((option_index, resolution)) = best_above.or(best_below) {
-        selection = FfiImageSetSelection {
-            has_option: true,
-            option_index,
-            resolution,
-        };
-    }
-    selection
+    best_above.or(best_below)
 }
 
 #[unsafe(no_mangle)]

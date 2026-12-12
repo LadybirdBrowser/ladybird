@@ -5651,8 +5651,10 @@ static Gfx::Cursor resolve_cursor(Layout::NodeWithStyle const& layout_node, Layo
         if (!cursor_style_value)
             cursor_style_value = CSS::ComputedValues::InheritedUIValues::cursor_style_value(cursor);
         VERIFY(cursor_style_value);
-        auto decoded_image_data = cursor_values_owner ? cursor_values_owner->style_image_data(Layout::NodeWithStyle::StyleImageList::Cursor, index) : nullptr;
-        if (auto image_cursor = cursor_style_value->make_image_cursor(layout_node, decoded_image_data); image_cursor.has_value())
+        auto const& host_node = cursor_values_owner ? *cursor_values_owner : layout_node;
+        auto slot = cursor_values_owner ? Layout::Node::slot_id(cursor_values_owner) : Compositing::RustFFI::NodeSlotId_INVALID;
+        auto image = Layout::RustFFI::layout_style_cursor_image(host_node.document_host(), slot, index, cursor_style_value->rust_style_value_data());
+        if (auto image_cursor = cursor_style_value->make_image_cursor(layout_node, image); image_cursor.has_value())
             return image_cursor.release_value();
     }
 

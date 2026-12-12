@@ -48,7 +48,7 @@ pub(crate) fn render_vector_images(
     requests
         .iter()
         .map(|request| {
-            let request = request.to_ffi();
+            let request = request.to_ffi(main_thread.host_tables());
             publish
                 .render_vector_image(main_thread, &request)
                 .and_then(|image_host| image_host.vector_image(&VectorImageKey::of_request(&request)))

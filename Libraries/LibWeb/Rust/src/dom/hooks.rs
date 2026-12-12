@@ -915,7 +915,7 @@ pub struct ElementStepHooks {
         owner: NonNull<c_void>,
         handler: ImageClientSetHandler,
         previous: u64,
-        ids: *const u64,
+        images: *const *const c_void,
         count: usize,
         paint_timing_count: usize,
         image_data: *mut *mut c_void,
@@ -3281,35 +3281,43 @@ pub type ImageClientSetHandler = unsafe extern "C" fn(
     flags: u8,
 );
 
-/// Makes a client set of the CSS image resources `resources` whose one entry is the resource `resource_id`, which tells
-/// `handler` with `owner` when its image data changes, and answers what names the set and the image data the resource
-/// has so far, or null. See the bindings crate's css::image_resources.
+/// Makes a client set of the CSS image resources `resources` with one entry for each of `images`, the resource of a
+/// url() image or none, which tells `handler` with `owner` when their image data changes, and tells paint timing of the
+/// images of the first `paint_timing_count` entries once they are available, but not of those the set `previous` told
+/// it of. Answers what names the set, and writes the image data each resource has so far, or null, to `image_data`.
+/// See the bindings crate's css::image_resources.
+///
+/// Can allocate and start fetches. Runs no script, and leaves the tree as it is.
 ///
 /// # Safety
 ///
-/// `resources` must be live CSS image resources, and `owner` must stay live until the set is dropped.
+/// `resources` must be live CSS image resources of a live document, the images null or live style values,
+/// `image_data` as long as `images`, and `owner` must stay live until the set is dropped.
+#[expect(clippy::too_many_arguments)]
 pub(crate) unsafe fn create_image_client_set(
     main_thread: &mut MainThread<'_>,
     resources: NonNull<c_void>,
     owner: NonNull<c_void>,
     handler: ImageClientSetHandler,
-    resource_id: u64,
-) -> (u64, *mut c_void) {
-    let mut image_data = core::ptr::null_mut();
-    // SAFETY: Guaranteed by the caller; the id and the image data are one value each.
-    let id = unsafe {
+    previous: u64,
+    images: &[*const StyleValueData],
+    paint_timing_count: usize,
+    image_data: &mut [*mut c_void],
+) -> u64 {
+    debug_assert_eq!(images.len(), image_data.len());
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
         (hooks(main_thread).element_steps.create_image_client_set)(
             resources,
             owner,
             handler,
-            0,
-            &raw const resource_id,
-            1,
-            0,
-            &raw mut image_data,
+            previous,
+            images.as_ptr().cast(),
+            images.len(),
+            paint_timing_count,
+            image_data.as_mut_ptr(),
         )
-    };
-    (id, image_data)
+    }
 }
 
 /// Drops the client set `id` of the CSS image resources `resources`, which unregisters its entries.

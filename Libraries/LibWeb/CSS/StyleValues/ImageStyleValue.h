@@ -17,7 +17,6 @@
 #include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
 #include <LibWeb/CSS/URL.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 
 namespace Web::CSS {
 
@@ -34,39 +33,11 @@ public:
     static ValueComparingNonnullRefPtr<ImageStyleValue const> adopt_rust_style_value_data(StyleValueFFI::StyleValueData const*);
     virtual ~ImageStyleValue() override;
 
-    virtual void load_any_resources(DOM::Document&) override;
-
-    virtual bool is_paintable(GC::Ptr<HTML::DecodedImageData> decoded_image_data) const override { return !!decoded_image_data; }
-
-    // The CSS image resource of the document that the value names, see Bindings/Rust/src/css/image_resources.rs, which
-    // a client set of the document registers with: the one there is, or a new one whose image is fetched now. 0 where
-    // the value names no resource.
-    u64 resource_for_client(DOM::Document&) const;
-
 private:
     ImageStyleValue(URL const&, Optional<::URL::URL> style_resource_base_url = {});
     explicit ImageStyleValue(StyleValueFFI::StyleValueData const*);
 
-    GC::Ptr<HTML::SharedResourceRequest> fetch_image(DOM::Document&) const;
-    Optional<::URL::URL> resolved_url(DOM::Document const&) const;
-    template<typename Callback>
-    u64 with_resource_key(DOM::Document const&, Callback) const;
-    u64 resource_for_new_user(DOM::Document&) const;
-    ::URL::URL style_resource_base_url(DOM::Document const&) const;
-
-    URL url_value() const;
-
     static StyleValueFFI::StyleValueData const* make_image_url_data(URL const&, Optional<::URL::URL> const&);
-
-    // NB: Style sheet attachment and loading state, not value data.
-    Optional<::URL::URL> m_style_resource_base_url;
-    Optional<bool> m_parent_style_sheet_origin_clean;
-    mutable Optional<::URL::URL> m_resolved_url;
-
-    // NB: The resource of the document that the value last found for a client, which the next client of the value in
-    //     that document takes without working out the key of the resource again.
-    mutable GC::Weak<DOM::Document> m_resource_document;
-    mutable u64 m_resource_id { 0 };
 };
 
 }

@@ -4,10 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageSetStyleValue.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
@@ -129,53 +126,6 @@ bool reconcile_navigable_container_paint_facts(Layout::BegunRead const& read, DO
     return has_composited_context;
 }
 
-static Layout::RustFFI::FfiLayerImagePaintFacts layer_image_paint_facts_for(CSS::AbstractImageStyleValue const& image, GC::Ptr<HTML::DecodedImageData> decoded_image_data)
-{
-    Layout::RustFFI::FfiLayerImagePaintFacts facts {};
-    facts.is_paintable = image.is_paintable(decoded_image_data);
-    Layout::RustFFI::rust_image_data_paint_content(decoded_image_data.ptr(), &facts.content);
-    auto const* image_set = as_if<CSS::ImageSetStyleValue>(image);
-    if (decoded_image_data) {
-        // NB: The natural size of an option of an image-set() is that of its image at the option's resolution.
-        Layout::RustFFI::rust_image_data_natural_size(decoded_image_data.ptr(), image_set ? image_set->selected_resolution() : 0, &facts.natural);
-        facts.single_pixel_color = decoded_image_data->color_if_single_pixel_bitmap();
-    }
-    if (image_set) {
-        if (auto selected_option_index = image_set->selected_option_index(); selected_option_index.has_value()) {
-            facts.has_image_set_selected_option = true;
-            facts.image_set_selected_option_index = *selected_option_index;
-        }
-    }
-    return facts;
-}
-
-// NB: This reads the images the node's observers hold rather than its style: it also runs as an image decodes beside a
-//     frame in flight, which may have swept the record the node's style points to.
-static void push_layer_image_paint_facts_onto(Layout::NodeWithStyle const& layout_node)
-{
-    auto const* observers = layout_node.image_observers();
-    if (!observers)
-        return;
-    Vector<Layout::RustFFI::FfiLayerImagePaintFactsEntry> entries;
-    using StyleImageList = Layout::NodeWithStyle::StyleImageList;
-    auto append_entry = [&](Layout::RustFFI::FfiLayerImageList list, size_t computed_index, CSS::AbstractImageStyleValue const* image, StyleImageList style_image_list) {
-        if (!image)
-            return;
-        entries.append({
-            .list = list,
-            .computed_index = static_cast<u32>(computed_index),
-            .facts = layer_image_paint_facts_for(*image, observers->image_data_of(style_image_list, computed_index)),
-        });
-    };
-    for (size_t layer_index = 0; layer_index < observers->background_images.size(); ++layer_index)
-        append_entry(Layout::RustFFI::FfiLayerImageList::Background, layer_index, observers->background_images[layer_index].ptr(), StyleImageList::Background);
-    for (size_t layer_index = 0; layer_index < observers->mask_images.size(); ++layer_index)
-        append_entry(Layout::RustFFI::FfiLayerImageList::Mask, layer_index, observers->mask_images[layer_index].ptr(), StyleImageList::Mask);
-    append_entry(Layout::RustFFI::FfiLayerImageList::BorderImageSource, 0, observers->border_image_source_value.ptr(), StyleImageList::BorderImageSource);
-    append_entry(Layout::RustFFI::FfiLayerImageList::MaskBorderSource, 0, observers->mask_border_source_value.ptr(), StyleImageList::MaskBorderSource);
-    Layout::RustFFI::render_state_set_layer_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), entries.data(), entries.size());
-}
-
 static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
 {
     // An element that shows another element's frames paints whatever that element would.
@@ -227,12 +177,6 @@ static void queue_box_image_paint_facts(Layout::Node const& layout_node)
     Layout::RustFFI::render_state_set_row_shown_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), as_if<DOM::Element>(layout_node.dom_node()));
 }
 
-void push_layer_image_paint_facts(Layout::NodeWithStyle& layout_node)
-{
-    push_layer_image_paint_facts_onto(layout_node);
-    mark_box(layout_node, repaint_marks(InvalidateDisplayList::PaintCommands));
-}
-
 void push_replaced_image_paint_facts(Layout::Node& layout_node)
 {
     if (!paints_replaced_image_from_facts(layout_node))
@@ -262,17 +206,13 @@ void push_video_paint_facts(HTML::HTMLVideoElement const& video_element)
     request_document_repaint(video_element.document(), InvalidateDisplayList::PaintCommands);
 }
 
-void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node, StyleHoldsImageValues style_holds_image_values)
+void push_paint_facts_after_style_attach(Layout::NodeWithStyle& layout_node)
 {
     // NB: An image with no map has no image map areas to write: a row starts out with no areas, and when an image loses
     //     its map, the document's publication pass clears what its row had.
     auto* dom_node = layout_node.dom_node();
     if (auto* image_element = as_if<HTML::HTMLImageElement>(dom_node); image_element && image_element->has_attribute(HTML::AttributeNames::usemap))
         DOM::RustFFI::rust_html_publish_associated_image_map_areas(layout_node.document_host(), Layout::Node::slot_id(&layout_node), image_element);
-    if (style_holds_image_values == StyleHoldsImageValues::Yes)
-        push_layer_image_paint_facts_onto(layout_node);
-    else
-        Layout::RustFFI::render_state_set_layer_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), nullptr, 0);
     // NB: A box a layout built beside the removal of its element has no DOM node left to take facts from. It paints from
     //     its style until the removal takes it away.
     // NB: kind_takes_paint_facts_from_element() in Rust/src/layout/node_facts.rs lists the kinds this switch takes

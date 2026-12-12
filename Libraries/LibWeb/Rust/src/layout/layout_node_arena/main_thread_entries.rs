@@ -184,27 +184,6 @@ pub unsafe extern "C" fn render_state_propagate_root_styles_to_viewport(host: &D
     unsafe { write_and_pay(host, node_read(), LayoutWrite::PropagateRootStylesToViewport) };
 }
 
-/// Gives `slot` the image observer set `observers`, or none for null, and hands the caller the set
-/// it held, or null.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `observers` null or a live set the caller
-/// hands over.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn document_host_replace_image_observers(
-    host: &DocumentHost,
-    slot: NodeSlotId,
-    observers: *mut c_void,
-) -> *mut c_void {
-    host.host_tables().replace_image_observers(slot, observers)
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_image_observers(host: &DocumentHost, slot: NodeSlotId) -> *mut c_void {
-    host.host_tables().image_observers(slot)
-}
-
 /// Has the render state of `host`'s document make `write`, pays what the write owes the host, and answers whether the
 /// subtree it dropped was attached.
 ///

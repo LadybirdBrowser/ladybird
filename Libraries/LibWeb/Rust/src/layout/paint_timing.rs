@@ -467,7 +467,7 @@ pub unsafe extern "C" fn render_state_paint_timing_rows(
     //               can be contentful never does, so its boxes are not walked.
     let finds_painted_content = !painted_content.has_contentful_content
         && (!painted_content.has_non_default_content
-            || !host.host_tables().image_observer_sets.borrow().is_empty()
+            || !host.host_tables().style_images.borrow().is_empty()
             || snapshot.any_row_may_be_contentful());
     let found = viewport.and_then(|viewport| {
         host.read_rows(read, true, |rows| {

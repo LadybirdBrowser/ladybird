@@ -16,33 +16,23 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleValues/ContentStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageSetStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ImageStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/NodeArena.h>
 #include <LibWeb/Layout/TreeBuilder.h>
 #include <LibWeb/Layout/TreeBuilderRustFFI.h>
+#include <LibWeb/Page/Page.h>
 #include <LibWeb/Painting/BoxViews.h>
 
 namespace Web::Layout {
 
 // Gives an image box the image of generated content it shows, which the box owns, and answers whether the image is
 // already there.
-static bool attach_owned_image_provider(NodeWithStyle& image_box, CSS::AbstractImageStyleValue& image)
+static bool attach_owned_image_provider(NodeWithStyle& image_box, CSS::AbstractImageStyleValue const& image)
 {
     auto& document = image_box.document();
-    image.load_any_resources(document);
-    // The image is the one entry of a client set of the document's CSS image resources.
-    u64 resource_id = 0;
-    if (auto const* image_style_value = image.selected_image_style_value())
-        resource_id = image_style_value->resource_for_client(document);
-    // NB: The natural size of an option of an image-set() is that of its image at the option's resolution.
-    double resolution = 0;
-    if (auto const* image_set = as_if<CSS::ImageSetStyleValue>(image))
-        resolution = image_set->selected_resolution();
-    bool image_was_available = RustFFI::layout_attach_generated_image(image_box.document_host(), Node::slot_id(&image_box), &document, &document.css_image_resources(), resource_id, resolution);
+    bool image_was_available = RustFFI::layout_attach_generated_image(image_box.document_host(), Node::slot_id(&image_box), &document, &document.css_image_resources(), image.rust_style_value_data(), document.page().client().device_pixels_per_css_pixel());
     if (image_was_available)
         RustFFI::render_state_set_needs_layout_update(image_box.document_host(), Node::slot_id(&image_box));
     return image_was_available;
@@ -64,7 +54,7 @@ static bool attach_content_replacement_image(NodeWithStyle& image_box)
 {
     auto replacement_image = content_replacement_image(image_box.style_group<CSS::ComputedValues::ContentValues>().computed_content_value());
     VERIFY(replacement_image);
-    return attach_owned_image_provider(image_box, const_cast<CSS::AbstractImageStyleValue&>(*replacement_image));
+    return attach_owned_image_provider(image_box, *replacement_image);
 }
 
 static void attach_owed_style_images(NodeWithStyle& node, RustFFI::FfiStyleImageFacts images)
@@ -110,7 +100,7 @@ bool attach_owed_generated_image(Layout::BegunRead const& read, DOM::Document& d
         auto content = CSS::style_record_group<CSS::ComputedValues::ContentValues>(groups).computed_content_value();
         return content->as_content().content().values()[generated_image.content_index]->as_abstract_image();
     }();
-    bool image_was_available = attach_owned_image_provider(image_box, const_cast<CSS::AbstractImageStyleValue&>(*image));
+    bool image_was_available = attach_owned_image_provider(image_box, *image);
     attach_owed_style_images(image_box, images);
     return image_was_available;
 }

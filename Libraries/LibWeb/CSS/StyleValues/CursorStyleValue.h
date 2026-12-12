@@ -9,8 +9,14 @@
 #include <AK/Optional.h>
 #include <LibGfx/Color.h>
 #include <LibGfx/Cursor.h>
-#include <LibWeb/CSS/StyleValues/AbstractImageStyleValue.h>
+#include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/Forward.h>
+
+namespace Web::Layout::RustFFI {
+
+struct FfiStyleCursorImage;
+
+}
 
 namespace Web::CSS {
 
@@ -18,9 +24,7 @@ class CursorStyleValue final : public StyleValueWithDefaultOperators<CursorStyle
 public:
     virtual ~CursorStyleValue() override = default;
 
-    AbstractImageStyleValue const& image() const { return m_image; }
-
-    Optional<Gfx::ImageCursor> make_image_cursor(Layout::NodeWithStyle const&, GC::Ptr<HTML::DecodedImageData>) const;
+    Optional<Gfx::ImageCursor> make_image_cursor(Layout::NodeWithStyle const&, Layout::RustFFI::FfiStyleCursorImage const&) const;
 
 private:
     friend class StyleValue;
@@ -29,10 +33,6 @@ private:
 
     ValueComparingRefPtr<StyleValue const> x() const { return wrap_rust_child_or_null(m_value->cursor._0->x); }
     ValueComparingRefPtr<StyleValue const> y() const { return wrap_rust_child_or_null(m_value->cursor._0->y); }
-
-    // NB: The image wrapper stays a member: image style values carry C++-side loading state
-    // (clients, resource requests) keyed on wrapper identity.
-    ValueComparingNonnullRefPtr<AbstractImageStyleValue const> m_image;
 
     mutable Optional<Color> m_cached_bitmap_color;
     mutable Optional<PreferredColorScheme> m_cached_bitmap_color_scheme;

@@ -184,18 +184,6 @@ CSS::SizeWithAspectRatio DecodedImageData::natural_size() const
     return natural_size_from(natural_size);
 }
 
-Optional<Gfx::Color> DecodedImageData::color_if_single_pixel_bitmap() const
-{
-    // NB: The compositor moves through the frames of an animated image, so its first frame's color says nothing about the
-    //     others.
-    if (kind() != Kind::Bitmap)
-        return {};
-    u32 color = 0;
-    if (!DOM::RustFFI::rust_bitmap_image_color_if_single_pixel(static_cast<DOM::RustFFI::BitmapImage const*>(facts().content), &color))
-        return {};
-    return Gfx::Color::from_bgra(color);
-}
-
 Optional<Painting::ImagePaint> DecodedImageData::image_paint(Painting::ImagePaintRequest const& request) const
 {
     switch (kind()) {

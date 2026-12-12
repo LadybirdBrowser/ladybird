@@ -45,7 +45,7 @@ use crate::bindings::dom_node::{
     validity_exception, wrapped_cpp_object,
 };
 use crate::bindings::dom_range::DomRange;
-use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, relevant_settings_object};
+use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, on_url, relevant_settings_object};
 use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
@@ -122,6 +122,11 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn web_bindings_document_has_been_destroyed(document: *mut c_void) -> bool;
     fn web_bindings_document_url(document: *mut c_void) -> liburl_rust::RustUrl;
+    fn web_bindings_document_base_url(
+        document: *mut c_void,
+        url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
+    );
     fn web_bindings_document_load_timing_info(document: *mut c_void, load_timing_info: *mut DocumentLoadTimingInfo);
     fn web_bindings_document_previous_document_unload_timing(
         document: *mut c_void,
@@ -281,6 +286,14 @@ impl CppDocument {
     pub(crate) fn url(&self) -> Url {
         // SAFETY: The Document is live, and LibWeb lends its URL, which this copies before the Document can change it.
         unsafe { web_bindings_document_url(self.0.as_ptr()).to_url() }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#document-base-url
+    pub(crate) fn base_url(&self) -> Url {
+        let mut url = None;
+        // SAFETY: The Document is live, and the URL outlives the call.
+        unsafe { web_bindings_document_base_url(self.0.as_ptr(), (&raw mut url).cast(), on_url) };
+        url.expect("LibWeb lends the base URL")
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info
