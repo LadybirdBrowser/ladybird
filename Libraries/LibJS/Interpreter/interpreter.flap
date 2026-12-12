@@ -11,18 +11,14 @@ inline fn max(lhs: u32, rhs: u32) -> u32 {
     }
 }
 
-inline fn call_length(
-    argument_count: u8
-) -> u32 {
-    let mut count: u32;
-    load8(count, [pb, pc, argument_count]);
+inline fn call_length(count: u32) -> u32 {
     # NB: 7 is what a Call takes up before its arguments, which are a byte each. Any call breaks if it goes out of date.
     let length: u32 = 7 + count;
     length
 }
 
 inline fn call_site_info(
-    argument_count: u8,
+    argument_count: u32,
     dst: out Operand
 ) -> (u32, u32, u32) {
     let instruction_length: u32 = call_length(argument_count);
@@ -4024,6 +4020,18 @@ inline fn call_argument_count(
     count
 }
 
+inline fn copy_call_arguments(
+    argument_slots: Sequence<Value>,
+    argument_operand_indices: Sequence<u8>,
+    actual_argument_count: u32
+) {
+    let mut argument_index: u32 = 0;
+    while argument_index < actual_argument_count {
+        argument_slots[argument_index] = values[u32(argument_operand_indices[argument_index])];
+        argument_index = argument_index + 1;
+    }
+}
+
 # Constructs the frame of a call of the ECMAScript function `function`, whose
 # executable is `executable_pointer` and asm call metadata `metadata`, and
 # enters it.
@@ -4038,16 +4046,11 @@ inline fn enter_ecmascript_function_call(
     slow: Label
 ) {
     let ecmascript_function: ECMAScriptFunctionObject = alias(function);
-    let mut receiver: Value = Value<Empty>;
-    # NB: A sloppy callee binds it itself (see EnterCoercingThis).
-    if metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_USES_THIS {
-        receiver = load(this_value);
-    }
     # NB: This form keeps the extra arguments case on the fallthrough path.
-    let passed_count = call_argument_count(argument_count);
+    let actual_argument_count = call_argument_count(argument_count);
     let mut formal_count: u32 = u32(metadata);
-    if passed_count > formal_count {
-        formal_count = passed_count;
+    if actual_argument_count > formal_count {
+        formal_count = actual_argument_count;
     }
     # Construct an interpreter frame for an inline ECMAScript call.
     assert(executable_pointer != 0);
@@ -4070,14 +4073,19 @@ inline fn enter_ecmascript_function_call(
     guard frame_end <= stack_limit else slow;
     let stack_update_vm = current_vm();
     stack_update_vm.interpreter_stack_top = frame_end;
-    let frame_values = frame.slots;
     frame.slot_count = frame_slot_count;
+    assert(formal_count >= actual_argument_count);
     frame.argument_count = formal_count;
-    frame.passed_argument_count = call_argument_count(argument_count);
+    frame.passed_argument_count = actual_argument_count;
     frame.function = function;
     let lexical_environment = ecmascript_function.environment;
     assert(lexical_environment != 0);
     frame.lexical_environment = lexical_environment;
+    let mut receiver: Value = Value<Empty>;
+    # NB: A sloppy callee binds it itself (see EnterCoercingThis).
+    if metadata has SHARED_FUNCTION_INSTANCE_DATA_ASM_CALL_METADATA_USES_THIS {
+        receiver = load(this_value);
+    }
     frame.this_value = receiver;
     frame.executable = executable_pointer;
     let empty_tag: Value = Value<Empty>;
@@ -4098,40 +4106,29 @@ inline fn enter_ecmascript_function_call(
     let undefined_new_target_3: Value = Value<Undefined>;
     frame.new_target = undefined_new_target_3;
     frame.caller_frame = exec_ctx;
-    let [current_pc, return_pc, return_destination] = call_site_info(argument_count, dst);
+    let [current_pc, return_pc, return_destination] = call_site_info(actual_argument_count, dst);
     # NB: Stack traces show the caller at its program counter.
     exec_ctx.program_counter = current_pc;
     frame.caller_return_pc = return_pc;
     frame.caller_dst_raw = return_destination;
-    let actual_argument_count = call_argument_count(argument_count);
-    assert(formal_count >= actual_argument_count);
-    let mut write_index: u64 = alias(callee_slot_count);
-    let caller_values = exec_ctx.slots;
-    let mut argument_index: u32 = 0;
-    while argument_index < actual_argument_count {
-        frame_values[write_index] = caller_values[u32(argument_operand_indices[argument_index])];
-        argument_index = argument_index + 1;
-        write_index = write_index + 1;
-    }
-    let fill_end: u64 = write_index + alias(formal_count) - alias(actual_argument_count);
-    # FIXME: Keep this value outside the loop until nested constants are
-    #        loop-invariant instead of being rematerialized on every iteration.
+    # Arguments occupy the last formal_count slots. Counting back from the
+    # frame end lets us drop callee_slot_count before initializing the frame.
+    let slot_address: u64 = frame_end - alias(formal_count) * SIZEOF_VALUE;
+    let argument_slots: Sequence<Value> = alias(slot_address);
+    copy_call_arguments(argument_slots, argument_operand_indices, actual_argument_count);
+    let mut argument_index: u32 = actual_argument_count;
     let undefined_slot: Value = Value<Undefined>;
-    while write_index < fill_end {
-        frame_values[write_index] = undefined_slot;
-        write_index = write_index + 1;
+    while argument_index < formal_count {
+        argument_slots[argument_index] = undefined_slot;
+        argument_index = argument_index + 1;
     }
-    # FIXME: Reuse executable_pointer once keeping it live across frame
-    #        construction does not exhaust the x86-64 register allocator.
-    let direct_executable = frame.executable;
-    assert(direct_executable != 0);
-    pb = direct_executable.bytecode_data;
-    switch_dispatch_table(direct_executable);
+    pb = executable_pointer.bytecode_data;
+    switch_dispatch_table(executable_pointer);
     let direct_vm = current_vm();
     direct_vm.running_execution_context = frame;
     exec_ctx = frame;
     values = exec_ctx.slots;
-    enter_new_frame(direct_executable);
+    enter_new_frame(executable_pointer);
 }
 
 # Calls the raw native function `function`, whose entry in the native function
@@ -4182,18 +4179,13 @@ inline fn call_raw_native_function(
     native_frame.caller_is_derived_construct = false;
     let undefined_new_target_2: Value = Value<Undefined>;
     native_frame.new_target = undefined_new_target_2;
-    let [native_pc, after_pc, destination_offset] = call_site_info(argument_count, dst);
+    let [native_pc, after_pc, destination_offset] = call_site_info(actual_argument_count, dst);
     exec_ctx.program_counter = native_pc;
     native_frame.caller_frame = exec_ctx;
     native_frame.caller_return_pc = after_pc;
     native_frame.caller_dst_raw = destination_offset;
-    let native_caller_values = exec_ctx.slots;
     let native_frame_values = native_frame.slots;
-    let mut argument_index: u32 = 0;
-    while argument_index < actual_argument_count {
-        native_frame_values[argument_index] = native_caller_values[u32(argument_operand_indices[argument_index])];
-        argument_index = argument_index + 1;
-    }
+    copy_call_arguments(native_frame_values, argument_operand_indices, actual_argument_count);
     let native_running_vm = current_vm();
     native_running_vm.running_execution_context = native_frame;
     # The function runs in its own realm, which may be another one. The
@@ -4245,7 +4237,7 @@ inline fn call_raw_native_function(
     values = exec_ctx.slots;
     store(dst, native_payload);
     record_call_value_feedback(call_feedback, native_payload);
-    let length: u32 = call_length(argument_count);
+    let length: u32 = call_length(call_argument_count(argument_count));
     dispatch_variable(length);
 }
 
