@@ -43,11 +43,6 @@ public:
     {
     }
 
-    static NumberPercentage create_percentage(float value)
-    {
-        return NumberPercentage(value, true);
-    }
-
     static NumberPercentage create_number(float value)
     {
         return NumberPercentage(value, false);

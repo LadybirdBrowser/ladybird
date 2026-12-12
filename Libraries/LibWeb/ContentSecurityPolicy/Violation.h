@@ -62,13 +62,10 @@ public:
     [[nodiscard]] Utf16String const& effective_directive() const { return m_effective_directive; }
 
     [[nodiscard]] Optional<URL::URL> source_file() const { return m_source_file; }
-    void set_source_file(URL::URL source_file) { m_source_file = source_file; }
 
     [[nodiscard]] u32 line_number() const { return m_line_number; }
-    void set_line_number(u32 line_number) { m_line_number = line_number; }
 
     [[nodiscard]] u32 column_number() const { return m_column_number; }
-    void set_column_number(u32 column_number) { m_column_number = column_number; }
 
     [[nodiscard]] GC::Ptr<DOM::Element> element() const { return m_element; }
     void set_element(GC::Ref<DOM::Element> element) { m_element = element; }
