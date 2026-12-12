@@ -881,11 +881,13 @@ impl Server {
                     }
                 }
             }
-            Message::StopRequest(request) => {
-                let request = client.requests.borrow_mut().remove(&request.request_id);
+            Message::StopRequest(message) => {
+                let request = client.requests.borrow_mut().remove(&message.request_id);
                 // NB: A request that another client adopted goes on.
                 if let Some(request) = request.as_ref().filter(|request| Rc::strong_count(request) == 1) {
-                    request.borrow_mut().report_web_request_stopped();
+                    request
+                        .borrow_mut()
+                        .report_web_request_stopped(message.follows_redirect);
                 }
                 if let Some(transfer_lease) = request.as_ref().and_then(|request| request.borrow().transfer_lease()) {
                     self.transfer_leases.borrow_mut().remove(&transfer_lease);
@@ -1409,7 +1411,7 @@ impl Server {
         for request in requests.values() {
             // NB: A request that another client adopted goes on.
             if Rc::strong_count(request) == 1 {
-                request.borrow_mut().report_web_request_stopped();
+                request.borrow_mut().report_web_request_stopped(false);
             }
         }
         drop(requests);

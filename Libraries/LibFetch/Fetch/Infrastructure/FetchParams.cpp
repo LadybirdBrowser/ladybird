@@ -69,20 +69,20 @@ void FetchParams::set_body_transport(Engine::FetchBodyDeliveryGate::Transport& t
         m_engine_record->set_body_transport(transport);
 }
 
-void FetchParams::stop_body_transport() const
+void FetchParams::stop_body_transport(Engine::BodyStopReason reason) const
 {
     if (!m_engine_record)
         return;
     if (is_cors_preflight())
         m_engine_record->stop_cors_preflight_body_transport();
     else
-        m_engine_record->stop_body_transport();
+        m_engine_record->stop_body_transport(reason);
 }
 
-void FetchParams::discard_response_body(Response const& response) const
+void FetchParams::discard_response_body(Response const& response, Engine::BodyStopReason reason) const
 {
     response.release_request_transfer_lease();
-    stop_body_transport();
+    stop_body_transport(reason);
 }
 
 // https://fetch.spec.whatwg.org/#fetch-params-aborted

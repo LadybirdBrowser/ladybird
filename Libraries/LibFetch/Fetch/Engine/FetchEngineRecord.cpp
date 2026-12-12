@@ -36,10 +36,15 @@ void FetchEngineRecord::set_body_transport(FetchBodyDeliveryGate::Transport& tra
     m_body_transport = transport;
 }
 
-void FetchEngineRecord::stop_body_transport()
+void FetchEngineRecord::stop_body_transport(BodyStopReason reason)
 {
     ASSERT(is_on_owner_thread());
-    if (auto transport = exchange(m_body_transport, nullptr).strong_ref())
+    auto transport = exchange(m_body_transport, nullptr).strong_ref();
+    if (!transport)
+        return;
+    if (reason == BodyStopReason::RedirectIsFollowed)
+        transport->stop_to_follow_redirect();
+    else
         transport->stop();
 }
 
@@ -182,7 +187,7 @@ FetchEngineRecord::RedirectAnswerResult FetchEngineRecord::resolve_redirect(Cont
     case RedirectAnswer::Follow:
         // NB: Main fetch runs again before the stop of the body transport can end the redirect's load.
         m_main_fetch = MainFetchRunning {};
-        close_redirect_continuation();
+        close_redirect_continuation(BodyStopReason::RedirectIsFollowed);
         break;
     case RedirectAnswer::AcceptAsFinal:
         m_redirect_continuation.clear();
@@ -209,12 +214,12 @@ RefPtr<Infrastructure::Response> FetchEngineRecord::take_manual_redirect_respons
     return move(m_manual_redirect_response);
 }
 
-void FetchEngineRecord::close_redirect_continuation()
+void FetchEngineRecord::close_redirect_continuation(BodyStopReason reason)
 {
     auto continuation = m_redirect_continuation.release_value();
     if (auto network_transport = continuation.network_transport.strong_ref())
         network_transport->release_transfer_lease();
-    stop_body_transport();
+    stop_body_transport(reason);
 }
 
 void FetchEngineRecord::abandon_redirect()

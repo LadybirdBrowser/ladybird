@@ -16,6 +16,7 @@
 #include <LibIPC/ConnectionToServer.h>
 #include <LibRequests/CacheState.h>
 #include <LibRequests/ExportedRequest.h>
+#include <LibRequests/Request.h>
 #include <LibRequests/RequestTimingInfo.h>
 #include <LibRequests/RequestTransferLease.h>
 #include <LibRequests/WebSocket.h>
@@ -61,7 +62,7 @@ public:
     // request of the importing client.
     ErrorOr<ExportedRequest> export_request(Request&);
     RefPtr<Request> import_request(ExportedRequest, TransferLease = TransferLease::No);
-    bool stop_request(Badge<Request>, Request&);
+    bool stop_request(Badge<Request>, Request&, StopReason);
     void release_request_transfer_lease(Badge<Request>, Request&, RequestTransferLeaseKey);
     void release_request_transfer_lease(RequestTransferLeaseKey);
     void ensure_connection(URL::URL const&, RequestServer::CacheLevel);

@@ -103,7 +103,7 @@ public:
 
     // The transport of the response body the fetch receives, which stopping, aborting or terminating the fetch stops.
     void set_body_transport(FetchBodyDeliveryGate::Transport&);
-    void stop_body_transport();
+    void stop_body_transport(BodyStopReason = BodyStopReason::Stopped);
 
     // The transport of the response body a CORS preflight for the fetch receives, which stopping, aborting or
     // terminating the fetch leaves alone.
@@ -185,7 +185,7 @@ private:
 
     // Closes the open redirect continuation, releasing the lease of its network transport and stopping the body
     // transport.
-    void close_redirect_continuation();
+    void close_redirect_continuation(BodyStopReason = BodyStopReason::Stopped);
     void abandon_redirect();
     void did_end_load();
     // Main fetch's end drops a preload's response that came before main fetch waited for it.

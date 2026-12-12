@@ -12,6 +12,13 @@ redirect: 200
     target: onResponseStarted 200 false
     target: onCompleted 200 text/plain
     one requestId for both: true
+ended: 200
+    onSendHeaders headers
+    onBeforeRedirect 302 to endedTarget
+    target: onSendHeaders headers
+    target: onResponseStarted 200 false
+    target: onCompleted 200 text/plain
+    one requestId for both: true
 auth: 401
     onSendHeaders headers
     onAuthRequired basic events false true
@@ -34,6 +41,9 @@ manual: 0
     later request for the target: onResponseStarted 200 false
     later request for the target: onCompleted 200 text/plain
     another requestId for it: true
+manualStopped: 0
+    onSendHeaders headers
+    onErrorOccurred net::ERR_ABORTED
 frame:
     onSendHeaders headers
     onBeforeRedirect 302 to frameTarget

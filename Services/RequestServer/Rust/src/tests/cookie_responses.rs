@@ -100,7 +100,10 @@ fn adopt(
 }
 
 async fn stop_request(client: &mut TestClient, request_id: u64) {
-    client.post(request_server::messages::StopRequest { request_id });
+    client.post(request_server::messages::StopRequest {
+        request_id,
+        follows_redirect: false,
+    });
     client
         .wait_for_response(|response| match response {
             request_server::Message::StopRequestResponse(_) => Some(()),

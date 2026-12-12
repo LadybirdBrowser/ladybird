@@ -95,10 +95,10 @@ public:
     // The transport of the response body these fetch params receive, which the fetch's engine record keeps.
     void set_body_transport(Engine::FetchBodyDeliveryGate::Transport&) const;
     // Stops that transport, if there is one, without ending the fetch.
-    void stop_body_transport() const;
+    void stop_body_transport(Engine::BodyStopReason = Engine::BodyStopReason::Stopped) const;
 
     // Ends the delivery of a response's body that the fetch will not read.
-    void discard_response_body(Response const&) const;
+    void discard_response_body(Response const&, Engine::BodyStopReason = Engine::BodyStopReason::Stopped) const;
 
 private:
     FetchParams(Optional<FetchControllerToken>, NonnullRefPtr<FetchControlBlock>, NonnullRefPtr<Request>, NonnullRefPtr<FetchTimingInfo>, NonnullRefPtr<LoaderConfigSnapshot const>);

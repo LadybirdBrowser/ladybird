@@ -16,6 +16,12 @@
 
 namespace Web::Fetch::Engine {
 
+enum class BodyStopReason : u8 {
+    Stopped,
+    // The fetch follows the redirect whose body the transport delivers.
+    RedirectIsFollowed,
+};
+
 // The transport may deliver only up to the smaller of the channel's credit and the navigation hold. Every method
 // runs on the loop the gate was created on.
 class FETCH_API FetchBodyDeliveryGate final : public AtomicRefCounted<FetchBodyDeliveryGate> {
@@ -32,6 +38,8 @@ public:
         virtual void resume_body_delivery_up_to(u64 byte_count) = 0;
         virtual void pause_body_delivery() = 0;
         virtual void stop() = 0;
+        // Stops the transport of the body of a redirect that the fetch follows.
+        virtual void stop_to_follow_redirect() { stop(); }
 
         // Called for a delivery no honest transport could have made.
         virtual void misbehaved(StringView reason);

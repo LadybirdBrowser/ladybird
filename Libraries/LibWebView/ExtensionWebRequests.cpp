@@ -556,6 +556,7 @@ void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
         return;
     if (request.id == 0)
         request.id = Extension::allocate_event_token();
+    // NB: RequestServer reports a redirect that the client stopped as it followed it as one that was not stopped.
     if (was_stopped == WasStopped::Yes) {
         request.error = "net::ERR_ABORTED"sv;
         notify("onErrorOccurred"sv, request);
