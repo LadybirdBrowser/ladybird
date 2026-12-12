@@ -911,10 +911,7 @@ impl Record {
     /// Settles whether the groups of the record hold images: on the thread that built them, which has them at hand, and
     /// among others, for the serial step that names the record's slot to read a flag.
     pub(in super::super) fn settle_holds_image_values(&self) {
-        // SAFETY: The record holds a reference to each of its groups.
-        let holds_image_values =
-            unsafe { crate::css::computed_values::style_group_payloads_hold_image_values(&self.payloads.pointers()) };
-        self.header.set_holds_image_values(holds_image_values);
+        self.header.set_holds_image_values(self.payloads.holds_image_values());
     }
 
     /// What a view of the record depends on, for a slot to take it.

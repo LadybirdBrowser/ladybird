@@ -840,16 +840,12 @@ fn layer_values_hold_image(handle: &ComputedStyleValueHandle) -> bool {
 }
 
 /// The `<image>` values a style group's payload holds in the properties whose images a layout node
-/// loads and observes. Only the groups holding such properties override the defaults.
-trait StyleGroupImageValues {
-    fn holds_image_values(&self) -> bool {
-        false
-    }
+/// loads and observes.
+trait StyleGroupImageValues: StyleGroupPayload {
+    fn holds_image_values(&self) -> bool;
 
     /// Whether `self` and `new` hold different images, by value.
-    fn image_values_differ(&self, _new: &Self) -> bool {
-        false
-    }
+    fn image_values_differ(&self, new: &Self) -> bool;
 }
 
 fn image_handles_differ(
@@ -918,81 +914,31 @@ impl StyleGroupImageValues for InheritedUIValues {
     }
 }
 
-macro_rules! impl_style_group_without_image_values {
-    ($($type:ty),+ $(,)?) => {
-        $(impl StyleGroupImageValues for $type {})+
-    };
-}
+impl StyleGroups {
+    /// Whether a layout node loads and observes images from these groups.
+    pub(crate) fn holds_image_values(&self) -> bool {
+        self.image_values_differ_from(None)
+    }
 
-impl_style_group_without_image_values!(
-    SizingValues,
-    AlignmentValues,
-    SVGResetValues,
-    SurroundValues,
-    BoxValues,
-    GridValues,
-    TextResetValues,
-    TransformValues,
-    EffectsValues,
-    AnchorValues,
-    InheritedSVGValues,
-    InheritedTextValues,
-    AnimationValues,
-    ContentValues,
-    MiscLayoutValues,
-    MiscInteractionValues,
-    FontValues,
-);
+    /// Check just the groups whose images layout observes. A box moving between records with
+    /// equal images keeps the resources it loaded. With no previous record, any image is new.
+    pub(crate) fn image_values_differ_from(&self, old: Option<&Self>) -> bool {
+        fn differs<T: StyleGroupImageValues>(new: &StyleGroups, old: Option<&StyleGroups>) -> bool {
+            let index = StyleGroupIndex::new(T::GROUP_INDEX);
+            let new = new.group(index);
+            let Some(old) = old else {
+                return new.values::<T>().holds_image_values();
+            };
+            let old = old.group(index);
+            old.as_ptr() != new.as_ptr() && old.values::<T>().image_values_differ(new.values::<T>())
+        }
 
-/// The payload must be a live payload of the group's type.
-unsafe fn payload_holds_image_values(group: usize, payload: *const c_void) -> bool {
-    with_style_group_type!(group, Payload => unsafe { payload_ref::<Payload>(payload) }.holds_image_values())
-}
-
-/// Whether any of a record's group payloads holds an `<image>` in a property whose images a layout
-/// node loads and observes: the background and mask layers, the cursor, the border-image source and
-/// the list-style image. Nearly every style holds none, and a record answers that with one flag
-/// instead of materializing its layers to find out.
-///
-/// # Safety
-/// Every non-null payload must be a live payload of the group at its index.
-pub(crate) unsafe fn style_group_payloads_hold_image_values(payloads: &[*const c_void]) -> bool {
-    payloads.iter().enumerate().any(|(group_index, &payload)| {
-        // SAFETY: The caller guarantees live payloads of each group.
-        !payload.is_null() && unsafe { payload_holds_image_values(group_index, payload) }
-    })
-}
-
-/// Whether the group payloads `old` and `new`, of two records, hold different `<image>` values in the properties whose
-/// images a layout node loads and observes, by value. Where they hold the same ones, a box that moves from one
-/// record to the other keeps the images it loads and the facts it paints them with.
-///
-/// # Safety
-/// Every non-null payload must be a live payload of the group at its index.
-pub(crate) unsafe fn style_group_payloads_move_image_values(old: &[*const c_void], new: &[*const c_void]) -> bool {
-    old.iter()
-        .zip(new)
-        .enumerate()
-        .any(|(group_index, (&old_payload, &new_payload))| {
-            if old_payload == new_payload {
-                return false;
-            }
-            if old_payload.is_null() || new_payload.is_null() {
-                // SAFETY: As in `style_group_payloads_hold_image_values`.
-                return [old_payload, new_payload]
-                    .into_iter()
-                    .any(|payload| !payload.is_null() && unsafe { payload_holds_image_values(group_index, payload) });
-            }
-            // SAFETY: As in `style_group_payloads_hold_image_values`.
-            unsafe { payload_image_values_differ(group_index, old_payload, new_payload) }
-        })
-}
-
-/// Whether `old` and `new`, two live payloads of `group`, hold different images, by identity.
-unsafe fn payload_image_values_differ(group: usize, old: *const c_void, new: *const c_void) -> bool {
-    with_style_group_type!(group, Payload => unsafe {
-        payload_ref::<Payload>(old).image_values_differ(payload_ref::<Payload>(new))
-    })
+        differs::<InheritedListTableValues>(self, old)
+            || differs::<InheritedUIValues>(self, old)
+            || differs::<MaskValues>(self, old)
+            || differs::<BackgroundValues>(self, old)
+            || differs::<BorderValues>(self, old)
+    }
 }
 
 /// Whether `payload`, a live payload of the group at `group_index`, holds the group's default
