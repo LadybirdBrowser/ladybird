@@ -12,6 +12,7 @@
 //! focus algorithms reach, the focus events they fire, and the style engine that hears about focus moving are C++ too,
 //! and reached through hooks.
 
+use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
 use crate::dom::element::as_element;
 use crate::dom::element_core::ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER;
@@ -315,11 +316,6 @@ pub(crate) fn focus_delegate(
 
     // 7. Return null.
     None
-}
-
-/// The document element of `document`.
-fn document_element(document: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(document.first_child(), |child| child.next_sibling()).find(|child| child.is_element())
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#get-the-focusable-area

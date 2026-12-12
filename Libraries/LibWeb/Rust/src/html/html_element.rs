@@ -17,6 +17,7 @@ use ak::Utf16StringUnits;
 
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
+use crate::dom::cssom_view::document_element;
 use crate::dom::editability;
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
@@ -218,11 +219,9 @@ fn dir(main_thread: &MainThread<'_>, this: NodeRef) -> &'static str {
 
 /// The html element of `document`.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-html-element-2
-fn the_html_element(document: NodeRef) -> Option<NodeRef> {
+pub(crate) fn the_html_element(document: NodeRef) -> Option<NodeRef> {
     // The html element of a document is its document element, if it's an html element, and null otherwise.
-    core::iter::successors(document.first_child(), |child| child.next_sibling())
-        .find(|child| child.is_element())
-        .filter(|element| element.class_id().is_a(NodeClassId::HTMLHtmlElement))
+    document_element(document).filter(|element| element.class_id().is_a(NodeClassId::HTMLHtmlElement))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#dom-document-dir

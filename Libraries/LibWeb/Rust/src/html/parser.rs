@@ -75,6 +75,7 @@ use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::is_listed;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
+use crate::html::html_element::the_html_element;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
@@ -1041,11 +1042,7 @@ unsafe extern "C" fn document_html_element(parser: *mut c_void) -> usize {
     let (parser, main_thread) = unsafe { (parser_from_tree_construction(parser), main_thread()) };
     // SAFETY: The parser's document is live.
     let document = unsafe { NodeRef::from_cell(parser.document(), &main_thread) };
-    handle_of(
-        core::iter::successors(document.first_child(), |child| child.next_sibling())
-            .find(|child| child.is_element())
-            .filter(|element| element.class_id() == NodeClassId::HTMLHtmlElement),
-    )
+    handle_of(the_html_element(document))
 }
 
 unsafe extern "C" fn set_document_quirks_mode(parser: *mut c_void, mode: RustFfiHtmlQuirksMode) {
