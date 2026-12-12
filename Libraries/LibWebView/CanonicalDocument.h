@@ -140,6 +140,11 @@ public:
     // one of its URLs, or one that inherited the origin of such a document.
     Optional<String> const& extension_uuid() const { return m_extension_uuid; }
 
+    // The serial of the last extension that had loaded as the document got its content scripts, or as it was created if
+    // it got none from the browser, so that no extension that loaded later counts its scripts as its own.
+    u64 extension_load_serial() const { return m_extension_load_serial; }
+    void did_get_content_scripts();
+
     void make_active();
 
 private:
@@ -165,6 +170,7 @@ private:
     bool m_is_the_browsers_own { false };
     Optional<String> m_web_ui_host;
     Optional<String> m_extension_uuid;
+    u64 m_extension_load_serial { 0 };
     RefPtr<WebContentPage> m_host;
 };
 

@@ -289,6 +289,11 @@ public:
     // is the URL of the document that an about:blank or about:srcdoc document inherits its origin from, if that origin
     // is not opaque.
     Optional<Web::WebExtensions::ContentScriptsOfExtension> content_scripts_of_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
+    // Tells this load of the extension apart from its other loads, as each load has a greater serial than those before.
+    // An extension that loads again keeps its UUID, but not what was given to it before.
+    u64 load_serial() const { return m_load_serial; }
+    // The serial of the last extension that loaded.
+    static u64 last_load_serial();
     // Whether any content script of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
     // Whether the extension may put scripts and style sheets into the document with the URL, with the principal URL as
@@ -323,6 +328,7 @@ private:
     bool m_uses_web_requests { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };
+    u64 m_load_serial { 0 };
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     OwnPtr<ExtensionBackgroundPage> m_background_page;

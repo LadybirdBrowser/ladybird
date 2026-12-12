@@ -37,9 +37,11 @@ WEB_API void document_was_created(DOM::Document&);
 // The document is being destroyed, and its API stops working.
 WEB_API void document_is_going_away(DOM::Document&);
 
-// Gives the content scripts of the extension with the UUID in the document the API of content scripts, in the realm
-// that the document's Window has in the extension's wrapper world, built from the extension's bootstrap data.
-WEB_API void create_content_script_context(DOM::Document&, String const& extension_uuid, String const& bootstrap_json, GC::Cell& world_realm);
+// Gives the content scripts of the load of the extension with the UUID in the document the API of content scripts, in
+// the realm that the document's Window has in the wrapper world of that load, built from the extension's bootstrap
+// data. The API of an earlier load of the extension in the document stops working. Returns false for a load that was
+// replaced in the document, whose scripts get no API.
+WEB_API bool create_content_script_context(DOM::Document&, String const& extension_uuid, u64 extension_load_serial, String const& bootstrap_json, GC::Cell& world_realm);
 
 // The Hub's response to a request of the document, or of the content scripts of the extension with the UUID in it.
 WEB_API void deliver_response(HTML::CrossProcessId document_id, Optional<String> const& content_script_extension_uuid, u64 request_id, Optional<String> error, Optional<String> result_json);

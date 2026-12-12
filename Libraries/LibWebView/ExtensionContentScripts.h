@@ -31,7 +31,7 @@ struct ExtensionTabsAction;
 namespace WebView::ExtensionContentScripts {
 
 // Gives the document that the population has the page create the files of the content scripts that go into it.
-void add_to_population(WebContentPage&, CanonicalDocument const* populated_document, Web::HTML::NavigationPopulation&);
+void add_to_population(WebContentPage&, CanonicalDocument* populated_document, Web::HTML::NavigationPopulation&);
 
 // Whether the content scripts of the extension run in the active document of the navigable, which the page hosts, as
 // they do if the manifest has them go into it, or the extension put a script into it.
@@ -55,9 +55,9 @@ void page_did_close(WebContentPage&);
 // The document is no longer the active document of its navigable, so the injections that await it stop waiting.
 void document_did_go_away(Web::HTML::CrossProcessId);
 
-// The extension with the UUID unloaded, so the scripts that it put into documents are no longer its content scripts,
-// even if it loads again.
-void extension_did_unload(String const& extension_uuid);
+// The extension unloaded, so the scripts that it put into documents are no longer its content scripts, even if it loads
+// again.
+void extension_did_unload(Extension const&);
 
 // Calls the callback for each active document in which the content scripts of the extension run, with the page that
 // hosts it and its navigable.
