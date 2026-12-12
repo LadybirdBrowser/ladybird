@@ -88,8 +88,8 @@ QIcon icon_with_extension_badge(QIcon const& icon, Hub::ExtensionActionState con
     icon.paint(&painter, QRect(0, 0, size, size));
 
     // NB: The badge sits at the bottom right of the icon, as wide as its text, and at least as wide as it is high.
-    auto to_qcolor = [](Gfx::Color color, QColor fallback) {
-        return color.alpha() == 0 ? fallback : QColor(color.red(), color.green(), color.blue(), color.alpha());
+    auto to_qcolor = [](Optional<Gfx::Color> color, QColor fallback) {
+        return color.has_value() ? QColor(color->red(), color->green(), color->blue(), color->alpha()) : fallback;
     };
     QFont font = painter.font();
     font.setPixelSize(max(size * 9 / 20, 7));

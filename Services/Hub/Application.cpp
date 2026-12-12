@@ -241,7 +241,11 @@ void Application::send_extension_actions_to_ui()
             auto state = extension->action_state(tab_id);
             if (!state.has_value())
                 return {};
-            auto color_of = [](Array<u8, 4> const& rgba) { return Gfx::Color(rgba[0], rgba[1], rgba[2], rgba[3]); };
+            auto color_of = [](Optional<Array<u8, 4>> const& rgba) -> Optional<Gfx::Color> {
+                if (!rgba.has_value())
+                    return {};
+                return Gfx::Color((*rgba)[0], (*rgba)[1], (*rgba)[2], (*rgba)[3]);
+            };
             return ExtensionActionState {
                 .title = move(state->title),
                 .icon = extension_action_icon(*extension, *state, action_icons),

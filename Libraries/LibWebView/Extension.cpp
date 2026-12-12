@@ -325,10 +325,13 @@ Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) con
         ExtensionActionState state;
         state.title = string_of(ffi_state->title);
         state.badge_text = string_of(ffi_state->badge_text);
-        for (size_t i = 0; i < 4; ++i) {
-            state.badge_background_color[i] = ffi_state->badge_background_color[i];
-            state.badge_text_color[i] = ffi_state->badge_text_color[i];
-        }
+        auto color_of = [](u8 const(&rgba)[4], bool is_set) -> Optional<Array<u8, 4>> {
+            if (!is_set)
+                return {};
+            return Array<u8, 4> { rgba[0], rgba[1], rgba[2], rgba[3] };
+        };
+        state.badge_background_color = color_of(ffi_state->badge_background_color, ffi_state->badge_background_color_is_set);
+        state.badge_text_color = color_of(ffi_state->badge_text_color, ffi_state->badge_text_color_is_set);
         state.enabled = ffi_state->enabled;
         if (ffi_state->popup_url_path.length > 0)
             state.popup_url_path = string_of(ffi_state->popup_url_path);
