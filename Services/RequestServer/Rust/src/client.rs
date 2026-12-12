@@ -188,6 +188,9 @@ pub struct Client {
     pub websocket_cookie_requests: RefCell<HashMap<u64, (u64, PendingWebSocket)>>,
     /// The WebSockets that wait for what the webRequest listeners of extensions decide before they connect.
     pub websocket_web_requests: RefCell<HashMap<u64, WebSocketAwaitingWebRequest>>,
+    /// What the webRequest listeners of extensions saw of each WebSocket whose hosts are being looked up. The client
+    /// keeps it, so that the UI process learns that the WebSocket stopped before it learns that the client is gone.
+    pub websocket_lookup_web_requests: RefCell<HashMap<u64, WebSocketWebRequest>>,
 
     aia_fetches: RefCell<HashMap<*mut CURL, AiaFetch>>,
     /// The requests waiting on each fetch, by URL, whose host is still being looked up.
@@ -250,6 +253,7 @@ impl Client {
             pending_websockets: RefCell::default(),
             websocket_cookie_requests: RefCell::default(),
             websocket_web_requests: RefCell::default(),
+            websocket_lookup_web_requests: RefCell::default(),
             aia_fetches: RefCell::default(),
             pending_aia_lookups: RefCell::default(),
             bound_top_level_sites: RefCell::default(),
@@ -352,6 +356,27 @@ impl Client {
             reason: ByteString(Vec::new()),
             clean: false,
         });
+    }
+
+    /// Keeps what the webRequest listeners of extensions saw of a WebSocket while its hosts are looked up.
+    fn keep_lookup_web_request(&self, websocket_id: u64, web_request: Option<WebSocketWebRequest>) {
+        if let Some(web_request) = web_request {
+            self.websocket_lookup_web_requests
+                .borrow_mut()
+                .insert(websocket_id, web_request);
+        }
+    }
+
+    fn take_lookup_web_request(&self, websocket_id: u64) -> Option<WebSocketWebRequest> {
+        self.websocket_lookup_web_requests.borrow_mut().remove(&websocket_id)
+    }
+
+    /// Tells the UI process that each WebSocket whose hosts are being looked up stopped, as the client goes away.
+    pub fn stop_lookup_web_requests(&self, server: &Server) {
+        let web_requests = std::mem::take(&mut *self.websocket_lookup_web_requests.borrow_mut());
+        for mut web_request in web_requests.into_values() {
+            web_request.report_finish(server, self.id, Vec::new(), None, true, 0);
+        }
     }
 
     /// Takes a WebSocket out of those that are not open yet. Returns false if the client has closed it meanwhile.
@@ -534,12 +559,15 @@ impl Client {
             .proxy_for(pending.url.scheme(), Some(&host))
             .cloned();
 
-        let (this, server, client_id) = (self.this.clone(), server.clone(), self.id);
+        self.keep_lookup_web_request(websocket_id, pending.web_request.take());
+        let (this, server) = (self.this.clone(), server.clone());
         tokio::task::spawn_local(async move {
             let proxy_result = server.resolve_proxy_host(proxy.as_ref()).await;
+            // NB: A client that went away told the UI process that the WebSocket stopped.
             let Some(client) = this.upgrade() else {
-                return report_stopped_websocket(&server, client_id, &mut pending);
+                return;
             };
+            pending.web_request = client.take_lookup_web_request(websocket_id);
             if let Err(error) = proxy_result {
                 ak::warnln!("WebSocketConnect: Proxy lookup failed: {error}");
                 return client.fail_pending_websocket(
@@ -554,11 +582,13 @@ impl Client {
             let mut resolve_entry = None;
             if !proxy.as_ref().is_some_and(Proxy::resolves_hostnames) {
                 let resolver = client.resolver.clone();
+                client.keep_lookup_web_request(websocket_id, pending.web_request.take());
                 drop(client);
                 let result = resolver.lookup(&host, server.lookup_options()).await;
                 let Some(client) = this.upgrade() else {
-                    return report_stopped_websocket(&server, client_id, &mut pending);
+                    return;
                 };
+                pending.web_request = client.take_lookup_web_request(websocket_id);
                 match result {
                     Ok(result) if result.has_addresses() => {
                         let addresses = addresses_to_connect_to(&host, result.addresses());
@@ -596,7 +626,7 @@ impl Client {
             }
 
             let Some(client) = this.upgrade() else {
-                return report_stopped_websocket(&server, client_id, &mut pending);
+                return;
             };
             // Don't connect the WebSocket if the client closed it before the lookups completed.
             if !client.take_pending_websocket(websocket_id) {

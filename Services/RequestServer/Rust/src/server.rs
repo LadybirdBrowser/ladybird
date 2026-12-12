@@ -1419,6 +1419,7 @@ impl Server {
         drop(revalidation_requests);
         // NB: The extensions that saw the request of a WebSocket that did not connect yet learn that it stopped.
         client.pending_websockets.borrow_mut().clear();
+        client.stop_lookup_web_requests(self);
         let waiting_websockets: Vec<u64> = client
             .websocket_cookie_requests
             .borrow()
