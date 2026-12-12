@@ -1037,6 +1037,12 @@ void HubConnection::view_activate_tab(u64 view_id)
         view->on_activate_tab();
 }
 
+void HubConnection::view_activate_tab_and_window(u64 view_id)
+{
+    if (auto* view = RemoteView::find(view_id); view && view->on_activate_tab_and_window)
+        view->on_activate_tab_and_window();
+}
+
 void HubConnection::view_discard(u64 view_id)
 {
     if (auto* view = RemoteView::find(view_id); view && view->on_discard)
