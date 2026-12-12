@@ -24,11 +24,10 @@ use crate::dom::strings::units_equal;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, active_range, block_node_of_node, canonicalize_whitespace,
     child_at_index, create_html_element, editing_ignores_content, end_boundary_of_node, has_class, has_local_name,
-    has_visible_children, index_of, is_ascii_space, is_block_node, is_br, is_collapsed_block_prop, is_img,
-    is_inline_node, is_li, is_list, is_modifiable_element, is_non_list_single_line_container,
-    is_prohibited_paragraph_child, is_text, is_void_element, length_of, local_name, move_node_preserving_ranges,
-    next_in_pre_order, offset_u32, previous_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node,
-    unwrap_node_preserving_ranges,
+    has_visible_children, index_of, is_block_node, is_br, is_collapsed_block_prop, is_img, is_inline_node, is_li,
+    is_list, is_modifiable_element, is_non_list_single_line_container, is_prohibited_paragraph_child, is_text,
+    is_void_element, length_of, local_name, move_node_preserving_ranges, next_in_pre_order, offset_u32,
+    previous_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node, unwrap_node_preserving_ranges,
 };
 use crate::editing::formatting::{
     boundary_points_of, child_count, fix_disallowed_ancestors_of_node, is_before_in_tree_order, set_range_boundary,
@@ -40,6 +39,7 @@ use crate::selection::caret_navigation::{
 };
 use crate::selection::core as selection_core;
 use crate::stage::MainThread;
+use ak::character_types::is_ascii_space;
 
 const NO_BREAK_SPACE: u16 = 0xa0;
 

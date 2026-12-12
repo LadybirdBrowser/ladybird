@@ -156,11 +156,6 @@ pub(crate) fn offset_u32(offset: usize) -> u32 {
     u32::try_from(offset).expect("an offset fits in an unsigned long")
 }
 
-/// Whether `code_unit` is ASCII whitespace as AK::is_ascii_space() has it, which includes the vertical tab.
-pub(crate) fn is_ascii_space(code_unit: u16) -> bool {
-    matches!(code_unit, 0x09..=0x0d | 0x20)
-}
-
 /// Whether `node` is an HTML element whose local name is one of `names`.
 fn is_html_element_named(node: NodeRef, names: &[&str]) -> bool {
     is_html_element(node) && local_name(&node).is_some_and(|name| is_one_of(name, names))
