@@ -524,9 +524,10 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
     if (m_navigable->active_document() != document)
         return EventResult::Accepted;
 
+    auto& pressed_node = dispatched_pointer_down.pointer_capture_target ? *dispatched_pointer_down.pointer_capture_target : *node;
+
     // NB: A press of a locked pointer starts no slider drag either.
     if (!pressed_on_chrome && !press_is_locked) {
-        auto& pressed_node = dispatched_pointer_down.pointer_capture_target ? *dispatched_pointer_down.pointer_capture_target : *node;
         m_mouse_pointer.start_slider_drag_for_press(pressed_node, coordinates.viewport_position, button, modifiers);
         if (m_navigable->active_document() != document)
             return EventResult::Accepted;
@@ -537,7 +538,7 @@ EventResult EventHandler::handle_mousedown(CSSPixelPoint visual_viewport_positio
         return EventResult::Accepted;
 
     if (!pressed_on_chrome)
-        run_mousedown_default_actions(read, *document, visual_viewport_position, screen_position, button, modifiers, click_count, press_is_locked);
+        run_mousedown_default_actions(read, *document, pressed_node, visual_viewport_position, screen_position, button, modifiers, click_count, press_is_locked);
 
     return EventResult::Handled;
 }
@@ -2844,7 +2845,7 @@ GC::Ptr<DOM::Node> EventHandler::target_node_for_mouse_position(CSSPixelPoint po
     return node;
 }
 
-void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
+void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document& document, DOM::Node& pressed_node, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked)
 {
     // NB: A press that ends a middle button scroll has no default actions, whichever document gets it.
     if (m_middle_button_scroll_handler) {
@@ -2890,6 +2891,7 @@ void EventHandler::run_mousedown_default_actions(Layout::BegunRead const& read, 
     input.point = visual_viewport_position;
     input.click_count = click_count;
     input.modifiers = modifiers;
+    input.pressed_node = &pressed_node;
     input.press_is_drag_candidate = m_mousedown_target_is_drag_candidate;
     [[maybe_unused]] auto outcome = run_mouse_selection_step(document, DOM::RustFFI::MouseSelectionStep::Press, input);
 #if defined(AK_OS_MACOS)

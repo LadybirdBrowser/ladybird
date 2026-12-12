@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<label for="menu">Sort</label>
+<select id="menu"><option>First</option><option>Last</option></select>
+<script>
+    test(() => {
+        const menu = document.getElementById("menu");
+
+        function press(target, description, offsetX) {
+            const rect = target.getBoundingClientRect();
+            const x = rect.left + (offsetX ?? rect.width / 2);
+            const y = rect.top + rect.height / 2;
+            internals.mouseDown(x, y);
+            const opened = menu.matches(":open");
+            internals.mouseUp(x, y);
+            println(`${description}: down=${opened} up=${menu.matches(":open")}`);
+            if (menu.matches(":open"))
+                internals.chooseSelectPickerItem("First");
+        }
+
+        for (const type of ["pointerdown", "mousedown", "click"]) {
+            document.addEventListener(type, event => event.preventDefault(), { once: true });
+            press(menu, `canceled ${type}`);
+        }
+        press(menu, "ordinary press");
+        press(document.querySelector("label"), "label");
+        menu.blur();
+        menu.addEventListener("focus", () => { menu.hidden = true; }, { once: true });
+        press(menu, "hidden during focus");
+        menu.hidden = false;
+
+        menu.disabled = true;
+        press(menu, "disabled");
+        menu.disabled = false;
+        menu.size = 2;
+        press(menu, "list box");
+        menu.size = 1;
+        menu.addEventListener("mousedown", () => { menu.disabled = true; }, { once: true });
+        press(menu, "disabled during mousedown");
+
+        const editor = document.createElement("div");
+        editor.contentEditable = "true";
+        document.body.append(editor);
+        editor.append(menu);
+        menu.disabled = false;
+        menu.style.border = "12px solid";
+        menu.addEventListener("mousedown", event => event.preventDefault(), { once: true });
+        press(menu, "canceled border press in editor", 4);
+        press(menu, "border press in editor", 4);
+        println(`select focused: ${document.activeElement === menu}`);
+    });
+</script>

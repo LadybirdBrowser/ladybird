@@ -1,0 +1,12 @@
+canceled pointerdown: down=false up=false
+canceled mousedown: down=false up=false
+canceled click: down=true up=true
+ordinary press: down=true up=true
+label: down=false up=true
+hidden during focus: down=false up=false
+disabled: down=false up=false
+list box: down=false up=false
+disabled during mousedown: down=false up=false
+canceled border press in editor: down=false up=false
+border press in editor: down=true up=true
+select focused: true

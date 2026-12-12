@@ -44,6 +44,10 @@ fn is_disabled_form_control(main_thread: &MainThread<'_>, node: NodeRef) -> bool
         && is_actually_disabled(main_thread, node)
 }
 
+pub(super) fn select_for_press(node: NodeRef) -> Option<NodeRef> {
+    shadow_including_inclusive_ancestors(node).find(|ancestor| ancestor.class_id() == NodeClassId::HTMLSelectElement)
+}
+
 /// Whether `node` is inside an element that is laid out as a button, which a press activates rather than selects.
 fn is_inside_button(node: NodeRef) -> bool {
     shadow_including_inclusive_ancestors(node).any(|node| {
