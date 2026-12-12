@@ -25,6 +25,7 @@ use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 use crate::dom::hooks::encoding_parse_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::html::parser::utf16_view_from_ffi;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
@@ -49,23 +50,6 @@ pub(crate) fn document_base_url(document: &NodeCell) -> Url {
     // SAFETY: The document is live, and C++ calls on_url once, with a live URL, before it returns.
     unsafe { web_html_speculative_html_parser_document_base_url(document, (&raw mut result).cast(), on_url) };
     result.expect("a document has a base URL")
-}
-
-/// The code units of `view`, which the preload scanner lends for the call it passes `view` to.
-///
-/// # Safety
-///
-/// The view must name as many live code units as its length says.
-unsafe fn code_units_of<'a>(view: libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View) -> Utf16View<'a> {
-    if view.length == 0 {
-        Utf16View::Latin1(&[])
-    } else if !view.latin1.is_null() {
-        // SAFETY: Guaranteed by the caller.
-        Utf16View::Latin1(unsafe { ak::slice_from_raw_parts(view.latin1, view.length) })
-    } else {
-        // SAFETY: Guaranteed by the caller.
-        Utf16View::Utf16(unsafe { ak::slice_from_raw_parts(view.utf16, view.length) })
-    }
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
@@ -127,7 +111,7 @@ fn speculative_fetch(
     entry: &RustFfiPreloadScannerEntry,
 ) {
     // SAFETY: The preload scanner lends the entry for the call.
-    let url_view = unsafe { code_units_of(entry.url) };
+    let url_view = unsafe { utf16_view_from_ffi(entry.url) };
     if url_view.is_empty() {
         return;
     }
