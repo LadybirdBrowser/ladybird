@@ -21,6 +21,15 @@ use crate::css::style_value::{ContentPayload, CounterPayload};
 use ak::character_types::is_ascii_space;
 use std::sync::Arc;
 
+pub(crate) const PREDEFINED_SYMBOL_MARKER_END_SPACING: i64 = 5;
+// https://drafts.csswg.org/css-lists-3/#content-property
+// AD-HOC: CSS Lists calls for a space after the image. For compatibility, keep the gap fixed under zoom.
+pub(crate) const IMAGE_MARKER_END_SPACING: i64 = 7;
+
+pub(crate) fn marker_shows_list_style_image(style: ComputedValuesView<'_>) -> bool {
+    style.content_keyword_is_normal() && style.list_style_image_is_set()
+}
+
 /// What a list marker whose `content` is `normal` shows, resolved from the published records of the
 /// marker box and of the list item box it belongs to.
 pub(crate) enum MarkerContent<'a> {

@@ -13,13 +13,21 @@
         list-style-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Crect width='12' height='8' fill='green'/%3E%3C/svg%3E");
     }
 
+    .zoomed {
+        margin-right: 20px;
+        text-align: right;
+        zoom: 2;
+    }
+
     .inside {
         list-style-position: inside;
     }
 </style>
 <ul>
     <li>outside</li>
+    <li class="zoomed" dir="rtl">outside</li>
 </ul>
 <ul class="inside">
     <li>inside</li>
+    <li class="zoomed" dir="rtl">inside</li>
 </ul>
