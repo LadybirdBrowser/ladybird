@@ -507,10 +507,9 @@ pub(crate) fn place_child(
     fragment_arrival: Option<fragment_tree::RunRootFragment>,
 ) -> Option<fragment_tree::PlacedFragment> {
     let abspos_layout_inputs = placed_child.abspos_layout_inputs;
-    let containing_block = abspos_layout_inputs.as_ref().map_or_else(
-        || run.pass.in_flow_containing_block(node),
-        |inputs| inputs.containing_block,
-    );
+    let containing_block = abspos_layout_inputs
+        .as_ref()
+        .map_or_else(|| run.in_flow_containing_block(node), |inputs| inputs.containing_block);
     let pass = &run.pass;
     let placement = run_state::BoxPlacement {
         content_offset_in_containing_block: offset,
@@ -1494,6 +1493,7 @@ pub unsafe extern "C" fn document_host_set_layout_host_callbacks(
 
 #[derive(Clone)]
 pub(crate) struct FormattingContextRun<'pass> {
+    pub(super) last_in_flow_containing_block: std::cell::Cell<Option<(Node, Node)>>,
     pub(crate) state: &'pass RunState,
     pub(crate) box_: Node,
     pub(crate) pass: LayoutPass<'pass>,
@@ -1520,6 +1520,7 @@ impl<'pass> FormattingContextRun<'pass> {
             "the run of {box_:?} builds fragments where its mode does not, or the other way around"
         );
         Self {
+            last_in_flow_containing_block: Default::default(),
             state,
             box_,
             pass,
@@ -1529,6 +1530,23 @@ impl<'pass> FormattingContextRun<'pass> {
             fragmentainer: fragmentainer
                 .map(|space| fragmentation::Fragmentainer::new(space, state.fragmentainer_outcome())),
         }
+    }
+
+    /// Siblings share the ancestor walk. The tree and the styles that establish containing
+    /// blocks stay fixed during a run. Its root alone gets its containing block from the caller.
+    pub(crate) fn in_flow_containing_block(&self, node: Node) -> Node {
+        if node == self.state.root() {
+            return self.pass.in_flow_containing_block(node);
+        }
+        let parent = self.pass.parent(node);
+        if let Some((previous_parent, containing_block)) = self.last_in_flow_containing_block.get()
+            && previous_parent == parent
+        {
+            return containing_block;
+        }
+        let containing_block = self.pass.in_flow_containing_block(node);
+        self.last_in_flow_containing_block.set(Some((parent, containing_block)));
+        containing_block
     }
 
     pub(crate) fn collects_devtools_layout_data(&self) -> bool {
@@ -1546,6 +1564,7 @@ impl<'pass> FormattingContextRun<'pass> {
         'pass: 'view,
     {
         FormattingContextRun {
+            last_in_flow_containing_block: Default::default(),
             state: self.state,
             box_: self.box_,
             pass,
