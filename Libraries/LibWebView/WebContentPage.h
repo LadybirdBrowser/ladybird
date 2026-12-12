@@ -32,6 +32,7 @@
 #include <LibWebView/AuthenticatorManager.h>
 #include <LibWebView/BlobURLStore.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/Extension.h>
 #include <LibWebView/FileDownloader.h>
 #include <LibWebView/Forward.h>
 #include <LibWebView/OngoingNavigation.h>
@@ -110,19 +111,23 @@ public:
     // A navigation's source document as the UI process found it when it admitted the navigation: the page hosting it,
     // and what the UI process records of it.
     struct SourceOfNavigation {
-        NonnullRefPtr<WebContentPage> page;
+        Web::PageId page_id;
         NonnullRefPtr<Web::Fetch::Infrastructure::ClientContextSnapshot const> client_context;
         // https://html.spec.whatwg.org/multipage/browsers.html#active-sandboxing-flag-set
         Web::HTML::SandboxingFlagSet active_sandboxing_flag_set;
         Web::HTML::EmbedderPolicy embedder_policy;
-        // The browsing session and local file access of the process hosting the source.
+        // The browsing session, local file access and extension of the process hosting the source.
         WeakPtr<BrowsingSession> session;
         MayReadLocalFile may_read_local_file;
+        RefPtr<Extension> hosted_extension;
 
         // https://html.spec.whatwg.org/multipage/browsing-the-web.html#snapshotting-source-snapshot-params
         // allows downloading: false if sourceDocument's active sandboxing flag set has the sandboxed downloads browsing
         //                     context flag set; otherwise true
         bool allows_downloading() const { return !has_flag(active_sandboxing_flag_set, Web::HTML::SandboxingFlagSet::SandboxedDownloads); }
+
+        // Reports a violation of the source's policies to its page, if the page still hosts it.
+        void report_violation(Web::ContentSecurityPolicy::RemoteViolationDirective, u64 policy_index, URL::URL const&) const;
     };
     // A navigation a page asked the browser's UI to start, with the source the UI process verified it against.
     struct NavigationFromPage {

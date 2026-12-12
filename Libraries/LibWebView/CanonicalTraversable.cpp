@@ -2186,7 +2186,7 @@ void CanonicalTraversable::enqueue_history_operation(Web::HTML::CrossProcessId o
         [](auto const&) -> Web::HTML::NavigationSourceSnapshot const* { return nullptr; });
     if (source_snapshot_params && source_snapshot_params->fetch_client.has_value() && requesting_page) {
         source = WebContentPage::find_source_of_navigation(requesting_page->client(), *source_snapshot_params->fetch_client);
-        if (source.has_value() && &source->page->traversable() != this)
+        if (source.has_value() && source->client_context->top_level_traversable_id != id())
             source.clear();
     }
 

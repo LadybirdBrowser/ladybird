@@ -181,7 +181,9 @@ private:
     OngoingNavigation m_expected_ongoing_navigation;
     RefPtr<CanonicalSessionHistoryEntry> m_entry;
     RefPtr<WebContentPage> m_population_page;
-    RefPtr<WebContentPage> m_source_page;
+    // Whether the Hub found the source document's activation that the source snapshot claims.
+    bool m_source_snapshot_has_transient_activation { false };
+    Optional<Web::PageId> m_source_page_id;
     Optional<URL::Origin> m_source_origin;
     RefPtr<CanonicalDocumentState> m_document_state;
     RefPtr<CanonicalDocument> m_populated_document;
