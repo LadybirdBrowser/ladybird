@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+input, textarea { display: block; field-sizing: content; font: 16px monospace; }
+</style>
+<div id="container" style="width: 600px">
+    <input id="input" value="text">
+    <input id="primitive" style="appearance: none" value="text">
+    <textarea id="textarea">text</textarea>
+    <input id="stretched" style="width: 100%" value="text">
+</div>
+<div style="display: flex; flex-direction: column; width: 600px">
+    <input id="flex-item" value="text">
+</div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const width = id => document.getElementById(id).getBoundingClientRect().width;
+        const fits = id => width(id) < width("container") / 2;
+        for (const id of ["input", "primitive", "textarea"])
+            println(`${id} fits its text: ${fits(id)}`);
+        println(`a width of 100% still fills the container: ${width("stretched") >= width("container")}`);
+        println(`a stretched flex item still fills the container: ${width("flex-item") === width("container")}`);
+    });
+</script>
