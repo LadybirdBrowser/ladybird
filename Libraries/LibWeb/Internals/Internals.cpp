@@ -453,11 +453,6 @@ static void collect_garbage_from_the_outermost_event_loop_turn(MoveCells move_ce
     });
 }
 
-WebIDL::UnsignedLongLong Internals::discard_decoded_image_frames()
-{
-    return DOM::RustFFI::rust_bitmap_images_discard_all_discardable_frames();
-}
-
 void Internals::set_delay_before_decoding_images_smaller(WebIDL::UnsignedLong milliseconds)
 {
     DOM::RustFFI::rust_bitmap_images_set_delay_before_decoding_smaller_for_testing(true, milliseconds);

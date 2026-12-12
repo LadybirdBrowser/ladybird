@@ -863,12 +863,7 @@ pub unsafe extern "C" fn rust_bitmap_images_timer_fired() {
 
 /// For tests: discards the frame of every image that can be decoded again, in use or not, and answers how many it
 /// discarded.
-///
-/// # Safety
-///
-/// The call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_bitmap_images_discard_all_discardable_frames() -> usize {
+pub fn discard_all_discardable_frames(_: impl crate::stage::OnMainThread) -> usize {
     let images: Vec<_> = with_images(|images| images.discardable_frames.values().filter_map(Weak::upgrade).collect());
     for image in &images {
         image.discard_frame();
