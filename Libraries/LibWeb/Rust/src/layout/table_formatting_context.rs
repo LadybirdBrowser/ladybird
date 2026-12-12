@@ -2529,20 +2529,41 @@ impl<'pass> TableFormattingContext<'pass> {
                     + style.border_right_width()
                     + style.margin_right().to_px(basis)
             };
-            let mut contribution = outer(self.calculate_min_content_inline_size_of_caption(caption));
-            let width = style.width();
-            if width.is_length_percentage() && !width.contains_percentage() {
-                let mut preferred = width.to_px(basis);
-                if style.box_sizing() == box_sizing::BORDER_BOX {
-                    preferred = formatting_context::subtract_border_box_adjustment(
-                        preferred,
-                        style.border_left_width(),
-                        style.padding_left().to_px(basis),
-                        style.border_right_width(),
-                        style.padding_right().to_px(basis),
-                    );
+            // NB: The content inline size a fixed size of the caption gives it, if the size is fixed.
+            let fixed_content_size = |size: &ComputedSize| {
+                if !size.is_length_percentage() || size.contains_percentage() {
+                    return None;
                 }
-                contribution = contribution.max(outer(preferred));
+                let size = size.to_px(basis);
+                if style.box_sizing() != box_sizing::BORDER_BOX {
+                    return Some(size);
+                }
+                Some(formatting_context::subtract_border_box_adjustment(
+                    size,
+                    style.border_left_width(),
+                    style.padding_left().to_px(basis),
+                    style.border_right_width(),
+                    style.padding_right().to_px(basis),
+                ))
+            };
+            let min_content = self.calculate_min_content_inline_size_of_caption(caption);
+            let mut contribution = outer(min_content);
+            let width = style.width();
+            if let Some(mut preferred) = fixed_content_size(width) {
+                if let Some(max_width) = fixed_content_size(style.max_width()) {
+                    preferred = preferred.min(max_width);
+                }
+                let min_width = style.min_width();
+                if let Some(min_width) = fixed_content_size(min_width) {
+                    preferred = preferred.max(min_width);
+                } else if min_width.is_min_content() || min_width.is_fit_content() {
+                    preferred = preferred.max(min_content);
+                } else if min_width.is_max_content() {
+                    preferred = preferred.max(self.calculate_max_content_inline_size_of_caption(caption));
+                }
+                // https://drafts.csswg.org/css-sizing-3/#min-content-contribution
+                // NB: A caption with a fixed width contributes that width, as content wider than it overflows it.
+                contribution = outer(preferred);
             } else if width.is_max_content() {
                 contribution = contribution.max(outer(self.calculate_max_content_inline_size_of_caption(caption)));
             }
