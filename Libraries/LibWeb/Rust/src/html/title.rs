@@ -10,6 +10,7 @@ use core::cell::UnsafeCell;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::cssom_view::document_element;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::CreatedElementName;
@@ -27,6 +28,7 @@ use crate::dom::queries::descendant_text_content;
 use crate::dom::replace::replace;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::BorrowedString;
+use crate::html::html_element::the_html_element;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::strings::strip_and_collapse_ascii_whitespace;
 
@@ -118,11 +120,6 @@ fn first_child_where(node: NodeRef, predicate: impl Fn(NodeRef) -> bool) -> Opti
     core::iter::successors(node.first_child(), |child| child.next_sibling()).find(|&child| predicate(child))
 }
 
-/// https://dom.spec.whatwg.org/#document-element
-fn document_element(document: NodeRef) -> Option<NodeRef> {
-    first_child_where(document, NodeRef::is_element)
-}
-
 /// The first SVG title element that is a child of `element`, if any.
 fn first_svg_title_child(element: NodeRef) -> Option<NodeRef> {
     first_child_where(element, |child| child.class_id().is_a(NodeClassId::SVGTitleElement))
@@ -142,7 +139,7 @@ pub(crate) fn title_element(document: NodeRef) -> Option<NodeRef> {
 fn head_element(document: NodeRef) -> Option<NodeRef> {
     // The head element of a document is the first head element that is a child of the html element, if there is one,
     // or null otherwise.
-    let html = document_element(document).filter(|element| element.class_id().is_a(NodeClassId::HTMLHtmlElement))?;
+    let html = the_html_element(document)?;
     first_child_where(html, |child| child.class_id().is_a(NodeClassId::HTMLHeadElement))
 }
 
@@ -254,7 +251,7 @@ pub(crate) fn set_document_title(
 pub(crate) fn body_element(document: NodeRef) -> Option<NodeRef> {
     // The body element of a document is the first of the html element's children that is either a body element or a
     // frameset element, or null if there is no such element.
-    let html = document_element(document).filter(|element| element.class_id().is_a(NodeClassId::HTMLHtmlElement))?;
+    let html = the_html_element(document)?;
     first_child_where(html, is_body_or_frameset)
 }
 
