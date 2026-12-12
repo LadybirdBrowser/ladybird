@@ -141,6 +141,7 @@ pub unsafe extern "C" fn js_realm_initialize_host_defined_realm(
         create_global_this_value
             .as_ref()
             .map(|callback| callback as &dyn Fn(Gc<Realm>) -> Gc<Object>),
+        crate::runtime::realm::SharedArrayBufferBinding::Exposed,
     );
     completion_into_abi(result.map(|_| ()))
 }

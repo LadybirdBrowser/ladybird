@@ -4,6 +4,7 @@
     test(() => {
         // Without COOP + COEP a document is not cross-origin isolated, and its global has no SharedArrayBuffer.
         println("crossOriginIsolated: " + self.crossOriginIsolated);
+        println("Own SharedArrayBuffer property: " + Object.hasOwn(self, "SharedArrayBuffer"));
         println("typeof SharedArrayBuffer: " + typeof SharedArrayBuffer);
 
         // Serializing a SharedArrayBuffer throws when not cross-origin isolated. A shared WebAssembly memory still

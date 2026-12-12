@@ -1,3 +1,4 @@
 crossOriginIsolated: false
+Own SharedArrayBuffer property: false
 typeof SharedArrayBuffer: undefined
 SharedArrayBuffer serialization threw: DataCloneError

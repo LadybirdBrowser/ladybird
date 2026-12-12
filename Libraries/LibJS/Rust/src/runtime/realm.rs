@@ -31,6 +31,13 @@ use crate::runtime::realm_watchpoints::{DefaultArrayPrototypeChain, WatchedCondi
 use crate::runtime::shape::Shape;
 use crate::runtime::weak_map::WeakMap;
 
+/// Whether to install the global property for %SharedArrayBuffer%. The intrinsic itself is always available.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SharedArrayBufferBinding {
+    Exposed,
+    Hidden,
+}
+
 /// The parts of a realm the interpreter does not read.
 #[derive(Default)]
 pub struct RealmStorage {
@@ -201,7 +208,13 @@ impl Realm {
     ) -> ThrowCompletionOr<OwnedExecutionContext> {
         // 7. Let newContext be a new execution context.
         let new_context = OwnedExecutionContext::create(0, 0, 0);
-        Self::initialize_host_defined_realm_in(vm, &new_context, create_global_object, create_global_this_value)?;
+        Self::initialize_host_defined_realm_in(
+            vm,
+            &new_context,
+            create_global_object,
+            create_global_this_value,
+            SharedArrayBufferBinding::Exposed,
+        )?;
         Ok(new_context)
     }
 
@@ -213,6 +226,7 @@ impl Realm {
         new_context: &ExecutionContext,
         create_global_object: Option<&dyn Fn(Gc<Realm>) -> Gc<Object>>,
         create_global_this_value: Option<&dyn Fn(Gc<Realm>) -> Gc<Object>>,
+        shared_array_buffer: SharedArrayBufferBinding,
     ) -> ThrowCompletionOr<Gc<Realm>> {
         // 1. Let realm be a new Realm Record
         let realm = Realm::create(vm);
@@ -274,7 +288,7 @@ impl Realm {
         realm.set_global_environment(GlobalEnvironment::create(vm, global, this_value));
 
         // 18. Perform ? SetDefaultGlobalBindings(realm).
-        set_default_global_bindings(vm, realm);
+        set_default_global_bindings(vm, realm, shared_array_buffer);
 
         // 19. Create any host-defined global object properties on global.
         global.initialize(vm, realm);

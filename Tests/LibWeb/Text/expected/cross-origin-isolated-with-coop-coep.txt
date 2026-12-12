@@ -1,3 +1,4 @@
 crossOriginIsolated: true
+Own SharedArrayBuffer property: true
 typeof SharedArrayBuffer: function
 SharedArrayBuffer serialization threw: false

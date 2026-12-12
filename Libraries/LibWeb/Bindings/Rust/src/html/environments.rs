@@ -19,7 +19,7 @@ use ak::Utf16FlyString;
 
 use libjs_rust::api::{
     EmbedderCell, EmbedderClass, EmbedderValue, ExecutionContext, Gc, GcRefCell, Must, Object, OwnedExecutionContext,
-    Realm, ScriptOrModule, Trace, Vm, wrappable_of,
+    Realm, ScriptOrModule, SharedArrayBufferBinding, Trace, Vm, wrappable_of,
 };
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
@@ -453,13 +453,21 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     // 1. Perform InitializeHostDefinedRealm() with the provided customizations for creating the global object and the
     //    global this binding.
     // 2. Let realm execution context be the running JavaScript execution context.
-    let realm = Realm::initialize_host_defined_realm_in(
+    // OPTIMIZATION: Fold step 5 into SetDefaultGlobalBindings. Deleting SharedArrayBuffer afterwards would shift
+    //               the slots of subsequent global properties and make the JIT treat untouched globals as assigned.
+    let shared_array_buffer = if cross_origin_isolation_mode_is_none {
+        SharedArrayBufferBinding::Hidden
+    } else {
+        SharedArrayBufferBinding::Exposed
+    };
+    Realm::initialize_host_defined_realm_in(
         vm,
         new_context,
         Some(&create_global_object),
         global_this_window_proxy
             .is_some()
             .then_some(&create_global_this_value as &dyn Fn(Gc<Realm>) -> Gc<Object>),
+        shared_array_buffer,
     )
     .must();
 
@@ -467,18 +475,13 @@ pub unsafe extern "C" fn web_html_create_a_new_javascript_realm(
     assert_eq!(vm.pop_execution_context(), NonNull::from(new_context));
 
     // 4. Let realm be realm execution context's Realm component.
-
     // 5. If agent's agent cluster's cross-origin isolation mode is "none":
-    if cross_origin_isolation_mode_is_none {
-        // 1. Let global be realm's global object.
-        let global = realm.global_object();
-
-        // 2. Let status be ! global.[[Delete]]("SharedArrayBuffer").
-        let status = global.internal_delete(vm, &vm.names.SharedArrayBuffer).must();
-
-        // 3. Assert: status is true.
-        assert!(status);
-    }
+    //    1. Let global be realm's global object.
+    //    2. Let status be ! global.[[Delete]]("SharedArrayBuffer").
+    //    3. Assert: status is true.
+    // NB: No author script runs between installing the default bindings and this deletion, and the host does
+    //     not use the binding during initialization. Omitting it in step 1 leaves the same own properties in
+    //     the same order. The intrinsic remains available to WebAssembly.
 
     // 6. Return realm execution context.
     cell.as_non_null().cast()

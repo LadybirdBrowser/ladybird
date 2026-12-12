@@ -4,6 +4,7 @@
     test(() => {
         // A document served with COOP: same-origin and COEP: require-corp is cross-origin isolated.
         println("crossOriginIsolated: " + self.crossOriginIsolated);
+        println("Own SharedArrayBuffer property: " + Object.hasOwn(self, "SharedArrayBuffer"));
         println("typeof SharedArrayBuffer: " + typeof SharedArrayBuffer);
 
         // A SharedArrayBuffer can be serialized when cross-origin isolated.
