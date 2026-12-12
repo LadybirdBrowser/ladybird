@@ -15,6 +15,7 @@
 #include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/Position.h>
+#include <LibWeb/DOM/Range.h>
 #include <LibWeb/DOM/SelectionchangeEventDispatching.h>
 #include <LibWeb/DOM/StaticRange.h>
 #include <LibWeb/DOM/SubtreeInsertionScope.h>
@@ -265,7 +266,9 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
     auto& html_element = text_control_to_html_element();
     switch (step) {
     case DOM::RustFFI::TextControlStep::ScrollCursorIntoView:
-        scroll_cursor_into_view();
+        // NB: This flushes the cursor reveal an earlier edit left pending, so it brings the cursor into view around the
+        //     text control too.
+        reveal_cursor_if_pending();
         return;
     case DOM::RustFFI::TextControlStep::SelectionWasChanged:
         if (flag) {
@@ -412,6 +415,29 @@ void FormAssociatedTextControlElement::move_cursor(DOM::RustFFI::TextControlCare
         selection_was_changed(SelectionSource::UI);
 }
 
+// INTEROP: Other engines also bring the cursor into view in the scrolling boxes around the text control when the user
+//          edits it, as near as it takes and respecting their scroll padding.
+static void reveal_cursor_in_scrolling_boxes(HTMLElement& element, DOM::Text* text_node, WebIDL::UnsignedLong selection_end)
+{
+    // NB: A control that lost focus during the edit leaves the scrolling boxes to the control that took it.
+    if (!element.is_focused())
+        return;
+    if (!text_node || !text_node->is_connected())
+        return;
+    auto& document = text_node->document();
+    Layout::ForcedReadScope read { document };
+    auto offset = min<WebIDL::UnsignedLong>(selection_end, text_node->length());
+    auto cursor = DOM::Range::create(*text_node, offset, *text_node, offset);
+    // NB: A cursor on an empty line has no client rect to bring into view, and the text control already shows it.
+    bool cursor_has_rect = false;
+    DOM::RustFFI::rust_dom_range_client_rects(cursor.ptr(), &cursor_has_rect, [](void* has_rect, DOM::RustFFI::ClientRect) {
+        *static_cast<bool*>(has_rect) = true;
+    });
+    if (!cursor_has_rect)
+        return;
+    DOM::scroll_a_target_into_view(read, DOM::ScrollIntoViewTarget { cursor.ptr() }, DOM::Element::ScrollBehavior::Instant, DOM::Element::ScrollLogicalPosition::Nearest, DOM::Element::ScrollLogicalPosition::Nearest);
+}
+
 void FormAssociatedTextControlElement::reveal_cursor_after_edit()
 {
     // NB: Only the focused text control reveals its cursor in the rendering update, so a control that lost focus during
@@ -421,10 +447,22 @@ void FormAssociatedTextControlElement::reveal_cursor_after_edit()
         return;
     }
     scroll_cursor_into_view();
+    reveal_cursor_in_scrolling_boxes(text_control_to_html_element(), form_associated_element_to_text_node().ptr(), m_text_control_core.selection_end);
 }
 
 void FormAssociatedTextControlElement::reveal_cursor_if_pending()
 {
+    // NB: Only an edit leaves a cursor reveal pending.
+    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL))
+        return;
+    scroll_cursor_into_view();
+    reveal_cursor_in_scrolling_boxes(text_control_to_html_element(), form_associated_element_to_text_node().ptr(), m_text_control_core.selection_end);
+}
+
+void FormAssociatedTextControlElement::reveal_cursor_in_control_if_pending()
+{
+    // NB: A control losing focus is still the focused area while it does, so it reveals its cursor in itself only and
+    //     leaves the scrolling boxes around it to the control taking focus.
     if (has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_HAS_PENDING_CURSOR_REVEAL))
         scroll_cursor_into_view();
 }

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body {
+        margin: 0;
+    }
+
+    .spacer {
+        height: 300vh;
+    }
+</style>
+<div class="spacer"></div>
+<input id="target" type="text">
+<div class="spacer"></div>
+<script>
+    asyncTest(done => {
+        const target = document.getElementById("target");
+        target.focus();
+        target.addEventListener("keydown", event => {
+            event.preventDefault();
+            document.execCommand("insertText", false, "a");
+            // Moving the selection first flushes the reveal the edit left pending.
+            target.setSelectionRange(1, 1);
+        });
+
+        // An edit a keydown handler makes reveals the caret in the scroll containers around the input too, in the
+        // rendering update after it.
+        window.scrollTo(0, 500);
+        internals.sendKey(target, "B");
+        requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+                const rect = target.getBoundingClientRect();
+                println(`value: ${target.value}`);
+                println(`input in view: ${rect.top >= 0 && rect.top < window.innerHeight}`);
+                done();
+            });
+        });
+    });
+</script>

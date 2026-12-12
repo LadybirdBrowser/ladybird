@@ -1,1 +1,2 @@
-scrollY after typing: 500
+input in view: true
+input near the bottom edge: true
