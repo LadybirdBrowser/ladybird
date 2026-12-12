@@ -74,7 +74,7 @@ struct Checker<'a> {
     variables: Vec<Variable>,
     scopes: Vec<HashMap<String, Symbol>>,
     continuation_scopes: Vec<HashMap<String, ContinuationSymbol>>,
-    next_continuation_scope: u64,
+    next_continuation_id: u64,
     statements: Vec<Statement>,
     layouts: &'a HashMap<(Type, String), LayoutField>,
     aggregate_strides: &'a HashMap<Type, layout::LayoutValue>,
@@ -112,7 +112,7 @@ impl<'a> Checker<'a> {
             variables: Vec::new(),
             scopes: vec![HashMap::default()],
             continuation_scopes: Vec::new(),
-            next_continuation_scope: 0,
+            next_continuation_id: 0,
             statements: Vec::new(),
             layouts,
             aggregate_strides,
@@ -197,9 +197,16 @@ impl<'a> Checker<'a> {
         Ok(id)
     }
 
+    // Nested blocks drain their statements back out of the checker, so a statement index
+    // can name more than one continuation in the same handler.
+    fn fresh_continuation_id(&mut self) -> u64 {
+        let id = self.next_continuation_id;
+        self.next_continuation_id += 1;
+        id
+    }
+
     fn collect_continuations(&mut self, block: &ast::Block) -> Result<HashMap<String, ContinuationSymbol>, Diagnostic> {
-        let scope_id = self.next_continuation_scope;
-        self.next_continuation_scope += 1;
+        let scope_id = self.fresh_continuation_id();
         let mut continuations = HashMap::default();
         for statement in &block.statements {
             if let StatementKind::Continuation {
@@ -361,7 +368,7 @@ impl<'a> Checker<'a> {
         {
             return call.arguments[0].clone();
         }
-        let label = format!(".else_{name}_{}", self.statements.len());
+        let label = format!(".else_{name}_{}", self.fresh_continuation_id());
         self.statements.push(Statement::new(
             StatementKindIr::Continuation {
                 name: label.clone(),
@@ -1059,7 +1066,7 @@ impl<'a> Checker<'a> {
         });
         let (mut call, failure) = if structured_failure {
             let target = Value::new(
-                ValueKind::Label(format!(".fallible_{callee}_{}", self.statements.len())),
+                ValueKind::Label(format!(".fallible_{callee}_{}", self.fresh_continuation_id())),
                 Type::label(),
                 statement.span,
             );
