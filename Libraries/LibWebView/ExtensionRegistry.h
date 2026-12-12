@@ -40,6 +40,13 @@ struct ExtensionInstallPrompt {
     bool replaces_folder_copy { false };
 };
 
+// Why an extension could not be installed, or an installed one could not load: what the user is told, one short sentence
+// for a dialog, and the details, for the terminal.
+struct ExtensionError {
+    String message;
+    String detail;
+};
+
 // An extension that the user installed.
 struct InstalledExtension {
     String id;
@@ -118,14 +125,14 @@ public:
     // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes
     // those that the user removed, and the packages of installs that were never answered.
     Vector<String> prepare_installed_for_start(ProfileOwnership, Vector<String>& warnings);
-    ErrorOr<NonnullRefPtr<Extension>, String> load_installed(StringView id);
+    ErrorOr<NonnullRefPtr<Extension>, ExtensionError> load_installed(StringView id);
     // Copies the package at the path into the profile and checks it, for the user to accept or decline.
-    ErrorOr<ExtensionInstallPrompt, String> begin_install(StringView path);
+    ErrorOr<ExtensionInstallPrompt, ExtensionError> begin_install(StringView path);
     struct InstallAnswer {
         String id;
         InstalledExtensionChange change { InstalledExtensionChange::Nothing };
     };
-    ErrorOr<InstallAnswer, String> answer_install(u64 request_id, bool accepted);
+    ErrorOr<InstallAnswer, ExtensionError> answer_install(u64 request_id, bool accepted);
     Vector<InstalledExtension> installed() const;
     ErrorOr<InstalledExtensionChange, String> set_installed_enabled(StringView id, bool enabled);
     ErrorOr<InstalledExtensionChange, String> remove_installed(StringView id);

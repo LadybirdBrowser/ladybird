@@ -127,6 +127,94 @@ impl fmt::Display for LoadError {
     }
 }
 
+impl LoadError {
+    /// What the user is told of the error: one short sentence without paths or IDs, as the browser shows it in a
+    /// dialog. Display gives the details, for the terminal.
+    pub fn user_message(&self) -> &'static str {
+        match self {
+            Self::NotFound(_) => "The extension could not be found.",
+            Self::InvalidArchive(_) | Self::NoManifest => "The file is not an extension.",
+            Self::CorruptFile(_) | Self::InvalidManifest(_) | Self::InvalidLocale { .. } => "The extension is damaged.",
+            Self::MissingFile { .. } => "The extension is missing files.",
+            Self::FileTooLarge { .. } => "The extension has a file that is too large.",
+            Self::ContentScriptsTooLarge { .. } => "The extension is too large.",
+            Self::AlreadyLoaded(_) => "The extension is already running.",
+            Self::Uuid(_) => "Could not save the extension.",
+            Self::IdNotInstalled { .. } | Self::IdChanged { .. } => "The extension changed since it was added.",
+            Self::IdOfAnotherDirectory { .. } => "Another copy of this extension is in use.",
+        }
+    }
+}
+
+/// Why an extension could not be installed, or an installed one could not load.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InstallError {
+    /// Another browser owns the profile, which only that one installs to.
+    NotOwner,
+    /// The user picked a directory, not a packed extension.
+    NotAFile,
+    /// The file could not be read.
+    Unreadable(String),
+    /// The file is larger than the browser reads.
+    TooLarge,
+    /// The package or the installed extension does not load.
+    Load(LoadError),
+    /// The extension asks for more than the prompt can show.
+    TooMuchToShow(String),
+    /// No enabled extension with the ID is installed.
+    NotInstalled(String),
+    /// The profile could not be read or written.
+    Profile(String),
+}
+
+impl From<String> for InstallError {
+    fn from(message: String) -> Self {
+        Self::Profile(message)
+    }
+}
+
+impl From<LoadError> for InstallError {
+    fn from(error: LoadError) -> Self {
+        Self::Load(error)
+    }
+}
+
+impl fmt::Display for InstallError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NotOwner => formatter.write_str(
+                "Extensions can be installed only in the browser that owns this profile, not in one that runs next to it",
+            ),
+            Self::NotAFile => formatter.write_str("Only a packed extension, such as an .xpi file, can be installed"),
+            Self::Unreadable(path) => write!(formatter, "Could not read {path}"),
+            Self::TooLarge => write!(
+                formatter,
+                "The file is larger than {} MiB",
+                zip_archive::MAX_ARCHIVE_LENGTH / (1024 * 1024)
+            ),
+            Self::Load(error) => error.fmt(formatter),
+            Self::TooMuchToShow(message) | Self::Profile(message) => formatter.write_str(message),
+            Self::NotInstalled(id) => write!(formatter, "No enabled extension with the ID {id} is installed"),
+        }
+    }
+}
+
+impl InstallError {
+    /// What the user is told of the error, as LoadError::user_message() gives it.
+    pub fn user_message(&self) -> &'static str {
+        match self {
+            Self::NotOwner => "Ladybird is already running with this profile.",
+            Self::NotAFile => "Choose an extension file, not a folder.",
+            Self::Unreadable(_) => "Could not read the file.",
+            Self::TooLarge => "The file is too large.",
+            Self::Load(error) => error.user_message(),
+            Self::TooMuchToShow(_) => "The extension asks for too many permissions to list.",
+            Self::NotInstalled(_) => "The extension is not installed.",
+            Self::Profile(_) => "Could not save the extension.",
+        }
+    }
+}
+
 /// Which files of an extension a request may load.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -906,7 +994,7 @@ impl ExtensionRegistry {
             .cloned()
             .ok_or_else(|| format!("The extension with the ID {id} never loaded"))?;
         let (path, given_id) = match source {
-            LoadSource::Installed => return self.load_installed(id),
+            LoadSource::Installed => return self.load_installed(id).map_err(|error| error.to_string()),
             LoadSource::Directory { path, given_id } => (path, given_id),
         };
         let undeclared_id = match &given_id {
@@ -1011,12 +1099,12 @@ impl ExtensionRegistry {
     }
 
     /// Loads the installed extension with the ID from its package in the profile.
-    pub fn load_installed(&mut self, id: &str) -> Result<Extension, String> {
+    pub fn load_installed(&mut self, id: &str) -> Result<Extension, InstallError> {
         let extension = self
             .installed
             .find(id)
             .filter(|extension| extension.enabled && !extension.removed)
-            .ok_or_else(|| format!("No enabled extension with the ID {id} is installed"))?;
+            .ok_or_else(|| InstallError::NotInstalled(id.to_owned()))?;
         let path = self
             .installed
             .package_path(extension)
@@ -1025,9 +1113,7 @@ impl ExtensionRegistry {
         let first_load_pending = extension.first_load_pending;
         let previous_version = extension.previous_version.clone();
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
-        let mut loaded = self
-            .load_with(&path, UndeclaredId::Installed(id))
-            .map_err(|error| error.to_string())?;
+        let mut loaded = self.load_with(&path, UndeclaredId::Installed(id))?;
         self.loaded_installed.insert(id.to_owned(), update_time);
         // NB: Only the list tells an installed extension that it is new or updated, not a UUID that is bound as it
         //     loads, so that one that loads again, as runtime.reload() asks, is not told again.
@@ -1048,28 +1134,23 @@ impl ExtensionRegistry {
     /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
     /// the request ID that answer_install() takes, and what to ask the user. Nothing is installed or loaded until the
     /// user accepts.
-    pub fn begin_install(&mut self, source: &Path) -> Result<(u64, InstallPrompt), String> {
+    pub fn begin_install(&mut self, source: &Path) -> Result<(u64, InstallPrompt), InstallError> {
         // NB: A package that waits for the user's answer is deleted when the browser that owns the profile starts, so
         //     another browser of the profile would lose it.
         if self.ownership != ProfileOwnership::Owner {
-            return Err(
-                "Extensions can be installed only in the browser that owns this profile, not in one that runs next to it"
-                    .to_owned(),
-            );
+            return Err(InstallError::NotOwner);
         }
         if source.is_dir() {
-            return Err("Only a packed extension, such as an .xpi file, can be installed".to_owned());
+            return Err(InstallError::NotAFile);
         }
         // NB: The user picked the file, so a symbolic link to it is followed. Only the file it leads to is read, under
         //     the same rules as any other.
-        let source = &std::fs::canonicalize(source).map_err(|_| format!("Could not read {}", source.display()))?;
+        let source =
+            &std::fs::canonicalize(source).map_err(|_| InstallError::Unreadable(source.display().to_string()))?;
         let package =
             resource_path::read_at_most(source, zip_archive::MAX_ARCHIVE_LENGTH).map_err(|error| match error {
-                ResourcePathError::TooLarge => format!(
-                    "The file is larger than {} MiB",
-                    zip_archive::MAX_ARCHIVE_LENGTH / (1024 * 1024)
-                ),
-                _ => format!("Could not read {}", source.display()),
+                ResourcePathError::TooLarge => InstallError::TooLarge,
+                _ => InstallError::Unreadable(source.display().to_string()),
             })?;
         installed::judge_package(&package)?;
         let staged_package = self.installed.stage_package(&package)?;
@@ -1101,20 +1182,19 @@ impl ExtensionRegistry {
     // bound for it yet.
     // The UUID that the extension will have is given too, as the one that an update keeps, or a new one that is kept
     // only once the user accepts.
-    fn check_staged_package(&self, staged_package: &Path) -> Result<(InstallPrompt, String), String> {
+    fn check_staged_package(&self, staged_package: &Path) -> Result<(InstallPrompt, String), InstallError> {
         let given_id = new_undeclared_id();
-        let load_staged = |uuid: Option<(&str, &str)>| -> Result<Extension, String> {
+        let load_staged = |uuid: Option<(&str, &str)>| -> Result<Extension, InstallError> {
             let mut uuids_in_memory = ExtensionUuids::load(None)?;
             if let Some((id, uuid)) = uuid {
                 uuids_in_memory.pin(id, uuid)?;
             }
-            Extension::load(
+            Ok(Extension::load(
                 staged_package,
                 &mut uuids_in_memory,
                 &self.ui_locale,
                 UndeclaredId::Given(&given_id),
-            )
-            .map_err(|error| error.to_string())
+            )?)
         };
         let id = load_staged(None)?.id;
         // NB: Only a package that declares its ID updates an installed extension. One that the user removed while it
@@ -1137,7 +1217,9 @@ impl ExtensionRegistry {
                 replaces_folder_copy = true;
                 generate_uuid()
             }
-            Err(UuidError::BoundMeanwhile(message) | UuidError::Write(message)) => return Err(message),
+            Err(UuidError::BoundMeanwhile(message) | UuidError::Write(message)) => {
+                return Err(InstallError::Profile(message));
+            }
         };
         // NB: What the prompt shows is localized as the extension will be, as a message may name its UUID.
         let extension = load_staged(Some((&id, &uuid)))?;
@@ -1146,7 +1228,8 @@ impl ExtensionRegistry {
             extension.display_name(),
             &extension.manifest,
             installed.filter(|installed| !installed.removed),
-        )?;
+        )
+        .map_err(InstallError::TooMuchToShow)?;
         prompt.replaces_folder_copy = replaces_folder_copy;
         Ok((prompt, uuid))
     }
@@ -1170,7 +1253,7 @@ impl ExtensionRegistry {
         request: u64,
         accepted: bool,
         now: u64,
-    ) -> Result<Option<(String, InstalledChange)>, String> {
+    ) -> Result<Option<(String, InstalledChange)>, InstallError> {
         let Some(pending) = self.pending_installs.remove(&request) else {
             return Ok(None);
         };
@@ -1187,11 +1270,11 @@ impl ExtensionRegistry {
         }
         if self.install_state(&pending.prompt.id) != expected {
             std::fs::remove_file(&pending.staged_package).ok();
-            return Err(format!(
+            return Err(InstallError::Profile(format!(
                 "{} was installed, updated or loaded meanwhile, so it was not changed. Install it again to see what it \
                  asks for now",
                 pending.prompt.name
-            ));
+            )));
         }
         if pending.prompt.replaces_folder_copy {
             let id = pending.prompt.id.clone();
@@ -1205,7 +1288,7 @@ impl ExtensionRegistry {
             }
             if let Err(error) = forget_with(&mut self.uuids, self.storage_root.as_ref(), &id, None) {
                 std::fs::remove_file(&pending.staged_package).ok();
-                return Err(error);
+                return Err(error.into());
             }
             self.load_sources.remove(&id);
         }
@@ -1213,7 +1296,7 @@ impl ExtensionRegistry {
             Ok((_, path)) => path,
             Err(error) => {
                 std::fs::remove_file(&pending.staged_package).ok();
-                return Err(error);
+                return Err(error.into());
             }
         };
         let id = pending.prompt.id;
@@ -2303,7 +2386,7 @@ mod tests {
 
         let mut restarted = profile_registry(&profile);
         let error = restarted.load_installed(&id).unwrap_err();
-        assert!(error.contains("other@example.com"), "{error}");
+        assert!(error.to_string().contains("other@example.com"), "{error}");
         // The other extension's ID is bound to nothing, so it still loads from where it is developed.
         let development = extension_directory(other);
         assert_eq!(restarted.load(&development.path).unwrap().id, "other@example.com");
@@ -2650,12 +2733,96 @@ mod tests {
                 r#"{ "manifest_version": 2, "name": "T" }"#,
             ))
             .unwrap_err();
-        assert!(error.starts_with("Invalid manifest.json"), "{error}");
+        assert!(error.to_string().starts_with("Invalid manifest.json"), "{error}");
         assert!(registry.begin_install(&downloads.path).is_err());
         std::fs::write(downloads.path.join("junk.xpi"), "not a zip").unwrap();
         assert!(registry.begin_install(&downloads.path.join("junk.xpi")).is_err());
         let packages = profile.path.join("Extensions").join(installed::PACKAGES_DIRECTORY_NAME);
         assert_eq!(std::fs::read_dir(packages).unwrap().count(), 0);
+    }
+
+    // A message that the user is told is one short sentence, without paths, IDs or flags.
+    fn assert_is_user_message(message: &str) {
+        assert!(message.len() <= 200, "{message}");
+        assert!(message.ends_with('.'), "{message}");
+        assert_eq!(message.matches(". ").count(), 0, "{message}");
+        for word in ["ID", "UUID", "manifest", "/", "--", "{", "\\"] {
+            assert!(!message.contains(word), "{message}");
+        }
+    }
+
+    #[test]
+    fn every_load_error_has_a_short_message_for_the_user() {
+        let key_and_path = || {
+            (
+                "background.page".to_owned(),
+                "/very/long/path/to/background.html".to_owned(),
+            )
+        };
+        let errors = [
+            LoadError::NotFound("/a/path".to_owned()),
+            LoadError::InvalidArchive(ArchiveError::Invalid("bad")),
+            LoadError::NoManifest,
+            LoadError::CorruptFile("a.js".to_owned()),
+            LoadError::InvalidManifest(ManifestError::new("name", "Expected a string")),
+            LoadError::InvalidLocale {
+                path: "_locales/en/messages.json".to_owned(),
+                message: "bad".to_owned(),
+            },
+            LoadError::MissingFile {
+                key: key_and_path().0,
+                path: key_and_path().1,
+            },
+            LoadError::FileTooLarge {
+                key: key_and_path().0,
+                path: key_and_path().1,
+            },
+            LoadError::ContentScriptsTooLarge {
+                key: key_and_path().0,
+                path: key_and_path().1,
+            },
+            LoadError::AlreadyLoaded("a@example.org".to_owned()),
+            LoadError::Uuid("Could not write /a/uuids.json".to_owned()),
+            LoadError::IdNotInstalled {
+                installed_id: "a@example.org".to_owned(),
+                id: "b@example.org".to_owned(),
+            },
+            LoadError::IdChanged {
+                previous_id: "a@example.org".to_owned(),
+                id: "b@example.org".to_owned(),
+            },
+            LoadError::IdOfAnotherDirectory {
+                id: "a@example.org".to_owned(),
+                bound_directory: "/a".to_owned(),
+                directory: "/b".to_owned(),
+            },
+        ];
+        for error in &errors {
+            assert_is_user_message(error.user_message());
+            assert!(!error.to_string().is_empty());
+        }
+    }
+
+    #[test]
+    fn every_install_error_has_a_short_message_for_the_user() {
+        let errors = [
+            InstallError::NotOwner,
+            InstallError::NotAFile,
+            InstallError::Unreadable("/a/path.xpi".to_owned()),
+            InstallError::TooLarge,
+            InstallError::Load(LoadError::NoManifest),
+            InstallError::TooMuchToShow("Too many".to_owned()),
+            InstallError::NotInstalled("a@example.org".to_owned()),
+            InstallError::Profile("Could not write /a/installed.json".to_owned()),
+        ];
+        for error in &errors {
+            assert_is_user_message(error.user_message());
+            assert!(!error.to_string().is_empty());
+        }
+        assert_eq!(
+            InstallError::Load(LoadError::NoManifest).user_message(),
+            LoadError::NoManifest.user_message()
+        );
     }
 
     #[test]

@@ -103,10 +103,20 @@ Vector<String> ExtensionRegistry::prepare_installed_for_start(ProfileOwnership o
     return move(lists.ids);
 }
 
-ErrorOr<NonnullRefPtr<Extension>, String> ExtensionRegistry::load_installed(StringView id)
+static void set_error_message(void* context, FFI::FfiBytes message)
 {
-    String error;
-    auto* ffi_extension = FFI::web_extensions_registry_load_installed(m_registry, bytes_of(id), &error, set_error);
+    set_error(&static_cast<ExtensionError*>(context)->message, message);
+}
+
+static void set_error_detail(void* context, FFI::FfiBytes detail)
+{
+    set_error(&static_cast<ExtensionError*>(context)->detail, detail);
+}
+
+ErrorOr<NonnullRefPtr<Extension>, ExtensionError> ExtensionRegistry::load_installed(StringView id)
+{
+    ExtensionError error;
+    auto* ffi_extension = FFI::web_extensions_registry_load_installed(m_registry, bytes_of(id), &error, set_error_message, set_error_detail);
     if (!ffi_extension)
         return error;
 
@@ -127,11 +137,11 @@ static Vector<String> strings_of(JsonObject const& object, StringView key)
     return strings;
 }
 
-ErrorOr<ExtensionInstallPrompt, String> ExtensionRegistry::begin_install(StringView path)
+ErrorOr<ExtensionInstallPrompt, ExtensionError> ExtensionRegistry::begin_install(StringView path)
 {
     struct Answer {
+        ExtensionError error;
         Optional<String> prompt;
-        String error;
     } answer;
     FFI::web_extensions_registry_begin_install(
         m_registry, bytes_of(path), &answer,
@@ -140,7 +150,8 @@ ErrorOr<ExtensionInstallPrompt, String> ExtensionRegistry::begin_install(StringV
             set_error(&text, prompt);
             static_cast<Answer*>(context)->prompt = move(text);
         },
-        [](void* context, FFI::FfiBytes error) { set_error(&static_cast<Answer*>(context)->error, error); });
+        [](void* context, FFI::FfiBytes message) { set_error_message(&static_cast<Answer*>(context)->error, message); },
+        [](void* context, FFI::FfiBytes detail) { set_error_detail(&static_cast<Answer*>(context)->error, detail); });
     if (!answer.prompt.has_value())
         return answer.error;
 
@@ -182,18 +193,21 @@ static ErrorOr<InstalledExtensionChange, String> change_of(FFI::FfiInstalledChan
     VERIFY_NOT_REACHED();
 }
 
-ErrorOr<ExtensionRegistry::InstallAnswer, String> ExtensionRegistry::answer_install(u64 request_id, bool accepted)
+ErrorOr<ExtensionRegistry::InstallAnswer, ExtensionError> ExtensionRegistry::answer_install(u64 request_id, bool accepted)
 {
     struct Answer {
         String id;
-        String error;
+        ExtensionError error;
     } answer;
     auto now = static_cast<u64>(UnixDateTime::now().milliseconds_since_epoch());
     auto change = FFI::web_extensions_registry_answer_install(
         m_registry, request_id, accepted, now, &answer,
         [](void* context, FFI::FfiBytes id) { set_error(&static_cast<Answer*>(context)->id, id); },
-        [](void* context, FFI::FfiBytes error) { set_error(&static_cast<Answer*>(context)->error, error); });
-    return InstallAnswer { move(answer.id), TRY(change_of(change, move(answer.error))) };
+        [](void* context, FFI::FfiBytes message) { set_error_message(&static_cast<Answer*>(context)->error, message); },
+        [](void* context, FFI::FfiBytes detail) { set_error_detail(&static_cast<Answer*>(context)->error, detail); });
+    if (change == FFI::FfiInstalledChange::Failed)
+        return move(answer.error);
+    return InstallAnswer { move(answer.id), MUST(change_of(change, {})) };
 }
 
 Vector<InstalledExtension> ExtensionRegistry::installed() const
