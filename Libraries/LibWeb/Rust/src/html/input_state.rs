@@ -261,14 +261,10 @@ pub(crate) fn facts(type_state: u8) -> u32 {
     ladybird_input_type_facts[usize::from(type_state)]
 }
 
-fn empty_string() -> ak::Utf16String {
-    ak::Utf16String::from_ascii(b"")
-}
-
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none.
 fn value_attribute(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String {
     attribute_in_no_namespace(as_element(main_thread, input), "value")
-        .map_or_else(empty_string, StringField::to_utf16_string)
+        .map_or_else(ak::Utf16String::default, StringField::to_utf16_string)
 }
 
 /// The value of the value content attribute of `input` in no namespace, or the empty string where it has none, as
@@ -287,7 +283,7 @@ fn value_and_checked_attributes(main_thread: &MainThread<'_>, input: NodeRef) ->
         }
     }
     (
-        value.map_or_else(empty_string, StringField::to_utf16_string),
+        value.map_or_else(ak::Utf16String::default, StringField::to_utf16_string),
         has_checked_attribute,
     )
 }
@@ -306,7 +302,7 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf
     if facts & INPUT_FACT_VALUE_MODE_FILENAME != 0 {
         // On getting, return the string "C:\fakepath\" followed by the name of the first file in the list of selected
         // files, if any, or the empty string if the list is empty.
-        return hooks::input_string(main_thread, input, InputString::Filename, empty_string());
+        return hooks::input_string(main_thread, input, InputString::Filename, ak::Utf16String::default());
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
@@ -396,14 +392,14 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     // If the user agent provides a user interface for selecting a number, then the value must be set to the best
     // representation of the number representing the user's selection as a floating-point number.
     let core = text_control_core(&input);
-    let old_value = core.replace_value(empty_string());
+    let old_value = core.replace_value(ak::Utf16String::default());
     let type_state = type_state(input);
     let new_value = if type_state == INPUT_TYPE_STATE_NUMBER {
         match parse_floating_point_number(&value.to_utf16()) {
             Some(parsed) if parsed.is_finite() => {
                 ak::Utf16String::from_ascii(input::convert_number_to_string(type_state, parsed).as_bytes())
             }
-            _ => empty_string(),
+            _ => ak::Utf16String::default(),
         }
     } else {
         sanitize_value(main_thread, input, value)
@@ -630,7 +626,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     core.set(TEXT_CONTROL_DIRTY_VALUE, false);
 
     // set the value of the element to an empty string,
-    let old_value = core.replace_value(empty_string());
+    let old_value = core.replace_value(ak::Utf16String::default());
 
     // set the checkedness of the element to true if the element has a checked content attribute and false if it does
     // not,

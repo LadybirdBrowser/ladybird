@@ -31,8 +31,8 @@ use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
-use crate::dom::strings::BorrowedString;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::strings::{BorrowedString, units_start_with_ascii};
 use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::attr_associated::get_the_attr_associated_element;
@@ -217,10 +217,7 @@ const COMMAND_KEYWORDS: [&str; 6] = [
 /// Whether `value` is a custom command keyword: a string that starts with "--".
 /// https://html.spec.whatwg.org/multipage/form-elements.html#attr-button-command-custom
 fn is_custom_command_keyword(value: Utf16StringUnits<'_>) -> bool {
-    match value {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.starts_with(b"--"),
-        Utf16StringUnits::Utf16(units) => units.starts_with(&[u16::from(b'-'), u16::from(b'-')]),
-    }
+    units_start_with_ascii(value, "--")
 }
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-button-command

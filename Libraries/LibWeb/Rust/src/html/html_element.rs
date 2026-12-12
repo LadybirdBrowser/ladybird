@@ -121,13 +121,6 @@ fn attribute_units<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: 
     attribute(as_element(main_thread, element), name).map(|value| value.units())
 }
 
-fn is_empty(value: Utf16StringUnits<'_>) -> bool {
-    match value {
-        Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => units.is_empty(),
-        Utf16StringUnits::Utf16(units) => units.is_empty(),
-    }
-}
-
 /// Sets the attribute of `element` whose local name is `name` to `value`.
 fn set_attribute_value(main_thread: &mut MainThread<'_>, element: NodeRef, name: &str, value: ak::Utf16String) {
     let local_name = ak::Utf16FlyString::from_utf8(name);
@@ -174,7 +167,7 @@ pub(crate) fn translation_mode(main_thread: &MainThread<'_>, element: NodeRef) -
         //       ASCII-case-insensitive match for "yes".
         let translate = attribute_units(main_thread, current, "translate");
         if let Some(translate) = translate {
-            if is_empty(translate) || equals_ignoring_case(translate, "yes") {
+            if translate.is_empty() || equals_ignoring_case(translate, "yes") {
                 return TranslationMode::TranslateEnabled;
             }
 
@@ -262,7 +255,7 @@ pub(crate) fn set_hidden(main_thread: &mut MainThread<'_>, this: NodeRef, given_
                 return;
             }
             // 3. Otherwise, if the given value is the empty string, then remove the hidden attribute.
-            if is_empty(string.as_units()) {
+            if string.as_units().is_empty() {
                 remove_attribute(main_thread, this, "hidden");
                 return;
             }
@@ -362,7 +355,7 @@ pub(crate) fn spellcheck(main_thread: &mut MainThread<'_>, this: NodeRef) -> boo
 
         // The spellcheck IDL attribute, on getting, must return true if the element's spellcheck content attribute is
         // in the True state,
-        if spellcheck.is_some_and(|value| equals_ignoring_case(value, "true") || is_empty(value)) {
+        if spellcheck.is_some_and(|value| equals_ignoring_case(value, "true") || value.is_empty()) {
             return true;
         }
 
@@ -445,7 +438,7 @@ fn own_autocapitalization_hint(main_thread: &MainThread<'_>, element: NodeRef) -
     // To compute the own autocapitalization hint of an element element, run the following steps:
     // 1. If the autocapitalize content attribute is present on element, and its value is not the empty string, return
     //    the state of the attribute.
-    if let Some(value) = attribute_units(main_thread, element, "autocapitalize").filter(|value| !is_empty(*value)) {
+    if let Some(value) = attribute_units(main_thread, element, "autocapitalize").filter(|value| !value.is_empty()) {
         if equals_ignoring_case(value, "off") || equals_ignoring_case(value, "none") {
             return AutocapitalizationHint::None;
         }
