@@ -510,13 +510,20 @@ impl MatchPattern {
     }
 
     /// The text of the pattern with the path "/*": the pattern of the URLs that it grants as a host permission, which
-    /// does not look at the path. The text of a pattern that is not valid stays as it is.
+    /// does not look at the path. The text of a pattern that is not valid stays as it is. A port is written without
+    /// leading zeros, so that a pattern of the longest length with those still parses with the path.
     pub fn with_every_path(pattern: &str) -> String {
         let Some((scheme, rest)) = pattern.split_once("://") else {
             return pattern.to_owned();
         };
-        let host = rest.split_once('/').map_or(rest, |(host, _)| host);
-        format!("{scheme}://{host}/*")
+        let authority = rest.split_once('/').map_or(rest, |(authority, _)| authority);
+        match split_port(authority) {
+            Ok((host, Some(port))) if port != "*" => match parse_port(port) {
+                Ok(Some(port)) => format!("{scheme}://{host}:{port}/*"),
+                _ => format!("{scheme}://{authority}/*"),
+            },
+            _ => format!("{scheme}://{authority}/*"),
+        }
     }
 }
 
@@ -655,6 +662,18 @@ mod tests {
         );
         assert_eq!(MatchPattern::with_every_path("file:///home/*"), "file:///*");
         assert_eq!(MatchPattern::with_every_path("<all_urls>"), "<all_urls>");
+    }
+
+    #[test]
+    fn a_port_with_leading_zeros_is_written_without_them() {
+        let prefix = "https://a.example:";
+        let zeros = "0".repeat(MAX_MATCH_PATTERN_LENGTH - prefix.len() - "443/".len());
+        let pattern = format!("{prefix}{zeros}443/");
+        assert_eq!(pattern.len(), MAX_MATCH_PATTERN_LENGTH);
+        assert!(MatchPattern::parse(&pattern).is_ok());
+        let expanded = MatchPattern::with_every_path(&pattern);
+        assert_eq!(expanded, "https://a.example:443/*");
+        assert!(MatchPattern::parse(&expanded).is_ok());
     }
 
     #[test]
