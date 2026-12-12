@@ -460,7 +460,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
 
     /// The InputEventsTarget of the document for `for_node`, as Document::active_input_events_target() gives it.
     fn active_input_events_target(&mut self, for_node: NodeRef) -> Option<InputEventsTarget> {
-        let focused_area = focused_area(self.main_thread, self.document)?;
+        let focused_area = focused_area(self.document)?;
         let is_within_focused_area = is_shadow_including_inclusive_descendant_of(for_node, focused_area);
         let text_control = InputEventsTarget {
             kind: InputEventsTargetKind::TextControl,
@@ -679,7 +679,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         if let Some(focus_candidate) = focus_candidate {
             // NB: A press in a control that has the focus already is no new focus, but the user interacts with the control
             //     as much as with one that they move to, which a request with conditional mediation waits for.
-            let was_focused_before = focused_area(self.main_thread, self.document) == Some(focus_candidate);
+            let was_focused_before = focused_area(self.document) == Some(focus_candidate);
             self.focus(focus_candidate, FocusTrigger::Click);
             if was_focused_before && is_text_control(&focus_candidate) {
                 hooks::focus_action(
@@ -701,15 +701,13 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         // INTEROP: Other engines move it to the node under a press that leaves the focus on the viewport, so that sequential
         //          navigation goes on from there. When an area has the focus, sequential navigation goes on from that area.
         // NB: The focus is checked after the focusing steps, since a blur handler may have focused another area.
-        let focus_is_on_viewport = focused_area(self.main_thread, self.document)
-            .is_none_or(|area| area.class_id().is_a(NodeClassId::Document));
-        hooks::focus_action(
-            self.main_thread,
-            self.document,
-            FocusAction::MoveSequentialFocusNavigationStartingPoint,
-            editable_hit_node_before_focus.filter(|_| focus_is_on_viewport),
-            0,
-        );
+        let focus_is_on_viewport =
+            focused_area(self.document).is_none_or(|area| area.class_id().is_a(NodeClassId::Document));
+        self.document
+            .document_core()
+            .set_sequential_focus_navigation_starting_point(
+                editable_hit_node_before_focus.filter(|_| focus_is_on_viewport),
+            );
 
         self.caret_position_for_mouse_selection(point, editable_hit_node_before_focus, editing_host_before_focus)
     }
@@ -732,7 +730,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         //     tree. Constrain the hit test to that text so padding clicks snap to its closest caret position.
         let mut caret = None;
         let mut caret_is_in_focused_text_control = false;
-        if let Some(text_control) = focused_area(self.main_thread, self.document).filter(is_text_control)
+        if let Some(text_control) = focused_area(self.document).filter(is_text_control)
             && let Some(hit_node) = editable_hit_node_before_focus
             && is_shadow_including_inclusive_descendant_of(hit_node, text_control)
             && let Some(selection_scope) = text_node(&text_control)

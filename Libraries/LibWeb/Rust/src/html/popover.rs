@@ -683,7 +683,7 @@ pub(crate) fn show_popover(
 
     // 17. Let originallyFocusedElement be document's focused area of the document's DOM anchor.
     // NB: A null focused area represents viewport focus.
-    let originally_focused_element = focus::focused_area(main_thread, document).unwrap_or(document);
+    let originally_focused_element = focus::focused_area(document).unwrap_or(document);
 
     // 18. Add an element to the top layer given element.
     top_layer::add_an_element_to_the_top_layer(main_thread, element);
@@ -987,7 +987,7 @@ pub(crate) fn hide_popover(
         // 2. If focusPreviousElement is true and document's focused area of the document's DOM anchor is a
         //    shadow-including inclusive descendant of element, then run the focusing steps for
         //    previouslyFocusedElement; the viewport should not be scrolled by doing this step.
-        let focused_element = focus::focused_area(main_thread, document);
+        let focused_element = focus::focused_area(document);
         if focus_previous_element == FocusPreviousElement::Yes
             && focused_element.is_some_and(|focused| is_shadow_including_inclusive_descendant_of(focused, element))
         {

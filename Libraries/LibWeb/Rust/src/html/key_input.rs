@@ -2467,7 +2467,7 @@ impl KeyInput<'_, '_> {
         let focused_area = if !is_key(key, KeyCode::Key_Space) || self.state.active_document() == Some(document) {
             self.state.focused_area()
         } else {
-            focused_area(self.main_thread, document)
+            focused_area(document)
         };
         let Some(scroll) = key_scroll(key, modifiers, focused_area) else {
             return EventResult::Accepted;

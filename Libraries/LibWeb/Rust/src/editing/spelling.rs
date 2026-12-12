@@ -379,7 +379,7 @@ fn is_checked_now(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
     if !is_input(editable) {
         return true;
     }
-    let Some(focused_area) = focused_area(main_thread, text.document()) else {
+    let Some(focused_area) = focused_area(text.document()) else {
         return false;
     };
     checkable_editable_for(main_thread, focused_area) == Some(editable)

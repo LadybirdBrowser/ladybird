@@ -92,7 +92,7 @@ fn child_at_index(node: NodeRef, index: u32) -> Option<NodeRef> {
 }
 
 /// The node after `node` in tree order that does not leave `stay_within`, as DOM::Node::next_in_pre_order() walks.
-fn next_in_pre_order(node: NodeRef, stay_within: NodeRef) -> Option<NodeRef> {
+pub(crate) fn next_in_pre_order(node: NodeRef, stay_within: NodeRef) -> Option<NodeRef> {
     if let Some(first_child) = node.first_child() {
         return Some(first_child);
     }
@@ -464,7 +464,7 @@ pub(crate) fn document_recording_facts(
 ) -> DocumentRecordingFacts {
     // SAFETY: The document is live.
     let document = unsafe { NodeRef::from_cell(document, main_thread) };
-    let focused_area = focused_area(main_thread, document);
+    let focused_area = focused_area(document);
     let reads = HighlightReads {
         main_thread,
         host,

@@ -1114,12 +1114,9 @@ void Document::visit_edges(Cell::Visitor& visitor)
     if (m_fallback_svg_favicon.has_value())
         visitor.visit(m_fallback_svg_favicon->image);
     visitor.visit(m_browsing_context);
-    visitor.visit(m_focused_area);
-    visitor.visit(m_sequential_focus_navigation_starting_point);
     visitor.visit(m_active_element);
     visitor.visit(m_focus_visibility_request_target);
     visitor.visit(m_target_element);
-    visitor.visit(m_autofocus_candidates);
     visitor.visit(m_accessibility_focus_target);
     visitor.visit(m_implementation);
     visitor.visit(m_fragment_directive);
@@ -3949,48 +3946,38 @@ void Document::update_active_element()
     set_active_element(calculate_active_element(*this));
 }
 
-// Both sides of a change of the focused area republish whether the nodes of a text control's shadow tree sit in the
-// focused text control.
-static void publish_focused_text_control_nodes(GC::Ptr<Node> area, bool is_focused)
+void Document::set_focused_area(GC::Ptr<Node> node)
 {
-    auto* element = as_if<Element>(area.ptr());
-    if (!element || !is<HTML::FormAssociatedTextControlElement>(*element))
-        return;
-    auto shadow_root = element->shadow_root();
-    if (!shadow_root || !shadow_root->is_user_agent_internal())
-        return;
-    shadow_root->for_each_in_inclusive_subtree([is_focused](Node& node) {
-        RustFFI::rust_html_publish_is_in_focused_text_control(&node, is_focused);
-        return TraversalDecision::Continue;
-    });
+    RustFFI::rust_html_set_focused_area(this, node.ptr());
 }
 
-void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses invalidate_focus_pseudo_classes)
+// NB: What setting the focused area asks of C++, see Rust/src/html/focus.rs.
+void Document::will_change_focused_area()
 {
-    if (m_focused_area == node)
-        return;
-
     page().invalidate_compositor_keyboard_scroll_state_for_document(*this);
     if (auto navigable = this->navigable())
         navigable->event_handler().cancel_keyboard_activation();
-    if (node)
-        m_sequential_focus_navigation_starting_point = nullptr;
+}
 
-    GC::Ptr old_focused_area = m_focused_area;
+void RustFFI::web_dom_document_will_change_focused_area(Node* document)
+{
+    as<Document>(*document).will_change_focused_area();
+}
 
-    if (auto* old_focused_element = as_if<Element>(old_focused_area.ptr()))
-        old_focused_element->did_lose_focus();
+void RustFFI::web_dom_document_invalidate_focus_pseudo_classes(Node* old_focused_area, Node* new_focused_area)
+{
+    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, old_focused_area, new_focused_area);
+    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusWithin, old_focused_area, new_focused_area);
+    CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, old_focused_area, new_focused_area);
+}
 
-    if (invalidate_focus_pseudo_classes == InvalidateFocusPseudoClasses::Yes) {
-        CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, old_focused_area, node);
-        CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusWithin, old_focused_area, node);
-        CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, old_focused_area, node);
-    }
+void RustFFI::web_dom_document_did_change_focused_area(Node* document, Node* focused_area)
+{
+    as<Document>(*document).did_change_focused_area(focused_area);
+}
 
-    m_focused_area = node;
-    m_focused_container_has_explicit_focus = false;
-    publish_focused_text_control_nodes(old_focused_area, false);
-    publish_focused_text_control_nodes(node, true);
+void Document::did_change_focused_area(GC::Ptr<Node> node)
+{
     set_needs_highlight_style_update(CSS::PseudoElement::Selection);
 
     auto* new_focused_element = as_if<Element>(node.ptr());
@@ -4013,7 +4000,7 @@ void Document::set_focused_area(GC::Ptr<Node> node, InvalidateFocusPseudoClasses
         auto services = Editing::editing_services(this);
         if (!navigable())
             services = static_cast<u8>(services & ~RustFFI::EDITING_SERVICE_SPELL_CHECKING);
-        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, m_focused_area.ptr(), services));
+        Editing::queue_editing_tasks(*this, RustFFI::rust_editing_did_focus(this, focused_area().ptr(), services));
     }
 
     if (navigable())
@@ -4032,13 +4019,13 @@ void Document::note_keyboard_interaction()
 void Document::request_focus_visibility_for_focused_element(bool focus_visible)
 {
     auto indicated_focus = focused_element_indicates_focus();
-    set_requested_focus_visibility(m_focused_area, focus_visible);
+    set_requested_focus_visibility(focused_area(), focus_visible);
     publish_focus_visibility_change(indicated_focus);
 }
 
 bool Document::focused_element_indicates_focus() const
 {
-    auto const* focused_element = as_if<Element>(m_focused_area.ptr());
+    auto const* focused_element = as_if<Element>(focused_area().ptr());
     return focused_element && focused_element->should_indicate_focus();
 }
 
@@ -4046,7 +4033,7 @@ bool Document::focused_element_indicates_focus() const
 // from the element rather than from a focus move.
 void Document::publish_focus_visibility_change(bool indicated_focus_before)
 {
-    auto* focused_element = as_if<Element>(m_focused_area.ptr());
+    auto* focused_element = as_if<Element>(focused_area().ptr());
     if (focused_element && focused_element->should_indicate_focus() != indicated_focus_before)
         CSS::record_element_state_changed(*focused_element, CSS::PseudoClass::FocusVisible, !indicated_focus_before);
 }
@@ -4084,7 +4071,7 @@ void Document::report_accessibility_focus()
     // document instead (FocusManager::FocusedDOMNode(), AXObjectCache::focusedObjectForPage(), AXObjectCacheImpl::
     // FocusedNode()), and the bridges hand the AT the document root when no node is focused.
     Element const* focused_node = document_element();
-    if (auto const* focused_element = as_if<Element>(m_focused_area.ptr())) {
+    if (auto const* focused_element = as_if<Element>(focused_area().ptr())) {
         focused_node = focused_element;
         while (auto const* shadow_root = as_if<ShadowRoot>(focused_node->root())) {
             if (!shadow_root->is_user_agent_internal())
@@ -4121,106 +4108,35 @@ void Document::set_target_element(GC::Ptr<Element> element)
     set_needs_repaint(InvalidateDisplayList::PaintCommands);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#flush-autofocus-candidates
-void Document::flush_autofocus_candidates()
+// NB: What flushing the autofocus candidates asks of C++, see Rust/src/html/focus.rs.
+bool RustFFI::web_dom_document_has_target_element(Node* document)
 {
-    // 1. If topDocument's autofocus processed flag is true, then return.
-    if (m_autofocus_processed_flag)
-        return;
+    return as<Document>(*document).target_element();
+}
 
-    // 2. Let candidates be topDocument's autofocus candidates.
-    auto& candidates = m_autofocus_candidates;
+bool RustFFI::web_dom_document_top_level_traversable_is_navigable_of(Node* document, Node* top_document)
+{
+    auto navigable = document->navigable();
+    return navigable && navigable->top_level_traversable() == top_document->navigable();
+}
 
-    // 3. If candidates is empty, then return.
-    if (candidates.is_empty())
-        return;
+bool RustFFI::web_dom_document_has_script_blocking_style_sheets(Node* document)
+{
+    return !as<Document>(*document).script_blocking_style_sheet_set().is_empty();
+}
 
-    // 4. If topDocument's focused area is not topDocument itself, or topDocument has non-null target element, then:
-    if ((m_focused_area && m_focused_area.ptr() != this) || m_target_element) {
-        // 1. Empty candidates.
-        candidates.clear();
-
-        // 2. Set topDocument's autofocus processed flag to true.
-        m_autofocus_processed_flag = true;
-
-        // 3. Return.
-        return;
+bool RustFFI::web_dom_document_or_an_ancestor_has_target_element(Node* document)
+{
+    if (as<Document>(*document).target_element())
+        return true;
+    auto parent_navigable = document->navigable()->parent();
+    while (parent_navigable) {
+        auto& ancestor_navigable = as<HTML::LocalNavigable>(*parent_navigable);
+        if (auto active = ancestor_navigable.active_document(); active && active->target_element())
+            return true;
+        parent_navigable = ancestor_navigable.parent();
     }
-
-    // 5. While candidates is not empty:
-    while (!candidates.is_empty()) {
-        // 1. Let element be candidates[0].
-        GC::Ref<Element> element = candidates.first();
-
-        // 2. Let doc be element's node document.
-        auto& doc = element->document();
-
-        // 3. If doc is not fully active, then remove element from candidates, and continue.
-        if (!doc.is_fully_active()) {
-            candidates.take_first();
-            continue;
-        }
-
-        // 4. If doc's node navigable's top-level traversable is not the same as topDocument's node navigable, then
-        //    remove element from candidates, and continue.
-        auto doc_navigable = doc.navigable();
-        if (!doc_navigable || doc_navigable->top_level_traversable() != navigable()) {
-            candidates.take_first();
-            continue;
-        }
-
-        // 5. If doc's script-blocking style sheet set is not empty, then return.
-        if (!doc.script_blocking_style_sheet_set().is_empty())
-            return;
-
-        // 6. Remove element from candidates.
-        candidates.take_first();
-
-        // 7. Let inclusiveAncestorDocuments be a list consisting of the active document of doc's inclusive ancestor navigables.
-        GC::RootVector<GC::Ref<Document>> inclusive_ancestor_documents;
-        inclusive_ancestor_documents.append(doc);
-        auto parent_navigable = doc_navigable->parent();
-        auto* ancestor_navigable = parent_navigable ? &as<HTML::LocalNavigable>(*parent_navigable) : nullptr;
-        while (ancestor_navigable) {
-            if (auto active = ancestor_navigable->active_document())
-                inclusive_ancestor_documents.append(*active);
-            parent_navigable = ancestor_navigable->parent();
-            ancestor_navigable = parent_navigable ? &as<HTML::LocalNavigable>(*parent_navigable) : nullptr;
-        }
-
-        // 8. If any Document in inclusiveAncestorDocuments has non-null target element, then continue.
-        auto any_ancestor_has_target = false;
-        for (auto& ancestor : inclusive_ancestor_documents) {
-            if (ancestor->target_element()) {
-                any_ancestor_has_target = true;
-                break;
-            }
-        }
-        if (any_ancestor_has_target)
-            continue;
-
-        // 9. Let target be element.
-        GC::Ptr<Element> target = element;
-
-        // FIXME: 10. If target is not a focusable area, then set target to the result of getting the
-        //            focusable area for target.
-        // AD-HOC: We don't implement "get the focusable area" so for now, treat unconnected and non-focusable elements
-        //         as having no focusable area.
-        if (!target->is_connected() || !target->is_focusable())
-            target = nullptr;
-
-        // 11. If target is not null, then:
-        if (target) {
-            // 1. Empty candidates.
-            candidates.clear();
-
-            // 2. Set topDocument's autofocus processed flag to true.
-            m_autofocus_processed_flag = true;
-
-            // 3. Run the focusing steps for target.
-            RustFFI::rust_html_run_focusing_steps(target.ptr(), nullptr, DOM::RustFFI::FocusTrigger::Other, DOM::RustFFI::ScrollIntoViewOnFocus::Yes, DOM::RustFFI::RequestedFocusVisibility::Unspecified);
-        }
-    }
+    return false;
 }
 
 void Document::set_accessibility_focus_target(GC::Ptr<Element> element)
