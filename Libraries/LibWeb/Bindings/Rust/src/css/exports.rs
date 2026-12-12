@@ -533,39 +533,34 @@ pub extern "C" fn web_visual_viewport_offset(viewport: &InterfaceCell) -> FfiCss
     viewport.object::<VisualViewport>().offset().into()
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_offset_left(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().offset_left_value()
+/// A metric of a VisualViewport that C++ reads, see [`web_visual_viewport_metric`].
+/// NB: Laid out as VisualViewportMetric in CSS/VisualViewport.cpp.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum VisualViewportMetric {
+    OffsetLeft,
+    OffsetTop,
+    PageLeft,
+    PageTop,
+    Width,
+    Height,
+    Scale,
 }
 
+/// The value of `metric` of the viewport.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_offset_top(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().offset_top_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_page_left(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().page_left_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_page_top(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().page_top_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_width(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().width_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_height(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().height_value()
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn web_visual_viewport_scale(viewport: &InterfaceCell) -> f64 {
-    viewport.object::<VisualViewport>().scale_value()
+pub extern "C" fn web_visual_viewport_metric(viewport: &InterfaceCell, metric: VisualViewportMetric) -> f64 {
+    let viewport = viewport.object::<VisualViewport>();
+    match metric {
+        VisualViewportMetric::OffsetLeft => viewport.offset_left_value(),
+        VisualViewportMetric::OffsetTop => viewport.offset_top_value(),
+        VisualViewportMetric::PageLeft => viewport.page_left_value(),
+        VisualViewportMetric::PageTop => viewport.page_top_value(),
+        VisualViewportMetric::Width => viewport.width_value(),
+        VisualViewportMetric::Height => viewport.height_value(),
+        VisualViewportMetric::Scale => viewport.scale_value(),
+    }
 }
 
 #[unsafe(no_mangle)]
