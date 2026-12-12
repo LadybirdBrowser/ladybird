@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { font: 16px/20px sans-serif; }
+    .column {
+        display: inline-flex;
+        flex-direction: column;
+        vertical-align: top;
+    }
+    .vertical { writing-mode: vertical-rl; }
+    .absolute { position: absolute; display: flex; }
+</style>
+<div class="column"><div class="vertical">Follow</div></div>
+<div class="column"><div class="vertical">Follow us</div></div>
+<div class="column"><div class="vertical">One two three four</div></div>
+<div class="column"><div class="vertical" style="writing-mode: vertical-lr">Follow us</div></div>
+<div class="column absolute"><div class="vertical">Follow us</div></div>
+<div class="column" style="flex-direction: column-reverse; gap: 10px">
+    <div class="vertical">Follow us</div>
+    <div class="vertical">Follow us</div>
+</div>
+<div class="column"><div class="vertical" style="flex-basis: 1px">Follow us</div></div>
+<div class="column" style="max-height: 1px"><div class="vertical">Follow us</div></div>
+<div class="column" style="height: 0"><div class="vertical">Follow us</div></div>
+<script>
+    test(() => {
+        for (const container of document.querySelectorAll(".column")) {
+            const item = container.firstElementChild;
+            println(`${container.offsetWidth} ${item.offsetWidth}`);
+        }
+    });
+</script>
