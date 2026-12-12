@@ -3184,7 +3184,15 @@ impl<'pass> FlexFormattingContext<'pass> {
                     - item.borders_and_padding.cross_before
                     - item.margins.cross_after
                     - item.borders_and_padding.cross_after;
-                let offset = match alignment.position_for(free_space, OverflowSafety::Unsafe) {
+                // https://drafts.csswg.org/css-flexbox-1/#algo-cross-align
+                // Align all flex items along the cross-axis per align-self, if neither of the item's cross-axis
+                // margins are auto.
+                let position = if item.margins.cross_before_is_auto || item.margins.cross_after_is_auto {
+                    SelfPosition::Edge(alignment.container_start)
+                } else {
+                    alignment.position_for(free_space, OverflowSafety::Unsafe)
+                };
+                let offset = match position {
                     SelfPosition::Baseline => {
                         // https://drafts.csswg.org/css-flexbox-1/#valdef-align-items-baseline
                         // NB: Baseline-aligned items are initially placed at the cross-start edge (like flex-start). Their
@@ -3193,12 +3201,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                         //        reversed.
                         //        A last-baseline aligned item is placed at the cross-end edge instead.
                         self.flex_lines[line_index].has_baseline_aligned_items = true;
-                        // NB: An item with an auto cross-axis margin doesn't participate, and its margins place it from
-                        //     the cross-start edge. Any other item that aligns by its last baseline without participating
-                        //     takes the fallback alignment.
-                        let has_auto_cross_margin =
-                            item.margins.cross_before_is_auto || item.margins.cross_after_is_auto;
-                        if !aligns_by_last_baseline || has_auto_cross_margin {
+                        if !aligns_by_last_baseline {
                             at_physical_start
                         } else if participates {
                             at_physical_end
