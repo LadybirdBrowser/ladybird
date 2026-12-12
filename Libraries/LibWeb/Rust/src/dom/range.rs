@@ -156,6 +156,24 @@ impl RangeCell {
     }
 }
 
+/// A field that holds a live range, or null, laid out as C++'s GC::Member<DOM::Range>, which is what C++ sees it as.
+#[repr(transparent)]
+pub struct RangeMember(crate::dom::trace::WrappableMember);
+
+impl RangeMember {
+    pub(crate) fn get(&self) -> Option<NonNull<RangeCell>> {
+        self.0.get().map(NonNull::cast)
+    }
+
+    /// Stores `range`, or null, through the write barrier hook.
+    pub(crate) fn set(&self, range: Option<NonNull<RangeCell>>) {
+        match range {
+            Some(range) => self.0.set(range.cast()),
+            None => self.0.clear(),
+        }
+    }
+}
+
 /// A GC::Ref<DOM::Range> as C++ stores it, which C++ hands over in the traced storage it keeps it in. A Range starts with
 /// its AbstractRange, which Range.cpp asserts, so the range's cell is that of an abstract range.
 #[repr(transparent)]
@@ -858,7 +876,7 @@ fn get_the_common_ancestor<'a>(main_thread: &'a MainThread<'_>, range: &RangeCor
 }
 
 /// https://dom.spec.whatwg.org/#dom-range-ispointinrange
-fn is_point_in_range(
+pub(crate) fn is_point_in_range(
     main_thread: &MainThread<'_>,
     this: &RangeCore,
     node: Node<'_>,

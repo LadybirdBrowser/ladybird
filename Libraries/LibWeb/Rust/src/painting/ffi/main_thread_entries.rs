@@ -1604,17 +1604,41 @@ pub unsafe extern "C" fn layout_hit_test_topmost_hit(
     point: FfiCssPixelPoint,
     out: &mut crate::painting::host::FfiPointHit,
 ) -> bool {
-    let hit = with_point_query(host, read, &query, point, None, |rows, source, point_query| {
-        crate::painting::hit_test::walk::topmost_hit(source, point_query)
-            .map(|hit| ffi_point_hit(rows, source, &hit, query.root_element, ImageMapArea::Resolve))
-    });
-    match hit {
+    match topmost_point_hit(host, read, &query, point) {
         Some(hit) => {
             *out = hit;
             true
         }
         None => false,
     }
+}
+
+/// The topmost hit under `point`, as `query` reads the rows of `host`, spending `read`.
+pub(crate) fn topmost_point_hit(
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    query: &crate::painting::host::FfiHitTestQuery,
+    point: FfiCssPixelPoint,
+) -> Option<crate::painting::host::FfiPointHit> {
+    with_point_query(host, read, query, point, None, |rows, source, point_query| {
+        crate::painting::hit_test::walk::topmost_hit(source, point_query)
+            .map(|hit| ffi_point_hit(rows, source, &hit, query.root_element, ImageMapArea::Resolve))
+    })
+}
+
+/// Where the caret goes for `point`, as `query` reads the rows of `host`, spending `read`, constrained to the subtree
+/// of the row `constraint_scope` unless that is the invalid slot.
+pub(crate) fn caret_at_point(
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    query: &crate::painting::host::FfiHitTestQuery,
+    point: FfiCssPixelPoint,
+    constraint_scope: NodeSlotId,
+) -> FfiCaretAt {
+    with_point_query(host, read, query, point, None, |_, source, point_query| {
+        crate::painting::hit_test::caret::caret_position_from_point(source, point_query, constraint_scope)
+    })
+    .unwrap_or_else(FfiCaretAt::none)
 }
 
 /// Hands `visit` everything under `point`, topmost first.
@@ -1664,10 +1688,7 @@ pub unsafe extern "C" fn layout_hit_test_caret_position_from_point(
     constraint_scope: NodeSlotId,
     out: &mut crate::painting::host::FfiHitCaretPosition,
 ) {
-    let caret_at = with_point_query(host, read, &query, point, None, |_, source, point_query| {
-        crate::painting::hit_test::caret::caret_position_from_point(source, point_query, constraint_scope)
-    })
-    .unwrap_or_else(FfiCaretAt::none);
+    let caret_at = caret_at_point(host, read, &query, point, constraint_scope);
     // SAFETY: Guaranteed by the caller.
     let main_thread = unsafe { main_thread(host) };
     // SAFETY: The document is live.
@@ -1704,7 +1725,7 @@ fn node_identity_of(
 /// The caret position `caret_at` resolves to in `document`, as Painting::CaretPosition names it, or none where its node
 /// is gone, or it resolved before or after a node that has no parent. `element_of_style_node` finds the node of an
 /// element StyleNodeID.
-fn hit_caret_position(
+pub(crate) fn hit_caret_position(
     main_thread: &crate::stage::MainThread<'_>,
     document: crate::dom::node_ref::NodeRef,
     caret_at: FfiCaretAt,

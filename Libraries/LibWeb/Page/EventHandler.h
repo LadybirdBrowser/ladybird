@@ -23,6 +23,7 @@
 #include <LibWeb/CSS/PseudoElement.h>
 #include <LibWeb/DOM/HoverEventData.h>
 #include <LibWeb/DOM/NodeIdentity.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/Layout/LayoutRustFFI.h>
@@ -55,8 +56,6 @@ enum class KeyboardActivationStep : uint8_t;
 }
 
 namespace Web {
-
-struct ContextMenuMisspelling;
 
 struct AsyncScrollOperation {
     GC::Ptr<HTML::LocalNavigable> navigable;
@@ -185,13 +184,7 @@ public:
 
     void process_auto_scroll(double frame_timestamp);
 
-    enum class SelectionMode : u8 {
-        None,
-        Character,
-        Word,
-        Paragraph,
-    };
-    bool is_handling_mouse_selection() const { return m_selection_mode != SelectionMode::None; }
+    bool is_handling_mouse_selection() const { return m_mouse_selection.mode != DOM::RustFFI::MOUSE_SELECTION_MODE_NONE; }
 
     // What a clock lane reads of a drag selecting the page's text by characters, which it shows beside a task.
     struct SelectionDragForLanes {
@@ -328,32 +321,12 @@ private:
     GC::Ptr<DOM::Node> focus_candidate_for_position(Layout::BegunRead const& read, CSSPixelPoint) const;
 
     void run_mousedown_default_actions(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position, CSSPixelPoint screen_position, unsigned button, unsigned modifiers, int click_count, bool press_is_locked);
+    DOM::RustFFI::MouseSelectionOutcome run_mouse_selection_step(DOM::Document&, DOM::RustFFI::MouseSelectionStep, DOM::RustFFI::MouseSelectionInput const&);
     void run_activation_behavior(DOM::Node const&, unsigned button, unsigned modifiers);
 
     void maybe_show_context_menu(GC::Ref<DOM::Node>, MouseEventCoordinates const&, CSSPixelPoint screen_position, CSSPixelPoint viewport_position, unsigned buttons, unsigned modifiers);
     void show_context_menu(GC::Ref<DOM::Node>, CSSPixelPoint viewport_position, unsigned modifiers, Optional<MouseEventCoordinates const&> = {});
     void show_keyboard_context_menu(DOM::Document&, unsigned modifiers);
-
-    bool maybe_request_paste_for_middle_click(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position);
-
-    Optional<Painting::CaretPosition> prepare_mouse_selection(DOM::Document&, CSSPixelPoint visual_viewport_position);
-    Optional<Painting::CaretPosition> caret_position_for_mouse_selection(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position, GC::Ptr<DOM::Node> editable_hit_node_before_focus, GC::Ptr<DOM::Node> editing_host_before_focus);
-    bool dispatch_selectstart_event(DOM::Document&, DOM::Node& target);
-    bool fire_selectstart_event(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position, Optional<Painting::CaretPosition>&, CSS::UserSelect&);
-    bool initiate_character_selection(DOM::Document&, Painting::CaretPosition const&, CSS::UserSelect, bool shift_held);
-    bool initiate_word_selection(Layout::BegunRead const& read, DOM::Document&, Painting::CaretPosition const&, CSS::UserSelect);
-    bool initiate_paragraph_selection(DOM::Document&, Painting::CaretPosition const&, CSS::UserSelect);
-    void move_caret_for_context_menu_press(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position, DOM::Node& hit_node, GC::Ptr<DOM::Node> editing_host);
-    bool select_context_menu_text(Layout::BegunRead const& read, DOM::Document&, MouseEventCoordinates const&, DOM::Element const* link = nullptr);
-    Optional<ContextMenuMisspelling> select_context_menu_misspelling(Layout::BegunRead const& read, DOM::Document&, MouseEventCoordinates const&);
-    bool select_word_at_position(Layout::BegunRead const& read, DOM::Document&, CSSPixelPoint visual_viewport_position);
-#if defined(AK_OS_MACOS)
-    void start_selection_from_preserved_mousedown(Layout::BegunRead const& read, DOM::Document&);
-    void finish_selection_from_preserved_mousedown(DOM::Document&, CSSPixelPoint visual_viewport_position);
-#endif
-
-    void update_mouse_selection(Layout::BegunRead const& read, CSSPixelPoint visual_viewport_position);
-    void apply_mouse_selection(Layout::BegunRead const& read, CSSPixelPoint visual_viewport_position);
 
     void clear_mousedown_tracking();
     void stop_updating_selection();
@@ -415,9 +388,7 @@ private:
 
     GC::Ref<HTML::LocalNavigable> m_navigable;
 
-    SelectionMode m_selection_mode { SelectionMode::None };
-    InputEventsTarget* m_mouse_selection_target { nullptr };
-    GC::Ptr<DOM::Range> m_selection_origin;
+    DOM::RustFFI::MouseSelection m_mouse_selection {};
 
     // The document whose resizer captured the pointer.
     GC::Ptr<DOM::Document> m_resize_capture_document;

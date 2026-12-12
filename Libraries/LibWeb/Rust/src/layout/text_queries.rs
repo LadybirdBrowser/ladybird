@@ -811,9 +811,8 @@ pub(crate) fn select_matches(
 }
 
 /// The DOM range of the word at `dom_offset` in the text the rows of the text node whose primary row is `primary`
-/// render, which input reads in `read` as it selects the word at a point.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_text_word_range(
+/// render, which input reads as it selects the word at a point.
+pub(crate) fn host_text_word_range(
     host: &crate::render_state::DocumentHost,
     primary: NodeSlotId,
     dom_offset: usize,
@@ -824,22 +823,14 @@ pub extern "C" fn layout_text_word_range(
 }
 
 /// The DOM range of the word at `dom_offset` in the text node whose primary row is `primary`, where the word runs on
-/// into the text of other DOM text nodes through inline elements. False, leaving `range` alone, where it doesn't.
-#[unsafe(no_mangle)]
-pub extern "C" fn layout_text_inline_word_range(
+/// into the text of other DOM text nodes through inline elements, or none where it doesn't.
+pub(crate) fn host_inline_word_range(
     host: &crate::render_state::DocumentHost,
     primary: NodeSlotId,
     dom_offset: usize,
-    range: &mut FfiDomTextRange,
-) -> bool {
+) -> Option<FfiDomTextRange> {
     host.ask(node_read(), |state| {
-        match inline_word_range(state.arena_mut(), primary, dom_offset) {
-            Some(found) => {
-                *range = found;
-                true
-            }
-            None => false,
-        }
+        inline_word_range(state.arena_mut(), primary, dom_offset)
     })
 }
 

@@ -165,7 +165,9 @@ void AutoScrollHandler::perform_tick()
     if (Painting::scroll_by(*layout_node, scroll_x, scroll_y) == Painting::ScrollHandled::No)
         return;
 
-    m_navigable->event_handler().apply_mouse_selection(read, constrained(m_mouse_position, step->scrollport));
+    DOM::RustFFI::MouseSelectionInput input {};
+    input.point = constrained(m_mouse_position, step->scrollport);
+    (void)m_navigable->event_handler().run_mouse_selection_step(document, DOM::RustFFI::MouseSelectionStep::Extend, input);
 }
 
 }

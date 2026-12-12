@@ -9,9 +9,8 @@
 use ak::Utf16StringUnits;
 
 use crate::css::css_enums::user_select;
-use crate::dom::node::{Node, NodeCell};
-use crate::dom::node_class::NodeClassId;
-use crate::dom::node_ref::{NodeRef, NullableNodeRef};
+use crate::dom::node::Node;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::range::{
     RangeCell, RangeException, RelativeBoundaryPointPosition, compare_point, position_of_boundary_point,
@@ -198,34 +197,6 @@ pub(crate) fn set_user_selection(
     let _ = selection.set_base_and_extent(main_thread, (anchor_node, anchor_offset), (focus_node, focus_offset));
 }
 
-/// See [`set_user_selection`], for C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread. Runs no script.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_set_user_selection(
-    document: &NodeCell,
-    anchor_node: &NodeCell,
-    anchor_offset: usize,
-    focus_node: &NodeCell,
-    focus_offset: usize,
-    user_select: u8,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let [document, anchor_node, focus_node] =
-        [document, anchor_node, focus_node].map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
-    set_user_selection(
-        &mut main_thread,
-        document,
-        (anchor_node, anchor_offset),
-        (focus_node, focus_offset),
-        user_select,
-    );
-}
-
 /// The bounds of the line around `offset` in `units`, which newlines delimit.
 fn line_bounds(units: &Utf16StringUnits<'_>, offset: usize) -> (usize, usize) {
     let (length, is_newline): (usize, &dyn Fn(usize) -> bool) = match units {
@@ -248,15 +219,13 @@ fn line_bounds(units: &Utf16StringUnits<'_>, offset: usize) -> (usize, usize) {
 }
 
 /// The bounds of the line around (`text`, `offset`), which newlines in its data delimit.
-fn line_bounds_in_text(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> (usize, usize) {
+pub(crate) fn line_bounds_in_text(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> (usize, usize) {
     line_bounds(&text.read(main_thread).data().units(), offset)
 }
 
 /// The unit by which the selection that the user makes with the pointer grows.
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum MouseSelectionGranularity {
+pub(crate) enum MouseSelectionGranularity {
     /// The word that the caller gives.
     Word,
     /// The line of the text, which newlines delimit, as in a text control.
@@ -265,19 +234,10 @@ pub enum MouseSelectionGranularity {
     Paragraph,
 }
 
-/// The anchor and focus of a selection that grows by a granularity.
-#[repr(C)]
-pub struct GranularSelectionPoints {
-    anchor: NullableNodeRef,
-    anchor_offset: u32,
-    focus: NullableNodeRef,
-    focus_offset: u32,
-}
-
 /// The anchor and focus of the selection that the user makes from the `origin` range, the word, line or paragraph
 /// where the selection started, to (`focus`, `focus_offset`) in a text node, by whole units of the granularity,
 /// where `word` is the word at the focus. None where the focus can't be compared with the origin.
-fn extend_by_granularity(
+pub(crate) fn extend_by_granularity(
     main_thread: &mut MainThread<'_>,
     origin: &RangeCell,
     granularity: MouseSelectionGranularity,
@@ -319,71 +279,10 @@ fn extend_by_granularity(
     })
 }
 
-/// See [`extend_by_granularity`], for C++, which gives the word for the word granularity alone. Answers whether it
-/// filled `points`.
-///
-/// # Safety
-///
-/// The range and nodes must be live, the focus must be a text node, and the call must be made on the main thread.
-/// Runs no script.
-#[unsafe(no_mangle)]
-#[allow(clippy::too_many_arguments, reason = "the points of a selection")]
-pub unsafe extern "C" fn rust_selection_extend_by_granularity(
-    origin: &RangeCell,
-    granularity: MouseSelectionGranularity,
-    focus: &NodeCell,
-    focus_offset: u32,
-    word_start: Option<&NodeCell>,
-    word_start_offset: u32,
-    word_end: Option<&NodeCell>,
-    word_end_offset: u32,
-    points: &mut GranularSelectionPoints,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let node = |cell: &NodeCell| unsafe { NodeRef::from_cell(cell, &main_thread) };
-    let focus = node(focus);
-    debug_assert!(focus.class_id().is_a(NodeClassId::Text));
-    let word = match (word_start, word_end) {
-        (Some(start), Some(end)) => ((node(start), word_start_offset), (node(end), word_end_offset)),
-        _ => ((focus, focus_offset), (focus, focus_offset)),
-    };
-    let Some(((anchor, anchor_offset), (focus, focus_offset))) =
-        extend_by_granularity(&mut main_thread, origin, granularity, (focus, focus_offset), word)
-    else {
-        return false;
-    };
-    *points = GranularSelectionPoints {
-        anchor: Some(anchor).into(),
-        anchor_offset,
-        focus: Some(focus).into(),
-        focus_offset,
-    };
-    true
-}
-
-/// The bounds of the line around (`text`, `offset`), which newlines in its data delimit, for C++.
-///
-/// # Safety
-///
-/// The node must be a live text node, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_line_bounds(
-    text: &NodeCell,
-    offset: usize,
-    start: &mut usize,
-    end: &mut usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, text) = unsafe { main_thread_and_node(text) };
-    (*start, *end) = line_bounds_in_text(&main_thread, text, offset);
-}
-
 /// Whether the focus of a selection that is extended from `anchor` takes the secondary boundary of a caret position
 /// rather than its primary one, where the caret position is at an atomic or replaced box, which exposes both of its DOM
 /// edges as possible caret positions.
-fn focus_takes_secondary_boundary(
+pub(crate) fn focus_takes_secondary_boundary(
     anchor: (Node<'_>, u32),
     primary: (Node<'_>, u32),
     secondary: (Node<'_>, u32),
@@ -410,34 +309,6 @@ fn focus_takes_secondary_boundary(
     }
 
     false
-}
-
-/// Whether the focus of a selection that is extended from (`anchor`, `anchor_offset`) takes the secondary boundary
-/// (`secondary`, `secondary_offset`) of a caret position rather than its primary one (`primary`, `primary_offset`), for
-/// C++.
-///
-/// # Safety
-///
-/// The nodes must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_selection_focus_takes_secondary_boundary(
-    anchor: &NodeCell,
-    anchor_offset: u32,
-    primary: &NodeCell,
-    primary_offset: u32,
-    secondary: &NodeCell,
-    secondary_offset: u32,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live, and nothing changes the DOM while the token is borrowed.
-    let [anchor, primary, secondary] =
-        [anchor, primary, secondary].map(|cell| unsafe { Node::from_cell(cell, &main_thread) });
-    focus_takes_secondary_boundary(
-        (anchor, anchor_offset),
-        (primary, primary_offset),
-        (secondary, secondary_offset),
-    )
 }
 
 #[cfg(test)]

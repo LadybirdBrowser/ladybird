@@ -183,9 +183,17 @@ pub struct KeyInputState {
 /// The InputEventsTarget of a document, which the steps hold across events and compare to the one the document has
 /// after them.
 #[derive(Clone, Copy, PartialEq, Eq)]
-struct InputEventsTarget {
-    kind: InputEventsTargetKind,
-    node: NodeRef,
+pub(crate) struct InputEventsTarget {
+    pub(crate) kind: InputEventsTargetKind,
+    pub(crate) node: NodeRef,
+}
+
+/// Whether `focused_area`, a text control, edits its own value: whether it is no input element, or one with a text
+/// editing cursor.
+pub(crate) fn is_text_entry_control(focused_area: NodeRef) -> bool {
+    is_text_control(&focused_area)
+        && (!focused_area.class_id().is_a(NodeClassId::HTMLInputElement)
+            || input_state::facts(input_state::type_state(focused_area)) & INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR != 0)
 }
 
 impl KeyInputState {
@@ -206,15 +214,11 @@ impl KeyInputState {
         // NB: A focused text control edits its own value, even when it is also editable or an editing host (for example
         //     <input contenteditable> or an <input> inside a contenteditable element). So we check for it first. Inputs
         //     without a text editing cursor (such as checkboxes) leave editing to the editing host.
-        let is_text_entry_control = is_form_text_element
-            && (!focused_area.class_id().is_a(NodeClassId::HTMLInputElement)
-                || input_state::facts(input_state::type_state(focused_area)) & INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR
-                    != 0);
         let text_control = InputEventsTarget {
             kind: InputEventsTargetKind::TextControl,
             node: focused_area,
         };
-        if is_text_entry_control {
+        if is_text_entry_control(focused_area) {
             return Some(text_control);
         }
 
@@ -391,6 +395,12 @@ pub enum InputEventsTargetEdit {
     DeletionTargetRange,
     /// Gives the target's mouse selection scope as the start of the range, if it has one.
     MouseSelectionScope,
+    /// Collapses the target's selection to the start of the range, with the upstream affinity where the typed code
+    /// point is 1.
+    SetSelectionAnchor,
+    /// Extends the target's selection to the start of the range, with the upstream affinity where the typed code point
+    /// is 1.
+    SetSelectionFocus,
 }
 
 /// A movement of the selection of the InputEventsTarget of a document, as one of its move_cursor_* methods makes it.
@@ -709,7 +719,66 @@ impl InputEventsTarget {
         .then_some(range)
     }
 
-    fn mouse_selection_scope(self, main_thread: &mut MainThread<'_>) -> Option<NodeRef> {
+    /// Collapses the target's selection to (`node`, `offset`), as InputEventsTarget::set_selection_anchor() does.
+    pub(crate) fn set_selection_anchor(
+        self,
+        main_thread: &mut MainThread<'_>,
+        node: NodeRef,
+        offset: u32,
+        affinity_is_upstream: bool,
+    ) {
+        self.set_selection_boundary(
+            main_thread,
+            InputEventsTargetEdit::SetSelectionAnchor,
+            node,
+            offset,
+            affinity_is_upstream,
+        );
+    }
+
+    /// Extends the target's selection to (`node`, `offset`), as InputEventsTarget::set_selection_focus() does.
+    pub(crate) fn set_selection_focus(
+        self,
+        main_thread: &mut MainThread<'_>,
+        node: NodeRef,
+        offset: u32,
+        affinity_is_upstream: bool,
+    ) {
+        self.set_selection_boundary(
+            main_thread,
+            InputEventsTargetEdit::SetSelectionFocus,
+            node,
+            offset,
+            affinity_is_upstream,
+        );
+    }
+
+    fn set_selection_boundary(
+        self,
+        main_thread: &mut MainThread<'_>,
+        edit: InputEventsTargetEdit,
+        node: NodeRef,
+        offset: u32,
+        affinity_is_upstream: bool,
+    ) {
+        let mut range = TargetRange {
+            start_container: Some(node).into(),
+            start_offset: offset,
+            ..TargetRange::none()
+        };
+        hooks::input_events_target_edit(
+            main_thread,
+            self.node,
+            self.kind,
+            edit,
+            InputType::InsertText,
+            InputData::none(),
+            u32::from(affinity_is_upstream),
+            &mut range,
+        );
+    }
+
+    pub(crate) fn mouse_selection_scope(self, main_thread: &mut MainThread<'_>) -> Option<NodeRef> {
         let mut range = TargetRange::none();
         hooks::input_events_target_edit(
             main_thread,

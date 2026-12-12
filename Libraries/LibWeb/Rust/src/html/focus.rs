@@ -2007,7 +2007,7 @@ pub unsafe extern "C" fn rust_html_is_focusable_area(node: &NodeCell) -> bool {
 
 /// The node a press at `node` focuses: the first of its shadow-including inclusive ancestors that is focusable, or that
 /// is a shadow host whose focusing steps would find a focusable area.
-fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
+pub(crate) fn focus_candidate_inclusive_ancestor(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
     // NB: A shadow host whose shadow root delegates focus is no focusable area, but the focusing steps find one for it,
     //     its focus delegate, or leave the focus where it is while the host contains it. A host for which they find
     //     neither is passed over like any other element.

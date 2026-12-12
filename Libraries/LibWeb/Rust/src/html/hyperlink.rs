@@ -1036,8 +1036,18 @@ pub unsafe extern "C" fn rust_html_publish_image_map_areas_if_needed(
     let main_thread = unsafe { main_thread() };
     // SAFETY: Guaranteed by the caller.
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
+    publish_image_map_areas_if_needed(&main_thread, document, host, read);
+}
+
+/// See [`rust_html_publish_image_map_areas_if_needed`].
+pub(crate) fn publish_image_map_areas_if_needed(
+    main_thread: &MainThread<'_>,
+    document: NodeRef,
+    host: &DocumentHost,
+    read: &BegunRead,
+) {
     if !document
-        .read(&main_thread)
+        .read(main_thread)
         .document_core()
         .take_image_map_areas_need_publication()
     {
@@ -1049,9 +1059,9 @@ pub unsafe extern "C" fn rust_html_publish_image_map_areas_if_needed(
             return;
         }
         // NB: Any box an image has answers for its map, including the one it takes when it renders as its alt text.
-        if let Some(row) = row_of_box(&main_thread, &identities, node) {
-            let map = crate::html::image::associated_map_element(&main_thread, node);
-            publish_image_map_areas_of_map(&main_thread, host, row, map);
+        if let Some(row) = row_of_box(main_thread, &identities, node) {
+            let map = crate::html::image::associated_map_element(main_thread, node);
+            publish_image_map_areas_of_map(main_thread, host, row, map);
         }
     });
 }

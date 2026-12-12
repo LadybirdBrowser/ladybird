@@ -25,7 +25,6 @@ use crate::dom::element::as_element;
 use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_factory::{self, CreatedElementName};
 use crate::dom::hooks::{self, DIRECTIONALITY_LTR, ResolvedDisplay};
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::{NodeRef, NullableNodeRef};
@@ -2969,24 +2968,6 @@ impl EditingBoundaryPoint {
             offset,
         }
     }
-}
-
-/// A new range of the boundary points `start` and `end`, which C++ allocates.
-fn create_range(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) -> NonNull<RangeCell> {
-    hooks::create_range(main_thread, start.0, start.1, end.0, end.1)
-}
-
-/// A new range of the paragraph around (text, offset).
-///
-/// # Safety
-///
-/// The node must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_editing_paragraph_range_containing(text: &NodeCell, offset: u32) -> NonNull<RangeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text) = unsafe { main_thread_and_node(text) };
-    let (start, end) = paragraph_bounds_containing(&mut main_thread, text, offset);
-    create_range(&mut main_thread, start, end)
 }
 
 /// The index of the size attribute of a font element whose font size is the pixel size of `quantity`, for the medium
