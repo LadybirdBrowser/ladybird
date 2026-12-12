@@ -37,6 +37,10 @@ use super::strings::FlyStringField;
 use super::strings::units_contain_ascii;
 use super::strings::units_contain_ascii_uppercase;
 use super::strings::units_equal_ascii;
+use crate::html::custom_element_registry::CustomElementDefinition;
+use crate::html::custom_element_registry::is_value;
+use crate::html::custom_element_registry::look_up_a_custom_element_definition;
+use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -203,18 +207,21 @@ fn attach_a_shadow_root(
     }
 
     // 3. If element’s local name is a valid custom element name, or element’s is value is not null:
-    //    1. Let definition be the result of looking up a custom element definition given element’s custom element
-    //       registry, its namespace, its local name, and its is value.
-    //    2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
-    //       DOMException.
-    // NB: C++ keeps the is value and the custom element registry, in the element's rare data, so an element without
-    //     rare data has no is value. C++ checks the condition again.
+    // OPTIMIZATION: C++ keeps the is value in the element's rare data, so an element without rare data has no is value.
     // SAFETY: The element is live, and C++ does not change it during the call.
     let may_have_is_value = unsafe { element_prefix(&element).has_rare_data() };
-    if (may_have_is_value || is_valid_custom_element_name(name.local_name()))
-        && hooks::custom_element_definition_disables_shadow(main_thread, element)
-    {
-        return Err(AttachShadowRootResult::ShadowDisabled);
+    let is = may_have_is_value.then(|| is_value(element)).flatten();
+    if is.is_some() || is_valid_custom_element_name(name.local_name()) {
+        // 1. Let definition be the result of looking up a custom element definition given element’s custom element
+        //    registry, its namespace, its local name, and its is value.
+        let definition =
+            look_up_a_custom_element_definition(look_up_a_custom_element_registry(element), name, is.as_ref());
+
+        // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
+        //    DOMException.
+        if definition.is_some_and(CustomElementDefinition::disable_shadow) {
+            return Err(AttachShadowRootResult::ShadowDisabled);
+        }
     }
 
     // 4. If element is a shadow host:

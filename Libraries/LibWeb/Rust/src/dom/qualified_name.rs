@@ -794,6 +794,27 @@ impl QualifiedNameField {
         }
     }
 
+    /// Gives the name the prefix `prefix`.
+    ///
+    /// # Safety
+    ///
+    /// Nothing may borrow the parts of the name the field held before.
+    pub(super) unsafe fn set_prefix(&self, main_thread: &mut MainThread<'_>, prefix: Option<&ak::Utf16FlyString>) {
+        // SAFETY: The strings live for the call. The field holds a reference to the old parts, which passes to the
+        //         release.
+        unsafe {
+            let old_parts = *self.0.get();
+            let parts = ensure(
+                main_thread,
+                old_parts.as_ref().local_name().raw_identity(),
+                prefix.map_or(0, ak::Utf16FlyString::raw_identity),
+                old_parts.as_ref().namespace().map_or(0, FlyStringField::raw_identity),
+            );
+            *self.0.get() = parts;
+            release(main_thread, old_parts);
+        }
+    }
+
     #[inline(always)]
     pub fn parts(&self) -> &QualifiedNameImpl {
         // SAFETY: C++ does not write the field while Rust borrows it, and the parts it names live as long as it does.

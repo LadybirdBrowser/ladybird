@@ -12,11 +12,10 @@
 //! qualified_name.rs, so getting, appending, changing and removing an attribute, and detaching its Attr node, see
 //! attr.rs, is done here, in place.
 //!
-//! Handling an attribute change runs steps that C++ owns: the editing history, mutation records, custom element
-//! reactions and the attribute change steps. Rust calls into C++ for them only when they have something to do, as the
-//! core flags tell: an element in a document with no editing history and no one who hears of its attribute changes,
-//! that is not custom, and that has no attribute change steps for the attribute's name, has nothing to do in C++. What
-//! is left of the attribute change steps is done here: the collection and tree versions, and, for an element the style
+//! Handling an attribute change runs steps that C++ owns: the editing history, mutation records and the attribute
+//! change steps. Rust calls into C++ for them only when they have something to do, as the core flags tell: an element
+//! in a document with no editing history and no one who hears of its attribute changes, and that has no attribute
+//! change steps for the attribute's name, has nothing to do in C++. What is left of the attribute change steps is done here: the collection and tree versions, and, for an element the style
 //! engine does not see, the steps for its id and its classes, which are core state.
 
 use core::cell::Cell;
@@ -33,7 +32,6 @@ use super::element_core::ELEMENT_IS_FORM_ASSOCIATED_CUSTOM;
 use super::element_core::SharedElementData;
 use super::element_steps;
 use super::hooks;
-use super::hooks::ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
 use super::hooks::ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL;
 use super::hooks::ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL;
 use super::hooks::ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS;
@@ -80,6 +78,7 @@ use crate::css::declaration_block::DeclarationBlock;
 use crate::css::style::dom_inputs;
 use crate::dom::element::as_element;
 use crate::editing::history;
+use crate::html::custom_element_reactions::enqueue_an_attribute_changed_callback_reaction;
 use crate::html::reflected_token_lists;
 use crate::stage::MainThread;
 use crate::svg::reflected_objects;
@@ -567,12 +566,6 @@ fn handle_attribute_changes_of(
     };
     queue_a_mutation_record(main_thread, element, &facts, &[], &[], None, None);
 
-    // 2. If element is custom, then enqueue a custom element callback reaction with element, callback name
-    //    "attributeChangedCallback", and « attribute's local name, oldValue, newValue, attribute's namespace ».
-    if element_flags & ELEMENT_IS_CUSTOM != 0 {
-        steps |= ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION;
-    }
-
     // NB: The style engine hears of a change to an attribute of an element that is connected or that it styles, which
     //     the attribute change steps tell it of where they run.
     let style_engine_hears =
@@ -645,6 +638,22 @@ fn handle_attribute_changes_of(
             value_changed,
         );
     }
+
+    // 2. If element is custom, then enqueue a custom element callback reaction with element, callback name
+    //    "attributeChangedCallback", and « attribute's local name, oldValue, newValue, attribute's namespace ».
+    // NB: Enqueuing the reaction runs no script, so it can follow the parts of step 3 above.
+    if element_flags & ELEMENT_IS_CUSTOM != 0 {
+        // SAFETY: The caller holds a reference to the values.
+        let to_string = |value| unsafe { BorrowedString::from_raw(value) }.to_utf16_string();
+        enqueue_an_attribute_changed_callback_reaction(
+            main_thread,
+            element,
+            parts.local_name().raw_identity(),
+            parts.namespace().map_or(0, |namespace| namespace.raw_identity()),
+            || (old_value.map(to_string), new_value.map(to_string)),
+        );
+    }
+
     if steps & ATTRIBUTE_CHANGE_STEPS != 0 {
         if !value_changed {
             steps |= ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED;

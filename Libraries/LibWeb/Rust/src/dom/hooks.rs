@@ -6,8 +6,8 @@
 
 //! The table of C++ callbacks through which the DOM algorithms in Rust run a node's virtual hooks, such as its insertion
 //! and removing steps, and the steps of the systems whose state C++ keeps: the selections and highlights of live
-//! ranges, the filters of traversers and collections, the effects of slot assignments, mutation records, custom element
-//! reactions, the style engine's records and layout tree updates.
+//! ranges, the filters of traversers and collections, the effects of slot assignments, mutation records, the style
+//! engine's records and layout tree updates.
 //!
 //! C++ registers the table once, before any node exists. Every wrapper takes the main thread token mutably, so no read
 //! handle lives across a call into C++. The documentation of each wrapper says whether its callback can run script,
@@ -236,12 +236,8 @@ pub struct MoveHooks {
         new_parent: RawNodeRef,
     ),
     /// See [`run_moving_steps`].
-    pub run_moving_steps: unsafe extern "C" fn(
-        node: RawNodeRef,
-        is_subtree_root: IsSubtreeRoot,
-        old_parent: RawNodeRef,
-        new_parent: RawNodeRef,
-    ),
+    pub run_moving_steps:
+        unsafe extern "C" fn(node: RawNodeRef, is_subtree_root: IsSubtreeRoot, old_parent: RawNodeRef),
     /// See [`end_move`].
     pub end_move: unsafe extern "C" fn(
         scope: &mut MoveScope,
@@ -344,7 +340,6 @@ pub struct DomHooks {
         parent: RawNodeRef,
         parent_root: RawNodeRef,
         was_tracked_by_style_engine: bool,
-        is_parent_connected: bool,
     ),
     /// See [`adopt_from_other_document`].
     pub adopt_from_other_document:
@@ -441,8 +436,6 @@ pub struct DomHooks {
     pub window_inner_height: unsafe extern "C" fn(document: RawNodeRef) -> i32,
     /// See [`style_engine_staged_first_input`].
     pub style_engine_staged_first_input: unsafe extern "C" fn(document: RawNodeRef),
-    /// See [`custom_element_definition_disables_shadow`].
-    pub custom_element_definition_disables_shadow: unsafe extern "C" fn(element: RawNodeRef) -> bool,
     /// See [`construct_shadow_root`].
     pub construct_shadow_root: unsafe extern "C" fn(shadow_root: RawNodeRef),
     /// Destroys the exception that the slot holds, which nothing rethrew. Runs no script.
@@ -592,8 +585,6 @@ pub struct ElementStepHooks {
     pub disabled_state_may_have_changed: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`form_owner_changed`].
     pub form_owner_changed: unsafe extern "C" fn(element: RawNodeRef, old_form: RawNullableNodeRef),
-    /// See [`enqueue_form_associated_callback_reaction`].
-    pub enqueue_form_associated_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, form: RawNullableNodeRef),
     /// See [`set_has_form_or_fieldset_element`].
     pub set_has_form_or_fieldset_element: unsafe extern "C" fn(document: RawNodeRef),
     /// See [`click_labeled_control`].
@@ -603,10 +594,6 @@ pub struct ElementStepHooks {
         unsafe extern "C" fn(element: RawNodeRef, attribute: TokenListAttribute) -> NonNull<c_void>,
     /// See [`dom_token_list_attribute_changed`].
     pub dom_token_list_attribute_changed: unsafe extern "C" fn(list: NonNull<c_void>),
-    /// See [`enqueue_form_disabled_callback_reaction`].
-    pub enqueue_form_disabled_callback_reaction: unsafe extern "C" fn(element: RawNodeRef, is_disabled: bool),
-    /// See [`enqueue_form_reset_callback_reaction`].
-    pub enqueue_form_reset_callback_reaction: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`run_reset_algorithm`].
     pub run_reset_algorithm: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`create_user_agent_shadow_root`].
@@ -943,8 +930,6 @@ pub const CHARACTER_DATA_WRITING_SUGGESTION_SELECTION_CHECK: u8 = 1 << 4;
 pub const ATTRIBUTE_CHANGE_OLD_VALUE_IS_NULL: u8 = 1 << 0;
 /// The new value is null.
 pub const ATTRIBUTE_CHANGE_NEW_VALUE_IS_NULL: u8 = 1 << 1;
-/// Enqueue a custom element callback reaction with callback name "attributeChangedCallback".
-pub const ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION: u8 = 1 << 3;
 /// Run the attribute change steps, but for what attributes.rs does after the hook returns.
 pub const ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS: u8 = 1 << 4;
 /// Tell the style engine of the change, as the attribute change steps do, where no attribute change steps act on it.
@@ -952,9 +937,8 @@ pub const ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE: u8 = 1 << 5;
 /// The old and the new value are the same, or both null.
 pub const ATTRIBUTE_CHANGE_VALUE_IS_UNCHANGED: u8 = 1 << 6;
 /// The bits that name steps to run, rather than what the values are.
-pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 = ATTRIBUTE_CHANGE_ENQUEUE_CUSTOM_ELEMENT_REACTION
-    | ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS
-    | ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
+pub(super) const ATTRIBUTE_CHANGE_STEPS: u8 =
+    ATTRIBUTE_CHANGE_RUN_ATTRIBUTE_CHANGE_STEPS | ATTRIBUTE_CHANGE_TELL_STYLE_ENGINE;
 
 /// The registered table, which C++ sets once, before any node exists, and never changes after that.
 #[repr(transparent)]
@@ -1094,24 +1078,6 @@ pub(crate) fn disabled_state_may_have_changed(main_thread: &mut MainThread<'_>, 
 pub(crate) fn form_owner_changed(main_thread: &mut MainThread<'_>, element: NodeRef, old_form: Option<NodeRef>) {
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe { (hooks(main_thread).element_steps.form_owner_changed)(element, old_form.into()) };
-}
-
-/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
-/// "formAssociatedCallback", and « `form` ».
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn enqueue_form_associated_callback_reaction(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    form: Option<NodeRef>,
-) {
-    // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe {
-        (hooks(main_thread)
-            .element_steps
-            .enqueue_form_associated_callback_reaction)(element, form.into());
-    }
 }
 
 /// Tells `document` that a form or fieldset element was connected to it.
@@ -3376,30 +3342,6 @@ pub(crate) fn dom_token_list_attribute_changed(main_thread: &mut MainThread<'_>,
     unsafe { (hooks(main_thread).element_steps.dom_token_list_attribute_changed)(list) };
 }
 
-/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
-/// "formDisabledCallback", and « `is_disabled` ».
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn enqueue_form_disabled_callback_reaction(
-    main_thread: &mut MainThread<'_>,
-    element: NodeRef,
-    is_disabled: bool,
-) {
-    // SAFETY: The callback is called on the main thread with a live form-associated custom element.
-    unsafe { (hooks(main_thread).element_steps.enqueue_form_disabled_callback_reaction)(element, is_disabled) };
-}
-
-/// Enqueues a custom element callback reaction with `element`, a form-associated custom element, callback name
-/// "formResetCallback", and « ».
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn enqueue_form_reset_callback_reaction(main_thread: &mut MainThread<'_>, element: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live form-associated custom element.
-    unsafe { (hooks(main_thread).element_steps.enqueue_form_reset_callback_reaction)(element) };
-}
-
 /// Runs the reset algorithm of `element`, a resettable element whose C++ class has one.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-form-reset-control
 ///
@@ -3902,7 +3844,7 @@ pub(crate) fn inserted_into_connected_children(
     }
 }
 
-/// Runs the insertion steps with `node`, then, if it is connected, step 7.7.1 or 7.7.2 of inserting nodes for it.
+/// Runs the insertion steps with `node`.
 ///
 /// Can run script, allocate and change the tree.
 #[inline]
@@ -4049,10 +3991,7 @@ pub(crate) fn finish_removal(
 }
 
 /// Runs the removing steps with `node`, `is_subtree_root` and `parent`, as Node::removed_from() does, after cancelling
-/// the CSS animations and transitions of an element the style engine tracked. Then, if `is_parent_connected`, enqueues
-/// a "disconnectedCallback" custom element callback reaction for `node` if it is custom. For the root of the removed
-/// subtree, `is_parent_connected` is ignored: the callback reads whether `parent` is connected after the root's
-/// removing steps.
+/// the CSS animations and transitions of an element the style engine tracked.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 ///
 /// Can run script, allocate and change the tree.
@@ -4064,7 +4003,6 @@ pub(crate) fn run_removing_steps(
     parent: NodeRef,
     parent_root: NodeRef,
     was_tracked_by_style_engine: bool,
-    is_parent_connected: bool,
 ) {
     // SAFETY: The callback is called on the main thread with live nodes.
     unsafe {
@@ -4074,7 +4012,6 @@ pub(crate) fn run_removing_steps(
             parent,
             parent_root,
             was_tracked_by_style_engine,
-            is_parent_connected,
         );
     }
 }
@@ -4139,10 +4076,8 @@ pub(crate) fn after_move_link(
     unsafe { (hooks(main_thread).moving.after_link)(scope, node, old_parent, old_parent_root, new_parent) }
 }
 
-/// Steps 25.2 and 25.3 of moving a node from `old_parent` into `new_parent`, for `inclusive_descendant`, a
-/// shadow-including inclusive descendant of the moved node: if `inclusive_descendant` is custom and `new_parent` is
-/// connected, enqueues a custom element callback reaction with it, callback name "connectedMoveCallback", and « », and
-/// then runs the moving steps with `inclusive_descendant`, `is_subtree_root` and `old_parent`.
+/// Step 25.3 of moving a node from `old_parent`, for `inclusive_descendant`, a shadow-including inclusive descendant of
+/// the moved node: runs the moving steps with `inclusive_descendant`, `is_subtree_root` and `old_parent`.
 /// https://dom.spec.whatwg.org/#move
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
@@ -4152,12 +4087,9 @@ pub(crate) fn run_moving_steps(
     inclusive_descendant: NodeRef,
     is_subtree_root: IsSubtreeRoot,
     old_parent: NodeRef,
-    new_parent: NodeRef,
 ) {
     // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe {
-        (hooks(main_thread).moving.run_moving_steps)(inclusive_descendant, is_subtree_root, old_parent, new_parent);
-    }
+    unsafe { (hooks(main_thread).moving.run_moving_steps)(inclusive_descendant, is_subtree_root, old_parent) }
 }
 
 /// What moving `node` from `old_parent`, where its previous sibling was `old_previous_sibling`, into `new_parent` does
@@ -4574,18 +4506,6 @@ pub(crate) fn character_data_replaced(main_thread: &mut MainThread<'_>, node: No
 pub(crate) fn style_engine_staged_first_input(main_thread: &mut MainThread<'_>, document: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live document.
     unsafe { (hooks(main_thread).style_engine_staged_first_input)(document) }
-}
-
-/// Whether `element`'s local name is a valid custom element name, or its is value is not null, and the custom element
-/// definition that looking one up given its custom element registry, its namespace, its local name and its is value
-/// finds is non-null and disables shadow, as step 3 of attaching a shadow root asks.
-/// https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn custom_element_definition_disables_shadow(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).custom_element_definition_disables_shadow)(element) }
 }
 
 /// Has C++ construct the payload of the new shadow root `shadow_root`, whose prefix Rust made, as DOM::ShadowRoot's

@@ -72,6 +72,8 @@ use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
+use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
+use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
@@ -220,11 +222,6 @@ unsafe extern "C" {
     fn web_html_script_begin_parser_children_change(script: &NodeCell) -> bool;
     /// Sets the flag of the script element `script` that says the parser changes its children back to what it was.
     fn web_html_script_end_parser_children_change(script: &NodeCell, was_changing_children: bool);
-    /// Pushes a new element queue onto the custom element reactions stack of the agent of the main thread.
-    fn web_bindings_push_element_queue() -> *mut c_void;
-    /// Pops the element queue that web_bindings_push_element_queue() pushed, and invokes the custom element reactions
-    /// in it.
-    fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
 }
 
 /// The node whose handle tree construction has, `handle`.
@@ -451,7 +448,7 @@ unsafe extern "C" fn create_an_element_for_the_token(
     let parser_document = unsafe { NodeRef::from_cell(parser.document(), &main_thread) };
 
     // 15. If willExecuteScript is true:
-    let reactions_stack = will_execute_script.then(|| {
+    if will_execute_script {
         // 1. Increment document's throw-on-dynamic-markup-insertion counter.
         // SAFETY: The documents are live.
         unsafe { web_html_parser_change_throw_on_dynamic_markup_insertion_counter(document.cell(), true) };
@@ -469,9 +466,8 @@ unsafe extern "C" fn create_an_element_for_the_token(
 
         // 4. Push a new element queue onto document's relevant agent's custom element reactions stack.
         // NB: The relevant agent of every node is the agent of the main thread.
-        // SAFETY: As above.
-        unsafe { web_bindings_push_element_queue() }
-    });
+        push_element_queue(&mut main_thread);
+    }
 
     // 16. Let element be the result of creating an element given document, localName, namespace, prefix, is,
     //     willExecuteScript, and creationRegistry.
@@ -558,13 +554,12 @@ unsafe extern "C" fn create_an_element_for_the_token(
     }
 
     // 19. If willExecuteScript is true:
-    if let Some(reactions_stack) = reactions_stack {
+    if will_execute_script {
         // 1. Let queue be the result of popping from document's relevant agent's custom element reactions stack.
         //    (This will be the same element queue as was pushed above.)
         // 2. Invoke custom element reactions in queue.
         // NB: This can run script.
-        // SAFETY: The stack is the one the queue was pushed onto.
-        unsafe { web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack) };
+        pop_element_queue_and_invoke_reactions(&mut main_thread);
 
         // 3. If parserDocument is not document, then decrement parserDocument's throw-on-dynamic-markup-insertion
         //    counter.
@@ -813,15 +808,15 @@ unsafe extern "C" fn insert_node(parent: usize, offset: usize, child: usize, que
         )
     };
     // NB: The relevant agent of every node is the agent of the main thread.
-    let reactions_stack = (queue_custom_element_reactions && child.is_element())
-        // SAFETY: Called on the main thread.
-        .then(|| unsafe { web_bindings_push_element_queue() });
+    let has_element_queue = queue_custom_element_reactions && child.is_element();
+    if has_element_queue {
+        push_element_queue(&mut main_thread);
+    }
     let reference_child = child_at_offset(parent, offset);
     insert_node_for_parser(&mut main_thread, parent, child, reference_child);
-    if let Some(reactions_stack) = reactions_stack {
+    if has_element_queue {
         // NB: This can run script, which tree construction is ready for.
-        // SAFETY: The stack is the one the queue was pushed onto.
-        unsafe { web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack) };
+        pop_element_queue_and_invoke_reactions(&mut main_thread);
     }
 }
 

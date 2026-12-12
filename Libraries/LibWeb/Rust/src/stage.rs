@@ -207,6 +207,7 @@ ffi_entry!(crate::dom::top_layer::MainThreadFfiEntry);
 ffi_entry!(crate::dom::fullscreen::MainThreadFfiEntry);
 ffi_entry!(crate::dom::xpath::MainThreadFfiEntry);
 ffi_entry!(crate::mathml::MainThreadFfiEntry);
+ffi_entry!(crate::html::custom_element_reactions::MainThreadFfiEntry);
 ffi_entry!(crate::html::custom_element_registry::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);
 ffi_entry!(crate::html::close_watcher::MainThreadFfiEntry);

@@ -24,7 +24,6 @@ public:
     [[nodiscard]] static GC::Ref<CustomElementRegistry> create_global(DOM::Document&);
 
     bool is_scoped() const;
-    void append_scoped_document(GC::Ref<DOM::Document>);
 };
 
 GC::Ptr<CustomElementRegistry> look_up_a_custom_element_registry(DOM::Node const&);

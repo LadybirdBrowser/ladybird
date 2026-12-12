@@ -5,8 +5,9 @@
  */
 
 //! The callback reactions of custom elements, https://html.spec.whatwg.org/multipage/custom-elements.html#callback-reaction,
-//! as invoking the custom element reactions of an element queue runs them. The queues and the reactions stay in C++,
-//! which hands each callback reaction to one of the exports here, by the kind of its arguments.
+//! as invoking the custom element reactions of an element queue runs them. libweb_rust has the queues and the reactions,
+//! see Rust/src/html/custom_element_reactions.rs, and hands each callback reaction to one of the exports here, by the
+//! kind of its arguments.
 
 use core::ffi::c_void;
 use core::ptr::NonNull;

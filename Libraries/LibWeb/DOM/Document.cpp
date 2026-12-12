@@ -128,8 +128,6 @@
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/BeforeUnloadEvent.h>
 #include <LibWeb/HTML/BrowsingContext.h>
-#include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/DOMStringList.h>
 #include <LibWeb/HTML/DecodedImageData.h>
@@ -4070,7 +4068,7 @@ void Document::adopt_node_from_other_document(Node& node, Document& old_document
     //    « oldDocument, document ».
     node.for_each_shadow_including_inclusive_descendant([&](DOM::Node& inclusive_descendant) {
         if (auto* element = as_if<Element>(inclusive_descendant); element && element->is_custom())
-            element->enqueue_an_adopted_callback_reaction(old_document, *this);
+            RustFFI::rust_html_enqueue_an_adopted_callback_reaction(element, &old_document, this);
 
         return TraversalDecision::Continue;
     });
@@ -10824,6 +10822,11 @@ HTML::CustomElementRegistry* RustFFI::web_dom_document_custom_element_registry(N
     return as<Document>(*document).custom_element_registry().ptr();
 }
 
+void RustFFI::web_dom_document_set_custom_element_registry(Node* document, HTML::CustomElementRegistry* registry)
+{
+    as<Document>(*document).set_custom_element_registry(registry);
+}
+
 // https://dom.spec.whatwg.org/#effective-global-custom-element-registry
 void Document::set_custom_element_registry(GC::Ptr<HTML::CustomElementRegistry> custom_element_registry)
 {
@@ -10847,39 +10850,6 @@ GC::Ptr<HTML::CustomElementRegistry> Document::effective_global_custom_element_r
 
     // 2. Return null.
     return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/custom-elements.html#upgrade-particular-elements-within-a-document
-void Document::upgrade_particular_elements(GC::Ref<HTML::CustomElementRegistry> registry, GC::Ref<HTML::CustomElementDefinition> definition, Utf16FlyString local_name, Optional<Utf16FlyString> maybe_name)
-{
-    // To upgrade particular elements within a document given a CustomElementRegistry object registry, a Document
-    // object document, a custom element definition definition, a string localName, and optionally a string name
-    // (default localName):
-    auto name = maybe_name.value_or(local_name);
-    auto only_include_elements_with_matching_is_value = name != local_name;
-
-    // 1. Let upgradeCandidates be all elements that are shadow-including descendants of document, whose custom element
-    //    registry is registry, whose namespace is the HTML namespace, and whose local name is localName, in
-    //    shadow-including tree order.
-    //    Additionally, if name is not localName, only include elements whose is value is equal to name.
-    for_each_shadow_including_descendant([&](Node& inclusive_descendant) {
-        auto* element = as_if<Element>(inclusive_descendant);
-        if (!element
-            || element->custom_element_registry() != registry
-            || element->namespace_uri() != Namespace::HTML
-            || element->local_name() != local_name) {
-
-            return TraversalDecision::Continue;
-        }
-
-        if (only_include_elements_with_matching_is_value && (!element->is_value().has_value() || element->is_value().value() != name))
-            return TraversalDecision::Continue;
-
-        // 2. For each element element of upgradeCandidates:
-        //    enqueue a custom element upgrade reaction given element and definition.
-        element->enqueue_a_custom_element_upgrade_reaction(definition);
-        return TraversalDecision::Continue;
-    });
 }
 
 Utf16String Document::dump_display_list(Painting::DisplayListDumpOptions const& options)

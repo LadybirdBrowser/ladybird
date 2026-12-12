@@ -94,8 +94,6 @@ public:
     // VtableProbe in DOM/Node.h), and which they never read.
     explicit QualifiedName(VtableProbe const&) { }
 
-    void set_prefix(Optional<Utf16FlyString> value);
-
 private:
     static void release(Impl*);
 

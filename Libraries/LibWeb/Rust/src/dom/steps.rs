@@ -40,8 +40,8 @@
 //!   its work for a connected element, a shadow host, and the element a move starts from, whose subtree's
 //!   form-associated elements it repositions in their forms. HTMLElement::moved_from() makes an element inert, or no
 //!   longer inert, where it is not inert and the nearest HTML element of its new parent is, or the other way around.
-//! - The callbacks that run the steps also enqueue custom element reactions for connected elements, and cancel the
-//!   animations of elements the style engine tracked, which are connected.
+//! - What runs the steps also enqueues custom element reactions for connected elements, see insert.rs and remove.rs, and
+//!   cancels the animations of elements the style engine tracked, which are connected.
 
 use core::cell::OnceCell;
 
@@ -264,8 +264,8 @@ fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
 /// the root of the subtree.
 ///
 /// The insertion steps of an HTML element whose class has none of its own are those of DOM::Node, DOM::Element,
-/// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which the callback that runs them does the steps of
-/// custom elements. They do the same for the root of such a subtree as for an element below it, but for the page and
+/// HTML::HTMLOrSVGOrMathMLElement and HTML::HTMLElement, after which insert.rs does the steps of custom
+/// elements. They do the same for the root of such a subtree as for an element below it, but for the page and
 /// the arrival, as said below. For a connected HTML element in such a subtree:
 ///
 /// - The page hears of the change from the callback, for the root alone, before the insertion steps would run.

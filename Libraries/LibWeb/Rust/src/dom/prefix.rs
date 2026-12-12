@@ -382,8 +382,7 @@ pub struct ElementPrefix {
     installed_style: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,
     style_flags: OpaqueCxx<u8, 2>,
-    /// DOM::Element::m_custom_element_state, a CustomElementState, which C++ keeps as the element's custom element state
-    /// changes, and which Rust reads and writes as it clones an element.
+    /// DOM::Element::m_custom_element_state, a CustomElementState, which Rust writes, see element.rs, and C++ reads.
     /// https://dom.spec.whatwg.org/#concept-element-custom-element-state
     pub(super) custom_element_state: Cell<u8>,
     /// DOM::Element::m_html_element_state, the state of an HTML::HTMLElement that fits in bits, see the

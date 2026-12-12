@@ -76,8 +76,6 @@
 #include <LibWeb/Editing/Internal/Algorithms.h>
 #include <LibWeb/FileAPI/FileList.h>
 #include <LibWeb/HTML/CommandEvent.h>
-#include <LibWeb/HTML/CustomElements/CustomElementName.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventLoop/TaskQueue.h>
@@ -2520,59 +2518,10 @@ public:
         subtree_insertion_scope.leave();
     }
 
-    // https://dom.spec.whatwg.org/#concept-node-insert
-    template<RustFFI::InsertionKind kind>
+    // https://dom.spec.whatwg.org/#concept-node-insert-ext
     static void run_insertion_steps(Node* inclusive_descendant)
     {
-        // 1. Run the insertion steps with inclusiveDescendant.
         inclusive_descendant->inserted();
-
-        // 2. If inclusiveDescendant is not connected, then continue.
-        // NB: The parser's insertions leave out the custom element steps below, see RustFFI::InsertionKind::Parser.
-        if (kind == RustFFI::InsertionKind::Parser || !inclusive_descendant->is_connected())
-            return;
-
-        // 3. If inclusiveDescendant is an element and inclusiveDescendant’s custom element registry is non-null:
-        // INTEROP: Already-custom elements still receive connectedCallback after adoption into a document with
-        //          no registry, as in Chromium and Firefox. Their definition supplies the callback independently of
-        //          the registry available to upgrade new elements.
-        if (auto* element = as_if<Element>(*inclusive_descendant)) {
-            // OPTIMIZATION: An uncustomized element is not custom and tries no upgrade, and the registry of an element
-            //               that uses its document's effective global custom element registry is not scoped, so such
-            //               an element, which most are, has nothing to do here, and its registry is not looked up.
-            //               connecting_element_insertion_steps_do_nothing() in Rust/src/dom/steps.rs relies on this.
-            auto uses_document_global_registry = element->has_element_core_flag(RustFFI::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY);
-            if (uses_document_global_registry && element->custom_element_state() == CustomElementState::Uncustomized)
-                return;
-
-            auto registry = element->custom_element_registry();
-            // 1. If inclusiveDescendant’s custom element registry’s is scoped is true, then append
-            //    inclusiveDescendant’s node document to inclusiveDescendant’s custom element registry’s scoped
-            //    document set.
-            // OPTIMIZATION: The registry of an element that uses its document's effective global custom element
-            //               registry is a global custom element registry, which is not scoped, so it is not asked.
-            if (registry && !uses_document_global_registry && registry->is_scoped())
-                registry->append_scoped_document(element->document());
-
-            // 2. If inclusiveDescendant is custom, then enqueue a custom element callback reaction with
-            //    inclusiveDescendant, callback name "connectedCallback", and « ».
-            if (element->is_custom())
-                element->enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::connectedCallback);
-
-            // 3. Otherwise, try to upgrade inclusiveDescendant.
-            else if (registry) {
-                element->try_to_upgrade();
-            }
-        }
-        // 4. Otherwise, if inclusiveDescendant is a shadow root, inclusiveDescendant’s custom element registry is
-        //    non-null, and inclusiveDescendant’s custom element registry’s is scoped is true, then append
-        //    inclusiveDescendant’s node document to inclusiveDescendant’s custom element registry’s scoped
-        //    document set.
-        else if (auto* shadow_root = as_if<ShadowRoot>(*inclusive_descendant);
-            shadow_root && shadow_root->custom_element_registry() && shadow_root->custom_element_registry()->is_scoped()) {
-
-            shadow_root->custom_element_registry()->append_scoped_document(shadow_root->document());
-        }
     }
 
     // https://dom.spec.whatwg.org/#concept-node-insert
@@ -2748,18 +2697,13 @@ public:
         parent->children_changed(metadata);
     }
 
-    static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine, bool is_parent_connected)
+    static void run_removing_steps(Node* node, Node::IsSubtreeRoot is_subtree_root, Node* parent, Node* parent_root, bool was_tracked_by_style_engine)
     {
         auto* element = as_if<Element>(*node);
         // OPTIMIZATION: An element whose animations were never created has none to cancel.
         if (element && was_tracked_by_style_engine && element->element_animations_if_created())
             element->cancel_css_animations_and_transitions();
         node->removed_from(is_subtree_root, parent, *parent_root);
-        // NB: For the root of the removed subtree, isParentConnected is read after its removing steps.
-        if (is_subtree_root == Node::IsSubtreeRoot::Yes)
-            is_parent_connected = parent->is_connected();
-        if (element && element->is_custom() && is_parent_connected)
-            element->enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::disconnectedCallback);
     }
 
     // https://dom.spec.whatwg.org/#concept-node-adopt
@@ -2782,13 +2726,8 @@ public:
     }
 
     // https://dom.spec.whatwg.org/#move
-    static void run_moving_steps(Node* inclusive_descendant, Node::IsSubtreeRoot is_subtree_root, Node* old_parent, Node* new_parent)
+    static void run_moving_steps(Node* inclusive_descendant, Node::IsSubtreeRoot is_subtree_root, Node* old_parent)
     {
-        // 2. If inclusiveDescendant is custom and newParent is connected, then enqueue a custom element callback
-        //    reaction with inclusiveDescendant, callback name "connectedMoveCallback", and « ».
-        if (auto* element = as_if<Element>(*inclusive_descendant); element && element->is_custom() && new_parent->is_connected())
-            element->enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::connectedMoveCallback);
-
         // 3. Run the moving steps with inclusiveDescendant, isSubtreeRoot, and oldParent.
         inclusive_descendant->moved_from(is_subtree_root, old_parent);
     }
@@ -2987,24 +2926,6 @@ public:
             return HTML::HTMLOptionsCollection::create(as<HTML::HTMLSelectElement>(*root)).ptr();
         auto collection = HTMLCollection::create(as<ParentNode>(*root), static_cast<HTMLCollection::Scope>(to_underlying(scope)), HTMLCollection::BuiltinFilter { .filter = filter }, attribute_invalidation_type);
         return collection.ptr();
-    }
-
-    // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
-    static bool custom_element_definition_disables_shadow(Node* node)
-    {
-        auto& element = static_cast<Element&>(*node);
-
-        // 3. If element’s local name is a valid custom element name, or element’s is value is not null:
-        if (!HTML::is_valid_custom_element_name(element.local_name()) && !element.is_value().has_value())
-            return false;
-
-        // 1. Let definition be the result of looking up a custom element definition given element’s custom element
-        //    registry, its namespace, its local name, and its is value.
-        auto definition = HTML::look_up_a_custom_element_definition(element, element.is_value());
-
-        // 2. If definition is non-null and definition’s disable shadow is true, then throw a "NotSupportedError"
-        //    DOMException.
-        return definition && definition->disable_shadow();
     }
 
     static void style_engine_staged_first_input(Node* document)
@@ -4600,11 +4521,6 @@ public:
             input->form_owner_changed();
     }
 
-    static void enqueue_form_associated_callback_reaction(Node* element, Node* form)
-    {
-        as<HTML::HTMLElement>(*element).enqueue_a_form_associated_callback_reaction(form ? &as<HTML::HTMLFormElement>(*form) : nullptr);
-    }
-
     static void set_has_form_or_fieldset_element(Node* document)
     {
         as<Document>(*document).set_has_form_or_fieldset_element();
@@ -4669,16 +4585,6 @@ public:
         static_cast<DOMTokenList*>(list)->associated_attribute_changed();
     }
 
-    static void enqueue_form_disabled_callback_reaction(Node* element, bool is_disabled)
-    {
-        as<HTML::HTMLElement>(*element).enqueue_a_form_disabled_callback_reaction(is_disabled);
-    }
-
-    static void enqueue_form_reset_callback_reaction(Node* element)
-    {
-        as<HTML::HTMLElement>(*element).enqueue_a_custom_element_callback_reaction(HTML::CustomElementReactionNames::formResetCallback);
-    }
-
     static void run_reset_algorithm(Node* element)
     {
         as<HTML::HTMLElement>(*element).reset_algorithm();
@@ -4695,7 +4601,7 @@ public:
 
 template<RustFFI::InsertionKind kind>
 static constexpr RustFFI::InsertionHooks s_rust_insertion_hooks {
-    .run_insertion_steps = RustDOMHooks::run_insertion_steps<kind>,
+    .run_insertion_steps = RustDOMHooks::run_insertion_steps,
     .end_insertion = RustDOMHooks::end_insertion<kind>,
 };
 
@@ -4751,7 +4657,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
     .selection_moved_by_user = Selection::RustSelectionHooks::selection_moved_by_user,
     .window_inner_height = Selection::RustSelectionHooks::window_inner_height,
     .style_engine_staged_first_input = RustDOMHooks::style_engine_staged_first_input,
-    .custom_element_definition_disables_shadow = RustDOMHooks::custom_element_definition_disables_shadow,
     .construct_shadow_root = RustDOMHooks::construct_shadow_root,
     .drop_hook_exception = [](RustFFI::HookException* exception) { WebIDL::discard_exception(take_hook_exception(*exception)); },
     .presentational_hints = {
@@ -4764,13 +4669,10 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .document_title_changed = RustDOMHooks::document_title_changed,
         .disabled_state_may_have_changed = RustDOMHooks::disabled_state_may_have_changed,
         .form_owner_changed = RustDOMHooks::form_owner_changed,
-        .enqueue_form_associated_callback_reaction = RustDOMHooks::enqueue_form_associated_callback_reaction,
         .set_has_form_or_fieldset_element = RustDOMHooks::set_has_form_or_fieldset_element,
         .click_labeled_control = RustDOMHooks::click_labeled_control,
         .create_dom_token_list = RustDOMHooks::create_dom_token_list,
         .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
-        .enqueue_form_disabled_callback_reaction = RustDOMHooks::enqueue_form_disabled_callback_reaction,
-        .enqueue_form_reset_callback_reaction = RustDOMHooks::enqueue_form_reset_callback_reaction,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
         .svg_title_element_set_text = RustDOMHooks::svg_title_element_set_text,

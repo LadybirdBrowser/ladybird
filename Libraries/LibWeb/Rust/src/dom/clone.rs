@@ -39,6 +39,7 @@ use super::rooted_nodes::RootedNodeListCore;
 use super::rooted_nodes::RootedNodes;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::custom_element_registry::is_a_global_custom_element_registry;
+use crate::html::custom_element_registry::is_value;
 use crate::html::custom_element_registry::keep_custom_element_registry_null;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
@@ -50,8 +51,6 @@ unsafe extern "C" {
     /// Whether the element `element` has a null custom element registry, and its keep custom element registry null is
     /// true.
     fn web_element_keeps_custom_element_registry_null(element: NonNull<NodeCell>) -> bool;
-    /// The is value of `element`, as the raw word of an interned string that it lends, or 0 for null.
-    fn web_dom_element_is_value(element: NonNull<NodeCell>) -> usize;
 }
 
 /// Whether the children of `node`, which is cloned with the fallback registry of the scope where
@@ -97,11 +96,7 @@ fn clone_single_element(
     // 4. Set copy to the result of creating an element, given document, node's local name, node's namespace, node's
     //    namespace prefix, node's is value, false, and registry.
     let name = element.element_core().expect("the node is an element").qualified_name();
-    // SAFETY: The element is live, and lends the string, which the copy of the reference keeps alive.
-    let is = unsafe {
-        let is = web_dom_element_is_value(NonNull::from(element.cell()));
-        (is != 0).then(|| ak::Utf16FlyString::from_raw_borrowed(is))
-    };
+    let is = is_value(element);
     let copy = create_an_element(main_thread, document, name.parts(), is.as_ref(), false, registry);
 
     // 5. Set copy's keep custom element registry null to node's keep custom element registry null.

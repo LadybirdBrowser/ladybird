@@ -10,7 +10,6 @@
 //! Document, resolving the namespaces of the names. C++ creates the elements, which can be custom elements, and runs
 //! the steps of media and script elements.
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
@@ -40,6 +39,8 @@ use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
+use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
 use crate::html::parser::utf16_view_from_ffi;
@@ -74,8 +75,6 @@ unsafe extern "C" {
     /// those of a script element only if `scripting_enabled`. NB: Can run script.
     fn web_xml_parser_element_popped(element: &NodeCell, document: &NodeCell, scripting_enabled: bool);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
-    fn web_bindings_push_element_queue() -> *mut c_void;
-    fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
 }
 
 /// The rows of a parsed document, and the strings they point into.
@@ -326,13 +325,13 @@ impl<'a> XmlDocumentBuilder<'a> {
         //         returns.
         let _registry_root =
             definition_registry.map(|registry| unsafe { libgc_api::ForeignCellRoot::new(registry.cell()) });
-        let reactions_stack = will_execute_script.then(|| {
+        if will_execute_script {
             // SAFETY: This is called on the main thread.
             unsafe {
                 web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
-                web_bindings_push_element_queue()
             }
-        });
+            push_element_queue(main_thread);
+        }
 
         let has_disabled_attribute = attributes
             .iter()
@@ -370,9 +369,9 @@ impl<'a> XmlDocumentBuilder<'a> {
         self.insert_element(main_thread, open_elements, rows, element, attributes);
 
         // NB: The reactions of the element run once it is inserted and has its attributes.
-        if let Some(reactions_stack) = reactions_stack {
-            // SAFETY: The stack is the one the queue was pushed onto. NB: This can run script.
-            unsafe { web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack) };
+        if will_execute_script {
+            // NB: This can run script.
+            pop_element_queue_and_invoke_reactions(main_thread);
         }
     }
 

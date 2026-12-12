@@ -1354,7 +1354,7 @@ pub const ELEMENT_IS_INERT: u8 = 1 << 2;
 pub const ELEMENT_HAS_CONTENT_EDITABLE_STATE: u8 = 1 << 3;
 /// Whether the element may have synthetic pseudo-elements, which C++ sets as it first makes one, and never clears.
 pub const ELEMENT_MAY_HAVE_SYNTHETIC_PSEUDO_ELEMENTS: u8 = 1 << 4;
-/// Whether the element is custom, which C++ keeps as the element's custom element state changes.
+/// Whether the element is custom, which set_custom_element_state() keeps, see element.rs.
 /// https://dom.spec.whatwg.org/#concept-element-custom
 pub const ELEMENT_IS_CUSTOM: u8 = 1 << 5;
 /// Whether the style of a child of the element read the child's place among its siblings, which C++ sets as it computes
@@ -1631,6 +1631,13 @@ impl ElementCore {
     #[inline(always)]
     pub fn flags(&self) -> u8 {
         self.flags.get()
+    }
+
+    /// Sets or unsets `flag`, one of the ELEMENT_* flags.
+    #[inline(always)]
+    pub(super) fn set_flag(&self, flag: u8, value: bool) {
+        let flags = self.flags.get();
+        self.flags.set(if value { flags | flag } else { flags & !flag });
     }
 
     /// https://dom.spec.whatwg.org/#concept-element-shadow-root

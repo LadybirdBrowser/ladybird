@@ -4,17 +4,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/TypeCasts.h>
-#include <LibWeb/DOM/Attr.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/NamedNodeMap.h>
 #include <LibWeb/HTML/CustomElements/CustomElementAlgorithms.h>
 #include <LibWeb/HTML/CustomElements/CustomElementDefinition.h>
-#include <LibWeb/HTML/CustomElements/CustomElementReactionNames.h>
-#include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
-#include <LibWeb/HTML/HTMLElement.h>
-#include <LibWeb/Namespace.h>
 
 namespace Web::Bindings {
 
@@ -27,90 +20,14 @@ GC::Ptr<HTML::CustomElementDefinition> custom_element_definition_of_custom_eleme
 
 }
 
-// NB: The exports for the steps of upgrading an element and of constructing an autonomous custom element that only
-//     change the state of the elements, declared on the Rust side in
-//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
+// NB: What the steps of upgrading an element and of constructing an autonomous custom element ask of nodes, declared on
+//     the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
 namespace Web::HTML {
-
-enum class AutonomousCustomElementCheck : u8 {
-    Passed,
-    HasAttributes,
-    HasChildren,
-    HasParent,
-    InOtherDocument,
-    HasOtherLocalName,
-};
-
-// NB: custom_element_algorithms.rs numbers the checks in this order.
-static_assert(to_underlying(AutonomousCustomElementCheck::HasOtherLocalName) == 5);
 
 extern "C" {
 
-WEB_API bool web_html_custom_element_upgrade_begin(DOM::Element*, CustomElementDefinition*);
-WEB_API CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element*);
-WEB_API void web_html_set_custom_element_state_precustomized(DOM::Element*);
 WEB_API EnvironmentSettingsObject* web_html_document_relevant_settings_object(DOM::Document*);
 WEB_API DOM::Document* web_html_node_document(DOM::Node*);
-WEB_API void web_html_custom_element_upgrade_failed(DOM::Element*);
-WEB_API void web_html_custom_element_upgrade_finish(DOM::Element*);
-WEB_API AutonomousCustomElementCheck web_html_finish_constructing_autonomous_custom_element(DOM::Element*, DOM::Document*, FlatPtr local_name, FlatPtr prefix, CustomElementRegistry*);
-WEB_API void web_html_finish_html_constructor(DOM::Element*, CustomElementRegistry*, CustomElementDefinition*, bool has_is_value);
-
-// Steps 1 to 5 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
-bool web_html_custom_element_upgrade_begin(DOM::Element* element, CustomElementDefinition* custom_element_definition)
-{
-    // 1. If element's custom element state is not "undefined" or "uncustomized", then return.
-    if (!element->can_upgrade_custom_element())
-        return false;
-
-    // 2. Set element's custom element definition to definition.
-    element->set_custom_element_definition(custom_element_definition);
-
-    // 3. Set element's custom element state to "failed".
-    element->set_custom_element_state(DOM::CustomElementState::Failed);
-
-    // 4. For each attribute in element's attribute list, in order, enqueue a custom element callback reaction with
-    //    element, callback name "attributeChangedCallback", and « attribute's local name, null, attribute's value,
-    //    attribute's namespace ».
-    if (auto attributes = element->attributes()) {
-        for (size_t attribute_index = 0; attribute_index < attributes->length(); ++attribute_index) {
-            auto attribute = attributes->item(attribute_index);
-            VERIFY(attribute);
-
-            element->enqueue_an_attribute_changed_callback_reaction(attribute->local_name(), {}, attribute->value(), attribute->namespace_uri());
-        }
-    }
-
-    // 5. If element is connected, then enqueue a custom element callback reaction with element, callback name
-    //    "connectedCallback", and « ».
-    if (element->is_connected())
-        element->enqueue_a_custom_element_callback_reaction(CustomElementReactionNames::connectedCallback);
-
-    return true;
-}
-
-// Steps 9.6 to 9.9 of https://html.spec.whatwg.org/multipage/dom.html#htmlconstructor
-void web_html_finish_html_constructor(DOM::Element* element, CustomElementRegistry* registry, CustomElementDefinition* definition, bool has_is_value)
-{
-    // 6. Set element's custom element registry to registry.
-    element->set_custom_element_registry(registry);
-
-    // 7. Set element's custom element state to "custom".
-    // 8. Set element's custom element definition to definition.
-    // 9. Set element's is value to isValue.
-    // NB: isValue is null or definition's name.
-    element->setup_custom_element_from_constructor(*definition, has_is_value ? Optional<Utf16FlyString> { definition->name() } : Optional<Utf16FlyString> {});
-}
-
-CustomElementRegistry* web_html_element_custom_element_registry(DOM::Element* element)
-{
-    return element->custom_element_registry().ptr();
-}
-
-void web_html_set_custom_element_state_precustomized(DOM::Element* element)
-{
-    element->set_custom_element_state(DOM::CustomElementState::Precustomized);
-}
 
 EnvironmentSettingsObject* web_html_document_relevant_settings_object(DOM::Document* document)
 {
@@ -120,74 +37,6 @@ EnvironmentSettingsObject* web_html_document_relevant_settings_object(DOM::Docum
 DOM::Document* web_html_node_document(DOM::Node* node)
 {
     return &node->document();
-}
-
-void web_html_custom_element_upgrade_failed(DOM::Element* element)
-{
-    // 1. Set element's custom element definition to null.
-    element->set_custom_element_definition(nullptr);
-
-    // 2. Empty element's custom element reaction queue.
-    element->clear_custom_element_reaction_queue();
-}
-
-// Steps 10 and 11 of https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element
-void web_html_custom_element_upgrade_finish(DOM::Element* element)
-{
-    // 10. If element is a form-associated custom element, then:
-    if (auto* html_element = as_if<HTMLElement>(element); html_element && html_element->is_form_associated_custom_element()) {
-        // 1. Reset the form owner of element.
-        // FIXME: If element is associated with a form element, then enqueue a custom element callback reaction with element, callback name "formAssociatedCallback", and « the associated form ».
-        // AD-HOC: We don't do the second part of this step here, because it's inside reset_form_owner.
-        DOM::RustFFI::rust_html_reset_form_owner_after_upgrade(html_element);
-
-        // 2. If element is disabled, then enqueue a custom element callback reaction with element, callback name "formDisabledCallback", and « true ».
-        DOM::RustFFI::rust_html_update_face_disabled_state(html_element);
-    }
-
-    // 11. Set element's custom element state to "custom".
-    element->set_custom_element_state(DOM::CustomElementState::Custom);
-}
-
-// Steps 5.1.3.3 to 5.1.3.11 of https://dom.spec.whatwg.org/#concept-create-element
-AutonomousCustomElementCheck web_html_finish_constructing_autonomous_custom_element(DOM::Element* element, DOM::Document* document, FlatPtr local_name, FlatPtr prefix, CustomElementRegistry* registry)
-{
-    auto& result = as<HTMLElement>(*element);
-
-    // 3. Assert: result’s namespace is the HTML namespace.
-    // NB: IDL enforces that result is an HTMLElement object, which all use the HTML namespace.
-    VERIFY(result.namespace_uri() == Namespace::HTML);
-
-    // 4. If result’s attribute list is not empty, then throw a "NotSupportedError" DOMException.
-    if (result.has_attributes())
-        return AutonomousCustomElementCheck::HasAttributes;
-
-    // 5. If result has children, then throw a "NotSupportedError" DOMException.
-    if (result.has_children())
-        return AutonomousCustomElementCheck::HasChildren;
-
-    // 6. If result’s parent is not null, then throw a "NotSupportedError" DOMException.
-    if (result.parent())
-        return AutonomousCustomElementCheck::HasParent;
-
-    // 7. If result’s node document is not document, then throw a "NotSupportedError" DOMException.
-    if (&result.document() != document)
-        return AutonomousCustomElementCheck::InOtherDocument;
-
-    // 8. If result’s local name is not equal to localName, then throw a "NotSupportedError" DOMException.
-    if (result.local_name().raw_identity() != local_name)
-        return AutonomousCustomElementCheck::HasOtherLocalName;
-
-    // 9. Set result’s namespace prefix to prefix.
-    result.set_prefix(prefix ? Optional<Utf16FlyString> { Utf16FlyString::from_raw(prefix) } : Optional<Utf16FlyString> {});
-
-    // 10. Set result’s is value to null.
-    result.set_is_value(Optional<Utf16FlyString> {});
-
-    // 11. Set result’s custom element registry to registry.
-    result.set_custom_element_registry(registry);
-
-    return AutonomousCustomElementCheck::Passed;
 }
 }
 

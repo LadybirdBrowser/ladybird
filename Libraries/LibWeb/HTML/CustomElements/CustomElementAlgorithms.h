@@ -16,19 +16,6 @@ class Document;
 
 }
 
-namespace Web::HTML {
-
-class CustomElementDefinition;
-class CustomElementRegistry;
-
-}
-
-// NB: The export of the Rust bindings that upgrades an element, declared on the Rust side in
-//     Libraries/LibWeb/Bindings/Rust/src/html/custom_element_algorithms.rs.
-extern "C" {
-bool web_html_upgrade_an_element_and_report(Web::DOM::Element*, Web::HTML::CustomElementDefinition*);
-}
-
 // What the [HTMLConstructor] steps of an interface need of it, which its generated bindings give the steps, declared on
 // the Rust side in Libraries/LibWeb/Bindings/Rust/src/html/html_constructor.rs.
 struct HTMLConstructorInterface {

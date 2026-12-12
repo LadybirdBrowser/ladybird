@@ -12,6 +12,8 @@
 use core::ptr::NonNull;
 
 use super::attributes::release_qualified_name;
+use super::element::CustomElementState;
+use super::element::set_custom_element_state;
 use super::element_core::ELEMENT_USES_DOCUMENT_GLOBAL_CUSTOM_ELEMENT_REGISTRY;
 use super::element_interface::html_element_interface;
 use super::element_interface::mathml_element_interface;
@@ -27,28 +29,20 @@ use super::qualified_name;
 use super::qualified_name::QualifiedNameImpl;
 use super::shadow_root::is_valid_custom_element_name;
 use super::strings::units_contain_ascii;
+use crate::html::custom_element_reactions::enqueue_a_custom_element_upgrade_reaction;
 use crate::html::custom_element_registry::CustomElementDefinition;
 use crate::html::custom_element_registry::CustomElementRegistry;
-use crate::html::custom_element_registry::RawCustomElementDefinition;
 use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::look_up_a_custom_element_registry;
 use crate::html::custom_element_registry::set_custom_element_registry;
+use crate::html::custom_element_registry::set_is_value;
 use crate::namespace;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
-    /// Sets the is value of `element` to the interned string whose raw word is `is`.
-    fn web_dom_element_set_is_value(element: NonNull<NodeCell>, is: usize);
-    /// Sets the custom element state of `element` to "failed".
-    fn web_dom_element_set_custom_element_state_to_failed(element: NonNull<NodeCell>);
-    fn web_dom_element_enqueue_a_custom_element_upgrade_reaction(
-        element: NonNull<NodeCell>,
-        definition: RawCustomElementDefinition,
-    );
-
     // NB: These are exports of the Rust bindings, see Bindings/Rust/src/html/custom_element_algorithms.rs, which
     //     build.rs leaves out of the header for C++. Both run script.
     fn web_html_upgrade_an_element_and_report(element: &NodeCell, definition: CustomElementDefinition) -> bool;
@@ -146,18 +140,6 @@ pub(crate) fn with_qualified_name<R>(
     result
 }
 
-/// https://html.spec.whatwg.org/multipage/custom-elements.html#enqueue-a-custom-element-upgrade-reaction
-/// Runs no script.
-fn enqueue_a_custom_element_upgrade_reaction(element: NodeRef, definition: CustomElementDefinition) {
-    // SAFETY: The element and the definition are live.
-    unsafe {
-        web_dom_element_enqueue_a_custom_element_upgrade_reaction(
-            NonNull::from(element.cell()),
-            Some(definition).into(),
-        );
-    }
-}
-
 /// https://dom.spec.whatwg.org/#create-an-element-internal
 fn create_an_element_internal(
     main_thread: &mut MainThread<'_>,
@@ -182,9 +164,8 @@ fn create_an_element_internal(
     if let ElementRegistry::Other(Some(registry)) = registry {
         set_custom_element_registry(element, Some(registry));
     }
-    if let Some(is) = is {
-        // SAFETY: The element and the string are live.
-        unsafe { web_dom_element_set_is_value(NonNull::from(element.cell()), is.raw_identity()) };
+    if is.is_some() {
+        set_is_value(element, is);
     }
 
     // 2. Assert: element's attribute list is empty.
@@ -277,13 +258,12 @@ pub(crate) fn create_an_element(
                 // SAFETY: The element and the definition are live.
                 if unsafe { web_html_upgrade_an_element_and_report(result.cell(), definition) } {
                     // 2. Set result's custom element state to "failed".
-                    // SAFETY: The element is live.
-                    unsafe { web_dom_element_set_custom_element_state_to_failed(NonNull::from(result.cell())) };
+                    set_custom_element_state(main_thread, result, CustomElementState::Failed);
                 }
             }
             // 4. Otherwise, enqueue a custom element upgrade reaction given result and definition.
             else {
-                enqueue_a_custom_element_upgrade_reaction(result, definition);
+                enqueue_a_custom_element_upgrade_reaction(main_thread, result, definition);
             }
             return result;
         }
@@ -337,7 +317,7 @@ pub(crate) fn create_an_element(
         );
 
         // 2. Enqueue a custom element upgrade reaction given result and definition.
-        enqueue_a_custom_element_upgrade_reaction(result, definition);
+        enqueue_a_custom_element_upgrade_reaction(main_thread, result, definition);
         return result;
     }
 

@@ -291,6 +291,11 @@ HTML::CustomElementRegistry* RustFFI::web_dom_shadow_root_custom_element_registr
     return as<ShadowRoot>(*shadow_root).custom_element_registry().ptr();
 }
 
+void RustFFI::web_dom_shadow_root_set_custom_element_registry(Node* shadow_root, HTML::CustomElementRegistry* registry)
+{
+    as<ShadowRoot>(*shadow_root).set_custom_element_registry(registry);
+}
+
 }
 
 namespace Web::Bindings {

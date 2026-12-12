@@ -7,7 +7,7 @@
 //! Upgrading an element, https://html.spec.whatwg.org/multipage/custom-elements.html#concept-upgrade-an-element, and
 //! constructing an autonomous custom element while creating an element,
 //! https://dom.spec.whatwg.org/#concept-create-element: the steps that run the custom element constructor. The
-//! elements stay in C++, which runs the steps that only change their state through the exports it declares here.
+//! steps that only change the state of the elements are in Rust/src/html/custom_element_algorithms.rs.
 
 use core::cell::OnceCell;
 use core::ffi::c_void;
@@ -15,8 +15,9 @@ use core::mem::ManuallyDrop;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{Gc, GcRefCell, Object, Realm, Root, Throw, ThrowCompletionOr, Trace, Value, Vm, same_value};
-use libweb_rust::dom::bindings as dom_bindings;
+use libweb_rust::dom::bindings::{self as dom_bindings, AutonomousCustomElementError};
 use libweb_rust::dom::node_class::NodeClassId;
+use libweb_rust::html::custom_element_registry::{RawCustomElementDefinition, RawCustomElementRegistry};
 
 use crate::bindings::Exception;
 use crate::bindings::callback::CallbackFunction;
@@ -31,37 +32,11 @@ use crate::bindings::world::with_call_context;
 use crate::html::custom_element_registry::{CustomElementDefinition, definition_from_abi};
 
 unsafe extern "C" {
-    /// Steps 1 to 5 of upgrading the element using the definition. Returns false if the first step returns.
-    fn web_html_custom_element_upgrade_begin(element: *mut c_void, definition: *mut c_void) -> bool;
-
-    /// The custom element registry of the element.
-    fn web_html_element_custom_element_registry(element: *mut c_void) -> *mut c_void;
-
-    /// Sets the custom element state of the element to "precustomized".
-    fn web_html_set_custom_element_state_precustomized(element: *mut c_void);
-
     /// The relevant settings object of the document.
     fn web_html_document_relevant_settings_object(document: *mut c_void) -> *mut c_void;
 
     /// The node document of the node.
     fn web_html_node_document(node: *mut c_void) -> *mut c_void;
-
-    /// Sets the custom element definition of the element to null, and empties its custom element reaction queue.
-    fn web_html_custom_element_upgrade_failed(element: *mut c_void);
-
-    /// Steps 10 and 11 of upgrading the element.
-    fn web_html_custom_element_upgrade_finish(element: *mut c_void);
-
-    /// Steps 3.2 to 3.11 of creating an element for the result of constructing an autonomous custom element: 0 if they
-    /// complete, or else the number of the check among them that throws a "NotSupportedError" DOMException, 1 for an
-    /// element that has attributes to 5 for one whose local name is not the local name.
-    fn web_html_finish_constructing_autonomous_custom_element(
-        result: *mut c_void,
-        document: *mut c_void,
-        local_name: usize,
-        prefix: usize,
-        registry: *mut c_void,
-    ) -> u8;
 }
 
 /// An entry of the active custom element constructor map: a constructor and its CustomElementRegistry, if any.
@@ -174,6 +149,8 @@ fn upgrade_an_element(
     definition: &CustomElementDefinition,
 ) -> ThrowCompletionOr<()> {
     let element_ptr = cell_ptr(element);
+    // SAFETY: An element is a live node.
+    let element_node = unsafe { DomNode::from_ptr(element_ptr) }.expect("an element is a node");
 
     // 1. If element's custom element state is not "undefined" or "uncustomized", then return.
     // 2. Set element's custom element definition to definition.
@@ -184,7 +161,12 @@ fn upgrade_an_element(
     // 5. If element is connected, then enqueue a custom element callback reaction with element, callback name
     //    "connectedCallback", and « ».
     // SAFETY: The element and the definition are live.
-    if !unsafe { web_html_custom_element_upgrade_begin(element_ptr, definition_ptr) } {
+    if !unsafe {
+        dom_bindings::begin_upgrading_an_element(
+            element_node.cell(),
+            RawCustomElementDefinition::from_raw(definition_ptr),
+        )
+    } {
         return Ok(());
     }
 
@@ -196,15 +178,13 @@ fn upgrade_an_element(
 
     // 8. Set the surrounding agent's active custom element constructor map[C] to element's custom element registry.
     // SAFETY: The element is live.
-    let registry = unsafe { web_html_element_custom_element_registry(element_ptr) };
-    set_active_custom_element_constructor(constructor, registry);
+    let registry = unsafe { dom_bindings::custom_element_registry_of_element(element_node.cell()) };
+    set_active_custom_element_constructor(constructor, registry.as_ptr());
 
     // 9. Run the following steps while catching any exceptions:
     let result = (|| {
         // 1. If definition's disable shadow is true and element's shadow root is non-null, then throw a
         //    "NotSupportedError" DOMException.
-        // SAFETY: An element is a live node.
-        let element_node = unsafe { DomNode::from_ptr(element_ptr) }.expect("an element is a node");
         // SAFETY: The element is live, and the bindings run on the main thread.
         if definition.disable_shadow() && unsafe { dom_bindings::shadow_root(element_node.cell()) }.is_some() {
             // SAFETY: The element is a live node.
@@ -218,7 +198,7 @@ fn upgrade_an_element(
 
         // 2. Set element's custom element state to "precustomized".
         // SAFETY: The element is live.
-        unsafe { web_html_set_custom_element_state_precustomized(element_ptr) };
+        unsafe { dom_bindings::precustomize_an_element(element_node.cell()) };
 
         let constructor_realm = constructor.callback_realm();
         // SAFETY: An element is a live wrappable.
@@ -256,7 +236,7 @@ fn upgrade_an_element(
         // 1. Set element's custom element definition to null.
         // 2. Empty element's custom element reaction queue.
         // SAFETY: The element is live.
-        unsafe { web_html_custom_element_upgrade_failed(element_ptr) };
+        unsafe { dom_bindings::fail_to_upgrade_an_element(element_node.cell()) };
 
         // 3. Rethrow the exception (thus terminating this algorithm).
         return Err(error);
@@ -268,7 +248,7 @@ fn upgrade_an_element(
     //        "formDisabledCallback", and « true ».
     // 11. Set element's custom element state to "custom".
     // SAFETY: The element is live.
-    unsafe { web_html_custom_element_upgrade_finish(element_ptr) };
+    unsafe { dom_bindings::finish_upgrading_an_element(element_node.cell()) };
 
     Ok(())
 }
@@ -350,26 +330,31 @@ pub unsafe extern "C" fn web_html_construct_autonomous_custom_element_and_report
         // 9. Set result’s namespace prefix to prefix.
         // 10. Set result’s is value to null.
         // 11. Set result’s custom element registry to registry.
-        // SAFETY: The result and the document are live, the strings are lent for the call, and the caller passes a live
-        //         registry or null.
-        let failed_check = unsafe {
-            web_html_finish_constructing_autonomous_custom_element(
-                result.as_ptr(),
-                document_ptr,
-                local_name.raw_identity(),
-                prefix.as_ref().map_or(0, LentUtf16FlyString::raw_identity),
-                registry,
+        // SAFETY: A document is a live node.
+        let document_node = unsafe { DomNode::from_ptr(document_ptr) }.expect("a document is a node");
+        // SAFETY: The result and the document are live, and the caller passes a live registry or null.
+        let finished = unsafe {
+            dom_bindings::finish_constructing_an_autonomous_custom_element(
+                result.cell(),
+                document_node.cell(),
+                &local_name.to_utf16_fly_string(),
+                prefix.as_ref().map(LentUtf16FlyString::to_utf16_fly_string).as_ref(),
+                RawCustomElementRegistry::from_raw(registry),
             )
         };
-        let message = match failed_check {
-            0 => return Ok(result.as_ptr()),
-            1 => "Synchronously created custom element cannot have attributes",
-            2 => "Synchronously created custom element cannot have children",
-            3 => "Synchronously created custom element cannot have a parent",
-            4 => {
+        let message = match finished {
+            Ok(()) => return Ok(result.as_ptr()),
+            Err(AutonomousCustomElementError::HasAttributes) => {
+                "Synchronously created custom element cannot have attributes"
+            }
+            Err(AutonomousCustomElementError::HasChildren) => {
+                "Synchronously created custom element cannot have children"
+            }
+            Err(AutonomousCustomElementError::HasParent) => "Synchronously created custom element cannot have a parent",
+            Err(AutonomousCustomElementError::InOtherDocument) => {
                 "Synchronously created custom element must be in the same document that element creation was invoked in"
             }
-            _ => {
+            Err(AutonomousCustomElementError::HasOtherLocalName) => {
                 "Synchronously created custom element must have the same local name that element creation was invoked with"
             }
         };

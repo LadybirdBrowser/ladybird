@@ -20,6 +20,8 @@ pub(crate) mod box_kinds;
 pub(crate) mod button;
 pub(crate) mod close_watcher;
 pub(crate) mod constraint_validation;
+pub mod custom_element_algorithms;
+pub mod custom_element_reactions;
 pub mod custom_element_registry;
 pub(crate) mod data_list;
 pub(crate) mod date_time_fields;

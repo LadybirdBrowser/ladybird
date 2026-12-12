@@ -3211,8 +3211,17 @@ fn main() -> Result<(), Box<dyn Error>> {
     // NB: These are exports of the Rust bindings, which libweb_rust calls.
     for name in [
         "web_html_construct_autonomous_custom_element_and_report",
+        "web_html_invoke_custom_element_adopted_callback",
+        "web_html_invoke_custom_element_attribute_changed_callback",
+        "web_html_invoke_custom_element_callback",
+        "web_html_invoke_custom_element_form_associated_callback",
+        "web_html_invoke_custom_element_form_disabled_callback",
         "web_html_upgrade_an_element_and_report",
+        "web_rust_custom_element_definition_flag",
+        "web_rust_custom_element_definition_lifecycle_callback",
         "web_rust_custom_element_definition_name",
+        "web_rust_custom_element_definition_observes_attribute",
+        "web_rust_custom_element_registry_append_scoped_document",
         "web_rust_custom_element_registry_definition_with_name_and_local_name",
         "web_rust_custom_element_registry_is_scoped",
     ] {
@@ -3229,6 +3238,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         dom_config,
         &[
             manifest_dir.join("src/dom/document.rs"),
+            manifest_dir.join("src/dom/element.rs"),
             manifest_dir.join("src/dom/element_core.rs"),
             manifest_dir.join("src/dom/element_factory.rs"),
             manifest_dir.join("src/dom/element_objects.rs"),
@@ -3305,6 +3315,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/inner_text.rs"),
             manifest_dir.join("src/html/microsyntaxes.rs"),
             manifest_dir.join("src/html/text_directive.rs"),
+            manifest_dir.join("src/html/custom_element_reactions.rs"),
             manifest_dir.join("src/html/custom_element_registry.rs"),
             manifest_dir.join("src/html/data_list.rs"),
             manifest_dir.join("src/html/details.rs"),

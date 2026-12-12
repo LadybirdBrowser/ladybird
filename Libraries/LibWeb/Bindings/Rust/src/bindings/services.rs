@@ -14,14 +14,6 @@ unsafe extern "C" {
     /// main world of its agent.
     pub(crate) fn web_bindings_wrapper_world(host_defined: *mut c_void, is_main_world: *mut bool) -> *mut c_void;
 
-    /// Pushes a new element queue onto the custom element reactions stack of the agent of the main thread, and answers
-    /// that stack, an HTML::CustomElementReactionsStack, which lives as long as the agent.
-    pub(crate) fn web_bindings_push_element_queue() -> *mut c_void;
-
-    /// Pops the element queue from the stack that web_bindings_push_element_queue() answered, and invokes the custom
-    /// element reactions in it.
-    pub(crate) fn web_bindings_pop_element_queue_and_invoke_reactions(reactions_stack: *mut c_void);
-
     /// Whether the settings object exposes the [Experimental] member with the name, which is ASCII.
     pub(crate) fn web_bindings_settings_object_exposes_experimental_member(
         settings_object: *mut c_void,
