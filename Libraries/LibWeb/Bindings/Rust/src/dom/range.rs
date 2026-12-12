@@ -20,17 +20,11 @@ use crate::bindings::dom_node::{DomNode, current_global_object_associated_docume
 use crate::bindings::dom_range::{DomRange, check_range_exception, range_outcome_exception};
 use crate::bindings::interface::{ConstructedCppCell, Ref, allocate};
 use crate::bindings::world::BrandedCallContext;
+use crate::dom::node::node_of;
 use crate::geometry::dom_rect::DOMRect;
 use crate::geometry::dom_rect_list::DOMRectList;
 use crate::html::html_insertion::{get_trusted_type_compliant_input_for_legacy_sink, trusted_options_for_cpp};
 use crate::trusted_types::trusted_html::TrustedHTMLOrDOMString;
-
-/// The node that the cell is, which the DOM keeps alive for as long as it keeps `this` alive.
-#[inline(always)]
-fn node_of(cell: &NodeCell) -> DomNode {
-    // SAFETY: The entry points of libweb_rust return live nodes.
-    unsafe { DomNode::from_cell(cell) }
-}
 
 unsafe extern "C" {
     fn web_dom_range_create(
