@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<style>
+input {
+    display: flex;
+    width: 420px;
+    padding: 6px 12px;
+    font-size: 16px;
+    line-height: 24px;
+    border: 1px solid gray;
+    box-sizing: border-box;
+}
+input::file-selector-button {
+    min-height: 36px;
+    padding: 6px 12px;
+    margin: -6px 12px -6px -12px;
+    border: 0;
+}
+</style>
+<input type="file">
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const input = document.querySelector("input");
+        println(`box-sizing: ${getComputedStyle(input, "::file-selector-button").boxSizing}`);
+        println(`input height: ${input.getBoundingClientRect().height}`);
+    });
+</script>
