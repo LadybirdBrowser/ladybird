@@ -104,21 +104,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.branch_unless_prototype_chain_valid(scratch, no);
     }
 
-    /// `LoadPropertyIteratorKeyCount`: the number of keys of a property
-    /// iterator cache, at most `i32::MAX`.
+    /// `LoadPropertyIteratorKeyCount`: the unsigned number of keys of a property iterator cache.
     pub(in crate::codegen) fn emit_load_property_iterator_key_count(&mut self, node: NodeId) {
         let (keys, output) = (self.input(node, 0), self.output(node));
-        let scratch = self.pinned.scratch;
-        let layout = self.runtime.layout;
-        let small = self.masm.new_label();
         self.masm.load32(
             output,
-            &Address::new(keys, layout.property_iterator_property_value_count as i32),
+            &Address::new(keys, self.runtime.layout.property_iterator_property_value_count as i32),
         );
-        self.masm.move_imm64(scratch, i32::MAX as u64);
-        self.masm.branch64(Condition::BelowOrEqual, output, scratch, small);
-        self.masm.move64(output, scratch);
-        self.masm.bind(small);
     }
 
     /// `LoadPropertyIteratorKey`: the key of a property iterator cache at

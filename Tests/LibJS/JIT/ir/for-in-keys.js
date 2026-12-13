@@ -20,13 +20,16 @@ jit.compile(keys);
 // CHECK-NEXT: [[CACHE:v[0-9]+]]:pointer = CellAddress ({{v[0-9]+}})
 // CHECK-NEXT: BranchPropertyIteratorCacheValid ([[OBJECT]], [[CACHE]])
 // CHECK: Exit SlowPath
-// CHECK: BranchNonNegativeInt32 ([[CURSOR:v[0-9]+]])
-// CHECK: [[REFINED:v[0-9]+]] = RefineNonNegativeInt32 ([[CURSOR]])
+// CHECK: BranchInt32Value ([[CURSOR:v[0-9]+]])
+// CHECK: [[REFINED:v[0-9]+]] = RefineInt32Value ([[CURSOR]])
 // CHECK-NEXT: [[INDEX:v[0-9]+]]:int32 = UnboxInt32 ([[REFINED]])
+// CHECK-NEXT: BranchIndexInBounds ([[INDEX]], #i32:2147483647)
+// CHECK: [[SAFE:v[0-9]+]]:int32 = RefineIndexInBounds ([[INDEX]], #i32:2147483647)
 // CHECK-NEXT: [[COUNT:v[0-9]+]]:int32 = LoadPropertyIteratorKeyCount ([[CACHE]])
-// CHECK-NEXT: BranchInt32LessThan ([[INDEX]], [[COUNT]])
-// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineInt32LessThan ([[INDEX]], [[COUNT]])
+// CHECK-NEXT: BranchIndexInBounds ([[SAFE]], [[COUNT]])
+// CHECK: [[IN_BOUNDS:v[0-9]+]]:int32 = RefineIndexInBounds ([[SAFE]], [[COUNT]])
 // CHECK-NEXT: LoadPropertyIteratorKey ([[CACHE]], [[IN_BOUNDS]])
+// CHECK-NEXT: Int32WrappingAdd ([[IN_BOUNDS]], #i32:1)
 // CHECK-NOT: CallSlowPath ObjectPropertyIteratorNext
 // CHECK-PASS: branch splitting
 // CHECK: [[KEY:v[0-9]+]] = LoadPropertyIteratorKey
@@ -35,8 +38,8 @@ jit.compile(keys);
 // CHECK-PASS: frame initialization
 // CHECK: [[I:v[0-9]+]]:int32 = Phi (#i32:0,
 // CHECK-NOT: BoxInt32 ([[I]])
-// CHECK: BranchInt32GreaterThanEquals ([[I]], #i32:0)
-// CHECK: BranchInt32LessThan ([[I]],
+// CHECK: BranchIndexInBounds ([[I]], #i32:2147483647)
+// CHECK: BranchIndexInBounds ([[I]],
 
 console.log(keys({ x: 1, y: 2 }));
 

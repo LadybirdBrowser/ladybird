@@ -1287,8 +1287,7 @@ define_ops! {
         LoadGeneratorCompletionValue,
 
         // For-in loops.
-        /// The number of keys of the property iterator cache at input 0, as a
-        /// `Repr::Int32` (at most `i32::MAX`).
+        /// The unsigned number of keys of the property iterator cache at input 0, as a `Repr::Int32`.
         LoadPropertyIteratorKeyCount,
         /// The key at the `Repr::Int32` index input 1, below their number, of
         /// the property iterator cache at input 0.
