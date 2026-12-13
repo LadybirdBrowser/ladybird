@@ -9,22 +9,22 @@
 //! https://w3c.github.io/editing/docs/execCommand/#inline-formatting-commands
 //! https://w3c.github.io/editing/docs/execCommand/#state-override
 
+use core::ops::ControlFlow;
+
 use hashbrown::HashSet;
 
 use crate::dom::editability::{is_editable, is_editable_or_editing_host, is_editing_host};
 use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
-use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_EDITING_CSS_STYLING_FLAG, DOCUMENT_EDITING_DEFAULT_SINGLE_LINE_CONTAINER_IS_P};
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RangeCell, StartOrEnd, range_boundary_points};
+use crate::dom::range::{RangeCell, range_boundary_points};
 use crate::dom::rooted_nodes::with_rooted_nodes;
-use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
-    BoundaryPoint, EffectivelyContainedFilter, active_range, child_at_index, create_html_element,
-    for_each_formattable_node_effectively_contained, for_each_node_effectively_contained, index_of, is_block_node,
-    is_br, is_in_same_editing_host, is_remove_format_candidate, legacy_font_size_for, length_of,
-    move_node_preserving_ranges, split_the_parent_of_nodes, string,
+    EffectivelyContainedFilter, active_range, child_at_index, create_html_element,
+    for_each_formattable_node_effectively_contained, for_each_node_effectively_contained, has_anchor_ancestor,
+    index_of, is_anchor, is_block_node, is_br, is_in_same_editing_host, is_one_of, is_remove_format_candidate, is_text,
+    legacy_font_size_for, length_of, move_node_preserving_ranges, split_the_parent_of_nodes, string,
 };
 use crate::editing::command_values::{
     Command, effective_command_value, standard_inline_indeterminate, standard_inline_value,
@@ -32,8 +32,9 @@ use crate::editing::command_values::{
 };
 use crate::editing::deletion::{DeletionDirection, active_range_points, delete_the_selection};
 use crate::editing::formatting::{
-    boundary_points_of, child_count, clear_the_value, fix_disallowed_ancestors_of_node, set_range_boundary,
-    set_the_selections_value,
+    NAMED_FONT_SIZES, RECORDED_COMMANDS, boundary_points_of, child_count, clear_the_value,
+    fix_disallowed_ancestors_of_node, for_each_contained_node, push_nodes_effectively_contained,
+    set_the_selections_value, split_text_at_the_boundary_points_of,
 };
 use crate::editing::history;
 use crate::html::microsyntaxes::{is_valid_floating_point_number, parse_non_negative_integer};
@@ -60,10 +61,20 @@ pub(crate) struct RecordedOverride {
     pub(crate) value: OverrideValue,
 }
 
-fn is_one_of(value: &ak::Utf16String, candidates: &[&str]) -> bool {
-    candidates
-        .iter()
-        .any(|candidate| units_equal_ascii(value.as_units(), candidate))
+impl RecordedOverride {
+    fn state(command: Command, state: bool) -> Self {
+        Self {
+            command,
+            value: OverrideValue::State(state),
+        }
+    }
+
+    fn value(command: Command, value: ak::Utf16String) -> Self {
+        Self {
+            command,
+            value: OverrideValue::Value(value),
+        }
+    }
 }
 
 /// The active range of `document`, which the selection keeps alive while nothing changes it.
@@ -73,7 +84,7 @@ fn active_range_ref<'a>(main_thread: &mut MainThread<'_>, document: NodeRef) -> 
 }
 
 /// The first formattable node effectively contained in the active range of `document`, or none if there is none.
-fn first_formattable_node_effectively_contained(
+pub(crate) fn first_formattable_node_effectively_contained(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
 ) -> Option<NodeRef> {
@@ -90,7 +101,7 @@ fn first_formattable_node_effectively_contained(
 /// `command`.
 fn has_inline_activated_value(main_thread: &mut MainThread<'_>, node: NodeRef, command: Command) -> bool {
     effective_command_value(main_thread, node, command)
-        .is_some_and(|value| is_one_of(&value, command.inline_activated_values()))
+        .is_some_and(|value| is_one_of(value.as_units(), command.inline_activated_values()))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandstate()
@@ -160,7 +171,7 @@ pub(crate) fn query_command_indeterm(main_thread: &mut MainThread<'_>, document:
                 let Some(node_value) = effective_command_value(main_thread, node, command) else {
                     return true;
                 };
-                if is_one_of(&node_value, command.inline_activated_values()) {
+                if is_one_of(node_value.as_units(), command.inline_activated_values()) {
                     has_at_least_one_match = true;
                 } else {
                     has_at_least_one_mismatch = true;
@@ -196,10 +207,7 @@ pub(crate) fn query_command_value(
         && let Some(value_override) = &value_override
     {
         // NB: The sizes are taken where the active range starts, as the effective command value is read there.
-        let start_node = active_range_ref(main_thread, document).map(|range| {
-            let ((start_node, _), _) = range_boundary_points(main_thread, range);
-            NodeRef::from(start_node)
-        });
+        let start_node = active_range_points(main_thread, document).map(|(start, _)| start.0);
         return legacy_font_size_for(main_thread, &value_override.to_utf16(), start_node);
     }
 
@@ -313,25 +321,26 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
     //    in the active range, set that a element's href attribute to value.
     // NB: Setting an attribute runs no script and leaves the tree as it is, so the nodes are found while the attributes
     //     are set.
-    crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, anchors| {
+    with_rooted_nodes(main_thread, |main_thread, anchors| {
         if let Some(range) = active_range_ref(main_thread, document) {
             // NB: The list keeps the ancestors alive, and the set answers whether one is in it. No collection moves a
             //     node while this holds node references on the stack, so a node keeps its identity for the walk.
             let mut visited_ancestors = HashSet::new();
-            for_each_node_effectively_contained_in(main_thread, range, |node| {
-                for ancestor in core::iter::successors(node.parent(), |ancestor| ancestor.parent()) {
+            for_each_node_effectively_contained(main_thread, range, EffectivelyContainedFilter::Any, |_, node| {
+                for ancestor in node.ancestors() {
                     if !visited_ancestors.insert(ancestor) {
                         break;
                     }
                     anchors.push(ancestor);
                 }
+                true
             });
         }
         let href = ak::Utf16FlyString::from_utf8("href");
         for index in 0..anchors.len() {
             let anchor = anchors.get(index);
-            if anchor.class_id().is_a(NodeClassId::HTMLAnchorElement)
-                && crate::dom::editability::is_editable(main_thread, anchor)
+            if is_anchor(anchor)
+                && is_editable(main_thread, anchor)
                 && crate::html::presentational_hints::attribute(as_element(main_thread, anchor), "href").is_some()
             {
                 history::set_attribute_value(main_thread, anchor, &href, value.clone());
@@ -344,23 +353,6 @@ fn create_link_action(main_thread: &mut MainThread<'_>, document: NodeRef, value
 
     // 4. Return true.
     true
-}
-
-/// Runs `callback` on each node effectively contained in `range`, in tree order.
-fn for_each_node_effectively_contained_in(
-    main_thread: &mut MainThread<'_>,
-    range: &RangeCell,
-    mut callback: impl FnMut(NodeRef),
-) {
-    crate::editing::algorithms::for_each_node_effectively_contained(
-        main_thread,
-        range,
-        crate::editing::algorithms::EffectivelyContainedFilter::Any,
-        |_, node| {
-            callback(node);
-            true
-        },
-    );
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-fontsize-command
@@ -444,17 +436,7 @@ fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: 
     // 5: x-large
     // 6: xx-large
     // 7: xxx-large
-    let value = string(
-        [
-            "x-small",
-            "small",
-            "medium",
-            "large",
-            "x-large",
-            "xx-large",
-            "xxx-large",
-        ][number as usize - 1],
-    );
+    let value = string(NAMED_FONT_SIZES[number as usize - 1]);
 
     // 12. Set the selection's value to value.
     set_the_selections_value(main_thread, document, Command::FontSize, Some(&value));
@@ -466,26 +448,20 @@ fn font_size_action(main_thread: &mut MainThread<'_>, document: NodeRef, value: 
 /// https://w3c.github.io/editing/docs/execCommand/#the-unlink-command
 fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
     let is_hyperlink = |main_thread: &MainThread<'_>, node: NodeRef| {
-        node.class_id().is_a(NodeClassId::HTMLAnchorElement)
-            && crate::html::presentational_hints::attribute(as_element(main_thread, node), "href").is_some()
+        is_anchor(node) && crate::html::presentational_hints::attribute(as_element(main_thread, node), "href").is_some()
     };
-    crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, hyperlinks| {
+    with_rooted_nodes(main_thread, |main_thread, hyperlinks| {
         // 1. Let hyperlinks be a list of every a element that has an href attribute and is contained in the active
         //    range or is an ancestor of one of its boundary points.
-        if let Some(range) = active_range_ref(main_thread, document) {
-            let ((start_node, start_offset), (end_node, end_offset)) = range_boundary_points(main_thread, range);
-            let (start, end): (BoundaryPoint, BoundaryPoint) = (
-                (NodeRef::from(start_node), start_offset),
-                (NodeRef::from(end_node), end_offset),
-            );
-            crate::editing::formatting::for_each_contained_node(main_thread, (start, end), |main_thread, node| {
+        if let Some((start, end)) = active_range_points(main_thread, document) {
+            for_each_contained_node(main_thread, (start, end), |main_thread, node| {
                 if is_hyperlink(main_thread, node) {
                     hyperlinks.push(node);
                 }
-                core::ops::ControlFlow::Continue(())
+                ControlFlow::Continue(())
             });
             for boundary_node in [start.0, end.0] {
-                for ancestor in core::iter::successors(boundary_node.parent(), |ancestor| ancestor.parent()) {
+                for ancestor in boundary_node.ancestors() {
                     if is_hyperlink(main_thread, ancestor) {
                         hyperlinks.push(ancestor);
                     }
@@ -496,7 +472,7 @@ fn unlink_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
         // 2. Clear the value of each member of hyperlinks.
         for index in 0..hyperlinks.len() {
             let member = hyperlinks.get(index);
-            crate::dom::rooted_nodes::with_rooted_nodes(main_thread, |main_thread, result| {
+            with_rooted_nodes(main_thread, |main_thread, result| {
                 clear_the_value(main_thread, Command::Unlink, member, result);
             });
         }
@@ -563,20 +539,14 @@ pub(crate) fn record_current_overrides(document: NodeRef) -> Vec<RecordedOverrid
     // 2. If there is a value override for "createLink", add ("createLink", value override for "createLink") to
     //    overrides.
     if let Some(value_override) = history::value_override(document, Command::CreateLink) {
-        overrides.push(RecordedOverride {
-            command: Command::CreateLink,
-            value: OverrideValue::Value(value_override),
-        });
+        overrides.push(RecordedOverride::value(Command::CreateLink, value_override));
     }
 
     // 3. For each command in the list "bold", "italic", "strikethrough", "subscript", "superscript", "underline", in
     //    order: if there is a state override for command, add (command, command's state override) to overrides.
     // INTEROP: Preserve the order in which inline styles were enabled so reconstructed typing style has the same nesting.
     for (command, state) in history::state_overrides(document) {
-        overrides.push(RecordedOverride {
-            command,
-            value: OverrideValue::State(state),
-        });
+        overrides.push(RecordedOverride::state(command, state));
     }
 
     // 4. For each command in the list "fontName", "fontSize", "foreColor", "hiliteColor", in order: if there is a value
@@ -588,10 +558,7 @@ pub(crate) fn record_current_overrides(document: NodeRef) -> Vec<RecordedOverrid
         Command::HiliteColor,
     ] {
         if let Some(value_override) = history::value_override(document, command) {
-            overrides.push(RecordedOverride {
-                command,
-                value: OverrideValue::Value(value_override),
-            });
+            overrides.push(RecordedOverride::value(command, value_override));
         }
     }
 
@@ -615,10 +582,7 @@ pub(crate) fn record_current_states_and_values(
 
     // 4. Add ("createLink", node's effective command value for "createLink") to overrides.
     if let Some(value) = effective_command_value(main_thread, node, Command::CreateLink) {
-        overrides.push(RecordedOverride {
-            command: Command::CreateLink,
-            value: OverrideValue::Value(value),
-        });
+        overrides.push(RecordedOverride::value(Command::CreateLink, value));
     }
 
     // 5. For each command in the list "bold", "italic", "strikethrough", "subscript", "superscript", "underline", in
@@ -633,28 +597,19 @@ pub(crate) fn record_current_states_and_values(
         Command::Underline,
     ] {
         let state = has_inline_activated_value(main_thread, node, command);
-        overrides.push(RecordedOverride {
-            command,
-            value: OverrideValue::State(state),
-        });
+        overrides.push(RecordedOverride::state(command, state));
     }
 
     // 6. For each command in the list "fontName", "foreColor", "hiliteColor", in order: add (command, command's value)
     //    to overrides.
     for command in [Command::FontName, Command::ForeColor, Command::HiliteColor] {
         let value = query_command_value(main_thread, node.document(), command);
-        overrides.push(RecordedOverride {
-            command,
-            value: OverrideValue::Value(value),
-        });
+        overrides.push(RecordedOverride::value(command, value));
     }
 
     // 7. Add ("fontSize", node's effective command value for "fontSize") to overrides.
     if let Some(value) = effective_command_value(main_thread, node, Command::FontSize) {
-        overrides.push(RecordedOverride {
-            command: Command::FontSize,
-            value: OverrideValue::Value(value),
-        });
+        overrides.push(RecordedOverride::value(Command::FontSize, value));
     }
 
     // 8. Return overrides.
@@ -849,15 +804,9 @@ pub(crate) fn restore_recorded_overrides(
         RestoreOverrides::StatesAndValues => restore_states_and_values(main_thread, document, &overrides),
         RestoreOverrides::StatesAndValuesAfterDeletion => {
             // INTEROP: A deleted link's inherited style must not recreate the link on the next keystroke.
-            let focus = active_range_ref(main_thread, document).map(|range| {
-                let ((start_node, _), _) = range_boundary_points(main_thread, range);
-                NodeRef::from(start_node)
-            });
+            let focus = active_range_points(main_thread, document).map(|(start, _)| start.0);
             if overrides.iter().any(|recorded| recorded.command == Command::CreateLink)
-                && focus.is_some_and(|focus| {
-                    !core::iter::successors(Some(focus), |node| node.parent())
-                        .any(|node| node.class_id().is_a(NodeClassId::HTMLAnchorElement))
-                })
+                && focus.is_some_and(|focus| !is_anchor(focus) && !has_anchor_ancestor(focus))
             {
                 overrides.retain(|recorded| {
                     !matches!(
@@ -969,7 +918,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
     // 8. If the active range's start node is a Text node and its start offset is zero, call collapse() on the context
     //    object's selection, with first argument the active range's start node's parent and second argument the active
     //    range's start node's index.
-    if start.0.class_id().is_a(NodeClassId::Text)
+    if is_text(start.0)
         && start.1 == 0
         && let Some(parent) = start.0.parent()
     {
@@ -981,7 +930,7 @@ pub(crate) fn insert_horizontal_rule_action(main_thread: &mut MainThread<'_>, do
     //    collapse() on the context object's selection, with first argument the active range's start node's parent, and
     //    the second argument one plus the active range's start node's index.
     if let Some((start, _)) = active_range_points(main_thread, document)
-        && start.0.class_id().is_a(NodeClassId::Text)
+        && is_text(start.0)
         && start.1 == length_of(main_thread, start.0)
     {
         collapse_selection_after(main_thread, document, start.0);
@@ -1063,24 +1012,19 @@ pub(crate) fn insert_image_action(
     //         https://github.com/web-platform-tests/wpt/commit/38a8c54e7095713f7c290318480c68bb6f2322ef
     //         https://github.com/w3c/editing/issues/543
     let (start, _) = boundary_points_of(main_thread, range);
-    let mut topmost_inline_element = None;
-    let mut candidate = Some(start.0);
-    while let Some(current) = candidate {
-        if is_editing_host(main_thread, current) || is_block_node(main_thread, current) {
-            break;
-        }
-        if current.is_element() {
-            topmost_inline_element = Some(current);
-        }
-        candidate = current.parent();
-    }
+    let topmost_inline_element = start
+        .0
+        .inclusive_ancestors()
+        .take_while(|&node| !is_editing_host(main_thread, node) && !is_block_node(main_thread, node))
+        .filter(|node| node.is_element())
+        .last();
     if let Some(topmost_inline_element) = topmost_inline_element {
         let (mut current, mut offset) = start;
         loop {
             let parent = current
                 .parent()
                 .expect("an inline element below the editing host has a parent");
-            let gap_offset = if current.class_id().is_a(NodeClassId::Text) {
+            let gap_offset = if is_text(current) {
                 if offset > 0 && offset < length_of(main_thread, current) {
                     history::split_text(main_thread, current, offset as usize);
                 }
@@ -1133,17 +1077,13 @@ pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: N
     with_rooted_nodes(main_thread, |main_thread, elements_to_remove| {
         // 1. Let elements to remove be a list of every removeFormat candidate effectively contained in the active
         //    range.
-        if let Some(range) = active_range_ref(main_thread, document) {
-            for_each_node_effectively_contained(
-                main_thread,
-                range,
-                EffectivelyContainedFilter::RemoveFormatCandidate,
-                |_, node| {
-                    elements_to_remove.push(node);
-                    true
-                },
-            );
-        }
+        let range = active_range(main_thread, document);
+        push_nodes_effectively_contained(
+            main_thread,
+            range,
+            EffectivelyContainedFilter::RemoveFormatCandidate,
+            elements_to_remove,
+        );
 
         // 2. For each element in elements to remove:
         for index in 0..elements_to_remove.len() {
@@ -1168,38 +1108,17 @@ pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: N
     // 3. If the active range's start node is an editable Text node, and its start offset is neither zero nor its start
     //    node's length, call splitText() on the active range's start node, with argument equal to the active range's
     //    start offset. Then set the active range's start node to the result, and its start offset to zero.
+    // 4. If the active range's end node is an editable Text node, and its end offset is neither zero nor its end node's
+    //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
     let Some(range) = active_range(main_thread, document) else {
         return true;
     };
-    let (start, _) = boundary_points_of(main_thread, range);
-    if is_editable(main_thread, start.0)
-        && start.0.class_id().is_a(NodeClassId::Text)
-        && start.1 != 0
-        && start.1 != length_of(main_thread, start.0)
-        && let Some(new_node) = history::split_text(main_thread, start.0, start.1 as usize)
-    {
-        set_range_boundary(main_thread, range, (new_node, 0), StartOrEnd::Start);
-    }
-
-    // 4. If the active range's end node is an editable Text node, and its end offset is neither zero nor its end node's
-    //    length, call splitText() on the active range's end node, with argument equal to the active range's end offset.
-    let (_, end) = boundary_points_of(main_thread, range);
-    if is_editable(main_thread, end.0)
-        && end.0.class_id().is_a(NodeClassId::Text)
-        && end.1 != 0
-        && end.1 != length_of(main_thread, end.0)
-    {
-        history::split_text(main_thread, end.0, end.1 as usize);
-    }
+    split_text_at_the_boundary_points_of(main_thread, range);
 
     with_rooted_nodes(main_thread, |main_thread, node_list| {
         // 5. Let node list consist of all editable nodes effectively contained in the active range.
-        if let Some(range) = active_range_ref(main_thread, document) {
-            for_each_node_effectively_contained(main_thread, range, EffectivelyContainedFilter::Editable, |_, node| {
-                node_list.push(node);
-                true
-            });
-        }
+        let range = active_range(main_thread, document);
+        push_nodes_effectively_contained(main_thread, range, EffectivelyContainedFilter::Editable, node_list);
 
         // 6. For each node in node list, while node's parent is a removeFormat candidate in the same editing host as
         //    node, split the parent of the one-node list consisting of node.
@@ -1226,17 +1145,7 @@ pub(crate) fn remove_format_action(main_thread: &mut MainThread<'_>, document: N
     //    7. italic
     //    8. strikethrough
     //    9. underline
-    for command in [
-        Command::Subscript,
-        Command::Bold,
-        Command::FontName,
-        Command::FontSize,
-        Command::ForeColor,
-        Command::HiliteColor,
-        Command::Italic,
-        Command::Strikethrough,
-        Command::Underline,
-    ] {
+    for command in RECORDED_COMMANDS {
         set_the_selections_value(main_thread, document, command, None);
     }
 
