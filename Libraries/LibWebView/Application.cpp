@@ -61,6 +61,7 @@
 #include <LibWebView/CrashReportStore.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -2444,6 +2445,11 @@ ErrorOr<void> Application::launch_services()
         m_default_session->storage_jar = StorageJar::create();
         m_download_store = DownloadStore::create_disabled();
     }
+
+    // NB: Extensions hear of the changes of the cookies of this session only.
+    m_default_session->cookie_jar->set_on_cookie_change([](HTTP::Cookie::Cookie const& cookie, CookieChange change) {
+        ExtensionCookies::cookie_did_change(cookie, change);
+    });
 
     m_default_session->blob_url_store = make<BlobURLStore>();
 

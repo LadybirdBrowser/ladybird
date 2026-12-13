@@ -50,6 +50,9 @@ const MAX_ACTION_ARGUMENTS_LENGTH: usize = 64 * 1024;
 /// hexadecimal: room for 16 images of the largest size that it takes.
 const MAX_SET_ICON_ARGUMENTS_LENGTH: usize = 3 * 1024 * 1024;
 
+/// The longest JSON of the arguments of the functions of the cookies API: a cookie, with its URL.
+const MAX_COOKIES_ARGUMENTS_LENGTH: usize = 64 * 1024;
+
 /// The longest name of a namespace or of a function that the Hub reads.
 const MAX_NAME_LENGTH: usize = 64;
 
@@ -337,6 +340,8 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("cookies", "get" | "getAll" | "set" | "remove") => Some(MAX_COOKIES_ARGUMENTS_LENGTH),
+        ("cookies", "getAllCookieStores") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         // NB: An item may have many URL patterns.
         ("menus", "create" | "update") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),

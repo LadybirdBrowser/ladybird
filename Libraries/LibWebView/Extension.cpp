@@ -9,8 +9,10 @@
 #include <LibCore/EventLoop.h>
 #include <LibCore/MimeData.h>
 #include <LibCore/Timer.h>
+#include <LibHTTP/Cookie/Cookie.h>
 #include <LibThreading/ThreadPool.h>
 #include <LibURL/Parser.h>
+#include <LibURL/Site.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
@@ -482,6 +484,83 @@ ExtensionAPIAnswer Extension::dns_record(StringView arguments_json, ReadonlySpan
         answer.value = string_of(string);
     });
     return answer;
+}
+
+// The serialized site of the URL, as the cookie jar partitions by it.
+static void partition_site_of(FFI::FfiBytes url_bytes, void* context, void (*on_site)(void*, FFI::FfiBytes))
+{
+    auto url = URL::Parser::basic_parse(string_of(url_bytes));
+    if (!url.has_value())
+        return;
+    auto site = URL::Site::serialize_for_partitioning(url->origin());
+    if (!site.has_value())
+        return;
+    auto utf8 = site->to_utf8();
+    on_site(context, bytes_of(utf8));
+}
+
+// Whether the cookie jar counts a connection to the URL as secure.
+static bool cookie_jar_counts_as_secure(FFI::FfiBytes url_bytes)
+{
+    auto url = URL::Parser::basic_parse(string_of(url_bytes));
+    return url.has_value() && HTTP::Cookie::denotes_secure_connection(*url);
+}
+
+ExtensionCookiesAnswer Extension::handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const
+{
+    // NB: A page of the extension can still send requests after the extension is unloaded.
+    if (!m_extension)
+        return { .kind = ExtensionCookiesAnswer::Kind::Error, .value = "The extension is not loaded"_string, .cookie_json = {} };
+    ExtensionCookiesAnswer answer;
+    FFI::web_extensions_extension_cookies_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), bytes_of(cookies_json), tab_ids.data(), tab_ids.size(), partition_site_of, cookie_jar_counts_as_secure, &answer, [](void* context, FFI::FfiCookiesAnswerKind kind, FFI::FfiBytes value, FFI::FfiBytes cookie) {
+        auto& answer = *static_cast<ExtensionCookiesAnswer*>(context);
+        switch (kind) {
+        case FFI::FfiCookiesAnswerKind::Result:
+            answer.kind = ExtensionCookiesAnswer::Kind::Result;
+            break;
+        case FFI::FfiCookiesAnswerKind::Error:
+            answer.kind = ExtensionCookiesAnswer::Kind::Error;
+            break;
+        case FFI::FfiCookiesAnswerKind::Set:
+            answer.kind = ExtensionCookiesAnswer::Kind::Set;
+            break;
+        case FFI::FfiCookiesAnswerKind::Remove:
+            answer.kind = ExtensionCookiesAnswer::Kind::Remove;
+            break;
+        }
+        answer.value = string_of(value);
+        answer.cookie_json = string_of(cookie);
+    });
+    return answer;
+}
+
+ExtensionAPIAnswer Extension::cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const
+{
+    if (!m_extension)
+        return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
+    ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
+    FFI::web_extensions_extension_cookies_set_result(m_extension, bytes_of(cookie_json), bytes_of(stored_cookie_json), cookie_jar_counts_as_secure, &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+        auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
+        answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
+        answer.value = string_of(string);
+    });
+    return answer;
+}
+
+bool Extension::has_cookie_access() const
+{
+    return m_extension && FFI::web_extensions_extension_has_cookie_access(m_extension);
+}
+
+Optional<String> Extension::cookie_changed_event(StringView cookie_json, bool removed, StringView cause) const
+{
+    Optional<String> arguments;
+    if (m_extension) {
+        FFI::web_extensions_extension_cookie_changed(m_extension, bytes_of(cookie_json), removed, bytes_of(cause), cookie_jar_counts_as_secure, &arguments, [](void* context, FFI::FfiBytes json) {
+            *static_cast<Optional<String>*>(context) = string_of(json);
+        });
+    }
+    return arguments;
 }
 
 bool Extension::has_web_request_listeners(StringView event_name) const

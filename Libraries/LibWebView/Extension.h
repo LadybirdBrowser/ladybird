@@ -78,6 +78,23 @@ struct ExtensionAPIAnswer {
     u64 port_id { 0 };
 };
 
+// What the Hub does for a call of the cookies API, see cookies::Outcome in LibWebView/Rust/src/web_extensions/cookies.rs.
+struct ExtensionCookiesAnswer {
+    enum class Kind : u8 {
+        Result,
+        Error,
+        // The Hub sets the cookie, then answers with Extension::cookies_set_result().
+        Set,
+        // The Hub removes the cookie, and the call resolves with the value.
+        Remove,
+    };
+    Kind kind { Kind::Error };
+    // The JSON of the result, or the error.
+    String value;
+    // The JSON of the cookie to set or remove.
+    String cookie_json;
+};
+
 // What the Hub answers a request of the action API, see LibWebView/Rust/src/web_extensions/action.rs.
 struct ExtensionActionAnswer {
     bool is_error { false };
@@ -352,6 +369,14 @@ public:
     // Ends the lookup of a call of dns.resolve() with the arguments, and gives its result for the addresses that were
     // found, or its error. Each ResolveHost answer is followed by one call of this.
     ExtensionAPIAnswer dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses) const;
+
+    // The cookies API, on the cookies of the jar that the call may find, as JSON, see ExtensionCookies.cpp. The answer
+    // to a set() comes with the cookie that the jar kept, as JSON, or the empty string if it refused it.
+    ExtensionCookiesAnswer handle_cookies_request(StringView function_name, StringView arguments_json, StringView cookies_json, ReadonlySpan<u64> tab_ids) const;
+    ExtensionAPIAnswer cookies_set_result(StringView cookie_json, StringView stored_cookie_json) const;
+    bool has_cookie_access() const;
+    // The JSON of the arguments of cookies.onChanged for a change of the cookie, if the extension sees it.
+    Optional<String> cookie_changed_event(StringView cookie_json, bool removed, StringView cause) const;
     // Whether content scripts may use the storage area, such as "local", and hear of its changes.
     bool storage_area_is_open_to_content_scripts(StringView area_name) const;
 

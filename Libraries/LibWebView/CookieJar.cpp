@@ -197,6 +197,9 @@ CookieJar::CookieJar(Optional<PersistedStorage> persisted_storage, IsPrivate is_
 
 CookieJar::~CookieJar()
 {
+    // NB: The jar may outlive what hears of its changes, and the last synchronization below may still remove cookies.
+    m_transient_storage.set_on_cookie_change({});
+
     if (!m_persisted_storage.has_value())
         return;
 
@@ -232,26 +235,31 @@ String CookieJar::get_cookie(URL::URL const& url, HTTP::Cookie::Source source, O
     return MUST(builder.to_string());
 }
 
-// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.7
 void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const& parsed_cookie, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context)
+{
+    (void)set_cookie_and_return_it(url, parsed_cookie, source, context, same_site_context);
+}
+
+// https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.7
+Optional<HTTP::Cookie::Cookie> CookieJar::set_cookie_and_return_it(URL::URL const& url, HTTP::Cookie::ParsedCookie const& parsed_cookie, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const& context, HTTP::Cookie::SameSiteContext same_site_context)
 {
     // 1. A user agent MAY ignore a received cookie in its entirety. See Section 5.3.
 
     // 2. If cookie-name is empty and cookie-value is empty, abort this algorithm and ignore the cookie entirely.
     if (parsed_cookie.name.is_empty() && parsed_cookie.value.is_empty())
-        return;
+        return {};
 
     // 3. If the cookie-name or the cookie-value contains a %x00-08 / %x0A-1F / %x7F character (CTL characters excluding
     //    HTAB), abort this algorithm and ignore the cookie entirely.
     if (HTTP::Cookie::cookie_contains_invalid_control_character(parsed_cookie.name))
-        return;
+        return {};
     if (HTTP::Cookie::cookie_contains_invalid_control_character(parsed_cookie.value))
-        return;
+        return {};
 
     // 4. If the sum of the lengths of cookie-name and cookie-value is more than 4096 octets, abort this algorithm and
     //    ignore the cookie entirely.
     if (parsed_cookie.name.byte_count() + parsed_cookie.value.byte_count() > 4096)
-        return;
+        return {};
 
     // 5. Create a new cookie with name cookie-name, value cookie-value. Set the creation-time and the last-access-time
     //    to the current date and time.
@@ -306,11 +314,11 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     // 8. If the domain-attribute contains a character that is not in CHAR, abort this algorithm and ignore the cookie
     //    entirely.
     if (!domain_attribute.is_ascii())
-        return;
+        return {};
 
     auto request_host_canonical = HTTP::Cookie::canonicalize_domain(url);
     if (!request_host_canonical.has_value())
-        return;
+        return {};
 
     // 9. If the user agent is configured to reject "public suffixes" and the domain-attribute is a public suffix:
     if (URL::PublicSuffixData::is_matching_public_suffix(domain_attribute, URL::PublicSuffixData::IncludeStarRule::Yes)) {
@@ -325,7 +333,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
         // Otherwise:
         else {
             // 1. Abort this algorithm and ignore the cookie entirely.
-            return;
+            return {};
         }
     }
 
@@ -334,7 +342,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
         // 1. If request-host-canonical does not domain-match (see Section 5.1.3) the domain-attribute:
         if (!HTTP::Cookie::domain_matches(*request_host_canonical, domain_attribute)) {
             // 1. Abort this algorithm and ignore the cookie entirely.
-            return;
+            return {};
         }
         // Otherwise:
         else {
@@ -372,7 +380,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     // 13. If the request-uri does not denote a "secure" connection (as defined by the user agent), and the cookie's
     //     secure-only-flag is true, then abort these steps and ignore the cookie entirely.
     if (cookie.secure && !HTTP::Cookie::denotes_secure_connection(url))
-        return;
+        return {};
 
     // 14. If the cookie-attribute-list contains an attribute with an attribute-name of "HttpOnly", set the cookie's
     //     http-only-flag to true. Otherwise, set the cookie's http-only-flag to false.
@@ -381,7 +389,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     // 15. If the cookie was received from a "non-HTTP" API and the cookie's http-only-flag is true, abort this
     //     algorithm and ignore the cookie entirely.
     if (source != HTTP::Cookie::Source::Http && cookie.http_only)
-        return;
+        return {};
 
     // 16. If the cookie's secure-only-flag is false, and the request-uri does not denote a "secure" connection, then
     //     abort this algorithm and ignore the cookie entirely if the cookie store contains one or more cookies that
@@ -415,7 +423,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
         });
 
         if (ignore_cookie)
-            return;
+            return {};
     }
 
     // 17. If the cookie-attribute-list contains an attribute with an attribute-name of "SameSite", and an
@@ -430,7 +438,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
         //    document whose "site for cookies" is not same-site with the top-level origin, then abort this algorithm
         //    and ignore the newly created cookie entirely.
         if (source != HTTP::Cookie::Source::Http && same_site_context.status == HTTP::Cookie::SameSiteStatus::CrossSite)
-            return;
+            return {};
 
         // 2. If the cookie was received from a "same-site" request (as defined in Section 5.2), skip the remaining
         //    substeps and continue processing the cookie.
@@ -445,13 +453,13 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
 
         // 4. Abort this algorithm and ignore the newly created cookie entirely.
         if (same_site_context.status == HTTP::Cookie::SameSiteStatus::CrossSite && !same_site_context.is_top_level_navigation)
-            return;
+            return {};
     }
 
     // 19. If the cookie's "same-site-flag" is "None", abort this algorithm and ignore the cookie entirely unless the
     //     cookie's secure-only-flag is true.
     if (cookie.same_site == HTTP::Cookie::SameSite::None && !cookie.secure)
-        return;
+        return {};
 
     auto has_case_insensitive_prefix = [&](StringView value, StringView prefix) {
         if (value.length() < prefix.length())
@@ -464,29 +472,29 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     // 20. If the cookie-name begins with a case-insensitive match for the string "__Secure-", abort this algorithm and
     //     ignore the cookie entirely unless the cookie's secure-only-flag is true.
     if (has_case_insensitive_prefix(cookie.name, "__Secure-"sv) && !cookie.secure)
-        return;
+        return {};
 
     if (has_case_insensitive_prefix(cookie.name, "__Http-"sv) && (!cookie.secure || !cookie.http_only))
-        return;
+        return {};
 
     if (has_case_insensitive_prefix(cookie.name, "__Host-Http-"sv)
         && (!cookie.secure || !cookie.http_only || !cookie.host_only || parsed_cookie.path != "/"sv))
-        return;
+        return {};
 
     // 21. If the cookie-name begins with a case-insensitive match for the string "__Host-", abort this algorithm and
     //     ignore the cookie entirely unless the cookie meets all the following criteria:
     if (has_case_insensitive_prefix(cookie.name, "__Host-"sv)) {
         // 1. The cookie's secure-only-flag is true.
         if (!cookie.secure)
-            return;
+            return {};
 
         // 2. The cookie's host-only-flag is true.
         if (!cookie.host_only)
-            return;
+            return {};
 
         // 3. The cookie-attribute-list contains an attribute with an attribute-name of "Path", and the cookie's path is /.
         if (parsed_cookie.path != "/"sv)
-            return;
+            return {};
     }
 
     // 22. If the cookie-name is empty and either of the following conditions are true, abort this algorithm and ignore
@@ -494,14 +502,14 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     if (cookie.name.is_empty()) {
         // * the cookie-value begins with a case-insensitive match for the string "__Secure-"
         if (has_case_insensitive_prefix(cookie.value, "__Secure-"sv))
-            return;
+            return {};
 
         if (has_case_insensitive_prefix(cookie.value, "__Http-"sv))
-            return;
+            return {};
 
         // * the cookie-value begins with a case-insensitive match for the string "__Host-"
         if (has_case_insensitive_prefix(cookie.value, "__Host-"sv))
-            return;
+            return {};
     }
 
     auto key = storage_key_for_cookie(cookie);
@@ -516,7 +524,7 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
         // 2. If the newly-created cookie was received from a "non-HTTP" API and the old-cookie's http-only-flag is true,
         //    abort this algorithm and ignore the newly created cookie entirely.
         if (source != HTTP::Cookie::Source::Http && old_cookie->http_only)
-            return;
+            return {};
 
         // 3. Update the creation-time of the newly-created cookie to match the creation-time of the old-cookie.
         cookie.creation_time = old_cookie->creation_time;
@@ -526,9 +534,11 @@ void CookieJar::set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const
     }
 
     // 24. Insert the newly-created cookie into the cookie store.
+    auto stored_cookie = cookie;
     m_transient_storage.set_cookie(move(key), move(cookie));
 
     m_transient_storage.purge_expired_cookies();
+    return stored_cookie;
 }
 
 // This is based on store_cookie() below, however the whole ParsedCookie->Cookie conversion is skipped.
@@ -747,10 +757,20 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
     if (cookie.expiry_time < now && !m_cookies.contains(key))
         return;
 
+    // NB: An expired cookie that replaces one removes it now, so the change is told now, rather than as an expiry once
+    //     the cookie is purged, which purge_expired_cookies() tells apart by this expiry time.
+    if (cookie.expiry_time < now) {
+        if (auto const& old_cookie = *m_cookies.get(key); m_on_cookie_change && old_cookie.expiry_time != UnixDateTime::earliest())
+            m_on_cookie_change(old_cookie, { .removed = true, .cause = CookieChange::Cause::Explicit });
+        cookie.expiry_time = UnixDateTime::earliest();
+    }
+
     auto cookie_changed = true;
     auto cookie_value_changed = true;
+    Optional<HTTP::Cookie::Cookie> replaced_cookie;
     if (cookie.expiry_time >= now) {
         if (auto old_cookie = m_cookies.get(key); old_cookie.has_value()) {
+            replaced_cookie = *old_cookie;
             cookie_value_changed = old_cookie->value != cookie.value;
 
             // AD-HOC: Overwriting a cookie with an identical one is not a cookie change, as in other engines.
@@ -769,8 +789,14 @@ void CookieJar::TransientStorage::set_cookie(CookieStorageKey key, HTTP::Cookie:
 
     // We skip notifying about updating expired cookies, as they will be notified as being
     // expired immediately after instead.
-    if (cookie_for_notification.expiry_time >= now && cookie_changed)
+    if (cookie_for_notification.expiry_time >= now && cookie_changed) {
+        if (m_on_cookie_change) {
+            if (replaced_cookie.has_value())
+                m_on_cookie_change(*replaced_cookie, { .removed = true, .cause = CookieChange::Cause::Overwrite });
+            m_on_cookie_change(cookie_for_notification, { .removed = false, .cause = CookieChange::Cause::Explicit });
+        }
         send_cookie_changed_notifications({ { CookieEntry { {}, move(cookie_for_notification) } } }, cookie_value_changed);
+    }
 }
 
 void CookieJar::TransientStorage::restore_dirty_cookie(CookieStorageKey key, HTTP::Cookie::Cookie cookie)
@@ -796,8 +822,16 @@ UnixDateTime CookieJar::TransientStorage::purge_expired_cookies(Optional<AK::Dur
 
     auto is_expired = [&](auto const&, auto const& cookie) { return cookie.expiry_time < now; };
 
-    if (auto removed_entries = m_cookies.take_all_matching(is_expired); !removed_entries.is_empty())
+    if (auto removed_entries = m_cookies.take_all_matching(is_expired); !removed_entries.is_empty()) {
+        // NB: A cookie that expires at the earliest time was removed on purpose, which was told then.
+        if (m_on_cookie_change) {
+            for (auto const& entry : removed_entries) {
+                if (entry.value.expiry_time != UnixDateTime::earliest())
+                    m_on_cookie_change(entry.value, { .removed = true, .cause = CookieChange::Cause::Expired });
+            }
+        }
         send_cookie_changed_notifications(removed_entries);
+    }
 
     return now;
 }
@@ -806,6 +840,8 @@ void CookieJar::TransientStorage::expire_and_purge_cookies_accessed_since(UnixDa
 {
     for (auto& [key, value] : m_cookies) {
         if (value.last_access_time >= since) {
+            if (m_on_cookie_change && value.expiry_time != UnixDateTime::earliest())
+                m_on_cookie_change(value, { .removed = true, .cause = CookieChange::Cause::Explicit });
             // NB: Expire the cookie in place, as inserting into m_cookies while iterating over it may rehash the table.
             //     Expired cookies need no change notification here, purge_expired_cookies() sends one below.
             value.expiry_time = UnixDateTime::earliest();
