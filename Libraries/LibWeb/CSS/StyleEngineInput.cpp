@@ -26,7 +26,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Slottable.h>
 #include <LibWeb/DOM/Text.h>
-#include <LibWeb/HTML/CustomElements/CustomStateSet.h>
 #include <LibWeb/HTML/DecodedImageData.h>
 #include <LibWeb/HTML/FormAssociatedElement.h>
 #include <LibWeb/HTML/HTMLBRElement.h>
@@ -423,7 +422,7 @@ DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* docume
     return hovered_element_of(as<DOM::Document>(*document).hovered_node());
 }
 
-void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts, void (*push_custom_state)(void*, size_t), void* context)
+void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
     if (asks & ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY) {
@@ -432,11 +431,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
         return;
     }
     auto& style_engine = element.document().style_computer().style_engine();
-    if (auto states = element.custom_state_set()) {
-        states->for_each_state([&](Utf16FlyString const& state) {
-            push_custom_state(context, state.raw_identity());
-        });
-    }
     // OPTIMIZATION: A style attribute whose declarations script changed is written only where something of the engine
     //               reads the attribute, so that the engine reads it as it is. Where nothing does, the engine leaves
     //               the attribute out of the row, and the document writes it for the first style update that
@@ -587,21 +581,6 @@ void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::Rust
     //     animation were noted as their rule was published.
     if (reads_more_attributes)
         style_engine->flush();
-}
-
-void record_element_custom_states_changed(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    Vector<StyleAtomID> atoms;
-    if (auto states = element.custom_state_set()) {
-        states->for_each_state([&](Utf16FlyString const& state) {
-            atoms.append(style_engine->intern_atom(state));
-        });
-    }
-    StyleEngineFFI::style_engine_set_element_custom_states(style_engine->host(), element.style_node_id(), atoms);
 }
 
 void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& changing_child, bool counted_before, bool counts_after)

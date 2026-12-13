@@ -28,6 +28,7 @@ use crate::dom::node::Node;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{FlyStringField, StringField};
+use crate::html::custom_states;
 use crate::html::directionality;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
@@ -456,6 +457,32 @@ pub(crate) fn record_element_directionality(main_thread: &mut MainThread<'_>, el
         .borrow_mut()
         .writes()
         .set_element_directionality(node, atom);
+}
+
+/// Publishes the custom states `element` is now in, where its initial features are published.
+pub(crate) fn record_element_custom_states_changed(_: &mut MainThread<'_>, element: NodeRef) {
+    let host = match element.is_connected() {
+        true => element.document_core().style_engine_host(),
+        false => None,
+    };
+    let published = element
+        .element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
+    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
+        return;
+    };
+    let atoms: Vec<StyleAtomID> = custom_states::with_custom_states(element, |states| {
+        states
+            .iter()
+            // SAFETY: The state is live for the call.
+            .map(|state| unsafe { host_atoms::intern(host, state.raw_identity()) })
+            .collect()
+    });
+    host.engine_memo()
+        .projection
+        .borrow_mut()
+        .writes()
+        .set_element_custom_states(node, &atoms);
 }
 
 /// Whether the initial features of the element are published, as they say what it is until they are.

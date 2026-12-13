@@ -65,10 +65,6 @@ WEB_API void record_element_assigned_slot_changed(DOM::Element&, DOM::Element* o
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
 // move to another document would name an identity that document's engine never minted.
 
-// The custom states an element is in, which `:state()` tests. A state is a named fact about one
-// element like a class is, so it is published as a set and the engine journals what moved.
-WEB_API void record_element_custom_states_changed(DOM::Element&);
-
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
