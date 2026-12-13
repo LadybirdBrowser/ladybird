@@ -16,6 +16,7 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libgc_api::WeakImpl;
+use smallvec::{SmallVec, smallvec};
 
 use super::node_data::NodeSlotId;
 use crate::css::computed_value_views::{ComputedValuesView, StyleRecordGroups};
@@ -346,7 +347,10 @@ pub unsafe extern "C" fn layout_attach_style_images(
         return;
     };
 
-    let mut items = Vec::new();
+    // A single background, mask, border image, mask border and list marker take five entries.
+    // Keep the temporary lists inline for these and a few additional layers or cursors.
+    const INLINE_IMAGES: usize = 8;
+    let mut items = SmallVec::<[_; INLINE_IMAGES]>::new();
     for (list, handle) in [
         (StyleImageList::Background, &style.background().background_image),
         (StyleImageList::Mask, &style.mask().mask_image),
@@ -382,7 +386,7 @@ pub unsafe extern "C" fn layout_attach_style_images(
         handle_value(&style.inherited_list().list_style_image),
     ));
     // TODO: Observe other <image> accepting properties once we support them.
-    let (images, urls): (Vec<_>, Vec<_>) = items
+    let (images, urls): (Vec<_>, SmallVec<[_; INLINE_IMAGES]>) = items
         .into_iter()
         .map(|(list, index, value)| {
             let (kind, url) = classify(value, device_pixels_per_css_pixel);
@@ -426,7 +430,7 @@ pub unsafe extern "C" fn layout_attach_style_images(
         } else {
             0
         };
-        let mut image_data = vec![core::ptr::null_mut(); urls.len()];
+        let mut image_data: SmallVec<[_; INLINE_IMAGES]> = smallvec![core::ptr::null_mut(); urls.len()];
         // SAFETY: Guaranteed by the caller.
         let mut main_thread = unsafe { main_thread(host) };
         let owner = NonNull::from(&*style_images).cast();
