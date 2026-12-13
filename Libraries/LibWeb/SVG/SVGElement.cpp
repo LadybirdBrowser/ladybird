@@ -338,9 +338,11 @@ static RefPtr<CSS::StyleValue const> parse_presentation_attribute_uncached(DOM::
             CSS::NumberStyleValue::create(matrix.e),
             CSS::NumberStyleValue::create(matrix.f),
         };
-        return CSS::StyleValueList::create(
-            CSS::StyleValueVector { CSS::TransformationStyleValue::create(CSS::PropertyID::Transform, CSS::TransformFunction::Matrix, move(matrix_parameters)) },
-            CSS::StyleValueList::Separator::Space);
+        Vector<CSS::StyleValueFFI::StyleValueData const*> pointers;
+        for (auto const& value : matrix_parameters)
+            pointers.append(CSS::StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()));
+        auto matrix_function = CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_create_transformation(to_underlying(CSS::PropertyID::Transform), static_cast<u8>(to_underlying(CSS::TransformFunction::Matrix)), pointers.data(), pointers.size()));
+        return CSS::StyleValueList::create(CSS::StyleValueVector { matrix_function }, CSS::StyleValueList::Separator::Space);
     }
 
     CSS::Parser::ParsingParams parsing_context { document, CSS::Parser::ParsingMode::SVGPresentationAttribute };

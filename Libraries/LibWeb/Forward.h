@@ -279,7 +279,6 @@ class PropertyNameAndID;
 class Resolution;
 class Screen;
 class Selector;
-class ShorthandStyleValue;
 class StringStyleValue;
 class StyleComputer;
 class StylePropertyMap;
@@ -290,7 +289,6 @@ class StyleSheetList;
 class StyleValue;
 class StyleValueList;
 class TimePercentage;
-class TransformationStyleValue;
 class URL;
 class VisualViewport;
 

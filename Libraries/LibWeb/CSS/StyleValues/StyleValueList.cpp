@@ -10,7 +10,6 @@
 #include "StyleValueList.h"
 #include <LibGC/RootVector.h>
 #include <LibWeb/CSS/PropertyNameAndID.h>
-#include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 
 namespace Web::CSS {
 

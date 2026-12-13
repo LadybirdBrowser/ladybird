@@ -24,11 +24,9 @@
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
 #include <LibWeb/ComputedValuesRustFFI.h>
 #include <LibWeb/DOM/Document.h>
@@ -206,7 +204,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Shadow:
         return adopt_ref(*new (nothrow) StyleValue(Type::Shadow, data));
     case StyleValueFFI::StyleValueData::Tag::Shorthand:
-        return adopt_ref(*new (nothrow) ShorthandStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Shorthand, data));
     case StyleValueFFI::StyleValueData::Tag::String:
         return adopt_ref(*new (nothrow) StringStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::Superellipse:
@@ -218,7 +216,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::TreeCountingFunction:
         return adopt_ref(*new (nothrow) StyleValue(Type::TreeCountingFunction, data));
     case StyleValueFFI::StyleValueData::Tag::Transformation:
-        return adopt_ref(*new (nothrow) TransformationStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Transformation, data));
     case StyleValueFFI::StyleValueData::Tag::ValueList:
         return adopt_ref(*new (nothrow) StyleValueList(data));
     case StyleValueFFI::StyleValueData::Tag::Tuple:
