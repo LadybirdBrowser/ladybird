@@ -12,14 +12,12 @@ use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
 use ak::Utf16FlyString;
-use ak::Utf16String;
 
 use crate::ast::FunctionKind;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::bytecode::constant::AbstractOperationKind;
 use crate::bytecode::constant::WellKnownSymbolKind;
-use crate::bytecode::constant_fold::ConstantPool;
 use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::executable_data::ExecutableCacheCounts;
 use crate::bytecode::executable_data::PendingClassBlueprint;
@@ -232,11 +230,6 @@ impl<'t> Generator<'t> {
     }
 
     #[inline(always)]
-    pub(super) fn add_constant_boolean(&mut self, value: bool) -> Operand {
-        self.context.constants.add_boolean(value)
-    }
-
-    #[inline(always)]
     pub(super) fn add_constant_null(&mut self) -> Operand {
         self.context.constants.add_null()
     }
@@ -244,11 +237,6 @@ impl<'t> Generator<'t> {
     #[inline(always)]
     pub(super) fn add_constant_undefined(&mut self) -> Operand {
         self.context.constants.add_undefined()
-    }
-
-    #[inline(always)]
-    pub(super) fn add_constant_string(&mut self, value: Utf16String) -> Operand {
-        self.context.constants.add_string(value)
     }
 
     /// A constant of the string `text`.
@@ -268,12 +256,6 @@ impl<'t> Generator<'t> {
 
     pub(super) fn add_constant_abstract_operation(&mut self, operation: AbstractOperationKind) -> Operand {
         self.context.constants.add_abstract_operation(operation)
-    }
-
-    /// Get the constant value for a constant operand.
-    #[inline(always)]
-    pub(super) fn get_constant(&self, operand: Operand) -> Option<&ConstantValue> {
-        self.context.constants.get(operand)
     }
 
     // --- Table interning ---
@@ -412,28 +394,6 @@ impl<'t> Generator<'t> {
             self.context.initialized_locals.resize(index + 1, false);
         }
         self.context.initialized_locals[index] = true;
-    }
-}
-
-impl ConstantPool for Generator<'_> {
-    fn get_constant(&self, operand: Operand) -> Option<&ConstantValue> {
-        Generator::get_constant(self, operand)
-    }
-
-    fn add_constant_number(&mut self, value: f64) -> Operand {
-        Generator::add_constant_number(self, value)
-    }
-
-    fn add_constant_boolean(&mut self, value: bool) -> Operand {
-        Generator::add_constant_boolean(self, value)
-    }
-
-    fn add_constant_string(&mut self, value: Utf16String) -> Operand {
-        Generator::add_constant_string(self, value)
-    }
-
-    fn add_constant_bigint(&mut self, value: String) -> Operand {
-        Generator::add_constant_bigint(self, value)
     }
 }
 

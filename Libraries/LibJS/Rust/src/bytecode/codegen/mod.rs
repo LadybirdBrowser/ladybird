@@ -38,6 +38,7 @@ use crate::bytecode::instruction::typed as op;
 use crate::parser::EnclosingCode;
 use crate::parser::TopLevelRows;
 use ak::Zone;
+pub(super) use constants::ConstantTable;
 use context::Generator;
 pub use environment::EnclosingEnvironmentScope;
 use libjs_parser::base::OutOfStack;

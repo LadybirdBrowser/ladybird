@@ -105,7 +105,7 @@ impl IndexTable {
 }
 
 #[derive(Default)]
-pub(super) struct ConstantTable {
+pub struct ConstantTable {
     pub(super) values: Vec<ConstantValue>,
     true_constant: Option<u32>,
     false_constant: Option<u32>,
@@ -158,7 +158,7 @@ impl ConstantTable {
 
     /// Deduplicates by bit pattern, which tells -0 from 0, and takes every other number for itself.
     #[inline(always)]
-    pub(super) fn add_number(&mut self, value: f64) -> Operand {
+    pub fn add_number(&mut self, value: f64) -> Operand {
         let key = value.to_bits();
         match self.numbers.find(key, |_| true) {
             Ok(index) => Operand::constant(index),
@@ -171,7 +171,7 @@ impl ConstantTable {
     }
 
     #[inline(always)]
-    pub(super) fn add_boolean(&mut self, value: bool) -> Operand {
+    pub fn add_boolean(&mut self, value: bool) -> Operand {
         let slot = if value {
             &mut self.true_constant
         } else {
@@ -240,7 +240,7 @@ impl ConstantTable {
         }
     }
 
-    pub(super) fn add_string(&mut self, value: Utf16String) -> Operand {
+    pub fn add_string(&mut self, value: Utf16String) -> Operand {
         let text = Utf16View::of_string(&value);
         let key = hash_of_units(text);
         let values = &self.values;
@@ -257,7 +257,7 @@ impl ConstantTable {
         }
     }
 
-    pub(super) fn add_bigint(&mut self, value: String) -> Operand {
+    pub fn add_bigint(&mut self, value: String) -> Operand {
         Operand::constant(self.append(ConstantValue::BigInt(Box::new(value.into_boxed_str()))))
     }
 
@@ -274,7 +274,7 @@ impl ConstantTable {
     }
 
     #[inline(always)]
-    pub(super) fn get(&self, operand: Operand) -> Option<&ConstantValue> {
+    pub fn get(&self, operand: Operand) -> Option<&ConstantValue> {
         if operand.is_constant() {
             self.values.get(operand.index() as usize)
         } else {
