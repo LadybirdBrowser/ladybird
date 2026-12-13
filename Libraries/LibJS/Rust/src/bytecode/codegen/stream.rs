@@ -593,11 +593,10 @@ pub(super) struct Disposal {
 pub(super) struct OpenIterator {
     pub(super) object: Operand,
     pub(super) next: Operand,
-    pub(super) done: Operand,
+    /// What tells whether the iterator has run out, if it may have, as in the middle of a pattern.
+    pub(super) done: Option<Operand>,
     /// Where exceptions go from closing the iterator.
     pub(super) outer_handler: Option<Handler>,
-    /// Whether the iterator may have run out, as it may in the middle of a pattern.
-    pub(super) may_be_done: bool,
     /// Whether this is the iterator of `for await`, whose `return` method gets awaited.
     pub(super) is_async: bool,
 }
@@ -1468,10 +1467,10 @@ impl Generator<'_> {
             self.jump(after);
             return;
         }
-        if iterator.may_be_done {
+        if let Some(done) = iterator.done {
             self.reference_label(after);
             self.put_conditional(op::JumpTrue {
-                condition: iterator.done,
+                condition: done,
                 target: after,
             });
         }
@@ -1480,7 +1479,6 @@ impl Generator<'_> {
         self.put(op::IteratorClose {
             iterator_object: iterator.object,
             iterator_next: iterator.next,
-            iterator_done: iterator.done,
             completion_type: libjs_abi::CompletionType::Normal as u8,
             completion_value: undefined,
             cache,

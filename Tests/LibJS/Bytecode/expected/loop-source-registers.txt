@@ -19,7 +19,7 @@ block0:
   [  3e] End value:reg5
 
 
-forOf$5d002687 loop-source-registers.js:2:16
+forOf$bca7a865 loop-source-registers.js:2:16
   Registers: 15
   Blocks:    9
   Locals:    row~0, cell~1
@@ -56,24 +56,24 @@ block4:
 
 block5:
   [  57] Catch value_feedback:1, dst:reg13
-  [  5b] IteratorClose iterator_object:reg10, iterator_next:reg11, iterator_done:reg12, completion_value:reg13
-  [  63] Throw src:reg13
+  [  5b] IteratorClose iterator_object:reg10, iterator_next:reg11, completion_value:reg13
+  [  62] Throw src:reg13
 
 block6:
-  [  65] JumpLoop target:block1
+  [  64] JumpLoop target:block1
 
 block7:
-  [  6a] Catch value_feedback:2, dst:reg9
-  [  6e] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  76] Throw src:reg9
+  [  69] Catch value_feedback:2, dst:reg9
+  [  6d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  74] Throw src:reg9
 
 block8:
-  [  78] End value:Undefined
+  [  76] End value:Undefined
 
 Exception handlers:
   [  1b ..   38] => handler block7
   [  38 ..   57] => handler block5
-  [  57 ..   6a] => handler block7
+  [  57 ..   69] => handler block7
 
 
 forIn$38e1f1b5 loop-source-registers.js:10:16

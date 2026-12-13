@@ -379,9 +379,9 @@ pub fn new_type_error(
 
 // NB: In fast array mode, GetIterator makes no iterator for an array whose iteration nothing can observe. The
 //     iterator register holds the index of the next element as a number, and the next register holds the array.
-//     The done register tells when the iteration is done. IteratorNextUnpack, IteratorStep, IteratorClose and
-//     IteratorToArray step it like an array iterator. Other iterator records always hold an object in the iterator
-//     register.
+//     The done register tells when the iteration is done. IteratorNextUnpack, IteratorStep and
+//     IteratorToArray step it like an array iterator, and IteratorClose closes it like one. Other iterator records
+//     always hold an object in the iterator register.
 
 /// The index of the next element in fast array mode, if the iterator register is in that mode.
 fn fast_array_mode_index(iterator_object: Value) -> Option<f64> {
@@ -500,18 +500,10 @@ pub fn iterator_close_slow_path(
         // A return method appeared during the iteration. It gets the array iterator that GetIterator would have
         // made, at the same position.
         let iterator = ArrayIterator::create(vm, realm, values.iterator_next, PropertyKind::Value);
-        if values.iterator_done.as_bool() {
-            iterator.array.set(Value::UNDEFINED);
-        } else {
-            iterator.index.set(index as u64);
-        }
-        IteratorRecordImpl::new(
-            Some(iterator.upcast()),
-            Value::UNDEFINED,
-            values.iterator_done.as_bool(),
-        )
+        iterator.index.set(index as u64);
+        IteratorRecordImpl::new(Some(iterator.upcast()), Value::UNDEFINED, false)
     } else {
-        iterator_record_from_registers(values.iterator_object, values.iterator_next, values.iterator_done)
+        iterator_record_from_registers(values.iterator_object, values.iterator_next, Value::FALSE)
     };
 
     asm_try!(

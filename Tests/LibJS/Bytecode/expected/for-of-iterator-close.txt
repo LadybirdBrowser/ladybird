@@ -17,7 +17,7 @@ block0:
   [  50] End value:reg5
 
 
-forOfBreak$91435e11 for-of-iterator-close.js:2:16
+forOfBreak$319bdc33 for-of-iterator-close.js:2:16
   Registers: 10
   Blocks:    7
   Locals:    x~0
@@ -40,26 +40,26 @@ block2:
   [  39] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:x~0, rhs:2, true_target:block3, false_target:block4
 
 block3:
-  [  49] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:Undefined
-  [  51] Jump target:block6
+  [  49] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:Undefined
+  [  50] Jump target:block6
 
 block4:
-  [  56] JumpLoop target:block1
+  [  55] JumpLoop target:block1
 
 block5:
-  [  5b] Catch value_feedback:0, dst:reg9
-  [  5f] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  67] Throw src:reg9
+  [  5a] Catch value_feedback:0, dst:reg9
+  [  5e] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  65] Throw src:reg9
 
 block6:
-  [  69] End value:Undefined
+  [  67] End value:Undefined
 
 Exception handlers:
   [  36 ..   49] => handler block5
-  [  56 ..   5b] => handler block5
+  [  55 ..   5a] => handler block5
 
 
-forOfReturn$3542ba0f for-of-iterator-close.js:9:16
+forOfReturn$94ea3bed for-of-iterator-close.js:9:16
   Registers: 10
   Blocks:    5
   Locals:    x~0
@@ -79,16 +79,16 @@ block1:
   [  36] Mov dst:x~0, src:reg5
 
 block2:
-  [  39] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:Undefined
-  [  41] Return value:x~0
+  [  39] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:Undefined
+  [  40] Return value:x~0
 
 block3:
-  [  43] Catch value_feedback:0, dst:reg9
-  [  47] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  4f] Throw src:reg9
+  [  42] Catch value_feedback:0, dst:reg9
+  [  46] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  4d] Throw src:reg9
 
 block4:
-  [  51] End value:Undefined
+  [  4f] End value:Undefined
 
 Exception handlers:
   [  36 ..   39] => handler block3

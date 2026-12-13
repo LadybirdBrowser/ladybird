@@ -356,14 +356,12 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     // throw is undefined: close iterator, throw TypeError.
     generator.bind_reachable_label(throw_method_undefined_block);
 
-    let not_done = generator.add_constant_boolean(false);
     let outer_handler = generator.handler();
     let iterator_record = OpenIterator {
         object: iterator,
         next: next_method,
-        done: not_done,
+        done: None,
         outer_handler,
-        may_be_done: false,
         is_async,
     };
     let after_close = generator.new_label();
