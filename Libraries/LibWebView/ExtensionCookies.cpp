@@ -179,6 +179,8 @@ void cookie_did_change(HTTP::Cookie::Cookie const& cookie, CookieChange change)
             return "overwrite"sv;
         case CookieChange::Cause::Expired:
             return "expired"sv;
+        case CookieChange::Cause::ExpiredOverwrite:
+            return "expired_overwrite"sv;
         case CookieChange::Cause::Explicit:
             break;
         }
