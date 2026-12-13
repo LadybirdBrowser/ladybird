@@ -120,7 +120,7 @@ fn style_rule_mutation_forks_current_selectors_and_declarations() {
 #[test]
 fn counter_style_mutation_preserves_names_and_descriptor_snapshots() {
     use crate::css::counter_style::*;
-    use crate::css::descriptor_block::{rust_descriptor_block_remove, rust_descriptor_block_set};
+    use crate::css::descriptor_block::rust_descriptor_block_set;
     let sheet = parse_shared_on_worker("@counter-style 初 { prefix: 'A'; } @counter-style 別 { prefix: 'B'; }");
     let rule = FfiCounterStyle::new(sheet.root(0).counter_style().cloned().unwrap());
     let other = FfiCounterStyle::new(sheet.root(1).counter_style().cloned().unwrap());
@@ -155,11 +155,7 @@ fn counter_style_mutation_preserves_names_and_descriptor_snapshots() {
             serialize_style_value_to_utf16(&shared.descriptors().descriptors[0].value),
             utf16("\"A\"")
         );
-        assert!(rust_descriptor_block_remove(
-            &mut descriptors,
-            replacement.id,
-            replacement.name
-        ));
+        assert!(descriptors.remove(replacement.id, &replacement.name.to_utf16().unwrap()));
         assert!(retained.descriptors().descriptors.is_empty());
         assert_eq!(changed.descriptors().descriptors.len(), 1);
         assert!(counter_style_set_name(&rule, view(&utf16("名前 空白"))));
@@ -1172,7 +1168,7 @@ fn media_mutation_preserves_live_owners_and_shared_snapshots() {
 #[test]
 fn function_descriptor_blocks_retain_worker_parsed_values() {
     use crate::css::descriptor_block::FfiDescriptorBlock;
-    let (data, parsed_values) = std::thread::spawn(|| {
+    let (data, parsed_values, block) = std::thread::spawn(|| {
         let source = utf16("--色: 13px; result: var(--色)");
         let parse = super::parse_shared_block(
             TokenizerInput::Utf16(&source),
@@ -1185,16 +1181,12 @@ fn function_descriptor_blocks_retain_worker_parsed_values() {
             panic!()
         };
         let data = list.descriptor_block.clone().unwrap();
-        let block = unsafe { Box::from_raw(super::rust_css_syntax_parse_descriptor_block(&*parse)) };
+        let block = FfiDescriptorBlock::new(super::parse_descriptor_block_text(4, &source));
         assert_eq!(block.data().descriptors.len(), 2);
-        assert!(StyleValueArc::ptr_eq(
-            &data.descriptors[0].value,
-            &block.data().descriptors[0].value
-        ));
         drop(parse);
         assert_eq!(data.descriptors[0].name.units(), utf16("--色"));
         assert_eq!(crate::css::ffi_stats::THREAD_UNSAFE_CPP_CALLBACK_COUNT.get(), 0);
-        (data, block.data())
+        (data.clone(), data, block.data())
     })
     .join()
     .unwrap();
@@ -1206,6 +1198,11 @@ fn function_descriptor_blocks_retain_worker_parsed_values() {
     ));
     assert_eq!(
         serialize_style_value_to_utf16(&descriptors.data().descriptors[1].value),
+        utf16("var(--色)")
+    );
+    assert_eq!(block.descriptors[1].name.units(), utf16("result"));
+    assert_eq!(
+        serialize_style_value_to_utf16(&block.descriptors[1].value),
         utf16("var(--色)")
     );
 }

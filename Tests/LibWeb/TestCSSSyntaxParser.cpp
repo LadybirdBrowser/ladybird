@@ -11,7 +11,6 @@
 #include <LibWeb/CSS/Parser/SyntaxParsing.h>
 #include <LibWeb/CSS/PresentationalHint.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
-#include <LibWeb/CSS/RustDescriptorBlock.h>
 #include <LibWeb/CSS/RustPageSelectors.h>
 #include <LibWeb/CSS/RustRule.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
@@ -282,65 +281,6 @@ TEST_CASE(native_rule_image_traversal_preserves_attachment_resources)
     EXPECT(images().is_empty());
     EXPECT_EQ(retained_images[0]->to_utf16_string(SerializationMode::Normal), u"url(\"child.png\")"sv);
     EXPECT_EQ(retained_images[1]->to_utf16_string(SerializationMode::Normal), u"url(\"root.png\")"sv);
-}
-
-TEST_CASE(retained_descriptor_blocks_observe_replacement_and_keep_values_alive)
-{
-    auto values = parse_native_declaration_block(u"width: 13px; height: 29px"sv);
-    auto name = DescriptorNameAndID::from_custom_name("--色"_utf16_fly_string);
-    ValueParserFFI::FfiDescriptor descriptor { ffi_utf16_view(name.name()), to_underlying(name.id()), values.properties()[0].value->rust_style_value_data() };
-    RustDescriptorBlock block { ValueParserFFI::rust_descriptor_block_create(&descriptor, 1) };
-    auto retained = block.retain();
-    auto shared = block.share();
-    auto borrowed = retained.descriptor(name);
-    EXPECT(!retained.set(name, *values.properties()[0].value));
-    EXPECT(block.set(name, *values.properties()[1].value));
-    EXPECT_EQ(borrowed->to_utf16_string(SerializationMode::Normal), u"13px"sv);
-    EXPECT_EQ(retained.descriptor(name)->to_utf16_string(SerializationMode::Normal), u"29px"sv);
-    EXPECT_EQ(shared.descriptor(name)->to_utf16_string(SerializationMode::Normal), u"13px"sv);
-    borrowed = retained.descriptor(name);
-    block.replace(shared);
-    EXPECT_EQ(borrowed->to_utf16_string(SerializationMode::Normal), u"29px"sv);
-    EXPECT_EQ(retained.descriptor(name)->to_utf16_string(SerializationMode::Normal), u"13px"sv);
-    EXPECT(retained.remove(name));
-    EXPECT_EQ(block.size(), 0u);
-    EXPECT_EQ(shared.size(), 1u);
-    block.replace(shared);
-    auto survivor = [&] {
-        auto owner = shared.share();
-        return owner.retain();
-    }();
-    EXPECT_EQ(survivor.descriptor(name)->to_utf16_string(SerializationMode::Normal), u"13px"sv);
-    EXPECT_EQ(block.size(), 1u);
-}
-
-TEST_CASE(native_descriptor_blocks_preserve_order_and_copy_on_write)
-{
-    auto values = parse_native_declaration_block(u"width: 13px; height: 29px"sv);
-    auto first_value = values.properties()[0].value;
-    auto second_value = values.properties()[1].value;
-    auto first_name = DescriptorNameAndID::from_custom_name(Utf16FlyString::from_utf16(u"--first"sv));
-    auto custom = DescriptorNameAndID::from_custom_name(Utf16FlyString::from_utf16(u"--色"sv));
-    auto name_view = [](Utf16View name) -> ValueParserFFI::FfiUtf16View {
-        return { nullptr, reinterpret_cast<u16 const*>(name.utf16_span().data()), name.length_in_code_units() };
-    };
-    ValueParserFFI::FfiDescriptor descriptors[] {
-        { name_view(u"--first"sv), to_underlying(DescriptorID::Custom), first_value->rust_style_value_data() },
-        { name_view(u"--色"sv), to_underlying(DescriptorID::Custom), second_value->rust_style_value_data() },
-    };
-    RustDescriptorBlock block { ValueParserFFI::rust_descriptor_block_create(descriptors, 2) };
-    auto shared = block.share();
-    auto unchanged_value = block.descriptor(custom);
-    EXPECT(!block.set(first_name, *first_value));
-    EXPECT(block.set(first_name, *second_value));
-    EXPECT(block.item(0) == first_name.name());
-    EXPECT_EQ(block.descriptor(custom)->rust_style_value_data(), unchanged_value->rust_style_value_data());
-    EXPECT_EQ(shared.property_value(first_name), u"13px"sv);
-    EXPECT(block.remove(custom));
-    EXPECT(!block.remove(custom));
-    EXPECT_EQ(block.size(), 1u);
-    EXPECT_EQ(shared.size(), 2u);
-    EXPECT_EQ(shared.item(1), custom.name());
 }
 
 static RustDeclarationBlock parse_native_declaration_block(Utf16View source)

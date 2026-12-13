@@ -18,6 +18,9 @@ use libjs_rust::api::{Trace, Vm};
 use libweb_rust::NativeRule;
 use std::rc::Rc;
 
+/// AtRuleID::Page.
+const PAGE_AT_RULE: u8 = 1;
+
 #[derive(Trace)]
 pub(crate) struct CSSPageRule {
     grouping_rule: CSSGroupingRule,
@@ -63,7 +66,9 @@ impl CSSPageRule {
 
     // https://drafts.csswg.org/cssom/#dom-csspagerule-style
     pub(crate) fn style(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<CSSPageDescriptors>> {
-        Ok(self.rule().declarations_object(cx))
+        Ok(self
+            .rule()
+            .descriptors_object(cx.vm(), |vm, rule| CSSPageDescriptors::create(vm, rule, PAGE_AT_RULE)))
     }
 
     // https://drafts.csswg.org/cssom/#ref-for-csspagerule
@@ -77,7 +82,7 @@ impl CSSPageRule {
         }
         text.push_str("{ ");
         if !self.rule().native_rule().has_no_declarations() {
-            text.push(&self.rule().serialized_declarations(vm));
+            text.push(&self.rule().native_rule().descriptors_serialized());
             text.push_str(" ");
         }
         for rule in serialized_rules(vm, self.grouping_rule.child_rules(vm)) {

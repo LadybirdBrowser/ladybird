@@ -250,38 +250,6 @@ RustDeclarationBlock Parser::parse_as_property_declaration_block(Utf16View sourc
     return RustDeclarationBlock { rust_css_syntax_parse_declaration_block(handle) };
 }
 
-RustDescriptorBlock Parser::parse_as_descriptor_declaration_block(Utf16View source, AtRuleID at_rule_id)
-{
-    auto context_type = [at_rule_id] {
-        switch (at_rule_id) {
-        case AtRuleID::FontFace:
-            return RuleContext::AtFontFace;
-        case AtRuleID::Function:
-            return RuleContext::AtFunction;
-        case AtRuleID::Page:
-            return RuleContext::AtPage;
-        case AtRuleID::Property:
-            return RuleContext::AtProperty;
-        case AtRuleID::CounterStyle:
-        case AtRuleID::FontPaletteValues:
-            // NB: We don't actually have a `CSSDescriptors` for `@counter-style` or `@font-palette-values` so this
-            //     function shouldn't ever be called with them.
-            VERIFY_NOT_REACHED();
-        }
-        VERIFY_NOT_REACHED();
-    }();
-
-    m_rule_context.append(context_type);
-    ScopeGuard guard = [&] { m_rule_context.take_last(); };
-
-    auto context = make_parse_context(ParseContextMode::Syntax);
-    auto* handle = rust_parse_css_block_syntax(ffi_utf16_view(source), rule_context_bytes(), &context.context, false);
-    RustStyleSheetParse parse { handle };
-    report_diagnostics(parse);
-    rust_css_syntax_visit_declaration_errors(parse.handle(), report_declaration_error);
-    return RustDescriptorBlock { rust_css_syntax_parse_descriptor_block(handle) };
-}
-
 Vector<DevToolsStyleDeclaration> Parser::parse_as_devtools_property_declaration_block(Utf16View source)
 {
     auto context = make_parse_context(ParseContextMode::Syntax);

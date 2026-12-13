@@ -38,13 +38,6 @@ CSS::RustDeclarationBlock parse_css_property_declaration_block(CSS::Parser::Pars
     return CSS::Parser::Parser { context }.parse_as_property_declaration_block(css, parsed_cleanly);
 }
 
-CSS::RustDescriptorBlock parse_css_descriptor_declaration_block(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, Utf16View css)
-{
-    if (css.is_empty())
-        return CSS::RustDescriptorBlock { Vector<CSS::Descriptor> {} };
-    return CSS::Parser::Parser { parsing_params }.parse_as_descriptor_declaration_block(css, at_rule_id);
-}
-
 RefPtr<CSS::StyleValue const> parse_css_value(CSS::Parser::ParsingParams const& context, StringView string, CSS::PropertyID property_id)
 {
     if (string.is_empty())
