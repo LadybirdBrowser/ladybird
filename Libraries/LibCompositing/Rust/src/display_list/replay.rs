@@ -11,7 +11,7 @@ use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListPaintStyleType, DrawCompositedContext, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath,
     FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter, OptionalFloatRect, PaintCaret,
-    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
+    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, SpatialNodeIndex, StrokePath,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -54,11 +54,6 @@ pub trait ReplayPainter {
     fn push_clip(&mut self, clip: &ReplayClip);
     fn push_clip_path(&mut self, path: &Path, winding_rule: WindingRule);
     fn push_layer(&mut self, layer: &ReplayLayer);
-    /// `backdrop`, when given, carries the backdrop filter the mask's layer starts with.
-    fn push_mask(&mut self, mask: &ReplayMask, backdrop: Option<&ReplayLayer>);
-    /// Starts the content that masks the layer `push_mask` opened. `pop_mask` closes both.
-    fn begin_mask_content(&mut self, mask: &ReplayMask);
-    fn pop_mask(&mut self);
     fn pop(&mut self);
     fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]);
     fn push_transform(&mut self, transform: &AffineTransform);
@@ -264,25 +259,6 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         // SAFETY: The replay hands a painter filter bytes that outlive the call.
         self.grow_by_reach_of(unsafe { ak::slice_from_raw_parts(layer.filter_bytes, layer.filter_bytes_size) });
         self.painter.push_layer(layer);
-    }
-
-    fn push_mask(&mut self, mask: &ReplayMask, backdrop: Option<&ReplayLayer>) {
-        self.save();
-        self.clip_to(mask.rect.to_float());
-        self.painter.push_mask(mask, backdrop);
-    }
-
-    /// The clip still holds the rect of the mask, as the replay pops what it pushed after `push_mask` first.
-    fn begin_mask_content(&mut self, mask: &ReplayMask) {
-        self.save();
-        self.painter.begin_mask_content(mask);
-    }
-
-    /// Closes the mask that `push_mask` opened, after `begin_mask_content`.
-    fn pop_mask(&mut self) {
-        self.restore();
-        self.restore();
-        self.painter.pop_mask();
     }
 
     pub fn pop(&mut self) {
@@ -832,15 +808,17 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             let command = read_command::<DrawIsolatedGroup>(payload);
             let filter = span_bytes(payload, command.filter);
             canvas.push_clip(&anti_aliased_clip_to(command.clip_rect));
+            let is_masked = command.mask.size != 0;
             canvas.push_layer(&ReplayLayer {
                 opacity: command.opacity,
                 blend_mode: command.compositing_and_blending_operator,
                 filter_bytes: filter.as_ptr(),
                 filter_bytes_size: filter.len(),
+                is_masked,
                 ..plain_layer_of_bounds(None)
             });
             replay_records(span_bytes(payload, command.content), context, canvas);
-            if command.mask.size != 0 {
+            if is_masked {
                 canvas.push_layer(&layer_masking_the_layer_around_it(command.mask_kind));
                 replay_records(span_bytes(payload, command.mask), context, canvas);
                 canvas.pop();
@@ -1165,6 +1143,7 @@ fn replay_layer_of(
         filter_cache_key,
         content_bounds: OptionalFloatRect::from(content_bounds),
         color_filter: LayerColorFilter::None,
+        is_masked: false,
     }
 }
 
@@ -1184,6 +1163,7 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
         filter_cache_key: 0,
         content_bounds: OptionalFloatRect::from(content_bounds),
         color_filter: LayerColorFilter::None,
+        is_masked: false,
     }
 }
 
@@ -1228,13 +1208,6 @@ fn first_backdrop_drawn_by_masks_by_reading_mask(
         }
     }
     first_backdrop_by_reading_mask
-}
-
-fn replay_mask_of(mask: &crate::visual_context::MaskData) -> ReplayMask {
-    ReplayMask {
-        rect: mask.rect,
-        kind: mask.kind,
-    }
 }
 
 impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
@@ -1381,11 +1354,11 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
     }
 
     // https://drafts.fxtf.org/filter-effects-2/#backdrop-filter-operation
-    // The masks of a box with a backdrop filter apply to the filtered backdrop too. Skia reads a layer's
-    // backdrop from the layer's parent, so the outermost of the box's mask layers starts with the
-    // filtered backdrop, and the box's effects layer below the masks draws none. Opacity and blending
-    // come after masking, so the outermost mask layer applies them too.
-    fn backdrop_layer_of_outermost_mask(
+    // The masks of a box with a backdrop filter apply to the filtered backdrop too. A layer reads its backdrop from
+    // the layer around it, so the layer that the outermost of the box's masks is composited into starts with the
+    // filtered backdrop, and the box's effects layer inside the masks draws none. Opacity and blending come after
+    // masking, so that layer applies them too. The filter of the box stays with its effects layer.
+    fn layer_with_backdrop_for_outermost_mask(
         &self,
         mask_index_in_target_canvas_stack: usize,
         mask: &crate::visual_context::MaskData,
@@ -1421,6 +1394,8 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
             unreachable!("a backdrop that masks draw is of an effects node");
         };
         let mut layer = replay_layer_of(effects, layer_filter_cache_key(tree, backdrop_effect), None);
+        layer.filter_bytes = std::ptr::null();
+        layer.filter_bytes_size = 0;
         layer.backdrop_base_color = self.backdrop_base_color(mask_effect);
         layer.backdrop_blur_edge = self.backdrop_blur_edge(backdrop_effect);
         Some(layer)
@@ -1575,7 +1550,8 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         }
                         EffectNodeData::Mask(mask) => {
                             self.ensure_canvas_matrix_in_draw_space_of(node.spatial);
-                            self.canvas.begin_mask_content(&replay_mask_of(mask));
+                            self.canvas.push_layer(&layer_masking_the_layer_around_it(mask.kind));
+                            self.canvas.push_clip(&aliased_clip_to(mask.rect.to_float()));
                             if let Some(content) = self.display_list.records_of_mask_content(effect) {
                                 let records_context = RecordsContext {
                                     tree,
@@ -1583,7 +1559,11 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                                 };
                                 replay_records(content, &records_context, &mut self.canvas);
                             }
-                            self.canvas.pop_mask();
+                            self.canvas.pop();
+                            self.canvas.pop();
+                            // The masked layer and the clip around it, which entering the mask pushed.
+                            self.canvas.pop();
+                            self.canvas.pop();
                         }
                         EffectNodeData::BackgroundColorAnimation => {}
                         EffectNodeData::Dead => unreachable!("a run never records under a tombstoned effect"),
@@ -1685,8 +1665,14 @@ impl<Painter: ReplayPainter + ?Sized> ReplayDriver<'_, Painter> {
                         }
                         EffectNodeData::Mask(mask) => {
                             self.ensure_canvas_matrix_in_draw_space_of(node.spatial);
-                            let backdrop_layer = self.backdrop_layer_of_outermost_mask(target_entry_index, mask);
-                            self.canvas.push_mask(&replay_mask_of(mask), backdrop_layer.as_ref());
+                            let masked_layer = self
+                                .layer_with_backdrop_for_outermost_mask(target_entry_index, mask)
+                                .unwrap_or_else(|| plain_layer_of_bounds(None));
+                            self.canvas.push_clip(&anti_aliased_clip_to(mask.rect.to_float()));
+                            self.canvas.push_layer(&ReplayLayer {
+                                is_masked: true,
+                                ..masked_layer
+                            });
                         }
                         EffectNodeData::BackgroundColorAnimation => {}
                         EffectNodeData::Dead => unreachable!("a run never records under a tombstoned effect"),
@@ -2325,8 +2311,6 @@ mod tests {
         SetMatrix(FloatMatrix4x4),
         PushClip(FloatRect),
         PushLayer(f32),
-        PushMask(IntRect),
-        PopMask,
         Pop,
         PushPlaneClip(usize),
         Run(usize),
@@ -2339,7 +2323,7 @@ mod tests {
         layer_content_bounds: Vec<Option<FloatRect>>,
         layers_that_can_draw_directly_for_lcd_text: Vec<bool>,
         backdrop_base_colors: Vec<Color>,
-        masks_drawing_backdrop: Vec<bool>,
+        masked_layers_starting_with_backdrop: Vec<bool>,
         run_record_sizes: Vec<usize>,
         filled_rects: Vec<IntRect>,
     }
@@ -2353,7 +2337,7 @@ mod tests {
                 layer_content_bounds: Vec::new(),
                 layers_that_can_draw_directly_for_lcd_text: Vec::new(),
                 backdrop_base_colors: Vec::new(),
-                masks_drawing_backdrop: Vec::new(),
+                masked_layers_starting_with_backdrop: Vec::new(),
                 run_record_sizes: Vec::new(),
                 filled_rects: Vec::new(),
             }
@@ -2391,14 +2375,10 @@ mod tests {
             if layer.backdrop_filter_bytes_size != 0 {
                 self.backdrop_base_colors.push(layer.backdrop_base_color);
             }
-        }
-        fn push_mask(&mut self, mask: &ReplayMask, backdrop: Option<&ReplayLayer>) {
-            self.events.push(PainterEvent::PushMask(mask.rect));
-            self.masks_drawing_backdrop.push(backdrop.is_some());
-        }
-        fn begin_mask_content(&mut self, _mask: &ReplayMask) {}
-        fn pop_mask(&mut self) {
-            self.events.push(PainterEvent::PopMask);
+            if layer.is_masked {
+                self.masked_layers_starting_with_backdrop
+                    .push(layer.backdrop_filter_bytes_size != 0);
+            }
         }
         fn pop(&mut self) {
             self.events.push(PainterEvent::Pop);
@@ -3134,13 +3114,20 @@ mod tests {
         let mut painter = RecordingPainter::new();
         let base = painter.base_matrix;
         replay(&tree, &runs, &mut painter);
+        let mask_rect = FloatRect::new(0.0, 0.0, 20.0, 20.0);
         assert_eq!(
             painter.events,
             vec![
                 PainterEvent::SetMatrix(base),
-                PainterEvent::PushMask(IntRect::new(0, 0, 20, 20)),
+                PainterEvent::PushClip(mask_rect),
+                PainterEvent::PushLayer(1.0),
                 PainterEvent::Run(0),
-                PainterEvent::PopMask,
+                PainterEvent::PushLayer(1.0),
+                PainterEvent::PushClip(mask_rect),
+                PainterEvent::Pop,
+                PainterEvent::Pop,
+                PainterEvent::Pop,
+                PainterEvent::Pop,
                 PainterEvent::SetMatrix(base),
             ]
         );
@@ -3345,6 +3332,7 @@ mod tests {
         let base = painter.base_matrix;
         replay(&tree, &runs, &mut painter);
         let overflow = FloatRect::new(0.0, 0.0, 100.0, 100.0);
+        let mask_rect = FloatRect::new(0.0, 0.0, 20.0, 20.0);
         assert_eq!(
             painter.events,
             vec![
@@ -3353,12 +3341,18 @@ mod tests {
                 PainterEvent::PushClip(overflow),
                 PainterEvent::Run(0),
                 PainterEvent::Pop,
-                PainterEvent::PushMask(IntRect::new(0, 0, 20, 20)),
+                PainterEvent::PushClip(mask_rect),
+                PainterEvent::PushLayer(1.0),
                 PainterEvent::PushClip(overflow),
                 PainterEvent::Run(1),
                 PainterEvent::Pop,
                 PainterEvent::Run(2),
-                PainterEvent::PopMask,
+                PainterEvent::PushLayer(1.0),
+                PainterEvent::PushClip(mask_rect),
+                PainterEvent::Pop,
+                PainterEvent::Pop,
+                PainterEvent::Pop,
+                PainterEvent::Pop,
                 PainterEvent::PushClip(overflow),
                 PainterEvent::Run(3),
                 PainterEvent::Pop,
@@ -3402,7 +3396,7 @@ mod tests {
         let mut painter = RecordingPainter::new();
         replay(&tree, &[run_in(mask_drawing_backdrop)], &mut painter);
         assert!(painter.events.contains(&PainterEvent::Run(0)));
-        assert_eq!(painter.masks_drawing_backdrop, vec![false]);
+        assert_eq!(painter.masked_layers_starting_with_backdrop, vec![false]);
 
         let runs = [run_in(box_with_blurred_backdrop)];
         let mut painter = RecordingPainter::new();
@@ -3419,7 +3413,7 @@ mod tests {
                 compositing.leave_effect();
             },
         );
-        assert_eq!(painter.masks_drawing_backdrop, vec![true]);
+        assert_eq!(painter.masked_layers_starting_with_backdrop, vec![true]);
     }
 
     #[test]
@@ -3804,8 +3798,8 @@ mod tests {
                     plane_clip_pushes += 1;
                     depth += 1;
                 }
-                PainterEvent::PushClip(_) | PainterEvent::PushLayer(_) | PainterEvent::PushMask(_) => depth += 1,
-                PainterEvent::Pop | PainterEvent::PopMask => depth -= 1,
+                PainterEvent::PushClip(_) | PainterEvent::PushLayer(_) => depth += 1,
+                PainterEvent::Pop => depth -= 1,
                 _ => {}
             }
         }

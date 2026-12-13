@@ -213,13 +213,9 @@ pub struct ReplayLayer {
     /// Bounds of everything replay draws into the layer, in the effect's space, when known.
     pub content_bounds: OptionalFloatRect,
     pub color_filter: LayerColorFilter,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(C)]
-pub struct ReplayMask {
-    pub rect: IntRect,
-    pub kind: MaskKind,
+    /// Whether a layer that masks this one is composited into it before it is popped, which takes away from all that
+    /// it holds, its backdrop included.
+    pub is_masked: bool,
 }
 
 impl ContextRef {
