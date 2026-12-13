@@ -499,24 +499,6 @@ pub(crate) fn resolve_effective_color_scheme(
     LIGHT
 }
 
-/// Resolves the used color scheme for a value that required C++ computation.
-///
-/// # Safety
-/// `input` must point at valid document inputs for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_resolve_effective_color_scheme(
-    value: &StyleValueData,
-    input: &FfiEffectiveColorSchemeInput,
-) -> u8 {
-    let StyleValueData::ColorScheme(color_scheme_payload) = value else {
-        unreachable!("computed color-scheme must have color-scheme data");
-    };
-    let ColorSchemePayload { scheme_codes, .. } = &**color_scheme_payload;
-    resolve_effective_color_scheme(scheme_codes.as_slice(), input.preferred_color_scheme, unsafe {
-        input.document_supported_schemes()
-    })
-}
-
 /// Result of the text-align adjustment: the replacement keyword and whether it
 /// counts as inherited.
 pub struct TextAlignAdjustment {
@@ -672,22 +654,25 @@ pub(super) fn finalize_animated_box_type(
     adjust(prop::OVERFLOW_Y, keyword(overflow.y_keyword));
 }
 
-/// Applies the box type transformation and element adjustments to the animated composition `animated_overlay` holds
-/// over the longhands of `record`, whose display before the box type transformation the host settled as
-/// `display_before_box_type_transformation`. The composition of a target sampled over the record the engine holds for it
-/// is transformed against the input the engine drives that record against, read from the element's published facts and
-/// its parent's record; a target the engine does not know is transformed with no facts and no parent display.
+/// Applies the box type transformation and element adjustments to the animated composition of `working_set` where it
+/// animates what they read. The composition of a target sampled over the record the engine holds for it is transformed
+/// against the input the engine drives that record against, read from the element's published facts and its parent's
+/// record; a target the engine does not know is transformed with no facts and no parent display.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_finalize_animated_box_type(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
     node: u32,
     pseudo_kind: u8,
-    record: &crate::css::style::pipeline::Record,
-    display_before_box_type_transformation: u32,
-    animated_overlay: &mut AnimatedOverlay,
+    working_set: &mut AnimationWorkingSet,
 ) {
-    let longhands = crate::css::style::ViewLonghands::of_record(record);
+    if !working_set.requires_post_compute_adjustments() {
+        return;
+    }
+    let record = working_set.record().clone();
+    let longhands = crate::css::style::ViewLonghands::of_record(&record);
+    let display_before_box_type_transformation = working_set.display_before_box_type_transformation();
+    let animated_overlay = working_set.overlay_for_mutation();
     let mut metrics = FfiInputLineHeightMetrics {
         current_line_height: 0.0,
         minimum_line_height: 0.0,
@@ -718,4 +703,5 @@ pub extern "C" fn rust_finalize_animated_box_type(
         animated_overlay,
         Some(&metrics),
     );
+    working_set.release_empty_overlay();
 }

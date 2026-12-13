@@ -1,0 +1,5 @@
+font-size: 40px
+margin-left: 20px
+line-height: 20px
+root line-height: nonzero
+root ::before line-height: 40px

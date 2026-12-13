@@ -1,0 +1,44 @@
+<!doctype html>
+<style>
+    @keyframes grow {
+        from, to { font-size: 40px; }
+    }
+    @keyframes slide {
+        from, to { margin-left: 1em; line-height: 1em; }
+    }
+    @keyframes line-height-units {
+        from, to { line-height: 1lh; }
+    }
+    @keyframes root-relative {
+        from, to { line-height: 2rem; }
+    }
+    html {
+        font-size: 20px;
+        animation: line-height-units 100s paused;
+    }
+    html::before {
+        content: "";
+        font-size: 10px;
+        animation: root-relative 100s paused;
+    }
+    #target {
+        font-size: 20px;
+        animation: grow 100s paused, slide 100s paused;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        println(`font-size: ${getComputedStyle(target).fontSize}`);
+        const animations = document.getAnimations();
+        const keyframe = name => animations.find(animation => animation.animationName === name).effect.getKeyframes()[0];
+        const slide = keyframe("slide");
+        println(`margin-left: ${slide.marginLeft}`);
+        println(`line-height: ${slide.lineHeight}`);
+        const lineHeightUnits = keyframe("line-height-units");
+        println(`root line-height: ${lineHeightUnits.lineHeight === "0px" ? "0px" : "nonzero"}`);
+        println(`root ::before line-height: ${keyframe("root-relative").lineHeight}`);
+    });
+</script>

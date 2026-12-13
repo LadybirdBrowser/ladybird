@@ -923,7 +923,7 @@ fn random_base_values_for_registered_value(
 
 impl CustomPropertyStore {
     /// An element's animated custom property values laid over its own environment, `base`.
-    fn animation_overlay(
+    pub(crate) fn animation_overlay(
         animated: impl ExactSizeIterator<Item = (usize, CustomPropertyEntry)>,
         base: Option<Arc<Self>>,
     ) -> Self {
@@ -4856,19 +4856,6 @@ pub extern "C" fn rust_custom_property_store_declared_count(store: &CustomProper
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_custom_property_store_own_count(store: &CustomPropertyStore) -> usize {
     store.own_values.len()
-}
-
-/// Whether `store` declares `name_raw` itself with a value equal to `data`.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_custom_property_store_declares_value(
-    store: &CustomPropertyStore,
-    name_raw: usize,
-    data: &StyleValueData,
-) -> bool {
-    store
-        .own_values
-        .get(&name_raw)
-        .is_some_and(|entry| entry.declared.is_some() && entry.value.data() == data)
 }
 
 /// Hands every custom property a store declares itself to `callback`, in declaration order, with

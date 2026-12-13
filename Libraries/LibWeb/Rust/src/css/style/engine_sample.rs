@@ -27,7 +27,7 @@ use crate::css::style_value::{RetainedStyleValueData, StyleValueData};
 use crate::css::table_group_builder::{FfiFontGroupBuildInputs, group_index};
 
 /// One record's font, as a length resolves against it.
-struct RecordFont {
+pub(crate) struct RecordFont {
     metrics: FfiFontMetrics,
     depends_on_viewport_metrics: bool,
     inline_axis_is_horizontal: bool,
@@ -83,15 +83,19 @@ impl RetainedState {
     /// values in over `record`, the record the host holds for it: the font context, which
     /// reads the record its inheritance parent holds; the line-height context, the element's own
     /// font with the line height it inherits; and the one everything else resolves against, the
-    /// element's own font.
+    /// element's own font. A sample the host asks for reads the font of its working set, `working_set_font`, in place
+    /// of the record's, and the initial line height where no parent gives one, as the host's contexts did.
     pub(crate) fn animation_sample_length_contexts(
         &self,
         node: StyleNodeID,
         pseudo_kind: Option<u8>,
         record: &std::sync::Arc<super::pipeline::Record>,
+        working_set_font: Option<RecordFont>,
     ) -> FfiAnimationLengthContexts {
         let inputs = &self.document_style_computation_inputs;
-        let own = RecordFont::of(&super::StyleRecordView::of_host_record(record));
+        let host_basis = working_set_font.is_some();
+        let own = working_set_font.unwrap_or_else(|| RecordFont::of(&super::StyleRecordView::of_host_record(record)));
+        let initial_line_height = if host_basis { inputs.initial_line_height } else { 0.0 };
         // A pseudo-element inherits from its originating element.
         let parent = match pseudo_kind {
             Some(_) => Some(node),
@@ -107,14 +111,14 @@ impl RetainedState {
         let length_context = |font, root| length_resolution_context(inputs, font, root, own.inline_axis_is_horizontal);
 
         // The font context is the parent's own, or the document's initial font's where there is no
-        // parent to read. The initial line height is zero.
+        // parent to read.
         let initial = (
             FfiFontMetrics {
                 font_size: inputs.initial_font_size,
                 x_height: inputs.initial_font_x_height,
                 cap_height: inputs.initial_font_cap_height,
                 zero_advance: inputs.initial_font_zero_advance,
-                line_height: 0.0,
+                line_height: initial_line_height,
             },
             false,
         );
@@ -132,14 +136,14 @@ impl RetainedState {
             FfiFontMetrics {
                 line_height: parent_font
                     .as_ref()
-                    .map_or(0.0, |parent_font| parent_font.metrics.line_height),
+                    .map_or(initial_line_height, |parent_font| parent_font.metrics.line_height),
                 ..own.metrics
             },
             own.depends_on_viewport_metrics,
         );
         let line_height = length_context(
             line_height_font,
-            if is_document_element {
+            if is_document_element && (pseudo_kind.is_none() || !host_basis) {
                 line_height_font
             } else {
                 document_root
@@ -168,9 +172,10 @@ impl RetainedState {
         node: StyleNodeID,
         pseudo_kind: Option<u8>,
         record: &std::sync::Arc<super::pipeline::Record>,
+        working_set_font: RecordFont,
         unit_mask: u8,
     ) -> FfiAnimationLengthContexts {
-        let mut contexts = self.animation_sample_length_contexts(node, pseudo_kind, record);
+        let mut contexts = self.animation_sample_length_contexts(node, pseudo_kind, record, Some(working_set_font));
         if unit_mask != 0 {
             let bases = self.container_unit_bases(node, pseudo_kind.is_some());
             for context in [&mut contexts.font, &mut contexts.line_height, &mut contexts.remaining] {
@@ -1044,6 +1049,33 @@ impl super::StyleEngine {
     /// What the font group of `node`'s record is built from over `overlay`, with the font the document's font resolver
     /// resolves for it, which the engine asks the resolver for where it has not yet. None where the document published
     /// no resolver.
+    /// The font of the working set of `node` whose record is `working_set_record` and whose overlay is `overlay`, with
+    /// the writing mode of `record`, the record the host holds for it.
+    pub(crate) fn working_set_font(
+        &mut self,
+        node: StyleNodeID,
+        working_set_record: &std::sync::Arc<super::pipeline::Record>,
+        overlay: Option<&AnimatedOverlay>,
+        record: &std::sync::Arc<super::pipeline::Record>,
+    ) -> RecordFont {
+        let base = RecordFont::of(&super::StyleRecordView::of_host_record(working_set_record));
+        let inputs = overlay.and_then(|overlay| {
+            self.animated_font_group_inputs(node, ViewLonghands::of_record(working_set_record), overlay)
+        });
+        RecordFont {
+            metrics: inputs.map_or(base.metrics, |inputs| FfiFontMetrics {
+                font_size: inputs.font_size,
+                x_height: drive_font_metric(inputs.font_x_height),
+                cap_height: drive_font_metric(inputs.font_cap_height),
+                zero_advance: drive_font_metric(inputs.font_zero_advance),
+                line_height: CssPixels::from_raw(inputs.line_height_used_raw).to_double(),
+            }),
+            depends_on_viewport_metrics: base.depends_on_viewport_metrics,
+            inline_axis_is_horizontal: RecordFont::of(&super::StyleRecordView::of_host_record(record))
+                .inline_axis_is_horizontal,
+        }
+    }
+
     pub(crate) fn animated_font_group_inputs(
         &mut self,
         node: StyleNodeID,

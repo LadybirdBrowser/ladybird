@@ -178,11 +178,6 @@ size_t CustomPropertyData::own_value_count() const
     return ComputedValuesFFI::rust_custom_property_store_own_count(rust_store());
 }
 
-bool CustomPropertyData::declares_value(Utf16FlyString const& name, StyleValue const& value) const
-{
-    return ComputedValuesFFI::rust_custom_property_store_declares_value(rust_store(), name.raw_identity(), value.rust_style_value_data());
-}
-
 RefPtr<CustomPropertyData const> CustomPropertyData::inheritable_impl(RefPtr<CustomPropertyData const> inheritable_parent, AK::Function<Optional<CustomPropertyRegistration const&>(Utf16FlyString const&)> get_custom_property_registration) const
 {
     OrderedHashMap<Utf16FlyString, StyleProperty> inheritable_own_values;

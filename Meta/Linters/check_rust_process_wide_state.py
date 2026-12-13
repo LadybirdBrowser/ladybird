@@ -146,6 +146,7 @@ RENDER_STATE_ALLOWED = {
             "cow_column.rs:NEXT",
             "css/declaration_block.rs:NEXT_DECLARATION_BLOCK_IDENTITY",
             "css/rule.rs:NEXT_RULE_IDENTITY",
+            "css/style_compute/working_set.rs:NEXT_OVERLAY_IDENTITY",
             "css/style_sheet.rs:NEXT_SHEET_IDENTITY",
             "html/option.rs:SELECTEDNESS_UPDATES",
             "layout/fragment_tree.rs:NEXT_UNRESERVED_IDENTITY",

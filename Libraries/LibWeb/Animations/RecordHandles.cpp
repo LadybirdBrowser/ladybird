@@ -731,19 +731,19 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
         DOM::AbstractElement element { target, {} };
         // NB: A timeline script observed ahead of its current time in this task is sampled at that time, as the style
         //     update above was, so the committed values are those of the time script read.
-        RefPtr<CSS::ComputedStyleWorkingSet> committed_style;
+        CSS::AnimationWorkingSet committed_style;
         auto commit = [&] { committed_style = document.style_computer().compute_style_for_animation_commit(read, element, effects.span()); };
         using Commit = decltype(commit);
         RustFFI::animations_document_animations_at_times_observed_ahead(&document.document_animations(), &commit, [](void* context) { (*static_cast<Commit*>(context))(); });
-        auto style = committed_style.release_nonnull();
+        VERIFY(committed_style);
         auto custom_properties = element.custom_property_data();
         if (custom_properties && element.custom_property_data_is_animation_overlay())
             custom_properties = custom_properties->parent();
         for (auto const& property : targeted_properties) {
             if (property.is_custom_property()) {
                 RefPtr<CSS::StyleValue const> value;
-                if (auto animated_value = style->animated_custom_properties().get(property.name()); animated_value.has_value())
-                    value = **animated_value;
+                if (auto const* animated_value = CSS::ComputedValuesFFI::rust_animation_working_set_animated_custom_property(committed_style.ptr(), property.name().raw_identity()))
+                    value = CSS::wrap_computed_longhand_slot(animated_value);
                 else if (custom_properties) {
                     if (auto base_value = custom_properties->get(property.name()); base_value.has_value())
                         value = base_value->value;
@@ -755,7 +755,8 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
                 if (value)
                     declarations.set(property, value.release_nonnull());
             } else {
-                declarations.set(property, CSS::unscaled_by_zoom(property.id(), style->property(property.id()), computed_style->effective_zoom()));
+                auto value = CSS::wrap_computed_longhand_slot(CSS::ComputedValuesFFI::rust_animation_working_set_effective_value(committed_style.ptr(), to_underlying(property.id())));
+                declarations.set(property, CSS::unscaled_by_zoom(property.id(), move(value), computed_style->effective_zoom()));
             }
         }
     }

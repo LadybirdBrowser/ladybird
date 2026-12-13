@@ -49,7 +49,6 @@ namespace Web::CSS {
 
 class AnimatedProperties;
 
-class ComputedStyleWorkingSet;
 class ComputedStyleRecordView;
 class StyleComputer;
 class StyleScope;
