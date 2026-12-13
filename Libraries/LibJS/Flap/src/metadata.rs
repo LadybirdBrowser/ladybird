@@ -201,6 +201,12 @@ pub struct InstructionDefinition {
     pub is_fallback: bool,
 }
 
+impl InstructionDefinition {
+    pub fn can_fall_through(&self) -> bool {
+        !self.is_terminator || self.falls_through
+    }
+}
+
 /// The encoding of a raw-bytes instruction: a primary opcode byte, or a prefix
 /// byte followed by a LEB128 sub-opcode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

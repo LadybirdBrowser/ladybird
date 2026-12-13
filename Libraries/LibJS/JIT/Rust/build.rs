@@ -102,7 +102,7 @@ fn generate_opcode_impl(mut w: impl Write, ops: &[InstructionDefinition]) -> Gen
     writeln!(w, "    pub fn can_fall_through(self) -> bool {{")?;
     let enders = ops
         .iter()
-        .filter(|op| op.is_terminator && !op.falls_through)
+        .filter(|op| !op.can_fall_through())
         .map(|op| format!("OpCode::{}", op.name))
         .collect::<Vec<_>>();
     writeln!(w, "        !matches!(self, {})", enders.join(" | "))?;
