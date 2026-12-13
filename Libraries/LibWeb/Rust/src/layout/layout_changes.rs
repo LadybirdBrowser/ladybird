@@ -815,11 +815,6 @@ pub(crate) fn set_owned_image_natural_size(host: &DocumentHost, node: NodeSlotId
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn render_state_invalidate_searchable_text(host: &DocumentHost) {
-    queue(host, LayoutChange::InvalidateSearchableText);
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn render_state_restamp_table_spans(host: &DocumentHost, node: NodeSlotId) {
     queue(host, LayoutChange::RestampTableSpans { node });
 }
