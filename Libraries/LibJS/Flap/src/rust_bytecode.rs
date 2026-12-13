@@ -539,10 +539,7 @@ fn name_index_fields(op: &InstructionDefinition) -> Vec<&Field> {
 /// Emit the statements that encode `op`, whose fields are bound by reference.
 fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> GeneratorResult {
     // The fixed part of the instruction goes through one buffer of its exact size.
-    let fixed_size = match &op.array {
-        Some(array) => array.offset,
-        None => op.layout.size.expect("fixed op missing encoded size"),
-    };
+    let fixed_size = op.layout.minimum_size;
     writeln!(w, "                let mut out = [0u8; {fixed_size}];")?;
     writeln!(w, "                out[0] = OpCode::{} as u8;", op.name)?;
 
@@ -605,7 +602,6 @@ fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> Genera
         }
         emit_field_store(&mut w, &rust_field_name(&f.name), info.kind, field_offset)?;
     }
-    writeln!(w, "                let start = encoder.bytes.len();")?;
     writeln!(w, "                encoder.bytes.extend_from_slice(&out);")?;
 
     // Write trailing array elements
@@ -617,15 +613,6 @@ fn generate_encode_body(mut w: impl Write, op: &InstructionDefinition) -> Genera
         writeln!(w, "                for item in {rname} {{")?;
         emit_field_write(&mut w, "item", info.kind)?;
         writeln!(w, "                }}")?;
-        writeln!(
-            w,
-            "                let target = {} + {};",
-            op.layout.minimum_size,
-            scaled(&format!("{rname}.len()"), array.element_size)
-        )?;
-        writeln!(w, "                encoder.bytes.resize(start + target, 0);")?;
-    } else {
-        writeln!(w, "                let _ = start;")?;
     }
 
     Ok(())
