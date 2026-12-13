@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const levels = [];
+        let deepest = document.body;
+        for (let depth = 0; depth < 700; ++depth) {
+            deepest = deepest.appendChild(document.createElement("div"));
+            levels.push(deepest);
+        }
+        deepest.textContent = "leaf";
+
+        function report(change) {
+            const deepestWithBox = levels.findLastIndex(level => level.getClientRects().length !== 0);
+            const { matches } = internals.compareLayoutTreeWithFullRebuild();
+            println(`${change}: deepest level with a box ${deepestWithBox}, matches a full rebuild: ${matches}`);
+        }
+
+        report("Built");
+
+        levels[100].style.display = "contents";
+        report("Level 100 with display: contents");
+        levels[100].style.display = "";
+        report("Level 100 with a box");
+
+        const wrapper = document.createElement("div");
+        levels[200].before(wrapper);
+        wrapper.appendChild(levels[200]);
+        report("Level 200 wrapped in another element");
+        wrapper.replaceWith(levels[200]);
+        report("Level 200 unwrapped");
+
+        levels[300].before("text");
+        report("Text beside level 300");
+
+        levels[50].style.display = "none";
+        report("Level 50 with display: none");
+        levels[50].style.display = "";
+        report("Level 50 shown");
+    });
+</script>

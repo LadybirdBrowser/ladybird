@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/clip-paths-at-the-box-depth-limit-ref.html" />
+<style>
+    body {
+        margin: 0;
+    }
+    svg {
+        position: absolute;
+    }
+    .clipped::before,
+    .clipped-box {
+        display: block;
+        height: 5px;
+        clip-path: url(#clip);
+        background: green;
+    }
+    .clipped::before {
+        content: "";
+    }
+</style>
+<svg width="0" height="0"><clipPath id="clip"><rect width="10" height="10"></rect></clipPath></svg>
+<div class="clipped"></div>
+<script>
+    let deepest = document.body;
+    for (let depth = 0; depth < 595; ++depth)
+        deepest = deepest.appendChild(document.createElement("div"));
+    const clipped = deepest.appendChild(document.createElement("div"));
+    clipped.className = "clipped";
+    clipped.appendChild(document.createElement("div")).className = "clipped-box";
+</script>

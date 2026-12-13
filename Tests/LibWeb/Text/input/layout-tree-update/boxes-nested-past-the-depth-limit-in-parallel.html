@@ -1,0 +1,44 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    function appendChain(parent, length) {
+        const levels = [];
+        let level = parent;
+        for (let depth = 0; depth < length; ++depth) {
+            level = level.appendChild(document.createElement("div"));
+            levels.push(level);
+        }
+        level.textContent = "leaf";
+        return levels;
+    }
+
+    function appendLeaves(parent, count) {
+        for (let leaf = 0; leaf < count; ++leaf)
+            parent.appendChild(document.createElement("div")).textContent = "leaf";
+    }
+
+    function report(description, chains) {
+        const deepestWithBox = chains.map(levels => levels.findLastIndex(level => level.getClientRects().length !== 0));
+        println(`${description}: deepest level with a box ${[...new Set(deepestWithBox)].join(", ")}`);
+        println(`Matches a full rebuild: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+    }
+
+    test(() => {
+        const top = appendChain(document.body, 568).at(-1);
+        const branchChains = [];
+        for (let branch = 0; branch < 8; ++branch) {
+            const branchRoot = top.appendChild(document.createElement("div"));
+            appendLeaves(branchRoot, 400);
+            branchChains.push(appendChain(branchRoot, 60));
+        }
+        report("Chains in separate branches", branchChains);
+        top.replaceChildren();
+
+        const listChains = [];
+        for (let run = 0; run < 8; ++run) {
+            appendLeaves(top, 400);
+            listChains.push(appendChain(top, 60));
+        }
+        report("Chains in one long child list", listChains);
+    });
+</script>

@@ -1,0 +1,27 @@
+<!doctype html>
+<script src="../include.js"></script>
+<svg width="0" height="0"><clipPath id="clip"><rect width="10" height="10"></rect></clipPath></svg>
+<div style="clip-path: url(#clip); width: 20px; height: 20px; background: green"></div>
+<script>
+    test(() => {
+        const levels = [];
+        let deepest = document.body;
+        for (let depth = 0; depth < 610; ++depth) {
+            deepest = deepest.appendChild(document.createElement("div"));
+            levels.push(deepest);
+        }
+        document.body.offsetHeight;
+
+        for (const index of [593, 594, 595, 596]) {
+            const referrer = document.createElement("div");
+            referrer.style.clipPath = "url(#clip)";
+            referrer.style.height = "5px";
+            levels[index].appendChild(referrer);
+            document.body.offsetHeight;
+            println(`Second element using the clip path below level ${index}: matches a full rebuild: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+            referrer.remove();
+            document.body.offsetHeight;
+            println(`Removed again: matches a full rebuild: ${internals.compareLayoutTreeWithFullRebuild().matches}`);
+        }
+    });
+</script>

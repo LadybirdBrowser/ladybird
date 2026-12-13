@@ -39,6 +39,9 @@ use crate::layout::tree_builder::{
 use crate::layout::tree_update_marks::layout_tree_update_reuse_reason;
 use libcompositing_rust::node_slot_id::NodeSlotId;
 
+/// How deep boxes of elements can be nested, counting the viewport. The children of a box this deep get no boxes.
+const MAX_ELEMENT_BOX_DEPTH: u32 = 600;
+
 /// How far clearing the stale boxes of a node's subtree reaches: whether the node itself is cleared, and whether SVG
 /// resource boxes hanging under a box elsewhere survive (unbounded) or go when their box is inside the cleared root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -828,6 +831,7 @@ pub(crate) struct DeferredRoot {
     /// What the job's walk starts from as far as counters go, or none where the box is in the top layer or SVG resource
     /// content, whose counters are resolved after the commit.
     counter_frame: Option<CounterFrame>,
+    element_boxes_above: u32,
     /// Which stretch of the lists of what the job's walk found is of the rows below this box, and which of the job's
     /// splices are of the boxes below it.
     outputs: std::ops::Range<OutputLengths>,
@@ -934,6 +938,8 @@ pub(crate) struct Planner<'a> {
     /// The rows the build is building the children of, above the plan's root, which is the last of them.
     enclosing_ancestor_rows: &'a [NodeSlotId],
     root_row: NodeSlotId,
+    element_boxes_above_walk: u32,
+    in_svg_resource_content: bool,
     /// Whether the walk is inside SVG content, a `<foreignObject>` included.
     inside_svg_content: bool,
     fork_budget: Option<ForkBudget>,
@@ -1072,6 +1078,8 @@ impl<'a> Planner<'a> {
             latest_resource_boxes: Default::default(),
             enclosing_ancestor_rows: &[],
             root_row: NodeSlotId::INVALID,
+            element_boxes_above_walk: 0,
+            in_svg_resource_content: false,
             inside_svg_content: false,
             fork_budget: None,
             dispatch: None,
@@ -1164,6 +1172,10 @@ impl<'a> Planner<'a> {
 
     fn current_parent(&self) -> NodeSlotId {
         self.tree.current_parent()
+    }
+
+    fn element_boxes_open(&self) -> u32 {
+        self.element_boxes_above_walk + self.tree.open_element_boxes()
     }
 
     /// Starts planning below the box `node` stands in for: the rows below it are numbered in pre-order below a name of
@@ -1404,6 +1416,11 @@ impl<'a> Planner<'a> {
                 planner.has_svg_root = context.has_svg_root;
                 planner.enclosing_ancestor_rows = shared.enclosing_ancestor_rows;
                 planner.root_row = root;
+                planner.element_boxes_above_walk = shared
+                    .enclosing_ancestor_rows
+                    .iter()
+                    .filter(|&&row| !node_facts::has_flag(arena.data(row), NodeFlag::Anonymous))
+                    .count() as u32;
                 planner.writing_suggestion_parent = shared.writing_suggestion_parent;
                 planner.root_style = shared.root_style;
                 let is_svg_row = |row: NodeSlotId| {
@@ -1597,6 +1614,7 @@ impl<'a> Planner<'a> {
         batch.job = Some(job);
         batch.roots_left -= 1;
         self.batch = Some(batch);
+        let element_boxes_above = self.element_boxes_open();
         let roots = &mut self.jobs[job as usize].roots;
         let root = roots.len() as u32;
         roots.push(DeferredRoot {
@@ -1605,6 +1623,7 @@ impl<'a> Planner<'a> {
             element,
             descendant_facts,
             counter_frame,
+            element_boxes_above,
             outputs: Default::default(),
             splices: 0..0,
             pre_order_size: 0,
@@ -1725,6 +1744,7 @@ impl<'a> Planner<'a> {
                 } in spec.roots
                 {
                     let node = root.node;
+                    planner.element_boxes_above_walk = root.element_boxes_above;
                     planner.tree.push_stand_in(node, stand_in);
                     planner.tree.row_mut(node).ancestor_facts = ancestor_facts;
                     planner.tree.note_stand_in_math_layout_kind(node, math_layout_kind);
@@ -1909,6 +1929,8 @@ impl<'a> Planner<'a> {
             return false;
         }
         let node = self.current_parent();
+        let element_boxes_above =
+            self.element_boxes_open() - u32::from(!self.tree.node(node).has_flag(NodeFlag::Anonymous));
         self.plan_children(&children[..run_starts[0]]);
         let mut counter_frames = self.counter_frames_of_runs(children, &run_starts).into_iter();
         for (run, &start) in run_starts.iter().enumerate() {
@@ -1918,6 +1940,7 @@ impl<'a> Planner<'a> {
                     node,
                     children: Some(children[start..end].to_vec()),
                     counter_frame: counter_frames.next().expect("every run has a frame"),
+                    element_boxes_above,
                     element: parent,
                     descendant_facts: DescendantFacts {
                         construction_facts: 0,
@@ -2571,8 +2594,13 @@ impl<'a> Planner<'a> {
             .flatten();
         let is_table_column = table_display.is_some_and(|display| display.is_table_column());
         let is_table_column_group = table_display.is_some_and(|display| display.is_table_column_group());
+        let element_box_depth = self.element_boxes_open() + u32::from(flags & NodeFlag::Anonymous as u32 == 0);
+        let is_at_depth_limit = element_box_depth >= MAX_ELEMENT_BOX_DEPTH;
+        // The root of an SVG resource that a box at the limit references goes one level past it, with no children, so
+        // that the box is clipped or masked as one above it is.
+        let plans_svg_resources = element_box_depth <= MAX_ELEMENT_BOX_DEPTH;
         // NB: Neither the children nor the pseudo-elements of a box whose children are discarded get a box.
-        let children_are_discarded = content_visibility_hidden || is_table_column;
+        let children_are_discarded = content_visibility_hidden || is_table_column || is_at_depth_limit;
         let enclosing_in_column_group_list = std::mem::replace(&mut self.in_column_group_list, is_table_column_group);
         // https://w3c.github.io/mathml-core/#space-mspace
         // The mspace empty element represents a blank space of any desired size, as set by its attributes.
@@ -2633,7 +2661,8 @@ impl<'a> Planner<'a> {
             self.plan_pseudo_element(element, GENERATED_FOR_BEFORE, node, ChildPosition::Prepend, None);
         }
 
-        if children_are_discarded {
+        // A copy of SVG resource content that only the depth limit empties leaves the boxes of the other copies bound.
+        if content_visibility_hidden || is_table_column || (is_at_depth_limit && !self.in_svg_resource_content) {
             self.stale_subtrees
                 .push((element, StaleSubtreeScope::DescendantsBoundedToRoot));
         }
@@ -2710,12 +2739,13 @@ impl<'a> Planner<'a> {
         }
 
         let svg_attributes = self.arena.style_node_svg_attribute_facts(element);
-        if svg_attributes.is_graphics_element {
+        if plans_svg_resources && svg_attributes.is_graphics_element {
             // NB: The box of an SVG resource a graphics element references is built again with the element's list.
             let in_unit_list = std::mem::take(&mut self.in_unit_list);
             self.plan_svg_resources(element, node, *svg_attributes);
             self.in_unit_list = in_unit_list;
-        } else if self.engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
+        } else if plans_svg_resources
+            && self.engine.element_adjustment_facts(element) & element_adjustment_fact::IS_SVG_CLIP_PATH_ELEMENT != 0
             && let Some(clip_path) = self
                 .arena
                 .element_by_svg_reference(element, svg_attributes.clip_path_reference_atom)
@@ -2777,7 +2807,7 @@ impl<'a> Planner<'a> {
         if flags & NodeFlag::UsesButtonLayout as u32 != 0 {
             self.wrap_button_contents_if_needed(node);
         }
-        if may_reference_clip_path {
+        if may_reference_clip_path && plans_svg_resources {
             let atom = self
                 .arena
                 .style_node_svg_attribute_facts(element)
@@ -3055,9 +3085,11 @@ impl<'a> Planner<'a> {
     /// place in tree order: its counters are resolved after the commit.
     fn plan_svg_resource_content(&mut self, resource: StyleNodeID) {
         let enclosing = std::mem::replace(&mut self.resolves_counters_after_commit, true);
+        let enclosing_in_svg_resource_content = std::mem::replace(&mut self.in_svg_resource_content, true);
         self.restarts_counters_at_next_owner = true;
         self.plan_node(resource);
         self.restarts_counters_at_next_owner = false;
+        self.in_svg_resource_content = enclosing_in_svg_resource_content;
         self.resolves_counters_after_commit = enclosing;
     }
 
@@ -3301,7 +3333,11 @@ impl<'a> Planner<'a> {
             } else {
                 references.after_clip_path_reference_atom
             };
+            // The box the pseudo-element's box goes in counts too, unless the walk is in its child list already.
+            let element_box_above = u32::from(!self.tree.is_open_parent(parent));
+            self.element_boxes_above_walk += element_box_above;
             self.plan_css_box_clip_path(element, node, atom);
+            self.element_boxes_above_walk -= element_box_above;
         }
     }
 
