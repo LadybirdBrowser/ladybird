@@ -1109,6 +1109,13 @@ impl Shape {
         self.increment_dictionary_generation();
     }
 
+    pub fn cached_enumerable_string_key_count(&self) -> Option<usize> {
+        let rare_data = self.rare_data()?;
+        let keys = rare_data.own_string_keys.as_ref()?;
+        (keys.generation == self.dictionary_generation())
+            .then(|| keys.enumerable_keys.as_deref().unwrap_or(&keys.keys).len())
+    }
+
     /// Calls `callback` with all own string keys of this shape in insertion order, and the enumerable subset of those
     /// string keys, both as slices of string values. They are made the first time they are asked for, and kept on the
     /// shape until its properties change. The callback must not allocate cells.
