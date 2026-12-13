@@ -552,14 +552,17 @@ pub(super) enum Exit {
     Return,
 }
 
-/// How a `try` statement with a `finally` clause got to that clause.
+/// How control reaches a `finally` clause or the disposal of a scope's resources.
 pub struct Finally {
-    pub(super) completion_type: Operand,
-    pub(super) completion_value: Operand,
-    pub(super) body: Label,
+    completion_type: Operand,
+    completion_value: Operand,
+    body: Label,
+    handler_label: Label,
+    outer_handler: Option<Handler>,
+    entry_environment: Operand,
     has_normal_completion: bool,
     /// The exits that went through the clause, which go on from there. Their completion types follow the fixed ones.
-    pub(super) exits: Vec<Exit>,
+    exits: Vec<Exit>,
 }
 
 impl Finally {
@@ -574,18 +577,6 @@ impl Finally {
 pub enum DisposableResourceKind {
     SyncDispose = 0,
     AsyncDispose = 1,
-}
-
-/// The resources of `using` and `await using` declarations, which go when control leaves the code they are in.
-#[derive(Clone, Copy)]
-pub(super) struct Disposal {
-    stack: Operand,
-    finally: u32,
-    handler: Handler,
-    outer_handler: Option<Handler>,
-    entry_environment: Operand,
-    held: HeldRegisters,
-    is_async: bool,
 }
 
 /// An iterator that has to get closed if control leaves the code that uses it.
@@ -655,6 +646,17 @@ impl Segment {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum FinalizerKind {
+    Finally,
+    /// The resources of `using` and `await using` declarations in this scope.
+    Disposal {
+        stack: Operand,
+        held: HeldRegisters,
+        is_async: bool,
+    },
+}
+
 /// What is going on around the code being emitted, innermost last.
 #[derive(Clone, Copy)]
 pub(super) enum Control {
@@ -695,10 +697,7 @@ pub(super) enum Control {
         name: Name,
         break_label: Label,
     },
-    /// Everything that leaves goes through the `finally` clause at this index of `finallies`.
-    Finally(u32),
-    /// Everything that leaves disposes of the resources at this index of `disposals`.
-    Disposal(u32),
+    Finalizer(FinalizerKind),
     Iterator(OpenIterator),
     /// Everything that leaves goes back to the private environment around a class.
     PrivateEnvironment(ClassPrivateEnvironment),
@@ -755,8 +754,8 @@ pub struct Stream {
     handler: Option<Handler>,
     /// Where the handler changes, in order, as offsets of the main segment.
     handler_changes: Vec<(u32, Option<Handler>)>,
-    pub(super) finallies: Vec<Finally>,
-    disposals: Vec<Disposal>,
+    /// One per active `Control::Finalizer`, innermost last.
+    finallies: Vec<Finally>,
     /// What an anonymous function about to come up takes as its name, which nothing in its rows says.
     pub(super) pending_function_name: Option<IdentifierTableIndex>,
     /// Where the value of the last statement goes, in code that has one.
@@ -795,7 +794,6 @@ impl Stream {
         self.handler = None;
         self.handler_changes.clear();
         self.finallies.clear();
-        self.disposals.clear();
         self.pending_function_name = None;
         self.pending_computed_class_name = None;
         self.completion = None;
@@ -1164,16 +1162,8 @@ impl Generator<'_> {
                     }
                     self.put(op::LeavePrivateEnvironment {});
                 }
-                Control::Disposal(disposal) => {
-                    let finally = self.context.stream.disposals[disposal as usize].finally;
-                    self.exit_through_finally(finally as usize, exit, value);
-                    if self.handler() != handler {
-                        self.set_handler(handler);
-                    }
-                    return;
-                }
-                Control::Finally(finally) => {
-                    self.exit_through_finally(finally as usize, exit, value);
+                Control::Finalizer(_) => {
+                    self.exit_through_finally(exit, value);
                     if self.handler() != handler {
                         self.set_handler(handler);
                     }
@@ -1195,8 +1185,8 @@ impl Generator<'_> {
         }
     }
 
-    fn exit_through_finally(&mut self, index: usize, exit: Exit, value: Operand) {
-        let finally = &mut self.context.stream.finallies[index];
+    fn exit_through_finally(&mut self, exit: Exit, value: Operand) {
+        let finally = self.context.stream.finallies.last_mut().expect("an active finally");
         let position = finally
             .exits
             .iter()
@@ -1216,29 +1206,37 @@ impl Generator<'_> {
         self.jump(body);
     }
 
-    /// A new set of completions for what comes next, which ends with `finally_dispatch()`.
-    pub(super) fn begin_finally(&mut self) -> u32 {
+    /// Collects exits from the protected code and returns the handler for exceptions from it.
+    pub(super) fn begin_finally(&mut self, kind: FinalizerKind) -> Handler {
         let completion_type = self.held_register();
         let completion_value = self.held_register();
         let body = self.new_label();
-        let stream = &mut self.context.stream;
-        let index = u32_from_usize(stream.finallies.len());
-        stream.finallies.push(Finally {
+        let handler_label = self.new_label();
+        let outer_handler = self.handler();
+        let entry_environment = self.current_lexical_environment();
+        self.push_control(Control::Finalizer(kind));
+        self.context.stream.finallies.push(Finally {
             completion_type,
             completion_value,
             body,
+            handler_label,
+            outer_handler,
+            entry_environment,
             has_normal_completion: false,
             exits: Vec::new(),
         });
-        index
+        Handler {
+            label: handler_label,
+            catches: false,
+        }
     }
 
-    /// Code got to the end of what a `finally` clause is around, which is what comes next if there is one.
-    pub(super) fn leave_finally_part(&mut self, finally: u32) {
+    /// The protected code completed normally. Run the finalizer with a normal completion.
+    pub(super) fn leave_finally_part(&mut self) {
         if self.is_stream_dead() {
             return;
         }
-        let finally = &mut self.context.stream.finallies[finally as usize];
+        let finally = self.context.stream.finallies.last_mut().expect("an active finally");
         finally.has_normal_completion = true;
         let (completion_type, body) = (finally.completion_type, finally.body);
         let normal = self.add_constant_i32(Finally::NORMAL);
@@ -1246,44 +1244,40 @@ impl Generator<'_> {
         self.jump(body);
     }
 
-    /// What goes wrong in the code that a `finally` clause is around goes here, which is what `handler` is for.
-    pub(super) fn bind_finally_handler(
-        &mut self,
-        finally: usize,
-        handler: Handler,
-        entry_environment: Operand,
-    ) -> Label {
-        let finally = &self.context.stream.finallies[finally];
-        let (completion_type, completion_value, body) =
-            (finally.completion_type, finally.completion_value, finally.body);
-        self.bind_reachable_label(handler.label);
+    /// Joins normal and abrupt exits at the start of the finalizer.
+    pub(super) fn begin_finally_body(&mut self) -> Finally {
+        self.leave_finally_part();
+        // NB: An exit from the finalizer itself goes through the next outer finalizer.
+        let Some(Control::Finalizer(_)) = self.pop_control() else {
+            unreachable!("the protected code ends at its finalizer")
+        };
+        let finally = self.context.stream.finallies.pop().expect("an active finally");
+        self.set_handler(finally.outer_handler);
+        self.bind_reachable_label(finally.handler_label);
         let value_feedback = self.next_value_feedback();
         self.put(op::Catch {
             value_feedback,
-            dst: completion_value,
+            dst: finally.completion_value,
         });
-        self.restore_lexical_environment(entry_environment);
+        self.restore_lexical_environment(finally.entry_environment);
         let throw = self.add_constant_i32(Finally::THROW);
-        self.emit_mov(completion_type, throw);
-        body
+        self.emit_mov(finally.completion_type, throw);
+        self.bind_label(finally.body);
+        finally
     }
 
     /// Goes on from the end of a `finally` clause with whatever got to it. `may_be_throw` is false where a throw has
     /// already gone to the exception handler, so the completion is one of the others.
-    pub(super) fn finally_dispatch(&mut self, index: usize, end_label: Label, may_be_throw: bool) {
+    pub(super) fn finally_dispatch(&mut self, finally: Finally, end_label: Label, may_be_throw: bool) {
         if self.is_stream_dead() {
             return;
         }
-        let finally = &mut self.context.stream.finallies[index];
         let (completion_type, completion_value) = (finally.completion_type, finally.completion_value);
         let normal = finally.has_normal_completion.then_some((Finally::NORMAL, None));
-        let exits = std::mem::take(&mut finally.exits)
-            .into_iter()
-            .enumerate()
-            .map(|(position, exit)| {
-                let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
-                (kind, Some(exit))
-            });
+        let exits = finally.exits.into_iter().enumerate().map(|(position, exit)| {
+            let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
+            (kind, Some(exit))
+        });
         let mut arms = normal.into_iter().chain(exits);
         // NB: Without a throw, the last completion is whichever is left, so it needs no comparison.
         let last = if may_be_throw { None } else { arms.next_back() };
@@ -1308,42 +1302,30 @@ impl Generator<'_> {
 
     /// A `using` or `await using` declaration comes up, whose resource goes when control leaves the code it is directly
     /// in. Nothing can be there to dispose of before the first of them, so that is where that starts.
-    pub(super) fn begin_disposal(&mut self, is_async: bool) {
-        if let Some(&Control::Disposal(index)) = self.context.stream.controls.last() {
-            self.context.stream.disposals[index as usize].is_async |= is_async;
+    pub(super) fn begin_disposal(&mut self, resource_is_async: bool) {
+        if let Some(Control::Finalizer(FinalizerKind::Disposal { is_async, .. })) =
+            self.context.stream.controls.last_mut()
+        {
+            *is_async |= resource_is_async;
             return;
         }
         let held = self.hold_registers();
         let stack = self.held_register();
         self.put(op::NewDisposableResourceStack { dst: stack });
-        let finally = self.begin_finally();
-        let outer_handler = self.handler();
-        let handler = Handler {
-            label: self.new_label(),
-            catches: false,
-        };
-        let entry_environment = self.current_lexical_environment();
-        let stream = &mut self.context.stream;
-        let index = u32_from_usize(stream.disposals.len());
-        stream.disposals.push(Disposal {
+        let handler = self.begin_finally(FinalizerKind::Disposal {
             stack,
-            finally,
-            handler,
-            outer_handler,
-            entry_environment,
             held,
-            is_async,
+            is_async: resource_is_async,
         });
-        self.push_control(Control::Disposal(index));
         self.set_handler(Some(handler));
     }
 
     /// Adds `value` to the resources of the code around.
     pub(super) fn add_disposable_resource(&mut self, value: Operand, is_async: bool) {
-        let Some(&Control::Disposal(index)) = self.context.stream.controls.last() else {
+        let Some(&Control::Finalizer(FinalizerKind::Disposal { stack, .. })) = self.context.stream.controls.last()
+        else {
             unreachable!("a resource comes after begin_disposal()")
         };
-        let stack = self.context.stream.disposals[index as usize].stack;
         let kind = if is_async {
             DisposableResourceKind::AsyncDispose
         } else {
@@ -1358,40 +1340,31 @@ impl Generator<'_> {
 
     /// The code that a declaration is directly in ended, which disposes of its resources if it has any.
     pub(super) fn end_disposal(&mut self) {
-        let Some(&Control::Disposal(index)) = self.context.stream.controls.last() else {
+        let Some(&Control::Finalizer(FinalizerKind::Disposal { stack, held, is_async })) =
+            self.context.stream.controls.last()
+        else {
             return;
         };
-        self.pop_control();
-        let disposal = self.context.stream.disposals[index as usize];
-        let finally = disposal.finally;
-        self.leave_finally_part(finally);
-        self.set_handler(disposal.outer_handler);
-        let entry_environment = disposal.entry_environment;
-        let body = self.bind_finally_handler(finally as usize, disposal.handler, entry_environment);
-        self.bind_label(body);
-        let (completion_type, completion_value) = {
-            let finally = &self.context.stream.finallies[finally as usize];
-            (finally.completion_type, finally.completion_value)
-        };
+        let finally = self.begin_finally_body();
         // NB: What disposing takes is dead by the time the pending exit runs, which can need registers of its own.
         let disposal_registers = self.hold_registers();
         emit_dispose_resources(
             self,
-            if disposal.is_async {
+            if is_async {
                 DisposalKind::Async
             } else {
                 DisposalKind::Sync
             },
-            disposal.stack,
-            completion_type,
-            completion_value,
+            stack,
+            finally.completion_type,
+            finally.completion_value,
         );
         self.release_held_registers(disposal_registers);
         let end_label = self.new_label();
         // NB: Disposing of the resources throws a pending throw itself, and only goes on once it is done.
-        self.finally_dispatch(finally as usize, end_label, false);
+        self.finally_dispatch(finally, end_label, false);
         self.bind_label(end_label);
-        self.release_held_registers(disposal.held);
+        self.release_held_registers(held);
     }
 
     /// Calls the `return` method of an async iterator and awaits what that gives, if it has one, and returns what it gave.

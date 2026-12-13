@@ -40,6 +40,7 @@ use super::scope::ParameterShape;
 use super::scope::ScopeBindings;
 use super::stream::ClassPrivateEnvironment;
 use super::stream::Control;
+use super::stream::FinalizerKind;
 use super::stream::Handler;
 use super::stream::LoopKind;
 use super::stream::OpenIterator;
@@ -823,15 +824,7 @@ impl Generator<'_> {
         let outer_handler = self.handler();
         let entry_environment = self.current_lexical_environment();
         let end_label = self.new_label();
-        let finally = data.finalizer.map(|_| {
-            let index = self.begin_finally();
-            self.push_control(Control::Finally(index));
-            index
-        });
-        let finally_handler = finally.map(|_| Handler {
-            label: self.new_label(),
-            catches: false,
-        });
+        let finally_handler = data.finalizer.map(|_| self.begin_finally(FinalizerKind::Finally));
         let catch_handler = data.handler.map(|_| Handler {
             label: self.new_label(),
             catches: true,
@@ -842,8 +835,8 @@ impl Generator<'_> {
         let mut row = data.block.index() + 1;
 
         if let (Some(handler), Some(body)) = (catch_handler, data.handler) {
-            if let Some(finally) = finally {
-                self.leave_finally_part(finally);
+            if finally_handler.is_some() {
+                self.leave_finally_part();
             } else {
                 self.jump(end_label);
             }
@@ -861,13 +854,8 @@ impl Generator<'_> {
             row = body.index() + 1;
         }
 
-        if let (Some(handler), Some(finalizer), Some(finally)) = (finally_handler, data.finalizer, finally) {
-            self.leave_finally_part(finally);
-            self.pop_control();
-            self.set_handler(outer_handler);
-            let finally = finally as usize;
-            let body = self.bind_finally_handler(finally, handler, entry_environment);
-            self.bind_label(body);
+        if let Some(finalizer) = data.finalizer {
+            let finally = self.begin_finally_body();
             let saved_completion = self.save_completion();
             self.sweep_rows(row, finalizer.index() + 1)?;
             self.restore_completion(saved_completion);
