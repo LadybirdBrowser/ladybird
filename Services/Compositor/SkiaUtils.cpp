@@ -55,7 +55,8 @@ static_assert(sizeof(FloatPoint) == sizeof(SkPoint));
 void draw_tile_image_rect(SkCanvas& canvas, SkImage const& image, SkRect const& source_rect, SkRect const& target_rect, bool filtered, SkPaint const& paint)
 {
     if (filtered) {
-        canvas.drawImageRect(&image, source_rect, target_rect, SkSamplingOptions { SkFilterMode::kLinear }, &paint, SkCanvas::kFast_SrcRectConstraint);
+        SkCanvas::ImageSetEntry tile(sk_ref_sp(&image), source_rect, target_rect, 1.0f, SkCanvas::kNone_QuadAAFlags);
+        canvas.experimental_DrawEdgeAAImageSet(&tile, 1, nullptr, nullptr, SkSamplingOptions { SkFilterMode::kLinear }, &paint, SkCanvas::kFast_SrcRectConstraint);
         return;
     }
     // On the CPU, Skia copies the pixels of an image drawn at a whole pixel offset, but samples those of a source rect
