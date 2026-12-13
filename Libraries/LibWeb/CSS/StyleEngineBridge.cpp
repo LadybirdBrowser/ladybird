@@ -89,54 +89,29 @@ void StyleEngine::trim_scratch()
 
 StyleNodeID StyleEngine::mint_style_node()
 {
-    StyleNodeID node;
-    mint_style_nodes({ &node, 1 });
-    return node;
-}
-
-void StyleEngine::mint_style_nodes(Span<StyleNodeID> nodes)
-{
-    if (nodes.is_empty())
-        return;
-    Span<u32> raw_nodes { reinterpret_cast<u32*>(nodes.data()), nodes.size() };
-    StyleEngineFFI::style_engine_mint_style_nodes(m_render_document->host(), false, raw_nodes);
-}
-
-void StyleEngine::mint_text_style_nodes(Span<StyleNodeID> nodes)
-{
-    if (nodes.is_empty())
-        return;
-    Span<u32> raw_nodes { reinterpret_cast<u32*>(nodes.data()), nodes.size() };
-    StyleEngineFFI::style_engine_mint_style_nodes(m_render_document->host(), true, raw_nodes);
-}
-
-void StyleEngine::defer_element_initial_features(DOM::Element& element)
-{
-    element.set_initial_style_features_pending(true);
-    m_nodes_with_pending_initial_features.append(element.style_node_id());
-    note_element_awaiting_preparation_for_style_computation(element);
+    u32 node = 0;
+    StyleEngineFFI::style_engine_mint_style_nodes(m_render_document->host(), false, { &node, 1 });
+    return StyleNodeID { node };
 }
 
 void StyleEngine::note_element_awaiting_preparation_for_style_computation(DOM::Element& element)
 {
     if (element.needs_preparation_for_style_computation())
-        m_nodes_awaiting_preparation_for_style_computation.set(element.style_node_id());
+        StyleEngineFFI::style_engine_note_element_awaiting_preparation(host(), element.style_node_id().value());
 }
 
 void StyleEngine::cancel_deferred_element_initial_features(DOM::Element& element)
 {
-    element.set_initial_style_features_pending(false);
-    m_nodes_awaiting_preparation_for_style_computation.remove(element.style_node_id());
+    StyleEngineFFI::style_engine_cancel_deferred_element_initial_features(host(), &element);
 }
 
-Vector<StyleNodeID> StyleEngine::take_deferred_element_initial_features()
+Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()
 {
-    return move(m_nodes_with_pending_initial_features);
-}
-
-HashTable<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()
-{
-    return move(m_nodes_awaiting_preparation_for_style_computation);
+    Vector<StyleNodeID> nodes;
+    StyleEngineFFI::style_engine_take_elements_awaiting_preparation(host(), &nodes, [](void* context, u32 node) {
+        static_cast<Vector<StyleNodeID>*>(context)->append(StyleNodeID { node });
+    });
+    return nodes;
 }
 
 void StyleEngine::set_element_parts(StyleNodeID node, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleNodeID> hosts)
@@ -260,30 +235,9 @@ StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
     return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
 }
 
-u64 StyleEngine::atom_generation() const
-{
-    return StyleEngineFFI::document_host_atom_generation(host());
-}
-
 StyleAtomID StyleEngine::intern_text_atom(Utf16View text)
 {
     return intern_atom(Utf16FlyString::from_utf16(text).to_ascii_lowercase());
-}
-
-StyleAtomID StyleEngine::intern_language_atom(Utf16View text)
-{
-    // OPTIMIZATION: Elements arrive in tree order, and most of them have the language of the one before, which the
-    //               engine was given the tag of already, unless the atom was reclaimed since.
-    auto generation = atom_generation();
-    if (m_last_language_atom.value() != 0 && m_last_language_atom_generation == generation && m_last_language_text.utf16_view() == text)
-        return m_last_language_atom;
-    auto atom = intern_text_atom(text);
-    // The engine is given the language's tag the first time the host names it.
-    StyleEngineFFI::style_engine_set_element_language(host(), 0, atom.value(), StyleEngineFFI::ffi_utf16_view(text));
-    m_last_language_text = Utf16String::from_utf16(text);
-    m_last_language_atom = atom;
-    m_last_language_atom_generation = generation;
-    return atom;
 }
 
 void StyleEngine::publish_html_element_namespace(StyleAtomID namespace_atom)
@@ -401,24 +355,6 @@ void StyleEngine::record_shadow_root_departure(DOM::ShadowRoot const& shadow_roo
     flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     StyleEngineFFI::style_engine_stage_shadow_root_departure(host(), &shadow_root);
-}
-
-void StyleEngine::record_element_arrivals(ReadonlySpan<StyleEngineFFI::FfiArrivingElement> elements)
-{
-    if (elements.is_empty())
-        return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_element_arrivals(host(), elements);
-}
-
-void StyleEngine::record_element_arrival_rows(ReadonlySpan<StyleEngineFFI::FfiElementArrivalRow> rows, ReadonlySpan<u32> custom_states, bool fold_ids_and_classes)
-{
-    if (rows.is_empty())
-        return;
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_element_arrival_rows(host(), rows, custom_states, fold_ids_and_classes);
 }
 
 void StyleEngine::record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const& delta)
@@ -541,12 +477,6 @@ void StyleEngine::record_deferred_validity_states()
     }
 }
 
-bool StyleEngine::pending_arrivals_cannot_affect_chain(Layout::BegunRead const& read, ReadonlySpan<u32> chain_style_nodes) const
-{
-    return m_nodes_with_pending_initial_features.is_empty() && m_nodes_awaiting_preparation_for_style_computation.is_empty()
-        && StyleEngineFFI::style_engine_pending_arrivals_cannot_affect_chain(host(), &read, chain_style_nodes.data(), chain_style_nodes.size());
-}
-
 void StyleEngine::submit_recorded_input()
 {
     if (m_style_computer) {
@@ -556,7 +486,7 @@ void StyleEngine::submit_recorded_input()
     Layout::ForcedReadScope read { render_document() };
     if (m_style_computer) {
         StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(host(), &m_style_computer->document(), StyleEngineFFI::HiddenChildArrivals::MayWait, read);
-        publish_pending_element_features(*this, *m_style_computer, read);
+        StyleEngineFFI::style_engine_publish_pending_element_features(host(), &m_style_computer->document(), read);
         publish_withheld_element_features(*this, *m_style_computer, read);
     }
     StyleEngineFFI::style_engine_submit_staged_input(host());

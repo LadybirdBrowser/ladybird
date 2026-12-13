@@ -57,7 +57,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 // The hover moves to the element `node` is, or is inside of, or off the document for none.
 void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
-WEB_API void publish_pending_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 
 // Called while the subtree is still linked, so its old relations are still readable.
@@ -91,10 +90,6 @@ WEB_API void record_element_assigned_slot_changed(DOM::Element&, DOM::Element* o
 // Assignment runs inside an insertion, before the inserted subtree is named, so a slottable's
 // arrival republishes the list it is now a member of.
 WEB_API void record_slot_assignment_changed(HTML::HTMLSlotElement&);
-
-// The document's top layer, published whole whenever its list changes: the order is the order the
-// members' boxes are built in, and no per-element fact can carry it.
-WEB_API void record_top_layer_changed(DOM::Document&);
 
 // Called once every element of a shadow tree has recorded its own removal, so nothing still names
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a

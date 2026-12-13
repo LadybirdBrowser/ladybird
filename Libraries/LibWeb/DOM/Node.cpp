@@ -3613,9 +3613,6 @@ public:
         case RustFFI::TopLayerStep::MembershipChanged:
             node->document().append_pending_top_layer_membership_change(as<Element>(*node));
             return false;
-        case RustFFI::TopLayerStep::TopLayerChanged:
-            CSS::record_top_layer_changed(as<Document>(*node));
-            return false;
         case RustFFI::TopLayerStep::IsRendered:
             return node->is_rendered();
         }

@@ -74,7 +74,10 @@ pub(crate) fn directionality(main_thread: &mut MainThread<'_>, element: NodeRef)
 
 /// NB: Every case of the directionality of an element but the last, which reads the parent's. A caller that has the
 ///     parent's at hand spares the walk up.
-fn directionality_unless_from_parent(main_thread: &mut MainThread<'_>, element: NodeRef) -> Option<Directionality> {
+pub(crate) fn directionality_unless_from_parent(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+) -> Option<Directionality> {
     // The directionality of an element (any element, not just an HTML element) is either 'ltr' or 'rtl'.
     // To compute the directionality given an element element, switch on element's dir attribute state:
     match dir_state(main_thread, element) {

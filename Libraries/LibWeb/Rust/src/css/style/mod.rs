@@ -81,6 +81,7 @@ mod inputs;
 mod installed_records;
 pub(crate) use inputs::LayoutInputsPrefetch;
 pub(crate) use inputs::next_declaration_block_version;
+pub(crate) mod arrival_walk;
 pub(crate) mod arrivals;
 pub mod instrumentation;
 pub(crate) mod layout_style;

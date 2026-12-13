@@ -63,22 +63,6 @@ enum class ElementStateQuestions : u8 {
 AK_ENUM_BITWISE_OPERATORS(ElementStateQuestions);
 WEB_API ElementStateQuestions element_state_questions(DOM::Element const&);
 
-// The elements `:focus-within` holds on while this lives, as marks one walk up from the focused area leaves on them.
-// Nothing may move focus or the flat tree meanwhile. An element then asks a mark rather than walking the chain.
-class WEB_API FocusWithinChain {
-    AK_MAKE_NONCOPYABLE(FocusWithinChain);
-    AK_MAKE_NONMOVABLE(FocusWithinChain);
-
-public:
-    explicit FocusWithinChain(DOM::Document const&);
-    ~FocusWithinChain();
-
-    bool contains(DOM::Element const& element) const { return element.is_marked_on_focus_within_chain(); }
-
-private:
-    GC::Ref<DOM::Document const> m_document;
-};
-
 // Which of the boolean pseudo-classes an element is in right now, as a set.
 //
 // Asking `element_matches_state` once per pseudo-class recomputes what several of them share - an
@@ -96,7 +80,9 @@ enum class AskValidity : u8 {
     No,
     Yes,
 };
-WEB_API CSS::PseudoClassBitmap element_states(DOM::Element const&, ElementStateQuestions, FocusWithinChain const&, AskLocalLink, AskValidity);
+// `:focus-within` is read off the marks one walk up from the focused area leaves on the elements it holds on, which the
+// caller leaves for the call.
+WEB_API CSS::PseudoClassBitmap element_states(DOM::Element const&, ElementStateQuestions, AskLocalLink, AskValidity);
 // Whether `:valid`, `:invalid`, `:user-valid` or `:user-invalid` can hold of the element.
 WEB_API bool element_can_have_validity(DOM::Element const&);
 

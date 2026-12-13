@@ -857,6 +857,12 @@ pub enum ElementBoxKind {
 }
 
 impl ElementBoxKind {
+    pub(crate) fn from_raw(raw: u8) -> Self {
+        assert!(raw <= Self::WordBreakOpportunity as u8);
+        // SAFETY: The kinds are numbered from zero without gaps.
+        unsafe { core::mem::transmute::<u8, Self>(raw) }
+    }
+
     /// Whether `appearance: none` suppresses the kind's native widget, leaving the box to the
     /// element's computed display.
     /// https://drafts.csswg.org/css-ui/#appearance-switching

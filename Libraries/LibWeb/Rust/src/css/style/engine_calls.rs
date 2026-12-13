@@ -448,7 +448,10 @@ pub unsafe extern "C" fn style_engine_set_pseudo_element_custom_property_data(
 /// live in the engine.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_mint_style_nodes(host: &DocumentHost, text: bool, nodes: ak::SpanMut<'_, u32>) {
-    let nodes = nodes.into_slice();
+    mint_style_nodes(host, text, nodes.into_slice());
+}
+
+pub(crate) fn mint_style_nodes(host: &DocumentHost, text: bool, nodes: &mut [u32]) {
     host.engine_memo().identities.borrow_mut().mint(text, nodes);
     host.engine_memo()
         .projection
@@ -786,6 +789,7 @@ pub(crate) struct EngineMemo {
     pub(crate) style_nodes: super::style_nodes::StyleNodes,
     /// The nodes that wait to arrive in the document's style engine.
     pub(crate) arrivals: super::arrivals::Arrivals,
+    pub(crate) initial_features: super::arrival_walk::InitialFeatures,
     /// The host's writer of the projection rows of its document's elements, which nothing else writes.
     pub(in crate::css::style) projection: std::cell::RefCell<super::pipeline::projection::ProjectionWriter>,
     /// What the host wrote beside the rows since its last barrier.
@@ -906,6 +910,7 @@ impl Default for EngineMemo {
             identities: Default::default(),
             style_nodes: Default::default(),
             arrivals: Default::default(),
+            initial_features: Default::default(),
             projection: Default::default(),
             unpublished: Default::default(),
             style_self_check: super::pipeline::SelfCheckSettings::from_environment(),

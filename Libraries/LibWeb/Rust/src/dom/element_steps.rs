@@ -1333,10 +1333,14 @@ pub unsafe extern "C" fn rust_dom_element_is_presentational_hint(element: &NodeC
 pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(element: &NodeCell) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    has_presentational_hint_attribute(&mut main_thread, element)
+}
+
+pub(crate) fn has_presentational_hint_attribute(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     let class = element.class_id();
     if let Some(is_presentational_hint) = element_steps(class).is_presentational_hint {
         let element = element
-            .read(&main_thread)
+            .read(main_thread)
             .as_element()
             .expect("only an element has presentational hints");
         return element
@@ -1350,7 +1354,7 @@ pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(elem
     // NB: C++ is asked of one attribute at a time, by the raw word of its name, which the element holds while it does
     //     not change.
     let names: SmallVec<[usize; 8]> = element
-        .read(&main_thread)
+        .read(main_thread)
         .as_element()
         .expect("only an element has presentational hints")
         .attributes()
@@ -1359,7 +1363,7 @@ pub unsafe extern "C" fn rust_dom_element_has_presentational_hint_attribute(elem
         .collect();
     names
         .into_iter()
-        .any(|name| hooks::is_presentational_hint(&mut main_thread, element, name))
+        .any(|name| hooks::is_presentational_hint(main_thread, element, name))
 }
 
 /// Appends the presentational hints of the attributes of `element` to `hints`, the C++ list that the
@@ -1403,6 +1407,10 @@ pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &
 pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    element_box_kind(&mut main_thread, element) as u8
+}
+
+pub(crate) fn element_box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> ElementBoxKind {
     let class = element.class_id();
     // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing
     // NB: An element whose conditional processing attributes evaluate to false, and its children, are skipped and thus
@@ -1410,23 +1418,24 @@ pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
     if class.is_a(NodeClassId::SVGGraphicsElement)
         && !conditional_processing_attributes_evaluate_to_true(
             element
-                .read(&main_thread)
+                .read(main_thread)
                 .as_element()
                 .expect("an SVG graphics element is an element"),
         )
     {
-        return ElementBoxKind::NoBox as u8;
+        return ElementBoxKind::NoBox;
     }
-    let box_kind = match element_steps(class).box_kind {
+    match element_steps(class).box_kind {
         Some(BoxKindStep::Is(box_kind)) => box_kind,
         Some(BoxKindStep::Of(box_kind)) => box_kind(
             element
-                .read(&main_thread)
+                .read(main_thread)
                 .as_element()
                 .expect("only an element asks for a box"),
         ),
-        None if class.steps() & NODE_CLASS_HAS_BOX_KIND != 0 => return hooks::box_kind(&mut main_thread, element),
+        None if class.steps() & NODE_CLASS_HAS_BOX_KIND != 0 => {
+            ElementBoxKind::from_raw(hooks::box_kind(main_thread, element))
+        }
         None => ElementBoxKind::FromDisplay,
-    };
-    box_kind as u8
+    }
 }

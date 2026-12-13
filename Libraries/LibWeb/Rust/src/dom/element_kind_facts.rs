@@ -26,9 +26,9 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// The facts of an element: its element style adjustment facts (see `element_adjustment_fact`) and its construction
 /// facts (see `element_construction_fact`).
 #[derive(Clone, Copy, Default)]
-struct Facts {
-    adjustment: u32,
-    construction: u32,
+pub(crate) struct Facts {
+    pub(crate) adjustment: u32,
+    pub(crate) construction: u32,
 }
 
 /// The facts of a class of elements.
@@ -395,7 +395,7 @@ fn mathml_element_facts(element: Element<'_>) -> Facts {
     }
 }
 
-fn kind_facts(element: Element<'_>) -> Facts {
+pub(crate) fn kind_facts(element: Element<'_>) -> Facts {
     let class_facts = &ELEMENT_KIND_FACTS[element.node().class_id().index()];
     let Some(by_name) = class_facts.by_name else {
         return class_facts.facts;

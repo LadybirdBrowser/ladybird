@@ -1411,6 +1411,10 @@ impl NodeCore {
         self.style_node_id.get()
     }
 
+    pub(crate) fn set_style_node_id(&self, node: Option<StyleNodeID>) {
+        self.style_node_id.0.set(node.map_or(0, StyleNodeID::raw));
+    }
+
     /// Whether the node has a layout box, as DOM::Node::has_layout_box() reads it.
     #[inline(always)]
     pub(crate) fn has_layout_box(&self) -> bool {
@@ -1611,10 +1615,6 @@ impl NodeCore {
 impl NodeCore {
     pub(crate) fn set_has_registered_observers_for_test(&self) {
         self.flags.set(self.flags.get() | NODE_HAS_REGISTERED_OBSERVERS);
-    }
-
-    pub(crate) fn set_style_node_id_for_test(&self, node: Option<StyleNodeID>) {
-        self.style_node_id.0.set(node.map_or(0, StyleNodeID::raw));
     }
 
     pub(crate) fn set_document_for_test(&self, document: NodePointer) {

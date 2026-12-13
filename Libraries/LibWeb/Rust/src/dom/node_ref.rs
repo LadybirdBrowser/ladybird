@@ -659,6 +659,14 @@ impl NodeRef {
         self.core().style_node_id()
     }
 
+    pub(crate) fn set_style_node_id(self, style_node: Option<StyleNodeID>) {
+        self.core().set_style_node_id(style_node);
+    }
+
+    pub(crate) fn is_password_input_text(self) -> bool {
+        self.core().is_password_input_text()
+    }
+
     /// Whether the element is in its document's set of elements with rendered text.
     /// https://w3c.github.io/paint-timing/#set-of-elements-with-rendered-text
     #[inline(always)]

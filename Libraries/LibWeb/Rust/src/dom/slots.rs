@@ -274,6 +274,8 @@ pub const SHADOW_ROOT_CLONABLE: u8 = 1 << 4;
 pub const SHADOW_ROOT_SERIALIZABLE: u8 = 1 << 5;
 /// https://dom.spec.whatwg.org/#shadowroot-keep-custom-element-registry-null
 pub const SHADOW_ROOT_KEEP_CUSTOM_ELEMENT_REGISTRY_NULL: u8 = 1 << 6;
+/// Whether the shadow tree takes the style sheets of its document, as the tree an SVG `<use>` clones from it does.
+pub const SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS: u8 = 1 << 7;
 
 /// The values of a shadow root's slot assignment, as C++'s Bindings::SlotAssignmentMode has them.
 /// https://dom.spec.whatwg.org/#shadowroot-slot-assignment
@@ -403,6 +405,11 @@ fn slot_core(slot: &NodeRef) -> &SlotCore {
 #[inline(always)]
 pub(crate) fn delegates_focus(shadow_root: NodeRef) -> bool {
     core_of(&shadow_root).flags() & SHADOW_ROOT_DELEGATES_FOCUS != 0
+}
+
+#[inline(always)]
+pub(crate) fn uses_document_style_sheets(shadow_root: NodeRef) -> bool {
+    core_of(&shadow_root).flags() & SHADOW_ROOT_USES_DOCUMENT_STYLE_SHEETS != 0
 }
 
 /// The number of assigned nodes of `slot`, as they are, without bringing them up to date.

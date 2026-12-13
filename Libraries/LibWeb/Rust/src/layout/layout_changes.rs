@@ -618,12 +618,24 @@ pub extern "C" fn render_state_style_node_changed(
     new: u32,
     generated_for: ak::Span<'_, u8>,
 ) {
-    let generated_for = SmallVec::from_slice(generated_for.as_slice());
-    let new = StyleNodeID::from_raw(new);
+    style_node_changed(
+        host,
+        StyleNodeID::from_raw(old),
+        StyleNodeID::from_raw(new),
+        generated_for.as_slice(),
+    );
+}
+
+pub(crate) fn style_node_changed(
+    host: &DocumentHost,
+    old: Option<StyleNodeID>,
+    new: Option<StyleNodeID>,
+    generated_for: &[u8],
+) {
     let change = LayoutChange::StyleNodeChanged {
-        old: StyleNodeID::from_raw(old),
+        old,
         new,
-        generated_for,
+        generated_for: SmallVec::from_slice(generated_for),
     };
     queue(host, change);
     if let Some(new) = new {
