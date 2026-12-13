@@ -975,6 +975,10 @@ impl ExtensionRegistry {
     }
 
     /// The directory that keeps the storage of the extension with the UUID, if the registry keeps its UUIDs in a file.
+    pub fn ownership(&self) -> ProfileOwnership {
+        self.ownership
+    }
+
     pub fn storage_directory(&self, uuid: &str) -> Option<PathBuf> {
         self.storage_root.as_ref().map(|root| root.join(uuid))
     }
