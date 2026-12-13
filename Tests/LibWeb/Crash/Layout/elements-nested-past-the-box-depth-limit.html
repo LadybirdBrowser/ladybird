@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<body>
+<script>
+    const depth = 10000;
+    const chains = [
+        ["div", ""],
+        ["span", ""],
+        ["span", "display: inline-block"],
+        ["div", "display: flex"],
+        ["div", "display: grid"],
+        ["div", "display: table-cell"],
+        ["button", ""],
+        ["div", "columns: 2"],
+    ];
+    for (const [tagName, style] of chains) {
+        const root = document.createElement("div");
+        let deepest = root;
+        for (let level = 0; level < depth; ++level) {
+            const element = document.createElement(tagName);
+            element.style.cssText = style;
+            deepest = deepest.appendChild(element);
+        }
+        deepest.textContent = "leaf";
+        document.body.appendChild(root);
+        document.body.offsetHeight;
+        root.remove();
+    }
+
+    const svg = document.body.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "svg"));
+    let deepestGroup = svg;
+    for (let level = 0; level < depth; ++level)
+        deepestGroup = deepestGroup.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "g"));
+    deepestGroup.appendChild(document.createElementNS("http://www.w3.org/2000/svg", "rect"));
+    document.body.offsetHeight;
+    svg.remove();
+</script>
+</body>

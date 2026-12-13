@@ -1,0 +1,8 @@
+Built: deepest level with a box 596, matches a full rebuild: true
+Level 100 with display: contents: deepest level with a box 597, matches a full rebuild: true
+Level 100 with a box: deepest level with a box 596, matches a full rebuild: true
+Level 200 wrapped in another element: deepest level with a box 595, matches a full rebuild: true
+Level 200 unwrapped: deepest level with a box 596, matches a full rebuild: true
+Text beside level 300: deepest level with a box 596, matches a full rebuild: true
+Level 50 with display: none: deepest level with a box 49, matches a full rebuild: true
+Level 50 shown: deepest level with a box 596, matches a full rebuild: true

@@ -797,6 +797,7 @@ pub(crate) struct PlanTree {
     row_count: usize,
     /// The boxes whose child lists the walk is in, innermost last, each with what it gives its children.
     open_parents: Vec<(NodeSlotId, ChildrenDerivation, u32, u32)>,
+    open_element_boxes: u32,
     /// What the box the walk placed a child in last, while that is no box whose child list it is in, gives its
     /// children: an anonymous wrapper the walk appends one text or inline box after another to.
     edge_derivation: Option<(NodeSlotId, ChildrenDerivation)>,
@@ -859,6 +860,7 @@ impl PlanTree {
             math_layout_kinds: Default::default(),
             row_count: 0,
             open_parents: Vec::new(),
+            open_element_boxes: 0,
             edge_derivation: None,
             pre_order_name: 0,
             pre_order_rows: 0,
@@ -1226,11 +1228,21 @@ impl PlanTree {
         *facts |= box_fact::OPEN_PARENT;
         self.open_parents
             .push((parent, derivation, position as u32, offset as u32));
+        if !self.node(parent).has_flag(NodeFlag::Anonymous) {
+            self.open_element_boxes += 1;
+        }
     }
 
     pub(crate) fn close_parent(&mut self) {
-        let (_, _, position, offset) = self.open_parents.pop().expect("the walk closes a child list it opened");
+        let (parent, _, position, offset) = self.open_parents.pop().expect("the walk closes a child list it opened");
         *self.chunks[position as usize].facts_mut(offset as usize) &= !box_fact::OPEN_PARENT;
+        if !self.node(parent).has_flag(NodeFlag::Anonymous) {
+            self.open_element_boxes -= 1;
+        }
+    }
+
+    pub(crate) fn open_element_boxes(&self) -> u32 {
+        self.open_element_boxes
     }
 
     /// Forgets what [`Self::edge_derivation`] says `slot` gives its children, as `slot` changes.
