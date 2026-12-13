@@ -2008,6 +2008,7 @@ dependencies = [
  "ladybird_build_support",
  "libc",
  "libcrypto_rust",
+ "liburl_rust",
  "rustc-demangle",
 ]
 
