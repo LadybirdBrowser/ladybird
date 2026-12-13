@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        width: 100px;
+        transition: all 1s linear;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        void style.width;
+        target.style.width = "200px";
+        const [width] = target.getAnimations();
+        width.currentTime = 500;
+        target.style.opacity = "0.5";
+        const transitions = target.getAnimations();
+        println(`Kept width transition: ${transitions.includes(width)}`);
+        println(transitions.map(animation => animation.transitionProperty).sort().join(", "));
+        for (const transition of transitions)
+            transition.currentTime = 500;
+        println(`Width: ${style.width}, opacity: ${style.opacity}`);
+    });
+</script>

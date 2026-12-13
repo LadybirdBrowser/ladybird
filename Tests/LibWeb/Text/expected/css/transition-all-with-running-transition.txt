@@ -1,0 +1,3 @@
+Kept width transition: true
+opacity, width
+Width: 150px, opacity: 0.75
