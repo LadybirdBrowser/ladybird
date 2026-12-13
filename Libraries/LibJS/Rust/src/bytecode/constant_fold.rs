@@ -15,6 +15,7 @@ use libjs_abi::value as nan_box;
 
 use crate::ast::BinaryOp;
 use crate::ast::UnaryOp;
+use crate::parser::literals::parse_bigint;
 use crate::utf16::Utf16StringBuilder;
 use crate::utf16::Utf16View;
 use ak::Utf16String;
@@ -35,22 +36,6 @@ pub fn constant_to_boolean(value: &ConstantValue) -> Option<bool> {
         ConstantValue::BigInt(s) => parse_bigint(s).map(|bi| bi != num_bigint::BigInt::ZERO),
         ConstantValue::WellKnownSymbol(_) | ConstantValue::AbstractOperation(_) => None,
     }
-}
-
-/// Parse a BigInt string to an arbitrary-precision BigInt.
-/// Handles decimal, 0b binary, 0o octal, and 0x hex prefixes.
-pub fn parse_bigint(s: &str) -> Option<num_bigint::BigInt> {
-    use num_bigint::BigInt;
-    if s.len() > 2 {
-        let (prefix, rest) = s.split_at(2);
-        match prefix {
-            "0b" | "0B" => return BigInt::parse_bytes(rest.as_bytes(), 2),
-            "0o" | "0O" => return BigInt::parse_bytes(rest.as_bytes(), 8),
-            "0x" | "0X" => return BigInt::parse_bytes(rest.as_bytes(), 16),
-            _ => {}
-        }
-    }
-    s.parse::<BigInt>().ok()
 }
 
 /// JS ToInt32 conversion (ECMA-262 7.1.6).

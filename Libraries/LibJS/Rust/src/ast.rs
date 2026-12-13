@@ -20,6 +20,7 @@ use crate::parser::OuterResolutions;
 use crate::parser::ScriptData;
 use crate::parser::literals;
 use crate::parser::literals::EscapeMode;
+use crate::parser::literals::StringLiteralText;
 use crate::u32_from_usize;
 use crate::utf16::Utf16StringBuilder;
 use crate::utf16::Utf16View;
@@ -482,14 +483,29 @@ impl SyntaxTree<'_> {
         self.source_units(self.pos(node) + 1, self.a(node) - 1)
     }
 
-    fn string_value(&self, node: u32) -> Utf16String {
-        literals::process_escape_sequences_impl(self.string_units(node), EscapeMode::StringLiteral).value
+    pub(crate) fn string_literal_text(&self, node: u32) -> StringLiteralText<'_> {
+        literals::string_literal_text(self.string_units(node))
     }
 
-    fn is_proto_key(&self, key: u32) -> bool {
+    /// The text of a non-computed property key. An identifier here refers to no binding.
+    pub(crate) fn fixed_key_text(&self, key: u32) -> StringLiteralText<'_> {
         match self.tag(key) {
-            tag::IDENT => self.a(key) == N_PROTO,
-            tag::STR => literals::string_literal_text(self.string_units(key)).view() == "__proto__",
+            tag::IDENT | tag::IDENT_KEY => StringLiteralText::Source(self.name_text(Name(self.a(key)))),
+            tag::STR | tag::STR_KEY => self.string_literal_text(key),
+            tag::NUM | tag::NUM_KEY => StringLiteralText::Processed(crate::host::js_number_to_utf16(
+                literals::parse_numeric_value(self.source_units(self.pos(key), self.a(key))),
+            )),
+            tag::BIGINT => StringLiteralText::Processed(literals::bigint_property_key(
+                self.source_units(self.pos(key), self.a(key)),
+            )),
+            other => unreachable!("invalid property key tag {other}"),
+        }
+    }
+
+    pub(crate) fn is_proto_key(&self, key: u32) -> bool {
+        match self.tag(key) {
+            tag::IDENT | tag::IDENT_KEY => self.a(key) == N_PROTO,
+            tag::STR | tag::STR_KEY => self.string_literal_text(key).view() == "__proto__",
             _ => false,
         }
     }
@@ -568,7 +584,7 @@ impl SyntaxTree<'_> {
             }
         }
         ModuleRequest {
-            module_specifier: self.string_value(source),
+            module_specifier: self.string_literal_text(source).into_string(),
             attributes,
         }
     }
@@ -1294,21 +1310,7 @@ pub struct PropertyKey<'a> {
 
 impl PropertyKey<'_> {
     pub fn text(&self) -> Utf16String {
-        let tree = self.tree;
-        let key = self.node;
-        match tree.tag(key) {
-            tag::IDENT => tree.name_text(Name(tree.a(key))).into(),
-            tag::STR => tree.string_value(key),
-            tag::NUM => crate::host::js_number_to_utf16(literals::parse_numeric_value(
-                tree.source_units(tree.pos(key), tree.a(key)),
-            )),
-            _ => {
-                let literal = tree.source_units(tree.pos(key), tree.a(key)).to_utf8();
-                let value = crate::bytecode::constant_fold::parse_bigint(literal.trim_end_matches('n'))
-                    .expect("the lexer only accepts valid BigInts");
-                Utf16String::from_utf8(&value.to_string())
-            }
-        }
+        self.tree.fixed_key_text(self.node).into_string()
     }
 
     pub fn range(&self) -> SourceRange {

@@ -30,7 +30,6 @@ use libjs_parser::columns::NONE;
 use libjs_parser::columns::function_flag;
 use libjs_parser::columns::tag;
 use libjs_parser::token::N_ARGUMENTS;
-use libjs_parser::token::N_PROTO;
 
 use super::context::Generator;
 use super::nodes::*;
@@ -207,7 +206,7 @@ impl Generator<'_> {
                 }
                 tag::NUM => self.value_of_number(tree.number_value(node)),
                 tag::STR => {
-                    let operand = match tree.string_literal_text(node) {
+                    let operand = match tree.string_literal_text(node.0) {
                         StringLiteralText::Source(text) => self.add_constant_string_view(text),
                         StringLiteralText::Processed(value) => self.context.constants.add_string(value),
                     };
@@ -230,8 +229,8 @@ impl Generator<'_> {
                     self.value_of_constant(operand);
                 }
                 tag::REGEX => {
-                    let pattern = tree.source_range_units(positions[row] + 1, a);
-                    let flags = tree.source_range_units(a + 1, b);
+                    let pattern = tree.source_units(positions[row] + 1, a);
+                    let flags = tree.source_units(a + 1, b);
                     let source_index = self.intern_string_text(pattern);
                     let flags_index = self.intern_string_text(flags);
                     self.value_of_regular_expression(source_index, flags_index);
@@ -307,7 +306,7 @@ impl Generator<'_> {
                 tag::IMPORT_CALL => self.import_call(b != 0),
                 tag::DEBUGGER => self.put(op::Debugger {}),
                 tag::BIGINT => {
-                    let literal = tree.source_range_units(positions[row], a);
+                    let literal = tree.source_units(positions[row], a);
                     let digits = crate::ast::bigint_literal_digits(literal);
                     self.value_of_bigint(ascii_code_units_to_string(digits).expect("the digits of a BigInt are ASCII"));
                 }
@@ -518,7 +517,7 @@ impl Generator<'_> {
             self.value_of_function_with_text_name(function_row, None, Some(object));
             return;
         }
-        let text = tree.fixed_key_text(key);
+        let text = tree.fixed_key_text(key.0);
         let name = match method_tag {
             tag::GETTER | tag::SETTER => {
                 let mut prefixed = crate::utf16::Utf16StringBuilder::new();
@@ -538,7 +537,7 @@ impl Generator<'_> {
     fn sweep_object_property(&mut self, property_tag: u8, key: NodeId, value: u32) {
         let tree = self.tree;
         let is_data_property = property_tag == tag::PROPERTY;
-        if is_data_property && is_proto_key(tree, key) {
+        if is_data_property && tree.is_proto_key(key.0) {
             self.object_prototype_property();
             return;
         }
@@ -547,7 +546,7 @@ impl Generator<'_> {
         let property_key = match tree.node_tag(key) {
             tag::IDENT_KEY => self.intern_property_key(Name(tree.node_a(key))),
             tag::STR_KEY => {
-                let text = tree.string_literal_text(key);
+                let text = tree.string_literal_text(key.0);
                 self.intern_property_key_text(text.view())
             }
             tag::NUM_KEY => return self.object_number_property(tree.number_value(key), kind),
@@ -617,15 +616,14 @@ impl Generator<'_> {
             {
                 Some(self.intern_identifier(Name(tree.node_a(NodeId(mark_row as u32 - 1)))))
             }
-            tag::IDENT_KEY if next == tag::PROPERTY && is_proto_key(tree, mark_node) => None,
+            tag::IDENT_KEY | tag::STR_KEY if next == tag::PROPERTY && tree.is_proto_key(mark_node.0) => None,
             tag::IDENT_TARGET | tag::IDENT_DECLARATION | tag::IDENT_KEY
                 if next == tag::DECLARATOR || next == tag::ASSIGN_BASE || next == tag::PROPERTY =>
             {
                 Some(self.intern_identifier(Name(tree.node_a(mark_node))))
             }
-            tag::STR_KEY if next == tag::PROPERTY && is_proto_key(tree, mark_node) => None,
             tag::STR_KEY | tag::NUM_KEY if next == tag::PROPERTY => {
-                let text = tree.fixed_key_text(mark_node);
+                let text = tree.fixed_key_text(mark_node.0);
                 Some(self.intern_identifier_text(text.view()))
             }
             _ => None,
@@ -645,15 +643,6 @@ fn is_called_right_away(tree: &SyntaxTree<'_>, row: usize) -> bool {
             let name = tree.name_text(Name(tree.ast.b[next]));
             name == utf16!("call") || name == utf16!("apply")
         }
-        _ => false,
-    }
-}
-
-/// Whether `key` of a property is what makes a property set the prototype.
-fn is_proto_key(tree: &SyntaxTree<'_>, key: NodeId) -> bool {
-    match tree.node_tag(key) {
-        tag::IDENT_KEY => tree.node_a(key) == N_PROTO,
-        tag::STR_KEY => tree.string_literal_text(key).view() == crate::utf16::Utf16View::Ascii(b"__proto__"),
         _ => false,
     }
 }
