@@ -68,6 +68,8 @@ public:
     void ensure_connection(URL::URL const&, RequestServer::CacheLevel);
     // Calls back with no addresses when the lookup fails or a proxy is configured.
     void resolve_host(ByteString const& host, Function<void(Vector<ByteString>)> on_resolved);
+    // Answers each host lookup that waits for an answer with no addresses, as for a client that is being replaced.
+    void fail_host_lookups();
     void look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer);
     int request_server_client_id() const { return m_request_server_client_id; }
 
