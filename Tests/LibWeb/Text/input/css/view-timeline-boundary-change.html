@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes widen {
+        from { width: 50px; }
+        to { width: 100px; }
+    }
+    #scroller { height: 100px; overflow: hidden; }
+    #subject {
+        height: 100px;
+        width: 20px;
+        animation: widen linear;
+        animation-timeline: view();
+        animation-range-end: 50%;
+    }
+</style>
+<div id="scroller">
+    <div style="height: 200px"></div>
+    <div id="subject"><div id="delayed" style="width: 20px"></div></div>
+    <div id="tail"></div>
+</div>
+<script>
+    promiseTest(async () => {
+        const timeline = subject.getAnimations()[0].timeline;
+        const animation = delayed.animate({ width: ["50px", "100px"] }, {
+            timeline,
+            duration: 1000,
+            endDelay: 1000,
+        });
+        scroller.scrollTop = 200;
+        for (const height of [0, 100, 0]) {
+            tail.style.height = height + "px";
+            await animationFrame();
+            await animationFrame();
+            println(`tail ${height}, scroll ${scroller.scrollTop}, widths ${subject.offsetWidth}, ${delayed.offsetWidth} (${animation.playState})`);
+        }
+    });
+</script>

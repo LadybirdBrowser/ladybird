@@ -1502,7 +1502,7 @@ impl Procedures<'_> {
 
     /// Updates the animation as its timeline's current time was updated.
     /// https://drafts.csswg.org/web-animations-1/#animation-frame-loop
-    pub(crate) fn update(&mut self) {
+    pub(crate) fn update(&mut self, boundary_changed: bool) {
         let timeline = self.timeline.expect("an animation updates as its timeline does");
 
         // https://drafts.csswg.org/scroll-animations-1/#event-loop
@@ -1519,15 +1519,23 @@ impl Procedures<'_> {
         //     timeline changes.
         let was_finished = self.playback().is_finished;
         if !was_finished || !is_monotonically_increasing {
+            let previous_time = timeline
+                .is_progress_based
+                .then(|| self.animation.borrow().previous_current_time);
             self.update_finished_state(DidSeek::No, SynchronouslyNotify::Yes, Invalidate::No, None);
             if self.play_state() == AnimationPlayState::Running && self.animation.borrow().effect().is_some() {
                 let output_is_constant_before_active_start = !self.pending()
                     && self.effect_phase() == Some(AnimationEffectPhase::Before)
                     && is_monotonically_increasing
                     && self.playback_rate() > 0.0;
-                let invalidate = !self.pending() && !output_is_constant_before_active_start;
+                let unchanged_progress = !was_finished
+                    && !boundary_changed
+                    && previous_time.is_some_and(|time| time == self.animation.borrow().previous_current_time);
+                let invalidate = !self.pending() && !output_is_constant_before_active_start && !unchanged_progress;
                 self.emit(HostEffectKind::InvalidateUnlessThrottled { invalidate });
-            } else if self.playback().is_finished != was_finished && self.animation.borrow().effect().is_some() {
+            } else if (self.playback().is_finished != was_finished || boundary_changed)
+                && self.animation.borrow().effect().is_some()
+            {
                 self.emit(HostEffectKind::InvalidateEffect { changes_plan: false });
             }
         }

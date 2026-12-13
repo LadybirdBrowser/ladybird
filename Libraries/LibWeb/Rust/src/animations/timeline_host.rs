@@ -15,7 +15,7 @@ use super::procedures::update_leaves_animation_as_it_is;
 use super::rendering_trace::note_rendering_trace_event;
 use super::throttling::can_skip_per_frame_animation_tick;
 use super::timeline::{ScrollTimelineBoxes, TimelineCell, TimelineHandle, TimelineKind, TimelineUpdate};
-use super::timing::TimeValue;
+use super::timing::{TimeValue, is_at_timeline_boundary};
 use crate::css::style::tree::StyleNodeID;
 use crate::layout::node_data::NodeSlotId;
 use crate::render_state::{BegunRead, DocumentHost};
@@ -120,7 +120,7 @@ extern "C" fn perform_nothing(_: &super::ffi::FfiHostEffect) {
 
 /// https://drafts.csswg.org/web-animations-1/#animation-frame-loop
 /// Updates the animations associated with `timeline` as its current time changed.
-fn update_associated_animations(timeline: &TimelineCell, host: &TimelineUpdateHost<'_>) {
+fn update_associated_animations(timeline: &TimelineCell, host: &TimelineUpdateHost<'_>, boundary_changed: bool) {
     // Note: Due to the hierarchical nature of the timing model, updating the current time of a timeline also involves:
     // - Updating the current time of any animations associated with the timeline.
     // - Running the update an animation's finished state procedure for any animations whose current time has been
@@ -141,7 +141,9 @@ fn update_associated_animations(timeline: &TimelineCell, host: &TimelineUpdateHo
     for animation in &animations {
         let is_associated = timeline.associated_animations().borrow().contains(animation);
         if is_associated {
-            run_procedure(animation, host.perform, |procedures| procedures.update());
+            run_procedure(animation, host.perform, |procedures| {
+                procedures.update(boundary_changed);
+            });
         }
         if !is_associated || update_leaves_animation_as_it_is(animation) {
             timeline.animations_needing_update().borrow_mut().remove(animation);
@@ -182,6 +184,7 @@ unsafe extern "C" fn update_from_boxes(context: *mut c_void, boxes: &FfiScrollTi
         }
         _ => (None, None),
     };
+    let previous_sample = subject.is_some().then(|| timeline.sample());
     update.updated = timeline.update_current_time(
         TimelineUpdate::Layout {
             scroller: scroller.as_ref(),
@@ -190,7 +193,14 @@ unsafe extern "C" fn update_from_boxes(context: *mut c_void, boxes: &FfiScrollTi
         },
         update.task_generation,
         update.only_if_stale,
-        || update_associated_animations(timeline, update.host),
+        || {
+            let boundary_changed = previous_sample.is_some_and(|previous| {
+                let current = timeline.sample();
+                previous.current_time == current.current_time
+                    && is_at_timeline_boundary(Some(&previous)) != is_at_timeline_boundary(Some(&current))
+            });
+            update_associated_animations(timeline, update.host, boundary_changed);
+        },
     );
 }
 
@@ -242,7 +252,7 @@ pub(crate) fn update_current_time(
     }
     let task_generation = document_clock(timeline.document()).task_generation;
     timeline.update_current_time(TimelineUpdate::Timestamp(timestamp), task_generation, false, || {
-        update_associated_animations(timeline, host);
+        update_associated_animations(timeline, host, false);
     })
 }
 
@@ -324,7 +334,7 @@ pub(crate) fn set_internal_time(
     let task_generation = document_clock(timeline.document()).task_generation;
     let host = TimelineUpdateHost { keep_alive, perform };
     timeline.set_internal_time(time, for_observation, task_generation, || {
-        update_associated_animations(timeline, &host);
+        update_associated_animations(timeline, &host, false);
     });
 }
 
