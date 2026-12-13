@@ -2553,8 +2553,14 @@ impl SelectorArena {
                     if component.bits.has(ASCII_LOWERCASE)
                         && matches!(component.bits.namespace(), NamespaceType::Default | NamespaceType::None) =>
                 {
-                    let name = self.attributes[component.data as usize].name.local;
-                    bloom | dispatch_bloom_bit(DispatchKey::AttributeName(name))
+                    let attribute = &self.attributes[component.data as usize];
+                    let name = attribute.name.local;
+                    let bloom = bloom | dispatch_bloom_bit(DispatchKey::AttributeName(name));
+                    if attribute_operator(component.bits.pseudo() & 0b111) == AttributeMatchType::ExactValue {
+                        let value = crate::css::css_tokenizer::TokenizerInput::Utf16(self.text(attribute.text));
+                        return bloom | crate::css::style::index::attribute_value_bloom(name, Some(value));
+                    }
+                    bloom
                 }
                 ComponentKind::PseudoClass => {
                     match crate::css::style::component_matching::state_tested_by(pseudo_class_from_ffi(

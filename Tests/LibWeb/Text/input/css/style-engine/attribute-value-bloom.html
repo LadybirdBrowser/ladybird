@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style id="rules"></style>
+<div id="parent" data-mode="AλZ" data-empty=""><span></span></div>
+<input type="ChEcKbOx">
+<script>
+    test(() => {
+        const parentElement = document.querySelector("#parent");
+        const child = parentElement.firstElementChild;
+        const input = document.querySelector("input");
+        const report = () => println([parentElement, child, input].map(element => getComputedStyle(element).order).join(" "));
+
+        // Publish the attributes before any rule needs their values.
+        report();
+        document.querySelector("#rules").textContent = `
+            [data-mode="aλz" i][data-empty=""] { order: 1 }
+            [data-mode="AλZ"] > span { order: 2 }
+            input[type="checkbox"] { order: 3 }
+        `;
+        report();
+        parentElement.setAttribute("data-mode", "aλz");
+        report();
+        parentElement.setAttribute("data-mode", "aμz");
+        input.type = "text";
+        report();
+        parentElement.setAttribute("data-mode", "AλZ");
+        parentElement.setAttribute("data-empty", "x");
+        input.type = "checkbox";
+        report();
+    });
+</script>
