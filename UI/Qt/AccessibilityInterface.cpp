@@ -617,7 +617,12 @@ QAccessible::Role AccessibilityInterface::map_role() const
 
 QAccessible::Role AccessibilityInterface::role() const
 {
-    return map_role();
+    auto role = map_role();
+#if defined(Q_OS_WIN)
+    if (role == QAccessible::Section || role == QAccessible::Footer || role == QAccessible::Form || role == QAccessible::Row)
+        return QAccessible::Grouping;
+#endif
+    return role;
 }
 
 QAccessible::State AccessibilityInterface::state() const
