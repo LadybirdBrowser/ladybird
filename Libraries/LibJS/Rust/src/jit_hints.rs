@@ -316,14 +316,27 @@ where
             || (self.compiled() && (self.compile_after() < threshold || self.megamorphic_caches != 0))
     }
 
-    /// Whether the hint can be the one of a function where `is_site(pc, kind)` tells whether its code can exit at
-    /// `(pc, kind)`, and which has `property_lookup_cache_count` property lookup caches. A key finds the hint of
-    /// another function that has the same tag in the same set, about once in 2^24 lookups per hint of the set.
-    pub fn fits(&self, is_site: impl Fn(u32, u8) -> bool, property_lookup_cache_count: usize) -> bool {
-        self.exit_sites().all(|(pc, kind)| is_site(pc, kind))
-            && self
-                .megamorphic_caches()
-                .all(|index| index < property_lookup_cache_count)
+    /// Whether this hint fits the function's bytecode and property lookup caches. A key can find the
+    /// hint of another function with the same tag in the same set, about once in 2^24 lookups per hint.
+    pub fn fits(&self, bytecode: &[u8], is_exit_kind: impl Fn(u8) -> bool, property_lookup_cache_count: usize) -> bool {
+        if self
+            .megamorphic_caches()
+            .any(|index| index >= property_lookup_cache_count)
+        {
+            return false;
+        }
+        // Keep the hint itself in recency order. Sorting just its offsets lets us check all the
+        // instruction boundaries in one forward walk, including when several exits share a PC.
+        let mut offsets = [0; N];
+        let mut count = 0;
+        for (pc, kind) in self.exit_sites() {
+            if !is_exit_kind(kind) {
+                return false;
+            }
+            offsets[count] = pc;
+            count += 1;
+        }
+        are_instruction_starts(bytecode, &mut offsets[..count])
     }
 }
 
@@ -409,19 +422,26 @@ impl RefusalReason {
     }
 }
 
-/// Whether an instruction of `bytecode` starts at `pc`.
-pub fn is_instruction_start(bytecode: &[u8], pc: u32) -> bool {
-    let Ok(pc) = usize::try_from(pc) else {
-        return false;
-    };
+/// Whether instructions of `bytecode` start at all the given offsets. Sorts the offsets in place.
+pub(crate) fn are_instruction_starts(bytecode: &[u8], offsets: &mut [u32]) -> bool {
+    offsets.sort_unstable();
     let mut at = 0;
-    while at < pc && at < bytecode.len() {
-        match instruction_length_from_bytes(bytecode[at], bytecode, at) {
-            Ok(length) if length > 0 => at += length,
-            _ => return false,
+    for &pc in offsets.iter() {
+        let pc = pc as usize;
+        if pc >= bytecode.len() {
+            return false;
+        }
+        while at < pc {
+            match instruction_length_from_bytes(bytecode[at], bytecode, at) {
+                Ok(length) if length > 0 => at += length,
+                _ => return false,
+            }
+        }
+        if at != pc {
+            return false;
         }
     }
-    at == pc && pc < bytecode.len()
+    true
 }
 
 pub const JIT_HINT_TABLE_ENTRIES: usize = 8192;
@@ -1207,13 +1227,14 @@ mod tests {
     #[test]
     fn a_hint_of_another_function_does_not_fit() {
         let mut hint = JitHint::new(1);
-        hint.add_exit_site(12, 7);
+        hint.add_exit_site(0, 7);
         hint.note_megamorphic_cache(3);
-        let sites_of_function = |pc: u32, kind: u8| (pc, kind) == (12, 7);
-        assert!(hint.fits(sites_of_function, 4));
-        assert!(!hint.fits(|pc, _| pc < 10, 4), "a function without the exit site");
+        let known_kind = |kind| kind == 7;
+        assert!(hint.fits(&[0], known_kind, 4));
+        assert!(!hint.fits(&[], known_kind, 4), "a function without the exit site");
+        assert!(!hint.fits(&[0], |_| false, 4), "an unknown exit kind");
         assert!(
-            !hint.fits(sites_of_function, 3),
+            !hint.fits(&[0], known_kind, 3),
             "a function without the megamorphic cache"
         );
     }

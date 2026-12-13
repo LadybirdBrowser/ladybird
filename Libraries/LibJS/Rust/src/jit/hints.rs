@@ -44,7 +44,7 @@ use crate::bytecode::executable::{Executable, PropertyLookupCache, PropertyLooku
 use crate::bytecode::feedback::{ExecutableFeedback, call_feedback_flags, keyed_feedback_bits, tier_up_costs};
 use crate::interpreter::vm::Vm;
 use crate::jit::InterpreterTier;
-use crate::jit_hints::{self, JitHint, MAX_MEGAMORPHIC_CACHES, RefusalReason, function_key, is_instruction_start};
+use crate::jit_hints::{self, JitHint, MAX_MEGAMORPHIC_CACHES, RefusalReason, function_key};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 
@@ -256,7 +256,8 @@ fn start(vm: &Vm, executable: &Executable, shared_data: &SharedFunctionInstanceD
 fn fits(executable: &Executable, stored: &JitHint) -> bool {
     let bytecode = executable.bytecode();
     stored.fits(
-        |pc, kind| exit_kind_from_portable(kind).is_some() && is_instruction_start(bytecode, pc),
+        bytecode,
+        |kind| exit_kind_from_portable(kind).is_some(),
         executable.property_lookup_caches().len(),
     )
 }
