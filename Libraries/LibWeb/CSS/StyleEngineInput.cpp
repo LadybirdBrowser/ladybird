@@ -129,13 +129,6 @@ TreeScopeID style_engine_tree_scope_for(DOM::Node& document_or_shadow_root)
     return tree_scope_of(document_or_shadow_root);
 }
 
-static void record_feature(
-    DOM::Element&,
-    StyleEngineFFI::FfiFeatureKind,
-    StyleAtomID name_atom,
-    StyleEngineFFI::FfiFeatureValueKind new_kind,
-    StyleAtomID new_atom);
-
 // How many nodes ahead a loop over a big list of nodes asks for their memory.
 static constexpr size_t nodes_ahead = 8;
 
@@ -900,7 +893,7 @@ void record_element_language_and_directionality(DOM::Element& element)
         language.has_value() ? style_engine->intern_text_atom(*language).value() : 0,
         StyleEngineFFI::ffi_utf16_view(language.value_or({})));
 
-    record_element_directionality(element);
+    StyleEngineFFI::style_engine_record_element_directionality(&element);
 
     // Reading the tag caches it, and this can run while the element is still being built - an XML
     // parser sets attributes after insertion, so the tag read here may not be the one it ends up
@@ -908,16 +901,6 @@ void record_element_language_and_directionality(DOM::Element& element)
     // fact is not wrong for having been early: what a `:lang()` rule is routed by is that the tag
     // moved, and the move to its real value is published like any other.
     element.invalidate_lang_value();
-}
-
-void record_element_directionality(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    auto const directionality = element.directionality() == DOM::Element::Directionality::Rtl ? u"rtl"sv : u"ltr"sv;
-    StyleEngineFFI::style_engine_set_element_directionality(style_engine->host(), element.style_node_id(), style_engine->intern_text_atom(directionality));
 }
 
 void record_element_custom_states_changed(DOM::Element& element)
@@ -937,28 +920,15 @@ void record_element_custom_states_changed(DOM::Element& element)
 
 void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& changing_child, bool counted_before, bool counts_after)
 {
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
+    if (counted_before == counts_after || element.style_node_id() == no_style_node)
         return;
-
     // The engine reads an element's element children from its tree, so what it holds here is whether the element has
     // text: an element child that comes or goes beside the text leaves it as it is.
-    auto has_other_text = false;
     for (GC::Ptr<DOM::Node const> child = element.first_child(); child; child = child->next_sibling()) {
-        if (GC::Ptr<DOM::Text const> text = as_if<DOM::Text>(*child); text && child.ptr() != &changing_child && !text->data().is_empty()) {
-            has_other_text = true;
-            break;
-        }
+        if (GC::Ptr<DOM::Text const> text = as_if<DOM::Text>(*child); text && child.ptr() != &changing_child && !text->data().is_empty())
+            return;
     }
-    auto was_empty = !has_other_text && !counted_before;
-    auto is_empty = !has_other_text && !counts_after;
-    if (was_empty == is_empty)
-        return;
-
-    auto kind_of = [](bool empty) {
-        return empty ? StyleEngineFFI::FfiFeatureValueKind::Present : StyleEngineFFI::FfiFeatureValueKind::Absent;
-    };
-    record_feature(element, StyleEngineFFI::FfiFeatureKind::Emptiness, 0, kind_of(is_empty), 0);
+    StyleEngineFFI::style_engine_record_element_emptiness(&element, !counts_after);
 }
 
 // An element can arrive with a style attribute already written, so this is published on arrival as
@@ -1835,27 +1805,6 @@ void record_element_state_changed(DOM::Element& element, PseudoClass pseudo_clas
     if (!fact.has_value())
         return;
     StyleEngineFFI::style_engine_record_element_state_changed(&element, *fact, new_value);
-}
-
-static void record_feature(
-    DOM::Element& element,
-    StyleEngineFFI::FfiFeatureKind kind,
-    StyleAtomID name_atom,
-    StyleEngineFFI::FfiFeatureValueKind new_kind,
-    StyleAtomID new_atom)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    style_engine->record_local_feature_delta(
-        {
-            .node = element.style_node_id().value(),
-            .feature_kind = kind,
-            .name_atom = name_atom.value(),
-            .new_kind = new_kind,
-            .new_atom = new_atom.value(),
-        });
 }
 
 void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> const& new_value)

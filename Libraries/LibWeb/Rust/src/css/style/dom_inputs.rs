@@ -23,10 +23,12 @@ use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
+use crate::dom::hooks::DIRECTIONALITY_RTL;
 use crate::dom::node::Node;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{FlyStringField, StringField};
+use crate::html::directionality;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 
@@ -371,6 +373,89 @@ pub(crate) fn record_element_state_changed(element: NodeRef, fact: FfiStateFact,
         fact,
         new_value,
     });
+}
+
+/// Stages whether `element` is now `:empty`, where `changing_child` went from counting towards its text as
+/// `counted_before` says to counting as `counts_after` says. The engine reads an element's element children from its
+/// tree, so what it holds here is whether the element has text: an element child that comes or goes beside the text
+/// leaves it as it is.
+pub(crate) fn record_element_emptiness_changed(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    changing_child: NodeRef,
+    counted_before: bool,
+    counts_after: bool,
+) {
+    if element.style_node_id().is_none() || counted_before == counts_after {
+        return;
+    }
+    let has_other_text = std::iter::successors(element.first_child(), |child| child.next_sibling()).any(|child| {
+        child != changing_child
+            && matches!(child.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
+            && !child.read(main_thread).data().is_empty()
+    });
+    if !has_other_text {
+        record_element_emptiness(element, !counts_after);
+    }
+}
+
+/// Stages that `element` is now `:empty` as `is_empty` says.
+pub(crate) fn record_element_emptiness(element: NodeRef, is_empty: bool) {
+    let host = match element.is_connected() {
+        true => element.document_core().style_engine_host(),
+        false => None,
+    };
+    let (Some(host), Some(node)) = (host, element.style_node_id()) else {
+        return;
+    };
+    if element
+        .element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING != 0)
+    {
+        return;
+    }
+    let memo = host.engine_memo();
+    memo.arrivals
+        .request_frame_for_first_recorded_input(host, element.document(), false);
+    memo.projection
+        .borrow_mut()
+        .writes()
+        .record_ffi_local_feature(&FfiLocalFeatureDelta {
+            node: node.raw(),
+            feature_kind: FfiFeatureKind::Emptiness,
+            name_atom: 0,
+            new_kind: match is_empty {
+                true => FfiFeatureValueKind::Present,
+                false => FfiFeatureValueKind::Absent,
+            },
+            new_atom: 0,
+        });
+}
+
+/// Publishes the directionality `element` now has, where its initial features are published.
+pub(crate) fn record_element_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let host = match element.is_connected() {
+        true => element.document_core().style_engine_host(),
+        false => None,
+    };
+    let published = element
+        .element_core()
+        .is_some_and(|core| core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING == 0);
+    let (Some(host), Some(node), true) = (host, element.style_node_id(), published) else {
+        return;
+    };
+    let name = match directionality::directionality(main_thread, element) {
+        DIRECTIONALITY_RTL => "rtl",
+        _ => "ltr",
+    };
+    let name = ak::Utf16FlyString::from_utf8(name);
+    // SAFETY: The name is live for the call.
+    let atom = unsafe { host_atoms::intern(host, name.raw_identity()) };
+    host.engine_memo()
+        .projection
+        .borrow_mut()
+        .writes()
+        .set_element_directionality(node, atom);
 }
 
 /// Whether the initial features of the element are published, as they say what it is until they are.

@@ -433,8 +433,6 @@ style_boundary! {
     // render owner takes at the host's next barrier (see `pipeline::projection::ProjectionWriter`).
     |host|
     host_writes {
-        set_element_directionality { node: StyleNodeID, directionality: StyleAtomID } =>
-            host.engine_memo().projection.borrow_mut().writes().set_element_directionality(node, directionality);
         set_element_custom_states { node: StyleNodeID, states: Box<[StyleAtomID]> } =>
             host.engine_memo().projection.borrow_mut().writes().set_element_custom_states(node, &states);
         set_element_heading_level { node: StyleNodeID, level: u8 } =>

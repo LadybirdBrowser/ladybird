@@ -29,6 +29,7 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
     CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING, CPP_NODE_STYLE_ARRIVAL_PENDING,
+    NodeType,
 };
 use crate::dom::node_directory;
 use crate::dom::node_ref::NodeRef;
@@ -1318,18 +1319,26 @@ pub unsafe extern "C" fn style_engine_record_shadow_root_connected(shadow_root: 
     identity_of_shadow_root(host, shadow_root);
 }
 
-/// Moves the place of `node`, an element or text node that stayed in the tree, in the DOM child sequence, from under
-/// `old_parent`.
-///
-/// # Safety
-///
-/// `node` and `old_parent` must be live nodes.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_node_moved_in_dom_order(node: &NodeCell, old_parent: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, node) = unsafe { main_thread_and_node(node) };
-    // SAFETY: Guaranteed by the caller.
-    let old_parent = unsafe { NodeRef::from_cell(old_parent, &main_thread) };
+/// Moves the place of `node`, which stayed in the tree and joined the children of `new_parent`, in the DOM child
+/// sequence, from under `old_parent`. A character data node also moves whether the parents it left and joined are
+/// empty.
+pub(crate) fn record_node_moved(main_thread: &MainThread<'_>, node: NodeRef, old_parent: NodeRef, new_parent: NodeRef) {
+    record_node_moved_in_dom_order(main_thread, node, old_parent);
+    let is_text = match node.node_type() {
+        NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE => true,
+        NodeType::COMMENT_NODE | NodeType::PROCESSING_INSTRUCTION_NODE => false,
+        _ => return,
+    };
+    let counts_for_emptiness = is_text && !node.read(main_thread).data().is_empty();
+    if old_parent.is_element() && old_parent.is_connected() {
+        dom_inputs::record_element_emptiness_changed(main_thread, old_parent, node, counts_for_emptiness, false);
+    }
+    if new_parent.is_element() && new_parent.is_connected() {
+        dom_inputs::record_element_emptiness_changed(main_thread, new_parent, node, false, counts_for_emptiness);
+    }
+}
+
+fn record_node_moved_in_dom_order(main_thread: &MainThread<'_>, node: NodeRef, old_parent: NodeRef) {
     if !node.is_connected() {
         return;
     }
@@ -1341,7 +1350,7 @@ pub unsafe extern "C" fn style_engine_record_node_moved_in_dom_order(node: &Node
         parent: old_parent.style_node_id(),
     }));
     ensure_dom_order_parent_identity(host, node.parent());
-    dom_inputs::link_nodes_in_dom_order(host, &main_thread, &[node]);
+    dom_inputs::link_nodes_in_dom_order(host, main_thread, &[node]);
 }
 
 /// See [`identity_of_shadow_root`].
