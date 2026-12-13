@@ -957,7 +957,7 @@ pub unsafe extern "C" fn web_extensions_extension_take_due_alarms(
 pub enum FfiAnswerKind {
     Result,
     Error,
-    SendMessage,
+    DeliverMessage,
     StorageChanged,
     Connect,
     PostPortMessage,
@@ -1040,7 +1040,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
         let (kind, port_id, string) = match answer {
             api::Answer::Result(json) => (FfiAnswerKind::Result, 0, json),
             api::Answer::Error(message) => (FfiAnswerKind::Error, 0, message),
-            api::Answer::SendMessage(json) => (FfiAnswerKind::SendMessage, 0, json),
+            api::Answer::SendMessage(json) => (FfiAnswerKind::DeliverMessage, 0, json),
             api::Answer::StorageChanged(event_arguments) => {
                 (FfiAnswerKind::StorageChanged, 0, event_arguments.unwrap_or_default())
             }
@@ -1939,7 +1939,7 @@ pub enum FfiTabsActionKind {
     Update,
     Remove,
     Reload,
-    SendMessage,
+    DeliverMessage,
     ExecuteScript,
     InsertCss,
     RemoveCss,
@@ -1967,9 +1967,9 @@ pub struct FfiTabMove {
 #[repr(C)]
 pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
-    /// The tab that Update, Reload and SendMessage act on, and that Create copies, or 0.
+    /// The tab that Update, Reload and DeliverMessage act on, and that Create copies, or 0.
     pub tab_id: u64,
-    /// The frame that SendMessage sends to, or -1 for every frame.
+    /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
     /// The URL that Create and Update load, or empty.
     pub url: FfiBytes,
@@ -1983,7 +1983,7 @@ pub struct FfiTabsAction {
     /// The tabs that Remove closes.
     pub tab_ids: *const u64,
     pub tab_id_count: usize,
-    /// The JSON of a Result, the message of an Error, or the JSON of the message that SendMessage sends.
+    /// The JSON of a Result, the message of an Error, or the JSON of the message that DeliverMessage sends.
     pub string: FfiBytes,
     /// The scripts or the style sheets of ExecuteScript, InsertCss and RemoveCss, and the frames that they go into,
     /// see tabs::Injection.
@@ -2349,7 +2349,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 frame_id,
                 message_json,
             }) => {
-                action.kind = FfiTabsActionKind::SendMessage;
+                action.kind = FfiTabsActionKind::DeliverMessage;
                 action.tab_id = *tab_id;
                 action.frame_id = frame_id.map_or(-1, |id| id as i64);
                 action.string = FfiBytes::from_slice(message_json.as_bytes());

@@ -2079,7 +2079,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::Error:
         async_deliver_extension_api_response(document_id, {}, request_id, move(answer.value), {});
         break;
-    case ExtensionAPIAnswer::Kind::SendMessage: {
+    case ExtensionAPIAnswer::Kind::DeliverMessage: {
         send_extension_message(*extension, document_id, {}, extension_page_sender(*extension, *this, *sender), request_id, answer.value);
         break;
     }
@@ -2162,7 +2162,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     case ExtensionAPIAnswer::Kind::Error:
         respond(move(answer.value), {});
         break;
-    case ExtensionAPIAnswer::Kind::SendMessage:
+    case ExtensionAPIAnswer::Kind::DeliverMessage:
     case ExtensionAPIAnswer::Kind::Connect: {
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
         // NB: The Hub tells who sent the message from what it knows, never from what the process claims.
