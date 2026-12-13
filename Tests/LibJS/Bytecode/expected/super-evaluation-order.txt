@@ -54,7 +54,7 @@ block0:
   [   b] Return value:reg6
 
 
-write$16eb1bc4 super-evaluation-order.js:6:20
+write$076fd8f7 super-evaluation-order.js:6:20
   Registers: 6
   Blocks:    1
   Constants:
@@ -64,11 +64,11 @@ write$16eb1bc4 super-evaluation-order.js:6:20
 block0:
   [   0] Enter
   [   1] ResolveSuperBase dst:reg5
-  [   3] PutByIdWithThis base:reg5, this_value:this, `x`, src:Int32(42), kind:Normal
-  [   c] End value:Undefined
+  [   3] PutByIdWithThis base:reg5, this_value:this, `x`, src:Int32(42)
+  [   b] End value:Undefined
 
 
-update$914a4af7 super-evaluation-order.js:9:16
+update$a0c58dc4 super-evaluation-order.js:9:16
   Registers: 7
   Blocks:    1
   Constants:
@@ -79,5 +79,5 @@ block0:
   [   1] ResolveSuperBase dst:reg5
   [   3] GetByIdWithThis dst:reg6, base:reg5, `x`, this_value:this
   [   b] Increment arith_feedback:0, dst:reg6
-  [   f] PutByIdWithThis base:reg5, this_value:this, `x`, src:reg6, kind:Normal
-  [  18] End value:Undefined
+  [   f] PutByIdWithThis base:reg5, this_value:this, `x`, src:reg6
+  [  17] End value:Undefined

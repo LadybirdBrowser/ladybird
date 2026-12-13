@@ -21,7 +21,7 @@ block0:
   [  3c] End value:reg5
 
 
-C$793e3802 super-computed-string-to-id.js:3:14
+C$c96a7713 super-computed-string-to-id.js:3:14
   Registers: 6
   Blocks:    1
   Constants:
@@ -35,5 +35,5 @@ block0:
   [   9] BindThisFromSuperCall result:reg5
   [   b] ResolveThisBinding
   [   c] ResolveSuperBase dst:reg5
-  [   e] PutByIdWithThis base:reg5, this_value:this, `foo`, src:Int32(1), kind:Normal
-  [  17] End value:Undefined
+  [   e] PutByIdWithThis base:reg5, this_value:this, `foo`, src:Int32(1)
+  [  16] End value:Undefined

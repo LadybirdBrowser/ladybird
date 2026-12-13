@@ -1971,12 +1971,9 @@ impl Generator<'_> {
     }
 
     fn put_get_of_super(&mut self, dst: Operand, base: Operand, key: Result<Name, Operand>) {
-        let this_value = Operand::register(Register::THIS_VALUE);
         match key {
-            Ok(name) => emit_get_by_id_with_this(self, dst, base, name, this_value),
-            Err(key) => {
-                emit_get_by_value_with_this(self, dst, base, key, this_value);
-            }
+            Ok(name) => emit_get_by_id_with_this(self, dst, base, name),
+            Err(key) => emit_get_by_value_with_this(self, dst, base, key),
         }
     }
 
@@ -3006,14 +3003,10 @@ impl Generator<'_> {
                 emit_put_by_value(self, target.a, target.b, value, libjs_abi::PutKind::Normal);
             }
             ValKind::SuperTarget => {
-                let this_value = Operand::register(Register::THIS_VALUE);
-                let base = target.a;
                 if target.b != Operand::invalid() {
-                    let key = target.b;
-                    emit_put_normal_by_value_with_this(self, base, key, this_value, value);
+                    emit_put_by_value_with_this(self, target.a, target.b, value);
                 } else {
-                    let key = self.intern_property_key(Name(target.name));
-                    emit_put_normal_by_id_with_this(self, base, key, this_value, value);
+                    emit_put_by_id_with_this(self, target.a, Name(target.name), value);
                 }
             }
             ValKind::PrivateTarget => {
@@ -3137,14 +3130,12 @@ impl Generator<'_> {
             }
             ValKind::SuperTarget => {
                 let dst = self.temporary();
-                let this_value = Operand::register(Register::THIS_VALUE);
-                let base = target.a;
                 if target.b != Operand::invalid() {
                     let key = self.read_modify_write_key(target.a, target.b);
                     self.context.stream.values.last_mut().expect("a target was evaluated").b = key;
-                    emit_get_by_value_with_this(self, dst, base, key, this_value);
+                    emit_get_by_value_with_this(self, dst, target.a, key);
                 } else {
-                    emit_get_by_id_with_this(self, dst, base, Name(target.name), this_value);
+                    emit_get_by_id_with_this(self, dst, target.a, Name(target.name));
                 }
                 self.push_value(dst, first_temporary);
             }

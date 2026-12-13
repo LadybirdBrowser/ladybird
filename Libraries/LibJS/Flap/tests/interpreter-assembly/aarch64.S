@@ -139,7 +139,6 @@ asm_dispatch_table:
     .quad asm_handler_PutByValueWithThis
     .quad asm_handler_PutBySpread
     .quad asm_handler_GetLength
-    .quad asm_handler_GetLengthWithThis
     .quad asm_handler_GetMethod
     .quad asm_handler_GetIterator
     .quad asm_handler_GetGlobal
@@ -237,6 +236,7 @@ asm_dispatch_table:
     .quad asm_handler_JumpStrictlyInequalsLoopRhsInt32
     .quad asm_handler_JumpLooselyEqualsLoopRhsInt32
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32
+    .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
     .quad asm_handler_fallback
@@ -1037,10 +1037,6 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_GetLength_hot_end
     .quad asm_handler_GetLength_cold
     .quad asm_handler_GetLength_cold_end
-    .quad asm_handler_GetLengthWithThis
-    .quad asm_handler_GetLengthWithThis_hot_end
-    .quad asm_handler_GetLengthWithThis_cold
-    .quad asm_handler_GetLengthWithThis_cold_end
     .quad asm_handler_GetMethod
     .quad asm_handler_GetMethod_hot_end
     .quad asm_handler_GetMethod_cold
@@ -1429,6 +1425,10 @@ CSYM(js_interpreter_handler_ranges):
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_hot_end
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold
     .quad asm_handler_JumpLooselyInequalsLoopRhsInt32_cold_end
+    .quad asm_handler_fallback
+    .quad asm_handler_fallback_hot_end
+    .quad asm_handler_fallback_cold
+    .quad asm_handler_fallback_cold_end
     .quad asm_handler_fallback
     .quad asm_handler_fallback_hot_end
     .quad asm_handler_fallback_cold
@@ -15437,53 +15437,6 @@ asm_handler_GetLength_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_GetLength_cold_end:
-.p2align 4
-asm_handler_GetLengthWithThis:
-    mov x0, x20
-    sub w1, w21, w26
-    str w1, [x28, #64]
-    ldrb w9, [x21, #2]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_GetLengthWithThis.scalar_value_ready_0:
-    mov x3, x10
-    ldrb w9, [x21, #3]
-    ldr x10, [x27, x9, lsl #3]
-.Lasm_GetLengthWithThis.scalar_value_ready_1:
-    mov x4, x10
-    mov x0, x20
-    sub w1, w21, w26
-    mov x2, x21
-    bl CSYM(asm_slow_path_get_length_with_this)
-    tbnz x0, #63, .Lasm_GetLengthWithThis.scalar_result_done_2
-    tbz x0, #32, .Lasm_GetLengthWithThis.scalar_result_done_2
-    ldrb w9, [x21, #1]
-    str x1, [x27, x9, lsl #3]
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetLengthWithThis.scalar_result_done_2:
-    tbz x0, #63, 1f
-    b .Lexit
-1:
-    tbz x0, #32, .Lasm_GetLengthWithThis.slow_path_transfer_3
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-.Lasm_GetLengthWithThis.slow_path_transfer_3:
-    ldr x28, [x20]
-    ldr x9, [x28, #88]
-    ldr x26, [x9, #40]
-    add x27, x28, #136
-    add x21, x26, w0, uxtw
-    ldrb w9, [x21]
-    ldr x10, [x19, x9, lsl #3]
-    br x10
-asm_handler_GetLengthWithThis_hot_end:
-asm_handler_GetLengthWithThis_cold:
-asm_handler_GetLengthWithThis_cold_end:
-
 .p2align 4
 asm_handler_GetMethod:
     mov x0, x20

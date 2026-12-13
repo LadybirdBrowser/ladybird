@@ -16,56 +16,33 @@ use crate::bytecode::operand::*;
 
 use super::context::Generator;
 
-/// Emit a property access by name with a this value.
-pub(super) fn emit_get_by_id_with_this(
-    generator: &mut Generator<'_>,
-    dst: Operand,
-    base: Operand,
-    property_name: Name,
-    this_value: Operand,
-) {
-    let key = generator.intern_property_key(property_name);
-    emit_get_by_key_with_this(generator, dst, base, key, this_value);
+/// Emit a read of a property of the super base by name, with `this` as the receiver.
+pub(super) fn emit_get_by_id_with_this(generator: &mut Generator<'_>, dst: Operand, base: Operand, name: Name) {
+    let key = generator.intern_property_key(name);
+    emit_get_by_key_with_this(generator, dst, base, key);
 }
 
-/// Emit a property access by key with a this value, using GetLengthWithThis for the "length" property.
-fn emit_get_by_key_with_this(
-    generator: &mut Generator<'_>,
-    dst: Operand,
-    base: Operand,
-    key: PropertyKeyTableIndex,
-    this_value: Operand,
-) {
-    if generator.context.names.is_length_property_key(key) {
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::GetLengthWithThis {
-            dst,
-            base,
-            this_value,
-            cache,
-        });
-    } else {
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::GetByIdWithThis {
-            dst,
-            base,
-            property: key,
-            this_value,
-            cache,
-        });
-    }
+fn emit_get_by_key_with_this(generator: &mut Generator<'_>, dst: Operand, base: Operand, key: PropertyKeyTableIndex) {
+    let cache = generator.next_property_lookup_cache();
+    generator.put(op::GetByIdWithThis {
+        dst,
+        base,
+        property: key,
+        this_value: Operand::register(Register::THIS_VALUE),
+        cache,
+    });
 }
 
-/// Emit a property read by value with explicit this, optimizing constant string properties.
+/// Emit a read of a property of the super base by value, with `this` as the receiver, optimizing constant string
+/// properties.
 pub(super) fn emit_get_by_value_with_this(
     generator: &mut Generator<'_>,
     dst: Operand,
     base: Operand,
     property: Operand,
-    this_value: Operand,
 ) {
     if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_get_by_key_with_this(generator, dst, base, key, this_value);
+        emit_get_by_key_with_this(generator, dst, base, key);
         return;
     }
     let value_feedback = generator.next_value_feedback();
@@ -74,46 +51,44 @@ pub(super) fn emit_get_by_value_with_this(
         dst,
         base,
         property,
-        this_value,
+        this_value: Operand::register(Register::THIS_VALUE),
     });
 }
 
-pub(super) fn emit_put_normal_by_id_with_this(
-    generator: &mut Generator<'_>,
-    base: Operand,
-    property: PropertyKeyTableIndex,
-    this_value: Operand,
-    src: Operand,
-) {
+/// Emit a write of a property of the super base by name, with `this` as the receiver.
+pub(super) fn emit_put_by_id_with_this(generator: &mut Generator<'_>, base: Operand, name: Name, src: Operand) {
+    let key = generator.intern_property_key(name);
+    emit_put_by_key_with_this(generator, base, key, src);
+}
+
+fn emit_put_by_key_with_this(generator: &mut Generator<'_>, base: Operand, key: PropertyKeyTableIndex, src: Operand) {
     let cache = generator.next_property_lookup_cache();
     generator.put(op::PutByIdWithThis {
         base,
-        this_value,
-        property,
+        this_value: Operand::register(Register::THIS_VALUE),
+        property: key,
         src,
         cache,
-        kind: PutKind::Normal as u8,
     });
 }
 
-/// Emit a normal property write by value with explicit this, optimizing constant string properties.
-pub(super) fn emit_put_normal_by_value_with_this(
+/// Emit a write of a property of the super base by value, with `this` as the receiver, optimizing constant string
+/// properties.
+pub(super) fn emit_put_by_value_with_this(
     generator: &mut Generator<'_>,
     base: Operand,
     property: Operand,
-    this_value: Operand,
     src: Operand,
 ) {
     if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        emit_put_normal_by_id_with_this(generator, base, key, this_value, src);
+        emit_put_by_key_with_this(generator, base, key, src);
         return;
     }
     generator.put(op::PutByValueWithThis {
         base,
         property,
-        this_value,
+        this_value: Operand::register(Register::THIS_VALUE),
         src,
-        kind: PutKind::Normal as u8,
     });
 }
 

@@ -312,7 +312,6 @@ pub fn handling(opcode: OpCode) -> Handling {
         | O::GetByValueWithThis
         | O::PutByValueWithThis
         | O::PutBySpread
-        | O::GetLengthWithThis
         | O::GetMethod
         | O::SetVariableBindingOfBlockFunction
         | O::IteratorToArray

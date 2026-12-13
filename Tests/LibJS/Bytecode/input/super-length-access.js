@@ -1,4 +1,4 @@
-// Test that super.length uses the GetLengthWithThis optimization.
+// super.length is read like every other property of the super base.
 
 class A {
     get length() { return 42; }
