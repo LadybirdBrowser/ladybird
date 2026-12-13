@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<style>
+#container { position: relative; width: 200px; height: 150px; }
+#abspos { position: absolute; writing-mode: vertical-rl; left: 0; right: 0; height: 100px; }
+#inner { width: 50%; height: 10px; }
+</style>
+<div id="container"><div id="abspos"><div id="inner"></div></div></div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        println(`abspos: ${abspos.offsetWidth}x${abspos.offsetHeight}`);
+        println(`inner: ${inner.offsetWidth}x${inner.offsetHeight}`);
+    });
+</script>

@@ -20,7 +20,7 @@ checked: a new first list item: reused [ListItemBox<LI>], matches a full rebuild
 checked: a new first ordered list item: reused [], matches a full rebuild
 checked: a list item whose first box gets a line: reused [#b3.b], matches a full rebuild
 checked: anonymous boxes around text: reused [BlockContainer(anonymous) #b3.b], matches a full rebuild
-checked: a vertical-rl container: reused [], matches a full rebuild
+checked: a vertical-rl container: reused [#b2 #b3], matches a full rebuild
 checked: a right-to-left container: reused [#b3.b], matches a full rebuild
 checked: a table between the boxes: reused [#b3.b], matches a full rebuild
 checked: a table with collapsed borders between the boxes: reused [#b3.b], matches a full rebuild

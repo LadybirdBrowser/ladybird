@@ -2738,7 +2738,7 @@ fn lay_out_run_root_and_contents<'pass>(
     );
 
     let own_root = Cell::new(root.get().in_frame(parent_frame, own_frame));
-    let body_input = if changes_frame {
+    let (body_input, block_size_is_indefinite_for_contents) = if changes_frame {
         body_input_in_own_frame(
             run,
             body_run,
@@ -2749,7 +2749,7 @@ fn lay_out_run_root_and_contents<'pass>(
             own_frame,
         )
     } else {
-        body_input
+        (body_input, false)
     };
     if parent_frame.is_orthogonal_to(own_frame) {
         // NB: The space is one of the parent's frame, whose axes the root's contents do not share.
@@ -2825,6 +2825,10 @@ fn lay_out_run_root_and_contents<'pass>(
             own_frame.writing_mode(),
         );
         result = result_in_parent_frame(&pass, run.box_, result, own_root_after_body, parent_frame, own_frame);
+    }
+    let mut own_root_after_body = own_root_after_body;
+    if block_size_is_indefinite_for_contents {
+        own_root_after_body.has_definite_block_size = true;
     }
     root.set(own_root_after_body.in_frame(own_frame, parent_frame));
 
@@ -3125,13 +3129,13 @@ fn body_input_in_own_frame(
     body_input: LayoutInput,
     parent_frame: geometry::Frame,
     own_frame: geometry::Frame,
-) -> LayoutInput {
+) -> (LayoutInput, bool) {
     let node = run.box_;
     let used = sized_root_in_own_frame.cells;
     if !parent_frame.is_orthogonal_to(own_frame) {
         // NB: Sizes keep their axes between frames that are not orthogonal, so the contents are laid out with the
         //     input the root's sizing gave them, apart from the parent's block formatting context they leave.
-        return body_input;
+        return (body_input, false);
     }
     let mut constraints = input.containing_block_constraints;
     let mut available_space = input.available_space;
@@ -3174,13 +3178,33 @@ fn body_input_in_own_frame(
         };
         used.set_content_inline_size(inline_size);
     }
+    // https://drafts.csswg.org/css-writing-modes-4/#orthogonal-auto
+    // NB: An automatic block size of a box that establishes an orthogonal flow is the size of its contents, which its
+    //     parent measured to size it in its own inline axis. That is no definite size for the percentages of its
+    //     contents, unless a flex or grid container stretched it, or its insets did. The root keeps the size its
+    //     parent gave it, so the caller restores it after the contents are laid out.
+    let block_size_is_indefinite_for_contents = used.has_definite_block_size()
+        && !matches!(
+            input.participation,
+            ParticipationInParentFormattingContext::AbsolutelyPositioned(_)
+        )
+        && !(input.participation == ParticipationInParentFormattingContext::Item
+            && NodeFacts::new(&run.pass, node).parent_is_flex_or_grid_container())
+        && body_run.sizing().should_treat_block_size_as_auto(
+            sized_root_in_own_frame.sized_box(),
+            available_space,
+            constraints,
+        );
+    if block_size_is_indefinite_for_contents {
+        used.update_cells(|cells| cells.has_definite_block_size = false);
+    }
     let mut body_input = LayoutInput::new(
         used.available_inner_space_or_constraints_from(available_space),
         constraints,
         ParticipationInParentFormattingContext::Root,
     );
     body_input.sizing = sizing;
-    body_input
+    (body_input, block_size_is_indefinite_for_contents)
 }
 
 /// Maps what the layout of a run root's contents in its own frame found into its parent's frame.
