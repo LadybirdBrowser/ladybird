@@ -1,0 +1,78 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    #scene { position: relative; height: 100px; }
+    #scene > svg { position: absolute; }
+</style>
+<div id="before"></div>
+<div id="scene">
+    <svg width="200" height="100">
+        <g transform="translate(5 10)">
+            <rect id="target" x="10%" width="25%" height="20" />
+            <g id="others"><rect width="15" height="30" /></g>
+        </g>
+    </svg>
+</div>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const group = target.parentElement;
+        const svg = target.ownerSVGElement;
+        const others = document.getElementById("others");
+        const sibling = others.firstElementChild;
+        function read() {
+            const { x, y, width, height } = target.getBoundingClientRect();
+            return [x, y, width, height].join(",");
+        }
+        function check(name, change) {
+            internals.updateLayoutForTesting();
+            change();
+            internals.beginLayoutTrace();
+            const rect = read();
+            const laidOut = internals.takeLayoutTrace().trim() !== "";
+            internals.updateLayoutForTesting();
+            println(`${name}: ${rect} ${rect === read() ? "PASS" : "FAIL"}${laidOut ? "" : " without layout"}`);
+        }
+
+        check("sibling resized", () => sibling.setAttribute("width", "35"));
+        check("sibling added", () => others.append(sibling.cloneNode()));
+        check("sibling removed", () => others.lastElementChild.remove());
+
+        svg.style.cssText = "position: static; display: block";
+        check("in-flow SVG", () => sibling.setAttribute("width", "38"));
+
+        const before = document.getElementById("before");
+        before.style.height = "2000px";
+        window.scrollTo(0, 100);
+        check("scrolled viewport", () => sibling.setAttribute("width", "39"));
+        window.scrollTo(0, 0);
+        before.style.height = "";
+
+        const scene = document.getElementById("scene");
+        scene.style.cssText = "height: 50px; overflow: auto";
+        scene.scrollTop = 20;
+        check("scrolled container", () => sibling.setAttribute("width", "45"));
+        scene.style.cssText = "";
+        svg.style.cssText = "";
+
+        check("shape moved", () => target.setAttribute("x", "15%"));
+        check("viewport resized", () => svg.setAttribute("width", "240"));
+        check("viewBox changed", () => svg.setAttribute("viewBox", "0 0 120 50"));
+        check("outside change", () => {
+            before.style.height = "50px";
+            sibling.setAttribute("width", "40");
+        });
+        group.style = "transform-box: fill-box; transform: translateX(100%)";
+        check("group bounds changed", () => sibling.setAttribute("width", "90"));
+
+        group.style = "";
+        const nested = document.createElementNS(svg.namespaceURI, "svg");
+        nested.setAttribute("x", "10");
+        nested.setAttribute("width", "80");
+        svg.append(nested);
+        nested.append(group);
+        check("nested viewport", () => sibling.setAttribute("width", "95"));
+        check("nested viewport resized", () => nested.setAttribute("width", "60"));
+    });
+</script>
