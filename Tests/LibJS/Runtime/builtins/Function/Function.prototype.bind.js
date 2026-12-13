@@ -285,3 +285,18 @@ describe("length and name of bound functions", () => {
         expect(new f(1, 2).args).toEqual([1, 2]);
     });
 });
+
+test("bind preserves arguments across a proxy's getPrototypeOf trap", () => {
+    const target = new Proxy((...args) => args, {
+        getPrototypeOf() {
+            gc();
+            return Function.prototype;
+        },
+    });
+    for (const length of [0, 1, 16, 17, 40]) {
+        const args = Array.from({ length }, (_, i) => ({ i }));
+        const bound = target.bind(null, ...args);
+        gc();
+        expect(bound("last")).toEqual([...args, "last"]);
+    }
+});
