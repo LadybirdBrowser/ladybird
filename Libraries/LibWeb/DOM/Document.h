@@ -1099,12 +1099,8 @@ public:
         m_document_core.style_flags = static_cast<u8>(value ? (m_document_core.style_flags | flag) : (m_document_core.style_flags & ~flag));
     }
     // Whether the style engine has noted arrivals it has yet to take in while no children wait in a display:none
-    // subtree, which libweb_rust reads before it runs the insertion steps of a connecting Text node.
-    void set_style_engine_notes_arrivals_without_waiting_children(bool value)
-    {
-        auto flag = RustFFI::DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN;
-        m_document_core.style_flags = static_cast<u8>(value ? (m_document_core.style_flags | flag) : (m_document_core.style_flags & ~flag));
-    }
+    // subtree, which libweb_rust keeps.
+    bool style_engine_notes_arrivals_without_waiting_children() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_NOTES_ARRIVALS_WITHOUT_WAITING_CHILDREN; }
     // Once the registrations changed, name again to the style engine what every environment an
     // element holds hands down, before the transaction that derives records under them.
     void republish_custom_property_environments_for_style_update(Layout::BegunRead const&);

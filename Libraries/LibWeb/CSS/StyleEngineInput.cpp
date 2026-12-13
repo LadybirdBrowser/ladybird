@@ -240,196 +240,6 @@ static void prefetch_publication_ahead(size_t index, size_t count, NodeAt const&
     }
 }
 
-// A node that connects takes no identity at once. Script often inserts markup and replaces it again before anything
-// reads style, and a node nothing observes then costs the engine nothing: its subtree is marked as waiting to arrive,
-// and take_in_pending_style_arrivals() gives it its identity once something observes the engine.
-//
-// Every connected node without an identity has a shadow-including inclusive ancestor marked as waiting, and every
-// ancestor above that one is marked as having a waiting descendant, which is the path the take-in walks down.
-static void mark_style_arrival_pending(DOM::Node& node, StyleEngine& style_engine)
-{
-    style_engine.note_pending_arrivals(1);
-    style_engine.list_arrival(node);
-    node.set_style_arrival_pending(true);
-    // NB: The path is marked all the way up: a take-in that finds the subtrees among the nodes listed clears only the
-    //     paths to them, and may leave the mark of a subtree that left on an element below a path it cleared.
-    for (auto* ancestor = node.parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        if (ancestor->style_arrival_pending())
-            break;
-        ancestor->set_descendant_style_arrival_pending(true);
-    }
-}
-
-// Whether a subtree already waiting to arrive holds the node, or the children of an element in a display:none subtree
-// that wait do. An element without an identity is always in one or the other. Where `holder` is given, the walk goes on
-// to the nearest element with an identity, and sets it there if that element's children wait.
-static bool waits_to_arrive_with_an_ancestor(DOM::Node& node, DOM::Element** holder = nullptr)
-{
-    bool waits = false;
-    for (auto* ancestor = node.parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        auto* element = as_if<DOM::Element>(*ancestor);
-        if (element && element->style_node_id() != no_style_node) {
-            if (!element->child_style_arrivals_wait())
-                return waits;
-            if (holder)
-                *holder = element;
-            return true;
-        }
-        if (element || ancestor->style_arrival_pending()) {
-            waits = true;
-            if (!holder)
-                return true;
-            continue;
-        }
-        if (!is<DOM::ShadowRoot>(*ancestor))
-            return waits;
-    }
-    return waits;
-}
-
-// The element that arrived alone in a display:none subtree whose waiting children the node is, or is inside of.
-static DOM::Element* element_whose_waiting_children_hold(DOM::Node& node)
-{
-    DOM::Element* holder = nullptr;
-    (void)waits_to_arrive_with_an_ancestor(node, &holder);
-    return holder;
-}
-
-// Whether a name answers to one of the keys. Tag and attribute names are keyed folded, as are IDs and classes in quirks
-// mode, and folding a name that is folded already allocates nothing.
-static bool name_answers_to_keys(Utf16FlyString const& name, bool folds, StyleEngine::RelationalArrivalKeys const& keys)
-{
-    return keys.names.contains(name.raw_identity()) || (folds && keys.names.contains(name.to_ascii_lowercase().raw_identity()));
-}
-
-// Whether an element can wait to arrive below one in a display:none subtree. A `:has()` argument could reach its anchor
-// through the element's keys, and an element that is an SVG element, a style sheet's owner, a slot, a shadow host or in
-// the top layer has an effect beyond its subtree, or a place in the engine's tree other than its parent's child, even
-// while it is hidden. An animated element keeps its style while hidden.
-static bool element_can_wait_to_arrive(DOM::Element& element, StyleEngine::RelationalArrivalKeys const& keys)
-{
-    if (keys.reached_by_any_arrival || is<SVG::SVGElement>(element) || element.is_html_style_element() || is<HTML::HTMLLinkElement>(element)
-        || is<HTML::HTMLSlotElement>(element) || element.shadow_root() || element.in_top_layer() || element.has_associated_animations())
-        return false;
-    if (!keys.names.is_empty()) {
-        auto folds_ids_and_classes = element.document().in_quirks_mode();
-        if (name_answers_to_keys(element.local_name(), true, keys))
-            return false;
-        if (auto const& id = element.id(); id.has_value() && name_answers_to_keys(*id, folds_ids_and_classes, keys))
-            return false;
-        if (any_of(element.class_names(), [&](auto const& class_name) { return name_answers_to_keys(class_name, folds_ids_and_classes, keys); }))
-            return false;
-        bool attribute_answers = false;
-        element.for_each_attribute([&](DOM::QualifiedName const& name, Utf16String const&) {
-            attribute_answers = attribute_answers || name_answers_to_keys(name.local_name(), true, keys);
-        });
-        if (attribute_answers)
-            return false;
-    }
-    return !any_of(keys.state_pseudo_classes, [&](auto pseudo_class) { return SelectorMatching::element_matches_state(element, pseudo_class); });
-}
-
-// The children that waited become subtrees waiting to arrive like any other. Whoever releases them outside of a take-in
-// notes that they arrive as the input is next submitted.
-static void release_waiting_children(DOM::Element& element)
-{
-    element.document().style_computer().style_engine().note_unlisted_arrivals();
-    element.set_child_style_arrivals_wait(false);
-    element.set_descendant_style_arrival_pending(true);
-    auto mark = [](DOM::Node& child) { child.set_style_arrival_pending(true); };
-    if (auto shadow_root = element.shadow_root())
-        mark(*shadow_root);
-    for (auto* child = element.first_child(); child; child = child->next_sibling()) {
-        if (is<DOM::Element>(*child) || is<DOM::Text>(*child))
-            mark(*child);
-    }
-}
-
-// Children that waited may have to arrive as the input is next submitted. A style update or a take-in only notes it.
-// Script records it as it records an insertion, which the transaction a geometry read deferred must not be waiting for.
-static void note_waiting_children_may_arrive(StyleEngine& style_engine, DOM::Document const& document)
-{
-    if (style_engine.is_taking_in_pending_arrivals() || document.is_in_style_stabilization_epoch())
-        style_engine.note_waiting_arrivals_may_arrive();
-    else
-        style_engine.note_pending_arrivals(1);
-}
-
-// Releases the waiting children outside of a take-in, which they arrive at as the input is next submitted.
-static void release_waiting_children_until_submitted(DOM::Element& element, StyleEngine& style_engine)
-{
-    release_waiting_children(element);
-    note_waiting_children_may_arrive(style_engine, element.document());
-}
-
-// Releases the waiting children that hold the node, if any do.
-static void release_waiting_children_holding(DOM::Node& node, StyleEngine& style_engine)
-{
-    if (auto* holder = element_whose_waiting_children_hold(node))
-        release_waiting_children_until_submitted(*holder, style_engine);
-}
-
-// What joins children that wait in a display:none subtree is looked at as it connects, against the keys they were last
-// looked at against: keys that moved since have them all looked at again anyway. Only a document where children may
-// wait walks past the nearest node waiting to arrive to look for them.
-static void record_node_connected(DOM::Node& node, StyleEngine& style_engine)
-{
-    DOM::Element* holder = nullptr;
-    if (!waits_to_arrive_with_an_ancestor(node, style_engine.may_have_waiting_children() ? &holder : nullptr)) {
-        mark_style_arrival_pending(node, style_engine);
-        return;
-    }
-    if (!holder) {
-        style_engine.note_pending_arrivals(1);
-        return;
-    }
-    if (auto* element = as_if<DOM::Element>(node); element && !element_can_wait_to_arrive(*element, style_engine.last_relational_arrival_keys()))
-        release_waiting_children_until_submitted(*holder, style_engine);
-}
-
-// A name or state an element waiting in a display:none subtree takes is not recorded, as the element arrives with what
-// it is then. One that a `:has()` argument may reach it by could let it reach that argument's anchor, so the children
-// waiting with it arrive. The keys the children were last looked at against are the ones to ask: keys that moved since
-// have them all looked at again anyway.
-enum class NamesFold {
-    InQuirksMode,
-    Always,
-};
-
-static void record_waiting_element_names_changed(DOM::Element& element, ReadonlySpan<Utf16FlyString> names, NamesFold names_fold = NamesFold::InQuirksMode)
-{
-    auto* style_engine = style_engine_for(element);
-    if (!style_engine || element.style_node_id() != no_style_node)
-        return;
-    auto const& keys = style_engine->last_relational_arrival_keys();
-    auto folds = names_fold == NamesFold::Always || element.document().in_quirks_mode();
-    if (keys.reached_by_any_arrival || (!keys.names.is_empty() && any_of(names, [&](auto const& name) { return name_answers_to_keys(name, folds, keys); })))
-        release_waiting_children_holding(element, *style_engine);
-}
-
-static void record_waiting_element_state_changed(DOM::Element& element, PseudoClass pseudo_class)
-{
-    auto* style_engine = style_engine_for(element);
-    if (!style_engine || element.style_node_id() != no_style_node)
-        return;
-    auto const& keys = style_engine->last_relational_arrival_keys();
-    if (keys.reached_by_any_arrival || keys.state_pseudo_classes.contains_slow(pseudo_class))
-        release_waiting_children_holding(element, *style_engine);
-}
-
-void record_waiting_element_classes_changed(DOM::Element& element)
-{
-    record_waiting_element_names_changed(element, element.class_names());
-}
-
-void record_element_connected(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for(element);
-    if (!style_engine || element.style_node_id() != no_style_node)
-        return;
-    record_node_connected(element, *style_engine);
-}
-
 // A text node's row records one of the facts an element's row does, whether it sits in a user agent shadow tree. A
 // text node has no element columns in the mirror, so the fact travels on its own row, published where its identity
 // arrives.
@@ -437,14 +247,6 @@ static bool text_is_in_user_agent_shadow_tree(DOM::Text const& text)
 {
     auto shadow_root = text.containing_shadow_root();
     return shadow_root && shadow_root->is_user_agent_internal();
-}
-
-void record_text_connected(DOM::Text& text)
-{
-    auto* style_engine = style_engine_for(text);
-    if (!style_engine || text.style_node_id() != no_style_node)
-        return;
-    record_node_connected(text, *style_engine);
 }
 
 // The document's identity, minted before anything connects under it.
@@ -461,14 +263,6 @@ void record_document_tree_tracked(DOM::Document& document)
     StyleEngineFFI::style_engine_mark_relation_only_style_node(style_engine.host(), document.style_node_id());
     // The viewport's row answers by the document's name, which the document's identity carries.
     StyleEngineFFI::style_engine_set_element_unique_node_id(style_engine.host(), document.style_node_id(), static_cast<u64>(document.unique_id().value()));
-}
-
-void record_subtree_connecting(DOM::Node& root)
-{
-    if (!root.parent())
-        return;
-    if (auto* style_engine = style_engine_for(*root.parent()))
-        mark_style_arrival_pending(root, *style_engine);
 }
 
 // A node that is no element hovers the element it is inside of.
@@ -873,234 +667,31 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
     }
 }
 
-// Whether the element's parent is in a display:none subtree an animation cannot be holding visible: it or an ancestor
-// holds a display:none style and runs no animation. The element's own display does not hide its children from
-// selectors its siblings match, such as `:empty + *`, so it is not the one asked about.
-static bool parent_is_in_display_none_subtree_no_animation_reveals(DOM::Element const& element)
+void StyleEngineFFI::web_css_record_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* nodes, bool const* children_wait, size_t count, bool publishes)
 {
-    for (auto const* ancestor = element.parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-        auto const* ancestor_element = as_if<DOM::Element>(*ancestor);
-        if (!ancestor_element)
-            continue;
-        if (ancestor_element->installed_style().display_is_none())
-            return !ancestor_element->has_associated_animations();
-    }
-    return false;
-}
-
-// Whether every descendant of the element can wait to arrive.
-static bool descendants_can_wait_to_arrive(DOM::Element& element, StyleEngine::RelationalArrivalKeys const& keys)
-{
-    if (element.associated_animation_count_in_subtree() != 0)
-        return false;
-    bool can_wait = true;
-    element.for_each_shadow_including_descendant([&](DOM::Node& node) {
-        auto* descendant = as_if<DOM::Element>(node);
-        if (!descendant || element_can_wait_to_arrive(*descendant, keys))
-            return TraversalDecision::Continue;
-        can_wait = false;
-        return TraversalDecision::Break;
-    });
-    return can_wait;
-}
-
-// Decides, along one take-in, which elements arrive alone in a display:none subtree, their children waiting.
-class HiddenChildArrivalDecision {
-public:
-    HiddenChildArrivalDecision(DOM::Document& document, HiddenChildArrivals hidden_child_arrivals)
-        : m_document(document)
-        , m_style_engine(document.style_computer().style_engine())
-        , m_hidden_child_arrivals(hidden_child_arrivals)
-    {
-    }
-
-    ~HiddenChildArrivalDecision()
-    {
-        if (m_keys)
-            m_style_engine.set_waiting_children_checked_against_keys_version(m_keys->version);
-    }
-
-    // Whether the children of `node`, which arrives now, can wait.
-    bool children_of_arrival_can_wait(DOM::Node& node)
-    {
-        auto* element = as_if<DOM::Element>(node);
-        if (!element || !may_wait() || !element->has_children() || element->shadow_root() || is<HTML::HTMLSlotElement>(*element)
-            || !parent_is_in_display_none_subtree_no_animation_reveals(*element))
-            return false;
-        return descendants_can_wait_to_arrive(*element, keys());
-    }
-
-    // Whether the children of `element`, which wait, can go on waiting.
-    bool waiting_children_can_go_on_waiting(DOM::Element& element)
-    {
-        if (!may_wait() || element.shadow_root() || !parent_is_in_display_none_subtree_no_animation_reveals(element))
-            return false;
-        // The children were looked at against these keys, as was whatever joined them or changed a name or state of
-        // theirs since.
-        if (m_style_engine.waiting_children_checked_against_keys_version() == keys().version)
-            return true;
-        return descendants_can_wait_to_arrive(element, keys());
-    }
-
-private:
-    bool may_wait() const { return m_hidden_child_arrivals == HiddenChildArrivals::MayWait; }
-
-    StyleEngine::RelationalArrivalKeys const& keys()
-    {
-        if (!m_keys)
-            m_keys = &m_style_engine.relational_arrival_keys(Layout::ForcedReadScope { *m_document });
-        return *m_keys;
-    }
-
-    GC::Ref<DOM::Document> m_document;
-    StyleEngine& m_style_engine;
-    HiddenChildArrivals m_hidden_child_arrivals;
-    StyleEngine::RelationalArrivalKeys const* m_keys { nullptr };
-};
-
-// The subtrees waiting to arrive, in tree order, found along the marks their ancestors carry, and whether anything
-// still waits below the node once they arrive. The marks are cleared on the way, and kept on the path to children
-// that go on waiting in a display:none subtree: a subtree that left the tree before this walk leaves marks behind that
-// nothing waits under.
-static bool collect_pending_style_arrival_roots(DOM::Node& node, Vector<PendingArrivalRoot, 16>& roots, HiddenChildArrivalDecision& decision)
-{
-    bool waits_below = false;
-    auto visit = [&](DOM::Node& child) {
-        if (auto* element = as_if<DOM::Element>(child); element && element->child_style_arrivals_wait()) {
-            if (decision.waiting_children_can_go_on_waiting(*element)) {
-                waits_below = true;
-                return;
-            }
-            release_waiting_children(*element);
-        }
-        if (child.style_arrival_pending()) {
-            auto children_wait = decision.children_of_arrival_can_wait(child);
-            roots.append({ child, children_wait });
-            waits_below |= children_wait;
-        } else if (child.descendant_style_arrival_pending()) {
-            waits_below |= collect_pending_style_arrival_roots(child, roots, decision);
-        }
-    };
-    if (auto* element = as_if<DOM::Element>(node); element && element->shadow_root())
-        visit(*element->shadow_root());
-    for (auto* child = node.first_child(); child; child = child->next_sibling())
-        visit(*child);
-    node.set_descendant_style_arrival_pending(waits_below);
-    return waits_below;
-}
-
-// OPTIMIZATION: The subtrees waiting to arrive, found among the nodes marked since the last take-in rather than along the
-//               marks, which reach every child of each node on the path to one. Answers false, having found nothing,
-//               where the marks have to be walked: a node is in a shadow tree, whose tree order the walk follows.
-static bool take_listed_arrival_roots(DOM::Document& document, GC::RootVector<GC::Ref<DOM::Node>> const& listed, GC::RootVector<PendingArrivalRoot, 16>& roots, HiddenChildArrivalDecision& decision)
-{
-    GC::RootVector<GC::Ref<DOM::Node>> found;
-    GC::RootHashTable<GC::Ref<DOM::Node>> seen;
-    for (auto node : listed) {
-        if (!node->is_connected() || !node->style_arrival_pending() || &node->document() != &document || seen.set(node) != HashSetResult::InsertedNewEntry)
-            continue;
-        if (is<DOM::ShadowRoot>(node->root()))
-            return false;
-        // A node in a subtree waiting to arrive arrives with it.
-        bool in_waiting_subtree = false;
-        for (auto* ancestor = node->parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host()) {
-            if (ancestor->style_arrival_pending()) {
-                in_waiting_subtree = true;
-                break;
-            }
-        }
-        if (!in_waiting_subtree)
-            found.append(node);
-    }
-    quick_sort(found, [](auto const& a, auto const& b) {
-        return (a->compare_document_position(b) & DOM::Node::DOCUMENT_POSITION_FOLLOWING) != 0;
-    });
-    // The marks on the path to each subtree are cleared, and kept on the path to one whose children go on waiting.
-    GC::RootVector<GC::Ref<DOM::Node>> waiting;
-    for (auto node : found) {
-        auto children_wait = decision.children_of_arrival_can_wait(node);
-        roots.append({ node, children_wait });
-        if (children_wait)
-            waiting.append(node);
-        for (auto* ancestor = node->parent_or_shadow_host(); ancestor && ancestor->descendant_style_arrival_pending(); ancestor = ancestor->parent_or_shadow_host())
-            ancestor->set_descendant_style_arrival_pending(false);
-    }
-    for (auto node : waiting) {
-        for (auto* ancestor = node->parent_or_shadow_host(); ancestor; ancestor = ancestor->parent_or_shadow_host())
-            ancestor->set_descendant_style_arrival_pending(true);
-    }
-    document.style_computer().style_engine().set_may_have_waiting_children(!waiting.is_empty());
-    return true;
-}
-
-static void take_in_pending_style_arrivals(DOM::Document& document, HiddenChildArrivals hidden_child_arrivals, Layout::BegunRead const* read)
-{
-    auto& style_engine = document.style_computer().style_engine();
-    if (style_engine.is_taking_in_pending_arrivals())
-        return;
-    // Nodes that waited and left the tree again are counted too, and nothing is left of them to take in.
-    auto arrivals_were_noted = style_engine.has_pending_arrivals();
-    style_engine.forget_pending_arrivals();
-    if (!document.descendant_style_arrival_pending()) {
-        (void)style_engine.take_listed_arrivals();
-        return;
-    }
-    // Children that wait in a display:none subtree go on waiting until a node connects, something notes they may have
-    // to arrive, or the keys they were looked at against move. Until then, the marks on the path to them lead to nothing
-    // that has to arrive.
-    if (!arrivals_were_noted && hidden_child_arrivals == HiddenChildArrivals::MayWait
-        && style_engine.waiting_children_checked_against_keys_version() == style_engine.relational_arrival_keys(Layout::ForcedReadScope { document }).version)
-        return;
-    // Only the arrivals of a tracked tree record which children wait.
-    if (!document.style_engine_tracks_tree())
-        hidden_child_arrivals = HiddenChildArrivals::TakeIn;
-    // NB: Publication can bring another document up to date, as an SVG image's for its natural size, whose own take-in
-    //     this says nothing about.
-    auto taking_in = style_engine.begin_taking_in_pending_arrivals();
+    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     GC::RootVector<PendingArrivalRoot, 16> roots;
-    {
-        HiddenChildArrivalDecision decision { document, hidden_child_arrivals };
-        auto listed = style_engine.take_listed_arrivals();
-        if (!listed.has_value() || style_engine.may_have_waiting_children() || !take_listed_arrival_roots(document, *listed, roots, decision))
-            style_engine.set_may_have_waiting_children(collect_pending_style_arrival_roots(document, roots, decision));
+    roots.ensure_capacity(count);
+    for (size_t i = 0; i < count; ++i)
+        roots.unchecked_append({ nodes[i], children_wait[i] });
+    if (publishes) {
+        auto& style_engine = document.style_computer().style_engine();
+        learn_what_the_engine_reads(style_engine, Layout::ForcedReadScope { document });
+        ElementPublication publication { style_engine, document };
+        record_subtree_arrivals(document, roots, &publication);
+    } else {
+        record_subtree_arrivals(document, roots, nullptr);
     }
-    if (!roots.is_empty() && document.style_engine_tracks_tree()) {
-        if (read) {
-            learn_what_the_engine_reads(style_engine, *read);
-            ElementPublication publication { style_engine, document };
-            record_subtree_arrivals(document, roots, &publication);
-        } else {
-            record_subtree_arrivals(document, roots, nullptr);
-        }
-        // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take
-        //     without the tree changing.
-        document.set_needs_highlight_style_update(PseudoElement::Selection);
-        document.set_needs_highlight_style_update(PseudoElement::SearchText);
-        document.set_needs_highlight_style_update(PseudoElement::SpellingError);
-    }
+    // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take
+    //     without the tree changing.
+    document.set_needs_highlight_style_update(PseudoElement::Selection);
+    document.set_needs_highlight_style_update(PseudoElement::SearchText);
+    document.set_needs_highlight_style_update(PseudoElement::SpellingError);
 }
 
-void take_in_pending_style_arrivals(DOM::Document& document, HiddenChildArrivals hidden_child_arrivals)
+bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* document)
 {
-    take_in_pending_style_arrivals(document, hidden_child_arrivals, nullptr);
-}
-
-void take_in_and_publish_pending_style_arrivals(DOM::Document& document, HiddenChildArrivals hidden_child_arrivals, Layout::BegunRead const& read)
-{
-    take_in_pending_style_arrivals(document, hidden_child_arrivals, &read);
-}
-
-void record_element_associated_with_animation(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for(element);
-    if (!style_engine)
-        return;
-    // An animated element keeps its style while hidden, so it cannot wait to arrive itself.
-    if (element.style_node_id() == no_style_node)
-        release_waiting_children_holding(element, *style_engine);
-    // An animation can hold a display:none element visible, revealing whatever waited to arrive below it.
-    if (element.child_style_arrivals_wait() || element.descendant_style_arrival_pending())
-        note_waiting_children_may_arrive(*style_engine, element.document());
+    return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
 }
 
 // The box the element asks layout for.
@@ -1109,12 +700,6 @@ CSS::ElementBoxKind box_kind_for_layout(DOM::Element const& element)
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         return CSS::ElementBoxKind::NoBox;
     return static_cast<CSS::ElementBoxKind>(DOM::RustFFI::rust_dom_element_box_kind(&element));
-}
-
-void record_waiting_children_may_be_revealed(DOM::Element& element)
-{
-    if (auto* style_engine = style_engine_for(element))
-        note_waiting_children_may_arrive(*style_engine, element.document());
 }
 
 // The element-backed pseudo-element an element in its host's shadow tree stands for, as one plus
@@ -1841,7 +1426,6 @@ void record_top_layer_changed(DOM::Document& document)
     auto const& members = document.top_layer_elements();
     Vector<StyleNodeID, 8> identities;
     identities.ensure_capacity(members.size());
-    auto& style_engine = document.style_computer().style_engine();
     GC::RootVector<GC::Ref<DOM::Element>> members_waiting_to_arrive;
     for (auto const& node : members) {
         auto& member = as<DOM::Element>(*node);
@@ -1854,7 +1438,7 @@ void record_top_layer_changed(DOM::Document& document)
     }
     // A member is rendered whatever display:none subtree it is in, so the children it waits with arrive.
     for (auto const& member : members_waiting_to_arrive)
-        release_waiting_children_holding(member, style_engine);
+        StyleEngineFFI::style_engine_release_waiting_children_holding(member.ptr());
     StyleEngineFFI::style_engine_set_top_layer_elements(document.style_computer().style_engine().host(), identities.span());
 }
 
@@ -2287,10 +1871,8 @@ void record_shadow_root_connected(DOM::ShadowRoot& shadow_root)
         return;
     // A host's shadow tree takes the place of its children in the flat tree, so children that waited below it arrive,
     // as do those a host waits with: a shadow host cannot wait to arrive.
-    if (auto* host = shadow_root.host(); host && host->child_style_arrivals_wait())
-        release_waiting_children_until_submitted(*host, *style_engine);
-    else if (host && host->style_node_id() == no_style_node)
-        release_waiting_children_holding(*host, *style_engine);
+    if (auto* host = shadow_root.host())
+        StyleEngineFFI::style_engine_record_shadow_host_connected(host);
     // The root retakes its place here rather than when whatever next needs it happens to ask. A
     // scope's root is how a sheet attached to that scope is bounded, and an empty shadow tree has no
     // child whose relations would ask for it, so the scope would be left naming a node that has been
@@ -2343,7 +1925,7 @@ static void visit_compilation(StyleSheetState const& sheet, u64 rule_identity, D
 {
     // An implicit scope is named by its root's identity, which a root still waiting to arrive takes first.
     if (sheet.native_rules().has_implicit_scope())
-        take_in_pending_style_arrivals(const_cast<DOM::Document&>(document));
+        StyleEngineFFI::style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
     MediaEnvironmentSnapshot environment { document };
     Parser::ValueParserFFI::NativeCompilationCallbacks callbacks {
         .context = &visit,
@@ -3090,13 +2672,8 @@ bool can_record_element_state_change(DOM::Element& element)
 {
     // A state an element waiting in a display:none subtree takes matters where a `:has()` argument may reach the
     // element by a state, for record_element_state_changed() to release the children waiting with it.
-    if (element.style_node_id() == no_style_node) {
-        auto* style_engine = style_engine_for(element);
-        if (!style_engine)
-            return false;
-        auto const& keys = style_engine->last_relational_arrival_keys();
-        return (keys.reached_by_any_arrival || !keys.state_pseudo_classes.is_empty()) && element_whose_waiting_children_hold(element);
-    }
+    if (element.style_node_id() == no_style_node)
+        return StyleEngineFFI::style_engine_waiting_element_state_change_matters(&element);
     return style_engine_for_published(element);
 }
 
@@ -3131,7 +2708,7 @@ void record_element_state_changed(DOM::Element& element, PseudoClass pseudo_clas
         return;
     auto* style_engine = style_engine_for_published(element);
     if (!style_engine) {
-        record_waiting_element_state_changed(element, pseudo_class);
+        StyleEngineFFI::style_engine_record_waiting_element_state_changed(&element, to_underlying(*fact));
         return;
     }
 
@@ -3168,7 +2745,7 @@ void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> c
     auto* style_engine = style_engine_for_identified(element);
     if (!style_engine) {
         if (new_value.has_value())
-            record_waiting_element_names_changed(element, { &*new_value, 1 });
+            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, new_value->raw_identity(), false);
         return;
     }
 
@@ -3182,7 +2759,7 @@ void record_element_attribute_changed(DOM::Element& element, Utf16FlyString cons
     auto* style_engine = style_engine_for_identified(element);
     if (!style_engine) {
         if (!old_value.has_value() && new_value.has_value())
-            record_waiting_element_names_changed(element, { &name, 1 }, NamesFold::Always);
+            StyleEngineFFI::style_engine_record_waiting_element_name_changed(&element, name.raw_identity(), true);
         return;
     }
     if (!old_value.has_value() && !new_value.has_value())

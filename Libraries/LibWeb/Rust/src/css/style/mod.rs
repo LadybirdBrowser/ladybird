@@ -81,6 +81,7 @@ mod inputs;
 mod installed_records;
 pub(crate) use inputs::LayoutInputsPrefetch;
 pub(crate) use inputs::next_declaration_block_version;
+pub(crate) mod arrivals;
 pub mod instrumentation;
 pub(crate) mod layout_style;
 pub(crate) mod memory_report;
@@ -151,6 +152,13 @@ pub(crate) struct RelationalArrivalKeys {
     pub(crate) names: Vec<usize>,
     pub(crate) states: Vec<u8>,
     pub(crate) reached_by_any_arrival: bool,
+}
+
+impl RelationalArrivalKeys {
+    /// Whether the raw identity of a name is among `names`, which are sorted.
+    pub(crate) fn has_name(&self, raw: usize) -> bool {
+        self.names.binary_search(&raw).is_ok()
+    }
 }
 
 use crate::css::cascaded_properties::CascadeOrigin;

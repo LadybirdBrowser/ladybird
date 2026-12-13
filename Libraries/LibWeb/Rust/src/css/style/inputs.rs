@@ -429,7 +429,11 @@ impl RetainedState {
             }
         }
         match self.atoms.raw_identities_of(name_atoms) {
-            Some(raws) => resolved.names.extend(raws),
+            Some(raws) => {
+                resolved.names.extend(raws);
+                resolved.names.sort_unstable();
+                resolved.names.dedup();
+            }
             None => resolved.reached_by_any_arrival = true,
         }
         self.relational_arrival_keys = Arc::new(resolved);

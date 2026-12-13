@@ -57,45 +57,6 @@ WEB_API void record_document_tree_tracked(DOM::Document&);
 // The hover moves to the element `node` is, or is inside of, or off the document for none.
 void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
-// Called once a subtree has been linked into a connected tree. Marks it as waiting to arrive: the
-// elements, text nodes and shadow roots in it that have no style node identity yet take one, and
-// the elements record their arrival, only once something observes the style engine.
-WEB_API void record_subtree_connecting(DOM::Node& root);
-
-// Called once a node has been linked into a connected tree. Marks the element as waiting to arrive
-// if it has no style node identity yet and no subtree waiting to arrive covers it.
-WEB_API void record_element_connected(DOM::Element&);
-
-// Called once a text node has been linked into a connected tree. Marks it as waiting to arrive if it
-// has no style node identity yet and no subtree waiting to arrive covers it.
-WEB_API void record_text_connected(DOM::Text&);
-
-// Gives every node waiting to arrive its style node identity and records its arrival, in tree
-// order. Whatever reads the style engine, or a connected node's identity, calls this first.
-//
-// The children of an element in a display:none subtree have no boxes, and their styles serve only a
-// read of them or the subtree's reveal. Where nothing outside the subtree can observe them either,
-// the element may arrive alone and leave its children waiting, until the subtree is revealed, a
-// `:has()` argument could reach them, or the caller is one that names them.
-enum class HiddenChildArrivals {
-    TakeIn,
-    MayWait,
-};
-WEB_API void take_in_pending_style_arrivals(DOM::Document&, HiddenChildArrivals = HiddenChildArrivals::TakeIn);
-// The same, with the features of the elements that arrive published as they do, in one write of each element's row.
-WEB_API void take_in_and_publish_pending_style_arrivals(DOM::Document&, HiddenChildArrivals, Layout::BegunRead const&);
-
-// Called once an element whose children, or some descendant's, wait to arrive in a display:none
-// subtree takes a style that is not display:none, or an animation, either of which may reveal them.
-WEB_API void record_waiting_children_may_be_revealed(DOM::Element&);
-
-// Called once an element is associated with an animation, which can hold a display:none element visible and keeps the
-// style of an element even while it is hidden.
-WEB_API void record_element_associated_with_animation(DOM::Element&);
-
-// Called once the classes of a connected element without a style node identity change.
-WEB_API void record_waiting_element_classes_changed(DOM::Element&);
-
 WEB_API void publish_pending_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 

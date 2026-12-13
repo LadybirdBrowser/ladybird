@@ -47,6 +47,7 @@ use super::node::NodeCell;
 use super::node::compress;
 use super::node::decompress;
 use super::node_class::NodeClassId;
+use super::node_core::CppNodeFlags;
 use super::node_core::DocumentCore;
 use super::node_core::DocumentFragmentCore;
 use super::node_core::DocumentTypeCore;
@@ -70,6 +71,7 @@ use super::slots::ShadowRootCore;
 use super::slots::SlotCore;
 use super::slots::is_slot;
 use crate::animations::element_animations::ElementAnimations;
+use crate::css::style::tree::StyleNodeID;
 use crate::stage::MainThread;
 
 /// A node held by code that changes the DOM, valid across tree changes, allocation and script for as long as it is
@@ -212,7 +214,7 @@ impl NodeRef {
 
     /// The number of animations associated with the elements of the node's shadow-including inclusive subtree.
     #[inline(always)]
-    pub(super) fn associated_animation_count_in_subtree(&self) -> &Cell<u32> {
+    pub(crate) fn associated_animation_count_in_subtree(&self) -> &Cell<u32> {
         // SAFETY: Every node starts with a NodePrefix, which Node.h asserts, and the node is alive for as long as the
         //         reference is held.
         &unsafe { prefix_of::<NodePrefix, _>(self.pinned_cell()) }.associated_animation_count_in_subtree
@@ -643,6 +645,18 @@ impl NodeRef {
                 .cast::<bool>()
                 .read()
         }
+    }
+
+    /// The CPP_NODE_* flags of the node.
+    #[inline(always)]
+    pub(crate) fn cpp_flags(&self) -> &CppNodeFlags {
+        self.core().cpp_flags()
+    }
+
+    /// The node's identity in its document's style engine, where it took one.
+    #[inline(always)]
+    pub(crate) fn style_node_id(self) -> Option<StyleNodeID> {
+        self.core().style_node_id()
     }
 
     /// Whether the element is in its document's set of elements with rendered text.

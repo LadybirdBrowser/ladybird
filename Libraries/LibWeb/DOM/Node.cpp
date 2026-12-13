@@ -921,7 +921,7 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
     // A move keeps the identities in the style engine's tree, so every node on either side of it is named before the
     // move is recorded against them.
     if (is_connected())
-        CSS::take_in_pending_style_arrivals(document);
+        CSS::StyleEngineFFI::style_engine_take_in_pending_style_arrivals(document.style_computer().style_engine().host(), &document, Layout::ForcedReadScope { document });
 
     if (auto* moved_element = as_if<Element>(*this)) {
         scope.moved_from_parent = moved_element->parent();
@@ -1473,21 +1473,20 @@ void Node::inserted()
         auto* style_computer = document().style_computer_if_created();
         if (!style_computer)
             return false;
-        auto const& style_engine = style_computer->style_engine();
-        return style_engine.has_pending_arrivals() && !style_engine.may_have_deferred_geometry_transaction() && !style_engine.may_have_waiting_children();
+        return document().style_engine_notes_arrivals_without_waiting_children() && !style_computer->style_engine().may_have_deferred_geometry_transaction();
     };
 
     // Text an element clones into its shadow tree from its own insertion steps is not covered by a
     // subtree arrival either, so it waits to arrive from here.
     auto* text = as_if<Text>(*this);
     if (text && text->style_node_id() == 0 && !arrival_is_recorded())
-        CSS::record_text_connected(*text);
+        CSS::StyleEngineFFI::style_engine_record_node_connected(text);
 
     if (auto* element = as_if<Element>(*this)) {
         // The content an element clones into its shadow tree from its own insertion steps lands under
         // a root that connects only when this walk reaches it, so no subtree arrival covered it.
         if (element->style_node_id() == 0 && !arrival_is_recorded())
-            CSS::record_element_connected(*element);
+            CSS::StyleEngineFFI::style_engine_record_node_connected(element);
         if (is<HTML::HTMLSlotElement>(*element)) {
             if (auto parent = element->parent_element())
                 CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
@@ -2459,7 +2458,7 @@ public:
         if (auto* style_computer = document.style_computer_if_created(); style_computer && style_computer->style_engine().may_have_deferred_geometry_transaction())
             RustFFI::rust_dom_settle_subtree_roots(node);
 
-        CSS::record_subtree_connecting(*node);
+        CSS::StyleEngineFFI::style_engine_record_subtree_connecting(node);
 
         // NB: The page hears of the change from the root of the subtree alone, here rather than from its insertion
         //     steps, which libweb_rust can leave out, see Node::inserted(). Nothing the page reads changes before they
