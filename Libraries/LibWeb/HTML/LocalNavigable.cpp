@@ -2830,7 +2830,7 @@ void finalize_a_cross_document_navigation(GC::Ref<LocalNavigable> navigable, Use
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#url-and-history-update-steps
-void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_url, Optional<StorageSerializationRecord> serialized_data, HistoryHandlingBehavior history_handling)
+void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_url, Optional<StorageSerializationRecord> serialized_data, HistoryHandlingBehavior history_handling, SameDocumentNavigationKind kind)
 {
     // 1. Let navigable be document's node navigable.
     auto navigable = document.navigable();
@@ -2909,7 +2909,7 @@ void perform_url_and_history_update_steps(DOM::Document& document, URL::URL new_
     // 14. Append the following session history synchronous navigation steps involving navigable to traversable:
     // 1. Finalize a same-document navigation given traversable, navigable, newEntry, entryToReplace,
     //    historyHandling, and "none".
-    navigable->page().history_executor().finalize_same_document_navigation(*navigable, new_entry, entry_to_replace, history_handling, UserNavigationInvolvement::None, move(previous_entry_persisted_state), SameDocumentNavigationKind::URLAndHistoryUpdate);
+    navigable->page().history_executor().finalize_same_document_navigation(*navigable, new_entry, entry_to_replace, history_handling, UserNavigationInvolvement::None, move(previous_entry_persisted_state), kind);
 
     // 2. Invoke WebDriver BiDi history updated with navigable.
     // NB: The browser process names the navigable and its URL, which is its active document's URL.

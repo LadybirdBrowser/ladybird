@@ -159,9 +159,9 @@ void navigation_did_fail(CanonicalNavigable const& navigable, URL::URL const& ur
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onCommitted
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onReferenceFragmentUpdated
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/onHistoryStateUpdated
-void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& previous_url, Commit commit)
+void navigation_did_commit(CanonicalNavigable const& navigable, URL::URL const& previous_url, Commit commit, Optional<URL::URL const&> committed_url)
 {
-    auto const& url = navigable.active_document_url();
+    auto const& url = committed_url.has_value() ? *committed_url : navigable.active_document_url();
     StringView event_name;
     switch (commit) {
     case Commit::NewDocument:

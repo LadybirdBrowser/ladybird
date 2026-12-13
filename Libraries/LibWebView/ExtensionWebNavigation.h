@@ -45,7 +45,8 @@ enum class Commit : u8 {
     // The History API, or the Navigation API, changed the URL or the state of the entry.
     URLAndHistoryUpdate,
 };
-void navigation_did_commit(CanonicalNavigable const&, URL::URL const& previous_url, Commit);
+// NB: The URL is the active document's, unless an update is told of after the fact.
+void navigation_did_commit(CanonicalNavigable const&, URL::URL const& previous_url, Commit, Optional<URL::URL const&> url = {});
 // The navigable's active document fired DOMContentLoaded.
 void active_document_did_dispatch_dom_content_loaded(CanonicalNavigable const&);
 // The navigable's active document finished loading.

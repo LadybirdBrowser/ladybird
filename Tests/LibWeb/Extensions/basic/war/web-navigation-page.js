@@ -49,6 +49,24 @@
             for (const waiter of waiters.splice(0)) waiter();
         });
     }
+    // NB: The update of the URL of an initial about:blank document before its load is told of. Other copies of this test
+    //     may run at the same time, so the fragment is one of this copy's own.
+    const earlyURL = `about:blank#early-${crypto.randomUUID()}`;
+    const earlyUpdates = [];
+    for (const name of names) {
+        browser.webNavigation[name].addListener(details => {
+            if (details.url !== earlyURL) return;
+            earlyUpdates.push({ name, details });
+            for (const waiter of waiters.splice(0)) waiter();
+        });
+    }
+    // NB: The events of documents with the URL of this page, as document.open() gives a frame of it.
+    const ownURLEvents = [];
+    for (const name of names) {
+        browser.webNavigation[name].addListener(details => {
+            if (details.url === location.href && details.frameId !== 0) ownURLEvents.push({ name, details });
+        });
+    }
     let unmatched = 0;
     browser.webNavigation.onCommitted.addListener(() => ++unmatched, {
         url: [{ hostEquals: "other.webnavigation.localhost" }],
@@ -131,14 +149,23 @@
     const failedFrame = await browser.webNavigation.getFrame({ tabId: failed.tabId, frameId: failed.frameId });
     report(`failed frame: ${failedFrame.url === refusedURL}, error occurred ${failedFrame.errorOccurred}`);
 
-    // A tab that the page opens tells which tab opened it.
+    // A tab that the page opens tells which tab opened it. Its initial about:blank document, whose URL the page updates
+    // before that document's load is told of, tells of the update after its load.
     const opened = window.open(second);
+    // NB: The base URL of the about:blank document is that of this page, so the URL is absolute.
+    opened.history.replaceState(null, "", earlyURL);
     await until(() => count("onCreatedNavigationTarget") === 1);
+    await until(() => earlyUpdates.some(update => update.name === "onHistoryStateUpdated"));
     const created = events.find(event => event.name === "onCreatedNavigationTarget").details;
     report(
         `onCreatedNavigationTarget: ${path(created.url)}, source tab ${created.sourceTabId === first.tabId}, source frame ${
             created.sourceFrameId === first.parentFrameId
         }, new tab ${created.tabId !== first.tabId}`
+    );
+    report(
+        `early history update: new tab ${earlyUpdates.every(update => update.details.tabId === created.tabId)}, ${earlyUpdates
+            .map(update => update.name)
+            .join(", ")}`
     );
     opened.close();
 
@@ -163,6 +190,23 @@
     await until(() => events.some(event => event.name === "onCommitted" && isOtherTab(event.details.tabId)));
     report(`blank tab, navigation targets: ${count("onCreatedNavigationTarget")}`);
     blank.close();
+
+    // A new frame whose document.open() updates the URL of its initial about:blank document tells of no update before
+    // the load of that document.
+    const openedFrame = document.createElement("iframe");
+    document.body.appendChild(openedFrame);
+    openedFrame.contentDocument.open();
+    openedFrame.contentDocument.write("opened");
+    openedFrame.contentDocument.close();
+    // NB: The navigation that follows is told of after whatever the Hub told of the document before it.
+    openedFrame.src = second;
+    await until(() =>
+        events.some(
+            event => event.name === "onCompleted" && event.details.url === second && event.details.frameId !== 0
+        )
+    );
+    report(`opened frame: ${ownURLEvents.map(event => event.name).join(", ") || "nothing"}`);
+    openedFrame.remove();
 
     // A document whose contents are replaced once it loaded is reported to have loaded once.
     const rewrittenFrame = document.createElement("iframe");

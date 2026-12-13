@@ -82,6 +82,9 @@ struct NavigableDestructionHistoryOperationParameters {
 enum class SameDocumentNavigationKind : u8 {
     Fragment,
     URLAndHistoryUpdate,
+    // The URL and history update steps that a new initial about:blank document runs as it is created, which is part of
+    // its creation rather than a navigation of its own.
+    URLAndHistoryUpdateOfCreation,
 };
 
 struct FinalizeSameDocumentNavigationHistoryOperationParameters {
