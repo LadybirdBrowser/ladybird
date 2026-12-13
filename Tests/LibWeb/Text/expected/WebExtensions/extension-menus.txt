@@ -62,11 +62,11 @@ onclick: none
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","modifiers":[],"button":0}
 without host access: Everywhere
-link of a frame of another site: Open %s
+link of a frame of another site: Open %s, In a frame
 click Open %s: ""
 onclick: none
 pageUrl is this page: true, tab: true
-onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
+onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":"number","modifiers":[],"button":0}
 removeAll: undefined
 without host access: Everywhere
 page after removeAll: 
