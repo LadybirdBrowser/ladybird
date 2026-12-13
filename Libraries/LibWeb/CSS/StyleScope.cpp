@@ -600,11 +600,10 @@ void StyleRuleCache::add_rules_from_cache(StyleRuleCache const& other)
 
 void StyleRuleCache::add_rules_from_sheet(StyleSheetState& sheet, CascadeOrigin cascade_origin)
 {
-    auto& rule_sheet = sheet.shared_compiled_style_sheet() ? sheet.shared_compiled_style_sheet()->contents() : sheet;
     auto base_url = sheet.style_resource_base_url();
     auto base_url_string = base_url.has_value() ? base_url->to_string() : String {};
     StyleEngineFFI::style_engine_rule_cache_add_rules_from_sheet(
-        m_cache, rule_sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin), base_url_string.bytes(), sheet.is_origin_clean());
+        m_cache, sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin), base_url_string.bytes(), sheet.is_origin_clean());
 }
 
 bool StyleRuleCache::has_functions() const
@@ -627,10 +626,7 @@ void StyleScope::publish_cascade_layer_order(StyleSheetState* pending_attachment
             pending_attachment = nullptr;
         if (!sheet.native_media_list().matches())
             return;
-        if (auto* shared_compiled_style_sheet = sheet.shared_compiled_style_sheet())
-            sheets.append(shared_compiled_style_sheet->contents().native_sheet().handle());
-        else
-            sheets.append(sheet.native_sheet().handle());
+        sheets.append(sheet.native_sheet().handle());
     });
     if (pending_attachment && !pending_attachment->disabled() && pending_attachment->native_media_list().matches())
         sheets.append(pending_attachment->native_sheet().handle());
@@ -735,8 +731,7 @@ void StyleScope::build_counter_style_cache(Layout::BegunRead const& read)
     auto collect_counter_style_rules = [&](CSS::CascadeOrigin cascade_origin, CSS::StyleSheetState const& style_sheet) {
         if (!style_sheet.native_media_list().matches())
             return;
-        auto const& rule_sheet = style_sheet.shared_compiled_style_sheet() ? style_sheet.shared_compiled_style_sheet()->contents() : style_sheet;
-        Parser::ValueParserFFI::rust_counter_style_rules_add_rules_from_sheet(rules, rule_sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin));
+        Parser::ValueParserFFI::rust_counter_style_rules_add_rules_from_sheet(rules, style_sheet.native_sheet().handle(), cascade_origin_precedence(cascade_origin));
     };
 
     if (is_document)

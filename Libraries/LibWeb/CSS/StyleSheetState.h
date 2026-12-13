@@ -39,7 +39,6 @@ class ViewTransition;
 
 namespace Web::CSS {
 
-class SharedCompiledStyleSheet;
 class StyleSheetImport;
 class StyleScope;
 class StyleRuleCache;
@@ -163,8 +162,9 @@ public:
     [[nodiscard]] SheetID style_engine_sheet_id() const { return m_style_engine_sheet_id; }
     void set_style_engine_sheet_id(SheetID sheet_id) { m_style_engine_sheet_id = sheet_id; }
 
-    [[nodiscard]] SharedCompiledStyleSheet* shared_compiled_style_sheet() const { return m_shared_compiled_style_sheet.ptr(); }
-    void set_shared_compiled_style_sheet(RefPtr<SharedCompiledStyleSheet>);
+    // Whether the sheet's rules are compiled in a program the document's sheets with the same contents share.
+    [[nodiscard]] bool shares_compiled_style_sheet() const { return m_shares_compiled_style_sheet; }
+    void set_shares_compiled_style_sheet(bool shares) { m_shares_compiled_style_sheet = shares; }
     [[nodiscard]] bool compiled_style_sheet_is_unshareable() const { return m_compiled_style_sheet_is_unshareable; }
     void mark_compiled_style_sheet_unshareable() { m_compiled_style_sheet_is_unshareable = true; }
 
@@ -251,7 +251,7 @@ private:
     Vector<StyleSheetImport&> m_critical_subresources;
 
     SheetID m_style_engine_sheet_id;
-    RefPtr<SharedCompiledStyleSheet> m_shared_compiled_style_sheet;
+    bool m_shares_compiled_style_sheet { false };
     bool m_compiled_style_sheet_is_unshareable { false };
     bool m_is_injected { false };
     bool m_visiting_edges { false };

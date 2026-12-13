@@ -75,10 +75,13 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
         shadow_root.style_scope().for_each_active_css_style_sheet(evaluate_author_sheet);
     });
 
-    for (auto const& entry : document.style_computer().shared_compiled_style_sheets()) {
-        if (entry.value)
-            entry.value->contents().evaluate_media_queries(document);
-    }
+    Parser::ValueParserFFI::rust_style_sheets_evaluate_shared_compiled_media(document.style_computer().style_engine().host(), &document,
+        [](void* document_pointer, void* evaluate, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment)) {
+            auto& document = *static_cast<DOM::Document*>(document_pointer);
+            document.flush_deferred_style_change_event();
+            MediaEnvironmentSnapshot environment { document };
+            call(evaluate, environment.ffi_environment());
+        });
 
     for (auto* style_scope : scopes_with_changed_layer_order)
         style_scope->publish_cascade_layer_order();

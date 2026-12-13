@@ -13,7 +13,6 @@
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
 #include <LibWeb/CSS/SelectorMatching.h>
-#include <LibWeb/CSS/SharedCompiledStyleSheet.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -465,6 +464,7 @@ struct StyleSheetResourceContextCollection {
     // own, which StyleSheetState::style_resource_base_url() resolves against the document.
     String const& document_api_base_url;
     HashTable<StyleSheetState const*> collected {};
+    HashTable<u64> collected_shared_contents {};
     Vector<CollectedStyleSheetResourceContext> contexts {};
 };
 
@@ -496,8 +496,19 @@ void collect_style_sheet_resource_context(StyleSheetState& sheet, StyleSheetReso
     }
     // A sheet whose rules are compiled from a shared snapshot has those rules name the snapshot's
     // native sheet, which shares the sheet's base URL.
-    if (auto* shared = sheet.shared_compiled_style_sheet(); shared && &shared->contents() != &sheet)
-        collect_style_sheet_resource_context(shared->contents(), collection);
+    u64 identity = 0;
+    u8 const* base_url_data = nullptr;
+    size_t base_url_length = 0;
+    if (!sheet.shares_compiled_style_sheet() || !Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(sheet.native_sheet().handle(), &identity, &base_url_data, &base_url_length))
+        return;
+    if (collection.collected_shared_contents.set(identity) != AK::HashSetResult::InsertedNewEntry)
+        return;
+    collection.contexts.append({
+        .source_identity = identity,
+        .base_url = MUST(String::from_utf8({ base_url_data, base_url_length })),
+        .has_base_url = true,
+        .origin_clean = true,
+    });
 }
 
 Vector<CollectedStyleSheetResourceContext> collect_style_sheet_resource_contexts(DOM::Document& document, String const& document_api_base_url)

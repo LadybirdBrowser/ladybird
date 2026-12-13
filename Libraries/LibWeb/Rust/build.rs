@@ -3592,6 +3592,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/rule/compilation.rs"),
             manifest_dir.join("src/css/rule/compilation/publication.rs"),
             manifest_dir.join("src/css/style_sheet.rs"),
+            manifest_dir.join("src/css/style/shared_sheets.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
         &out_dir,

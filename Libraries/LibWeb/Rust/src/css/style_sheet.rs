@@ -10,6 +10,7 @@ use crate::css::media_list::MediaList;
 use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::{NativeRuleView, RuleRef};
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleList, NativeRuleType};
+use crate::css::style::shared_sheets::SharedCompiledSheet;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -64,6 +65,22 @@ pub extern "C" fn rust_media_evaluation_state_free(state: OwnedBox<NativeMediaEv
     drop(state);
 }
 
+pub(crate) enum RuleSheet<'a> {
+    Own(&'a NativeStyleSheet),
+    Shared(Rc<SharedCompiledSheet>),
+}
+
+impl std::ops::Deref for RuleSheet<'_> {
+    type Target = NativeStyleSheet;
+
+    fn deref(&self) -> &NativeStyleSheet {
+        match self {
+            Self::Own(sheet) => sheet,
+            Self::Shared(shared) => shared.contents(),
+        }
+    }
+}
+
 // Document-local state. The rule and media owners retain their immutable parsed data separately,
 // so CSSOM edits detach that data without changing another sheet or the worker's parsed result.
 pub struct NativeStyleSheet {
@@ -73,9 +90,28 @@ pub struct NativeStyleSheet {
     flags: Cell<u8>,
     media_state: Cell<NativeStyleSheetMediaState>,
     imports: RefCell<HashMap<u64, Rc<NativeStyleSheet>>>,
+    shared_compiled: Cell<Option<Rc<SharedCompiledSheet>>>,
 }
 
 impl NativeStyleSheet {
+    pub(crate) fn shared_compiled(&self) -> Option<Rc<SharedCompiledSheet>> {
+        let shared = self.shared_compiled.take();
+        self.shared_compiled.set(shared.clone());
+        shared
+    }
+
+    pub(crate) fn set_shared_compiled(&self, shared: Option<Rc<SharedCompiledSheet>>) {
+        self.shared_compiled.set(shared);
+    }
+
+    /// The sheet whose rules the document compiled for this one: the contents of the program it shares, or itself.
+    pub(crate) fn rule_sheet(&self) -> RuleSheet<'_> {
+        match self.shared_compiled() {
+            Some(shared) => RuleSheet::Shared(shared),
+            None => RuleSheet::Own(self),
+        }
+    }
+
     /// Attach a loaded sheet to the import rule `rule_identity` names, or remove the edge when
     /// the rule is detached. The imported sheet must not transitively import this one.
     pub(crate) fn set_import(&self, rule_identity: u64, imported: Option<Rc<NativeStyleSheet>>) {
@@ -97,7 +133,6 @@ impl NativeStyleSheet {
         &self.rules
     }
 
-    #[cfg(test)]
     pub(crate) fn shared_rules(&self) -> &Rc<NativeRuleList> {
         &self.rules
     }
@@ -425,6 +460,7 @@ impl NativeStyleSheet {
             flags: Cell::new(NativeStyleSheetFlag::OriginClean as u8),
             media_state: Cell::new(NativeStyleSheetMediaState::Unevaluated),
             imports: RefCell::default(),
+            shared_compiled: Cell::new(None),
         })
     }
 }
@@ -614,7 +650,7 @@ pub extern "C" fn rust_style_release_shaped_texts() {
 }
 
 /// Writes whether the conditions of each rule hold, for the rules the engine has.
-fn write_rule_conditions(host: &crate::render_state::DocumentHost, conditions: Vec<(u64, bool)>) {
+pub(crate) fn write_rule_conditions(host: &crate::render_state::DocumentHost, conditions: Vec<(u64, bool)>) {
     if conditions.is_empty() {
         return;
     }
@@ -625,7 +661,9 @@ fn write_rule_conditions(host: &crate::render_state::DocumentHost, conditions: V
 
 // Keep first-seen sibling order and emit descendants before their parent, including the
 // implicit outer layer. Names remain UTF-16 and each distinct qualified name is copied once.
-fn cascade_layer_order<'a>(sheets: impl IntoIterator<Item = &'a NativeStyleSheet>) -> Vec<Vec<u16>> {
+fn cascade_layer_order<S: std::ops::Deref<Target = NativeStyleSheet>>(
+    sheets: impl IntoIterator<Item = S>,
+) -> Vec<Vec<u16>> {
     let mut names = HashMap::<Vec<u16>, usize>::new();
     let mut children = vec![Vec::<usize>::new()];
     let mut prefix = Vec::new();
@@ -736,7 +774,7 @@ pub unsafe extern "C" fn rust_style_sheet_publish_layer_order(
     } else {
         unsafe { ak::slice_from_raw_parts(sheets, count) }
     };
-    let names = cascade_layer_order(sheets.iter().map(|&sheet| unsafe { &*sheet }));
+    let names = cascade_layer_order(sheets.iter().map(|&sheet| unsafe { &*sheet }.rule_sheet()));
     let has_layers = names.len() > 1;
     // Unlayered attachment needs no topology transaction, but removing the last named layer
     // must clear the engine's old ranks.
@@ -849,7 +887,7 @@ mod tests {
             .map(|name| name.encode_utf16().collect::<Vec<_>>())
         );
         assert_eq!(crate::css::rule::RULE_OWNER_ALLOCATIONS.get(), owners);
-        assert_eq!(cascade_layer_order([]), [Vec::<u16>::new()]);
+        assert_eq!(cascade_layer_order::<&NativeStyleSheet>([]), [Vec::<u16>::new()]);
         set_media(&first, "not all");
         assert_eq!(cascade_layer_order([first.as_ref()]), [Vec::<u16>::new()]);
     }

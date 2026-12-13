@@ -28,7 +28,6 @@
 #include <LibWeb/CSS/RustMediaList.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/SelectorMatching.h>
-#include <LibWeb/CSS/SharedCompiledStyleSheet.h>
 #include <LibWeb/CSS/StyleInvalidation.h>
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/Export.h>
@@ -249,11 +248,6 @@ public:
     [[nodiscard]] SheetID style_engine_sheet_id_for(StyleSheetState const&) const;
     void set_style_engine_sheet_id_for(StyleSheetState&, SheetID);
 
-    [[nodiscard]] HashMap<SharedCompiledStyleSheetKey, RefPtr<SharedCompiledStyleSheet>>& shared_compiled_style_sheets() { return m_shared_compiled_style_sheets; }
-    [[nodiscard]] Vector<SharedCompiledStyleSheetKey>& detached_shared_compiled_style_sheets() { return m_detached_shared_compiled_style_sheets; }
-    // How many shared compiled sheets a document keeps after no tree scope holds them.
-    static constexpr size_t max_detached_shared_compiled_style_sheets = 8;
-
     // The node a style node identity names, which the document's style engine host keeps.
     [[nodiscard]] GC::Ptr<DOM::Node> node_for_style_node(StyleNodeID style_node_id) const { return StyleEngineFFI::style_engine_node_for_style_node(m_style_engine.host(), style_node_id.value()); }
     [[nodiscard]] GC::Ptr<DOM::Element> element_for_style_node(StyleNodeID style_node_id) const { return as_if<DOM::Element>(node_for_style_node(style_node_id).ptr()); }
@@ -305,9 +299,6 @@ private:
     Vector<NonAuthorStyleSheet> m_non_author_style_sheets;
     Optional<NonAuthorStyleSheetsKey> m_non_author_style_sheets_key;
     HashMap<RefPtr<StyleSheetState const>, SheetID> m_constructed_sheet_ids;
-    HashMap<SharedCompiledStyleSheetKey, RefPtr<SharedCompiledStyleSheet>> m_shared_compiled_style_sheets;
-    // The shared compiled sheets that no tree scope holds any longer, least recently detached first.
-    Vector<SharedCompiledStyleSheetKey> m_detached_shared_compiled_style_sheets;
     HashMap<u64, WeakPtr<StyleSheetState const>> m_style_engine_sheet_sources;
 };
 

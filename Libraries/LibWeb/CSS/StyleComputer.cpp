@@ -248,10 +248,6 @@ void StyleComputer::visit_edges(Visitor& visitor)
         visitor.visit(entry.sheet);
     for (auto const& entry : m_constructed_sheet_ids)
         visitor.visit(entry.key);
-    for (auto const& entry : m_shared_compiled_style_sheets) {
-        if (entry.value)
-            entry.value->contents().visit_edges(visitor);
-    }
 }
 
 static u64 first_pass_transition_baseline_key(StyleNodeID style_node, u8 pseudo_kind)
@@ -1015,10 +1011,11 @@ Optional<StyleEngineRuleTarget> StyleComputer::style_engine_rule_target(Layout::
     if (!StyleEngineFFI::style_engine_native_rule_target(m_style_engine.host(), &read, rule_id.value(), &target))
         return {};
     RustDeclarationBlockSnapshot declaration { static_cast<Parser::ValueParserFFI::DeclarationBlockHeader const*>(target.declarations) };
-    auto source = m_style_engine_sheet_sources.get(target.source_identity);
-    if (!source.has_value())
-        return {};
-    RefPtr<StyleSheetState const> source_sheet = *source;
+    RefPtr<StyleSheetState const> source_sheet;
+    if (auto source = m_style_engine_sheet_sources.get(target.source_identity); source.has_value())
+        source_sheet = *source;
+    else if (auto const* rules = Parser::ValueParserFFI::rust_style_sheet_shared_compiled_rules(m_style_engine.host(), target.source_identity))
+        source_sheet = StyleSheetState::create(RustRuleList { rules }, m_document, RustMediaList {}, {});
     if (!source_sheet)
         return {};
     auto layer_name = Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(target.layer_name), target.layer_name_length });

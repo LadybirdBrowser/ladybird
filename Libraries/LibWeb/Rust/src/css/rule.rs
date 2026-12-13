@@ -38,7 +38,7 @@ use std::rc::{Rc, Weak};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-mod compilation;
+pub(crate) mod compilation;
 pub mod cssom;
 mod function;
 pub(crate) use function::CompiledFunction;
@@ -539,7 +539,7 @@ impl NativeRule {
 }
 
 impl NativeRuleList {
-    pub(super) fn shared_contents(&self) -> Option<Arc<ParsedStyleSheet>> {
+    pub(crate) fn shared_contents(&self) -> Option<Arc<ParsedStyleSheet>> {
         if self.rules.borrow().is_some() || !self.exposed_rules.borrow().is_empty() {
             return None;
         }

@@ -362,6 +362,62 @@ pub unsafe extern "C" fn rust_style_sheet_compile(
     publisher.finish();
 }
 
+/// Compiles `sheet`, contents that a document's sheets share, which import nothing, into the sheet `sheet_id` of the document of `host`, and answers whether a rule declares transitions.
+pub(crate) fn compile_shared_contents(
+    sheet: &NativeStyleSheet,
+    environment: MediaEnvironment<'_>,
+    host: &crate::render_state::DocumentHost,
+    sheet_id: u32,
+) -> bool {
+    unsafe extern "C" fn import_source(_: *const c_void, _: u64, _: &NativeStyleSheet) -> *const c_void {
+        unreachable!("shared contents import nothing")
+    }
+    // NB: The contents have no owner node, so an implicit scope roots at the root of the tree it is asked in.
+    unsafe extern "C" fn implicit_scope_root(_: *const c_void) -> u32 {
+        0xffff_ffff
+    }
+    unsafe extern "C" fn visit_rule(
+        context: *const c_void,
+        _: *const c_void,
+        _: u64,
+        _: NativeRuleType,
+        _: &NativeCompilationContext,
+        result: NativeCompilationResult,
+    ) -> bool {
+        // SAFETY: The context is the cell below, for the duration of the compilation.
+        let declares_transitions = unsafe { &*context.cast::<std::cell::Cell<bool>>() };
+        declares_transitions.set(declares_transitions.get() || result.declares_transitions);
+        true
+    }
+    let declares_transitions = std::cell::Cell::new(false);
+    let callbacks = NativeCompilationCallbacks {
+        context: (&raw const declares_transitions).cast(),
+        import_source,
+        implicit_scope_root,
+        visit_rule,
+    };
+    let publication = NativeStylePublication {
+        host,
+        sheet: sheet_id,
+        before: 0,
+    };
+    // SAFETY: The publication names the live host and a sheet of its engine, and the callbacks touch no graph.
+    let publisher = unsafe { Publisher::new(&publication) };
+    // SAFETY: The callbacks are valid for the call.
+    let (host, source) = unsafe { CompilationHost::new(&callbacks, std::ptr::null()) };
+    visit_compilation(
+        sheet,
+        0,
+        NativeCompilationPurpose::Rules,
+        source,
+        environment,
+        host,
+        Some(&publisher),
+    );
+    publisher.finish();
+    declares_transitions.get()
+}
+
 /// Compile `sheet`, a user agent sheet, into the rules the process keeps, unless the process already did: the documents
 /// of the process read those rather than each recording them.
 ///
