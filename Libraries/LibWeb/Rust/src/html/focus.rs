@@ -644,7 +644,7 @@ fn is_sequential_focus_navigation_focusable_area(main_thread: &mut MainThread<'_
 }
 
 /// https://html.spec.whatwg.org/multipage/interaction.html#tabindex-value
-fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> Option<i32> {
+pub(crate) fn tabindex_value(main_thread: &MainThread<'_>, element: NodeRef) -> Option<i32> {
     let element = as_element(main_thread, element);
     parse_integer_units(attribute(element, "tabindex")?.units())
 }

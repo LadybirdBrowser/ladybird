@@ -24,11 +24,6 @@ class WEB_API AK_COMPACT_EMPTY_BASES SVGElement
     WEB_WRAPPABLE(SVGElement, DOM::Element);
 
 public:
-    // ^EventTarget
-    virtual bool is_focusable() const override;
-
-    bool is_in_never_rendered_subtree() const;
-
     GC::Ptr<SVGElement const> corresponding_element() const;
     void set_corresponding_element(Badge<SVGUseElement>, SVGElement&);
     GC::Ptr<SVGSVGElement> owner_svg_element();

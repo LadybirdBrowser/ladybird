@@ -139,10 +139,10 @@
                         "SVG::SVGRadialGradientElement": "shell"
                     },
                     "SVG::SVGGraphicsElement": {
-                        "SVG::SVGAElement": {},
+                        "SVG::SVGAElement": ["shell", "activation behavior"],
                         "SVG::SVGClipPathElement": "shell",
                         "SVG::SVGDefsElement": "shell",
-                        "SVG::SVGForeignObjectElement": {},
+                        "SVG::SVGForeignObjectElement": "shell",
                         "SVG::SVGGElement": "shell",
                         "SVG::SVGGeometryElement": {
                             "SVG::SVGCircleElement": "shell",

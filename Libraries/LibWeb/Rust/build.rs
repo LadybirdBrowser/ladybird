@@ -3300,6 +3300,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/dialog.rs"),
             manifest_dir.join("src/html/focus.rs"),
             manifest_dir.join("src/html/form_controls.rs"),
+            manifest_dir.join("src/svg/focus.rs"),
             manifest_dir.join("src/html/form.rs"),
             manifest_dir.join("src/html/form_owner.rs"),
             manifest_dir.join("src/html/frameset.rs"),

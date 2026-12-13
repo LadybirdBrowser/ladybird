@@ -9,6 +9,7 @@ mod attribute_parser;
 pub(crate) mod box_kinds;
 pub(crate) mod conditional_processing;
 pub(crate) mod filter;
+pub(crate) mod focus;
 pub(crate) mod geometry;
 pub(crate) mod paint_servers;
 mod parser;

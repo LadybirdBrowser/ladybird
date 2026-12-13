@@ -2774,7 +2774,7 @@ void Element::serialize_children_as_json(Layout::BegunRead const& read, JsonObje
 i32 Element::default_tab_index_value() const
 {
     // NB: See tab_index() for spec.
-    if (is_html_anchor_element() || is_html_area_element() || is_html_button_element() || is_mathml_anchor_element() || is<HTML::HTMLSelectElement>(*this))
+    if (is_html_anchor_element() || is_html_area_element() || is_html_button_element() || is_svg_a_element() || is_mathml_anchor_element() || is<HTML::HTMLSelectElement>(*this))
         return 0;
     return -1;
 }
@@ -5244,6 +5244,8 @@ bool Element::should_indicate_focus() const
 // content.
 bool Element::is_focusable() const
 {
+    if (is_svg_element())
+        return RustFFI::rust_svg_is_focusable(this);
     return HTML::parse_integer(attribute(HTML::AttributeNames::tabindex).value_or({})).has_value()
         && !is_actually_disabled()
         && meets_focusable_area_rendering_requirements();
