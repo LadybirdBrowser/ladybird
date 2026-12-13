@@ -478,7 +478,7 @@ fn generate_instruction_impl(
     mut w: impl Write,
     ops: &[InstructionDefinition],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    writeln!(w, "impl Instruction {{").unwrap();
+    writeln!(w, "impl Instruction {{")?;
     generate_encode_method(
         &mut w,
         ops,
@@ -486,79 +486,7 @@ fn generate_instruction_impl(
         "crate::bytecode::codegen::emitter::BlockEncoder<'_>",
         ArrayFields::Owned,
     )?;
-    generate_visit_labels_method(&mut w, ops)?;
-    writeln!(w, "    }}")?;
-    Ok(())
-}
-
-fn generate_visit_labels_method(
-    mut w: impl Write,
-    ops: &[InstructionDefinition],
-) -> Result<(), Box<dyn std::error::Error>> {
-    writeln!(w, "    /// Visit all `Label` fields (for label linking).")?;
-    writeln!(
-        w,
-        "    pub fn visit_labels(&mut self, visitor: &mut dyn FnMut(&mut Label)) {{"
-    )?;
-    writeln!(w, "        match self {{")?;
-
-    for op in ops {
-        let fields = &op.fields;
-        let label_fields: Vec<&Field> = fields
-            .iter()
-            .filter(|f| f.ty == "Label" || f.ty == "Optional<Label>")
-            .collect();
-
-        if label_fields.is_empty() {
-            let pat = if fields.is_empty() {
-                format!("Instruction::{}", op.name)
-            } else {
-                format!("Instruction::{} {{ .. }}", op.name)
-            };
-            writeln!(w, "            {pat} => {{}}")?;
-            continue;
-        }
-
-        let bindings: Vec<String> = fields
-            .iter()
-            .map(|f| {
-                let rname = rust_field_name(&f.name);
-                if f.ty == "Label" || f.ty == "Optional<Label>" {
-                    rname
-                } else {
-                    format!("{rname}: _")
-                }
-            })
-            .collect();
-        writeln!(
-            w,
-            "            Instruction::{} {{ {} }} => {{",
-            op.name,
-            bindings.join(", ")
-        )?;
-
-        for f in &label_fields {
-            let rname = rust_field_name(&f.name);
-            if f.is_array {
-                if f.ty == "Optional<Label>" {
-                    writeln!(w, "                for item in {rname}.iter_mut() {{")?;
-                    writeln!(w, "                    if let Some(lbl) = item {{ visitor(lbl); }}")?;
-                    writeln!(w, "                }}")?;
-                } else {
-                    writeln!(w, "                for item in {rname}.iter_mut() {{ visitor(item); }}")?;
-                }
-            } else if f.ty == "Optional<Label>" {
-                writeln!(w, "                if let Some(lbl) = {rname} {{ visitor(lbl); }}")?;
-            } else {
-                writeln!(w, "                visitor({rname});")?;
-            }
-        }
-
-        writeln!(w, "            }}")?;
-    }
-
-    writeln!(w, "        }}")?;
-    writeln!(w, "    }}")?;
+    writeln!(w, "}}")?;
     Ok(())
 }
 
