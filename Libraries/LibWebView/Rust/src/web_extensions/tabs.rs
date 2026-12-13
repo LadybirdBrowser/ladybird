@@ -57,6 +57,8 @@ pub struct Tab<'a> {
     pub loading: bool,
     /// The zoom factor of the tab, where 1 is no zoom.
     pub zoom: f64,
+    /// The zoom factor that the browser gives a page by default, which tabs.setZoom() with 0 sets.
+    pub default_zoom: f64,
     pub url: &'a str,
     pub title: &'a str,
     pub fav_icon_url: Option<&'a str>,
@@ -342,8 +344,8 @@ pub(super) fn tab_id_of(value: &Value) -> Result<u64, String> {
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/ZoomSettings
-fn zoom_settings() -> Value {
-    json!({ "mode": "automatic", "scope": "per-origin", "defaultZoomFactor": 1 })
+fn zoom_settings(tab: &Tab) -> Value {
+    json!({ "mode": "automatic", "scope": "per-origin", "defaultZoomFactor": tab.default_zoom })
 }
 
 /// The moves that tabs.move() asks the UI for, as other browsers do them: each tab in turn to the index of the window, or
@@ -876,17 +878,22 @@ impl TabAccess {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
             // NB: The browser zooms the pages of a host alike, and has no other way to zoom, so only the settings
             //     that it has can be set.
-            ("getZoomSettings", [id]) => {
-                tab_or_current(id)?;
-                Ok(Action::Result(zoom_settings().to_string()))
-            }
+            ("getZoomSettings", [id]) => Ok(Action::Result(zoom_settings(find(tab_or_current(id)?)?).to_string())),
             ("setZoomSettings", [id, settings]) => {
-                tab_or_current(id)?;
-                let current = zoom_settings();
+                let current = zoom_settings(find(tab_or_current(id)?)?);
                 let is_current = properties(settings, "zoom settings")?
                     .ok_or("The zoom settings are not an object")?
                     .iter()
-                    .all(|(key, value)| current.get(key) == Some(value));
+                    .all(|(key, value)| {
+                        // NB: A page sends a whole number such as 1 as an integer, which JSON equality tells apart
+                        //     from the float 1.0.
+                        current
+                            .get(key)
+                            .is_some_and(|current| match (current.as_f64(), value.as_f64()) {
+                                (Some(current), Some(value)) => (current - value).abs() < 1e-9,
+                                _ => current == value,
+                            })
+                    });
                 if !is_current {
                     return Err(format!("Unsupported zoom settings: {settings}"));
                 }
@@ -1080,6 +1087,7 @@ mod tests {
                 url: "https://a.example/page",
                 title: "Page A",
                 fav_icon_url: Some("https://a.example/favicon.ico"),
+                default_zoom: 1.0,
                 ..Tab::default()
             },
             Tab {
@@ -1088,6 +1096,7 @@ mod tests {
                 window_id: 1,
                 loading: true,
                 zoom: 1.5,
+                default_zoom: 1.25,
                 url: "https://b.example/",
                 title: "Page B",
                 ..Tab::default()
@@ -1362,6 +1371,25 @@ mod tests {
             ),
             Ok(Action::Result("null".to_owned()))
         );
+        assert_eq!(
+            handle("getZoomSettings", json!([2])),
+            Ok(Action::Result(
+                r#"{"mode":"automatic","scope":"per-origin","defaultZoomFactor":1.25}"#.to_owned()
+            ))
+        );
+        assert_eq!(
+            handle("setZoomSettings", json!([null, {"defaultZoomFactor": 1}])),
+            Ok(Action::Result("null".to_owned()))
+        );
+        let Ok(Action::Result(settings)) = handle("getZoomSettings", json!([2])) else {
+            panic!("getZoomSettings() failed");
+        };
+        let settings: Value = serde_json::from_str(&settings).unwrap();
+        assert_eq!(
+            handle("setZoomSettings", json!([2, settings])),
+            Ok(Action::Result("null".to_owned()))
+        );
+        assert!(handle("setZoomSettings", json!([2, {"defaultZoomFactor": 1}])).is_err());
         assert_eq!(
             handle("setZoomSettings", json!([null, {"mode": "manual"}])),
             Err(r#"Unsupported zoom settings: {"mode":"manual"}"#.to_owned())

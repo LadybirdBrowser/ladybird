@@ -178,6 +178,7 @@ struct ExtensionTab {
     bool muted { false };
     bool loading { false };
     double zoom { 1 };
+    double default_zoom { 1 };
     ByteString url;
     ByteString title;
     // Empty if the tab has no favicon.

@@ -606,6 +606,7 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .muted = tab.muted,
         .loading = tab.loading,
         .zoom = tab.zoom,
+        .default_zoom = tab.default_zoom,
         .url = bytes_of(tab.url),
         .title = bytes_of(tab.title),
         .fav_icon_url = bytes_of(tab.favicon_url),
