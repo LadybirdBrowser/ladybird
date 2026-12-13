@@ -6325,7 +6325,7 @@ void Document::ensure_style_engine_tracks_tree()
     m_document_core.style_engine_host = style_computer().style_engine().host();
     CSS::record_document_tree_tracked(*this);
     for (auto* child = first_child(); child; child = child->next_sibling())
-        CSS::record_subtree_connecting(*child);
+        CSS::StyleEngineFFI::style_engine_record_subtree_connecting(child);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document

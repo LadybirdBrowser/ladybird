@@ -7,12 +7,12 @@
 #include <AK/HashTable.h>
 #include <AK/StdLibExtras.h>
 #include <AK/Time.h>
-#include <LibGC/WeakInlines.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/FontComputer.h>
 #include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/RustDeclarationBlock.h>
+#include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/SharedCompiledStyleSheet.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineBridge.h>
@@ -85,41 +85,6 @@ void StyleEngine::trim_scratch()
     }
     Layout::ForcedReadScope read { *m_render_document };
     StyleEngineFFI::style_engine_trim_scratch(host(), read);
-}
-
-// More nodes than this waiting to arrive at once are found along the marks instead.
-static constexpr size_t max_listed_arrivals = 4096;
-
-void StyleEngine::list_arrival(DOM::Node& node)
-{
-    if (m_arrivals_unlisted)
-        return;
-    if (m_listed_arrivals.size() == max_listed_arrivals) {
-        m_listed_arrivals.remove_all_matching([](auto const& weak_node) {
-            auto pointer = weak_node.ptr();
-            return !pointer || !pointer->is_connected() || !pointer->style_arrival_pending();
-        });
-        if (m_listed_arrivals.size() == max_listed_arrivals) {
-            m_arrivals_unlisted = true;
-            m_listed_arrivals.clear();
-            return;
-        }
-    }
-    m_listed_arrivals.append(GC::Weak<DOM::Node> { node });
-}
-
-Optional<GC::RootVector<GC::Ref<DOM::Node>>> StyleEngine::take_listed_arrivals()
-{
-    auto listed = move(m_listed_arrivals);
-    if (exchange(m_arrivals_unlisted, false))
-        return {};
-    GC::RootVector<GC::Ref<DOM::Node>> nodes;
-    nodes.ensure_capacity(listed.size());
-    for (auto const& node : listed) {
-        if (auto pointer = node.ptr())
-            nodes.unchecked_append(*pointer);
-    }
-    return nodes;
 }
 
 StyleNodeID StyleEngine::mint_style_node()
@@ -372,7 +337,7 @@ static void request_frame_for_first_recorded_input(StyleEngine const& style_engi
 // The same, after the fact, for an entry that answers whether it staged the host's first input since its last barrier.
 static void request_frame_for_staged_first_input(StyleEngine const& style_engine, GC::Ptr<StyleComputer> style_computer, bool staged_first_input)
 {
-    if (!staged_first_input || style_engine.has_pending_arrivals() || !style_computer)
+    if (!staged_first_input || StyleEngineFFI::style_engine_has_pending_arrivals(style_engine.host()) || !style_computer)
         return;
     set_rendering_pending(style_computer->document(), RenderingPendingReason::NeedsRenderingUpdate, 1);
     style_computer->document().page().client().request_frame();
@@ -386,47 +351,16 @@ static void flush_deferred_geometry_transaction_before_non_replayable_input(Styl
         style_computer->document().flush_deferred_style_change_event();
 }
 
-void StyleEngine::note_pending_arrivals(size_t count)
+void StyleEngineFFI::web_css_request_frame_for_first_recorded_input(DOM::Node const* document_node, bool flush_deferred_geometry_transaction)
 {
-    // An arrival is recorded as the input is next submitted, where the transaction a geometry read deferred must not
-    // be waiting: it is flushed here, where the insertion would have recorded the arrival.
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    m_pending_arrival_count += count;
-    publish_arrival_state();
-}
-
-void StyleEngine::forget_pending_arrivals()
-{
-    m_pending_arrival_count = 0;
-    publish_arrival_state();
-}
-
-void StyleEngine::set_may_have_waiting_children(bool value)
-{
-    m_may_have_waiting_children = value;
-    publish_arrival_state();
-}
-
-void StyleEngine::note_waiting_arrivals_may_arrive()
-{
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    ++m_pending_arrival_count;
-    publish_arrival_state();
-}
-
-// NB: libweb_rust reads from the document whether a connecting node that waits to arrive with its parent element needs
-//     an arrival of its own recorded, see Node::inserted().
-void StyleEngine::publish_arrival_state() const
-{
-    if (m_style_computer)
-        m_style_computer->document().set_style_engine_notes_arrivals_without_waiting_children(has_pending_arrivals() && !m_may_have_waiting_children);
-}
-
-void StyleEngine::note_waiting_arrivals_if_keys_moved(Layout::BegunRead const& read)
-{
-    if (m_may_have_waiting_children && m_waiting_children_checked_against_keys_version != relational_arrival_keys(read).version)
-        note_waiting_arrivals_may_arrive();
+    auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
+    auto* style_computer = document.style_computer_if_created();
+    if (!style_computer)
+        return;
+    auto const& style_engine = style_computer->style_engine();
+    if (flush_deferred_geometry_transaction)
+        flush_deferred_geometry_transaction_before_non_replayable_input(style_engine, style_computer);
+    request_frame_for_first_recorded_input(style_engine, style_computer);
 }
 
 namespace {
@@ -435,20 +369,9 @@ namespace {
 
 }
 
-StyleEngine::RelationalArrivalKeys const& StyleEngine::relational_arrival_keys(Layout::BegunRead const& read)
+bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* element, u8 fact)
 {
-    auto keys = StyleEngineFFI::style_engine_relational_arrival_keys(host(), &read);
-    if (keys.version == m_relational_arrival_keys.version)
-        return m_relational_arrival_keys;
-    m_relational_arrival_keys.version = keys.version;
-    m_relational_arrival_keys.reached_by_any_arrival = keys.reached_by_any_arrival;
-    m_relational_arrival_keys.names.clear();
-    for (size_t i = 0; i < keys.name_count; ++i)
-        m_relational_arrival_keys.names.set(keys.names[i]);
-    m_relational_arrival_keys.state_pseudo_classes.clear();
-    for (size_t i = 0; i < keys.state_count; ++i)
-        m_relational_arrival_keys.state_pseudo_classes.append(pseudo_classes_by_state_fact[keys.states[i]]);
-    return m_relational_arrival_keys;
+    return SelectorMatching::element_matches_state(as<DOM::Element>(*element), pseudo_classes_by_state_fact[fact]);
 }
 
 void StyleEngine::record_tree_delta(StyleEngineFFI::FfiTreeDelta const& delta)
@@ -598,7 +521,7 @@ Vector<StyleNodeID> StyleEngine::viewport_dependent_style_nodes(Layout::BegunRea
 
 bool StyleEngine::has_recorded_input() const
 {
-    return m_pending_arrival_count > 0 || !m_nodes_with_deferred_validity_states.is_empty() || StyleEngineFFI::style_engine_has_staged_input(host());
+    return StyleEngineFFI::style_engine_has_recorded_input(host()) || !m_nodes_with_deferred_validity_states.is_empty();
 }
 
 // A form's or fieldset's validity is a statement about each control under it, so recording it as each of its controls
@@ -620,37 +543,8 @@ void StyleEngine::record_deferred_validity_states()
 
 bool StyleEngine::pending_arrivals_cannot_affect_chain(Layout::BegunRead const& read, ReadonlySpan<u32> chain_style_nodes) const
 {
-    if (m_arrivals_unlisted || m_may_have_waiting_children
-        || !m_nodes_with_pending_initial_features.is_empty()
-        || !m_nodes_awaiting_preparation_for_style_computation.is_empty())
-        return false;
-    auto chain_contains = [&](DOM::Node const& node) {
-        auto id = node.style_node_id();
-        return id != 0 && chain_style_nodes.contains_slow(id.value());
-    };
-    // NB: An arrival can change whether its parent is :empty, which a sibling combinator reads from the parent's
-    //     following siblings and their subtrees.
-    Vector<u32, 8> parents_whose_emptiness_may_move_the_chain;
-    for (auto const& weak_node : m_listed_arrivals) {
-        auto node = weak_node.ptr();
-        if (!node || !node->is_connected() || !node->style_arrival_pending())
-            continue;
-        if (is<DOM::ShadowRoot>(node->root()))
-            return false;
-        auto const* parent = node->parent_or_shadow_host();
-        if (!parent)
-            return false;
-        if (chain_contains(*node) || chain_contains(*parent))
-            return false;
-        auto const* grandparent = parent->parent_element().ptr();
-        if (!grandparent || !chain_contains(*grandparent))
-            continue;
-        if (parent->style_node_id() == 0)
-            return false;
-        parents_whose_emptiness_may_move_the_chain.append(parent->style_node_id().value());
-    }
-    return parents_whose_emptiness_may_move_the_chain.is_empty()
-        || !StyleEngineFFI::style_engine_any_element_read_emptiness(host(), &read, parents_whose_emptiness_may_move_the_chain.data(), parents_whose_emptiness_may_move_the_chain.size());
+    return m_nodes_with_pending_initial_features.is_empty() && m_nodes_awaiting_preparation_for_style_computation.is_empty()
+        && StyleEngineFFI::style_engine_pending_arrivals_cannot_affect_chain(host(), &read, chain_style_nodes.data(), chain_style_nodes.size());
 }
 
 void StyleEngine::submit_recorded_input()
@@ -661,7 +555,7 @@ void StyleEngine::submit_recorded_input()
     }
     Layout::ForcedReadScope read { render_document() };
     if (m_style_computer) {
-        take_in_and_publish_pending_style_arrivals(m_style_computer->document(), HiddenChildArrivals::MayWait, read);
+        StyleEngineFFI::style_engine_take_in_and_publish_pending_style_arrivals(host(), &m_style_computer->document(), StyleEngineFFI::HiddenChildArrivals::MayWait, read);
         publish_pending_element_features(*this, *m_style_computer, read);
         publish_withheld_element_features(*this, *m_style_computer, read);
     }

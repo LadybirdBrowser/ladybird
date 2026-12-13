@@ -89,7 +89,7 @@ void Animatable::associate_with_animation(AnimationRef const& animation)
     CSS::record_element_animations_changed(element);
 
     DOM::RustFFI::rust_dom_change_associated_animation_count(&element, 1);
-    CSS::record_element_associated_with_animation(element);
+    CSS::StyleEngineFFI::style_engine_record_element_associated_with_animation(&element);
 }
 
 void Animatable::disassociate_with_animation(AnimationRef const& animation, Optional<EffectRef> const& effect)

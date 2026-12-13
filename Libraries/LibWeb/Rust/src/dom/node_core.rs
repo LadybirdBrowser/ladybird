@@ -880,7 +880,7 @@ impl DocumentCore {
     /// Whether the document's style engine may have a deferred style change event to consume, see
     /// DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT.
     #[inline(always)]
-    pub(super) fn may_have_deferred_style_change_event(&self) -> bool {
+    pub(crate) fn may_have_deferred_style_change_event(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT != 0
     }
 
@@ -1157,7 +1157,28 @@ impl CppNodeFlags {
     fn is_rendered(&self) -> bool {
         self.0.get() & (1 << 1) != 0
     }
+
+    /// Whether the CPP_NODE_* flag `flag` is set.
+    #[inline(always)]
+    pub(crate) fn has(&self, flag: u8) -> bool {
+        self.0.get() & flag != 0
+    }
+
+    /// Sets the CPP_NODE_* flag `flag` where `value` holds, and clears it otherwise.
+    #[inline(always)]
+    pub(crate) fn set(&self, flag: u8, value: bool) {
+        let flags = self.0.get();
+        self.0.set(if value { flags | flag } else { flags & !flag });
+    }
 }
+
+/// Whether the node and its subtree wait to arrive in the style engine, see DOM::Node::style_arrival_pending().
+pub(crate) const CPP_NODE_STYLE_ARRIVAL_PENDING: u8 = 1 << 4;
+/// Whether a shadow-including descendant waits to arrive, see DOM::Node::descendant_style_arrival_pending().
+pub(crate) const CPP_NODE_DESCENDANT_STYLE_ARRIVAL_PENDING: u8 = 1 << 5;
+/// Whether the children of an element in a display:none subtree wait to arrive after it, see
+/// DOM::Node::child_style_arrivals_wait().
+pub(crate) const CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT: u8 = 1 << 6;
 
 // The flags of a node's core, a bit each in its flags byte, which C++ reads and writes as well.
 

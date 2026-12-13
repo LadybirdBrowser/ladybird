@@ -13,7 +13,6 @@
 #include <AK/Optional.h>
 #include <AK/Span.h>
 #include <AK/StringView.h>
-#include <AK/TemporaryChange.h>
 #include <AK/Time.h>
 #include <AK/Types.h>
 #include <AK/Utf16FlyString.h>
@@ -21,7 +20,6 @@
 #include <LibGC/Cell.h>
 #include <LibGC/Ptr.h>
 #include <LibGC/RootVector.h>
-#include <LibGC/Weak.h>
 #include <LibURL/URL.h>
 #include <LibWeb/CSS/ParkedRandomBaseValues.h>
 #include <LibWeb/CSS/PseudoClass.h>
@@ -176,8 +174,6 @@ public:
     StyleNodeID mint_style_node();
     void mint_style_nodes(Span<StyleNodeID> nodes);
     void mint_text_style_nodes(Span<StyleNodeID> nodes);
-    bool is_taking_in_pending_arrivals() const { return m_taking_in_pending_arrivals; }
-    [[nodiscard]] TemporaryChange<bool> begin_taking_in_pending_arrivals() { return TemporaryChange<bool>(m_taking_in_pending_arrivals, true); }
     void defer_element_initial_features(DOM::Element&);
     void note_element_awaiting_preparation_for_style_computation(DOM::Element&);
     void cancel_deferred_element_initial_features(DOM::Element&);
@@ -346,44 +342,8 @@ public:
     [[nodiscard]] bool has_recorded_input() const;
     void defer_element_validity_states(DOM::Element&);
     void record_deferred_validity_states();
-    // Nodes that connected without taking an identity yet count as recorded input: they arrive when the input is
-    // next submitted.
-    void note_pending_arrivals(size_t count);
-    void forget_pending_arrivals();
-    // The nodes marked as waiting to arrive since the last take-in, which it takes in without walking the marks down
-    // from the document where the list holds every node marked since.
-    void list_arrival(DOM::Node&);
-    void note_unlisted_arrivals() { m_arrivals_unlisted = true; }
-    // The nodes listed, or none where a node was marked that the list does not hold.
-    Optional<GC::RootVector<GC::Ref<DOM::Node>>> take_listed_arrivals();
-    [[nodiscard]] bool has_pending_arrivals() const { return m_pending_arrival_count > 0; }
-    // Children that wait to arrive in a display:none subtree may have to arrive now. Nothing is recorded until the
-    // input is next submitted, so this can be noted while a style update applies its reactions.
-    void note_waiting_arrivals_may_arrive();
-
-    // What an element's arrival has to carry to reach the anchor of a `:has()` argument: one of `names` as the raw
-    // identity of its tag, ID, class or attribute name, or the state of one of `state_pseudo_classes`.
-    struct RelationalArrivalKeys {
-        u64 version { 0 };
-        bool reached_by_any_arrival { false };
-        HashTable<FlatPtr> names;
-        Vector<PseudoClass> state_pseudo_classes;
-    };
-    RelationalArrivalKeys const& relational_arrival_keys(Layout::BegunRead const&);
-    // The keys as the engine last said, which may have moved since.
-    RelationalArrivalKeys const& last_relational_arrival_keys() const { return m_relational_arrival_keys; }
-    // The keys the children waiting in display:none subtrees were last found to carry none of.
-    Optional<u64> waiting_children_checked_against_keys_version() const { return m_waiting_children_checked_against_keys_version; }
-    void set_waiting_children_checked_against_keys_version(u64 version) { m_waiting_children_checked_against_keys_version = version; }
-    // Whether children waited in a display:none subtree as of the last take-in that looked at them, or were released
-    // since.
-    bool may_have_waiting_children() const { return m_may_have_waiting_children; }
-    void set_may_have_waiting_children(bool value);
     // Whether no pending arrival can affect the style of an element in the chain, given by its elements' style nodes.
     [[nodiscard]] bool pending_arrivals_cannot_affect_chain(Layout::BegunRead const&, ReadonlySpan<u32> chain_style_nodes) const;
-    // A rule a style update compiled can move the keys the waiting children were looked at against, and the
-    // children have to be looked at again before the update ends.
-    void note_waiting_arrivals_if_keys_moved(Layout::BegunRead const&);
     [[nodiscard]] bool has_pending_transaction(Layout::BegunRead const& read) const;
     [[nodiscard]] bool has_deferred_geometry_transaction(Layout::BegunRead const& read) const;
     // Whether a geometry read deferred a transaction that has_deferred_geometry_transaction() may still find, which the
@@ -468,7 +428,6 @@ private:
     void gather_computation_inputs(LentComputationInputs&);
 
     void submit_recorded_input();
-    void publish_arrival_state() const;
     void note_style_update_for_scratch_trim();
     void publish_attribute_value_texts_if_requirements_moved(Layout::BegunRead const& read);
 
@@ -493,18 +452,10 @@ private:
     // NB: In the order the elements arrived, which is tree order. An element that left since is still listed, and no
     //     longer holds its mark, DOM::Element::initial_style_features_pending().
     Vector<StyleNodeID> m_nodes_with_pending_initial_features;
-    bool m_taking_in_pending_arrivals { false };
     HashTable<StyleNodeID> m_nodes_awaiting_preparation_for_style_computation;
 
     HashTable<StyleNodeID> m_parents_whose_children_changed_beside_flown_transaction;
-    size_t m_pending_arrival_count { 0 };
     HashTable<StyleNodeID> m_nodes_with_deferred_validity_states;
-    // NB: The list holds the nodes weakly: a node that left the tree and was collected arrives nowhere.
-    Vector<GC::Weak<DOM::Node>> m_listed_arrivals;
-    bool m_arrivals_unlisted { false };
-    RelationalArrivalKeys m_relational_arrival_keys;
-    Optional<u64> m_waiting_children_checked_against_keys_version;
-    bool m_may_have_waiting_children { false };
     bool m_local_link_state_is_withheld { false };
     bool m_validity_state_is_withheld { false };
     bool m_css_transitions_may_observe_style_changes { false };

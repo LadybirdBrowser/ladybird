@@ -527,10 +527,11 @@ pub extern "C" fn style_engine_stage_element_declaration_delta(
     unpublished.declarations.push(*delta);
 }
 
-/// Whether the host wrote anything of its elements it has not published yet.
+/// Whether the host noted arrivals or wrote anything of its elements it has not published yet.
 #[unsafe(no_mangle)]
-pub extern "C" fn style_engine_has_staged_input(host: &DocumentHost) -> bool {
-    host.engine_memo().has_unpublished_writes()
+pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
+    let memo = host.engine_memo();
+    memo.arrivals.has_pending() || memo.has_unpublished_writes()
 }
 
 /// Publishes what the host wrote of its elements since its last barrier, which the engine takes in order with the
@@ -783,6 +784,8 @@ pub(crate) struct EngineMemo {
     identities: std::cell::RefCell<super::identities::StyleNodeIdAllocator>,
     /// The nodes of the document by their identities, and the tree scopes numbered for its shadow roots.
     pub(crate) style_nodes: super::style_nodes::StyleNodes,
+    /// The nodes that wait to arrive in the document's style engine.
+    pub(crate) arrivals: super::arrivals::Arrivals,
     /// The host's writer of the projection rows of its document's elements, which nothing else writes.
     pub(in crate::css::style) projection: std::cell::RefCell<super::pipeline::projection::ProjectionWriter>,
     /// What the host wrote beside the rows since its last barrier.
@@ -902,6 +905,7 @@ impl Default for EngineMemo {
             atoms: Default::default(),
             identities: Default::default(),
             style_nodes: Default::default(),
+            arrivals: Default::default(),
             projection: Default::default(),
             unpublished: Default::default(),
             style_self_check: super::pipeline::SelfCheckSettings::from_environment(),
@@ -1240,72 +1244,6 @@ pub unsafe extern "C" fn style_engine_unpublished_writes_may_affect_chain(
         return true;
     }
     memo.projection.borrow().unpublished_writes_may_affect_chain(chain)
-}
-
-/// Whether a selector read whether any of `nodes` is `:empty`, which an element arriving among its children can
-/// change. An element the engine does not know yet is taken to have been read.
-///
-/// # Safety
-/// `host` must be a live document host, and `nodes` must point at `count` readable `u32` style node IDs.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_any_element_read_emptiness(
-    host: &DocumentHost,
-    read: &BegunRead,
-    nodes: *const u32,
-    count: usize,
-) -> bool {
-    use super::pipeline::projection::StructuralFlags;
-    // SAFETY: Guaranteed by the caller.
-    let nodes = unsafe { borrow(nodes, count) };
-    with_engine(read, host, |engine| {
-        nodes.iter().any(|&node| {
-            StyleNodeID::from_raw(node).is_none_or(|node| {
-                engine
-                    .retained
-                    .projection
-                    .structural_flags(node)
-                    .contains(StructuralFlags::READ_EMPTINESS)
-            })
-        })
-    })
-}
-
-/// What an element's arrival has to carry to reach the anchor of a `:has()` argument, and where that is: the raw
-/// identities of the tags, IDs, classes and attribute names, and the states, any of which reaches one. The spans hold
-/// until the host next asks.
-#[repr(C)]
-pub struct FfiRelationalArrivalKeys {
-    pub version: u64,
-    pub reached_by_any_arrival: bool,
-    pub names: *const usize,
-    pub name_count: usize,
-    pub states: *const u8,
-    pub state_count: usize,
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_relational_arrival_keys(
-    host: &DocumentHost,
-    read: &BegunRead,
-) -> FfiRelationalArrivalKeys {
-    let (version, keys) = host.known_relational_arrival_keys().unwrap_or_else(|| {
-        with_engine(read, host, |engine| {
-            engine.resolve_relational_arrival_keys();
-            (
-                engine.relational_arrival_keys_version(),
-                Arc::clone(engine.relational_arrival_keys()),
-            )
-        })
-    });
-    let keys = host.lend_relational_arrival_keys(keys);
-    FfiRelationalArrivalKeys {
-        version,
-        reached_by_any_arrival: keys.reached_by_any_arrival,
-        names: keys.names.as_ptr(),
-        name_count: keys.names.len(),
-        states: keys.states.as_ptr(),
-        state_count: keys.states.len(),
-    }
 }
 
 /// Whether the engine defers any element style input, which the host knows without asking where it wrote nothing since

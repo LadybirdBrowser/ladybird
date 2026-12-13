@@ -131,8 +131,6 @@ pub struct DocumentHost {
     selector_tested_attribute_names: RefCell<crate::css::style::SelectorAttributeNames>,
     /// What an arrival has to carry to reach a `:has()` anchor, as its last job left it.
     relational_arrival_keys: RefCell<std::sync::Arc<crate::css::style::RelationalArrivalKeys>>,
-    /// The keys the host was last told of, kept alive for as long as it reads them.
-    lent_relational_arrival_keys: RefCell<std::sync::Arc<crate::css::style::RelationalArrivalKeys>>,
     /// The ticks the render clock hands the lanes of the document's presented frames.
     ticks: Arc<ClockTicks>,
     /// The steps the hover of the lanes decided that the last rendering update took in, which the host runs as the lanes
@@ -245,7 +243,6 @@ impl DocumentHost {
             selector_value_text_names: RefCell::default(),
             selector_tested_attribute_names: RefCell::default(),
             relational_arrival_keys: RefCell::default(),
-            lent_relational_arrival_keys: RefCell::default(),
             ticks: ClockTicks::new(document),
             lane_transitions: RefCell::default(),
             adopts_lane_transitions: Cell::default(),
@@ -900,15 +897,6 @@ impl DocumentHost {
             .facts_where(|moves| !moves.selectors)?
             .relational_arrival_keys_version;
         Some((version, std::sync::Arc::clone(&self.relational_arrival_keys.borrow())))
-    }
-
-    /// Keeps `keys` alive until the host next asks, and answers them.
-    pub(crate) fn lend_relational_arrival_keys(
-        &self,
-        keys: std::sync::Arc<crate::css::style::RelationalArrivalKeys>,
-    ) -> std::cell::Ref<'_, crate::css::style::RelationalArrivalKeys> {
-        *self.lent_relational_arrival_keys.borrow_mut() = keys;
-        std::cell::Ref::map(self.lent_relational_arrival_keys.borrow(), |keys| &**keys)
     }
 
     /// Whether the engine's selectors read the value text of an attribute that answers to any of `keys`, where the host

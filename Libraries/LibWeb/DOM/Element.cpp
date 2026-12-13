@@ -1577,7 +1577,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
     // Children that wait to arrive in a display:none subtree may be revealed as the element stops being display:none.
     if (has_flag(effects, CSS::MainEffects::RevealWaiting) && (child_style_arrivals_wait() || descendant_style_arrival_pending())
         && !m_installed_style.display_is_none())
-        CSS::record_waiting_children_may_be_revealed(*this);
+        CSS::StyleEngineFFI::style_engine_record_waiting_children_may_be_revealed(this);
 
     if (has_flag(effects, CSS::MainEffects::SvgReferences)) {
         // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
@@ -3849,7 +3849,7 @@ void Element::replace_installed_style(Layout::BegunRead const& read, CSS::Instal
     // between it and them, stops being display:none.
     if ((child_style_arrivals_wait() || descendant_style_arrival_pending()) && m_installed_style && !m_installed_style.display_is_none()
         && was_display_none)
-        CSS::record_waiting_children_may_be_revealed(*this);
+        CSS::StyleEngineFFI::style_engine_record_waiting_children_may_be_revealed(this);
     // The resources an SVG graphics element's `mask`, `clip-path`, `fill` and `stroke` name are published beside its
     // attributes for the layout tree build to resolve, so they follow every record the element takes.
     // OPTIMIZATION: An element that takes no record, as one that leaves the tree, publishes none, so the records it
@@ -4583,7 +4583,7 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             rare_data->class_list->associated_attribute_changed();
 
         if (style_node_id().value() == 0 && is_connected())
-            CSS::record_waiting_element_classes_changed(*this);
+            CSS::StyleEngineFFI::style_engine_record_waiting_element_classes_changed(this);
     } else if (local_name == HTML::AttributeNames::style) {
         // https://drafts.csswg.org/cssom/#ref-for-cssstyledeclaration-updating-flag
         if (m_inline_style && m_inline_style->is_updating())
