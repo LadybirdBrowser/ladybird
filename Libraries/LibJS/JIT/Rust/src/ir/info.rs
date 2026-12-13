@@ -358,7 +358,7 @@ impl Op<'_> {
             Op::CheckNonNegativeInt32 => OpInfo::check(ExitKind::Overflow, I::INT32),
             Op::CheckUint32IsInt32 => OpInfo::check(ExitKind::NotInt32, I::INT32),
             Op::LoadTypedArrayLength | Op::LoadTypedArrayDataOffset => {
-                OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::ELEMENT_COUNTS))
+                OpInfo::pure(I::POINTER).with_properties(P::reading(Locations::TYPED_ARRAY_STORAGE))
             }
             Op::TypedArrayDataAddress => OpInfo::pure(I::POINTER),
             Op::CheckTypedArrayStorage => OpInfo::check(ExitKind::OutOfBounds, I::POINTER),

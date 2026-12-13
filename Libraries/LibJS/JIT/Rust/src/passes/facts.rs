@@ -508,7 +508,12 @@ impl Location {
             Location::Named { .. } => Locations::NAMED_SLOTS,
             Location::GlobalBinding { .. } => Locations::GLOBAL_BINDINGS,
             Location::Binding { .. } => Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS),
-            Location::ElementCount { .. } | Location::TypedArrayDataOffset { .. } => Locations::ELEMENT_COUNTS,
+            Location::ElementCount {
+                count: ElementCount::TypedArrayLength,
+                ..
+            }
+            | Location::TypedArrayDataOffset { .. } => Locations::TYPED_ARRAY_STORAGE,
+            Location::ElementCount { .. } => Locations::ELEMENT_COUNTS,
             Location::Element { .. } => Locations::ELEMENTS_AND_COUNTS,
         }
     }
