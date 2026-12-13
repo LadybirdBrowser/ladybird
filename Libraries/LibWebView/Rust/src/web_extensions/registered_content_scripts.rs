@@ -12,7 +12,7 @@
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting/registerContentScripts
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/contentScripts/register
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
@@ -37,6 +37,46 @@ const MAX_REGISTRATIONS_LENGTH: u64 = 1024 * 1024;
 const MAX_SAVED_LENGTH: u64 = 16 * 1024 * 1024;
 
 const FILE_NAME: &str = "registered-content-scripts.json";
+
+/// The registrations in the file, if it keeps those of the version. The browser that owns the profile marks a file of
+/// another version as one of this version with none, so that a change back to that version does not bring them back.
+/// NB: A file that cannot be marked stays as it is, and the next load of another version by the owner tries again.
+fn read_saved(file: &Path, version: &str, ownership: ProfileOwnership) -> Option<Vec<Value>> {
+    let read = || {
+        let text = resource_path::read_at_most(file, MAX_SAVED_LENGTH).ok()?;
+        let Ok(Value::Object(mut object)) = serde_json::from_slice::<Value>(&text) else {
+            return Some(None);
+        };
+        if object.get("version") != Some(&json!(version)) {
+            return Some(None);
+        }
+        match object.remove("scripts") {
+            Some(Value::Array(saved)) => Some(Some(saved)),
+            _ => Some(None),
+        }
+    };
+    // NB: No file is nothing to forget.
+    if let Some(saved) = read()? {
+        return Some(saved);
+    }
+    if ownership != ProfileOwnership::Owner {
+        return None;
+    }
+    let _lock = profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail).ok()?;
+    // NB: Another browser of the profile may have saved those of this version meanwhile.
+    if let Some(saved) = read()? {
+        return Some(saved);
+    }
+    let marked = json!({ "version": version, "scripts": [] }).to_string();
+    let _ = profile_files::replace(file, marked.as_bytes(), MissingDirectory::Fail);
+    None
+}
+
+/// Forgets the content scripts that the extension with the storage directory kept at another version than this one,
+/// see read_saved(), for a version that registers none to persist.
+pub fn forget_other_versions(storage_directory: &Path, version: &str, ownership: ProfileOwnership) {
+    read_saved(&storage_directory.join(FILE_NAME), version, ownership);
+}
 
 /// The files of the extension, as the content scripts that it registers name them.
 pub trait ExtensionFileSource {
@@ -295,19 +335,7 @@ impl RegisteredContentScripts {
         let Some(file) = &scripts.file else {
             return scripts;
         };
-        let Ok(text) = resource_path::read_at_most(file, MAX_SAVED_LENGTH) else {
-            return scripts;
-        };
-        let saved = match serde_json::from_slice::<Value>(&text) {
-            Ok(Value::Object(mut object)) if object.get("version") == Some(&json!(version)) => object.remove("scripts"),
-            _ => None,
-        };
-        let Some(Value::Array(saved)) = saved else {
-            if ownership == ProfileOwnership::Owner
-                && let Ok(_lock) = profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail)
-            {
-                let _ = std::fs::remove_file(file);
-            }
+        let Some(saved) = read_saved(file, version, ownership) else {
             return scripts;
         };
         let mut budget = MAX_FILES_LENGTH;
@@ -1121,6 +1149,16 @@ mod tests {
 
         // NB: The owner forgets them once the version changed, also as it changes back.
         assert!(files_of(&load("2", ProfileOwnership::Owner), "https://a.example/").is_empty());
+        assert!(files_of(&load("1", ProfileOwnership::Owner), "https://a.example/").is_empty());
+
+        // NB: A version that keeps no content scripts forgets them too.
+        register(&mut load("1", ProfileOwnership::Owner));
+        forget_other_versions(&directory, "3", ProfileOwnership::NotOwner);
+        assert_eq!(
+            files_of(&load("1", ProfileOwnership::Owner), "https://a.example/"),
+            kept()
+        );
+        forget_other_versions(&directory, "3", ProfileOwnership::Owner);
         assert!(files_of(&load("1", ProfileOwnership::Owner), "https://a.example/").is_empty());
 
         // NB: What the new version registers stays, however often it loads.
