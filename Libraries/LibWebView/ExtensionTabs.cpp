@@ -636,17 +636,15 @@ static void test_ui_did_close(u64 test_view_id)
         finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
 }
 
-// The page of a test owns a window from the first report of it that the browser takes.
-// NB: The owner is set before the report counts, as what the report settles may send the window a request at once. A
-//     report that waited may find that another test took the window meanwhile.
-static bool test_window_did_report(u64 test_view_id, WindowReport const& report)
+// The page of a test owns a window from the first report of it that the browser takes. A report holds the window for its
+// page before it opens or closes tabs, so that another test cannot take the window while it waits, and lets it go if the
+// browser does not take the report.
+// NB: The owner is set before the report counts, as what the report settles may send the window a request at once.
+static bool test_window_did_report(WindowReport const& report, bool holds_new_window)
 {
-    if (auto owner = test_window_owners().get(report.window_key); owner.has_value() && *owner != test_view_id)
-        return false;
-    auto is_new = test_window_owners().set(report.window_key, test_view_id) == HashSetResult::InsertedNewEntry;
     if (window_did_report(report))
         return true;
-    if (is_new)
+    if (holds_new_window)
         test_window_owners().remove(report.window_key);
     return false;
 }
@@ -711,6 +709,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         answer("The report has too many tabs, or its current tab is not one of them"_string);
         return;
     }
+    auto holds_new_window = test_window_owners().set(report.window_key, view.view_id()) == HashSetResult::InsertedNewEntry;
     JsonArray tab_ids;
     if (tabs.has_value()) {
         for (auto const& tab : tabs->values()) {
@@ -720,6 +719,8 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
             } else if (tab.is_string() && tab.as_string() == "new"sv) {
                 auto new_view = view.open_blank_new_tab_for_extension(Web::HTML::ActivateTab::Yes);
                 if (!new_view.has_value()) {
+                    if (holds_new_window)
+                        test_window_owners().remove(report.window_key);
                     answer("The tab could not be opened"_string);
                     return;
                 }
@@ -741,7 +742,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
     //     do, and the report comes after that.
     auto closes = object.get_array("close"sv);
     if (!closes.has_value()) {
-        answer(test_window_did_report(view.view_id(), report) ? reported.serialized() : "The browser did not take the report"_string);
+        answer(test_window_did_report(report, holds_new_window) ? reported.serialized() : "The browser did not take the report"_string);
         return;
     }
     for (auto const& id : closes->values()) {
@@ -749,10 +750,10 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         if (tab.has_value() && is_tab(*tab))
             close_tab(*tab);
     }
-    Core::deferred_invoke([view_id = view.view_id(), report = move(report), reported = reported.serialized(), answer = move(answer)] {
+    Core::deferred_invoke([view_id = view.view_id(), report = move(report), holds_new_window, reported = reported.serialized(), answer = move(answer)] {
         if (!ViewImplementation::find_view_by_id(view_id).has_value())
             return;
-        answer(test_window_did_report(view_id, report) ? reported : "The browser did not take the report"_string);
+        answer(test_window_did_report(report, holds_new_window) ? reported : "The browser did not take the report"_string);
     });
 }
 
