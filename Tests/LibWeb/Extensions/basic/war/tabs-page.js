@@ -151,6 +151,13 @@ addEventListener("message", async event => {
     report(`captureVisibleTab: ${await describe(browser.tabs.captureVisibleTab())}`);
     report(`toggleReaderMode: ${await describe(browser.tabs.toggleReaderMode(tab.id))}`);
     report(`saveAsPDF: ${await describe(browser.tabs.saveAsPDF({}))}, hide: ${typeof browser.tabs.hide}`);
+    let printed = "returned";
+    try {
+        browser.tabs.print();
+    } catch (error) {
+        printed = `error: ${error.message}`;
+    }
+    report(`print: ${printed}, moveInSuccession: ${await describe(browser.tabs.moveInSuccession([tab.id]))}`);
 
     // NB: The extension has no host permission for the URL of this tab.
     const hiddenTab = await browser.tabs.create({ url: hidden, active: false });
