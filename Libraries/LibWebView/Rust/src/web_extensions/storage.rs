@@ -43,10 +43,11 @@ const SYNC_QUOTAS: Quotas = Quotas {
 };
 // https://developer.chrome.com/docs/extensions/reference/api/storage#property-session
 const SESSION_QUOTA_BYTES: usize = 10 * 1024 * 1024;
-/// How much an extension with the unlimitedStorage permission may keep in storage.local.
+/// How much an extension with the unlimitedStorage permission may keep in storage.local. Other browsers bound it only by
+/// the disk; a bound keeps one extension from filling the disk and the memory of the Hub, which holds the items.
 // FIXME: Write only the items that change, and not on the event loop, so that a large area does not cost a rewrite of
-//        its file on each change. Until then, the area stays small enough for that to take little time.
-const UNLIMITED_STORAGE_BYTES: usize = 32 * 1024 * 1024;
+//        its file on each change.
+const UNLIMITED_STORAGE_BYTES: usize = 256 * 1024 * 1024;
 
 /// A storage area of the API.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -922,6 +923,14 @@ mod tests {
         );
         let mut unlimited = ExtensionStorage::new(None, true);
         assert!(call(&mut unlimited, AreaName::Local, "set", &large).is_ok());
+        let larger = format!(r#"[{{"l":"{}"}}]"#, "x".repeat(40 * 1024 * 1024));
+        assert!(call(&mut unlimited, AreaName::Local, "set", &larger).is_ok());
+        assert_eq!(
+            call(&mut unlimited, AreaName::Local, "getBytesInUse", "[null]"),
+            Ok(Outcome::Result(
+                (LOCAL_QUOTA_BYTES + 40 * 1024 * 1024 + 2 * 3).to_string()
+            ))
+        );
     }
 
     #[test]

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the unlimitedStorage permission keeps more in storage.local, and its pages use IndexedDB.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { uuid } = JSON.parse(await internals.loadTestExtension("unlimited-storage"));
+        const report = new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const iframe = document.createElement("iframe");
+        iframe.src = `moz-extension://${uuid}/war/storage-page.html`;
+        document.body.appendChild(iframe);
+        for (const line of await report)
+            println(line);
+    });
+</script>

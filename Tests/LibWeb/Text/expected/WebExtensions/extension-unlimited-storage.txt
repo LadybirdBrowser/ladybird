@@ -1,0 +1,8 @@
+set 40 MiB: undefined
+getBytesInUse: 41943047
+get: true
+remove: undefined
+getBytesInUse after remove: 0
+put: key
+get from IndexedDB: true
+get from IndexedDB after reload: true
