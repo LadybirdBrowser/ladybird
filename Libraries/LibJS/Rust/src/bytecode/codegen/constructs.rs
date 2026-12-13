@@ -461,8 +461,7 @@ impl Generator<'_> {
                 let literal_value = initializer.and_then(|initializer| literal_initializer(self, initializer));
                 let shared_function_data_index = (initializer.is_some() && literal_value.is_none()).then(|| {
                     let row = tree.extra_at(tree.node_b(NodeId(tree.node_b(field))) + 1);
-                    let name = class_field_name(tree, field);
-                    self.register_field_initializer(row, name, is_private)
+                    self.register_field_initializer(row, identifier.clone(), is_private)
                 });
                 PendingClassElement {
                     kind: ClassElementKind::Field,
