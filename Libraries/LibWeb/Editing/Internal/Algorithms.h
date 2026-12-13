@@ -6,21 +6,12 @@
 
 #pragma once
 
-#include <AK/Utf16FlyString.h>
-#include <AK/Vector.h>
-#include <LibGC/RootVector.h>
-#include <LibWeb/DOM/Range.h>
+#include <AK/Optional.h>
+#include <AK/RefPtr.h>
+#include <LibGC/Ptr.h>
 #include <LibWeb/Forward.h>
-#include <LibWeb/Selection/Selection.h>
 
 namespace Web::Editing {
-
-using Selection::Selection;
-
-// Below algorithms are specified here:
-// https://w3c.github.io/editing/docs/execCommand/#assorted-common-algorithms
-
-// Utility methods:
 
 Optional<CSS::Display> resolved_display(GC::Ref<DOM::Node>);
 Optional<CSS::Keyword> resolved_keyword(GC::Ref<DOM::Node>, CSS::PropertyID);

@@ -123,7 +123,17 @@ bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
 DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html)
 {
     auto& live_range = static_cast<DOM::Range&>(*range);
-    ProxyMutationScope mutation_scope { *live_range.start_container() };
+
+    // Editing code mutates the DOM through the proxy functions while a command is being recorded. Parsing the fragment
+    // builds detached staging content, whose mutations are not unrecorded edits.
+    auto& document = live_range.start_container()->document();
+    auto in_proxy_scope = document.has_editing_history();
+    if (in_proxy_scope)
+        DOM::RustFFI::rust_editing_history_proxy_mutation_scope(&document, true);
+    ScopeGuard leave_proxy_scope = [&] {
+        if (in_proxy_scope)
+            DOM::RustFFI::rust_editing_history_proxy_mutation_scope(&document, false);
+    };
     return live_range.create_contextual_fragment(Utf16String::from_raw(html)).ptr();
 }
 
@@ -288,20 +298,6 @@ void queue_editing_tasks(DOM::Document& document, u8 tasks)
                 strong_document->page().notify_writing_suggestion_progress();
         }));
     }
-}
-
-ProxyMutationScope::ProxyMutationScope(DOM::Node& node)
-    : m_document(node.document())
-    , m_entered(m_document->has_editing_history())
-{
-    if (m_entered)
-        DOM::RustFFI::rust_editing_history_proxy_mutation_scope(m_document.ptr(), true);
-}
-
-ProxyMutationScope::~ProxyMutationScope()
-{
-    if (m_entered)
-        DOM::RustFFI::rust_editing_history_proxy_mutation_scope(m_document.ptr(), false);
 }
 
 }
