@@ -25,8 +25,7 @@ use crate::cookie::{
 use crate::header::Header;
 use crate::header::{
     convert_header_names_to_a_sorted_lowercase_set, extract_header_values, get_decode_and_split_header_value,
-    get_decode_and_split_link_header_value, is_forbidden_request_header, is_forbidden_response_header_name,
-    parse_single_range_header_value,
+    is_forbidden_request_header, is_forbidden_response_header_name, parse_single_range_header_value,
 };
 use crate::header_list::{ExtractedHeaderListValues, ExtractedLength, HeaderList, HeaderListView};
 use crate::http::{is_header_name, is_header_value, normalize_header_value};
@@ -154,8 +153,7 @@ pub extern "C" fn http_is_forbidden_response_header_name(name: Span<'_, u8>) -> 
     abort_on_panic(|| is_forbidden_response_header_name(name.as_slice()))
 }
 
-/// Calls `on_value` with each string that getting, decoding and splitting the header value gives, as UTF-8. The value
-/// is split as that of a link header if `is_link_header_value` is set.
+/// Calls `on_value` with each string that getting, decoding and splitting the header value gives, as UTF-8.
 ///
 /// # Safety
 ///
@@ -163,17 +161,11 @@ pub extern "C" fn http_is_forbidden_response_header_name(name: Span<'_, u8>) -> 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn http_get_decode_and_split_header_value(
     value: Span<'_, u8>,
-    is_link_header_value: bool,
     ctx: *mut c_void,
     on_value: OnBytes,
 ) {
     abort_on_panic(|| {
-        let values = if is_link_header_value {
-            get_decode_and_split_link_header_value(value.as_slice())
-        } else {
-            get_decode_and_split_header_value(value.as_slice())
-        };
-        for value in &values {
+        for value in &get_decode_and_split_header_value(value.as_slice()) {
             // SAFETY: The caller passes a callback for `ctx`.
             unsafe { on_value(ctx, Span::new(value.as_bytes())) };
         }
