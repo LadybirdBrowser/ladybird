@@ -17,7 +17,6 @@ use flapc::metadata::SpecializedInstruction;
 use flapc::metadata::SpecializedParameterBinding;
 use flapc::metadata::compute_layouts;
 use flapc::metadata::field_type_info;
-use flapc::metadata::user_fields;
 use flapc::rust_bytecode::ArrayFields;
 use flapc::rust_bytecode::InstructionSet;
 use flapc::rust_bytecode::count_field_name;
@@ -117,7 +116,7 @@ fn generate_instruction_feedback_slots_from_bytes(
         let slots = KINDS
             .iter()
             .map(|kind| {
-                user_fields(op).into_iter().find(|field| field.ty == *kind).map_or_else(
+                op.fields.iter().find(|field| field.ty == *kind).map_or_else(
                     || "None".to_string(),
                     |field| {
                         let offset = op.layout.field_offsets[&field.name];
@@ -164,7 +163,8 @@ fn generate_specialization_selector(
             .iter()
             .find(|definition| definition.name == *op)
             .expect("specialization bytecodes are validated");
-        let bindings = user_fields(base_op)
+        let bindings = base_op
+            .fields
             .iter()
             .map(|field| rust_field_name(&field.name))
             .collect::<Vec<_>>();
@@ -250,7 +250,7 @@ fn generate_array_bounds(
     layouts: &std::collections::HashMap<String, flapc::metadata::OpLayout>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let layout = layouts.get(&op.name).expect("layout missing for op");
-    for f in user_fields(op) {
+    for f in &op.fields {
         if !f.is_array {
             continue;
         }
@@ -281,9 +281,6 @@ fn generate_instruction_dump_from_bytes(
     writeln!(w, "    match opcode {{")?;
 
     for (i, op) in ops.iter().enumerate() {
-        if op.name == "Instruction" {
-            continue;
-        }
         writeln!(w, "        {i} => {{")?;
         generate_field_reads(&mut w, op, READER)?;
         generate_array_bounds(&mut w, op, &layouts)?;
@@ -521,8 +518,9 @@ fn generate_visit_operands_from_bytes(
     )?;
     writeln!(w, "    match opcode {{")?;
     for (i, op) in ops.iter().enumerate() {
-        let operand_fields: Vec<&Field> = user_fields(op)
-            .into_iter()
+        let operand_fields: Vec<&Field> = op
+            .fields
+            .iter()
             .filter(|f| f.ty == "Operand" || f.ty == "Optional<Operand>")
             .collect();
         if operand_fields.is_empty() {
@@ -570,8 +568,9 @@ fn generate_visit_labels_from_bytes(
     writeln!(w, "    match opcode {{")?;
 
     for (i, op) in ops.iter().enumerate() {
-        let label_fields: Vec<&Field> = user_fields(op)
-            .into_iter()
+        let label_fields: Vec<&Field> = op
+            .fields
+            .iter()
             .filter(|f| f.ty == "Label" || f.ty == "Optional<Label>")
             .collect();
         if label_fields.is_empty() {
@@ -629,8 +628,8 @@ fn generate_visit_labels_method(
     writeln!(w, "        match self {{")?;
 
     for op in ops {
-        let fields = user_fields(op);
-        let label_fields: Vec<&&Field> = fields
+        let fields = &op.fields;
+        let label_fields: Vec<&Field> = fields
             .iter()
             .filter(|f| f.ty == "Label" || f.ty == "Optional<Label>")
             .collect();

@@ -186,7 +186,6 @@ pub fn specialization_name(specialization: &Specialization) -> String {
 #[non_exhaustive]
 pub struct InstructionDefinition {
     pub name: String,
-    pub parent: String,
     pub fields: Vec<Field>,
     /// The instruction ends a basic block (`@terminator`).
     pub is_terminator: bool,
@@ -356,7 +355,6 @@ pub fn parse_flap_metadata(source_name: &str, content: &str) -> Result<Vec<Instr
             .map_err(|message| ParseError::new(source_name, start_line, 1, format!("handler '{name}': {message}")))?;
         let mut op = InstructionDefinition {
             name: name.to_string(),
-            parent: "Instruction".to_string(),
             fields,
             is_terminator: has_annotation("@terminator"),
             falls_through: has_annotation("@fallthrough"),
@@ -719,14 +717,6 @@ pub fn round_up(value: usize, align: usize) -> usize {
     value.checked_add(align - 1).expect("layout size overflow") & !(align - 1)
 }
 
-/// Returns the user-visible fields (excludes m_type, m_strict).
-pub fn user_fields(op: &InstructionDefinition) -> Vec<&Field> {
-    op.fields
-        .iter()
-        .filter(|f| f.name != "m_type" && f.name != "m_strict")
-        .collect()
-}
-
 fn count_field_index(op: &InstructionDefinition, array_field: &Field) -> Option<usize> {
     let plural = format!("{}_count", array_field.name);
     let singular = array_field.name.strip_suffix('s').map(|name| format!("{name}_count"));
@@ -738,14 +728,6 @@ fn count_field_index(op: &InstructionDefinition, array_field: &Field) -> Option<
 }
 
 fn validate_op(op: &mut InstructionDefinition) -> Result<(), String> {
-    if op.name == "Instruction" {
-        if !op.parent.is_empty() {
-            return Err("base op 'Instruction' cannot have a parent".to_string());
-        }
-    } else if op.parent != "Instruction" {
-        return Err(format!("op '{}' must derive directly from Instruction", op.name));
-    }
-
     let mut offset = 1usize;
     let mut field_offsets = HashMap::new();
     let array_indices = op
@@ -767,7 +749,7 @@ fn validate_op(op: &mut InstructionDefinition) -> Result<(), String> {
     }
 
     for field in &op.fields {
-        if field.is_array || field.name == "m_type" || field.name == "m_strict" {
+        if field.is_array {
             continue;
         }
         let info = try_field_type_info(&field.ty).expect("field types are checked while parsing");
@@ -851,7 +833,7 @@ pub fn derive_specialized_instructions(
         let mut fields = Vec::new();
         let mut parameters = HashMap::new();
 
-        for field in user_fields(op) {
+        for field in &op.fields {
             let source_name = field.name.strip_prefix("m_").unwrap_or(&field.name);
             let constraint = constraints.get(source_name).copied();
             let binding = match constraint {
@@ -875,7 +857,6 @@ pub fn derive_specialized_instructions(
 
         let mut definition = InstructionDefinition {
             name,
-            parent: "Instruction".to_string(),
             fields,
             is_terminator: op.is_terminator,
             falls_through: op.falls_through,
