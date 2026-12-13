@@ -7,16 +7,19 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
+use ak::{Utf16String, Utf16StringUnits};
 use libjs_rust::api::{Gc, Realm, Vm};
 use liburl_rust::{RustUrl, Url};
+use libweb_rust::dom::strings::equals_ignoring_ascii_case;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::environment_settings_object::{on_url, settings_object_of_realm};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
 use crate::fetch::infrastructure::http::response_view::mime_type_if_not_null;
+use crate::fetch::request::RequestPriority;
 use crate::html::fetch_client::FetchClient;
+use crate::html::policy_container::CppPolicyContainer;
 
 /// A yes-or-no state of a request that Rust asks C++ for, see web_fetch_request_flag().
 /// NB: Laid out as RequestFlag in Fetch/Request.cpp.
@@ -31,36 +34,15 @@ enum RequestFlag {
     HistoryNavigation,
 }
 
-/// https://fetch.spec.whatwg.org/#concept-request-destination
+pub use libweb_rust::html::link::RequestDestination as Destination;
+
+/// https://fetch.spec.whatwg.org/#concept-request-initiator
 ///
-/// NB: Laid out as RequestDestination in LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestination.h.
+/// NB: The values are those of Request::Initiator in LibFetch/Fetch/Infrastructure/HTTP/Requests.h.
 #[repr(u8)]
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[allow(dead_code, reason = "C++ passes every destination")]
-pub enum Destination {
-    Audio,
-    AudioWorklet,
-    Document,
-    Embed,
-    Font,
-    Frame,
-    IFrame,
-    Image,
-    Json,
-    Manifest,
-    Object,
-    PaintWorklet,
-    Report,
-    Script,
-    ServiceWorker,
-    SharedWorker,
-    Style,
-    Text,
-    Track,
-    Video,
-    WebIdentity,
-    Worker,
-    Xslt,
+#[derive(Clone, Copy)]
+pub(crate) enum Initiator {
+    Prefetch = 3,
 }
 
 /// https://fetch.spec.whatwg.org/#request-initiator-type
@@ -69,6 +51,9 @@ pub enum Destination {
 #[repr(u8)]
 #[derive(Clone, Copy)]
 pub(crate) enum InitiatorType {
+    Css = 3,
+    EarlyHint = 4,
+    Link = 13,
     Script = 16,
     Other = 20,
 }
@@ -140,6 +125,8 @@ unsafe extern "C" {
     fn web_fetch_request_set_client(request: *mut c_void, settings_object: *mut c_void);
     fn web_fetch_request_set_remote_client(request: *mut c_void, remote_settings: *mut c_void);
     fn web_fetch_request_set_destination(request: *mut c_void, destination: Destination);
+    fn web_fetch_request_set_initiator(request: *mut c_void, initiator: Initiator);
+    fn web_fetch_request_set_policy_container(request: *mut c_void, policy_container: *mut c_void);
     fn web_fetch_request_set_initiator_type(request: *mut c_void, initiator_type: InitiatorType);
     fn web_fetch_request_set_referrer_url(request: *mut c_void, referrer: *const RustUrl);
     fn web_fetch_request_set_cryptographic_nonce_metadata(request: *mut c_void, nonce: usize);
@@ -157,6 +144,21 @@ unsafe extern "C" {
 unsafe extern "C" fn on_bytes(bytes: *mut c_void, lent: ak::Span<'_, u8>) {
     // SAFETY: bytes is the vector of the caller, and LibWeb lends the bytes for the call.
     unsafe { *bytes.cast::<Vec<u8>>() = lent.as_slice().to_vec() };
+}
+
+/// https://fetch.spec.whatwg.org/#request-priority
+pub(crate) fn request_priority_from_string(string: &Utf16String) -> Option<RequestPriority> {
+    let is = |keyword: &str| equals_ignoring_ascii_case(string.as_units(), Utf16StringUnits::Ascii(keyword.as_bytes()));
+    if is("high") {
+        return Some(RequestPriority::High);
+    }
+    if is("low") {
+        return Some(RequestPriority::Low);
+    }
+    if is("auto") {
+        return Some(RequestPriority::Auto);
+    }
+    None
 }
 
 /// Why parsing the URL of a request failed.
@@ -408,6 +410,18 @@ impl CppRequest {
     pub(crate) fn set_destination(&self, destination: Destination) {
         // SAFETY: The request is live.
         unsafe { web_fetch_request_set_destination(self.as_ptr(), destination) };
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-request-initiator
+    pub(crate) fn set_initiator(&self, initiator: Initiator) {
+        // SAFETY: The request is live.
+        unsafe { web_fetch_request_set_initiator(self.as_ptr(), initiator) };
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-request-policy-container
+    pub(crate) fn set_policy_container(&self, policy_container: &CppPolicyContainer) {
+        // SAFETY: The request and the policy container are live.
+        unsafe { web_fetch_request_set_policy_container(self.as_ptr(), policy_container.as_ptr()) };
     }
 
     /// https://fetch.spec.whatwg.org/#request-initiator-type

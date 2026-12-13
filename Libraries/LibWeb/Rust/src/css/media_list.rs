@@ -59,6 +59,13 @@ impl MediaList {
         self.owner.borrow().data.clone()
     }
 
+    /// https://drafts.csswg.org/mediaqueries-4/#parse-a-media-query-list
+    pub fn parse(text: Utf16StringUnits<'_>) -> Self {
+        let list = Self::new(Arc::default());
+        list.set_media_text(text);
+        list
+    }
+
     /// A list of its own with the media queries of this one, as they are now.
     pub fn share(&self) -> Self {
         Self::new(self.owner.borrow().data.clone())

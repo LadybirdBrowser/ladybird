@@ -17,6 +17,7 @@ use crate::bindings::interface::{Interface, Ref, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
 use crate::css::css_style_properties::CSSStyleProperties;
 use crate::css::style_property_map::StylePropertyMap;
+use crate::dom::element::CppElement;
 use crate::html::dom_string_map::DOMStringMap;
 use crate::html::html_element::FocusOptions;
 
@@ -75,6 +76,12 @@ pub(crate) fn dataset(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResul
 pub(crate) fn nonce(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<Utf16String> {
     // SAFETY: The node is a live HTML, SVG or MathML element, and LibWeb returns an owned string.
     Ok(unsafe { Utf16String::from_raw_owned(web_html_or_svg_element_nonce(this.as_ptr())) })
+}
+
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cryptographicnonce
+pub(crate) fn nonce_of_element(element: &CppElement) -> Utf16String {
+    // SAFETY: The element is a live HTML element, and LibWeb returns an owned string.
+    unsafe { Utf16String::from_raw_owned(web_html_or_svg_element_nonce(element.as_ptr())) }
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#dom-noncedelement-nonce

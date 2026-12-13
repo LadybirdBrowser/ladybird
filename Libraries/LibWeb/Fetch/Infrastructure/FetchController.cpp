@@ -33,6 +33,7 @@ void web_fetch_controller_set_state_to_aborted(FetchController*);
 HTML::IPCSerializationRecord* web_fetch_controller_reset_serialized_abort_reason(FetchController*);
 void web_fetch_controller_stop_request(FetchController*);
 bool web_fetch_controller_has_report_timing_steps(FetchController*);
+void web_fetch_controller_set_stop_steps(FetchController*, GC::Cell*, void (*steps)(GC::Cell*));
 void web_fetch_controller_report_timing(FetchController*, HTML::EnvironmentSettingsObject& global_settings_object);
 
 // Defined in Bindings/Rust/src/fetch/infrastructure/fetch_controller.rs.
@@ -324,6 +325,13 @@ FetchController* web_fetch_controller_create()
 {
     // NB: The controller is created on the thread of the realm of the caller, whose agent is the surrounding agent.
     return FetchController::create(HTML::surrounding_agent().fetch_controller_registry).ptr();
+}
+
+void web_fetch_controller_set_stop_steps(FetchController* controller, GC::Cell* cell, void (*steps)(GC::Cell*))
+{
+    controller->set_stop_steps(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *cell }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
+    }));
 }
 
 void web_fetch_controller_terminate(FetchController* controller)

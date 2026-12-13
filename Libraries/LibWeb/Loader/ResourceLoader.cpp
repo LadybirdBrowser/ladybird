@@ -36,6 +36,12 @@
 
 namespace Web {
 
+extern "C" {
+// Called by Bindings/Rust/src/html/html_link_element.rs.
+void web_loader_prefetch_dns(DOM::Document&, URL::FFI::RustUrl const*, URL::FFI::RustUrl const* source_url);
+void web_loader_preconnect(DOM::Document*, URL::FFI::RustUrl const*, URL::FFI::RustUrl const* source_url);
+}
+
 // The callbacks of a load that RequestServer does not serve, shared by each way the load can end.
 struct LocalLoadCallbacks : public RefCounted<LocalLoadCallbacks> {
     LocalLoadCallbacks(ResourceLoader::OnHeadersReceived on_headers_received, ResourceLoader::OnDataReceived on_data_received, ResourceLoader::OnComplete on_complete)
@@ -205,6 +211,28 @@ void ResourceLoader::prefetch_dns(GC::Ptr<DOM::Document> document, URL::URL cons
     // FIXME: We could put this request in a queue until the client connection is re-established.
     if (auto request_client = request_client_for(speculative_network_isolation_key(document)))
         request_client->ensure_connection(url, RequestServer::CacheLevel::ResolveOnly);
+}
+
+void web_loader_prefetch_dns(DOM::Document& document, URL::FFI::RustUrl const* rust_url, URL::FFI::RustUrl const* rust_source_url)
+{
+    if (!ResourceLoader::is_initialized())
+        return;
+    URL::URL url;
+    url.set_from_rust(*rust_url);
+    URL::URL source_url;
+    source_url.set_from_rust(*rust_source_url);
+    ResourceLoader::the().prefetch_dns(document, url, source_url);
+}
+
+void web_loader_preconnect(DOM::Document* document, URL::FFI::RustUrl const* rust_url, URL::FFI::RustUrl const* rust_source_url)
+{
+    if (!ResourceLoader::is_initialized())
+        return;
+    URL::URL url;
+    url.set_from_rust(*rust_url);
+    URL::URL source_url;
+    source_url.set_from_rust(*rust_source_url);
+    ResourceLoader::the().preconnect(document, url, source_url);
 }
 
 void ResourceLoader::preconnect(GC::Ptr<DOM::Document> document, URL::URL const& url, URL::URL const& source_url)

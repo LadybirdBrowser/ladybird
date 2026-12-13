@@ -1647,7 +1647,7 @@ pub(crate) fn current_image_data(img: NodeRef) -> (Option<NonNull<c_void>>, f32)
 /// The state of the crossorigin attribute whose value is `value`, or none for an absent attribute, as C++'s
 /// HTML::CORSSettingAttribute has it.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-settings-attribute
-pub(crate) fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits<'_>>) -> u8 {
+pub fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits<'_>>) -> u8 {
     const CORS_SETTING_ANONYMOUS: u8 = 1;
     const CORS_SETTING_USE_CREDENTIALS: u8 = 2;
     match value {
@@ -1662,7 +1662,7 @@ pub(crate) fn cors_setting_attribute_from_keyword(value: Option<Utf16StringUnits
 /// The state of the referrerpolicy attribute whose value is `value`, or none for an absent attribute, as the index of
 /// its keyword, where the empty string and invalid values are the empty string state.
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#referrer-policy-attribute
-fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> usize {
+pub fn referrer_policy_attribute_state(value: Option<Utf16StringUnits<'_>>) -> usize {
     // https://w3c.github.io/webappsec-referrer-policy/#referrer-policies
     const REFERRER_POLICIES: [&str; 8] = [
         "no-referrer",

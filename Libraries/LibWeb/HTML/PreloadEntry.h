@@ -23,6 +23,8 @@ namespace Web::HTML {
 
 // https://html.spec.whatwg.org/multipage/links.html#preload-key
 struct PreloadKey {
+    AK_ALLOC_WITH_KMALLOC;
+
     // URL
     //     A URL
     URL::URL url;
@@ -44,9 +46,6 @@ struct PreloadKey {
 
 // https://html.spec.whatwg.org/multipage/links.html#create-a-preload-key
 WEB_API PreloadKey create_a_preload_key(Fetch::Infrastructure::Request const&);
-
-// https://html.spec.whatwg.org/multipage/links.html#translate-a-preload-destination
-Variant<Empty, Optional<Fetch::Infrastructure::Request::Destination>> translate_a_preload_destination(Utf16View destination);
 
 // https://html.spec.whatwg.org/multipage/links.html#preload-entry
 class WEB_API PreloadEntry final : public GC::Cell {
@@ -122,5 +121,3 @@ struct Traits<Web::HTML::PreloadKey> : public DefaultTraits<Web::HTML::PreloadKe
 };
 
 }
-
-GC_UNTRACED_CAPTURE(Web::HTML::PreloadKey);

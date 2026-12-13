@@ -44,7 +44,6 @@ ClassicScript* web_html_fetch_a_classic_worker_imported_script(URL::FFI::RustUrl
 bool web_html_classic_worker_imported_script_has_response(GC::Cell& process_response_consume_body);
 void web_html_fetch_a_worklet_module_worker_script_graph(URL::FFI::RustUrl const&, RawFetchClient, u8 destination, u8 credentials_mode, EnvironmentSettingsObject&, GC::Cell* perform_fetch, GC::Cell& on_complete);
 void web_html_fetch_an_external_module_script_graph(URL::FFI::RustUrl const&, EnvironmentSettingsObject&, RawScriptFetchOptions, GC::Cell& on_complete);
-void web_html_fetch_a_modulepreload_module_script_graph(URL::FFI::RustUrl const&, u8 destination, EnvironmentSettingsObject&, RawScriptFetchOptions, GC::Cell& on_complete);
 void web_html_fetch_an_inline_module_script_graph(FlatPtr filename, FlatPtr source_text, URL::FFI::RustUrl const& base_url, EnvironmentSettingsObject&, RawScriptFetchOptions, size_t source_line_number, GC::Cell& on_complete);
 void web_html_process_response_consume_body(GC::Cell& process_response_consume_body, Fetch::Infrastructure::ResponseView&, bool has_body_bytes, ReadonlyBytes body_bytes);
 
@@ -54,7 +53,7 @@ void web_html_script_base_url(Script&, void* base_url, void (*on_url)(void*, URL
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_fetch_script(EnvironmentSettingsObject&, Fetch::Infrastructure::Request&, PerformTheFetchHookFunction*, bool is_top_level, bool pauses, GC::Cell& process_response_consume_body);
 void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&, bool spin, GC::Cell& process_response_consume_body);
-Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const*, u8 destination, u8 cors_attribute_state);
+Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const*, bool has_destination, u8 destination, u8 cors_attribute_state);
 void web_html_set_up_module_script_request_of_world_realm(Fetch::Infrastructure::Request&, EnvironmentSettingsObject&);
 bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request const&, Fetch::Infrastructure::ResponseView const&, FlatPtr* partition);
 
@@ -180,11 +179,14 @@ void web_html_wait_for_classic_worker_imported_script(EnvironmentSettingsObject&
     Platform::EventLoopPlugin::the().spin_until(response_is_not_null);
 }
 
-Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const* rust_url, u8 destination, u8 cors_attribute_state)
+Fetch::Infrastructure::Request* web_html_create_potential_cors_request(URL::FFI::RustUrl const* rust_url, bool has_destination, u8 raw_destination, u8 cors_attribute_state)
 {
     URL::URL url;
     url.set_from_rust(*rust_url);
-    return &create_potential_CORS_request(url, static_cast<Fetch::Infrastructure::Request::Destination>(destination), static_cast<CORSSettingAttribute>(cors_attribute_state)).leak_ref();
+    Optional<Fetch::Infrastructure::Request::Destination> destination;
+    if (has_destination)
+        destination = static_cast<Fetch::Infrastructure::Request::Destination>(raw_destination);
+    return &create_potential_CORS_request(url, destination, static_cast<CORSSettingAttribute>(cors_attribute_state)).leak_ref();
 }
 
 void web_html_set_up_module_script_request_of_world_realm(Fetch::Infrastructure::Request& request, EnvironmentSettingsObject& settings_object)
@@ -261,12 +263,6 @@ void fetch_worklet_module_worker_script_graph(URL::URL const& url, FetchClient c
 void fetch_external_module_script_graph(URL::URL const& url, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, OnFetchScriptComplete on_complete)
 {
     web_html_fetch_an_external_module_script_graph(url.to_rust(), settings_object, move(options).into_raw(), on_complete);
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-modulepreload-module-script-graph
-void fetch_modulepreload_module_script_graph(URL::URL const& url, Fetch::Infrastructure::Request::Destination destination, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, OnFetchScriptComplete on_complete)
-{
-    web_html_fetch_a_modulepreload_module_script_graph(url.to_rust(), static_cast<u8>(destination), settings_object, move(options).into_raw(), on_complete);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-an-inline-module-script-graph
