@@ -61,10 +61,6 @@
     const NumberParseInt = Number.parseInt;
     const reportError = globalObject.reportError;
     const navigatorObject = globalObject.navigator;
-    const navigatorGlobalPrivacyControlGetter = ObjectGetOwnPropertyDescriptor(
-        ObjectGetPrototypeOf(navigatorObject),
-        "globalPrivacyControl"
-    ).get;
     const navigatorLanguagesGetter = ObjectGetOwnPropertyDescriptor(
         ObjectGetPrototypeOf(navigatorObject),
         "languages"
@@ -1349,64 +1345,33 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/privacy
-        // https://developer.chrome.com/docs/extensions/reference/api/privacy
-        // NB: Each setting tells what the browser does, which no extension can change, so set() and clear() resolve
-        //     with false.
-        if (hasPermission("privacy")) {
-            const makeSetting = valueOf => ({
-                get: stubFunction(takesCallbacks, () => ({ value: valueOf(), levelOfControl: "not_controllable" })),
-                set: stubFunction(takesCallbacks, () => false),
-                clear: stubFunction(takesCallbacks, () => false),
-                // FIXME: Fire onChange as the user changes the Global Privacy Control setting.
-                onChange: makeEvent().event,
-            });
-            const settingsOf = values => {
-                const settings = {};
-                const entries = ObjectEntries(values);
-                for (let i = 0; i < entries.length; ++i) {
-                    const value = entries[i][1];
-                    settings[entries[i][0]] = makeSetting(typeof value === "function" ? value : () => value);
-                }
-                return settings;
-            };
-            api.privacy = {
-                network: settingsOf({
-                    // NB: The browser resolves and connects ahead for dns-prefetch, preconnect, and prefetch links.
-                    networkPredictionEnabled: true,
-                    peerConnectionEnabled: true,
-                    // NB: A page that may not capture audio gets mDNS names in place of local addresses.
-                    webRTCIPHandlingPolicy: "default",
-                    webRTCMultipleRoutesEnabled: true,
-                    webRTCNonProxiedUdpEnabled: true,
-                    httpsOnlyMode: "never",
-                    // NB: The setting that the user chose, which the navigator of this page tells.
-                    globalPrivacyControl: () => call(navigatorGlobalPrivacyControlGetter, navigatorObject),
-                }),
-                services: settingsOf({
-                    alternateErrorPagesEnabled: false,
-                    autofillAddressEnabled: false,
-                    autofillCreditCardEnabled: false,
-                    autofillEnabled: false,
-                    passwordSavingEnabled: false,
-                    safeBrowsingEnabled: false,
-                    safeBrowsingExtendedReportingEnabled: false,
-                    spellingServiceEnabled: false,
-                }),
-                websites: settingsOf({
-                    // NB: The browser sends no hyperlink auditing pings.
-                    hyperlinkAuditingEnabled: false,
-                    referrersEnabled: true,
-                    // NB: A cookie that a site sets under another site is kept for that other site only.
-                    thirdPartyCookiesAllowed: false,
-                    doNotTrackEnabled: false,
-                    resistFingerprinting: false,
-                    firstPartyIsolate: false,
-                    topicsEnabled: false,
-                    fledgeEnabled: false,
-                    adMeasurementEnabled: false,
-                    relatedWebsiteSetsEnabled: false,
-                }),
-            };
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/browserSettings
+        // NB: The Hub tells what each setting is, and no extension can change one, so set() and clear() resolve with
+        //     false.
+        const settingNamespaces = ObjectEntries(bootstrap.settings);
+        for (let i = 0; i < settingNamespaces.length; ++i) {
+            const namespaceName = settingNamespaces[i][0];
+            const settingFunction = hubFunctions(namespaceName, takesCallbacks);
+            const settings = {};
+            const names = settingNamespaces[i][1];
+            for (let j = 0; j < names.length; ++j) {
+                const withName = args => [names[j], args[0] ?? null];
+                settings[names[j]] = {
+                    get: settingFunction("get", withName),
+                    set: settingFunction("set", withName),
+                    clear: settingFunction("clear", withName),
+                    // FIXME: Fire onChange as the user changes the setting.
+                    onChange: makeEvent().event,
+                };
+            }
+            const path = call(StringPrototypeSplit, namespaceName, ".");
+            let parent = api;
+            for (let j = 0; j < path.length - 1; ++j) {
+                if (parent[path[j]] === undefined) parent[path[j]] = {};
+                parent = parent[path[j]];
+            }
+            // NB: The Hub names a namespace before those inside it.
+            parent[path[path.length - 1]] = settings;
         }
     }
 

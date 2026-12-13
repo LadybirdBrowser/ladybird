@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::action;
 use super::alarms::{self, ExtensionAlarms};
+use super::browser_settings::{self, UserSettings};
 use super::dns;
 use super::manifest::Permissions;
 use super::permissions;
@@ -108,6 +109,8 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         // NB: The name of the API of the extension's toolbar button, if it has one.
         "action": action::namespace_of(&extension.manifest),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
+        // NB: The names of the settings of the privacy and browserSettings APIs that the extension may read.
+        "settings": browser_settings::names(permissions),
     })
     .to_string()
 }
@@ -159,6 +162,8 @@ pub struct Context<'a> {
     /// The permissions that the extension has, and those that its manifest names as optional.
     pub permissions: &'a Permissions,
     pub optional_permissions: &'a Permissions,
+    /// The settings of the browser, for a request of the privacy or browserSettings API.
+    pub user_settings: Option<&'a UserSettings<'a>>,
     /// The languages of the operating system, most preferred first, separated by commas, for a request of the i18n
     /// API. They go to no process before an extension asks, as a page cannot learn them.
     pub system_languages: &'a str,
@@ -221,6 +226,21 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             |pattern| permissions::grant_hosts_of(permissions, pattern),
         ) {
             Ok(result) => Answer::Result(result),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if browser_settings::is_namespace(namespace) {
+        if context.is_content_script {
+            return Answer::Error(format!("{namespace} is not available to content scripts"));
+        }
+        return match browser_settings::handle(
+            namespace,
+            function,
+            &arguments,
+            context.permissions,
+            context.user_settings,
+        ) {
+            Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };
     }
@@ -307,6 +327,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
+        (namespace, "get" | "set" | "clear") if browser_settings::is_namespace(namespace) => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("scripting", "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
@@ -564,6 +587,7 @@ mod tests {
             manifest_version: 2,
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
+            user_settings: None,
             system_languages: "",
         }
     }
