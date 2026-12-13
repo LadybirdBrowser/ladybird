@@ -2205,7 +2205,6 @@ impl Generator<'_> {
                 function_environment_needed: scope.has_function_environment,
                 function_environment_bindings_count: function_environment_binding_count,
                 var_environment_bindings_count: environment_binding_count - function_environment_binding_count,
-                might_need_arguments: flags & function_flag::MIGHT_NEED_ARGUMENTS != 0,
                 contains_eval: flags & function_flag::CONTAINS_EVAL != 0,
             },
         }
