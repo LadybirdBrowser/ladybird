@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <Compositor/DisplayListPlayerSkia.h>
+#include <Compositor/SkiaPainter.h>
 #include <LibTest/TestCase.h>
 
 #include <core/SkBitmap.h>

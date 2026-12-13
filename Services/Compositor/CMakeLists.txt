@@ -7,7 +7,6 @@ set(SOURCES
     ColorSpaceSkia.cpp
     CompositorState.cpp
     ContextRasterTargets.cpp
-    DisplayListPlayerSkia.cpp
     DisplayListRasterCache.cpp
     DrawnResources.cpp
     FontSkia.cpp
@@ -20,6 +19,7 @@ set(SOURCES
     PresentableSurface.cpp
     RenderClockConnection.cpp
     SkiaBackendContext.cpp
+    SkiaPainter.cpp
     SkiaUtils.cpp
     VideoFrameHolds.cpp
     VideoFrameSkia.cpp

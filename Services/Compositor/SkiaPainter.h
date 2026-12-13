@@ -61,15 +61,15 @@ struct PainterOptions {
 // Paints with Skia whatever a Rust replay draws through the raster painter it is handed. It knows nothing of the
 // visual context tree, scroll offsets or frames: every value it gets is resolved for what it draws. A painter is made
 // for one painting, into the surface and with the resources that it is made with, and the painting ends with it.
-class DisplayListPlayerSkia final {
-    AK_MAKE_NONCOPYABLE(DisplayListPlayerSkia);
-    AK_MAKE_NONMOVABLE(DisplayListPlayerSkia);
+class SkiaPainter final {
+    AK_MAKE_NONCOPYABLE(SkiaPainter);
+    AK_MAKE_NONMOVABLE(SkiaPainter);
 
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    DisplayListPlayerSkia(Gfx::PaintingSurface&, PainterResources const&, PainterOptions);
-    ~DisplayListPlayerSkia();
+    SkiaPainter(Gfx::PaintingSurface&, PainterResources const&, PainterOptions);
+    ~SkiaPainter();
 
     // What the Rust replay drives the painter through, with the canvas of the surface as it is now.
     Compositing::RustFFI::FfiRasterPainter raster_painter();

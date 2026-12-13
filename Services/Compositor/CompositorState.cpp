@@ -1120,7 +1120,7 @@ Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::Comp
         }
         VERIFY_NOT_REACHED();
     }();
-    auto painter = make<DisplayListPlayerSkia>(surface, painter_resources, PainterOptions { .allows_lcd_text = allows_lcd_text, .gain_map_headroom = gain_map_headroom });
+    auto painter = make<SkiaPainter>(surface, painter_resources, PainterOptions { .allows_lcd_text = allows_lcd_text, .gain_map_headroom = gain_map_headroom });
     auto raster_painter = painter->raster_painter();
     // The painter lives until the core ends the painting.
     (void)painter.leak_ptr();
@@ -1129,7 +1129,7 @@ Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::Comp
 
 void CompositorState::end_painting(void* painter)
 {
-    (void)adopt_own(*static_cast<DisplayListPlayerSkia*>(painter));
+    (void)adopt_own(*static_cast<SkiaPainter*>(painter));
 }
 
 namespace {
@@ -1330,7 +1330,7 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
             return this->current_video_frame(web_content_client, handle);
         };
     }
-    rasterization->painter = make<DisplayListPlayerSkia>(*rasterization->target_surface, *rasterization->painter_resources, PainterOptions { .allows_lcd_text = false, .gain_map_headroom = 1.f });
+    rasterization->painter = make<SkiaPainter>(*rasterization->target_surface, *rasterization->painter_resources, PainterOptions { .allows_lcd_text = false, .gain_map_headroom = 1.f });
     painter = rasterization->painter->raster_painter();
     return true;
 }
