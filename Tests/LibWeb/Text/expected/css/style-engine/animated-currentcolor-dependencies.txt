@@ -2,11 +2,13 @@
 250 borderTopColor: PASS
 250 outlineColor: PASS
 250 textDecorationColor: PASS
+250 rowRuleColor: PASS
 250 caretColor: PASS
 250 backgroundColor: PASS
 750 color: PASS
 750 borderTopColor: PASS
 750 outlineColor: PASS
 750 textDecorationColor: PASS
+750 rowRuleColor: PASS
 750 caretColor: PASS
 750 backgroundColor: PASS
