@@ -15,6 +15,7 @@ use crate::rust_panic::abort_on_panic;
 use super::action::{self, ActionState};
 use super::alarms::{self, ExtensionAlarms};
 use super::api;
+use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::dns;
 use super::extension_files::FileReader;
@@ -985,13 +986,25 @@ pub unsafe extern "C" fn web_extensions_extension_storage_area_is_open_to_conten
     })
 }
 
+/// The settings of the browser that the privacy and browserSettings APIs tell, see browser_settings::UserSettings.
+#[repr(C)]
+pub struct FfiUserSettings {
+    pub content_blocking: bool,
+    pub global_privacy_control: bool,
+    pub new_tab_page: FfiBytes,
+    pub vertical_tabs: bool,
+    pub color_scheme: FfiBytes,
+    pub cache_enabled: bool,
+}
+
 /// Runs a request of a page of the extension, see api::handle_request(), and calls `on_answer` with what to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
 /// `ctx`. A StorageChanged answer has no bytes if nothing changed. The port ID is that of PostPortMessage and
 /// DisconnectPort, and 0 for any other answer. `is_content_script` says whether the request comes from a content script,
-/// in the process of a web page, as the Hub knows from the process that sent it.
+/// in the process of a web page, as the Hub knows from the process that sent it. `user_settings` may be null, and must
+/// lend its bytes for the call otherwise.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     extension: &mut FfiExtension,
@@ -1001,6 +1014,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
+    user_settings: *const FfiUserSettings,
     system_languages: FfiBytes,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, port_id: u64, string: FfiBytes),
@@ -1015,6 +1029,26 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
                 system_languages.to_string_lossy(),
             )
         };
+        // SAFETY: The caller lends the settings and their bytes, if it gives any.
+        let user_settings_strings = unsafe { user_settings.as_ref() }.map(|settings| unsafe {
+            (
+                settings,
+                settings.new_tab_page.to_string_lossy(),
+                settings.color_scheme.to_string_lossy(),
+            )
+        });
+        let user_settings = user_settings_strings
+            .as_ref()
+            .map(
+                |(settings, new_tab_page, color_scheme)| browser_settings::UserSettings {
+                    content_blocking: settings.content_blocking,
+                    global_privacy_control: settings.global_privacy_control,
+                    new_tab_page,
+                    vertical_tabs: settings.vertical_tabs,
+                    cache_enabled: settings.cache_enabled,
+                    color_scheme,
+                },
+            );
         let files = FilesOfExtension {
             extension: &extension.extension,
             tabs: &extension.tabs,
@@ -1034,6 +1068,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             manifest_version: extension.extension.manifest.manifest_version,
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
+            user_settings: user_settings.as_ref(),
             system_languages: &system_languages,
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);

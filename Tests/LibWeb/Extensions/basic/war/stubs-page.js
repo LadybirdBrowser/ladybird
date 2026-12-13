@@ -149,6 +149,11 @@
     report(
         `privacy.websites.hyperlinkAuditingEnabled.clear(): ${await settle(browser.privacy.websites.hyperlinkAuditingEnabled.clear({}))}`
     );
+    for (const name of Object.keys(browser.browserSettings).sort())
+        report(`browserSettings.${name}: ${await settle(browser.browserSettings[name].get({}))}`);
+    report(
+        `browserSettings.verticalTabs.set(): ${await settle(chrome.browserSettings.verticalTabs.set({ value: true }))}`
+    );
 
     report(`browserAction.getTitle(): ${await settle(browser.browserAction.getTitle({}))}`);
     report(`browserAction.getPopup(): ${await settle(browser.browserAction.getPopup({}))}`);
