@@ -59,7 +59,6 @@ pub struct Script {
     functions_to_initialize: Vec<Gc<SharedFunctionInstanceData>>,
     #[gc(untraced)]
     declared_function_names: HashSet<Utf16FlyString>,
-    var_scoped_names: Vec<Utf16FlyString>,
     annex_b_candidate_names: Vec<Utf16FlyString>,
     #[gc(untraced)]
     lexical_bindings: Vec<LexicalBinding>,
@@ -202,7 +201,6 @@ impl Script {
             var_names: declarations.var_names.clone(),
             functions_to_initialize: rooted_shared_data.to_vec(),
             declared_function_names,
-            var_scoped_names: declarations.var_scoped_names.clone(),
             annex_b_candidate_names: declarations.annex_b_candidate_names.clone(),
             lexical_bindings: declarations.lexical_bindings.clone(),
             filename: filename.to_string(),
@@ -304,7 +302,7 @@ impl Script {
         let mut declared_var_names = IndexSet::new();
 
         // 10. For each element d of varDeclarations, do
-        for name in &self.var_scoped_names {
+        for name in &self.var_names {
             // 1. If vn is not an element of declaredFunctionNames, then
             if self.declared_function_names.contains(name) {
                 continue;

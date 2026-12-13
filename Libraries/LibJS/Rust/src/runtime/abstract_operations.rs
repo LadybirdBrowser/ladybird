@@ -1316,8 +1316,6 @@ pub struct EvalDeclarationData<'vm> {
     pub functions_to_initialize: MarkedVec<'vm, Gc<SharedFunctionInstanceData>>,
     pub declared_function_names: HashSet<Utf16FlyString>,
 
-    pub var_scoped_names: Vec<Utf16FlyString>,
-
     pub annex_b_candidate_names: Vec<Utf16FlyString>,
 
     pub lexical_bindings: Vec<LexicalBinding>,
@@ -1383,7 +1381,6 @@ fn compile_eval(
         var_names: declarations.var_names,
         functions_to_initialize,
         declared_function_names,
-        var_scoped_names: declarations.var_scoped_names,
         annex_b_candidate_names: declarations.annex_b_candidate_names,
         lexical_bindings: declarations.lexical_bindings,
         referenced_private_names: private_names,
@@ -1513,7 +1510,7 @@ pub fn eval_declaration_instantiation(
     // 12. For each element variableDecl of variableDecls, do
     //     a. If variableDecl is either a VariableDeclaration, a ForBinding, or a BindingIdentifier, then
     //         i. For each String name of the BoundNames of variableDecl, do
-    for name in &data.var_scoped_names {
+    for name in &data.var_names {
         // 1. If declaredFuncNames does not contain name, then
         if !data.declared_function_names.contains(name) {
             // a. If variableEnv is a Global Environment Record, then
