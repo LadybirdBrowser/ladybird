@@ -17,6 +17,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
@@ -626,6 +627,8 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     };
     auto request_headers = headers_of(request.request_headers);
     auto response_headers = headers_of(request.response_headers);
+    auto tab = request.tab_id.has_value() ? ViewImplementation::find_view_by_id(*request.tab_id) : Optional<ViewImplementation&> {};
+    auto window_id = tab.has_value() ? ExtensionTabs::window_id_of(*tab) : Optional<u64> {};
     FFI::FfiWebRequest ffi_request {
         .web_request_id = request.id,
         .url = bytes_of(url),
@@ -638,6 +641,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
+        .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
         .redirect_url = bytes_of(redirect_url),
         .error = bytes_of(request.error),
     };

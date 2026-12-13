@@ -38,7 +38,8 @@ pub const EVENTS: [&str; 9] = [
 /// request, or of the response.
 // FIXME: Let a blocking listener of onAuthRequired answer the authentication. That gives credentials from an extension to
 //        the network stack, a privileged path that needs its own design: which requests, which permission, and the
-//        credentials never visible to the process of the page. Until then its listeners only see the event.
+//        credentials never visible to the process of the page. Until then a listener that asks to block it only sees
+//        the event, as password managers add one as they start and must not fail there.
 const BLOCKING_EVENTS: [&str; 3] = ["onBeforeRequest", "onBeforeSendHeaders", "onHeadersReceived"];
 const REQUEST_HEADERS_EVENTS: [&str; 2] = ["onBeforeSendHeaders", "onSendHeaders"];
 const RESPONSE_HEADERS_EVENTS: [&str; 5] = [
@@ -121,6 +122,11 @@ struct Listener {
     url_patterns: Vec<String>,
     /// The types of `RESOURCE_TYPES` that the listener sees, one bit each, or all if there is no such list.
     types: Option<u32>,
+    /// The tab and the window whose requests alone the listener sees, if the filter names them.
+    tab_id: Option<i64>,
+    window_id: Option<i64>,
+    /// Whether the listener sees the requests of private windows only, which no listener sees.
+    private_only: bool,
     blocking: bool,
     /// Whether the listener sees the headers of the request or the response that the event is for.
     with_headers: bool,
@@ -141,6 +147,8 @@ pub struct RequestInfo<'a> {
     pub response_headers: &'a [Header],
     /// The ID of the tab that the request is for, or -1.
     pub tab_id: i64,
+    /// The ID of the window of that tab, or -1.
+    pub window_id: i64,
     /// The URL that the response redirects to, for onBeforeRedirect.
     pub redirect_url: Option<&'a str>,
     /// The error that the request failed with, for onErrorOccurred.
@@ -266,6 +274,20 @@ impl WebRequestListeners {
             })?),
             Some(_) => return Err("The types of the filter are not a list".to_owned()),
         };
+        let integer = |key: &str| match filter.get(key) {
+            None | Some(Value::Null) => Ok(None),
+            Some(value) => value
+                .as_i64()
+                .map(Some)
+                .ok_or_else(|| format!("The {key} of the filter is not an integer")),
+        };
+        let tab_id = integer("tabId")?;
+        let window_id = integer("windowId")?;
+        let private_only = match filter.get("incognito") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(incognito)) => *incognito,
+            Some(_) => return Err("The incognito of the filter is not a boolean".to_owned()),
+        };
         let mut blocking = false;
         let mut with_headers = false;
         match extra_info_spec {
@@ -300,6 +322,9 @@ impl WebRequestListeners {
                 urls,
                 url_patterns,
                 types,
+                tab_id,
+                window_id,
+                private_only,
                 blocking,
                 with_headers,
             },
@@ -473,6 +498,11 @@ impl WebRequestListeners {
                             && listener.types.is_none_or(|types| {
                                 resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0)
                             })
+                            && listener.tab_id.is_none_or(|tab_id| tab_id == request.tab_id)
+                            && listener
+                                .window_id
+                                .is_none_or(|window_id| window_id == request.window_id)
+                            && !listener.private_only
                     })
                     .map(|(id, _)| *id)
                     .collect();
@@ -714,6 +744,7 @@ mod tests {
             status_code: None,
             response_headers: &[],
             tab_id: 3,
+            window_id: 7,
             redirect_url: None,
             error: None,
         }
@@ -728,6 +759,29 @@ mod tests {
                 (recipient.blocking, arguments[0].clone())
             })
             .collect()
+    }
+
+    #[test]
+    fn listeners_see_only_requests_of_the_tab_and_the_window_of_their_filters() {
+        let mut listeners = listeners(&["webRequest", "<all_urls>"]);
+        for arguments in [
+            r#"["onBeforeRequest",1,{"urls":["<all_urls>"],"tabId":3},null]"#,
+            r#"["onBeforeRequest",2,{"urls":["<all_urls>"],"tabId":4},null]"#,
+            r#"["onBeforeRequest",3,{"urls":["<all_urls>"],"windowId":7,"incognito":false},null]"#,
+            r#"["onBeforeRequest",4,{"urls":["<all_urls>"],"tabId":3,"windowId":8},null]"#,
+            r#"["onBeforeRequest",5,{"urls":["<all_urls>"],"incognito":true},null]"#,
+        ] {
+            assert!(add(&mut listeners, arguments).is_ok());
+        }
+        let page = request("https://a.example.com/", "main_frame", None);
+        assert_eq!(recipient_ids(&listeners, &page), [(false, json!([1, 3]))]);
+        for arguments in [
+            r#"["onBeforeRequest",6,{"urls":["<all_urls>"],"tabId":"3"},null]"#,
+            r#"["onBeforeRequest",6,{"urls":["<all_urls>"],"windowId":1.5},null]"#,
+            r#"["onBeforeRequest",6,{"urls":["<all_urls>"],"incognito":1},null]"#,
+        ] {
+            assert!(add(&mut listeners, arguments).is_err());
+        }
     }
 
     #[test]
@@ -1099,12 +1153,18 @@ mod tests {
 
     #[test]
     fn listeners_of_auth_requests_only_see_them() {
-        // NB: An extension without the webRequestBlocking permission may ask to block, as nothing blocks.
-        let mut listeners = listeners(&["webRequest", "<all_urls>"]);
+        let mut listeners = listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]);
         assert!(
             add(
                 &mut listeners,
-                r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["blocking","asyncBlocking","responseHeaders"]]"#
+                r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["blocking"]]"#
+            )
+            .is_ok()
+        );
+        assert!(
+            add(
+                &mut listeners,
+                r#"["onAuthRequired",1,{"urls":["<all_urls>"]},["asyncBlocking","responseHeaders"]]"#
             )
             .is_ok()
         );
