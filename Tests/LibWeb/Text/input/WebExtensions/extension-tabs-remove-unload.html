@@ -72,7 +72,12 @@
         const joined = await openGuarded("joined");
         const first = remove(joined);
         const second = remove(joined);
-        println(`joined, prompts: ${await internals.waitForBeforeUnloadPrompt(joined.url.origin)}`);
+        // NB: Two calls that wait for the same prompt both hear of it.
+        const prompts = await Promise.all([
+            internals.waitForBeforeUnloadPrompt(joined.url.origin),
+            internals.waitForBeforeUnloadPrompt(joined.url.origin),
+        ]);
+        println(`joined, prompts: ${prompts}`);
         await internals.answerBeforeUnloadPrompt(joined.url.origin, true);
         println(`joined, first: ${await first}, second: ${await second}`);
         println(`joined, prompts after: ${await internals.holdBeforeUnloadPrompts(joined.url.origin)}`);

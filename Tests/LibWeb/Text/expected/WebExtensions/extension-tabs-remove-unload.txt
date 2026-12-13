@@ -1,4 +1,4 @@
-joined, prompts: 1
+joined, prompts: 1,1
 joined, first: removed, second: removed
 joined, prompts after: 1
 refused: error: A tab was not closed, closed false
