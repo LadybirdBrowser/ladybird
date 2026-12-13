@@ -59,9 +59,8 @@ struct DisplayListPlayerSkia::RasterState {
     int base_save_count { 0 };
     SkRect opaque_text_background { SkRect::MakeEmpty() };
 
+    // An image whose records are being replayed into a raster.
     struct VectorImageInProgress {
-        RustFFI::VectorImageReplay replay { RustFFI::VectorImageReplay::Skipped };
-        // For an image replayed into a raster:
         DisplayListResourceId vector_image_id {};
         int raster_scale { 1 };
         Gfx::IntRect raster_rect_in_raster_pixels {};
@@ -179,12 +178,12 @@ static SkRRect to_skia_rrect(auto const& rect, Gfx::CornerRadii const& corner_ra
     return rrect;
 }
 
-static void clip_to_rounded_rect(SkCanvas& canvas, auto const& rect, Gfx::CornerRadii const& corner_radii, SkClipOp clip_op)
+static void clip_to_rounded_rect(SkCanvas& canvas, auto const& rect, Gfx::CornerRadii const& corner_radii, SkClipOp clip_op, bool anti_aliased = true)
 {
     if (corner_radii.has_any_radius())
-        canvas.clipRRect(to_skia_rrect(rect, corner_radii), clip_op, true);
+        canvas.clipRRect(to_skia_rrect(rect, corner_radii), clip_op, anti_aliased);
     else
-        canvas.clipRect(to_skia_rect(rect), clip_op, true);
+        canvas.clipRect(to_skia_rect(rect), clip_op, anti_aliased);
 }
 
 static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
@@ -1459,8 +1458,8 @@ void DisplayListPlayerSkia::end_isolated_group()
 // NB: Use this path from the first paint. Direct replay and a cached raster can produce different pixels,
 //     especially when a screenshot targets a CPU bitmap while the cached raster is rendered on the GPU.
 //     The number of previous paints must not change how the image is rendered.
-// Images with live content, or under rotated/skewed/mirrored transforms,
-// replay directly. Near-integer placements at the raster's resolution avoid filtering; other placements resample.
+// Images with live content, or under rotated/skewed/mirrored transforms, are left to the replay, which paints their
+// records in place. Near-integer placements at the raster's resolution avoid filtering; other placements resample.
 RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::VectorImagePlacement const& command, bool requires_direct_replay)
 {
     auto& canvas = surface().canvas();
@@ -1536,7 +1535,6 @@ RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::Ve
                         offscreen_surface->canvas().scale(raster_scale, raster_scale);
                         m_surfaces.append(offscreen_surface);
                         m_raster_state->vector_images_in_progress.append({
-                            .replay = RustFFI::VectorImageReplay::IntoRaster,
                             .vector_image_id = vector_image_id,
                             .raster_scale = raster_scale,
                             .raster_rect_in_raster_pixels = raster_candidate_rect,
@@ -1552,50 +1550,12 @@ RustFFI::VectorImageReplay DisplayListPlayerSkia::begin_vector_image(RustFFI::Ve
         }
     }
 
-    // The image is inverted as one picture, once its records have composited it, as a raster of it would be.
-    if (command.apply_force_dark) {
-        SkPaint paint;
-        paint.setColorFilter(force_dark_image_color_filter());
-        // Without bounds the layer would span the whole clip. A device pixel of margin covers the snapped placement.
-        SkMatrix inverse;
-        if (total_matrix.invert(&inverse)) {
-            auto bounds = inverse.mapRect(total_matrix.mapRect(to_skia_rect(command.rect)).makeOutset(1, 1));
-            canvas.saveLayer(&bounds, &paint);
-        } else {
-            canvas.saveLayer(nullptr, &paint);
-        }
-    } else {
-        canvas.save();
-    }
-    // Axis-aligned content edges snap to the device pixel grid, the way integer-rect drawing
-    // commands land there by construction — otherwise float rounding in the transform chain
-    // leaves single-pixel antialiasing slivers along edges meant to be pixel-exact. The snapped
-    // placement replaces the canvas matrix outright so no further float composition disturbs it.
-    if (auto device_rect = total_matrix.mapRect(to_skia_rect(command.rect));
-        total_matrix.isScaleTranslate() && total_matrix.getScaleX() > 0 && total_matrix.getScaleY() > 0 && !recorded_bounds.is_empty()
-        && roundf(device_rect.right()) > roundf(device_rect.left()) && roundf(device_rect.bottom()) > roundf(device_rect.top())) {
-        auto snapped_device_rect = SkRect::MakeLTRB(
-            roundf(device_rect.left()), roundf(device_rect.top()), roundf(device_rect.right()), roundf(device_rect.bottom()));
-        canvas.setMatrix(SkMatrix::RectToRect(SkRect::MakeWH(command.recorded_size.width(), command.recorded_size.height()), snapped_device_rect));
-        canvas.clipRect(SkRect::MakeWH(command.recorded_size.width(), command.recorded_size.height()));
-    } else {
-        canvas.clipRect(to_skia_rect(command.rect));
-        canvas.translate(command.rect.x(), command.rect.y());
-        if (!recorded_bounds.is_empty() && !command.rect.is_empty())
-            canvas.scale(command.rect.width() / command.recorded_size.width(), command.rect.height() / command.recorded_size.height());
-    }
-    m_raster_state->vector_images_in_progress.append({ .replay = RustFFI::VectorImageReplay::Directly });
     return RustFFI::VectorImageReplay::Directly;
 }
 
 void DisplayListPlayerSkia::end_vector_image()
 {
     auto vector_image = m_raster_state->vector_images_in_progress.take_last();
-    if (vector_image.replay == RustFFI::VectorImageReplay::Directly) {
-        surface().canvas().restore();
-        return;
-    }
-    VERIFY(vector_image.replay == RustFFI::VectorImageReplay::IntoRaster);
     auto offscreen_surface = m_surfaces.take_last();
     offscreen_surface->canvas().resetMatrix();
     auto image = raster_cache().finish_vector_image_raster(vector_image.vector_image_id, vector_image.raster_scale, m_resources.skia_backend_context, vector_image.raster_rect_in_raster_pixels, offscreen_surface->sk_surface().makeImageSnapshot());
@@ -1618,7 +1578,7 @@ void DisplayListPlayerSkia::push_clip(ReplayClip const& clip)
 {
     auto& canvas = surface().canvas();
     canvas.save();
-    clip_to_rounded_rect(canvas, clip.rect, clip.corner_radii, clip.mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect);
+    clip_to_rounded_rect(canvas, clip.rect, clip.corner_radii, clip.mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, clip.anti_aliased);
 }
 
 void DisplayListPlayerSkia::push_clip_path(Gfx::PathData const& path, u64 path_identity, Gfx::WindingRule winding_rule)
@@ -1670,6 +1630,11 @@ void DisplayListPlayerSkia::push_layer(ReplayLayer const& layer)
 
     if (layer.filter_bytes_size) {
         paint.setImageFilter(layer_image_filter(layer));
+        paint_has_effects = true;
+    }
+
+    if (layer.color_filter == LayerColorFilter::ForceDarkImage) {
+        paint.setColorFilter(force_dark_image_color_filter());
         paint_has_effects = true;
     }
 

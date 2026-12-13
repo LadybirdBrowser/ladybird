@@ -346,6 +346,7 @@ impl OverlayPicture {
                 backdrop_blur_edge: OptionalFloatRect::none(),
                 filter_cache_key: 0,
                 content_bounds: OptionalFloatRect::from(Some(controls.bounds.to_float())),
+                color_filter: Default::default(),
             });
             replay_overlay_records(&controls.records, canvas);
             canvas.pop();
