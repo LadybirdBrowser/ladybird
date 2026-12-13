@@ -768,7 +768,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let mut graph = self.graph;
         let snapshot = self.snapshot;
         for (index, executable) in (0..).zip(snapshot.executables.iter()) {
-            if executable.builtin {
+            if executable.is_inlined_builtin() {
                 let sites = &snapshot[snapshot.executables[0].builtin_exit_sites];
                 graph.exit_sites.extend(
                     sites

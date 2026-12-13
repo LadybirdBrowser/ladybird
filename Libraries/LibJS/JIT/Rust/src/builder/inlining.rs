@@ -1072,7 +1072,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         // NB: The feedback of a builtin's calls comes from all its callers,
         //     whose callbacks it calls, so it says nothing about this one.
         //     Calls of its callback inline what its call site passed it.
-        if self.function.executable.builtin {
+        if self.function.executable.is_inlined_builtin() {
             let callback = self.function.inline.as_ref().and_then(|call| call.callback);
             let callback_argument = Operand::from_raw(self.function.layout.arguments_base());
             let Some(callback) = callback.filter(|_| *callee == callback_argument) else {

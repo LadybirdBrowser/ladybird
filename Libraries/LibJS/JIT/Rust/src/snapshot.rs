@@ -124,7 +124,7 @@ pub struct ExecutableSnapshot {
     /// are mutable in every environment of their scope, so that the stores
     /// need not check that.
     pub mutable_bindings: List<EnvironmentCoordinate>,
-    /// Whether `function` is a builtin written in JavaScript. Its frames are
+    /// Whether this executable runs a builtin written in JavaScript. Its frames are
     /// set up like those of other builtins: with the environments of their
     /// caller's frame, and without a script or module.
     pub builtin: bool,
@@ -474,6 +474,12 @@ impl ExecutableSnapshot {
             + u64::from(self.layout.number_of_constants)
             + u64::from(passed_argument_count.max(formal_parameter_count));
         u64::from(execution_context_size) + 8 * slots
+    }
+
+    /// An inlined builtin takes its callback feedback and exit sites from the caller.
+    /// A separately compiled builtin has its own feedback and exit sites.
+    pub fn is_inlined_builtin(&self) -> bool {
+        self.builtin && self.function.is_some()
     }
 
     /// Whether this is a function that is not strict (and no builtin).

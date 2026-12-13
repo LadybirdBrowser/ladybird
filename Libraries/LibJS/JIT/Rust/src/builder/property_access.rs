@@ -73,7 +73,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// the same place is never made again.
     pub(super) fn may_speculate(&self, kind: ExitKind) -> bool {
         let executable = self.function.executable;
-        if executable.builtin {
+        if executable.is_inlined_builtin() {
             let site = (executable.cell, self.function.pc, kind);
             return !self.snapshot[self.snapshot.executables[0].builtin_exit_sites].contains(&site);
         }

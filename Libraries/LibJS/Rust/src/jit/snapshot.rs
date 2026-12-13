@@ -29,6 +29,7 @@ use super::allocation::{
     lexical_environment_templates,
 };
 use super::code::{CapturedBindingAccesses, InlinedFunction, SnapshotExecutable, speculated_cache_size};
+use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags};
 use crate::bytecode::instruction::instruction_length_from_bytes;
@@ -109,8 +110,8 @@ struct SnapshotBuilder<'vm> {
     cells: Vec<Gc<CellHeader>>,
     entries: Vec<Entry>,
     indices: HashMap<InlinedFunction, u32>,
-    /// The function the compiled executable runs, or `None` for the top-level code of a script or of a module.
-    compiled_function: Option<Gc<EcmascriptFunctionObject>>,
+    /// What the compiled executable runs.
+    target: CompileTarget,
     /// The words the compiled executable's frames start with (see `FunctionFrameFields`).
     compiled_function_fields: FunctionFrameFields,
     /// The closure templates of the compiled executable.
@@ -1344,7 +1345,7 @@ impl SnapshotBuilder<'_> {
         let Entry { executable, realm, .. } = *entry;
         // NB: Builtins never create arguments objects.
         let arguments_function = match entry.function {
-            None => self.compiled_function,
+            None => self.target.function(),
             Some(InlinedFunction::Ecmascript(function)) => Some(function),
             Some(InlinedFunction::Builtin(_)) => None,
         };
@@ -1413,7 +1414,7 @@ impl SnapshotBuilder<'_> {
         let frame_function = match entry.function {
             Some(InlinedFunction::Ecmascript(function)) => Some(function),
             Some(InlinedFunction::Builtin(_)) => None,
-            None => self.compiled_function,
+            None => self.target.function(),
         };
         let keeps_own_environments = executable.keeps_own_environments();
         let (frames_read_private_environment_from_function, frames_read_variable_environment_from_function) =
@@ -1482,7 +1483,10 @@ impl SnapshotBuilder<'_> {
             mutable_bindings: arguments_function
                 .map(|function| mutable_bindings(&mut self.snapshot, function, executable))
                 .unwrap_or_default(),
-            builtin: matches!(entry.function, Some(InlinedFunction::Builtin(_))),
+            builtin: match entry.function {
+                None => matches!(self.target, CompileTarget::Builtin),
+                Some(function) => matches!(function, InlinedFunction::Builtin(_)),
+            },
             mapped_arguments_alias_parameters: arguments_function
                 .is_some_and(|function| !function.shared_data().mapped_argument_names().is_empty()),
             supports_legacy_arguments: arguments_function
@@ -1690,17 +1694,17 @@ fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses
     }
 }
 
-/// Captures the snapshot of a compile job for `executable`, whose frames run `function` in `realm`, or the top-level
-/// code of a script or of a module without one, in the running frame. `osr_pc` is the loop back edge whose tier-up
-/// budget ran out, if a loop triggered the compile.
-pub fn capture_snapshot<'d>(
+/// Captures the snapshot of a compile job for `executable` in the running frame. `osr_pc` is the loop back edge
+/// whose tier-up budget ran out, if a loop triggered the compile.
+pub(super) fn capture_snapshot<'d>(
     vm: &Vm,
     executable: Gc<Executable>,
-    function: Option<Gc<EcmascriptFunctionObject>>,
+    target: CompileTarget,
     realm: Gc<Realm>,
     osr_pc: Option<u32>,
     defer_gc: &'d DeferGc<'_>,
 ) -> CapturedSnapshot<'d> {
+    let function = target.function();
     let compiled_function_fields = match function {
         Some(function) => function_frame_fields(function),
         None => FunctionFrameFields {
@@ -1733,7 +1737,7 @@ pub fn capture_snapshot<'d>(
             depth: 0,
         }],
         indices: HashMap::new(),
-        compiled_function: function,
+        target,
         compiled_function_fields,
         closure_templates: List::empty(),
         closure_samples: Vec::new(),
@@ -1834,7 +1838,7 @@ pub fn capture_snapshot<'d>(
             dump_asm: options.dump_asm,
             verify_ir: options.verify_ir,
             osr_pc,
-            runs_once: function.is_none(),
+            runs_once: matches!(target, CompileTarget::TopLevel),
             inlining: InliningLimits {
                 always_inlined_instructions: ALWAYS_INLINED_INSTRUCTION_COUNT,
                 max_instructions: options.inline_max_size,
