@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use smallvec::{SmallVec, smallvec};
+
 use crate::css::computed_value_types::{ComputedFilter, ComputedStyleValueHandle, MaskValues};
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums::{
@@ -39,13 +41,13 @@ fn for_each_comma_item(value: &StyleValueData, mut f: impl FnMut(&StyleValueData
     f(value)
 }
 
-pub(crate) fn comma_items(value: &StyleValueData) -> Vec<&StyleValueData> {
+pub(crate) fn comma_items(value: &StyleValueData) -> SmallVec<[&StyleValueData; 1]> {
     if let StyleValueData::ValueList { values, separator, .. } = value
         && *separator == SEPARATOR_COMMA
     {
         return values.as_slice().iter().map(|item| item.data()).collect();
     }
-    vec![value]
+    smallvec![value]
 }
 
 pub(crate) fn is_abstract_image(value: &StyleValueData) -> bool {
