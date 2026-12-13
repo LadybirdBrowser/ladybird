@@ -33,6 +33,23 @@ struct CookieStorageKey {
     Utf16String partition_key;
 };
 
+// A change of a cookie of a jar: a cookie that the jar took or removed, and why.
+struct CookieChange {
+    enum class Cause : u8 {
+        // The cookie was set or removed by a page, a response or the browser.
+        Explicit,
+        // The cookie was removed as another one with its name, domain and path replaced it.
+        Overwrite,
+        // The cookie was removed as it expired.
+        Expired,
+    };
+
+    bool removed { false };
+    Cause cause { Cause::Explicit };
+};
+
+using OnCookieChange = Function<void(HTTP::Cookie::Cookie const&, CookieChange)>;
+
 class WEBVIEW_API CookieJar {
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -48,6 +65,9 @@ public:
     // only uses the cookies set in a third-party context under the same top-level site. See HTTP::Cookie::PartitionContext.
     String get_cookie(URL::URL const& url, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext);
     void set_cookie(URL::URL const& url, HTTP::Cookie::ParsedCookie const& parsed_cookie, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext);
+    // Returns the cookie that the jar took, if it did not ignore it. One that expired already only removed the cookie it
+    // replaced.
+    Optional<HTTP::Cookie::Cookie> set_cookie_and_return_it(URL::URL const& url, HTTP::Cookie::ParsedCookie const& parsed_cookie, HTTP::Cookie::Source source, Optional<HTTP::Cookie::PartitionContext> const&, HTTP::Cookie::SameSiteContext);
     void update_cookie(HTTP::Cookie::Cookie);
     ErrorOr<void> set_cookie_from_devtools(URL::URL const&, Optional<CookieStorageKey> old_key, HTTP::Cookie::Cookie);
     bool delete_cookie(CookieStorageKey const&);
@@ -60,6 +80,9 @@ public:
     void delete_all_cookies(URL::URL const&);
     void expire_cookies_accessed_since(UnixDateTime since);
     Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
+
+    // Calls the function with each cookie that the jar takes or removes.
+    void set_on_cookie_change(OnCookieChange on_change) { m_transient_storage.set_on_cookie_change(move(on_change)); }
 
 private:
     struct Statements {
@@ -86,6 +109,8 @@ private:
         Requests::CacheSizes estimate_storage_size_accessed_since(UnixDateTime since) const;
 
         auto take_dirty_cookies() { return move(m_dirty_cookies); }
+
+        void set_on_cookie_change(OnCookieChange on_change) { m_on_cookie_change = move(on_change); }
         void restore_dirty_cookie(CookieStorageKey, HTTP::Cookie::Cookie);
 
         template<typename Callback>
@@ -111,6 +136,7 @@ private:
         IsPrivate m_is_private { IsPrivate::No };
         Cookies m_cookies;
         Cookies m_dirty_cookies;
+        OnCookieChange m_on_cookie_change;
     };
 
     struct WEBVIEW_API PersistedStorage {

@@ -1,0 +1,147 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the cookies permission sees and changes the cookies of the hosts that it has access to, also
+    // HttpOnly ones, whoever set them, and hears of their changes. It sees nothing of any other host.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads extensions of its own, and names its
+        //     cookies with a prefix of its own.
+        const own = JSON.parse(await internals.loadTestExtension("cookies"));
+        const other = JSON.parse(await internals.loadTestExtension("cookies-other-host"));
+        const prefix = `c${uniqueID()}`;
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push({ source: event.source, data: event.data });
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const frame = async uuid => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/cookies-page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.source === iframe.contentWindow && message.data.ready);
+            return iframe.contentWindow;
+        };
+        let nextId = 0;
+        const call = async (target, name, details) => {
+            const id = ++nextId;
+            target.postMessage({ id, call: name, details }, "*");
+            const { data } = await nextMessage(message => message.data.id === id);
+            return data.error !== undefined ? `error: ${data.error.replaceAll(prefix, "<prefix>")}` : data.result;
+        };
+        const short = name => name.slice(prefix.length + 1);
+        const describe = cookie => {
+            if (typeof cookie === "string" || cookie === null) return `${cookie}`;
+            const flags = ["hostOnly", "secure", "httpOnly", "session"].filter(flag => cookie[flag]);
+            return `${short(cookie.name)}=${cookie.value} path=${cookie.path} ${flags.join(" ")} sameSite=${cookie.sameSite} store=${cookie.storeId} domainIsHost=${cookie.domain === location.hostname}`;
+        };
+        const mine = list => (typeof list === "string" ? list : list.filter(cookie => cookie.name.startsWith(prefix)));
+        const describeAll = list => (typeof list === "string" ? list : mine(list).map(describe).join(" | "));
+        const pageCookies = () =>
+            document.cookie
+                .split("; ")
+                .filter(cookie => cookie.startsWith(prefix))
+                .map(short)
+                .sort()
+                .join(", ");
+        // The next change of a cookie of this test that the extension tells of.
+        const nextChange = async target => {
+            const { data } = await nextMessage(
+                message => message.source === target && message.data.changed?.cookie.name.startsWith(prefix)
+            );
+            const { removed, cause, cookie } = data.changed;
+            return `${removed ? "removed" : "added"} ${cause} ${short(cookie.name)}=${cookie.value}`;
+        };
+        const url = `${location.origin}/`;
+        const name = suffix => `${prefix}-${suffix}`;
+
+        const ownPage = await frame(own.uuid);
+        const otherPage = await frame(other.uuid);
+        try {
+            // NB: Reading document.cookie waits for the browser to have set it.
+            document.cookie = `${name("page")}=1; path=/`;
+            pageCookies();
+            const server = httpTestServer();
+            const setCookieURL = new URL(
+                await server.createEcho("GET", `/extension-cookies/${prefix}`, {
+                    status: 200,
+                    headers: { "Set-Cookie": `${name("http")}=2; Path=/; HttpOnly`, "Cache-Control": "no-store" },
+                })
+            );
+            setCookieURL.hostname = location.hostname;
+            await fetch(setCookieURL);
+            println(`set by the page and a response: ${describeAll(await call(ownPage, "getAll", { url }))}`);
+            println(`get: ${describe(await call(ownPage, "get", { url, name: name("http") }))}`);
+            println(`get missing: ${await call(ownPage, "get", { url, name: name("missing") })}`);
+            println(`get without a name: ${await call(ownPage, "get", { url })}`);
+
+            println(`without host access, getAll: ${describeAll(await call(otherPage, "getAll", {}))}`);
+            println(`without host access, get: ${await call(otherPage, "get", { url, name: name("page") })}`);
+            println(`without host access, set: ${await call(otherPage, "set", { url, name: name("x") })}`);
+
+            println(`set: ${describe(await call(ownPage, "set", { url, name: name("api"), value: "3" }))}`);
+            println(`set HttpOnly: ${describe(await call(ownPage, "set", { url, name: name("hidden"), value: "4", httpOnly: true }))}`);
+            println(`the page sees: ${pageCookies()}`);
+            // NB: The jar counts http to the local machine as secure, so a Secure cookie of this page is set and seen.
+            println(`set Secure on the local machine: ${describe(await call(ownPage, "set", { url, name: name("secure"), value: "s", secure: true }))}`);
+            await call(ownPage, "remove", { url, name: name("secure") });
+            println(`set __Host- without Secure: ${await call(ownPage, "set", { url, name: `__Host-${name("x")}`, path: "/" })}`);
+            println(`set SameSite=None without Secure: ${await call(ownPage, "set", { url, name: name("x"), sameSite: "no_restriction" })}`);
+            println(`set for another domain: ${await call(ownPage, "set", { url, name: name("x"), domain: "example.com" })}`);
+            println(`set an invalid name: ${await call(ownPage, "set", { url, name: `${name("x")}=y` })}`);
+
+            // NB: Another test expires the cookies of the next two days, so this one lives longer.
+            await call(ownPage, "set", { url, name: name("api"), value: "5", expirationDate: Date.now() / 1000 + 30 * 24 * 3600 });
+            const removed = await call(ownPage, "remove", { url, name: name("api") });
+            println(
+                `remove: url ${removed.url === url}, name ${short(removed.name)}, ${removed.storeId}, partitionKey ${removed.partitionKey}`
+            );
+            document.cookie = `${name("page")}=; max-age=0; path=/`;
+            document.cookie = `${name("short")}=6; max-age=5; path=/`;
+            pageCookies();
+            internals.expireCookiesWithTimeOffset(10);
+
+            const stores = await call(ownPage, "getAllCookieStores");
+            println(`stores: ${stores.map(store => `${store.id} incognito=${store.incognito} tabIds=${Array.isArray(store.tabIds)}`)}`);
+            println(`private store: ${await call(ownPage, "getAll", { storeId: "firefox-private" })}`);
+            println(`missing store: ${JSON.stringify(await call(ownPage, "getAll", { storeId: "firefox-container-1" }))}`);
+
+            const partitionKey = { topLevelSite: "http://example.org" };
+            const partitioned = await call(ownPage, "set", { url, name: name("part"), value: "7", partitionKey });
+            println(`set partitioned: ${describe(partitioned)} ${JSON.stringify(partitioned.partitionKey)}`);
+            println(`unpartitioned only: ${describeAll(await call(ownPage, "getAll", { url }))}`);
+            println(`every partition: ${describeAll(await call(ownPage, "getAll", { url, partitionKey: {} }))}`);
+            println(`get partitioned: ${describe(await call(ownPage, "get", { url, name: name("part"), partitionKey }))}`);
+            await call(ownPage, "remove", { url, name: name("part"), partitionKey });
+            await call(ownPage, "remove", { url, name: name("hidden") });
+            await call(ownPage, "remove", { url, name: name("http") });
+
+            for (let i = 0; i < 16; ++i) println(`onChanged: ${await nextChange(ownPage)}`);
+
+            // NB: The extension without access hears of the change of its own cookie after any change that it would
+            //     have heard of before.
+            await call(otherPage, "set", { url: "http://other.localhost/", name: name("last"), value: "8" });
+            println(`onChanged without host access: ${await nextChange(otherPage)}`);
+            await call(otherPage, "remove", { url: "http://other.localhost/", name: name("last") });
+
+            // NB: set() answers with the cookie that the jar kept, not another one with the same name and value.
+            await call(ownPage, "set", { url, name: name("same"), value: "9", domain: location.hostname });
+            println(`set refused next to a kept one: ${await call(ownPage, "set", { url, name: name("same"), value: "9", domain: "example.com" })}`);
+            await call(ownPage, "set", { url: `${url}dir/sub/page`, name: name("same"), value: "9" });
+            println(`set at the default path: ${describe(await call(ownPage, "set", { url: `${url}dir/page`, name: name("same"), value: "9" }))}`);
+            for (const cookie of mine(await call(ownPage, "getAll", { name: name("same") })))
+                await call(ownPage, "remove", { url: `${url.slice(0, -1)}${cookie.path}`, name: cookie.name });
+            println(`left over: ${describeAll(await call(ownPage, "getAll", { name: name("same") }))}`);
+        } finally {
+            await internals.unloadExtension(own.id);
+            await internals.unloadExtension(other.id);
+        }
+    });
+</script>

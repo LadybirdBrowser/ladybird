@@ -155,6 +155,7 @@
     const onStartup = makeEvent();
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
+    const onCookieChanged = makeEvent();
     const onActionClicked = makeEvent();
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
@@ -817,6 +818,10 @@
             const onclick = call(MapPrototypeGet, menuItemOnclicks, args[0].menuItemId);
             if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
             dispatchEvent(onMenuClicked, args);
+            return;
+        }
+        if (text === "cookies.onChanged") {
+            dispatchEvent(onCookieChanged, JSONParse(json));
             return;
         }
         if (text === "alarms.onAlarm") {
@@ -1698,6 +1703,18 @@
         // NB: Only an extension with the scripting permission has the scripting API.
         if (hasPermission("scripting")) api.scripting = buildScripting(takesCallbacks);
         if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(takesCallbacks);
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/cookies
+        if (hasPermission("cookies")) {
+            const cookiesFunction = hubFunctions("cookies", takesCallbacks);
+            api.cookies = {
+                get: cookiesFunction("get"),
+                getAll: cookiesFunction("getAll"),
+                set: cookiesFunction("set"),
+                remove: cookiesFunction("remove"),
+                getAllCookieStores: cookiesFunction("getAllCookieStores", () => []),
+                onChanged: onCookieChanged.event,
+            };
+        }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
         if (hasPermission("dns")) {
             api.dns = {

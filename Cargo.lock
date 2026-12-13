@@ -2347,6 +2347,7 @@ dependencies = [
  "ladybird_build_support",
  "libcompress_rust",
  "libcrypto_rust",
+ "libhttp_rust",
  "liburl_rust",
  "libwebcommon_rust",
  "rustc-demangle",

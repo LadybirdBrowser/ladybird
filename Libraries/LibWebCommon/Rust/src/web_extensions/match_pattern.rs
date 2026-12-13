@@ -11,6 +11,7 @@ use std::fmt;
 use std::fmt::Write;
 
 use liburl_rust::url::{HostKind, UrlRef, parse_host};
+use liburl_rust::{BasicParseOptions, basic_parse};
 
 use super::glob::{Glob, QuestionMark};
 use super::matching_url::{MatchingUrl, domain_name, normalize_percent_encoding};
@@ -405,6 +406,29 @@ impl MatchPattern {
             .is_none_or(|port| url.port.or_else(|| default_port(scheme)) == Some(port))
     }
 
+    /// Whether the pattern, as a host permission, grants the cookies of the domain, as other browsers grant them: those
+    /// that the hosts it matches get, whatever their port, over https, or also over http for a cookie that is not
+    /// Secure, or for any cookie where `http_is_secure` says that the cookie jar counts http to the domain as secure. A
+    /// domain cookie goes to every subdomain of its domain, so a pattern of any of them grants it too.
+    pub fn grants_cookie_of(&self, domain: &str, host_only: bool, secure: bool, http_is_secure: bool) -> bool {
+        if !self.schemes.contains("https") && ((secure && !http_is_secure) || !self.schemes.contains("http")) {
+            return false;
+        }
+        let Some(url) = basic_parse(&format!("https://{domain}/"), BasicParseOptions::new()) else {
+            return false;
+        };
+        if self.host.matches(&MatchingUrl::new(&UrlRef::from(&url))) {
+            return true;
+        }
+        !host_only
+            && match &self.host {
+                HostPattern::Any => true,
+                HostPattern::Exact(host) | HostPattern::DomainAndSubdomains { domain: host, .. } => host
+                    .strip_suffix(domain)
+                    .is_some_and(|subdomains| subdomains.ends_with('.')),
+            }
+    }
+
     /// Whether the pattern matches every URL of the scheme.
     pub fn matches_all_urls_with_scheme(&self, scheme: &str) -> bool {
         self.matches_every_host_with_scheme(scheme) && self.path.is_none()
@@ -631,6 +655,14 @@ impl MatchPatternSet {
         self.patterns.iter().any(|pattern| pattern.matches_host_of_url(&url))
     }
 
+    /// Whether any of the patterns, as a host permission, grants the cookies of the domain, see
+    /// `MatchPattern::grants_cookie_of()`.
+    pub fn grants_cookie_of(&self, domain: &str, host_only: bool, secure: bool, http_is_secure: bool) -> bool {
+        self.patterns
+            .iter()
+            .any(|pattern| pattern.grants_cookie_of(domain, host_only, secure, http_is_secure))
+    }
+
     /// Whether the patterns together match every http and https URL.
     pub fn matches_all_web_urls(&self) -> bool {
         let all_with = |scheme| {
@@ -644,6 +676,27 @@ impl MatchPatternSet {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_host_permission_grants_the_cookies_that_its_hosts_get() {
+        let set = MatchPatternSet::parse(["http://a.example.com:8080/*", "https://*.b.example.org/*"]).unwrap();
+        assert!(set.grants_cookie_of("a.example.com", true, false, false));
+        assert!(!set.grants_cookie_of("a.example.com", true, true, false));
+        assert!(set.grants_cookie_of("a.example.com", true, true, true));
+        assert!(set.grants_cookie_of("example.com", false, false, false));
+        assert!(!set.grants_cookie_of("example.com", true, false, false));
+        assert!(!set.grants_cookie_of("c.example.com", false, false, false));
+        assert!(set.grants_cookie_of("c.b.example.org", true, true, false));
+        assert!(set.grants_cookie_of("example.org", false, true, false));
+        assert!(!set.grants_cookie_of("xb.example.org", false, true, false));
+        let file = MatchPatternSet::parse(["file:///*"]).unwrap();
+        assert!(!file.grants_cookie_of("example.com", false, false, false));
+        assert!(
+            MatchPatternSet::parse(["<all_urls>"])
+                .unwrap()
+                .grants_cookie_of("example.com", true, true, false)
+        );
+    }
+
     #[test]
     fn a_host_permission_grants_every_path_of_its_hosts() {
         let set = MatchPatternSet::parse(["https://a.example/only/*", "*://*.b.example:8080/x"]).unwrap();

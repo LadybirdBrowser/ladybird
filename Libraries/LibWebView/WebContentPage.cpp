@@ -41,6 +41,7 @@
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
+#include <LibWebView/ExtensionCookies.h>
 #include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
@@ -2024,6 +2025,16 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     //     of them to a page in a private session.
     if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv, "windows"sv)) {
         async_deliver_extension_api_response(document_id, {}, request_id, "The pages of extensions in private windows get no such events"_string, {});
+        return;
+    }
+
+    // NB: As other browsers do for an extension that may not run in private windows, the default store of a private
+    //     page is the private one, which the extension may not use.
+    if (namespace_name == "cookies"sv) {
+        if (client().is_private() == IsPrivate::Yes)
+            async_deliver_extension_api_response(document_id, {}, request_id, "Extension disallowed access to the private cookies storeId."_string, {});
+        else
+            ExtensionCookies::handle_request(*this, *extension, document_id, request_id, function_name, arguments_json);
         return;
     }
 

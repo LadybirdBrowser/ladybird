@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Cookies test extension",
+    "version": "1.0",
+    "permissions": ["cookies", "http://*.shared.localhost/*"],
+    "web_accessible_resources": ["cookies-page.html", "cookies-page.js"]
+}

@@ -19,6 +19,7 @@ use super::alarms::{self, ExtensionAlarms};
 use super::api;
 use super::browser_settings;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
+use super::cookies::{self, CookieAccess, CookieToSet, JarCookie, JarRules, Outcome};
 use super::dns;
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
@@ -62,6 +63,8 @@ pub struct FfiExtension {
     action: Option<ActionState>,
     /// The items of the context menus, with the menus or contextMenus permission.
     menus: Option<ExtensionMenus>,
+    /// The cookies that the extension may see, with the cookies permission.
+    cookies: Option<CookieAccess>,
     /// The lookups of dns.resolve() that wait for their answer.
     pending_dns_lookups: usize,
 }
@@ -264,6 +267,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         });
     let action = ActionState::new(&extension);
     let menus = (permissions.has("menus") || permissions.has("contextMenus")).then(ExtensionMenus::default);
+    let cookies = CookieAccess::new(&extension.manifest);
     Box::into_raw(Box::new(FfiExtension {
         extension,
         base_url,
@@ -279,6 +283,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         registered_content_scripts,
         action,
         menus,
+        cookies,
         pending_dns_lookups: 0,
     }))
 }
@@ -1139,6 +1144,202 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
             return;
         };
         report(ctx, on_info, &Value::Object(info).to_string());
+    });
+}
+
+/// Gives `on_site` the serialized site of the URL, as the cookie jar partitions by it, if it has one.
+pub type SiteOf = unsafe extern "C" fn(url: FfiBytes, ctx: *mut c_void, on_site: OnString);
+
+/// The site of the URL, as `site_of` gives it.
+fn site_by(site_of: SiteOf, url: &str) -> Option<String> {
+    unsafe extern "C" fn on_site(ctx: *mut c_void, site: FfiBytes) {
+        // SAFETY: `ctx` is the Option below, and the callback lends the bytes.
+        unsafe { *ctx.cast::<Option<String>>() = Some(site.to_string_lossy()) };
+    }
+    let mut site = None;
+    // SAFETY: The URL and the Option outlive the call.
+    unsafe { site_of(FfiBytes::from_slice(url.as_bytes()), (&raw mut site).cast(), on_site) };
+    site
+}
+
+/// Whether a request to the URL goes over a connection that the cookie jar counts as secure.
+pub type IsSecureUrl = unsafe extern "C" fn(url: FfiBytes) -> bool;
+
+/// What the Hub does for a call of the cookies API, see cookies::Outcome.
+#[repr(u8)]
+pub enum FfiCookiesAnswerKind {
+    /// The call resolves with the JSON.
+    Result,
+    /// The call rejects with the message.
+    Error,
+    /// The Hub sets the cookie of the JSON of cookies::CookieToSet::to_json(), then answers with
+    /// web_extensions_extension_cookies_set_result().
+    Set,
+    /// The Hub removes the cookie of the JSON of `cookie`, and the call resolves with the JSON.
+    Remove,
+}
+
+/// Runs the function of the cookies API with the arguments, a JSON array, on the cookies of the jar, a JSON list of
+/// what cookies::JarCookie::from_json() reads. `tab_ids` are the tabs that extensions see. Calls `on_answer` with what
+/// the Hub does, a JSON value or an error, and for a cookie to set or remove, its JSON.
+///
+/// # Safety
+/// `extension` must be live, the bytes and the IDs must be lent for the call, and `site_of`, `is_secure` and `on_answer`
+/// must be safe to call, `on_answer` with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_cookies_request(
+    extension: &FfiExtension,
+    function: FfiBytes,
+    arguments_json: FfiBytes,
+    cookies_json: FfiBytes,
+    tab_ids: *const u64,
+    tab_count: usize,
+    site_of: SiteOf,
+    is_secure: IsSecureUrl,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiCookiesAnswerKind, value: FfiBytes, cookie: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes and the IDs.
+        let (function, arguments_json, cookies_json, tab_ids) = unsafe {
+            (
+                function.to_string_lossy(),
+                arguments_json.to_string_lossy(),
+                cookies_json.to_string_lossy(),
+                ak::slice_from_raw_parts(tab_ids, tab_count),
+            )
+        };
+        let now = alarms::now();
+        let outcome = match (
+            &extension.cookies,
+            api::read_arguments("cookies", &function, &arguments_json),
+        ) {
+            (None, _) => Err("The extension does not have the cookies permission".to_owned()),
+            (_, Err(error)) => Err(error),
+            (Some(access), Ok(arguments)) => cookies::handle(
+                access,
+                &function,
+                &arguments,
+                &JarCookie::list_from_json(&cookies_json, now),
+                tab_ids,
+                now,
+                &JarRules {
+                    site_of: &|url| site_by(site_of, url),
+                    // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
+                    is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+                },
+            ),
+        };
+        let (kind, value, cookie) = match outcome {
+            Ok(Outcome::Result(value)) => (FfiCookiesAnswerKind::Result, value.to_string(), String::new()),
+            Ok(Outcome::Set(cookie)) => (FfiCookiesAnswerKind::Set, String::new(), cookie.to_json().to_string()),
+            Ok(Outcome::Remove { cookie, result }) => (
+                FfiCookiesAnswerKind::Remove,
+                result.to_string(),
+                cookie.key_json().to_string(),
+            ),
+            Err(error) => (FfiCookiesAnswerKind::Error, error, String::new()),
+        };
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe {
+            on_answer(
+                ctx,
+                kind,
+                FfiBytes::from_slice(value.as_bytes()),
+                FfiBytes::from_slice(cookie.as_bytes()),
+            );
+        };
+    });
+}
+
+/// The answer to cookies.set() once the Hub set the cookie of the JSON that web_extensions_extension_cookies_request()
+/// gave, with the cookie that the jar kept, as JSON that cookies::JarCookie::from_json() reads, or empty if the jar
+/// refused it: calls `on_answer` with the JSON of the result, or an error.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `is_secure` and `on_answer` must be safe to call,
+/// `on_answer` with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_cookies_set_result(
+    extension: &FfiExtension,
+    cookie_json: FfiBytes,
+    stored_json: FfiBytes,
+    is_secure: IsSecureUrl,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (cookie_json, stored_json) = unsafe { (cookie_json.to_string_lossy(), stored_json.to_string_lossy()) };
+        let stored = serde_json::from_str::<Value>(&stored_json)
+            .ok()
+            .as_ref()
+            .and_then(JarCookie::from_json);
+        let rules = JarRules {
+            site_of: &|_| None,
+            // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
+            is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+        };
+        let answer = match (&extension.cookies, CookieToSet::from_json(&cookie_json)) {
+            (Some(access), Some(cookie)) => {
+                cookies::set_result(access, &cookie, stored.as_ref(), alarms::now(), &rules)
+                    .map(|value| value.to_string())
+            }
+            _ => Err("The cookie could not be set".to_owned()),
+        };
+        let (Ok(string) | Err(string)) = &answer;
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, answer.is_err(), FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// Whether the extension has the cookies permission, which it needs to hear of changes of cookies.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_has_cookie_access(extension: &FfiExtension) -> bool {
+    extension.cookies.is_some()
+}
+
+/// A cookie of the jar, as JSON that cookies::JarCookie::from_json() reads, changed: it was removed, or added, for the
+/// cause, one of those of cookies.onChanged. Calls `on_event` with the JSON of the arguments of the event, if the
+/// extension sees the cookie.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `is_secure` and `on_event` must be safe to call,
+/// `on_event` with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_cookie_changed(
+    extension: &FfiExtension,
+    cookie_json: FfiBytes,
+    removed: bool,
+    cause: FfiBytes,
+    is_secure: IsSecureUrl,
+    ctx: *mut c_void,
+    on_event: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (cookie_json, cause) = unsafe { (cookie_json.to_string_lossy(), cause.to_string_lossy()) };
+        let Some(access) = &extension.cookies else {
+            return;
+        };
+        let Some(cookie) = serde_json::from_str::<Value>(&cookie_json)
+            .ok()
+            .as_ref()
+            .and_then(JarCookie::from_json)
+        else {
+            return;
+        };
+        let rules = JarRules {
+            site_of: &|_| None,
+            // SAFETY: The caller passes a callback that is safe to call, and the URL outlives the call.
+            is_secure: &|url| unsafe { is_secure(FfiBytes::from_slice(url.as_bytes())) },
+        };
+        if let Some(arguments) = access.changed_event(&cookie, removed, &cause, &rules) {
+            report(ctx, on_event, &arguments);
+        }
     });
 }
 

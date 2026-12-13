@@ -1,0 +1,43 @@
+set by the page and a response: page=1 path=/ hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true | http=2 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+get: http=2 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+get missing: null
+get without a name: error: Property "name" is required
+without host access, getAll: 
+without host access, get: null
+without host access, set: error: Permission denied to set the cookie
+set: api=3 path=/ hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+set HttpOnly: hidden=4 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+the page sees: api=3, page=1
+set Secure on the local machine: secure=s path=/ hostOnly secure session sameSite=unspecified store=firefox-default domainIsHost=true
+set __Host- without Secure: error: The cookie __Host-<prefix>-x could not be set
+set SameSite=None without Secure: error: The cookie <prefix>-x could not be set
+set for another domain: error: The cookie <prefix>-x could not be set
+set an invalid name: error: The name or value has a character that a cookie cannot have
+remove: url true, name api, firefox-default, partitionKey null
+stores: firefox-default incognito=false tabIds=true
+private store: error: Extension disallowed access to the private cookies storeId.
+missing store: []
+set partitioned: part=7 path=/ hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true {"topLevelSite":"http://example.org","hasCrossSiteAncestor":true}
+unpartitioned only: http=2 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true | hidden=4 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+every partition: http=2 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true | hidden=4 path=/ hostOnly httpOnly session sameSite=unspecified store=firefox-default domainIsHost=true | part=7 path=/ hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+get partitioned: part=7 path=/ hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+onChanged: added explicit page=1
+onChanged: added explicit http=2
+onChanged: added explicit api=3
+onChanged: added explicit hidden=4
+onChanged: added explicit secure=s
+onChanged: removed explicit secure=s
+onChanged: removed overwrite api=3
+onChanged: added explicit api=5
+onChanged: removed explicit api=5
+onChanged: removed explicit page=1
+onChanged: added explicit short=6
+onChanged: removed expired short=6
+onChanged: added explicit part=7
+onChanged: removed explicit part=7
+onChanged: removed explicit hidden=4
+onChanged: removed explicit http=2
+onChanged without host access: added explicit last=8
+set refused next to a kept one: error: The cookie <prefix>-same could not be set
+set at the default path: same=9 path=/dir hostOnly session sameSite=unspecified store=firefox-default domainIsHost=true
+left over: 
