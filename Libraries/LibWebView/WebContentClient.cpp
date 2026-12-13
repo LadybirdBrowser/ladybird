@@ -1097,6 +1097,17 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(result.is_error() ? result.release_error() : String {});
             return;
         }
+        if (action == "beforeunload-hold"sv) {
+            answer(WebContentPage::hold_before_unload_prompts_for_testing(argument));
+            return;
+        }
+        if (action.is_one_of("beforeunload-wait"sv, "beforeunload-accept"sv, "beforeunload-refuse"sv)) {
+            Optional<bool> accepted;
+            if (action != "beforeunload-wait"sv)
+                accepted = action == "beforeunload-accept"sv;
+            WebContentPage::answer_before_unload_prompt_for_testing(argument, accepted, move(answer));
+            return;
+        }
         if (action == "beforeunload-prompted"sv) {
             answer(WebContentPage::has_requested_before_unload_prompt_for_testing(argument) ? "true"_string : "false"_string);
             return;
