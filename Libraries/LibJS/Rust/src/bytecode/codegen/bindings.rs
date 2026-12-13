@@ -168,66 +168,36 @@ pub(super) fn emit_typeof_binding(generator: &mut Generator<'_>, dst: Operand, i
     }
 }
 
-pub(super) enum ResolvedBinding {
-    /// The environment ResolveBinding found the binding in, or null if the reference is unresolvable.
-    Environment {
-        environment: Operand,
-        identifier: IdentifierTableIndex,
-    },
-    /// Whether ResolveGlobalBinding found the binding of an identifier the compiler found no binding of before the
-    /// global environment, in which case it is stored with SetGlobal.
-    Global {
-        is_resolvable: Operand,
-        identifier: IdentifierTableIndex,
-        cache: u32,
-    },
-}
-
-pub(super) fn emit_set_resolved_binding(
+/// Store through the result of ResolveGlobalBinding, which records whether the name was resolvable before the RHS.
+pub(super) fn emit_set_resolved_global(
     generator: &mut Generator<'_>,
-    resolved_binding: &ResolvedBinding,
+    identifier: IdentifierTableIndex,
+    is_resolvable: Operand,
+    cache: u32,
     value: Operand,
 ) {
-    match resolved_binding {
-        ResolvedBinding::Environment {
-            environment,
-            identifier,
-        } => {
-            generator.put(op::SetResolvedBinding {
-                environment: *environment,
-                identifier: *identifier,
-                src: value,
-            });
-        }
-        ResolvedBinding::Global {
-            is_resolvable,
-            identifier,
-            cache,
-        } => {
-            let set_block = generator.new_label();
-            let unresolvable_block = generator.new_label();
-            let end_block = generator.new_label();
-            generator.emit_jump_if(*is_resolvable, set_block, unresolvable_block);
+    let set_block = generator.new_label();
+    let unresolvable_block = generator.new_label();
+    let end_block = generator.new_label();
+    generator.emit_jump_if(is_resolvable, set_block, unresolvable_block);
 
-            generator.bind_reachable_label(set_block);
-            generator.put(op::SetGlobal {
-                identifier: *identifier,
-                src: value,
-                cache: *cache,
-            });
-            generator.put(op::Jump { target: end_block });
+    generator.bind_reachable_label(set_block);
+    generator.put(op::SetGlobal {
+        identifier,
+        src: value,
+        cache,
+    });
+    generator.put(op::Jump { target: end_block });
 
-            // NB: PutValue of an unresolvable reference throws a ReferenceError in strict mode code.
-            generator.bind_reachable_label(unresolvable_block);
-            let null = generator.add_constant_null();
-            generator.put(op::SetResolvedBinding {
-                environment: null,
-                identifier: *identifier,
-                src: value,
-            });
-            generator.put(op::Jump { target: end_block });
+    // NB: PutValue of an unresolvable reference throws a ReferenceError in strict mode code.
+    generator.bind_reachable_label(unresolvable_block);
+    let null = generator.add_constant_null();
+    generator.put(op::SetResolvedBinding {
+        environment: null,
+        identifier,
+        src: value,
+    });
+    generator.put(op::Jump { target: end_block });
 
-            generator.bind_reachable_label(end_block);
-        }
-    }
+    generator.bind_reachable_label(end_block);
 }

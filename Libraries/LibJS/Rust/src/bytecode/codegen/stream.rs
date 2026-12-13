@@ -3258,19 +3258,15 @@ impl Generator<'_> {
             ValKind::NameTarget => {
                 let identifier = self.intern_identifier(Name(target.name));
                 if target.a != Operand::invalid() {
-                    let resolved_binding = if target.is_global {
-                        ResolvedBinding::Global {
-                            is_resolvable: target.a,
-                            identifier,
-                            cache: target.cache,
-                        }
+                    if target.is_global {
+                        emit_set_resolved_global(self, identifier, target.a, target.cache, value);
                     } else {
-                        ResolvedBinding::Environment {
+                        self.put(op::SetResolvedBinding {
                             environment: target.a,
                             identifier,
-                        }
-                    };
-                    emit_set_resolved_binding(self, &resolved_binding, value);
+                            src: value,
+                        });
+                    }
                 } else if target.is_global {
                     let cache = self.next_global_variable_cache();
                     self.put(op::SetGlobal {
