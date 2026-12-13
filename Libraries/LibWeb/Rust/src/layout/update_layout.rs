@@ -1288,10 +1288,6 @@ fn update_layout(
     inputs: &FfiLayoutUpdateInputs,
 ) {
     let host = layout_update_host(document_host);
-    assert!(
-        document_host.host_tables().update_layout_running.get(),
-        "the layout update runs between document_host_begin_update_layout and its end"
-    );
 
     // Size-query dependencies point from a descendant to an ancestor query container. They are
     // therefore acyclic, and a coherent style/layout pass can settle at least one more level of
@@ -1460,18 +1456,6 @@ pub unsafe extern "C" fn document_host_set_layout_update_host_callbacks(
     callbacks: FfiLayoutUpdateHostCallbacks,
 ) {
     host.host_tables().layout_update_host.set(Some(callbacks));
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_begin_update_layout(host: &DocumentHost) {
-    let running = &host.host_tables().update_layout_running;
-    assert!(!running.replace(true), "a layout update is already running");
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_end_update_layout(host: &DocumentHost) {
-    let running = &host.host_tables().update_layout_running;
-    assert!(running.replace(false), "no layout update is running");
 }
 
 #[unsafe(no_mangle)]
