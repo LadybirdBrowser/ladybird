@@ -11,6 +11,8 @@
 //! An extension sees the URL, the title and the favicon of a tab only if it has the tabs permission or the host
 //! permission for the tab's URL.
 
+use std::collections::HashSet;
+
 use liburl_rust::url::ExtensionFlavor;
 use liburl_rust::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
@@ -372,7 +374,8 @@ fn move_steps(
             strips.push((window.id, Vec::new()));
         }
     }
-    let pinned = |id: u64| tabs.iter().any(|tab| tab.id == id && tab.pinned);
+    let pinned_ids: HashSet<u64> = tabs.iter().filter(|tab| tab.pinned).map(|tab| tab.id).collect();
+    let pinned = |id: u64| pinned_ids.contains(&id);
     let mut last_insertions: Vec<(u64, usize)> = Vec::new();
     let mut moves = Vec::new();
     for &tab_id in tab_ids {
