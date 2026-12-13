@@ -655,6 +655,8 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
         .redirect_url = bytes_of(redirect_url),
         .error = bytes_of(request.error),
+        .frame_id = static_cast<i64>(request.frame_id),
+        .parent_frame_id = request.parent_frame_id,
     };
     FFI::web_extensions_extension_web_request_recipients(m_extension, bytes_of(event_name), &ffi_request, document_ids.data(), documents.size(), const_cast<void*>(static_cast<void const*>(&callback)), [](void* context, u64 namespace_id, u64 local_id, bool blocking, FFI::FfiBytes arguments_json) {
         auto const& callback = *static_cast<Function<void(Web::HTML::CrossProcessId, bool, String)> const*>(context);

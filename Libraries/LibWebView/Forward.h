@@ -96,6 +96,7 @@ class WebUI;
 
 struct DownloadRecord;
 struct BrowserOptions;
+struct NavigationFrame;
 struct NavigationParams;
 struct NavigationPopulationResult;
 struct ChangingNavigable;

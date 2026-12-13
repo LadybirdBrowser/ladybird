@@ -169,6 +169,10 @@ struct ExtensionWebRequest {
     Optional<URL::URL> redirect_url;
     // The error that the request failed with, for onErrorOccurred.
     StringView error;
+    // The frame that the request is for, as the Hub knows it from the process that made the request: 0 for a top-level
+    // one, and the ID of its parent, or -1.
+    u64 frame_id { 0 };
+    i64 parent_frame_id { -1 };
     // Whether a document of the background page of an extension, or of a frame in it, made the request.
     bool is_of_background_page { false };
 };

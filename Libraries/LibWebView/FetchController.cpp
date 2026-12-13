@@ -112,13 +112,13 @@ NetworkLoader::NetworkLoader(ClientProvider client_provider, ContentBlocking con
 {
 }
 
-NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner)
+NetworkLoader::ClientProvider NetworkLoader::client_provider_for(BrowsingSession& session, Optional<u64> performance_owner, Optional<NavigationFrame> frame)
 {
-    return [weak_session = session.make_weak_ptr(), performance_owner](Optional<NavigationRequestSites> const& sites) -> ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> {
+    return [weak_session = session.make_weak_ptr(), performance_owner, frame](Optional<NavigationRequestSites> const& sites) -> ErrorOr<NonnullRefPtr<PartitionedRequestServerClient>> {
         auto session = weak_session.strong_ref();
         if (!session)
             return Error::from_string_literal("The browsing session has ended");
-        return PartitionedRequestServerClient::connect(*session, sites, performance_owner);
+        return PartitionedRequestServerClient::connect(*session, sites, performance_owner, frame);
     };
 }
 

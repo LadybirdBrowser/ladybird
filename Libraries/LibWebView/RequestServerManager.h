@@ -34,6 +34,13 @@ struct NavigationRequestSites {
     bool operator==(NavigationRequestSites const&) const = default;
 };
 
+// The frame that a navigation the UI process fetches is for, as extensions name it: 0 for a top-level one, and its
+// parent's ID, or -1.
+struct NavigationFrame {
+    u64 frame_id { 0 };
+    i64 parent_frame_id { -1 };
+};
+
 // One RequestServer process. The UI process speaks its control endpoint and holds a data client of its own on it, and
 // hands out the data clients of the renderers and workers it serves.
 class WEBVIEW_API RequestServerInstance
@@ -59,6 +66,7 @@ public:
     // Whether the client is one this RequestServer handed out for a navigation that the UI process fetches.
     bool has_navigation_client(int client_id) const { return m_navigation_clients.contains(client_id); }
     Optional<u64> navigation_client_performance_owner(int client_id) const;
+    Optional<NavigationFrame> navigation_client_frame(int client_id) const;
     // A navigation's client uses the cookies of its own top-level site alone.
     bool navigation_client_may_use_cookies_under(int client_id, Utf16String const& top_level_site) const;
 
@@ -79,6 +87,7 @@ private:
         // The client's top-level site, or nothing for one bound to no site.
         Optional<Utf16String> top_level_site;
         Optional<u64> performance_owner;
+        Optional<NavigationFrame> frame;
     };
     HashMap<int, NavigationClient> m_navigation_clients;
     RefPtr<Core::Timer> m_idle_timer;
@@ -116,7 +125,7 @@ public:
 
     // Connects a client for the requests of a navigation the UI process fetches, bound to the given sites, or to none on
     // the session's RequestServer with no site.
-    ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&, Optional<u64> performance_owner);
+    ErrorOr<RequestServerClientConnection> connect_navigation_client(BrowsingSession&, Optional<NavigationRequestSites> const&, Optional<u64> performance_owner, Optional<NavigationFrame> = {});
 
     // The recently rejected certificate for this session, host and port, if unambiguous.
     Optional<BrowsingSession::RejectedCertificate> rejected_certificate(BrowsingSession&, URL::URL const&) const;

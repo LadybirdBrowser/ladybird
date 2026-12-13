@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Frames of webRequest test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webNavigation", "*://*.webrequest.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

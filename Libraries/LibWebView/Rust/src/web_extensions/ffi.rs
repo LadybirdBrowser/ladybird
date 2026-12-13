@@ -1697,6 +1697,9 @@ pub struct FfiWebRequest {
     pub redirect_url: FfiBytes,
     /// The error that the request failed with, for onErrorOccurred, or empty.
     pub error: FfiBytes,
+    /// The frame that the request is for, and its parent, or -1.
+    pub frame_id: i64,
+    pub parent_frame_id: i64,
 }
 
 /// A header of a request or a response.
@@ -1948,6 +1951,8 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             response_headers: &response_headers,
             tab_id: request.tab_id,
             window_id: request.window_id,
+            frame_id: request.frame_id,
+            parent_frame_id: request.parent_frame_id,
             redirect_url: (!redirect_url.is_empty()).then_some(redirect_url.as_str()),
             error: (!error.is_empty()).then_some(error.as_str()),
         };
