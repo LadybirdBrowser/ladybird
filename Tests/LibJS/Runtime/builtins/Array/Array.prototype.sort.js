@@ -203,6 +203,40 @@ describe("Array.prototype.sort", () => {
         Array.prototype.sort.call(obj);
     });
 
+    test("an ordered run needs one comparison per adjacent pair", () => {
+        for (const array of [
+            [1, 2, 2, 4, 5],
+            [5, 4, 3, 2, 1],
+        ]) {
+            let comparisons = 0;
+            const expected = array[0] === 1 ? [1, 2, 2, 4, 5] : [1, 2, 3, 4, 5];
+            array.sort((a, b) => {
+                ++comparisons;
+                return a - b;
+            });
+            expect(array).toEqual(expected);
+            expect(comparisons).toBe(array.length - 1);
+        }
+    });
+
+    test("a descending prefix ends before equal elements", () => {
+        const input = ["5a", "4a", "3a", "3b", "1a", "5b", "2a"];
+        expect(input.toSorted((a, b) => a[0] - b[0])).toEqual(["1a", "2a", "3a", "3b", "4a", "5a", "5b"]);
+    });
+
+    test("an exception while finding the first run stops the sort before writeback", () => {
+        const array = [4, 3, 2, 1];
+        let calls = 0;
+        expect(() =>
+            array.sort((a, b) => {
+                if (++calls === 2) throw new Error("stop");
+                return a - b;
+            })
+        ).toThrowWithMessage(Error, "stop");
+        expect(calls).toBe(2);
+        expect(array).toEqual([4, 3, 2, 1]);
+    });
+
     test("elements survive a collection after the comparator clears the array", () => {
         const array = [2, 1, 0, 1, 2, 0, 1].map((key, index) => ({ key, index }));
         array.sort((a, b) => {

@@ -2008,11 +2008,34 @@ pub fn array_merge_sort(
         return Ok(());
     }
 
+    // A sorted collection often gets sorted again after an insertion. Find the first run
+    // before allocating scratch space. Only reverse a strictly descending run, so elements
+    // that compare equal stay in their original order.
+    let mut sorted_prefix = 2;
+    {
+        let values = arr_to_sort.values();
+        let descending = compare_func(values[1], values[0])? < 0.0;
+        while sorted_prefix < size {
+            let less = compare_func(values[sorted_prefix], values[sorted_prefix - 1])? < 0.0;
+            if less != descending {
+                break;
+            }
+            sorted_prefix += 1;
+        }
+        drop(values);
+        if descending {
+            arr_to_sort.values_mut()[..sorted_prefix].reverse();
+        }
+    }
+    if sorted_prefix == size {
+        return Ok(());
+    }
+
     // Both buffers start with the same values, so single-element runs are already in place in either one.
     // Keep both rooted since comparison can run arbitrary JavaScript and collect garbage.
     let scratch = MarkedVec::new(vm);
     scratch.extend_from_slice(&arr_to_sort.values());
-    merge_sort_range(&scratch, arr_to_sort, 0, size, compare_func)
+    merge_sort_range(&scratch, arr_to_sort, 0, size, sorted_prefix, compare_func)
 }
 
 fn merge_sort_range(
@@ -2020,15 +2043,16 @@ fn merge_sort_range(
     destination: &MarkedVec<'_, Value>,
     start: usize,
     end: usize,
+    sorted_prefix: usize,
     compare: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
 ) -> ThrowCompletionOr<()> {
     // Swap the buffers at each level so the sorted halves are ready to merge without copying them back.
     let middle = start + (end - start) / 2;
-    if middle - start > 1 {
-        merge_sort_range(destination, source, start, middle, compare)?;
+    if middle - start > 1 && middle > sorted_prefix {
+        merge_sort_range(destination, source, start, middle, sorted_prefix, compare)?;
     }
     if end - middle > 1 {
-        merge_sort_range(destination, source, middle, end, compare)?;
+        merge_sort_range(destination, source, middle, end, sorted_prefix, compare)?;
     }
 
     let values = source.values();
