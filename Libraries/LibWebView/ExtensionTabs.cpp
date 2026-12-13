@@ -24,6 +24,7 @@
 #include <LibWebView/ExtensionPorts.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/Settings.h>
 #include <LibWebView/ViewImplementation.h>
@@ -1136,28 +1137,34 @@ private:
     void start()
     {
         auto& traversable = m_view->traversable();
-        // NB: A tab that shows a dialog, or whose pages are asked whether they may unload for another reason, stays
-        //     open, as the user decides about it already. Pages with no beforeunload handler ask the user nothing.
+        // NB: A tab that shows a dialog, or whose pages are asked whether they may unload by a check that can prompt,
+        //     stays open, as the user decides about it already. Only a page that reported a beforeunload handler can
+        //     prompt in such a check, so a fresh tab whose first page runs the check of its navigation is not busy.
         if (traversable.has_open_dialog()) {
             answer(false);
             return;
         }
-        // NB: Only a page that reported a beforeunload handler can prompt, so a tab without one, such as a new tab whose
-        //     first page has yet to report, closes without a check, and the checks that it runs do not keep it open.
-        auto has_handler = false;
-        traversable.for_each_hosting_page([&](WebContentPage& page) {
-            if (page.has_reported_beforeunload_handler())
-                has_handler = true;
-        });
-        if (!has_handler) {
-            answer(true);
-            return;
-        }
         if (traversable.is_checking_if_unloading_is_canceled()) {
-            answer(false);
-            return;
+            auto can_prompt = false;
+            traversable.for_each_hosting_page([&](WebContentPage& page) {
+                if (page.has_reported_beforeunload_handler())
+                    can_prompt = true;
+            });
+            if (can_prompt) {
+                answer(false);
+                return;
+            }
         }
+        // NB: Every page is asked, as its report of a handler may still be on its way. A page without one answers at once.
+        //     A page whose process does not respond cannot prompt either, so the tab closes as if it had answered.
         m_document_id = traversable.active_document().id();
+        m_responsiveness_watches.clear();
+        traversable.for_each_hosting_page([&](WebContentPage& page) {
+            m_responsiveness_watches.append(ResponsivenessWatch::create(page, [self = NonnullRefPtr { *this }] {
+                if (running_checks().get(self->m_view_id) == self.ptr())
+                    self->answer(true);
+            }));
+        });
         Vector<Web::HTML::CrossProcessId> navigables;
         traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
             navigables.append(navigable.id());
@@ -1165,6 +1172,9 @@ private:
         });
         (void)traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
             [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
+                // NB: A check that a process which stopped responding answered meanwhile is over.
+                if (running_checks().get(self->m_view_id) != self.ptr())
+                    return;
                 if (!self->m_view) {
                     self->answer(true);
                     return;
@@ -1185,6 +1195,7 @@ private:
     void answer(bool closes)
     {
         running_checks().remove(m_view_id);
+        m_responsiveness_watches.clear();
         auto waiters = move(m_waiters);
         for (auto& waiter : waiters)
             waiter(closes);
@@ -1195,6 +1206,7 @@ private:
     WeakPtr<ViewImplementation> m_view;
     u64 m_view_id { 0 };
     Web::HTML::CrossProcessId m_document_id;
+    Vector<NonnullRefPtr<ResponsivenessWatch>> m_responsiveness_watches;
     Vector<OnAnswer> m_waiters;
 };
 

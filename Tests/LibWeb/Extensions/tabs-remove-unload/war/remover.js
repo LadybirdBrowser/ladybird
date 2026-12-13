@@ -5,7 +5,7 @@ const tabIdOf = async tab => {
     return (await browser.tabs.query(query))[0].id;
 };
 addEventListener("message", async event => {
-    const { key, remove, guard } = event.data;
+    const { key, remove, guard, fresh } = event.data;
     if (guard) {
         // NB: The page asks to stay open as it would unload, as a page with unsaved changes would.
         internals.setSystemVisibilityState("visible");
@@ -14,7 +14,9 @@ addEventListener("message", async event => {
         opener.postMessage({ key, value: "guarded" }, "*");
         return;
     }
-    const ids = await Promise.all(remove.map(tabIdOf));
+    const ids = fresh
+        ? [(await browser.tabs.create({ url: fresh, active: false })).id]
+        : await Promise.all(remove.map(tabIdOf));
     const value = await browser.tabs.remove(ids).then(
         () => "removed",
         error => `error: ${error.message}`

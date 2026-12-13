@@ -57,6 +57,7 @@
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/PictureInPictureManager.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/RecordingNotificationBackend.h>
 #include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerRegistry.h>
@@ -2443,6 +2444,11 @@ void WebContentPage::send_extension_message_to_content_scripts(Extension const& 
 }
 
 // NB: A document answers each event that it got once, from the page that the event went to.
+void WebContentPage::did_check_responsiveness(u64 token)
+{
+    ResponsivenessWatch::page_did_answer_check(*this, token);
+}
+
 void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
     if (!content_script_extension_uuid.has_value() && ExtensionWebRequests::did_reply_to_event(*this, document_id, token, has_response, response_json))

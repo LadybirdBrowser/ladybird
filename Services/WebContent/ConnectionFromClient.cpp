@@ -3793,6 +3793,12 @@ void ConnectionFromClient::deliver_extension_event(Web::PageId page_id, Web::HTM
         async_did_reply_to_extension_event(page_id, document_id, move(content_script_extension_uuid), token, false, false, {}, {});
 }
 
+// NB: The answer goes out once the process handles the message, which it cannot while a script runs for ever.
+void ConnectionFromClient::check_responsiveness(Web::PageId page_id, u64 token)
+{
+    async_did_check_responsiveness(page_id, token);
+}
+
 void ConnectionFromClient::retire_extension_event(Web::PageId, Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token)
 {
     Web::WebExtensions::retire_event(document_id, content_script_extension_uuid, token);

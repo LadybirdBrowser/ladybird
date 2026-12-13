@@ -97,6 +97,12 @@
         await internals.answerBeforeUnloadPrompt(busy.url.origin, false);
         println(`busy, prompts: ${await internals.holdBeforeUnloadPrompts(busy.url.origin)}`);
 
+        // A new tab whose first page has yet to tell of its handlers is asked, and closes as it has none, while its
+        // navigation runs a check of its own.
+        const freshURL = await pageURL("fresh", "fresh");
+        remover.postMessage({ key: "fresh", fresh: freshURL.href }, "*");
+        println(`fresh: ${await report("fresh")}`);
+
         // A tab that shows a dialog stays open.
         const dialog = await openGuarded("dialog");
         dialog.tab.postMessage("alert", "*");
