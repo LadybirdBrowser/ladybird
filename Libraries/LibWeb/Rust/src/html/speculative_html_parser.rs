@@ -120,11 +120,7 @@ fn speculative_fetch(
     //    processed for the purpose of its effect on subsequent speculative fetches.
     //    - A base element.
     if entry.action == RustFfiPreloadScannerAction::Base {
-        let href = match url_view {
-            Utf16View::Latin1(units) => ak::Utf16String::from_latin1(units),
-            Utf16View::Utf16(units) => ak::Utf16String::from_utf16(units),
-        };
-        if let Some(parsed) = encoding_parse_url(main_thread, document, &href) {
+        if let Some(parsed) = encoding_parse_url(main_thread, document, &url_view.into()) {
             *base_url = Some(parsed);
         }
         return;
