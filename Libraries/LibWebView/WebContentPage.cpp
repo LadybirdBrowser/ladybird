@@ -4856,7 +4856,7 @@ void WebContentPage::did_request_link_context_menu(Web::HTML::CrossProcessId loc
         return;
     if (auto target = view_position(local_root_id, content_position); target.has_value()) {
         ExtensionMenus::page_will_request_context_menu(target->view, *this, navigable_id);
-        target->view.did_request_link_context_menu({}, target->position, verified_navigation.release_value(), text_fragment_generation_id);
+        target->view.did_request_link_context_menu({}, *this, target->position, verified_navigation.release_value(), text_fragment_generation_id);
     }
 }
 

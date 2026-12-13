@@ -61,11 +61,11 @@ audio after another frame took the onclick: Second, First (child), Callback, C2 
 click Callback: ""
 onclicks: taken
 without host access: Everywhere
-link of this page: Open %s
-click Open %s: ""
+selected link of this page: Open a link, Box (checked), ---
+click Open a link: ""
 onclick: none
 pageUrl is this page: true, tab: true
-onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","modifiers":[],"button":0}
+onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","selectionText":"a link","modifiers":[],"button":0}
 without host access: Everywhere
 link of a frame of another site: Open %s, In a frame
 click Open %s: ""

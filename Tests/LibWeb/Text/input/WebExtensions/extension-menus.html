@@ -49,6 +49,14 @@
                 println(`${label}: ${own.map(describe).join(", ")}`);
                 return { own, without };
             };
+            // NB: A menu that opens waits for the selected text, so this waits for the menu to differ from the last one,
+            //     whose items have IDs of their own.
+            const openMenu = async open => {
+                const last = await internals.extensionMenuItemsForTesting("");
+                await open();
+                while ((await internals.extensionMenuItemsForTesting("")) === last)
+                    await new Promise(resolve => setTimeout(resolve, 10));
+            };
             const click = async item => {
                 const answer = await internals.extensionMenuItemClickForTesting(item.id);
                 println(`click ${item.title}: "${answer}"`);
@@ -124,8 +132,14 @@
             link.textContent = "a link";
             document.body.prepend(link);
             const rect = link.getBoundingClientRect();
-            internals.click(rect.left + 2, rect.top + rect.height / 2, 1, internals.BUTTON_RIGHT);
-            await click((await items("link of this page", "")).own[0]);
+            const rightClickLink = () =>
+                openMenu(() => internals.click(rect.left + 2, rect.top + rect.height / 2, 1, internals.BUTTON_RIGHT));
+            // NB: Text that is selected in a link gives the menu of the link the selection too. Some platforms select the
+            //     text of a link that a right click lands on, so this selects it on all of them.
+            getSelection().selectAllChildren(link);
+            await rightClickLink();
+            await click((await items("selected link of this page", "")).own[0]);
+            getSelection().removeAllRanges();
 
             // NB: The frame is right below the link, so a right click at its top left is on its link.
             const server = httpTestServer();
@@ -133,7 +147,7 @@
                 await server.createEcho("GET", "/menus-frame", {
                     status: 200,
                     headers: { "Content-Type": "text/html" },
-                    body: `<!doctype html><style>body { margin: 0 }</style><a href="https://a.example/framed">framed link</a><script>
+                    body: `<!doctype html><style>body { margin: 0; user-select: none }</style><a href="https://a.example/framed">framed link</a><script>
                         parent.postMessage({ frameReady: true }, "*");
                     <\/script>`,
                 })
@@ -145,8 +159,10 @@
             const frameRect = otherSite.getBoundingClientRect();
             // NB: The frame is in another process, which the input reaches only through the UI process.
             const [x, y] = [frameRect.left + otherSite.clientLeft + 4, frameRect.top + otherSite.clientTop + 6];
-            await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
-            await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+            await openMenu(async () => {
+                await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
+                await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+            });
             await click((await items("link of a frame of another site", "")).own[0]);
 
             await run("removeAll");
