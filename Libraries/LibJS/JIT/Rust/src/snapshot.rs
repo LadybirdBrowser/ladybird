@@ -974,6 +974,8 @@ pub enum Intrinsic {
     StringPrototypeTrimEnd,
     /// `RegExp.prototype.exec`.
     RegExpPrototypeExec,
+    /// `RegExp.prototype.test`.
+    RegExpPrototypeTest,
     /// `Map.prototype.get`.
     MapPrototypeGet,
     /// `Map.prototype.has`.
@@ -1117,7 +1119,7 @@ impl Intrinsic {
             | Intrinsic::StringPrototypeTrimStart
             | Intrinsic::StringPrototypeTrimEnd => call(&[], HelperResult::String),
             // NB: RegExpBuiltinExec reads and writes lastIndex.
-            Intrinsic::RegExpPrototypeExec => Some(HelperCall {
+            Intrinsic::RegExpPrototypeExec | Intrinsic::RegExpPrototypeTest => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[String],
                 result: HelperResult::Value,

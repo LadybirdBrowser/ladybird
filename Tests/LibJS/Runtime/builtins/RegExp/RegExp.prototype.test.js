@@ -182,3 +182,37 @@ test("a failed test leaves the legacy static properties alone", () => {
     expect(RegExp.lastMatch).toBe("a");
     expect(RegExp.leftContext).toBe("x");
 });
+
+test("repeated test calls preserve captures, lastIndex and observable conversions", () => {
+    function matches(pattern, value) {
+        return pattern.test(value);
+    }
+
+    const pattern = /(a)/;
+    for (let i = 0; i < 500; ++i) matches(pattern, "a");
+    expect(matches(/(b)/, "abc")).toBeTrue();
+    expect(matches(pattern, "xyz")).toBeFalse();
+    expect(RegExp.$1).toBe("b");
+    for (const re of [/a/g, /a/y]) {
+        expect(matches(re, "a")).toBeTrue();
+        expect(re.lastIndex).toBe(1);
+        expect(matches(re, "a")).toBeFalse();
+        expect(re.lastIndex).toBe(0);
+    }
+
+    const calls = [];
+    pattern.lastIndex = {
+        valueOf() {
+            calls.push("index");
+            return 0;
+        },
+    };
+    expect(matches(pattern, "a")).toBeTrue();
+    pattern.exec = value => {
+        calls.push(value);
+        return null;
+    };
+    expect(matches(pattern, "abc")).toBeFalse();
+    expect(matches(pattern, { toString: () => "xyz" })).toBeFalse();
+    expect(calls).toEqual(["index", "abc", "xyz"]);
+});

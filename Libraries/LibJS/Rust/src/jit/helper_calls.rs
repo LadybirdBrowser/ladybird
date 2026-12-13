@@ -16,7 +16,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
-use crate::runtime::regexp_prototype::regexp_builtin_exec_running_no_code;
+use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
 use crate::runtime::string_prototype::{StringPrototype, trim_primitive_string};
 use crate::utf16::TrimMode;
 
@@ -36,6 +36,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::StringPrototypeTrim => jit_function_address!(string_trim),
         Intrinsic::StringPrototypeTrimStart => jit_function_address!(string_trim_start),
         Intrinsic::StringPrototypeTrimEnd => jit_function_address!(string_trim_end),
+        Intrinsic::RegExpPrototypeTest => jit_function_address!(regexp_test),
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
@@ -212,6 +213,20 @@ extern "C" fn string_trim_start(vm: &Vm, string_value: u64) -> u64 {
 #[jit_abi]
 extern "C" fn string_trim_end(vm: &Vm, string_value: u64) -> u64 {
     trim_primitive_string(vm, string(string_value).as_string(), TrimMode::Right).0
+}
+
+/// `regexp.test(string)`, or the empty value when the call needs the ordinary path.
+#[jit_abi]
+extern "C" fn regexp_test(vm: &Vm, regexp: u64, string_value: u64) -> u64 {
+    let receiver = Value::from_bits(regexp);
+    if !receiver.is_object() {
+        return Value::EMPTY.0;
+    }
+    RegExpPrototype::test_running_no_code(vm, receiver.as_object(), string(string_value).as_string())
+        .ok()
+        .flatten()
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// `regexp.exec(string)`, for a RegExp object `regexp` whose exec runs no code (see
