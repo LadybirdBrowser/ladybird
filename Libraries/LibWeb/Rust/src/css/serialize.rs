@@ -3029,6 +3029,18 @@ fn serialize_color_component(
             if let Some(clamp_max) = clamp_max {
                 resolved = resolved.min(clamp_max);
             }
+            // https://drafts.csswg.org/css-values-4/#calc-serialize
+            // NB: Calculations clamp an infinite result to the range of a float, so a calculated component at either
+            //     end of that range was infinite, and serializes as such.
+            let is_calculated = matches!(value, StyleValueData::Calculated { .. });
+            if is_calculated && resolved >= f64::from(f32::MAX) {
+                sink.push_ascii("calc(infinity)");
+                return;
+            }
+            if is_calculated && resolved <= f64::from(f32::MIN) {
+                sink.push_ascii("calc(-infinity)");
+                return;
+            }
             serialize_a_number(sink, resolved, mode);
         }
         None => serialize_style_value(sink, value, mode),

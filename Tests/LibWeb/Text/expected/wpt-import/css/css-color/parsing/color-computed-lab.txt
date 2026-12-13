@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 136 tests
 
-132 Pass
-4 Fail
+136 Pass
 Pass	Property color value 'lab(0 0 0)'
 Pass	Property color value 'lab(0 0 0 / 1)'
 Pass	Property color value 'lab(0 0 0 / 0.5)'
@@ -79,10 +78,10 @@ Pass	Property color value 'lch(none none none / 0.5)'
 Pass	Property color value 'lch(0 0 0 / none)'
 Pass	Property color value 'lch(calc(infinity) 0 0)'
 Pass	Property color value 'lch(calc(-infinity) 0 0)'
-Fail	Property color value 'lch(50 calc(infinity) 0)'
+Pass	Property color value 'lch(50 calc(infinity) 0)'
 Pass	Property color value 'lch(50 calc(-infinity) 0)'
 Pass	Property color value 'lch(50 10 calc(infinity))'
-Fail	Property color value 'lch(50 10 calc(-infinity))'
+Pass	Property color value 'lch(50 10 calc(-infinity))'
 Pass	Property color value 'lch(calc(NaN) 0 0)'
 Pass	Property color value 'lch(calc(0 / 0) 0 0)'
 Pass	Property color value 'lch(50 10 calc(0 / 0))'
@@ -116,10 +115,10 @@ Pass	Property color value 'lch(20% 80% 10/0.5)'
 Pass	Property color value 'oklch(20% 60% 10/0.5)'
 Pass	Property color value 'oklch(calc(infinity) 0 0)'
 Pass	Property color value 'oklch(calc(-infinity) 0 0)'
-Fail	Property color value 'oklch(0.5 calc(infinity) 0)'
+Pass	Property color value 'oklch(0.5 calc(infinity) 0)'
 Pass	Property color value 'oklch(0.5 calc(-infinity) 0)'
 Pass	Property color value 'oklch(0.5 0.1 calc(infinity))'
-Fail	Property color value 'oklch(0.5 0.1 calc(-infinity))'
+Pass	Property color value 'oklch(0.5 0.1 calc(-infinity))'
 Pass	Property color value 'oklch(calc(NaN) 0 0)'
 Pass	Property color value 'oklch(calc(0 / 0) 0 0)'
 Pass	Property color value 'oklch(0.5 0.1 calc(0 / 0))'
