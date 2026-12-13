@@ -48,12 +48,6 @@
         `notifications events: ${["onClicked", "onButtonClicked", "onClosed", "onShown"].every(name => isEvent(browser.notifications[name]))}`
     );
 
-    report(`contextMenus.create({id}): ${JSON.stringify(browser.contextMenus.create({ id: "item", title: "Item" }))}`);
-    report(`contextMenus.create(): ${typeof browser.contextMenus.create({ title: "Other" })}`);
-    await new Promise(resolve => chrome.contextMenus.create({ id: "called", title: "Called" }, resolve));
-    report("contextMenus.create() calls its callback");
-    report(`contextMenus.update(): ${await settle(browser.contextMenus.update("item", { title: "New" }))}`);
-    report(`contextMenus.removeAll(): ${await settle(browser.contextMenus.removeAll())}`);
     report(`contextMenus.onClicked: ${isEvent(browser.contextMenus.onClicked)}`);
 
     report(`commands.getAll(): ${await settle(browser.commands.getAll())}`);

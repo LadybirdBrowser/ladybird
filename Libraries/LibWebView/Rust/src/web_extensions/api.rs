@@ -14,6 +14,7 @@ use super::alarms::{self, ExtensionAlarms};
 use super::browser_settings::{self, UserSettings};
 use super::dns;
 use super::manifest::Permissions;
+use super::menus::{self, ExtensionMenus};
 use super::permissions;
 use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
 use super::registry::Extension;
@@ -155,6 +156,7 @@ pub struct Context<'a> {
     pub storage: Option<&'a mut ExtensionStorage>,
     pub web_requests: Option<&'a mut WebRequestListeners>,
     pub alarms: Option<&'a mut ExtensionAlarms>,
+    pub menus: Option<&'a mut ExtensionMenus>,
     pub web_navigation: Option<&'a mut WebNavigationListeners>,
     /// The content scripts that the extension registered, and its files, if it may register any.
     pub registered_content_scripts: Option<(&'a mut RegisteredContentScripts, &'a dyn ExtensionFileSource)>,
@@ -184,6 +186,15 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             return Answer::Error("The extension does not have the alarms permission".to_owned());
         };
         return match extension_alarms.handle(function, &arguments, alarms::now()) {
+            Ok(result) => Answer::Result(result.to_string()),
+            Err(error) => Answer::Error(error),
+        };
+    }
+    if namespace == "menus" {
+        let Some(menus) = context.menus.filter(|_| !context.is_content_script) else {
+            return Answer::Error("The extension does not have the menus permission".to_owned());
+        };
+        return match menus.handle(function, &arguments) {
             Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };
@@ -327,6 +338,11 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
         ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: An item may have many URL patterns.
+        ("menus", "create" | "update") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
+        // NB: JSON writes a byte of an ID in at most six.
+        ("menus", "remove") => Some(SMALL_ARGUMENTS_LENGTH + 6 * menus::MAX_ID_LENGTH),
+        ("menus", "removeAll" | "refresh") => Some(SMALL_ARGUMENTS_LENGTH),
         (namespace, "get" | "set" | "clear") if browser_settings::is_namespace(namespace) => {
             Some(SMALL_ARGUMENTS_LENGTH)
         }
@@ -582,6 +598,7 @@ mod tests {
             storage,
             web_requests: None,
             alarms: None,
+            menus: None,
             web_navigation: None,
             registered_content_scripts: None,
             manifest_version: 2,
@@ -895,5 +912,8 @@ mod tests {
             "getPlatformInfo",
             &arguments
         )));
+        // NB: remove() takes every ID that create() takes, whose JSON may be six times as long.
+        let id = "\u{1}".repeat(menus::MAX_ID_LENGTH);
+        assert!(read_arguments("menus", "remove", &json!([id]).to_string()).is_ok());
     }
 }

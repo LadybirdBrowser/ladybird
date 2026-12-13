@@ -1,0 +1,916 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The items that an extension adds to the context menus of the browser, through the menus API or its other name,
+//! contextMenus. The Hub keeps them for as long as the extension is loaded, and decides which of them a context menu
+//! shows.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
+
+use std::collections::HashMap;
+
+use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
+use serde_json::{Map, Value, json};
+
+use super::parse_url;
+use super::tabs::{optional_bool, optional_string};
+
+/// The most items that an extension may have.
+pub const MAX_ITEMS: usize = 1000;
+
+/// The most items above an item, as deep as a menu goes.
+const MAX_DEPTH: usize = 8;
+
+/// The longest title of an item, in characters.
+const MAX_TITLE_LENGTH: usize = 1024;
+
+/// The longest string ID of an item, in bytes.
+pub const MAX_ID_LENGTH: usize = 1024;
+
+/// The most patterns of one list of an item.
+const MAX_PATTERNS: usize = 256;
+
+/// The most characters of the selection that a title shows for "%s", as the other browser shows.
+const MAX_TITLE_SELECTION_LENGTH: usize = 64;
+
+/// The most characters of the selection that onClicked tells.
+const MAX_SELECTION_TEXT_LENGTH: usize = 64 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    Normal,
+    Checkbox,
+    Radio,
+    Separator,
+}
+
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Normal => "normal",
+            Kind::Checkbox => "checkbox",
+            Kind::Radio => "radio",
+            Kind::Separator => "separator",
+        }
+    }
+}
+
+/// The contexts that a context menu of the browser can be for, as bits.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/ContextType
+const CONTEXTS: [(&str, u16); 8] = [
+    ("page", 1 << 0),
+    ("frame", 1 << 1),
+    ("selection", 1 << 2),
+    ("link", 1 << 3),
+    ("editable", 1 << 4),
+    ("image", 1 << 5),
+    ("video", 1 << 6),
+    ("audio", 1 << 7),
+];
+
+/// "all" stands for every context of a page.
+const ALL_CONTEXTS: u16 = (1 << 8) - 1;
+
+/// The contexts that the other browser takes, but that no menu of this browser is for, so an item for them alone is
+/// never shown.
+const OTHER_CONTEXTS: [&str; 8] = [
+    "action",
+    "bookmark",
+    "browser_action",
+    "page_action",
+    "password",
+    "tab",
+    "tools_menu",
+    "launcher",
+];
+
+#[derive(Clone, Debug)]
+struct Item {
+    /// A string, or an integer that a page of the extension chose for an item without one.
+    id: Value,
+    parent: Option<Value>,
+    kind: Kind,
+    title: String,
+    contexts: u16,
+    document_patterns: Option<MatchPatternSet>,
+    target_patterns: Option<MatchPatternSet>,
+    enabled: bool,
+    visible: bool,
+    checked: bool,
+}
+
+/// What a context menu is for, as the Hub knows it.
+#[derive(Debug, Default)]
+pub struct MenuContext<'a> {
+    pub page_url: &'a str,
+    pub link_url: Option<&'a str>,
+    /// The URL of the image, video or audio.
+    pub src_url: Option<&'a str>,
+    /// "image", "video" or "audio".
+    pub media_type: Option<&'a str>,
+    pub selection_text: Option<&'a str>,
+    pub editable: bool,
+}
+
+/// What the extension may learn of what a context menu is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PageAccess {
+    /// The URL of the page of the tab.
+    pub page: bool,
+    /// What comes from the documents that the menu may be for: the link, the media and the selected text.
+    pub documents: bool,
+}
+
+impl MenuContext<'_> {
+    fn contexts(&self) -> u16 {
+        let bit = |name: &str| {
+            CONTEXTS
+                .iter()
+                .find(|(context, _)| *context == name)
+                .map_or(0, |(_, bit)| *bit)
+        };
+        let mut contexts = 0;
+        if self.link_url.is_some() {
+            contexts |= bit("link");
+        }
+        if let Some(media_type) = self.media_type {
+            contexts |= bit(media_type);
+        }
+        if self.selection_text.is_some_and(|text| !text.is_empty()) {
+            contexts |= bit("selection");
+        }
+        if self.editable {
+            contexts |= bit("editable");
+        }
+        // NB: As in the other browser, "page" is for a menu that is for nothing more specific.
+        if contexts == 0 {
+            contexts = bit("page");
+        }
+        contexts
+    }
+}
+
+/// The menu items of one extension, in their order. The items under one item are in that order too.
+#[derive(Debug, Default)]
+pub struct ExtensionMenus {
+    items: Vec<Item>,
+}
+
+fn is_valid_id(id: &Value) -> bool {
+    match id {
+        Value::String(id) => id.len() <= MAX_ID_LENGTH,
+        Value::Number(id) => id.is_i64(),
+        _ => false,
+    }
+}
+
+/// The ID as a key of a map, which tells a string from an integer.
+fn key_of(id: &Value) -> String {
+    id.to_string()
+}
+
+fn patterns(properties: &Map<String, Value>, key: &str) -> Result<Option<Option<MatchPatternSet>>, String> {
+    match properties.get(key) {
+        None => Ok(None),
+        Some(Value::Null) => Ok(Some(None)),
+        Some(Value::Array(patterns)) if patterns.len() <= MAX_PATTERNS => {
+            let patterns = patterns
+                .iter()
+                .map(|pattern| {
+                    pattern
+                        .as_str()
+                        .ok_or_else(|| format!("{key} has an item that is not a string"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok(Some(Some(MatchPatternSet::parse_naming_invalid(patterns)?)))
+        }
+        Some(_) => Err(format!("{key} is not a list of at most {MAX_PATTERNS} patterns")),
+    }
+}
+
+/// The items at the top, and the items under each item by the key of its ID, each list in the order of the items.
+struct Tree {
+    roots: Vec<usize>,
+    children: HashMap<String, Vec<usize>>,
+}
+
+impl Tree {
+    fn children_of(&self, item: &Item) -> &[usize] {
+        self.children.get(&key_of(&item.id)).map_or(&[], Vec::as_slice)
+    }
+}
+
+impl ExtensionMenus {
+    fn find(&self, id: &Value) -> Option<usize> {
+        self.items.iter().position(|item| item.id == *id)
+    }
+
+    fn tree(&self) -> Tree {
+        let mut tree = Tree {
+            roots: Vec::new(),
+            children: HashMap::new(),
+        };
+        for (index, item) in self.items.iter().enumerate() {
+            match &item.parent {
+                Some(parent) => tree.children.entry(key_of(parent)).or_default().push(index),
+                None => tree.roots.push(index),
+            }
+        }
+        tree
+    }
+
+    /// The item and all items under it.
+    fn subtree(&self, index: usize, tree: &Tree) -> Vec<usize> {
+        let mut subtree = vec![index];
+        let mut next = 0;
+        while let Some(&index) = subtree.get(next) {
+            subtree.extend_from_slice(tree.children_of(&self.items[index]));
+            next += 1;
+        }
+        subtree
+    }
+
+    /// How many levels of items are under the item.
+    fn height(&self, index: usize, tree: &Tree) -> usize {
+        tree.children_of(&self.items[index])
+            .iter()
+            .map(|&child| 1 + self.height(child, tree))
+            .max()
+            .unwrap_or(0)
+    }
+
+    fn depth_of(&self, parent: Option<&Value>) -> usize {
+        let mut depth = 0;
+        let mut parent = parent.cloned();
+        while let Some(id) = parent {
+            depth += 1;
+            parent = self.find(&id).and_then(|index| self.items[index].parent.clone());
+        }
+        depth
+    }
+
+    /// Sets the properties of the item, with the properties that create() or update() gave. The caller stores the item
+    /// only if this succeeds.
+    fn apply(&self, item: &mut Item, properties: &Map<String, Value>, is_new: bool) -> Result<(), String> {
+        if let Some(kind) = optional_string(properties, "type")? {
+            item.kind = match kind {
+                "normal" => Kind::Normal,
+                "checkbox" => Kind::Checkbox,
+                "radio" => Kind::Radio,
+                "separator" => Kind::Separator,
+                _ => return Err(format!("Invalid enumeration value \"{kind}\" for type")),
+            };
+        }
+        if let Some(title) = optional_string(properties, "title")? {
+            if title.chars().count() > MAX_TITLE_LENGTH {
+                return Err(format!("The title is longer than {MAX_TITLE_LENGTH} characters"));
+            }
+            title.clone_into(&mut item.title);
+        }
+        if let Some(contexts) = properties.get("contexts").filter(|contexts| !contexts.is_null()) {
+            let Some(contexts) = contexts.as_array().filter(|contexts| !contexts.is_empty()) else {
+                return Err("contexts is not a list of contexts".to_owned());
+            };
+            item.contexts = 0;
+            for context in contexts {
+                let name = context.as_str().unwrap_or_default();
+                if name == "all" {
+                    item.contexts |= ALL_CONTEXTS;
+                } else if let Some((_, bit)) = CONTEXTS.iter().find(|(context, _)| *context == name) {
+                    item.contexts |= bit;
+                } else if !OTHER_CONTEXTS.contains(&name) {
+                    return Err(format!("Invalid enumeration value {context} for contexts"));
+                }
+            }
+        }
+        if let Some(patterns) = patterns(properties, "documentUrlPatterns")? {
+            item.document_patterns = patterns;
+        }
+        if let Some(patterns) = patterns(properties, "targetUrlPatterns")? {
+            item.target_patterns = patterns;
+        }
+        for (key, value) in [("enabled", &mut item.enabled), ("visible", &mut item.visible)] {
+            if let Some(new_value) = optional_bool(properties, key)? {
+                *value = new_value;
+            }
+        }
+        if let Some(checked) = optional_bool(properties, "checked")? {
+            // NB: As other browsers do, a radio item stays the checked one of its group until another one is.
+            if is_new || checked || item.kind != Kind::Radio {
+                item.checked = checked;
+            }
+        }
+        if let Some(parent) = properties.get("parentId") {
+            let parent = (!parent.is_null()).then(|| parent.clone());
+            if let Some(parent) = &parent {
+                let Some(index) = self.find(parent) else {
+                    return Err(format!("Cannot find menu item with id {parent}"));
+                };
+                if self.items[index].kind == Kind::Separator {
+                    return Err("A separator cannot have menu items".to_owned());
+                }
+                let mut ancestor = Some(parent.clone());
+                while let Some(id) = ancestor {
+                    if !is_new && id == item.id {
+                        return Err("MenuItem cannot be an ancestor (or self) of its new parent.".to_owned());
+                    }
+                    ancestor = self.find(&id).and_then(|index| self.items[index].parent.clone());
+                }
+                // NB: The items under the item move with it.
+                let height = if is_new {
+                    0
+                } else {
+                    self.find(&item.id).map_or(0, |index| self.height(index, &self.tree()))
+                };
+                if self.depth_of(Some(parent)) + height > MAX_DEPTH {
+                    return Err(format!("A menu goes at most {MAX_DEPTH} levels deep"));
+                }
+                // NB: As in the other browser, a new item without contexts of its own takes those of its parent.
+                if is_new && properties.get("contexts").is_none_or(Value::is_null) {
+                    item.contexts = self.items[index].contexts;
+                }
+            }
+            item.parent = parent;
+        }
+        if item.kind != Kind::Separator && item.title.is_empty() {
+            return Err("A menu item that is no separator needs a title".to_owned());
+        }
+        if item.kind == Kind::Separator
+            && !is_new
+            && self.items.iter().any(|other| other.parent.as_ref() == Some(&item.id))
+        {
+            return Err("A separator cannot have menu items".to_owned());
+        }
+        Ok(())
+    }
+
+    /// Makes each radio group have one checked item, as other browsers do: the preferred item if it is in the group,
+    /// else the last checked one, else the first. A radio group is a run of radio items among the items under one item.
+    fn check_one_of_each_radio_group(&mut self, preferred: Option<&Value>) {
+        let tree = self.tree();
+        for siblings in std::iter::once(&tree.roots).chain(tree.children.values()) {
+            let mut start = 0;
+            while start < siblings.len() {
+                let mut end = start;
+                while end < siblings.len() && self.items[siblings[end]].kind == Kind::Radio {
+                    end += 1;
+                }
+                let Some(run) = siblings.get(start..end).filter(|run| !run.is_empty()) else {
+                    start += 1;
+                    continue;
+                };
+                let checked = run
+                    .iter()
+                    .find(|&&index| preferred == Some(&self.items[index].id))
+                    .or_else(|| run.iter().rev().find(|&&index| self.items[index].checked))
+                    .unwrap_or(&run[0]);
+                let checked = *checked;
+                for &index in run {
+                    self.items[index].checked = index == checked;
+                }
+                start = end;
+            }
+        }
+    }
+
+    /// Runs the function of the menus API that a page of the extension called, with its arguments. remove() answers
+    /// with the IDs of the items that it removed, the item and those under it.
+    pub fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Value, String> {
+        let properties_of = |value: &Value| -> Result<Map<String, Value>, String> {
+            value
+                .as_object()
+                .cloned()
+                .ok_or_else(|| "The properties are not an object".to_owned())
+        };
+        match (function, arguments) {
+            // NB: The page chose the ID of an item without one, as create() returns it at once.
+            ("create", [properties]) => {
+                let properties = properties_of(properties)?;
+                let id = properties.get("id").cloned().unwrap_or(Value::Null);
+                if !is_valid_id(&id) {
+                    return Err("The ID of a menu item is not a string or an integer".to_owned());
+                }
+                if self.find(&id).is_some() {
+                    return Err(format!("ID already exists: {}", id_text(&id)));
+                }
+                if self.items.len() >= MAX_ITEMS {
+                    return Err(format!("An extension has at most {MAX_ITEMS} menu items"));
+                }
+                let mut item = Item {
+                    id,
+                    parent: None,
+                    kind: Kind::Normal,
+                    title: String::new(),
+                    contexts: CONTEXTS[0].1,
+                    document_patterns: None,
+                    target_patterns: None,
+                    enabled: true,
+                    visible: true,
+                    checked: false,
+                };
+                self.apply(&mut item, &properties, true)?;
+                self.items.push(item);
+                // NB: The new item is the last of the items under its parent, so it is checked if it says so.
+                self.check_one_of_each_radio_group(None);
+                Ok(Value::Null)
+            }
+            ("update", [id, properties]) => {
+                let properties = properties_of(properties)?;
+                let index = self
+                    .find(id)
+                    .ok_or_else(|| format!("Cannot find menu item with id {}", id_text(id)))?;
+                let mut item = self.items[index].clone();
+                self.apply(&mut item, &properties, false)?;
+                // NB: As in other browsers, an item that moves comes after the items that are under its new parent.
+                if properties.contains_key("parentId") {
+                    self.items.remove(index);
+                    self.items.push(item);
+                } else {
+                    self.items[index] = item;
+                }
+                let checks = properties.get("checked") == Some(&Value::Bool(true));
+                self.check_one_of_each_radio_group(checks.then_some(id));
+                Ok(Value::Null)
+            }
+            ("remove", [id]) => {
+                let index = self
+                    .find(id)
+                    .ok_or_else(|| format!("Cannot find menu item with id {}", id_text(id)))?;
+                // NB: The items under it go with it.
+                let subtree = self.subtree(index, &self.tree());
+                let mut removed = vec![false; self.items.len()];
+                let ids: Vec<Value> = subtree
+                    .iter()
+                    .map(|&index| {
+                        removed[index] = true;
+                        self.items[index].id.clone()
+                    })
+                    .collect();
+                let mut removed = removed.into_iter();
+                self.items.retain(|_| !removed.next().unwrap_or(false));
+                self.check_one_of_each_radio_group(None);
+                Ok(Value::Array(ids))
+            }
+            ("removeAll", []) => {
+                self.items.clear();
+                Ok(Value::Null)
+            }
+            // NB: The browser builds each menu as it opens, from what the items are then, so a menu that is open
+            //     already shows what it showed.
+            ("refresh", []) => Ok(Value::Null),
+            _ => Err(format!("menus.{function}() is not supported")),
+        }
+    }
+
+    /// The items that a context menu for the context shows, each before the items under it, which keep their order.
+    fn shown_order(&self, context: &MenuContext) -> Vec<usize> {
+        let contexts = context.contexts();
+        let page_url = parse_url(context.page_url);
+        let target_urls: Vec<_> = [context.link_url, context.src_url]
+            .into_iter()
+            .flatten()
+            .filter_map(parse_url)
+            .collect();
+        let shows = |item: &Item| {
+            item.visible
+                && item.contexts & contexts != 0
+                && item
+                    .document_patterns
+                    .as_ref()
+                    .is_none_or(|patterns| page_url.as_ref().is_some_and(|url| patterns.matches(url)))
+                && item
+                    .target_patterns
+                    .as_ref()
+                    .is_none_or(|patterns| target_urls.iter().any(|url| patterns.matches(url)))
+        };
+        let tree = self.tree();
+        let mut shown = Vec::new();
+        // NB: A menu shows no item under an item that it does not show.
+        let mut stack: Vec<usize> = tree.roots.iter().rev().copied().collect();
+        while let Some(index) = stack.pop() {
+            let item = &self.items[index];
+            if shows(item) {
+                shown.push(index);
+                stack.extend(tree.children_of(item).iter().rev());
+            }
+        }
+        shown
+    }
+
+    /// The items that a context menu for the context shows, as a JSON list, each before the items under it, with its
+    /// ID, the ID of its parent, its type, its title, and whether it is enabled and checked.
+    pub fn shown_items(&self, context: &MenuContext) -> Value {
+        // NB: As in the other browser, "%s" in a title stands for the selected text only where there is some.
+        let selection: Option<String> = context.selection_text.filter(|text| !text.is_empty()).map(|text| {
+            let text = text.trim();
+            let mut shown: String = text.chars().take(MAX_TITLE_SELECTION_LENGTH).collect();
+            if text.chars().count() > MAX_TITLE_SELECTION_LENGTH {
+                shown.push('\u{2026}');
+            }
+            shown
+        });
+        let items: Vec<Value> = self
+            .shown_order(context)
+            .into_iter()
+            .map(|index| {
+                let item = &self.items[index];
+                json!({
+                    "id": item.id,
+                    "parentId": item.parent,
+                    "type": item.kind.name(),
+                    "title": selection.as_ref().map_or_else(|| item.title.clone(), |selection| item.title.replace("%s", selection)),
+                    "enabled": item.enabled,
+                    "checked": item.checked,
+                })
+            })
+            .collect();
+        Value::Array(items)
+    }
+
+    /// The user clicked the item with the ID in a context menu for the context. A checkbox changes its state, and a
+    /// radio item becomes the checked one of its group. Returns the OnClickData of menus.onClicked without the
+    /// modifiers and the button, or none if the item is gone, or no longer shown for the context. The URL of the page
+    /// is there only with `PageAccess::page`, and the link, the media and the selected text only with
+    /// `PageAccess::documents`.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
+    pub fn click(&mut self, id: &Value, context: &MenuContext, access: PageAccess) -> Option<Map<String, Value>> {
+        let index = self.find(id)?;
+        if !self.items[index].enabled || !self.shown_order(context).contains(&index) {
+            return None;
+        }
+        let was_checked = self.items[index].checked;
+        match self.items[index].kind {
+            Kind::Checkbox => self.items[index].checked = !was_checked,
+            Kind::Radio => {
+                self.items[index].checked = true;
+                self.check_one_of_each_radio_group(Some(id));
+            }
+            Kind::Normal | Kind::Separator => {}
+        }
+        let item = &self.items[index];
+        let mut info = Map::new();
+        info.insert("menuItemId".to_owned(), item.id.clone());
+        if let Some(parent) = &item.parent {
+            info.insert("parentMenuItemId".to_owned(), parent.clone());
+        }
+        info.insert("viewType".to_owned(), json!("tab"));
+        if let Some(media_type) = context.media_type {
+            info.insert("mediaType".to_owned(), json!(media_type));
+        }
+        info.insert("editable".to_owned(), json!(context.editable));
+        // NB: The browser does not tell which frame the menu is for, so it is the top one.
+        info.insert("frameId".to_owned(), json!(0));
+        if access.page {
+            info.insert("pageUrl".to_owned(), json!(context.page_url));
+        }
+        if access.documents {
+            if let Some(link_url) = context.link_url {
+                info.insert("linkUrl".to_owned(), json!(link_url));
+            }
+            if let Some(src_url) = context.src_url {
+                info.insert("srcUrl".to_owned(), json!(src_url));
+            }
+            if let Some(text) = context.selection_text.filter(|text| !text.is_empty()) {
+                let text: String = text.chars().take(MAX_SELECTION_TEXT_LENGTH).collect();
+                info.insert("selectionText".to_owned(), json!(text));
+            }
+        }
+        if matches!(item.kind, Kind::Checkbox | Kind::Radio) {
+            info.insert("wasChecked".to_owned(), json!(was_checked));
+            info.insert("checked".to_owned(), json!(item.checked));
+        }
+        Some(info)
+    }
+}
+
+/// The ID as the errors of the other browser name it.
+fn id_text(id: &Value) -> String {
+    match id {
+        Value::String(id) => id.clone(),
+        id => id.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn create(menus: &mut ExtensionMenus, properties: Value) -> Result<Value, String> {
+        menus.handle("create", &[properties])
+    }
+
+    const PAGE: MenuContext = MenuContext {
+        page_url: "https://a.example/",
+        link_url: None,
+        src_url: None,
+        media_type: None,
+        selection_text: None,
+        editable: false,
+    };
+
+    const SEES: PageAccess = PageAccess {
+        page: true,
+        documents: true,
+    };
+
+    fn ids(shown: &Value) -> Vec<Value> {
+        shown
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|item| item["id"].clone())
+            .collect()
+    }
+
+    #[test]
+    fn items_are_checked_as_they_are_made() {
+        let mut menus = ExtensionMenus::default();
+        assert!(create(&mut menus, json!({ "id": "a", "title": "A" })).is_ok());
+        assert_eq!(
+            create(&mut menus, json!({ "id": "a", "title": "A" })),
+            Err("ID already exists: a".to_owned())
+        );
+        assert!(create(&mut menus, json!({ "id": "b" })).is_err());
+        assert!(create(&mut menus, json!({ "id": 1, "type": "separator" })).is_ok());
+        assert_eq!(
+            create(&mut menus, json!({ "id": "c", "title": "C", "parentId": 1 })),
+            Err("A separator cannot have menu items".to_owned())
+        );
+        assert_eq!(
+            create(&mut menus, json!({ "id": "d", "title": "D", "parentId": "nothing" })),
+            Err("Cannot find menu item with id \"nothing\"".to_owned())
+        );
+        assert!(create(&mut menus, json!({ "id": "e", "title": "E", "contexts": ["bogus"] })).is_err());
+        assert!(create(&mut menus, json!({ "id": "f", "title": "F", "parentId": "a" })).is_ok());
+        assert_eq!(
+            menus.handle("update", &[json!("a"), json!({ "parentId": "f" })]),
+            Err("MenuItem cannot be an ancestor (or self) of its new parent.".to_owned())
+        );
+        assert!(menus.handle("remove", &[json!("a")]).is_ok());
+        assert!(menus.handle("update", &[json!("f"), json!({ "title": "F" })]).is_err());
+        let mut parent = json!("a");
+        assert!(create(&mut menus, json!({ "id": "a", "title": "A" })).is_ok());
+        for depth in 0..MAX_DEPTH {
+            let id = json!(format!("level {depth}"));
+            assert!(create(&mut menus, json!({ "id": id, "title": "T", "parentId": parent })).is_ok());
+            parent = id;
+        }
+        assert!(create(&mut menus, json!({ "id": "deep", "title": "T", "parentId": parent })).is_err());
+    }
+
+    #[test]
+    fn menus_show_the_items_for_their_context() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "page", "title": "Page" })).unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "link", "title": "Link", "contexts": ["link"] }),
+        )
+        .unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "child", "title": "Child", "parentId": "link" }),
+        )
+        .unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "sel", "title": "Find %s", "contexts": ["selection"] }),
+        )
+        .unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "b", "title": "B", "contexts": ["all"], "documentUrlPatterns": ["https://b.example/*"] }),
+        )
+        .unwrap();
+        create(&mut menus, json!({ "id": "hidden", "title": "H", "visible": false })).unwrap();
+        create(&mut menus, json!({ "id": "tab", "title": "T", "contexts": ["tab"] })).unwrap();
+        assert_eq!(ids(&menus.shown_items(&PAGE)), [json!("page")]);
+        let link = MenuContext {
+            link_url: Some("https://c.example/"),
+            ..PAGE
+        };
+        assert_eq!(ids(&menus.shown_items(&link)), [json!("link"), json!("child")]);
+        let selection = MenuContext {
+            selection_text: Some(" word "),
+            page_url: "https://b.example/x",
+            ..PAGE
+        };
+        let shown = menus.shown_items(&selection);
+        assert_eq!(ids(&shown), [json!("sel"), json!("b")]);
+        assert_eq!(shown[0]["title"], "Find word");
+    }
+
+    #[test]
+    fn clicks_change_checkboxes_and_radio_groups() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "box", "title": "Box", "type": "checkbox" })).unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "r1", "title": "R1", "type": "radio", "checked": true }),
+        )
+        .unwrap();
+        create(&mut menus, json!({ "id": "r2", "title": "R2", "type": "radio" })).unwrap();
+        create(&mut menus, json!({ "id": "off", "title": "Off", "enabled": false })).unwrap();
+        let info = menus.click(&json!("box"), &PAGE, SEES).unwrap();
+        assert_eq!(
+            (info["wasChecked"].clone(), info["checked"].clone()),
+            (json!(false), json!(true))
+        );
+        assert_eq!(info["pageUrl"], "https://a.example/");
+        let info = menus.click(&json!("r2"), &PAGE, SEES).unwrap();
+        assert_eq!(info["checked"], true);
+        let shown = menus.shown_items(&PAGE);
+        assert_eq!(shown[1]["checked"], false);
+        assert_eq!(shown[2]["checked"], true);
+        assert!(menus.click(&json!("off"), &PAGE, SEES).is_none());
+        assert!(menus.click(&json!("nothing"), &PAGE, SEES).is_none());
+    }
+
+    #[test]
+    fn clicks_hide_the_page_without_access() {
+        let mut menus = ExtensionMenus::default();
+        create(
+            &mut menus,
+            json!({ "id": "a", "title": "A", "contexts": ["link", "selection"] }),
+        )
+        .unwrap();
+        let context = MenuContext {
+            link_url: Some("https://c.example/"),
+            selection_text: Some("word"),
+            ..PAGE
+        };
+        let info = menus.click(&json!("a"), &context, PageAccess::default()).unwrap();
+        assert_eq!(info["menuItemId"], "a");
+        for key in ["pageUrl", "frameUrl", "linkUrl", "srcUrl", "selectionText"] {
+            assert!(!info.contains_key(key), "{key}");
+        }
+        let info = menus.click(&json!("a"), &context, SEES).unwrap();
+        assert_eq!(
+            (info["linkUrl"].clone(), info["selectionText"].clone()),
+            (json!("https://c.example/"), json!("word"))
+        );
+    }
+
+    #[test]
+    fn clicks_tell_the_page_and_the_documents_apart() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "a", "title": "A", "contexts": ["link"] })).unwrap();
+        let context = MenuContext {
+            link_url: Some("https://c.example/"),
+            ..PAGE
+        };
+        let page_only = PageAccess {
+            page: true,
+            documents: false,
+        };
+        let info = menus.click(&json!("a"), &context, page_only).unwrap();
+        assert_eq!(info["pageUrl"], "https://a.example/");
+        assert!(!info.contains_key("linkUrl"));
+    }
+
+    #[test]
+    fn failed_updates_change_nothing() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "a", "title": "A" })).unwrap();
+        assert!(menus.handle("update", &[json!("a"), json!({ "title": "" })]).is_err());
+        assert!(
+            menus
+                .handle(
+                    "update",
+                    &[
+                        json!("a"),
+                        json!({ "visible": false, "type": "separator", "parentId": "missing" })
+                    ]
+                )
+                .is_err()
+        );
+        let shown = menus.shown_items(&PAGE);
+        assert_eq!(
+            (shown[0]["title"].clone(), shown[0]["type"].clone()),
+            (json!("A"), json!("normal"))
+        );
+    }
+
+    #[test]
+    fn moves_keep_menus_within_their_depth() {
+        let mut menus = ExtensionMenus::default();
+        for chain in ["a", "b"] {
+            let mut parent = Value::Null;
+            for level in 0..MAX_DEPTH {
+                let id = json!(format!("{chain}{level}"));
+                create(&mut menus, json!({ "id": id, "title": "T", "parentId": parent })).unwrap();
+                parent = id;
+            }
+        }
+        assert_eq!(
+            menus.handle("update", &[json!("b0"), json!({ "parentId": "a7" })]),
+            Err(format!("A menu goes at most {MAX_DEPTH} levels deep"))
+        );
+        // NB: The deepest item that moves would have MAX_DEPTH items above it.
+        assert!(
+            menus
+                .handle("update", &[json!("b6"), json!({ "parentId": "a6" })])
+                .is_ok()
+        );
+        assert!(
+            menus
+                .handle("update", &[json!("b4"), json!({ "parentId": "a7" })])
+                .is_err()
+        );
+        assert!(
+            menus
+                .handle("update", &[json!("b5"), json!({ "parentId": "a7" })])
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn parents_come_before_the_items_under_them() {
+        let mut menus = ExtensionMenus::default();
+        for id in ["a", "b", "c"] {
+            create(&mut menus, json!({ "id": id, "title": id })).unwrap();
+        }
+        create(&mut menus, json!({ "id": "a1", "title": "A1", "parentId": "a" })).unwrap();
+        create(&mut menus, json!({ "id": "c1", "title": "C1", "parentId": "c" })).unwrap();
+        menus
+            .handle("update", &[json!("a"), json!({ "parentId": "c" })])
+            .unwrap();
+        // NB: An item that moves goes after the items under its new parent, and the other items keep their order.
+        assert_eq!(
+            ids(&menus.shown_items(&PAGE)),
+            [json!("b"), json!("c"), json!("c1"), json!("a"), json!("a1")]
+        );
+        assert_eq!(menus.handle("remove", &[json!("c")]), Ok(json!(["c", "c1", "a", "a1"])));
+        assert_eq!(ids(&menus.shown_items(&PAGE)), [json!("b")]);
+    }
+
+    #[test]
+    fn separators_have_no_items_under_them() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "p", "title": "P" })).unwrap();
+        create(&mut menus, json!({ "id": "c", "title": "C", "parentId": "p" })).unwrap();
+        assert_eq!(
+            menus.handle("update", &[json!("p"), json!({ "type": "separator" })]),
+            Err("A separator cannot have menu items".to_owned())
+        );
+        assert!(
+            menus
+                .handle("update", &[json!("c"), json!({ "type": "separator" })])
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn each_radio_group_has_one_checked_item() {
+        let mut menus = ExtensionMenus::default();
+        let checked = |menus: &ExtensionMenus| -> Vec<Value> {
+            menus
+                .shown_items(&PAGE)
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|item| item["checked"] == true)
+                .map(|item| item["id"].clone())
+                .collect()
+        };
+        create(&mut menus, json!({ "id": "p", "title": "P" })).unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "r1", "title": "R1", "type": "radio", "parentId": "p" }),
+        )
+        .unwrap();
+        // NB: An item of another menu does not split the group.
+        create(&mut menus, json!({ "id": "x", "title": "X" })).unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "r2", "title": "R2", "type": "radio", "parentId": "p" }),
+        )
+        .unwrap();
+        assert_eq!(checked(&menus), [json!("r1")]);
+        menus
+            .handle("update", &[json!("r2"), json!({ "checked": true })])
+            .unwrap();
+        assert_eq!(checked(&menus), [json!("r2")]);
+        menus
+            .handle("update", &[json!("r2"), json!({ "checked": false })])
+            .unwrap();
+        assert_eq!(checked(&menus), [json!("r2")]);
+        create(
+            &mut menus,
+            json!({ "id": "r3", "title": "R3", "type": "radio", "parentId": "p", "checked": true }),
+        )
+        .unwrap();
+        assert_eq!(checked(&menus), [json!("r3")]);
+        menus.click(&json!("r1"), &PAGE, SEES).unwrap();
+        assert_eq!(checked(&menus), [json!("r1")]);
+        // NB: An item of another type between them makes two groups.
+        menus
+            .handle("update", &[json!("r2"), json!({ "type": "normal" })])
+            .unwrap();
+        assert_eq!(checked(&menus), [json!("r1"), json!("r3")]);
+        menus.handle("remove", &[json!("r1")]).unwrap();
+        assert_eq!(checked(&menus), [json!("r3")]);
+    }
+}

@@ -15,11 +15,6 @@ notifications.update(): resolves false
 notifications.clear(): resolves false
 notifications.getAll(): resolves {}
 notifications events: true
-contextMenus.create({id}): "item"
-contextMenus.create(): number
-contextMenus.create() calls its callback
-contextMenus.update(): resolves undefined
-contextMenus.removeAll(): resolves undefined
 contextMenus.onClicked: true
 commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
 commands.onCommand: true

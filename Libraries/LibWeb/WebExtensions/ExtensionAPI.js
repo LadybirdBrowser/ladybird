@@ -12,7 +12,7 @@
 // For content scripts, it runs in the realm of the extension's wrapper world instead, and builds only the API of
 // content scripts.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Content_scripts#webextension_apis
-(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views) {
+(function (send, reply, setHandler, bootstrapJSON, globalObject, isContentScript, publicSuffix, views, nextMenuItemId) {
     "use strict";
 
     const ArrayIsArray = Array.isArray;
@@ -156,6 +156,10 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onActionClicked = makeEvent();
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
+    // NB: The browser and chrome namespaces share the menu items that this page made, with their onclick functions.
+    const onMenuClicked = makeEvent();
+    let menuItemOnclicks = new MapConstructor();
     // NB: The browser and chrome namespaces share the notifications, so that each sees those of the other close.
     const onNotificationClosed = makeEvent();
     let nextNotificationId = 1;
@@ -808,6 +812,13 @@
             dispatchEvent(onActionClicked, JSONParse(json));
             return;
         }
+        if (text === "menus.onClicked") {
+            const args = JSONParse(json);
+            const onclick = call(MapPrototypeGet, menuItemOnclicks, args[0].menuItemId);
+            if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
+            dispatchEvent(onMenuClicked, args);
+            return;
+        }
         if (text === "alarms.onAlarm") {
             dispatchEvent(onAlarm, JSONParse(json));
             return;
@@ -1241,33 +1252,18 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
-        // NB: A stub. The items are shown in no menu, so none is ever clicked.
-        const menuPermissions = ["contextMenus", "menus"];
-        for (let i = 0; i < menuPermissions.length; ++i) {
-            if (!hasPermission(menuPermissions[i])) continue;
-            let nextMenuItemId = 1;
-            api[menuPermissions[i]] = {
-                ACTION_MENU_TOP_LEVEL_LIMIT: 6,
-                // NB: create() returns the ID of the item, and calls its callback once the item is created.
-                create(createProperties, callback) {
-                    const id =
-                        createProperties !== null &&
-                        typeof createProperties === "object" &&
-                        createProperties.id !== undefined
-                            ? createProperties.id
-                            : nextMenuItemId++;
-                    if (typeof callback === "function") {
-                        call(PromisePrototypeThen, new PromiseConstructor(resolve => resolve()), () =>
-                            callWithLastError(callback, null, [])
-                        );
-                    }
-                    return id;
-                },
-                update: stubFunction(takesCallbacks, nothing),
-                remove: stubFunction(takesCallbacks, nothing),
-                removeAll: stubFunction(takesCallbacks, nothing),
-                onClicked: makeEvent().event,
-            };
+        // NB: Both names are one API, whose items the Hub keeps.
+        const menuNames = ["menus", "contextMenus"];
+        for (let i = 0; i < menuNames.length; ++i) {
+            if (hasPermission(menuNames[i]) || (menuNames[i] === "contextMenus" && hasPermission("menus")))
+                api[menuNames[i]] = buildMenus(takesCallbacks);
+            if (menuNames[i] === "menus" && api.menus !== undefined) {
+                // NB: The browser shows no extension items in the menus that these events are about.
+                api.menus.onShown = makeEvent().event;
+                api.menus.onHidden = makeEvent().event;
+                // NB: No click tells of a target element, so none is found.
+                api.menus.getTargetElement = () => null;
+            }
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
@@ -1373,6 +1369,101 @@
             // NB: The Hub names a namespace before those inside it.
             parent[path[path.length - 1]] = settings;
         }
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
+    function buildMenus(takesCallbacks) {
+        const menusFunction = hubFunctions("menus", takesCallbacks);
+        // A copy of the properties of an item without its onclick, which the page keeps itself, and with the ID that the
+        // page chose for an item without one.
+        const propertiesOf = (properties, onclickOf) => {
+            if (properties === null || typeof properties !== "object")
+                throw new TypeErrorConstructor("The properties are not an object");
+            const copy = {};
+            const keys = ObjectKeys(properties);
+            for (let i = 0; i < keys.length; ++i) {
+                if (keys[i] !== "onclick") copy[keys[i]] = properties[keys[i]];
+            }
+            const onclick = properties.onclick;
+            if (onclick !== undefined && onclick !== null) {
+                if (typeof onclick !== "function") throw new TypeErrorConstructor("onclick is not a function");
+                // NB: As in the other browser, only a persistent background page of Manifest V2 keeps onclick.
+                if (bootstrap.manifest.manifest_version !== 2)
+                    throw new ErrorConstructor(
+                        'Property "onclick" cannot be used in menus.create, replace with an "onClicked" event listener.'
+                    );
+            }
+            onclickOf(onclick);
+            return copy;
+        };
+        // NB: As in other browsers, the pages of an extension whose background page is not persistent give every item an
+        //     ID, as the items outlive that page.
+        const background = bootstrap.manifest.background;
+        const needsIds =
+            background !== null &&
+            typeof background === "object" &&
+            (bootstrap.manifest.manifest_version !== 2 || background.persistent === false);
+        // NB: The Hub answers requests in their order, so the onclick of an item is set and deleted in that order, and
+        //     only for requests that succeed.
+        const setOnclick = (id, onclick) => {
+            if (typeof onclick === "function") call(MapPrototypeSet, menuItemOnclicks, id, onclick);
+            else call(MapPrototypeDelete, menuItemOnclicks, id);
+        };
+        return {
+            ACTION_MENU_TOP_LEVEL_LIMIT: 6,
+            // NB: create() returns the ID of the item, and calls its callback once the Hub made the item.
+            create(createProperties, callback) {
+                let onclick;
+                const properties = propertiesOf(createProperties, value => (onclick = value));
+                let created;
+                if (properties.id === undefined || properties.id === null) {
+                    if (needsIds)
+                        created = new PromiseConstructor((resolve, reject) =>
+                            reject(
+                                new ErrorConstructor(
+                                    "menus.create requires an id for non-persistent background scripts."
+                                )
+                            )
+                        );
+                    else properties.id = nextMenuItemId();
+                }
+                const id = properties.id;
+                if (created === undefined) created = request("menus", "create", [properties]);
+                call(
+                    PromisePrototypeThen,
+                    created,
+                    () => {
+                        setOnclick(id, onclick);
+                        if (typeof callback === "function") callWithLastError(callback, null, []);
+                    },
+                    error => {
+                        if (typeof callback === "function") callWithLastError(callback, error, []);
+                        else call(consoleError, console, `menus.create(): ${errorMessage(error)}`);
+                    }
+                );
+                return id;
+            },
+            update: promiseFunction(takesCallbacks, args => {
+                let onclick;
+                const properties = propertiesOf(args[1], value => (onclick = value));
+                return call(PromisePrototypeThen, request("menus", "update", [args[0], properties]), () => {
+                    if (onclick !== undefined) setOnclick(args[0], onclick);
+                });
+            }),
+            // NB: The Hub answers with the IDs of the items that it removed, the item and those under it.
+            remove: menusFunction("remove", firstArgument, removed => {
+                for (let i = 0; i < removed.length; ++i) call(MapPrototypeDelete, menuItemOnclicks, removed[i]);
+            }),
+            removeAll: menusFunction(
+                "removeAll",
+                () => [],
+                () => {
+                    menuItemOnclicks = new MapConstructor();
+                }
+            ),
+            refresh: menusFunction("refresh", () => [], nothing),
+            onClicked: onMenuClicked.event,
+        };
     }
 
     function buildAPI(takesCallbacks) {
