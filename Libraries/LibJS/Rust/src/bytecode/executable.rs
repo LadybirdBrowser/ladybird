@@ -1277,17 +1277,22 @@ impl ObjectPropertyIteratorCacheData {
     pub fn create_with_fast_path(
         vm: &Vm,
         properties: &MarkedVec<'_, PropertyKey>,
-        fast_path: ObjectPropertyIteratorFastPath,
         indexed_property_count: u32,
         receiver_has_magical_length_property: bool,
+        prototype_chain_needs_enumeration_check: bool,
         shape: Gc<Shape>,
         prototype_chain_validity: Option<Gc<WatchpointSet>>,
     ) -> Gc<ObjectPropertyIteratorCacheData> {
         let cache_data = vm.heap().allocate(|_| Self {
             header: CellHeader::for_class(Self::CLASS),
             shape_is_dictionary: Cell::new(shape.is_dictionary()),
-            fast_path: Cell::new(fast_path),
+            fast_path: Cell::new(if indexed_property_count == 0 {
+                ObjectPropertyIteratorFastPath::PlainNamed
+            } else {
+                ObjectPropertyIteratorFastPath::PackedIndexed
+            }),
             receiver_has_magical_length: Cell::new(receiver_has_magical_length_property),
+            prototype_chain_needs_enumeration_check,
             indexed_property_count: Cell::new(indexed_property_count),
             shape_dictionary_generation: Cell::new(shape.dictionary_generation()),
             shape: NullableMember::new(Some(shape)),
@@ -1344,6 +1349,7 @@ impl ObjectPropertyIteratorCacheData {
             shape_is_dictionary: Cell::new(false),
             fast_path: Cell::new(ObjectPropertyIteratorFastPath::None),
             receiver_has_magical_length: Cell::new(false),
+            prototype_chain_needs_enumeration_check: true,
             indexed_property_count: Cell::new(0),
             shape_dictionary_generation: Cell::new(0),
             shape: NullableMember::null(),
