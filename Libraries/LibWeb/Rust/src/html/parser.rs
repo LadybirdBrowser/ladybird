@@ -641,8 +641,7 @@ fn text_node_data(text: Utf16View<'_>, is_ascii: bool) -> ak::Utf16String {
     match text {
         // SAFETY: Tree construction marks text ASCII only when each of its code units is.
         Utf16View::Latin1(units) if is_ascii => unsafe { ak::Utf16String::from_ascii_unchecked(units) },
-        Utf16View::Latin1(units) => ak::Utf16String::from_latin1(units),
-        Utf16View::Utf16(units) => ak::Utf16String::from_utf16(units),
+        _ => text.into(),
     }
 }
 
@@ -1322,10 +1321,7 @@ pub(crate) unsafe fn utf16_view_from_ffi<'a>(view: RustFfiHtmlUtf16View) -> Utf1
 /// The view must name as many live code units as its length says.
 unsafe fn string_from_ffi(view: RustFfiHtmlUtf16View) -> ak::Utf16String {
     // SAFETY: Guaranteed by the caller.
-    match unsafe { utf16_view_from_ffi(view) } {
-        Utf16View::Latin1(units) => ak::Utf16String::from_latin1(units),
-        Utf16View::Utf16(units) => ak::Utf16String::from_utf16(units),
-    }
+    unsafe { utf16_view_from_ffi(view) }.into()
 }
 
 fn code_units(units: Utf16StringUnits<'_>) -> impl Iterator<Item = u16> + '_ {

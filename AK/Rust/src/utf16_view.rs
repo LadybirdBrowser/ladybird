@@ -6,7 +6,7 @@
 
 //! A borrowed string of code units, as `AK::Utf16View` is in C++.
 
-use crate::Utf16StringUnits;
+use crate::{Utf16String, Utf16StringUnits};
 
 /// A borrowed string of code units, in either of the two forms `AK::Utf16String` stores them in: one byte per code
 /// unit, all of them below U+0100, or UTF-16.
@@ -46,6 +46,15 @@ impl<'a> From<Utf16StringUnits<'a>> for Utf16View<'a> {
         match units {
             Utf16StringUnits::Ascii(units) | Utf16StringUnits::Latin1(units) => Self::Latin1(units),
             Utf16StringUnits::Utf16(units) => Self::Utf16(units),
+        }
+    }
+}
+
+impl From<Utf16View<'_>> for Utf16String {
+    fn from(view: Utf16View<'_>) -> Self {
+        match view {
+            Utf16View::Latin1(units) => Self::from_latin1(units),
+            Utf16View::Utf16(units) => Self::from_utf16(units),
         }
     }
 }
