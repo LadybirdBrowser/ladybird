@@ -4044,10 +4044,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     animations_config
         .export
         .exclude
-        .push("ladybird_animations_element_node_document".to_string());
-    animations_config
-        .export
-        .exclude
         .push("web_animation_target_facts".to_string());
     animations_config
         .export
