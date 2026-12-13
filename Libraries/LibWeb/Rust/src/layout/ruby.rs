@@ -11,18 +11,57 @@ use std::ops::Range;
 
 #[derive(Clone, Debug)]
 pub(super) struct Column {
-    pub base: Vec<Item>,
-    pub annotation: Vec<Item>,
-    pub annotation_box: Node,
-    pub base_box: Node,
     pub container: Node,
+    cells: Vec<Cell>,
+    count: usize,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Debug)]
+struct Cell {
+    level: Level,
+    items: Vec<Item>,
+    slot: Option<usize>,
+    row: usize,
+}
+
+impl Column {
+    pub fn base(&self) -> impl DoubleEndedIterator<Item = &Item> {
+        self.cells
+            .iter()
+            .filter(|cell| !cell.level.annotation)
+            .flat_map(|cell| &cell.items)
+    }
+
+    pub fn items(&self) -> impl Iterator<Item = &Item> {
+        self.cells.iter().flat_map(|cell| &cell.items)
+    }
+
+    pub fn width(&self, measure: impl Fn(&[Item]) -> CssPixels) -> CssPixels {
+        if self.count == 1 {
+            return self
+                .cells
+                .iter()
+                .map(|cell| measure(&cell.items))
+                .max()
+                .unwrap_or_default();
+        }
+        let mut widths = vec![CssPixels::default(); self.count];
+        let mut span = CssPixels::default();
+        for cell in &self.cells {
+            let width = cell.slot.map_or(&mut span, |index| &mut widths[index]);
+            *width = (*width).max(measure(&cell.items));
+        }
+        span.max(widths.into_iter().fold(CssPixels::default(), |sum, width| sum + width))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Level {
     container: Node,
+    level_box: Node,
     box_: Node,
     annotation: bool,
+    under: bool,
     anonymous: bool,
 }
 
@@ -30,8 +69,10 @@ impl Level {
     fn of(context: &InlineFormattingContext<'_>, container: Node, child: Node, grandchild: Node) -> Self {
         let mut level = Self {
             container,
+            level_box: container,
             box_: container,
             annotation: false,
+            under: false,
             anonymous: true,
         };
         if !context.facts(child).is_fragmented_inline() {
@@ -50,6 +91,9 @@ impl Level {
             display.internal,
             display_internal::RUBY_BASE_CONTAINER | display_internal::RUBY_TEXT_CONTAINER
         );
+        if level.anonymous {
+            level.level_box = child;
+        }
         if level.anonymous && !grandchild.is_invalid() && context.facts(grandchild).is_fragmented_inline() {
             let inner = context.style(grandchild).display();
             let expected = if level.annotation {
@@ -172,7 +216,7 @@ impl Group {
     }
 
     // https://drafts.csswg.org/css-ruby-1/#box-fixup
-    fn finish(mut self, output: &mut Vec<Item>) {
+    fn finish(mut self, context: &InlineFormattingContext<'_>, output: &mut Vec<Item>) {
         let mut start = 0;
         let mut previous_annotation = false;
         for index in 0..self.runs.len() {
@@ -184,95 +228,120 @@ impl Group {
                 {
                     self.runs[index].items.clear();
                 } else if previous_annotation && next.is_some_and(|next| !next.level.annotation) {
-                    append_segment(output, &mut self.runs[start..index]);
+                    append_segment(context, output, &mut self.runs[start..index]);
                     output.append(&mut self.runs[index].items);
                     start = index + 1;
                     previous_annotation = false;
+                } else if previous_annotation
+                    && next.is_some_and(|next| next.level.level_box != self.runs[index - 1].level.level_box)
+                {
+                    self.runs[index].items.clear();
                 } else {
                     self.runs[index].level.annotation = previous_annotation;
                 }
                 continue;
             }
-            if previous_annotation && !self.runs[index].level.annotation {
-                append_segment(output, &mut self.runs[start..index]);
+            if !self.runs[index].level.annotation
+                && (previous_annotation
+                    || (index > start && self.runs[index - 1].level.level_box != self.runs[index].level.level_box))
+            {
+                append_segment(context, output, &mut self.runs[start..index]);
                 start = index;
             }
             previous_annotation = self.runs[index].level.annotation;
         }
-        append_segment(output, &mut self.runs[start..]);
+        append_segment(context, output, &mut self.runs[start..]);
     }
 }
 
 // https://drafts.csswg.org/css-ruby-1/#ruby-pairing
-fn append_segment(output: &mut Vec<Item>, runs: &mut [Run]) {
+fn append_segment(context: &InlineFormattingContext<'_>, output: &mut Vec<Item>, runs: &mut [Run]) {
     let Some(split) = runs.iter().position(|run| run.level.annotation) else {
         for run in runs {
             output.append(&mut run.items);
         }
         return;
     };
-    // FIXME: Pair each annotation level with the same sequence of bases.
-    let (bases, annotations) = runs.split_at_mut(split);
-    let spans = annotations.len() == 1 && annotations[0].level.anonymous;
-    let mut bases = bases
-        .iter_mut()
-        .filter(|run| !run.level.anonymous || !run.items.is_empty())
-        .peekable();
-    let mut annotations = annotations
-        .iter_mut()
-        .filter(|run| !run.level.anonymous || !run.items.is_empty())
-        .peekable();
-    while bases.peek().is_some() || annotations.peek().is_some() {
-        let base_space = !spans && bases.peek().is_some_and(|run| run.is_separator());
-        let annotation_space = annotations.peek().is_some_and(|run| run.is_separator());
-        let base = if annotation_space && !base_space {
-            None
+    let container = runs[split].level.container;
+    let mut slots = Vec::<Vec<Cell>>::new();
+    let mut spans = Vec::new();
+    let mut row = 0;
+    let mut under = false;
+    for layer in
+        runs.chunk_by_mut(|a, b| a.level.annotation == b.level.annotation && a.level.level_box == b.level.level_box)
+    {
+        let level = layer[0].level;
+        if level.annotation {
+            row += 1;
+            // https://drafts.csswg.org/css-ruby-1/#rubypos
+            // Different levels of annotations alternate between over and under.
+            under = match context.style(level.level_box).ruby_position() {
+                ruby_position::ALTERNATE => row > 1 && !under,
+                ruby_position::UNDER => true,
+                _ => false,
+            };
+        }
+        let spanning = level.annotation && layer.len() == 1 && level.anonymous;
+        let mut ordinal = 0;
+        for run in layer {
+            if run.level.anonymous && run.items.is_empty() {
+                continue;
+            }
+            let separator = run.is_separator();
+            if !separator {
+                run.trim();
+            }
+            let cell = Cell {
+                level: Level { under, ..run.level },
+                items: std::mem::take(&mut run.items),
+                slot: None,
+                row,
+            };
+            if spanning && !cell.items.is_empty() {
+                spans.push(cell);
+                continue;
+            }
+            let index = if separator { ordinal * 2 } else { ordinal * 2 + 1 };
+            if !separator {
+                ordinal += 1;
+            }
+            if slots.len() <= index {
+                slots.resize_with(index + 1, Vec::new);
+            }
+            if !cell.items.is_empty() {
+                slots[index].push(cell);
+            }
+        }
+    }
+
+    // https://drafts.csswg.org/css-ruby-1/#auto-hiding
+    // AD-HOC: Keep identical annotations visible until the comparison can use the original, untransformed text.
+    let mut count = 0;
+    for mut cells in slots.into_iter().filter(|cells| !cells.is_empty()) {
+        if !spans.is_empty() {
+            for cell in &mut cells {
+                cell.slot = Some(count);
+            }
+            spans.append(&mut cells);
+            count += 1;
+        } else if cells.iter().any(|cell| cell.level.annotation) {
+            output.push(Item::ruby(Column {
+                container,
+                cells,
+                count: 1,
+            }));
         } else {
-            bases.next()
-        };
-        let annotation = if base_space && !annotation_space {
-            None
-        } else {
-            annotations.next()
-        };
-        let Some(annotation) = annotation else {
-            if let Some(base) = base {
-                output.append(&mut base.items);
-            }
-            continue;
-        };
-        let level = annotation.level;
-        let base_box = base.as_ref().map_or(level.container, |base| base.level.box_);
-        let mut items = Vec::new();
-        if let Some(base) = base {
-            if !base_space {
-                base.trim();
-            }
-            items = std::mem::take(&mut base.items);
-        }
-        if spans {
-            for base in bases.by_ref() {
-                if !base.is_separator() {
-                    base.trim();
-                }
-                items.append(&mut base.items);
+            for mut cell in cells {
+                output.append(&mut cell.items);
             }
         }
-        if !annotation_space {
-            annotation.trim();
-        }
-        if annotation.items.is_empty() {
-            output.append(&mut items);
-            continue;
-        }
-        // https://drafts.csswg.org/css-ruby-1/#auto-hiding
-        // AD-HOC: Keep identical annotations visible until the comparison can use the original, untransformed text.
+    }
+    if !spans.is_empty() {
+        spans.sort_by_key(|cell| cell.row);
         output.push(Item::ruby(Column {
-            container: level.container,
-            annotation_box: level.box_,
-            base_box,
-            base: items,
-            annotation: std::mem::take(&mut annotation.items),
+            container,
+            cells: spans,
+            count: count.max(1),
         }));
     }
 }
@@ -287,8 +356,7 @@ fn restore_break_after_column(
 ) {
     let Some(column) = before.ruby_column() else { return };
     let Some(previous) = column
-        .base
-        .iter()
+        .base()
         .rev()
         .find(|item| item.type_ != ItemType::InlineEdge)
         .filter(|item| item.type_ == ItemType::Text)
@@ -297,7 +365,7 @@ fn restore_break_after_column(
     };
     let next = after
         .ruby_column()
-        .and_then(|column| column.base.iter().find(|item| item.type_ != ItemType::InlineEdge))
+        .and_then(|column| column.base().find(|item| item.type_ != ItemType::InlineEdge))
         .unwrap_or(after);
     if next.type_ != ItemType::Text
         || next.is_collapsible_whitespace
@@ -338,15 +406,20 @@ fn restore_break_after_column(
                 && opportunity_with(word_break::BREAK_ALL)));
 }
 
-fn finish_group(stack: &mut Vec<Group>, output: &mut Vec<Item>, out_of_flow: &mut Vec<Item>) {
+fn finish_group(
+    context: &InlineFormattingContext<'_>,
+    stack: &mut Vec<Group>,
+    output: &mut Vec<Item>,
+    out_of_flow: &mut Vec<Item>,
+) {
     let group = stack.pop().unwrap();
     if let Some(parent) = stack.last_mut() {
-        group.finish(&mut parent.runs.last_mut().unwrap().items);
+        group.finish(context, &mut parent.runs.last_mut().unwrap().items);
     } else if out_of_flow.is_empty() {
-        group.finish(output);
+        group.finish(context, output);
     } else {
         let mut columns = Vec::new();
-        group.finish(&mut columns);
+        group.finish(context, &mut columns);
         let mut pending = out_of_flow.drain(..).peekable();
         for column in columns {
             while let Some(item) = pending.next_if(|item| item.prepared_item_index < column.prepared_item_index) {
@@ -408,7 +481,7 @@ pub(super) fn group_items(
             .take_while(|(group, level)| group.container == level.container)
             .count();
         while stack.len() > shared {
-            finish_group(&mut stack, &mut output, &mut out_of_flow);
+            finish_group(context, &mut stack, &mut output, &mut out_of_flow);
         }
         if let Some(mut empty) = empty {
             let internal = context.style(node).display().is_internal_ruby();
@@ -461,7 +534,7 @@ pub(super) fn group_items(
             if output.len() == leading_end + 1
                 && output[leading_end]
                     .ruby_column()
-                    .is_some_and(|column| column.base.is_empty())
+                    .is_some_and(|column| column.base().next().is_none())
             {
                 if item.is_collapsible_whitespace {
                     continue;
@@ -475,7 +548,7 @@ pub(super) fn group_items(
         }
     }
     while !stack.is_empty() {
-        finish_group(&mut stack, &mut output, &mut out_of_flow);
+        finish_group(context, &mut stack, &mut output, &mut out_of_flow);
     }
     for index in 1..output.len() {
         let (before, after) = output.split_at_mut(index);
@@ -487,22 +560,96 @@ pub(super) fn group_items(
 #[derive(Clone)]
 pub(super) struct LineColumn {
     pub container: Node,
-    pub annotation_box: Node,
-    pub base_box: Node,
-    pub base: Range<usize>,
-    pub annotation: Range<usize>,
-    pub width: CssPixels,
-    pub base_width: CssPixels,
-    pub annotation_width: CssPixels,
+    cells: Vec<LineCell>,
+}
+
+#[derive(Clone)]
+struct LineCell {
+    level: Level,
+    row: usize,
+    fragments: Range<usize>,
+    offset: CssPixels,
+    extra: CssPixels,
+}
+
+impl Column {
+    pub fn append(self, width: CssPixels, mut append: impl FnMut(&mut [Item], bool) -> Range<usize>) -> LineColumn {
+        let mut offsets = Vec::new();
+        if self.count > 1 {
+            offsets.resize(self.count + 1, CssPixels::default());
+            for cell in &self.cells {
+                if let Some(index) = cell.slot {
+                    offsets[index + 1] = offsets[index + 1].max(inline_level_iterator::inline_extent(&cell.items));
+                }
+            }
+            let used = offsets.iter().fold(CssPixels::default(), |sum, value| sum + *value);
+            let extra = (width - used) / self.count;
+            for index in 1..self.count {
+                offsets[index] = offsets[index - 1] + offsets[index] + extra;
+            }
+            offsets[self.count] = width;
+        }
+        let cells = self
+            .cells
+            .into_iter()
+            .map(|mut cell| {
+                let (offset, end) = match cell.slot {
+                    Some(index) if !offsets.is_empty() => (offsets[index], offsets[index + 1]),
+                    _ => (CssPixels::default(), width),
+                };
+                LineCell {
+                    level: cell.level,
+                    row: cell.row,
+                    offset,
+                    extra: end - offset - inline_level_iterator::inline_extent(&cell.items),
+                    fragments: append(&mut cell.items, cell.level.annotation),
+                }
+            })
+            .collect();
+        LineColumn {
+            container: self.container,
+            cells,
+        }
+    }
+}
+
+pub(super) fn text_insets(style: StyleValues<'_>) -> (CssPixels, CssPixels) {
+    let font = style.first_available_font();
+    let facts = font.facts();
+    let Some(bounds) = facts.bounding_box_of_all_glyphs else {
+        return Default::default();
+    };
+    let scale = facts.pixel_size / f32::from(bounds.units_per_em);
+    let inset = |metric, edge| {
+        (line_builder::font_metric_in_whole_pixels(metric) - line_builder::font_metric_in_whole_pixels(edge * scale))
+            .max(CssPixels::default())
+    };
+    (
+        inset(style.font_ascent(), f32::from(bounds.y_max)),
+        inset(style.font_descent(), -f32::from(bounds.y_min)),
+    )
 }
 
 fn bounds(
+    context: &InlineFormattingContext<'_>,
+    share: (bool, bool),
     fragments: &[line_box_fragment::LineBoxFragmentData],
     baseline: CssPixels,
     style: StyleValues<'_>,
 ) -> (CssPixels, CssPixels) {
-    let mut top = baseline - line_builder::font_metric_in_whole_pixels(style.font_ascent());
-    let mut bottom = baseline + line_builder::font_metric_in_whole_pixels(style.font_descent());
+    let insets = |style| {
+        if !share.0 && !share.1 {
+            return Default::default();
+        }
+        let (over, under) = text_insets(style);
+        (
+            if share.0 { over } else { CssPixels::default() },
+            if share.1 { under } else { CssPixels::default() },
+        )
+    };
+    let (over, under) = insets(style);
+    let mut top = baseline - line_builder::font_metric_in_whole_pixels(style.font_ascent()) + over;
+    let mut bottom = baseline + line_builder::font_metric_in_whole_pixels(style.font_descent()) - under;
     for fragment in fragments {
         if fragment.is_atomic_inline {
             let cells = fragment.box_cells();
@@ -511,8 +658,13 @@ fn bounds(
                 fragment.block_offset + cells.content_block_size + cells.margin_bottom + cells.border_box_bottom(false),
             );
         } else {
-            top = top.min(fragment.block_offset);
-            bottom = bottom.max(fragment.block_offset + fragment.block_length);
+            let (over, under) = if fragment.glyphs.is_some() {
+                insets(context.style(fragment.style_source))
+            } else {
+                Default::default()
+            };
+            top = top.min(fragment.block_offset + over);
+            bottom = bottom.max(fragment.block_offset + fragment.block_length - under);
         }
     }
     (top, bottom)
@@ -553,76 +705,84 @@ impl LineColumn {
         line: &mut line_box::LineBoxData,
         baseline: CssPixels,
         baselines: &mut Baselines,
+        leading: (CssPixels, CssPixels),
     ) -> Option<(CssPixels, CssPixels)> {
-        let fragments = line.fragments.get(self.base.start..self.annotation.end)?;
-        let origin = fragments
+        let range = self.cells.first()?.fragments.start..self.cells.last()?.fragments.end;
+        let origin = line
+            .fragments
+            .get(range)?
             .iter()
             .filter(|f| !f.is_fully_truncated)
             .map(|f| f.inline_offset - f.bidi_edges.0)
             .min()?;
-        let offset = |range: Range<usize>| {
-            line.fragments[range]
-                .iter()
-                .map(|f| f.inline_offset - f.bidi_edges.0)
-                .min()
-                .unwrap_or(origin)
-        };
-        let base_shift = origin - offset(self.base.clone());
-        let annotation_shift = origin - offset(self.annotation.clone());
         let base_baseline = baselines.boxes.get(&self.container).map_or(baseline, |entry| entry.0);
-        let annotation_baseline = baselines
-            .boxes
-            .get(&self.annotation_box)
-            .map_or(base_baseline, |entry| entry.0);
-        let (base_top, base_bottom) = bounds(
-            &line.fragments[self.base.clone()],
+        let share_before = leading.0 > CssPixels::default();
+        let share_after = leading.1 > CssPixels::default();
+        let (mut top, mut bottom) = bounds(
+            context,
+            (share_before, share_after),
+            &[],
             base_baseline,
             context.style(self.container),
         );
-        let (top, bottom) = bounds(
-            &line.fragments[self.annotation.clone()],
-            annotation_baseline,
-            context.style(self.annotation_box),
-        );
-        let sides = context.sides_of_entered_inline_box(self.annotation_box);
-        let before = sides.margin_top + sides.border_box_top(false);
-        let after = sides.margin_bottom + sides.border_box_bottom(false);
-        let annotation_style = context.style(self.annotation_box);
-        // https://drafts.csswg.org/css-ruby-1/#rubypos
-        // AD-HOC: Use over for the initial position until alternating sides can be resolved for multiple levels.
-        let container = if annotation_style.display().internal == display_internal::RUBY_TEXT_CONTAINER {
-            self.annotation_box
-        } else {
-            context.parent_node(self.annotation_box)
-        };
-        let position = context.style(container).ruby_position();
-        let shift = if position == ruby_position::UNDER {
-            base_bottom - top + before
-        } else {
-            base_top - bottom - after
-        };
-        align(
-            &mut line.fragments[self.base.clone()],
-            base_shift,
-            self.width - self.base_width,
-            context.style(self.base_box),
-        );
-        align(
-            &mut line.fragments[self.annotation.clone()],
-            annotation_shift,
-            self.width - self.annotation_width,
-            annotation_style,
-        );
-        for fragment in &mut line.fragments[self.annotation.clone()] {
-            fragment.block_offset += shift;
-            fragment.accumulated_vertical_shift += shift;
+        for row in self.cells.chunk_by(|a, b| a.row == b.row) {
+            let level = row[0].level;
+            let share = if level.annotation {
+                let adjacent = if level.under { share_after } else { share_before };
+                (adjacent, adjacent)
+            } else {
+                (share_before, share_after)
+            };
+            let mut row_top = base_baseline;
+            let mut row_bottom = base_baseline;
+            for cell in row {
+                let fragments = &mut line.fragments[cell.fragments.clone()];
+                let start = fragments
+                    .iter()
+                    .map(|f| f.inline_offset - f.bidi_edges.0)
+                    .min()
+                    .unwrap_or(origin);
+                let box_ = cell.level.box_;
+                let style = context.style(box_);
+                align(fragments, origin + cell.offset - start, cell.extra, style);
+                let baseline = baselines.boxes.get(&box_).map_or(base_baseline, |entry| entry.0);
+                let (first, last) = bounds(context, share, fragments, baseline, style);
+                let sides = context.sides_of_entered_inline_box(box_);
+                row_top = row_top.min(first - sides.margin_top - sides.border_box_top(false));
+                row_bottom = row_bottom.max(last + sides.margin_bottom + sides.border_box_bottom(false));
+            }
+            if !level.annotation {
+                top = top.min(row_top);
+                bottom = bottom.max(row_bottom);
+                continue;
+            }
+            // https://drafts.csswg.org/css-ruby-1/#rubypos
+            // If multiple ruby annotation containers have the same ruby-position, they stack outwards from the base text.
+            let shift = if level.under {
+                bottom - row_top
+            } else {
+                top - row_bottom
+            };
+            top = top.min(row_top + shift);
+            bottom = bottom.max(row_bottom + shift);
+            for cell in row {
+                for fragment in &mut line.fragments[cell.fragments.clone()] {
+                    fragment.block_offset += shift;
+                    fragment.accumulated_vertical_shift += shift;
+                }
+                let shifted_box = if level.level_box == self.container {
+                    cell.level.box_
+                } else {
+                    level.level_box
+                };
+                if shifted_box != self.container
+                    && let Some(entry) = baselines.boxes.get_mut(&shifted_box)
+                {
+                    entry.1 = shift;
+                }
+            }
         }
-        if self.annotation_box != self.container
-            && let Some(entry) = baselines.boxes.get_mut(&self.annotation_box)
-        {
-            entry.1 = shift;
-        }
-        Some((top + shift - before, bottom + shift + after))
+        Some((top, bottom))
     }
 }
 

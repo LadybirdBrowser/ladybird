@@ -6566,7 +6566,7 @@ impl InheritedListTableValues {
             list_style_image: initial(property_id::LIST_STYLE_IMAGE),
             quotes: initial(property_id::QUOTES),
             ruby_align: crate::css::css_enums::ruby_align::SPACE_AROUND,
-            ruby_position: crate::css::css_enums::ruby_position::OVER,
+            ruby_position: crate::css::css_enums::ruby_position::ALTERNATE,
             border_spacing_horizontal: 0,
             border_spacing_vertical: 0,
         }

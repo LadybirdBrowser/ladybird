@@ -693,7 +693,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
 
     pub(super) fn append_ruby(
         &mut self,
-        mut column: ruby::Column,
+        column: ruby::Column,
         item: &inline_level_iterator::Item,
         prepared: &prepared_inline_content::PreparedInlineContent,
     ) {
@@ -701,7 +701,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         let edges = item.margin_start + item.border_start + item.padding_start;
         self.line_mut(index).advance_inline_length(edges);
         let start = self.line(index).inline_length;
-        let mut append = |items: &mut [inline_level_iterator::Item]| {
+        let column = column.append(item.inline_size, |items, annotation| {
             let first = self.line(index).fragments.len();
             for child in items {
                 use inline_level_iterator::ItemType;
@@ -719,31 +719,23 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     _ => unreachable!(),
                 }
             }
-            first..self.line(index).fragments.len()
-        };
-        let base = append(&mut column.base);
-        let annotation = append(&mut column.annotation);
+            let range = first..self.line(index).fragments.len();
+            if annotation {
+                for fragment in &mut self.line_mut(index).fragments[range.clone()] {
+                    fragment.is_ruby_annotation = true;
+                }
+            }
+            range
+        });
         {
             let mut line = self.line_mut(index);
-            for fragment in &mut line.fragments[annotation.clone()] {
-                fragment.is_ruby_annotation = true;
-            }
             let overlap = line.inline_length - start - item.inline_size;
             line.inline_length -= overlap;
             if let Some(last) = line.fragments.last_mut() {
                 last.bidi_edges.1 -= overlap;
             }
         }
-        self.ruby_columns.push(ruby::LineColumn {
-            container: column.container,
-            annotation_box: column.annotation_box,
-            base_box: column.base_box,
-            base,
-            annotation,
-            width: item.inline_size,
-            base_width: inline_level_iterator::inline_extent(&column.base),
-            annotation_width: inline_level_iterator::inline_extent(&column.annotation),
-        });
+        self.ruby_columns.push(column);
     }
 
     /// Appends the box of `item`, an element item, to the current line.
@@ -2153,6 +2145,10 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
             self.align_fragments_and_struts_of_line(line_index, fragment_count, inline_offset, block_offset);
         self.line_mut(line_index).fragments.truncate(fragment_count);
         if !self.ruby_columns.is_empty() {
+            let has_atomic_reading = self
+                .line(line_index)
+                .visible_fragments()
+                .any(|f| f.is_ruby_annotation && f.is_atomic_inline);
             let available_before = if line_index == 0 {
                 CssPixels::default()
             } else {
@@ -2160,13 +2156,23 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                 previous
                     .visible_fragments()
                     .fold(previous.block_length, |space, fragment| {
-                        space.min(self.current_block_offset - fragment.block_offset - fragment.block_length)
+                        let inset = if !has_atomic_reading && fragment.glyphs.is_some() {
+                            ruby::text_insets(self.style(fragment.style_source)).1
+                        } else {
+                            CssPixels::default()
+                        };
+                        space.min(self.current_block_offset - fragment.block_offset - fragment.block_length + inset)
                     })
             };
             let mut line = self.line_mut(line_index);
             let available_after = if line.has_break {
                 let style = self.containing_style();
-                ((style.line_height() - content_area_block_size(style)) / 2).max(CssPixels::default())
+                let inset = if has_atomic_reading {
+                    CssPixels::default()
+                } else {
+                    ruby::text_insets(style).0
+                };
+                ((style.line_height() - content_area_block_size(style)) / 2 + inset).max(CssPixels::default())
             } else {
                 CssPixels::default()
             };
@@ -2177,6 +2183,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     &mut line,
                     self.current_block_offset + alignment.line_box_baseline,
                     &mut baselines,
+                    (available_before, available_after),
                 ) {
                     if ruby::inside_annotation(&self.context().pass, self.context().containing_block, column.container)
                     {
