@@ -2003,66 +2003,56 @@ pub fn array_merge_sort(
     compare_func: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
     arr_to_sort: &MarkedVec<'_, Value>,
 ) -> ThrowCompletionOr<()> {
-    // FIXME: it would probably be better to switch to insertion sort for small arrays for
-    // better performance
     let size = arr_to_sort.len();
-    if size <= 1 {
+    if size < 2 {
         return Ok(());
     }
 
-    let left = MarkedVec::with_capacity(vm, size / 2);
-    let right = MarkedVec::with_capacity(vm, size / 2 + (size & 1));
+    // Both buffers start with the same values, so single-element runs are already in place in either one.
+    // Keep both rooted since comparison can run arbitrary JavaScript and collect garbage.
+    let scratch = MarkedVec::new(vm);
+    scratch.extend_from_slice(&arr_to_sort.values());
+    merge_sort_range(&scratch, arr_to_sort, 0, size, compare_func)
+}
 
-    for i in 0..size {
-        let value = arr_to_sort.get(i).expect("i is below the size");
-        if i < size / 2 {
-            left.push(value);
-        } else {
-            right.push(value);
-        }
+fn merge_sort_range(
+    source: &MarkedVec<'_, Value>,
+    destination: &MarkedVec<'_, Value>,
+    start: usize,
+    end: usize,
+    compare: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
+) -> ThrowCompletionOr<()> {
+    // Swap the buffers at each level so the sorted halves are ready to merge without copying them back.
+    let middle = start + (end - start) / 2;
+    if middle - start > 1 {
+        merge_sort_range(destination, source, start, middle, compare)?;
+    }
+    if end - middle > 1 {
+        merge_sort_range(destination, source, middle, end, compare)?;
     }
 
-    array_merge_sort(vm, compare_func, &left)?;
-    array_merge_sort(vm, compare_func, &right)?;
+    let values = source.values();
+    let mut left = start;
+    let mut right = middle;
+    let mut out = start;
+    while left < middle && right < end {
+        // INTEROP: Pass the later element first and keep the earlier one first unless it compares below it.
+        //          Server-rendered pages depend on comparators such as () => 1 preserving the original order.
+        if compare(values[right], values[left])? < 0.0 {
+            destination.set(out, values[right]);
+            right += 1;
+        } else {
+            destination.set(out, values[left]);
+            left += 1;
+        }
+        out += 1;
+    }
 
-    // NB: Every element is written back in order, so this overwrites arr_to_sort in place; a throwing comparison leaves
-    //     it half merged.
-    let mut sorted_count = 0;
-    let mut append = |value: Value| {
-        arr_to_sort.set(sorted_count, value);
-        sorted_count += 1;
+    let rest = if left < middle {
+        &values[left..middle]
+    } else {
+        &values[right..end]
     };
-
-    let mut left_index = 0;
-    let mut right_index = 0;
-
-    while left_index < left.len() && right_index < right.len() {
-        let x = left.get(left_index).expect("the index is below the size");
-        let y = right.get(right_index).expect("the index is below the size");
-
-        // INTEROP: The later element is passed as the first argument, and the earlier one stays first unless it compares
-        //          below it. Most other engines do the same, and server rendered pages depend on it when they sort with
-        //          an inconsistent comparator such as `() => 1`, which then has to leave the order unchanged.
-        let comparison_result = compare_func(y, x)?;
-
-        if comparison_result < 0.0 {
-            append(y);
-            right_index += 1;
-        } else {
-            append(x);
-            left_index += 1;
-        }
-    }
-
-    while left_index < left.len() {
-        append(left.get(left_index).expect("the index is below the size"));
-        left_index += 1;
-    }
-
-    while right_index < right.len() {
-        append(right.get(right_index).expect("the index is below the size"));
-        right_index += 1;
-    }
-
+    destination.values_mut()[out..end].copy_from_slice(rest);
     Ok(())
 }
