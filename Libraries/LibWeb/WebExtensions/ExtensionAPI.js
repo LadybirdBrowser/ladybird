@@ -1601,15 +1601,19 @@
                 throw new ErrorConstructor("The specified tab cannot be placed into reader mode.");
             }),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/print
-            // NB: The browser prints no page for an extension. print() has no way to say so.
-            print: nothing,
+            // NB: The browser cannot print a page. print() returns nothing, so it throws to say so.
+            print() {
+                throw new ErrorConstructor("tabs.print() is not supported");
+            },
             printPreview: stubFunction(takesCallbacks, () => {
                 throw new ErrorConstructor("tabs.printPreview() is not supported");
             }),
             saveAsPDF: stubFunction(takesCallbacks, () => "not_saved"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
             // NB: The browser keeps no successor of a tab, which each tab says with its successorTabId.
-            moveInSuccession: stubFunction(takesCallbacks, nothing),
+            moveInSuccession: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("tabs.moveInSuccession() is not supported");
+            }),
             // NB: The browser has no groups of tabs.
             group: stubFunction(takesCallbacks, () => {
                 throw new ErrorConstructor("tabs.group() is not supported");
