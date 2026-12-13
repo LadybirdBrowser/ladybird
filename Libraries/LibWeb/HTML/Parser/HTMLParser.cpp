@@ -15,7 +15,6 @@
 #include <AK/UnicodeUtils.h>
 #include <LibCore/StatsLog.h>
 #include <LibGC/Heap.h>
-#include <LibGC/RootVector.h>
 #include <LibTextCodec/Decoder.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -27,7 +26,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/DocumentType.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
 #include <LibWeb/DOM/EventDispatcher.h>
 #include <LibWeb/DOM/NamedNodeMap.h>
@@ -40,7 +38,6 @@
 #include <LibWeb/HTML/CustomElements/CustomElementRegistry.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLHtmlElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -59,7 +56,6 @@
 #include <LibWeb/HTML/Window.h>
 #include <LibWeb/HTMLTokenizerRustFFI.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
@@ -100,14 +96,12 @@ extern "C" bool ladybird_html_parser_document_is_iframe_srcdoc_document(DOM::Doc
 extern "C" void ladybird_html_parser_handle_element_popped(size_t);
 extern "C" size_t ladybird_html_parser_attach_declarative_shadow_root(size_t, RustFfiHtmlShadowRootMode, RustFfiHtmlSlotAssignmentMode, bool, bool, bool, bool);
 
-struct FragmentFastPathBuilder;
-
 namespace Parser {
 
 extern "C" {
 
 // Defined in Rust/src/html/fragment_fast_path.rs.
-bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document const*, FragmentFastPathBuilder*);
+bool rust_html_try_parse_document_fast(DOM::Document&, RustFfiHtmlUtf16View input);
 
 // Defined in Rust/src/html/parser.rs.
 // NB: Matches HtmlParserKind in Rust/src/html/parser.rs, which makes parsers of the other kinds itself.
@@ -518,41 +512,23 @@ void web_html_parser_set_had_duplicate_attribute(DOM::Element& element)
     element.set_had_duplicate_attribute_during_tokenization(HTMLParser::badge());
 }
 
-// The whitespace the tree builder drops before the html element.
-static constexpr bool is_fragment_whitespace(u32 code_unit)
-{
-    return code_unit == ' ' || code_unit == '\t' || code_unit == '\n' || code_unit == '\f';
-}
-
-static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child);
-
-// What Rust/src/html/fragment_fast_path.rs builds the nodes of the fragment fast path with: the custom element registry
-// the elements get, and the nodes without a parent, which it keeps.
-struct FragmentFastPathBuilder {
-    GC::Ref<DOM::Document> document;
-    GC::Ptr<CustomElementRegistry> registry;
-    GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes;
-    Function<void()> did_accept;
-};
-
+// Called by Rust/src/html/fragment_fast_path.rs.
 extern "C" {
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder&, CustomElementRegistry*&);
-void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder&, DOM::Node&);
+void* web_html_fragment_fast_path_shared_element_data_cache(DOM::Document&);
+void web_html_fragment_fast_path_begin_document(DOM::Document&, RustFfiHtmlUtf16View source);
 void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending);
 }
 
-void* web_html_fragment_fast_path_did_accept(FragmentFastPathBuilder& builder, CustomElementRegistry*& registry)
+void* web_html_fragment_fast_path_shared_element_data_cache(DOM::Document& document)
 {
-    if (builder.did_accept)
-        builder.did_accept();
-    registry = builder.registry.ptr();
-    // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
-    return builder.document->shared_element_data_cache_for_parser();
+    return document.shared_element_data_cache_for_parser();
 }
 
-void web_html_fragment_fast_path_append_top_level_node(FragmentFastPathBuilder& builder, DOM::Node& node)
+void web_html_fragment_fast_path_begin_document(DOM::Document& document, RustFfiHtmlUtf16View source)
 {
-    builder.top_level_nodes.append(node);
+    document.set_encoding("UTF-8"_utf16);
+    document.set_source(Utf16String::from_utf16(utf16_view_from_ffi(source)));
+    document.set_quirks_mode(DOM::QuirksMode::Yes);
 }
 
 void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& input, bool is_appending)
@@ -560,85 +536,11 @@ void web_html_fragment_fast_path_set_parser_is_appending_attributes(DOM::Node& i
     as<HTMLInputElement>(input).set_parser_is_appending_attributes(is_appending ? HTMLInputElement::ParserIsAppendingAttributes::Yes : HTMLInputElement::ParserIsAppendingAttributes::No);
 }
 
-static bool can_parse_fragment_fast_in_context(DOM::Element const& context)
-{
-    if (context.namespace_uri() != Namespace::HTML || context.document().is_xml_document())
-        return false;
-    if (!context.local_name().is_one_of(TagNames::body, TagNames::div, TagNames::span, TagNames::ul, TagNames::ol,
-            TagNames::li, TagNames::footer, TagNames::button, TagNames::label, TagNames::p))
-        return false;
-    return !context.first_ancestor_of_type<HTMLFormElement>();
-}
-
-bool HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(DOM::Element& context, Utf16View input, GC::RootVector<GC::Ref<DOM::Node>>& top_level_nodes)
-{
-    // OPTIMIZATION: Scan the markup for a restricted in-body grammar before allocating or exposing any DOM nodes. The
-    //               scan writes down the nodes to make, which are then constructed directly from ranges of the input,
-    //               bypassing tokenization and tree building. All unsupported syntax falls back without side effects,
-    //               including custom elements and foreign content.
-    //               Like Blink and WebKit, only link the nodes below each top-level node without running the insertion
-    //               steps. The caller inserts the top-level nodes, which runs the insertion steps for every node once.
-    //               Nothing can observe the skipped steps: the nodes are new, so no script, observer, live range or
-    //               collection can reach them, and the children changed steps of a new element have nothing to update.
-    VERIFY(top_level_nodes.is_empty());
-    if (!can_parse_fragment_fast_in_context(context))
-        return false;
-    auto& document = context.document();
-    auto registry = look_up_a_custom_element_registry(context);
-    FragmentFastPathBuilder builder { document, registry, top_level_nodes, {} };
-    return Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(input), &document, &builder);
-}
-
 bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View input)
 {
-    // OPTIMIZATION: Markup without a doctype whose content is in the fragment fast path's subset of in-body markup,
-    //               such as a template given to DOMParser, gets the same document as from the tree builder: the
-    //               document is in quirks mode, leading whitespace is dropped, and an html element holds an empty head
-    //               and a body with the content. Like innerHTML's fast path, the nodes below each top-level node of the
-    //               content are linked without the insertion steps, which inserting that node into the body then runs
-    //               for its whole subtree. No parser is created, so the input is not copied into a tokenizer that
-    //               would keep it for as long as the document keeps its parser.
-    //               Nothing can observe the difference, since no script runs while the document is parsed.
-    if (document.has_children() || document.parser_cannot_change_the_mode() || document.is_xml_document())
+    if (document.parser_cannot_change_the_mode())
         return false;
-
-    // NB: The tree builder drops whitespace before the html element, and leaves carriage returns to the scanner,
-    //     which rejects them.
-    size_t content_start = 0;
-    while (content_start < input.length_in_code_units() && is_fragment_whitespace(input.code_unit_at(content_start)))
-        ++content_start;
-    auto content = input.substring_view(content_start);
-
-    GC::Ptr<DOM::Element> body;
-    GC::RootVector<GC::Ref<DOM::Node>> body_children;
-    FragmentFastPathBuilder builder { document, {}, body_children, {} };
-    builder.did_accept = [&] {
-        // NB: These are what creating the parser for a decoded string and running it would have set.
-        document.set_encoding("UTF-8"_utf16);
-        document.set_source(Utf16String::from_utf16(input));
-        document.set_quirks_mode(DOM::QuirksMode::Yes);
-
-        auto registry = look_up_a_custom_element_registry(document);
-        auto create_html_element = [&](Utf16FlyString const& local_name) {
-            return MUST(DOM::create_element(document, local_name, Namespace::HTML, {}, {}, false, registry));
-        };
-        auto html = create_html_element(TagNames::html);
-        insert_node_for_parser(document, html, nullptr);
-        insert_node_for_parser(html, create_html_element(TagNames::head), nullptr);
-        body = create_html_element(TagNames::body);
-        insert_node_for_parser(html, *body, nullptr);
-        VERIFY(can_parse_fragment_fast_in_context(*body));
-
-        // NB: The content is parsed in the context of the body.
-        builder.registry = look_up_a_custom_element_registry(*body);
-    };
-    if (!Parser::rust_html_parse_fragment_fast(utf16_view_to_ffi(content), &document, &builder))
-        return false;
-    for (auto child : body_children)
-        insert_node_for_parser(*body, child, nullptr);
-
-    the_end(document, parserless_completion_token(document));
-    return true;
+    return Parser::rust_html_try_parse_document_fast(document, utf16_view_to_ffi(input));
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
@@ -649,23 +551,8 @@ WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragm
     return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow) };
 }
 
-// The steps of the HTML fragment parsing algorithm in Rust/src/html/parser.rs make the objects C++ defines through these.
-extern "C" {
-DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input);
-DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document);
-DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document&, bool& scripting_is_disabled);
-}
-
-DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input)
-{
-    GC::RootVector<GC::Ref<DOM::Node>> top_level_nodes;
-    if (!HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(context, utf16_view_from_ffi(input), top_level_nodes))
-        return nullptr;
-    auto fragment = DOM::DocumentFragment::create(context.document());
-    for (auto node : top_level_nodes)
-        fragment->parser_append_child(node);
-    return fragment.ptr();
-}
+// Called by Rust/src/html/parser.rs.
+extern "C" DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document);
 
 DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document)
 {
@@ -677,12 +564,6 @@ DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Documen
     // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
     document->set_quirks_mode(context_document.mode());
     return document.ptr();
-}
-
-DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document& document, bool& scripting_is_disabled)
-{
-    scripting_is_disabled = document.is_scripting_disabled();
-    return document.mode();
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_with_open_input_stream(DOM::Document& document, EncodingConfidence encoding_confidence)
@@ -825,19 +706,6 @@ static DOM::Node& node_from_html_parser_ffi(size_t node)
 {
     VERIFY(node);
     return *reinterpret_cast<DOM::Node*>(node);
-}
-
-static void insert_node_for_parser(DOM::Node& parent, DOM::Node& node, DOM::Node* child)
-{
-    if (!parent.is_tracked_by_style_engine()) {
-        parent.parser_insert_before(node, child);
-        return;
-    }
-    if (child) {
-        parent.insert_before(node, child, false);
-    } else {
-        MUST(parent.append_child(node));
-    }
 }
 
 extern "C" void ladybird_html_parser_set_document_quirks_mode(DOM::Document& document, DOM::QuirksMode mode)

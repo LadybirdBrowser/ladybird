@@ -22,63 +22,60 @@ use crate::dom::attributes::release_qualified_name;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
 use crate::dom::element_factory::create_an_uncustomized_html_element;
+use crate::dom::element_factory::create_element_in_html_namespace;
 use crate::dom::element_interface::html_element_interface;
+use crate::dom::insert::parser_insert;
 use crate::dom::links::append_new_child_for_parser;
 use crate::dom::links::append_new_text_for_parser;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DOCUMENT_IS_HTML_DOCUMENT;
+use crate::dom::node_objects::create_document_fragment;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name;
 use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::replace::replace_all_with_nodes;
+use crate::dom::rooted_nodes::RootedNodes;
+use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_contain_ascii;
-use crate::html::custom_element_registry::RawCustomElementRegistry;
 use crate::html::form_controls::is_resettable;
 use crate::html::form_controls::run_reset_algorithm_of_new_element;
 use crate::html::form_owner::is_form_associated_element;
+use crate::html::parser::insert_node_for_parser;
+use crate::html::parser::utf16_view_from_ffi;
+use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::namespace;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
-/// The C++ FragmentFastPathBuilder of HTMLParser.cpp, which keeps the custom element registry of the elements, and the
-/// top-level nodes.
-type Builder = *mut c_void;
-
 unsafe extern "C" {
-    /// Gives the document's shared element data cache, and sets `registry` to the registry the elements get.
-    fn web_html_fragment_fast_path_did_accept(builder: Builder, registry: &mut RawCustomElementRegistry)
-    -> *mut c_void;
-    fn web_html_fragment_fast_path_append_top_level_node(builder: Builder, node: &NodeCell);
+    /// The lists of attributes that the elements of `document` with the same attributes share, which it keeps for them.
+    fn web_html_fragment_fast_path_shared_element_data_cache(document: &NodeCell) -> *mut c_void;
+    /// Sets the encoding of `document` to UTF-8, its source to `source`, and its mode to "quirks".
+    fn web_html_fragment_fast_path_begin_document(document: &NodeCell, source: RustFfiHtmlUtf16View);
     fn web_html_fragment_fast_path_set_parser_is_appending_attributes(input: &NodeCell, is_appending: bool);
 }
 
-/// The input of the fragment, as one byte or two bytes per code unit.
-#[derive(Clone, Copy)]
-enum Input<'a> {
-    Latin1(&'a [u8]),
-    Utf16(&'a [u16]),
+/// The interned string with the code units of `input` in `start..start + length`, which are lowercase ASCII letters,
+/// digits and hyphens.
+fn name_in(input: Utf16View<'_>, start: u32, length: u32) -> ak::Utf16FlyString {
+    let range = start as usize..(start + length) as usize;
+    match input {
+        Utf16View::Latin1(units) => ak::Utf16FlyString::from_utf8(
+            core::str::from_utf8(&units[range]).expect("the scanner only takes ASCII names"),
+        ),
+        Utf16View::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[range]),
+    }
 }
 
-impl Input<'_> {
-    /// The interned string with the code units in `start..start + length`, which are lowercase ASCII letters, digits
-    /// and hyphens.
-    fn name(self, start: u32, length: u32) -> ak::Utf16FlyString {
-        let range = start as usize..(start + length) as usize;
-        match self {
-            Input::Latin1(units) => ak::Utf16FlyString::from_utf8(
-                core::str::from_utf8(&units[range]).expect("the scanner only takes ASCII names"),
-            ),
-            Input::Utf16(units) => ak::Utf16FlyString::from_utf16(&units[range]),
-        }
-    }
-
-    fn names_are_equal(self, first: (u32, u32), second: (u32, u32)) -> bool {
-        let range = |(start, length): (u32, u32)| start as usize..(start + length) as usize;
-        match self {
-            Input::Latin1(units) => units[range(first)] == units[range(second)],
-            Input::Utf16(units) => units[range(first)] == units[range(second)],
-        }
+fn names_are_equal(input: Utf16View<'_>, first: (u32, u32), second: (u32, u32)) -> bool {
+    let range = |(start, length): (u32, u32)| start as usize..(start + length) as usize;
+    match input {
+        Utf16View::Latin1(units) => units[range(first)] == units[range(second)],
+        Utf16View::Utf16(units) => units[range(first)] == units[range(second)],
     }
 }
 
@@ -174,7 +171,7 @@ impl RecentLongStrings {
 }
 
 /// The string with the code units at `start..start + length` of `input`, which are all ASCII if `is_ascii` says so.
-fn make_string(input: Input<'_>, start: u32, length: u32, is_ascii: bool) -> Utf16String {
+fn make_string(input: Utf16View<'_>, start: u32, length: u32, is_ascii: bool) -> Utf16String {
     let (start, length) = (start as usize, length as usize);
     if length == 0 {
         return Utf16String::default();
@@ -183,9 +180,13 @@ fn make_string(input: Input<'_>, start: u32, length: u32, is_ascii: bool) -> Utf
         // OPTIMIZATION: The scanner knows whether text it has scanned is ASCII, which saves finding that out again here
         //               in order to store the string at one byte per code unit.
         // SAFETY: The scanner marks text ASCII only when each of its code units is.
-        Input::Latin1(units) if is_ascii => unsafe { Utf16String::from_ascii_unchecked(&units[start..start + length]) },
-        Input::Latin1(units) => Utf16String::from_latin1_concatenation(length, false, [&units[start..start + length]]),
-        Input::Utf16(units) => Utf16String::from_utf16(&units[start..start + length]),
+        Utf16View::Latin1(units) if is_ascii => unsafe {
+            Utf16String::from_ascii_unchecked(&units[start..start + length])
+        },
+        Utf16View::Latin1(units) => {
+            Utf16String::from_latin1_concatenation(length, false, [&units[start..start + length]])
+        }
+        Utf16View::Utf16(units) => Utf16String::from_utf16(&units[start..start + length]),
     }
 }
 
@@ -207,40 +208,38 @@ struct KnownAttributeName {
 // NB: Markup with more names than this is rare, and its other names are found for each attribute.
 const MAX_KNOWN_ATTRIBUTE_NAMES: usize = 16;
 
-/// Builds the nodes of `fragment`, scanned from `input`, with the node document `document`. Each node without a parent
-/// goes to the builder.
-///
-/// # Safety
-///
-/// `builder` must be a live FragmentFastPathBuilder for `document` that keeps `registry` alive, and `shared_lists` null or the document's shared element data cache, which no one else borrows.
-unsafe fn build(
+/// Builds the nodes of `fragment`, scanned from `input`, with the node document `document` and the custom element
+/// registry `registry`, and pushes each node without a parent to `top_level_nodes`.
+fn build(
     main_thread: &mut MainThread<'_>,
     fragment: &ScannedFragment,
-    input: Input<'_>,
+    input: Utf16View<'_>,
     document: NodeRef,
-    builder: Builder,
     registry: ElementRegistry,
-    shared_lists: *mut c_void,
+    top_level_nodes: &mut RootedNodes<'_>,
 ) {
+    // OPTIMIZATION: Elements with the same attributes share one attribute list, which the document keeps for them.
+    // SAFETY: The document is live, and this runs on the main thread.
+    let shared_lists = unsafe { web_html_fragment_fast_path_shared_element_data_cache(document.cell()) };
+
     // OPTIMIZATION: Each parent is an element made here, which takes any child and is not connected, and each node is
     //               new and has no parent or children yet, so the node is linked without checking those, and without
     //               the steps of linking it that can do nothing for a tree no one has seen. Inserting the top-level
     //               nodes runs the insertion steps for every node.
-    // NB: Each parent was appended to a top-level node that the builder keeps alive, or to one of its descendants.
+    // NB: Each parent was appended to a top-level node that the list keeps alive, or to one of its descendants.
     let mut parents: Vec<NodeRef> = Vec::with_capacity(32);
-    let append = |parents: &[NodeRef], node: NodeRef| match parents.last() {
-        // SAFETY: The builder is live.
-        None => unsafe { web_html_fragment_fast_path_append_top_level_node(builder, node.cell()) },
+    let mut append = |parents: &[NodeRef], node: NodeRef| match parents.last() {
+        None => top_level_nodes.push(node),
         Some(&parent) => append_new_child_for_parser(parent, node),
     };
 
     let mut recent_long_strings = RecentLongStrings::default();
     let mut find_or_make_string = |start: u32, length: u32, is_ascii: bool| match input {
-        Input::Latin1(units) => recent_long_strings
+        Utf16View::Latin1(units) => recent_long_strings
             .find_or_make(&units[start as usize..(start + length) as usize], || {
                 make_string(input, start, length, is_ascii)
             }),
-        Input::Utf16(_) => make_string(input, start, length, is_ascii),
+        Utf16View::Utf16(_) => make_string(input, start, length, is_ascii),
     };
 
     // OPTIMIZATION: Markup repeats a few attribute names, so the qualified name of each one is found once.
@@ -312,7 +311,7 @@ unsafe fn build(
                         let known = known_attribute_names
                             .iter()
                             .find(|known| match attribute.known_name {
-                                0 => known.known_name == 0 && input.names_are_equal(known.name, name),
+                                0 => known.known_name == 0 && names_are_equal(input, known.name, name),
                                 known_name => known.known_name == known_name,
                             })
                             .map(|known| known.qualified_name);
@@ -320,7 +319,7 @@ unsafe fn build(
                             Some(qualified_name) => qualified_name,
                             None => {
                                 let local_name = match attribute.known_name {
-                                    0 => input.name(attribute.name_start, attribute.name_length),
+                                    0 => name_in(input, attribute.name_start, attribute.name_length),
                                     // SAFETY: The scanner gives the raw word of a live interned string.
                                     known_name => unsafe { ak::Utf16FlyString::from_raw_borrowed(known_name) },
                                 };
@@ -347,7 +346,7 @@ unsafe fn build(
                     //               attributes are appended in one call, which makes its list with room for them at
                     //               once.
                     // SAFETY: The element is new, the names are held for the call, and each value is a reference
-                    //         that passes to the call. Guaranteed by the caller for the lists.
+                    //         that passes to the call. The document keeps the lists, which nothing else borrows.
                     unsafe {
                         append_attributes_to_new_element(
                             main_thread,
@@ -410,55 +409,163 @@ unsafe fn build(
     }
 }
 
-/// Scans `input` for the fragment fast path, and if it takes it, tells the builder so and builds its nodes with the node
-/// document `document`, each node without a parent going to the builder. Gives whether it took the input.
+fn can_parse_in_context(context: NodeRef) -> bool {
+    let Some(element) = context.element_core() else {
+        return false;
+    };
+    let name = element.qualified_name();
+    if name.namespace().map(FlyStringField::raw_identity) != Some(namespace::HTML.raw_identity())
+        || context.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0
+    {
+        return false;
+    }
+    if !matches!(
+        name.local_name().units(),
+        Utf16StringUnits::Ascii(
+            b"body" | b"div" | b"span" | b"ul" | b"ol" | b"li" | b"footer" | b"button" | b"label" | b"p"
+        )
+    ) {
+        return false;
+    }
+    !core::iter::successors(context.parent(), |node| node.parent())
+        .any(|ancestor| ancestor.class_id() == NodeClassId::HTMLFormElement)
+}
+
+/// Parses `input`, a restricted subset of in-body markup, in `context`, and pushes the top-level nodes to
+/// `top_level_nodes`, which must be empty. Gives false, having made no nodes, for other markup.
+fn try_parse_into_detached_nodes(
+    main_thread: &mut MainThread<'_>,
+    context: NodeRef,
+    input: Utf16View<'_>,
+    top_level_nodes: &mut RootedNodes<'_>,
+) -> bool {
+    // OPTIMIZATION: Scan the markup for a restricted in-body grammar before allocating or exposing any DOM nodes. The
+    //               scan writes down the nodes to make, which are then constructed directly from ranges of the input,
+    //               bypassing tokenization and tree building. All unsupported syntax falls back without side effects,
+    //               including custom elements and foreign content.
+    //               Like Blink and WebKit, only link the nodes below each top-level node without running the insertion
+    //               steps. The caller inserts the top-level nodes, which runs the insertion steps for every node once.
+    //               Nothing can observe the skipped steps: the nodes are new, so no script, observer, live range or
+    //               collection can reach them, and the children changed steps of a new element have nothing to update.
+    assert!(top_level_nodes.is_empty());
+    if !can_parse_in_context(context) {
+        return false;
+    }
+    let Some(fragment) = ScannedFragment::scan(input) else {
+        return false;
+    };
+    let document = context.document();
+    let registry = ElementRegistry::look_up(document, context);
+    build(main_thread, &fragment, input, document, registry, top_level_nodes);
+    true
+}
+
+/// The DocumentFragment with the nodes of `input`, parsed in `context`, if the fast path takes it.
+pub(crate) fn try_parse_html_fragment(
+    main_thread: &mut MainThread<'_>,
+    context: NodeRef,
+    input: Utf16View<'_>,
+) -> Option<NodeRef> {
+    with_rooted_nodes(main_thread, |main_thread, top_level_nodes| {
+        if !try_parse_into_detached_nodes(main_thread, context, input, top_level_nodes) {
+            return None;
+        }
+        let fragment = create_document_fragment(main_thread, context.document());
+        for &node in top_level_nodes.as_slice() {
+            parser_insert(main_thread, node, fragment, None);
+        }
+        Some(fragment)
+    })
+}
+
+/// OPTIMIZATION: Markup the fast fragment parser supports needs no fragment. Inserting the parsed nodes directly runs
+///               their insertion steps once and skips removing them from a fragment no one can observe. This returns
+///               false, having changed nothing, for markup that the fast parser does not support.
+pub(crate) fn try_replace_all_with_parsed_html(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    markup: Utf16View<'_>,
+) -> bool {
+    with_rooted_nodes(main_thread, |main_thread, nodes| {
+        if !try_parse_into_detached_nodes(main_thread, element, markup, nodes) {
+            return false;
+        }
+        replace_all_with_nodes(main_thread, element, nodes);
+        true
+    })
+}
+
+/// `input` without the leading whitespace that the tree builder drops before the html element.
+fn without_leading_whitespace(input: Utf16View<'_>) -> Utf16View<'_> {
+    let length = input
+        .code_units()
+        .take_while(|&unit| u8::try_from(unit).is_ok_and(|unit| b" \t\n\x0c".contains(&unit)))
+        .count();
+    match input {
+        Utf16View::Latin1(units) => Utf16View::Latin1(&units[length..]),
+        Utf16View::Utf16(units) => Utf16View::Utf16(&units[length..]),
+    }
+}
+
+fn try_parse_document(main_thread: &mut MainThread<'_>, document: NodeRef, input: Utf16View<'_>) -> bool {
+    // OPTIMIZATION: Markup without a doctype whose content is in the fragment fast path's subset of in-body markup,
+    //               such as a template given to DOMParser, gets the same document as from the tree builder: the
+    //               document is in quirks mode, leading whitespace is dropped, and an html element holds an empty head
+    //               and a body with the content. Like innerHTML's fast path, the nodes below each top-level node of the
+    //               content are linked without the insertion steps, which inserting that node into the body then runs
+    //               for its whole subtree. No parser is created, so the input is not copied into a tokenizer that
+    //               would keep it for as long as the document keeps its parser.
+    //               Nothing can observe the difference, since no script runs while the document is parsed.
+    if document.first_child().is_some() || document.document_core().flags() & DOCUMENT_IS_HTML_DOCUMENT == 0 {
+        return false;
+    }
+
+    // NB: The tree builder drops whitespace before the html element, and leaves carriage returns to the scanner,
+    //     which rejects them.
+    let content = without_leading_whitespace(input);
+    let Some(fragment) = ScannedFragment::scan(content) else {
+        return false;
+    };
+
+    // NB: These are what creating the parser for a decoded string and running it would have set.
+    // SAFETY: The document is live, and the input lives for the call.
+    unsafe { web_html_fragment_fast_path_begin_document(document.cell(), input.into()) };
+
+    let insert_html_element = |main_thread: &mut MainThread<'_>, parent: NodeRef, local_name: &str| {
+        let local_name = ak::Utf16FlyString::from_utf8(local_name);
+        let element = create_element_in_html_namespace(main_thread, document, &local_name);
+        insert_node_for_parser(main_thread, parent, element, None);
+        element
+    };
+    let html = insert_html_element(main_thread, document, "html");
+    insert_html_element(main_thread, html, "head");
+    let body = insert_html_element(main_thread, html, "body");
+    assert!(can_parse_in_context(body));
+
+    // NB: The content is parsed in the context of the body.
+    let registry = ElementRegistry::look_up(document, body);
+    with_rooted_nodes(main_thread, |main_thread, body_children| {
+        build(main_thread, &fragment, content, document, registry, body_children);
+        for &child in body_children.as_slice() {
+            insert_node_for_parser(main_thread, body, child, None);
+        }
+    });
+
+    run_the_end_without_an_html_parser(document.cell());
+    true
+}
+
+/// Parses `document` from `input`, whose content must be in the subset of in-body markup that the fragment fast path
+/// takes, without a parser, then runs "the end". Gives false, having changed nothing, for other markup.
 ///
 /// # Safety
 ///
-/// `input` must point at its live code units, `document` must be a live document, `builder` a live
-/// FragmentFastPathBuilder for it, and the call must be made on the main thread.
+/// `document` must be a live document, `input` must name as many live code units as its length says, and the call must
+/// be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_fragment_fast(
-    input: RustFfiHtmlUtf16View,
-    document: &NodeCell,
-    builder: Builder,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let Some(fragment) = (unsafe { ScannedFragment::scan(input) }) else {
-        return false;
-    };
-    // NB: Nothing here runs script, which could change the input, until the nodes are inserted.
-    // SAFETY: Guaranteed by the caller.
-    let input = unsafe {
-        if input.length == 0 {
-            Input::Latin1(&[])
-        } else if !input.latin1.is_null() {
-            Input::Latin1(ak::slice_from_raw_parts(input.latin1, input.length))
-        } else {
-            Input::Utf16(ak::slice_from_raw_parts(input.utf16, input.length))
-        }
-    };
-    // NB: The builder gives the document's shared element data cache once it has done what it does for the input, which
-    //     can change the document in ways that drop the cache.
-    let mut registry = RawCustomElementRegistry::null();
-    // SAFETY: The builder is live.
-    let shared_lists = unsafe { web_html_fragment_fast_path_did_accept(builder, &mut registry) };
+pub unsafe extern "C" fn rust_html_try_parse_document_fast(document: &NodeCell, input: RustFfiHtmlUtf16View) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // OPTIMIZATION: What the registry gives each element is found once.
-    // SAFETY: The builder keeps the registry alive.
-    let registry = ElementRegistry::new(document, unsafe { registry.get() });
     // SAFETY: Guaranteed by the caller.
-    unsafe {
-        build(
-            &mut main_thread,
-            &fragment,
-            input,
-            document,
-            builder,
-            registry,
-            shared_lists,
-        );
-    }
-    true
+    try_parse_document(&mut main_thread, document, unsafe { utf16_view_from_ffi(input) })
 }

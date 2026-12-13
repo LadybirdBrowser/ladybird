@@ -506,7 +506,6 @@ public:
     Optional<Utf16String> serialize_fragment(HTML::RequireWellFormed, FragmentSerializationMode = FragmentSerializationMode::Inner) const;
 
     void replace_all(GC::Ptr<Node>);
-    void replace_all(GC::RootVector<GC::Ref<Node>>);
 
     void string_replace_all(Utf16View);
     void string_replace_all(Utf16String);

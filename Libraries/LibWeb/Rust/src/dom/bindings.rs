@@ -207,6 +207,7 @@ pub use crate::html::form_submission::EntryListOps;
 pub use crate::html::form_submission::EntryListSerialization;
 pub use crate::html::form_submission::FormDataError;
 pub use crate::html::form_submission::register_entry_list_ops;
+use crate::html::fragment_fast_path;
 use crate::html::gauges;
 use crate::html::html_element;
 pub use crate::html::html_element::HTMLElementBooleanMember;
@@ -3141,6 +3142,12 @@ pub unsafe fn parse_html_fragment<'a>(
         configuration,
     );
     cell_of(target, fragment)
+}
+
+/// See fragment_fast_path::try_replace_all_with_parsed_html().
+pub fn replace_all_with_fast_parsed_html(cx: impl OnMainThread, element: &NodeCell, markup: &ak::Utf16String) -> bool {
+    let (mut main_thread, element) = main_thread_and_node(cx, element);
+    fragment_fast_path::try_replace_all_with_parsed_html(&mut main_thread, element, markup.as_units().into())
 }
 
 /// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the

@@ -176,6 +176,15 @@ pub(crate) fn replace_all_collecting(
     list.truncate(start);
 }
 
+/// Replaces all of `parent`'s children with `nodes`, which have no parent and are no DocumentFragment, as if they were
+/// the children of a DocumentFragment no one can observe, see replace_all(). Leaves the removed nodes in `nodes` too.
+pub(crate) fn replace_all_with_nodes(main_thread: &mut MainThread<'_>, parent: NodeRef, nodes: &mut RootedNodes<'_>) {
+    let added_count = nodes.len();
+    push_children(parent, nodes);
+    let (added_nodes, removed_nodes) = nodes.as_slice().split_at(added_count);
+    replace_all(main_thread, None, parent, added_nodes, removed_nodes);
+}
+
 /// Replaces `child` with `node` within `parent`, for DOM::Node, and answers which DOMException to throw if it throws
 /// one. `list` holds the nodes of step 8.
 ///
@@ -218,26 +227,4 @@ pub unsafe extern "C" fn rust_dom_replace_all(parent: &NodeCell, node: RawNullab
     // SAFETY: The list lives for the call, and only this code uses it.
     let mut list = unsafe { RootedNodes::from_core(list) };
     replace_all_collecting(&mut main_thread, node.into(), parent, &mut list);
-}
-
-/// Replaces all of `parent`'s children with `added_nodes`, which have no parent and are no DocumentFragment, as if they
-/// were the children of a DocumentFragment no one can observe, see replace_all(), for DOM::Node. `list` holds the
-/// removed nodes.
-///
-/// # Safety
-///
-/// The nodes must be live and rooted for the call, `list` the core of an empty DOM::RootedNodeList that lives for the
-/// call, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_replace_all_with_nodes(
-    parent: &NodeCell,
-    added_nodes: ak::Span<'_, NodeRef>,
-    list: &RootedNodeListCore,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, parent) = unsafe { main_thread_and_node(parent) };
-    // SAFETY: The list lives for the call, and only this code uses it.
-    let mut list = unsafe { RootedNodes::from_core(list) };
-    push_children(parent, &mut list);
-    replace_all(&mut main_thread, None, parent, added_nodes.as_slice(), list.as_slice());
 }

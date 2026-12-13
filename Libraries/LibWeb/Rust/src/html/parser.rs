@@ -93,6 +93,7 @@ use crate::html::form_owner::associate_with_parser_form;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::form_owner::is_form_associated_element;
 use crate::html::form_owner::is_listed;
+use crate::html::fragment_fast_path;
 use crate::html::fragment_fast_path::newline_then_spaces_length;
 use crate::html::fragment_fast_path::newline_then_spaces_string;
 use crate::html::html_element::the_html_element;
@@ -588,7 +589,12 @@ fn handle_of(node: Option<NodeRef>) -> usize {
 
 /// Inserts `node`, which the parser has just created or moves, into `parent` before `child`.
 /// https://dom.spec.whatwg.org/#concept-node-insert
-fn insert_node_for_parser(main_thread: &mut MainThread<'_>, parent: NodeRef, node: NodeRef, child: Option<NodeRef>) {
+pub(crate) fn insert_node_for_parser(
+    main_thread: &mut MainThread<'_>,
+    parent: NodeRef,
+    node: NodeRef,
+    child: Option<NodeRef>,
+) {
     with_parser_changing_children(main_thread, parent, |main_thread| {
         // OPTIMIZATION: A tree that the style engine does not track has no style to update as the node joins it.
         if !parent.is_tracked_by_style_engine() {
@@ -2358,16 +2364,8 @@ pub extern "C" fn rust_html_parser_set_sanitizer_configuration(
 }
 
 unsafe extern "C" {
-    /// The DocumentFragment with the nodes that the fragment fast path makes from `input` in `context`, if it takes the
-    /// input, or null.
-    fn web_html_parser_try_parse_html_fragment_fast(context: &NodeCell, input: RustFfiHtmlUtf16View) -> *mut NodeCell;
     /// Runs steps 4, 6 and 7 of the HTML fragment parsing algorithm given `context_document`, and gives the document.
     fn web_html_parser_create_document_for_fragment_parsing(context_document: &NodeCell) -> NonNull<NodeCell>;
-    /// The mode of `document`, and whether its scripting is disabled.
-    fn web_html_parser_document_mode_for_fragment_parsing(
-        document: &NodeCell,
-        scripting_is_disabled: &mut bool,
-    ) -> RustFfiHtmlQuirksMode;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
@@ -2399,14 +2397,12 @@ pub(crate) fn parse_html_fragment(
 
     // OPTIMIZATION: A validated subset of in-body fragments can be constructed directly from input spans.
     // NB: The fast path does not sanitize, so it is never used with a sanitizer configuration.
-    if allow_fast_path && !has_configuration && target.is_element() {
-        // SAFETY: The context is live, and the input lives for the call.
-        if let Some(fragment) =
-            NonNull::new(unsafe { web_html_parser_try_parse_html_fragment_fast(context.cell(), input.into()) })
-        {
-            // SAFETY: C++ gives a live fragment.
-            return unsafe { NodeRef::from_cell(fragment.as_ref(), main_thread) };
-        }
+    if allow_fast_path
+        && !has_configuration
+        && target.is_element()
+        && let Some(fragment) = fragment_fast_path::try_parse_html_fragment(main_thread, context, input)
+    {
+        return fragment;
     }
 
     // 4. Let document be a Document node whose type is "html".
@@ -2429,13 +2425,14 @@ pub(crate) fn parse_html_fragment(
         },
     };
 
-    // 8. If contextDocument's scripting is disabled, then set scriptingMode to Disabled.
-    let mut scripting_is_disabled = false;
-    // SAFETY: The context document is live.
-    let context_document_mode = unsafe {
-        web_html_parser_document_mode_for_fragment_parsing(context_document.cell(), &mut scripting_is_disabled)
+    // NB: Tree construction treats limited-quirks mode as it does no-quirks mode.
+    let context_document_mode = match context_document.document_core().in_quirks_mode() {
+        true => RustFfiHtmlQuirksMode::Yes,
+        false => RustFfiHtmlQuirksMode::No,
     };
-    if scripting_is_disabled {
+
+    // 8. If contextDocument's scripting is disabled, then set scriptingMode to Disabled.
+    if hooks::scripting_is_disabled(main_thread, context_document) {
         scripting_mode = ParserScriptingMode::Disabled;
     }
 
