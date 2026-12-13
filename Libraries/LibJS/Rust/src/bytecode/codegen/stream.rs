@@ -658,20 +658,14 @@ impl Segment {
 /// What is going on around the code being emitted, innermost last.
 #[derive(Clone, Copy)]
 pub(super) enum Control {
-    Conditional {
+    /// A logical or conditional expression. The pending branch leads to the alternative or the end.
+    BranchExpression {
         dst: Operand,
-        else_label: Label,
-        end_label: Label,
-        first_temporary: u32,
-    },
-    Logical {
-        dst: Operand,
-        end_label: Label,
+        pending: Label,
         first_temporary: u32,
     },
     If {
-        else_label: Label,
-        end_label: Option<Label>,
+        pending: Label,
     },
     Loop {
         continue_label: Label,
@@ -3030,7 +3024,7 @@ impl Generator<'_> {
         let (test, first_temporary) = self.pop_operand();
         let (else_label, then_label, first_temporary) = if let Some(operator) = logical {
             // logical_after_left already copied the locals on the stack.
-            let (_, end_label, first_temporary) = self.pop_logical();
+            let (_, end_label, first_temporary) = self.pop_branch_expression();
             match operator {
                 LogicalOp::And => (end_label, None, first_temporary),
                 LogicalOp::Or => (self.new_label(), Some(end_label), first_temporary),
@@ -3054,54 +3048,30 @@ impl Generator<'_> {
         let (else_label, first_temporary) = self.branch_on_test(logical, true);
         self.release_temporaries_from(first_temporary);
         let dst = self.temporary();
-        let end_label = self.new_label();
-        self.context.stream.controls.push(Control::Conditional {
+        self.context.stream.controls.push(Control::BranchExpression {
             dst,
-            else_label,
-            end_label,
+            pending: else_label,
             first_temporary,
         });
     }
 
     pub(super) fn conditional_after_consequent(&mut self) {
-        let Some(&Control::Conditional {
-            dst,
-            else_label,
-            end_label,
-            ..
-        }) = self.context.stream.controls.last()
-        else {
+        let end_label = self.new_label();
+        let Some(Control::BranchExpression { dst, pending, .. }) = self.context.stream.controls.last_mut() else {
             unreachable!("a conditional expression is what is going on")
         };
-        let (value, _) = self.pop_operand();
-        self.move_value_to(dst, value);
-        self.release_temporaries_from(dst.index() + 1);
+        let dst = *dst;
+        let else_label = core::mem::replace(pending, end_label);
+        self.finish_branch_value(dst);
         self.jump(end_label);
         self.bind_label(else_label);
-    }
-
-    pub(super) fn conditional_end(&mut self) {
-        let Some(Control::Conditional {
-            dst,
-            end_label,
-            first_temporary,
-            ..
-        }) = self.context.stream.controls.pop()
-        else {
-            unreachable!("a conditional expression is what is going on")
-        };
-        let (value, _) = self.pop_operand();
-        self.move_value_to(dst, value);
-        self.release_temporaries_from(dst.index() + 1);
-        self.bind_label(end_label);
-        self.push_value(dst, first_temporary);
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
     pub(super) fn logical_after_left(&mut self, operator: LogicalOp, continuing: bool) {
         let (left, first_temporary) = self.pop_operand();
         let (dst, end_label, first_temporary) = if continuing {
-            self.pop_logical()
+            self.pop_branch_expression()
         } else {
             self.copy_locals_on_stack();
             self.release_temporaries_from(first_temporary);
@@ -3112,9 +3082,9 @@ impl Generator<'_> {
         // NB: The value of a comparison is what the expression gives if it short-circuits.
         self.context.stream.last_comparison = None;
         self.jump_if_short_circuited(operator, dst, end_label);
-        self.context.stream.controls.push(Control::Logical {
+        self.context.stream.controls.push(Control::BranchExpression {
             dst,
-            end_label,
+            pending: end_label,
             first_temporary,
         });
     }
@@ -3137,23 +3107,27 @@ impl Generator<'_> {
         }
     }
 
-    fn pop_logical(&mut self) -> (Operand, Label, u32) {
-        let Some(Control::Logical {
+    fn pop_branch_expression(&mut self) -> (Operand, Label, u32) {
+        let Some(Control::BranchExpression {
             dst,
-            end_label,
+            pending,
             first_temporary,
         }) = self.context.stream.controls.pop()
         else {
-            unreachable!("a logical expression is what is going on")
+            unreachable!("a logical or conditional expression is what is going on")
         };
-        (dst, end_label, first_temporary)
+        (dst, pending, first_temporary)
     }
 
-    pub(super) fn logical_end(&mut self) {
-        let (dst, end_label, first_temporary) = self.pop_logical();
+    fn finish_branch_value(&mut self, dst: Operand) {
         let (value, _) = self.pop_operand();
         self.move_value_to(dst, value);
         self.release_temporaries_from(dst.index() + 1);
+    }
+
+    pub(super) fn end_branch_expression(&mut self) {
+        let (dst, end_label, first_temporary) = self.pop_branch_expression();
+        self.finish_branch_value(dst);
         self.bind_label(end_label);
         self.push_value(dst, first_temporary);
     }
@@ -3952,28 +3926,24 @@ impl Generator<'_> {
     pub(super) fn if_after_test(&mut self, logical: Option<LogicalOp>) {
         let (else_label, _) = self.branch_on_test(logical, false);
         self.end_of_statement();
-        self.context.stream.controls.push(Control::If {
-            else_label,
-            end_label: None,
-        });
+        self.context.stream.controls.push(Control::If { pending: else_label });
     }
 
     pub(super) fn if_else(&mut self) {
         let end = self.new_label();
-        let Some(Control::If { else_label, end_label }) = self.context.stream.controls.last_mut() else {
+        let Some(Control::If { pending }) = self.context.stream.controls.last_mut() else {
             unreachable!("an if statement is what is going on")
         };
-        *end_label = Some(end);
-        let else_label = *else_label;
+        let else_label = core::mem::replace(pending, end);
         self.jump(end);
         self.bind_label(else_label);
     }
 
     pub(super) fn if_end(&mut self) {
-        let Some(Control::If { else_label, end_label }) = self.context.stream.controls.pop() else {
+        let Some(Control::If { pending }) = self.context.stream.controls.pop() else {
             unreachable!("an if statement is what is going on")
         };
-        self.bind_label(end_label.unwrap_or(else_label));
+        self.bind_label(pending);
     }
 
     pub(super) fn while_head(&mut self) {

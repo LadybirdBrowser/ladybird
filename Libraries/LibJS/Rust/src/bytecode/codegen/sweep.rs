@@ -343,7 +343,7 @@ impl Generator<'_> {
                         && !self.is_unused_value_row(row);
                     self.update(tree.update_operator(node), row_tag == tag::PREFIX_UPDATE, value_is_used);
                 }
-                tag::CONDITIONAL => self.conditional_end(),
+                tag::CONDITIONAL => self.end_branch_expression(),
                 tag::MARK_CONDITIONAL_TEST => self.conditional_after_test(pending_logical.take()),
                 tag::MARK_CONDITIONAL_ELSE => self.conditional_after_consequent(),
                 tag::MARK_LOGICAL => {
@@ -513,7 +513,7 @@ impl Generator<'_> {
                         {
                             pending_logical = Some(operator);
                         }
-                        BinaryOrLogical::Logical(_) => self.logical_end(),
+                        BinaryOrLogical::Logical(_) => self.end_branch_expression(),
                     }
                 }
                 other if (tag::ASSIGN_BASE..tag::BINARY_BASE).contains(&other) => self.sweep_assignment(other),
