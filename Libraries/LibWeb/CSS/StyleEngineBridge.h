@@ -50,7 +50,6 @@ void style_engine_record_custom_property_registration_change(DocumentHost const*
 void style_engine_flush(DocumentHost const*);
 void style_engine_finish_sheet_rules_replacement(DocumentHost const*, SheetID sheet, u32 declaration_block);
 void style_engine_attach_sheet(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope, SheetID before_sheet);
-void style_engine_detach_sheet(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope);
 void style_engine_attach_sheet_occurrence(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope, u64 identity, u64 before, bool conditions_hold);
 void style_engine_detach_sheet_occurrence(DocumentHost const*, TreeScopeID tree_scope, u64 identity);
 void style_engine_set_sheet_occurrence_conditions(DocumentHost const*, TreeScopeID tree_scope, u64 identity, bool conditions_hold);
@@ -74,7 +73,6 @@ void style_engine_evaluate_size_containers_needing_evaluation_after_layout(Docum
 void style_engine_set_counter_style_environment_identity(DocumentHost const*, TreeScopeID tree_scope, u64 identity);
 void style_engine_set_held_style_record(DocumentHost const*, StyleNodeID node, void const* record);
 void style_engine_set_held_pseudo_style_record(DocumentHost const*, StyleNodeID node, u8 pseudo_kind, StyleAtomID highlight_name, u64 style_record, void const* released);
-void style_engine_set_sheet_conditions_hold(DocumentHost const*, SheetID sheet, bool conditions_hold);
 u32 style_engine_connected_element_count(DocumentHost const*, BegunRead const*);
 bool style_engine_self_check_is_enabled(DocumentHost const*);
 bool style_engine_flown_update_awaits_self_check(DocumentHost const*);

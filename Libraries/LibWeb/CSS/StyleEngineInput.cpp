@@ -1159,9 +1159,8 @@ void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_s
 // the set is compared by identity. A set that keeps the order of the sheets it had attaches only the
 // sheets new to it; any other difference re-attaches the set whole.
 // The key the document's user-agent and user sheets are collected under: its mode, whether it holds MathML or SVG, its
-// kind, and its user sheet, which is rebuilt rather than edited. The sheets the key names are shared, or held by the
-// recorded set, so an equal key names the sheets that were recorded.
-static StyleComputer::NonAuthorStyleSheetsKey non_author_style_sheets_key(DOM::Document& document)
+// kind, and its user sheet, which is rebuilt rather than edited.
+static StyleEngineFFI::FfiNonAuthorSheetsKey non_author_style_sheets_key(DOM::Document& document)
 {
     auto& style_scope = document.style_scope();
     style_scope.build_user_style_sheet_if_needed();
@@ -1169,7 +1168,7 @@ static StyleComputer::NonAuthorStyleSheetsKey non_author_style_sheets_key(DOM::D
         .in_quirks_mode = document.in_quirks_mode(),
         .needs_mathml_and_svg_user_agent_style_sheets = document.needs_mathml_and_svg_user_agent_style_sheets(),
         .is_html_document = document.document_type() == DOM::Document::Type::HTML,
-        .user_style_sheet = style_scope.m_user_style_sheet.ptr(),
+        .user_style_sheet = style_scope.m_user_style_sheet ? style_scope.m_user_style_sheet->native_sheet().identity() : 0,
         .injected_user_style_sheets_version = style_scope.injected_user_style_sheets_version(),
     };
 }
@@ -1179,137 +1178,71 @@ static StyleComputer::NonAuthorStyleSheetsKey non_author_style_sheets_key(DOM::D
 bool non_author_stylesheets_are_recorded(DOM::Document const& document)
 {
     auto& mutable_document = const_cast<DOM::Document&>(document);
-    return mutable_document.style_computer().non_author_style_sheets_key() == non_author_style_sheets_key(mutable_document);
+    auto key = non_author_style_sheets_key(mutable_document);
+    return StyleEngineFFI::style_engine_non_author_sheets_are_recorded(mutable_document.style_computer().style_engine().host(), &key);
 }
 
 void record_non_author_stylesheets(DOM::Document& document)
 {
     auto& style_computer = document.style_computer();
-    auto& style_scope = document.style_scope();
+    auto& style_engine = style_computer.style_engine();
 
     // OPTIMIZATION: The sheets follow from the key, so an unchanged key leaves nothing to collect or compare.
     auto key = non_author_style_sheets_key(document);
-    if (style_computer.non_author_style_sheets_key() == key)
+    if (StyleEngineFFI::style_engine_non_author_sheets_are_recorded(style_engine.host(), &key))
         return;
-    ScopeGuard record_key = [&] {
-        style_computer.non_author_style_sheets_key() = key;
-    };
 
     publish_document_kind(document);
 
-    Vector<NonnullRefPtr<StyleSheetState>> sheets;
-    Vector<StyleEngineFFI::FfiCascadeOrigin> origins;
+    struct Collected {
+        GC::Ref<DOM::Document> document;
+        Vector<NonnullRefPtr<StyleSheetState>> sheets;
+        Vector<StyleEngineFFI::FfiCascadeOrigin> origins;
+    } collected { document, {}, {} };
+    Vector<u64> identities;
     for (auto origin : { CascadeOrigin::UserAgent, CascadeOrigin::User }) {
-        style_scope.for_each_stylesheet(origin, [&](StyleSheetState& sheet) {
-            sheets.append(sheet);
-            origins.append(origin == CascadeOrigin::UserAgent ? StyleEngineFFI::FfiCascadeOrigin::UserAgent : StyleEngineFFI::FfiCascadeOrigin::User);
+        document.style_scope().for_each_stylesheet(origin, [&](StyleSheetState& sheet) {
+            collected.sheets.append(sheet);
+            collected.origins.append(origin == CascadeOrigin::UserAgent ? StyleEngineFFI::FfiCascadeOrigin::UserAgent : StyleEngineFFI::FfiCascadeOrigin::User);
+            identities.append(sheet.native_sheet().identity());
         });
     }
-
-    auto& recorded = style_computer.non_author_style_sheets();
-    auto recorded_sheets_match = [&] {
-        if (recorded.size() != sheets.size())
-            return false;
-        for (size_t index = 0; index < sheets.size(); ++index) {
-            if (recorded[index].sheet != sheets[index])
-                return false;
-        }
-        return true;
-    };
-    if (recorded_sheets_match())
-        return;
-
-    document.flush_deferred_style_change_event();
-    if (recorded_sheets_match())
-        return;
-
-    auto& style_engine = style_computer.style_engine();
 
     // These origins cascade before every author sheet, so each is inserted ahead of the first one
     // rather than appended. Inserting each new sheet before that same successor keeps them in the
     // order they were collected.
-    SheetID first_author_sheet;
-    for (auto const& sheet : document.style_scope().style_sheets()) {
-        if (sheet->style_engine_sheet_id() != 0) {
-            first_author_sheet = sheet->style_engine_sheet_id();
-            break;
+    auto prepare = [](void* collected) -> u32 {
+        auto& document = *static_cast<Collected*>(collected)->document;
+        document.flush_deferred_style_change_event();
+        for (auto const& sheet : document.style_scope().style_sheets()) {
+            if (sheet->style_engine_sheet_id() != 0)
+                return sheet->style_engine_sheet_id().value();
         }
-    }
-
-    auto attach_sheet = [&](size_t index, SheetID successor) {
+        return 0;
+    };
+    auto attach = [](void* collected, size_t index, u32 successor) -> u32 {
+        auto& [collected_document, sheets, origins] = *static_cast<Collected*>(collected);
+        auto& document = *collected_document;
+        auto& style_computer = document.style_computer();
+        auto& style_engine = style_computer.style_engine();
         // A user agent sheet's rules are the process's: the first document needing the sheet has them compiled, and
         // each document only notes what its media leave out of them.
         if (origins[index] == StyleEngineFFI::FfiCascadeOrigin::UserAgent) {
             publish_user_agent_sheet(*sheets[index], document);
             SheetID sheet_id { StyleEngineFFI::style_engine_add_user_agent_sheet(style_engine.host(), sheets[index]->native_sheet().identity()) };
-            StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, successor);
+            StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, SheetID { successor });
             style_computer.register_style_engine_sheet_source(*sheets[index]);
             MediaEnvironmentSnapshot environment { document };
             Parser::ValueParserFFI::rust_style_sheet_publish_failing_conditions(sheets[index]->native_sheet().handle(), style_engine.host(), environment.ffi_environment());
-            return StyleComputer::NonAuthorStyleSheet { sheets[index], sheet_id };
+            return sheet_id.value();
         }
         auto sheet_id = style_engine.add_sheet(origins[index]);
-        StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, successor);
+        StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, SheetID { successor });
         RuleCompilationContext context { style_engine, sheet_id, 0, document, style_computer };
         compile_rules_into(context, *sheets[index]);
-        return StyleComputer::NonAuthorStyleSheet { sheets[index], sheet_id };
+        return sheet_id.value();
     };
-
-    // OPTIMIZATION: A document takes in the MathML and SVG user-agent sheets once it first holds such an element, and
-    //               a new user sheet replaces the old one. The sheets recorded before that stay keep their places
-    //               among them, so only the sheets that left are detached and the new ones attached, each before the
-    //               sheet that follows it, rather than detaching every sheet and routing all of their rules again.
-    auto recorded_index_of = [&](StyleSheetState const& sheet) -> Optional<size_t> {
-        for (size_t index = 0; index < recorded.size(); ++index) {
-            if (recorded[index].sheet.ptr() == &sheet)
-                return index;
-        }
-        return {};
-    };
-    auto recorded_sheets_keep_their_order = [&] {
-        Optional<size_t> previous;
-        for (auto const& sheet : sheets) {
-            auto index = recorded_index_of(*sheet);
-            if (!index.has_value())
-                continue;
-            if (previous.has_value() && *index < *previous)
-                return false;
-            previous = index;
-        }
-        return true;
-    };
-    if (recorded_sheets_keep_their_order()) {
-        for (auto const& entry : recorded) {
-            auto stays = false;
-            for (auto const& sheet : sheets)
-                stays |= sheet.ptr() == entry.sheet.ptr();
-            if (!stays)
-                StyleEngineFFI::style_engine_detach_sheet(style_engine.host(), entry.sheet_id, document_tree_scope);
-        }
-        Vector<StyleComputer::NonAuthorStyleSheet> updated;
-        for (size_t index = 0; index < sheets.size(); ++index) {
-            if (auto recorded_index = recorded_index_of(*sheets[index]); recorded_index.has_value()) {
-                updated.append(recorded[*recorded_index]);
-                continue;
-            }
-            auto successor = first_author_sheet;
-            for (size_t next = index + 1; next < sheets.size(); ++next) {
-                if (auto recorded_index = recorded_index_of(*sheets[next]); recorded_index.has_value()) {
-                    successor = recorded[*recorded_index].sheet_id;
-                    break;
-                }
-            }
-            updated.append(attach_sheet(index, successor));
-        }
-        recorded = move(updated);
-        return;
-    }
-
-    for (auto const& entry : recorded)
-        StyleEngineFFI::style_engine_detach_sheet(style_engine.host(), entry.sheet_id, document_tree_scope);
-    recorded.clear();
-    for (size_t index = 0; index < sheets.size(); ++index)
-        recorded.append(attach_sheet(index, first_author_sheet));
+    StyleEngineFFI::style_engine_record_non_author_sheets(style_engine.host(), &key, identities.span(), &collected, prepare, attach);
 }
 
 void record_stylesheet_rule_conditions(StyleSheetState& sheet)

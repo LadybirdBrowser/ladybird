@@ -328,7 +328,6 @@ style_boundary! {
         finish_sheet_rules_replacement => FinishSheetRulesReplacement { sheet: SheetID, declaration_block: u32 };
         attach_sheet => AttachSheet { sheet: SheetID, tree_scope: TreeScopeID, before_sheet: Option<SheetID> } =>
             engine.attach_sheet_before_sheet(sheet, before_sheet, tree_scope);
-        detach_sheet => DetachSheet { sheet: SheetID, tree_scope: TreeScopeID };
         attach_sheet_occurrence => AttachSheetOccurrence {
             sheet: SheetID, tree_scope: TreeScopeID, identity: u64, before: u64, conditions_hold: bool
         };
@@ -382,11 +381,13 @@ style_boundary! {
             engine.set_held_pseudo_style_record(node, target, style_record);
             drop(released);
         };
-        set_sheet_conditions_hold => SetSheetConditionsHold { sheet: SheetID, conditions_hold: bool };
     }
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        DetachSheet { sheet: SheetID, tree_scope: TreeScopeID } => engine.detach_sheet(sheet, tree_scope);
+        SetSheetConditionsHold { sheet: SheetID, conditions_hold: bool } =>
+            engine.set_sheet_conditions_hold(sheet, conditions_hold);
         ConsumeElementStyleInput { node: StyleNodeID } => engine.consume_element_style_input(node);
         SetElementTableSpans { node: StyleNodeID, spans: TableSpans } => engine.set_element_table_spans(node, spans);
         SetTopLayerElements { members: Box<[StyleNodeID]> } => engine.set_top_layer_elements(&members);

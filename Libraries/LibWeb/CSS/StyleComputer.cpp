@@ -244,8 +244,6 @@ void StyleComputer::visit_edges(Visitor& visitor)
     StyleEngineFFI::style_engine_visit_style_nodes(m_style_engine.host(), &visitor);
     // NB: Source sheets are weak references; their owners trace them.
     visitor.ignore(m_style_engine_sheet_sources);
-    for (auto const& entry : m_non_author_style_sheets)
-        visitor.visit(entry.sheet);
     for (auto const& entry : m_constructed_sheet_ids)
         visitor.visit(entry.key);
 }

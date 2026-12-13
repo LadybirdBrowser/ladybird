@@ -55,13 +55,8 @@ void evaluate_media_rules_and_publish_conditions(DOM::Document& document)
             auto changed = style_sheet.evaluate_media_queries(document);
             record_stylesheet_rule_conditions(style_sheet, document);
 
-            for (auto const& entry : document.style_computer().non_author_style_sheets()) {
-                if (entry.sheet.ptr() == &style_sheet) {
-                    StyleEngineFFI::style_engine_set_sheet_conditions_hold(document.style_computer().style_engine().host(),
-                        entry.sheet_id, !style_sheet.disabled() && style_sheet.native_media_list().matches());
-                    break;
-                }
-            }
+            StyleEngineFFI::style_engine_set_non_author_sheet_conditions_hold(document.style_computer().style_engine().host(),
+                style_sheet.native_sheet().identity(), !style_sheet.disabled() && style_sheet.native_media_list().matches());
 
             if (!changed)
                 return;

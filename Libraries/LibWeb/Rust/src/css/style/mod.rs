@@ -90,6 +90,7 @@ pub mod instrumentation;
 pub(crate) mod language_inputs;
 pub(crate) mod layout_style;
 pub(crate) mod memory_report;
+pub(crate) mod non_author_sheets;
 pub mod order;
 mod ordering;
 pub(crate) mod pointer_key;
