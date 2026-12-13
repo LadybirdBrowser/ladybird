@@ -1554,19 +1554,27 @@ mod tests {
 
     #[test]
     fn jit_hints_check_exit_sites_against_the_bytecode() {
-        use crate::jit_hints::is_instruction_start;
+        use crate::jit_hints::are_instruction_starts;
         let compiled = compile_with_enough_stack(&first_payload(&compile(SOURCE)), false);
         let bytecode: &[u8] = &compiled.executable.bytecode;
         let length = u32::try_from(bytecode.len()).expect("the bytecode is small");
-        assert!(is_instruction_start(bytecode, 0));
-        assert!(!is_instruction_start(bytecode, length));
-        assert!(!is_instruction_start(bytecode, u32::MAX));
+        assert!(are_instruction_starts(bytecode, &mut [0]));
+        assert!(!are_instruction_starts(bytecode, &mut [length]));
+        assert!(!are_instruction_starts(bytecode, &mut [u32::MAX]));
         let first_length = crate::bytecode::instruction::instruction_length_from_bytes(bytecode[0], bytecode, 0)
             .expect("the first instruction has a length");
         let second_pc = u32::try_from(first_length).expect("an instruction is small");
-        assert_eq!(is_instruction_start(bytecode, second_pc), second_pc < length);
+        assert_eq!(are_instruction_starts(bytecode, &mut [second_pc]), second_pc < length);
+        assert!(are_instruction_starts(bytecode, &mut []));
+        if second_pc < length {
+            assert!(are_instruction_starts(bytecode, &mut [second_pc, 0, second_pc]));
+            assert!(!are_instruction_starts(bytecode, &mut [second_pc, length, 0]));
+        }
         if first_length > 1 {
-            assert!(!is_instruction_start(bytecode, 1), "an offset inside an instruction");
+            assert!(
+                !are_instruction_starts(bytecode, &mut [0, 1]),
+                "an offset inside an instruction"
+            );
         }
     }
 }
