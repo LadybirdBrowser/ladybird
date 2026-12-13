@@ -1758,11 +1758,15 @@ static void tell_extensions_of_completion(CanonicalNavigable const& navigable, C
     if (document.extensions_were_told_of_completion())
         return;
     document.set_extensions_were_told_of_completion();
-    if (document.is_initial_about_blank() && !document.has_dispatched_dom_content_loaded()) {
-        document.set_has_dispatched_dom_content_loaded();
-        ExtensionWebNavigation::initial_about_blank_did_complete(navigable);
-    } else {
-        ExtensionWebNavigation::active_document_did_complete(navigable);
+    // NB: The initial about:blank document of a frame loads only when document.open() replaced its contents, which
+    //     extensions do not see as a load, but they are told of the URL that document.open() gave it.
+    if (!document.is_initial_about_blank() || navigable.is_top_level_traversable()) {
+        if (document.is_initial_about_blank() && !document.has_dispatched_dom_content_loaded()) {
+            document.set_has_dispatched_dom_content_loaded();
+            ExtensionWebNavigation::initial_about_blank_did_complete(navigable);
+        } else {
+            ExtensionWebNavigation::active_document_did_complete(navigable);
+        }
     }
     for (auto const& update : document.take_url_updates_before_completion())
         ExtensionWebNavigation::navigation_did_commit(navigable, update.url, update.is_fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate, update.url);
@@ -1782,7 +1786,8 @@ void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocum
 {
     // NB: A document that document.open() replaced the contents of fires DOMContentLoaded again, which extensions are
     //     told of only once.
-    if (document.has_dispatched_dom_content_loaded())
+    // NB: Extensions are told of all the load of an initial about:blank document once it completes.
+    if (document.has_dispatched_dom_content_loaded() || document.is_initial_about_blank())
         return;
     document.set_has_dispatched_dom_content_loaded();
     if (&document == &active_document())
