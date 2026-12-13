@@ -199,7 +199,7 @@ pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: O
             });
         }
         BinaryOp::RightShift => {
-            // OPTIMIZATION: x >> 0 == ToInt32(x) (matches C++)
+            // OPTIMIZATION: x >> 0 == ToInt32(x)
             if let Some(ConstantValue::Number(n)) = generator.get_constant(rhs) {
                 if *n == 0.0 && n.is_sign_positive() {
                     let arith_feedback = generator.next_arith_feedback();

@@ -614,10 +614,3 @@ pub(super) fn emit_dispose_resources(
         }
     }
 }
-
-// https://tc39.es/ecma262/#sec-let-and-const-declarations-runtime-semantics-evaluation
-// UsingDeclaration : `using` BindingList `;`
-// AwaitUsingDeclaration : CoverAwaitExpressionAndAwaitUsingDeclarationHead BindingList `;`
-
-// https://tc39.es/ecma262/#sec-bindingevaluation
-// LexicalBinding : BindingIdentifier Initializer

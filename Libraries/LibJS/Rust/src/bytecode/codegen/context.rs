@@ -370,7 +370,6 @@ impl<'t> Generator<'t> {
         }
     }
 
-    /// Emit a conditional jump, with comparison fusion and constant folding.
     pub(super) fn emit_jump_if(&mut self, condition: Operand, true_target: Label, false_target: Label) {
         self.put(op::JumpIf {
             condition,
