@@ -99,9 +99,11 @@
 #include <QWheelEvent>
 #include <QWindow>
 
-#if __has_include(<QtGui/private/qkeymapper_p.h>)
+#if defined(AK_OS_MACOS) && __has_include(<QtGui/private/qkeymapper_p.h>)
 #    define LADYBIRD_QT_HAS_KEY_MAPPER
 #    include <QtGui/private/qkeymapper_p.h>
+#elif defined(AK_OS_WINDOWS)
+#    include <AK/Windows.h>
 #endif
 
 template<>
@@ -3379,6 +3381,11 @@ static Web::UIEvents::KeyCode get_unmodified_key_from_qt_key_event(QKeyEvent con
     auto modifiers = event.modifiers() & ~(Qt::KeypadModifier | Qt::GroupSwitchModifier);
     if (!combinations.isEmpty() && combinations.first().keyboardModifiers() == modifiers)
         return get_keycode_from_qt_key(combinations.first().key());
+#elif defined(AK_OS_WINDOWS)
+    // MapVirtualKeyExW sets the high bit for dead keys.
+    auto character = MapVirtualKeyExW(event.nativeVirtualKey(), MAPVK_VK_TO_CHAR, GetKeyboardLayout(0));
+    if (character && !(character & 0x80000000u))
+        return Web::UIEvents::code_point_to_key_code(character);
 #else
     (void)event;
 #endif
