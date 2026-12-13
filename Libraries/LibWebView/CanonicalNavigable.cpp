@@ -1761,9 +1761,11 @@ static void tell_extensions_of_completion(CanonicalNavigable const& navigable, C
     if (document.is_initial_about_blank() && !document.has_dispatched_dom_content_loaded()) {
         document.set_has_dispatched_dom_content_loaded();
         ExtensionWebNavigation::initial_about_blank_did_complete(navigable);
-        return;
+    } else {
+        ExtensionWebNavigation::active_document_did_complete(navigable);
     }
-    ExtensionWebNavigation::active_document_did_complete(navigable);
+    for (auto const& update : document.take_url_updates_before_completion())
+        ExtensionWebNavigation::navigation_did_commit(navigable, update.url, update.is_fragment ? ExtensionWebNavigation::Commit::Fragment : ExtensionWebNavigation::Commit::URLAndHistoryUpdate, update.url);
 }
 
 void CanonicalNavigable::document_completely_finished_loading(CanonicalDocument& document)
