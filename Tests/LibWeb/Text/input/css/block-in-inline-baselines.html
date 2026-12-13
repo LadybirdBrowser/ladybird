@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<style>
+    @font-face { font-family: Ahem; src: url("../wpt-import/fonts/Ahem.ttf"); }
+    body { font: 20px/40px Ahem; }
+    .row > * { display: inline-block; }
+    .tall { height: 23px; }
+    .hidden { overflow: hidden; }
+    #vertical { writing-mode: vertical-rl; height: 200px; }
+    #first, #last { display: flex; align-items: baseline; }
+    #last { align-items: last baseline; }
+    #cells { display: table; }
+    #cells > * { display: table-cell; vertical-align: baseline; }
+</style>
+<div class="row" id="empty"><div><a>text</a><span><div></div></span></div><span><a>text</a></span></div>
+<div class="row" id="nested"><div><a>text</a><div><span><div><div style="position: fixed"></div></div></span></div></div><span><a>text</a></span></div>
+<div class="row" id="vertical"><div><a>text</a><span><div></div></span></div><span><a>text</a></span></div>
+<div class="row" id="padding"><div><a>text</a><span style="padding-inline-end: 5px"><div></div></span></div><span><a>text</a></span></div>
+<div class="row" id="clipped"><div class="hidden"><a>text</a><span><div></div></span></div><span><a>text</a></span></div>
+<div class="row" id="block-scroll"><div><a>text</a><div class="tall hidden"></div></div><span><a>text</a></span></div>
+<div class="row" id="scroll"><div><a>text</a><span><div class="tall hidden"></div></span></div><span><a>text</a></span></div>
+<div class="row" id="first"><div><span><div class="tall"></div></span><a>text</a></div><span><a>text</a></span></div>
+<div class="row" id="last"><div><a>text</a><span><div class="tall"></div></span></div><span><a>text</a></span></div>
+<div class="row" id="cells"><div><span><div class="tall"></div></span><a>text</a></div><span><a>text</a></span></div>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        await document.fonts.ready;
+        for (const row of document.querySelectorAll(".row")) {
+            const [first, second] = row.querySelectorAll("a");
+            const edge = row.id === "vertical" ? "left" : "top";
+            println(`${row.id}: ${second.getBoundingClientRect()[edge] - first.getBoundingClientRect()[edge]}`);
+        }
+    });
+</script>

@@ -81,7 +81,7 @@ pub(crate) struct BlockLevelBoxOnLine {
     /// The sizes and box sides of the box.
     pub(crate) cells: used_values::RootInputCells,
     /// The baselines the box gives the line.
-    pub(crate) baselines: formatting_context::LineBaselines,
+    pub(crate) baselines: formatting_context::DerivedBaselines,
 }
 
 struct BidiFragmentPlacement {
