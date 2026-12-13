@@ -3780,41 +3780,31 @@ impl Generator<'_> {
         self.release_temporaries_from(object.index() + 1);
     }
 
-    /// A method of the kind `kind` with a computed key, with the function, the key and the object on top of the stack.
-    pub(super) fn object_computed_method(&mut self, kind: libjs_abi::PutKind, prefix: FunctionNamePrefix) {
-        let (value, _) = self.pop_operand();
-        let (key, _) = self.pop_operand();
-        let object = self.context.stream.values.last().expect("an object is being built").a;
-        self.put(op::SetFunctionName {
-            function: value,
-            name: key,
-            prefix: prefix as u8,
-        });
-        emit_put_by_value(self, object, key, value, kind);
-        self.release_temporaries_from(object.index() + 1);
-    }
-
     /// The object that is being built, below `distance` values on top of the stack.
     pub(super) fn object_below(&self, distance: usize) -> Operand {
         let values = &self.context.stream.values;
         values[values.len() - 1 - distance].a
     }
 
-    /// `[key]: value`, with the value, the key and the object on top of the stack. An anonymous function takes the key
-    /// as its name, if `value_is_anonymous_function`.
-    pub(super) fn object_computed_property(&mut self, value_is_anonymous_function: bool) {
+    /// The value, computed key and object are on the stack. Methods and anonymous functions take their name from the key.
+    pub(super) fn object_computed_property(&mut self, kind: libjs_abi::PutKind, set_function_name: bool) {
         let (value, _) = self.pop_operand();
         let (key, _) = self.pop_operand();
-        if value_is_anonymous_function {
+        if set_function_name {
+            let prefix = match kind {
+                libjs_abi::PutKind::Getter => FunctionNamePrefix::Get,
+                libjs_abi::PutKind::Setter => FunctionNamePrefix::Set,
+                _ => FunctionNamePrefix::None,
+            };
             self.put(op::SetFunctionName {
                 function: value,
                 name: key,
-                prefix: FunctionNamePrefix::None as u8,
+                prefix: prefix as u8,
             });
         }
-        let object = *self.context.stream.values.last().expect("an object is being built");
-        emit_put_by_value(self, object.a, key, value, libjs_abi::PutKind::Own);
-        self.release_temporaries_from(object.a.index() + 1);
+        let object = self.object_below(0);
+        emit_put_by_value(self, object, key, value, kind);
+        self.release_temporaries_from(object.index() + 1);
     }
 
     /// The key on top of the stack is a computed one.
