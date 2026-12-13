@@ -476,6 +476,22 @@ void PaintingSurface::flush()
         impl().on_flush(*this);
 }
 
+void PaintingSurface::flush_and_submit()
+{
+    if (auto context = skia_backend_context())
+        context->flush_and_submit(*this);
+    flush();
+}
+
+void PaintingSurface::flush_and_submit_async(Function<void()>&& did_finish)
+{
+    if (auto context = skia_backend_context())
+        context->flush_and_submit_async(*this, move(did_finish));
+    else
+        did_finish();
+    flush();
+}
+
 void PaintingSurface::ref() const
 {
     Compositor::RustFFI::compositor_painting_surface_retain(this);

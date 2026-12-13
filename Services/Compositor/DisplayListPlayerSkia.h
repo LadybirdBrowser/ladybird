@@ -57,9 +57,6 @@ public:
     Compositing::RustFFI::FfiRasterPainter begin_painting(Gfx::PaintingSurface&, DrawnFonts const&, DrawnImageFrames const*, DisplayListRasterCache&, OwnedCanvasSurfaces const*, CurrentVideoFrame, bool allows_lcd_text = false, float gain_map_headroom = 1.f);
     void end_painting();
 
-    static void flush(Gfx::PaintingSurface&);
-    static void flush_async(Gfx::PaintingSurface&, Function<void()>&&);
-
 private:
     struct PainterCallbacks;
 

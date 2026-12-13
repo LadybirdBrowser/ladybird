@@ -237,22 +237,6 @@ static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
         matrix[3, 3]);
 }
 
-void DisplayListPlayerSkia::flush(Gfx::PaintingSurface& surface)
-{
-    if (auto context = surface.skia_backend_context())
-        context->flush_and_submit(surface);
-    surface.flush();
-}
-
-void DisplayListPlayerSkia::flush_async(Gfx::PaintingSurface& surface, Function<void()>&& callback)
-{
-    if (auto context = surface.skia_backend_context())
-        context->flush_and_submit_async(surface, move(callback));
-    else
-        callback();
-    surface.flush();
-}
-
 static bool rect_is_pixel_aligned(SkRect const& rect)
 {
     return rect.left() == roundf(rect.left()) && rect.top() == roundf(rect.top()) && rect.right() == roundf(rect.right()) && rect.bottom() == roundf(rect.bottom());

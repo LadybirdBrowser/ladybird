@@ -1320,7 +1320,7 @@ void CompositorState::finish_staged_rasterization(WebContentClientId client, u64
         return;
     if (auto& player = (*rasterization)->player) {
         player->end_painting();
-        DisplayListPlayerSkia::flush(*(*rasterization)->target_surface);
+        (*rasterization)->target_surface->flush_and_submit();
     }
 }
 
@@ -1502,7 +1502,7 @@ u64 CompositorState::submit_frame(Gfx::PaintingSurface* surface)
     // A flush that finds no GPU work to submit, with none submitted before still in flight, finishes before it returns.
     m_frame_being_submitted = token;
     if (surface)
-        DisplayListPlayerSkia::flush_async(*surface, move(did_finish));
+        surface->flush_and_submit_async(move(did_finish));
     else if (m_skia_backend_context)
         m_skia_backend_context->flush_and_submit_async(move(did_finish));
     else
@@ -1743,7 +1743,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             // Only tiles are drawn filtered.
             Gfx::draw_tile_image_rect(canvas_of(target), *image, Gfx::to_skia_rect(source_rect), Gfx::to_skia_rect(target_rect), sampling == RustFFI::SurfaceSampling::Linear, paint);
             return true; },
-        .flush_surface = [](Gfx::PaintingSurface const* surface) { DisplayListPlayerSkia::flush(mutable_surface(surface)); },
+        .flush_surface = [](Gfx::PaintingSurface const* surface) { mutable_surface(surface).flush_and_submit(); },
         .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), resources, allows_lcd_text, gain_map_headroom); },
         .end_painting = [](void* host) { state_of(host).end_painting(); },
         .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store); },
