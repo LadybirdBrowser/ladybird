@@ -49,7 +49,6 @@ use libjs_abi::FunctionNamePrefix;
 
 use super::bindings::*;
 use super::context::Generator;
-use super::context::changes_environment_state;
 use super::emitter::AssembledBytecode;
 use super::emitter::BlockEncoder;
 use super::emitter::FIRST_WIDE_SLOT;
@@ -970,9 +969,6 @@ impl Generator<'_> {
 
     #[inline(always)]
     fn put_watching<I: TypedInstruction>(&mut self, instruction: I, watched: Operand) -> u32 {
-        if changes_environment_state(I::OPCODE) {
-            self.note_environment_change(&instruction.to_instruction());
-        }
         if self.context.stream.current.dead {
             return UNBOUND;
         }
