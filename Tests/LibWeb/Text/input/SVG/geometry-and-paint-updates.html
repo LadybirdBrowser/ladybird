@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg width="200" height="100">
+    <g color="blue" stop-color="red">
+        <rect x="1" y="2" width="10" height="20"/>
+        <circle cx="10" cy="20" r="5"/>
+        <path d="M0 0 H10"/>
+    </g>
+</svg>
+<script>
+    test(() => {
+        const rect = document.querySelector("rect");
+        const circle = document.querySelector("circle");
+        const path = document.querySelector("path");
+
+        function report() {
+            const box = rect.getBBox();
+            const style = getComputedStyle(rect);
+            const bounds = circle.getBBox();
+            println([box.x, box.y, style.stopColor, style.vectorEffect, bounds.x, bounds.y, bounds.width, path.getTotalLength()].join(" "));
+        }
+
+        report();
+        rect.setAttribute("x", "15%");
+        rect.setAttribute("y", "6");
+        circle.setAttribute("cx", "30");
+        circle.setAttribute("cy", "40");
+        circle.setAttribute("r", "7");
+        path.setAttribute("d", "M0 0 V24");
+        report();
+
+        rect.setAttribute("x", "11");
+        rect.setAttribute("stop-color", "inherit");
+        rect.setAttribute("vector-effect", "non-scaling-stroke");
+        report();
+        rect.setAttribute("stop-color", "currentColor");
+        rect.setAttribute("y", "8");
+        report();
+        rect.removeAttribute("stop-color");
+        rect.removeAttribute("vector-effect");
+        rect.removeAttribute("x");
+        report();
+    });
+</script>
