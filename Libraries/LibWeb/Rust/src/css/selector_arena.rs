@@ -2508,6 +2508,14 @@ impl SelectorArena {
             ends.push(index_u32(end));
             start = end;
         }
+        let mut ranks = Vec::with_capacity(words);
+        let mut before = 0;
+        for &word in &starts {
+            ranks.push(before);
+            before += word.count_ones();
+        }
+        self.compound_starts = starts.into_boxed_slice();
+        self.compound_ranks = ranks.into_boxed_slice();
         let mut shapes: crate::css::style::fast_hash::FastMap<CompoundShapeKey, u32> = Default::default();
         let mut blooms = Vec::with_capacity(ends.len());
         let mut compound_shapes = Vec::with_capacity(ends.len());
@@ -2515,25 +2523,17 @@ impl SelectorArena {
         for end in ends {
             let end = end as usize;
             compound_shapes.push(self.compound_shape(start..end, &mut shapes));
-            blooms.push(self.compound_bloom(start..end));
+            blooms.push(self.compound_bloom(start..end, &blooms));
             start = end;
-        }
-        let mut ranks = Vec::with_capacity(words);
-        let mut before = 0;
-        for &word in &starts {
-            ranks.push(before);
-            before += word.count_ones();
         }
         self.compound_blooms = blooms.into_boxed_slice();
         self.compound_shapes = compound_shapes.into_boxed_slice();
-        self.compound_starts = starts.into_boxed_slice();
-        self.compound_ranks = ranks.into_boxed_slice();
     }
 
     /// The dispatch bloom bits of the ids, classes, types and attributes written in ASCII lowercase and states the
     /// compound of `components` tests: what an element has to carry to match it, which a walk up across a descendant
     /// combinator rejects ancestors on and a bucket's candidates are rejected on.
-    fn compound_bloom(&self, components: std::ops::Range<usize>) -> u64 {
+    fn compound_bloom(&self, components: std::ops::Range<usize>, earlier: &[u64]) -> u64 {
         use crate::css::style::index::{DispatchKey, dispatch_bloom_bit};
         self.components[components]
             .iter()
@@ -2561,6 +2561,25 @@ impl SelectorArena {
                         return bloom | crate::css::style::index::attribute_value_bloom(name, Some(value));
                     }
                     bloom
+                }
+                ComponentKind::Nesting if component.bits.pseudo() == NESTING_RULE => {
+                    // A nested rule's `&` requires all the keys of its parent if that rule has a single
+                    // compound and no alternatives. Its Bloom is already available in sheet order.
+                    let start = self.rule_lists[component.data as usize].0;
+                    let last = self.components[self.compound_end(start as usize) - 1].bits;
+                    if last.relation() != Relation::Leftmost || !last.has(LAST_IN_LIST) {
+                        return bloom;
+                    }
+                    let parent = Selector {
+                        arena: self,
+                        at: ComponentOffset(start),
+                    };
+                    bloom
+                        | parent
+                            .compound_index()
+                            .and_then(|i| earlier.get(i))
+                            .copied()
+                            .unwrap_or(0)
                 }
                 ComponentKind::PseudoClass => {
                     match crate::css::style::component_matching::state_tested_by(pseudo_class_from_ffi(

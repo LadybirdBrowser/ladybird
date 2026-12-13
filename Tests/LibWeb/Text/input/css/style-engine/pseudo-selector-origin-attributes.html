@@ -5,6 +5,9 @@
     .row[data-state="on" i], .other {
         &::after { content: "nested" }
     }
+    .row[data-state="on" i] {
+        &::after { content: "single" }
+    }
 </style>
 <div class="row" data-state="ON"></div>
 <script>

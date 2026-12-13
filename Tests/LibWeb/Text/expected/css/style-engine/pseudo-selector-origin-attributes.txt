@@ -1,4 +1,4 @@
-"direct" "nested"
+"direct" "single"
 none none
 none "nested"
-"direct" "nested"
+"direct" "single"
