@@ -80,7 +80,7 @@ if (NOT WIN32)
     set(rust_workspace_test_command
         "${CMAKE_COMMAND}" -E env
             ${rust_test_env}
-            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/build"
+            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/workspace-tests"
             "RUST_ECHO_SERVER_ENDPOINT=${CMAKE_CURRENT_BINARY_DIR}/LibIPC/RustEchoServerEndpoint.rs"
             "${RUST_CARGO}" test --workspace
                 --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"
@@ -94,7 +94,7 @@ if (NOT WIN32)
     set(wasm_engine_test_command
         "${CMAKE_COMMAND}" -E env
             ${rust_test_env}
-            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/build"
+            "CARGO_TARGET_DIR=${CMAKE_BINARY_DIR}/cargo/workspace-tests"
             "${RUST_CARGO}" test
                 --manifest-path "${LADYBIRD_SOURCE_DIR}/Cargo.toml"
                 --target "${RUST_TARGET_TRIPLE}"
@@ -123,7 +123,7 @@ if (NOT WIN32)
             "${Python3_EXECUTABLE}" "${rust_tests_merge_depfiles}"
             --output "${rust_tests_depfile}"
             --stamp "${rust_tests_stamp}"
-            --target "${CMAKE_BINARY_DIR}/cargo/build/${RUST_TARGET_TRIPLE}/debug"
+            --target "${CMAKE_BINARY_DIR}/cargo/workspace-tests/${RUST_TARGET_TRIPLE}/debug"
             --target "${CMAKE_BINARY_DIR}/cargo/flap-tests/${RUST_TARGET_TRIPLE}/debug"
         COMMAND ${CMAKE_COMMAND} -E touch "${rust_tests_stamp}"
         DEPENDS
@@ -137,7 +137,6 @@ if (NOT WIN32)
         OUTPUT "${rust_tests_stamp}"
         WORKING_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
         COMMENT "Building Rust test binaries"
-        JOB_POOL cargo
         COMMAND_EXPAND_LISTS
     )
     add_custom_target(rust-tests ALL DEPENDS "${rust_tests_stamp}")
