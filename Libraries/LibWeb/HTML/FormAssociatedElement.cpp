@@ -741,6 +741,8 @@ void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI:
             return CSS::PseudoElement::SliderFill;
         case DOM::RustFFI::ShadowHostPseudoElement::SliderThumb:
             return CSS::PseudoElement::SliderThumb;
+        case DOM::RustFFI::ShadowHostPseudoElement::FileSelectorButton:
+            return CSS::PseudoElement::FileSelectorButton;
         }
         VERIFY_NOT_REACHED();
     }();

@@ -3541,6 +3541,11 @@ public:
         HTML::fire_formdata_event(as<HTML::HTMLFormElement>(*form), *static_cast<XHR::FormData*>(form_data));
     }
 
+    static size_t selected_file_count(Node* input)
+    {
+        return as<HTML::HTMLInputElement>(*input).files()->length();
+    }
+
     static void selected_files(Node* input, void* context, void (*on_file)(void*, void*))
     {
         auto const& files = *as<HTML::HTMLInputElement>(*input).files();
@@ -4628,6 +4633,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .form_step = RustDOMHooks::form_step,
         .form_string = RustDOMHooks::form_string,
         .fire_formdata_event = RustDOMHooks::fire_formdata_event,
+        .selected_file_count = RustDOMHooks::selected_file_count,
         .selected_files = RustDOMHooks::selected_files,
         .face_submission_value = RustDOMHooks::face_submission_value,
         .choose_a_navigable_for_form = RustDOMHooks::choose_a_navigable_for_form,

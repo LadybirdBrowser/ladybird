@@ -116,6 +116,10 @@ private:
         bool can_be_shared;
     };
     static_assert(sizeof(Facts) == DOM::RustFFI::SHARED_RESOURCE_REQUEST_FACTS_SIZE);
+    // NB: libweb_rust reads whether the request of an image button is pending, see Rust/src/html/image_provider.rs.
+    static_assert(offsetof(Facts, state) == DOM::RustFFI::SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET);
+    static_assert(to_underlying(State::New) == DOM::RustFFI::SHARED_RESOURCE_REQUEST_STATE_NEW);
+    static_assert(to_underlying(State::Fetching) == DOM::RustFFI::SHARED_RESOURCE_REQUEST_STATE_FETCHING);
 
     Facts const& facts() const { return *reinterpret_cast<Facts const*>(reinterpret_cast<u8 const*>(this) + DOM::RustFFI::SHARED_RESOURCE_REQUEST_FACTS_OFFSET); }
     DOM::Document& document() const { return facts().document; }

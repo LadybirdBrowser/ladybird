@@ -156,11 +156,11 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
         visitor.visit(parts.slider_thumb_container);
         visitor.visit(parts.slider_thumb);
         visitor.visit(parts.slider_ticks_element);
-        visitor.visit(state->image_button_alt_text_node);
+        visitor.visit(parts.image_button_alt_text_node);
         visitor.visit(state->resource_request());
         visitor.visit(parts.color_well_element);
-        visitor.visit(state->file_button);
-        visitor.visit(state->file_label);
+        visitor.visit(parts.file_button);
+        visitor.visit(parts.file_label);
         visitor.visit(state->selected_files);
         visitor.visit(parts.search_clear_button);
         visitor.visit(parts.up_button_element);
@@ -215,7 +215,7 @@ CSS::ElementBoxKind HTMLInputElement::box_kind() const
     // NOTE: Image inputs are `appearance: none` per the default UA style, but they still need an image box, or no
     //       image will get loaded.
     case TypeAttributeState::ImageButton:
-        if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
+        if (DOM::RustFFI::rust_html_input_image_button_shows_alternative_text(this))
             return CSS::ElementBoxKind::FromDisplay;
         return CSS::ElementBoxKind::Image;
     case TypeAttributeState::SubmitButton:
@@ -311,7 +311,7 @@ void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
 
     // 2. Replace the element's selected files with the given value.
     ensure_type_specific_state().selected_files = files;
-    update_file_input_shadow_tree();
+    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateFileInputShadowTree, false);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-accept
@@ -529,7 +529,7 @@ void HTMLInputElement::did_select_files(Span<SelectedFile> selected_files, Multi
         state.selected_files = files;
     }
 
-    update_file_input_shadow_tree();
+    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateFileInputShadowTree, false);
 
     // 2. Fire an event named input at the input element, with the bubbles and composed attributes initialized to true.
     dispatch_event(create_event_for_element(*this, HTML::EventNames::input, { .bubbles = true, .composed = true }));
@@ -549,18 +549,17 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
     switch (step) {
     case DOM::RustFFI::InputStep::ValueParsesAsAURL:
         return DOMURL::parse(m_text_control_core.value.utf16_view()).has_value();
-    case DOM::RustFFI::InputStep::CreateShadowTree:
-        if (type_state() == TypeAttributeState::FileUpload)
-            create_file_input_shadow_tree();
-        else if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
-            create_image_button_alt_text_shadow_tree();
+    case DOM::RustFFI::InputStep::RemoveShadowRoot:
+        set_shadow_root(nullptr);
         return false;
-    case DOM::RustFFI::InputStep::UpdateShadowTree:
-        if (type_state() == TypeAttributeState::FileUpload)
-            update_file_input_shadow_tree();
-        else
-            update_image_button_alt_text_shadow_tree();
+    case DOM::RustFFI::InputStep::RecordBoxKind:
+        CSS::record_element_box_kind(*this);
         return false;
+    case DOM::RustFFI::InputStep::RecordReplacedContentInput:
+        CSS::record_element_replaced_content_input(*this);
+        return false;
+    case DOM::RustFFI::InputStep::InstalledStyleNeedsShadowTree:
+        return installed_style_needs_shadow_tree();
     case DOM::RustFFI::InputStep::EnsureTextInputParts:
         if (!m_text_input_parts)
             m_text_input_parts = make<TextInputParts>();
@@ -641,7 +640,6 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
     case DOM::RustFFI::InputStep::ClearSelectedFiles:
         if (auto* state = m_type_specific_state.ptr())
             state->selected_files = nullptr;
-        update_file_input_shadow_tree();
         return false;
     case DOM::RustFFI::InputStep::ForgetUndoHistory:
         if (document().has_editing_history())
@@ -678,6 +676,10 @@ Utf16String HTMLInputElement::input_string(DOM::RustFFI::InputString string)
         if (auto const* state = m_type_specific_state.ptr(); state && state->selected_files && state->selected_files->item(0))
             return Utf16String::formatted("C:\\fakepath\\{}", state->selected_files->item(0)->name());
         return {};
+    case DOM::RustFFI::InputString::FirstSelectedFileName:
+        if (auto const* state = m_type_specific_state.ptr(); state && state->selected_files && state->selected_files->item(0))
+            return state->selected_files->item(0)->name();
+        return {};
     }
     VERIFY_NOT_REACHED();
 }
@@ -698,137 +700,6 @@ bool HTMLInputElement::shows_placeholder() const
     if (!has_type_fact(DOM::RustFFI::INPUT_FACT_PLACEHOLDER_APPLIES))
         return false;
     return has_attribute(HTML::AttributeNames::placeholder);
-}
-
-void HTMLInputElement::create_image_button_alt_text_shadow_tree()
-{
-    VERIFY(!shadow_root());
-
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    auto wrapper = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as
-    // ordinary phrasing content.
-    wrapper->set_attribute_value(HTML::AttributeNames::style, "display: inline; unicode-bidi: normal;"_utf16);
-    auto& state = ensure_type_specific_state();
-    state.image_button_alt_text_node = DOM::Text::create(document(), image_button_alternative_text());
-    MUST(wrapper->append_child(*state.image_button_alt_text_node));
-    MUST(shadow_root->append_child(*wrapper));
-}
-
-// https://html.spec.whatwg.org/multipage/rendering.html#images-3
-// [...] a button whose content is the element's alternative text.
-// INTEROP: Without an alt attribute, other engines fall back to the value attribute, most of them to the title attribute
-//          before it, and then to a "Submit" label, so that an image button without an image still renders as a button.
-Utf16String HTMLInputElement::image_button_alternative_text() const
-{
-    for (auto const& name : { HTML::AttributeNames::alt, HTML::AttributeNames::title, HTML::AttributeNames::value }) {
-        if (auto value = attribute(name); value.has_value())
-            return *value;
-    }
-    return "Submit"_utf16;
-}
-
-void HTMLInputElement::remove_image_button_alt_text_shadow_tree()
-{
-    auto* state = m_type_specific_state.ptr();
-    if (!state || !state->image_button_alt_text_node)
-        return;
-
-    set_shadow_root(nullptr);
-    state->image_button_alt_text_node = nullptr;
-}
-
-void HTMLInputElement::update_image_button_alt_text_shadow_tree()
-{
-    // Whether an image button renders as its alternative text decides which box it asks for.
-    CSS::record_element_box_kind(*this);
-
-    if (!shadow_root() && !installed_style_needs_shadow_tree())
-        return;
-
-    auto alt_text = image_button_alternative_text();
-    if (type_state() != TypeAttributeState::ImageButton || !image_button_renders_as_alt_text() || alt_text.is_empty()) {
-        remove_image_button_alt_text_shadow_tree();
-        return;
-    }
-
-    auto* state = m_type_specific_state.ptr();
-    if (!state || !state->image_button_alt_text_node) {
-        create_image_button_alt_text_shadow_tree();
-        return;
-    }
-
-    state->image_button_alt_text_node->set_data(alt_text);
-}
-
-void HTMLInputElement::create_file_input_shadow_tree()
-{
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    auto& state = ensure_type_specific_state();
-    state.file_button = DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    MUST(shadow_root->append_child(*state.file_button));
-    state.file_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::FileSelectorButton);
-
-    state.file_label = DOM::create_element(document(), HTML::TagNames::label, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    state.file_label->set_attribute_value(HTML::AttributeNames::style, "padding-left: 4px;"_utf16);
-
-    auto on_button_click_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-        self.show_the_picker_if_applicable();
-    }));
-    state.file_button->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(on_button_click_callback), {});
-
-    update_file_input_shadow_tree();
-
-    MUST(shadow_root->append_child(*state.file_label));
-}
-
-// NB: A file name can hold line breaks, which would start new lines in the label that shows it on one line. The label
-//     shows one space for each, or for a CR LF pair, while the file keeps its name.
-static Utf16String file_name_for_label(Utf16String const& name)
-{
-    static constexpr Array<u32, 7> line_breaks { '\n', '\v', '\f', '\r', 0x85, 0x2028, 0x2029 };
-    auto view = name.utf16_view();
-    if (!view.contains_any_of(line_breaks))
-        return name;
-
-    Utf16StringBuilder builder(view.length_in_code_units());
-    u32 previous_code_point = 0;
-    for (auto code_point : view) {
-        if (code_point == '\n' && previous_code_point == '\r') {
-            previous_code_point = code_point;
-            continue;
-        }
-        builder.append_code_point(line_breaks.contains_slow(code_point) ? ' ' : code_point);
-        previous_code_point = code_point;
-    }
-    return builder.to_string();
-}
-
-void HTMLInputElement::update_file_input_shadow_tree()
-{
-    auto* state = m_type_specific_state.ptr();
-    if (!state || !state->file_button || !state->file_label)
-        return;
-
-    auto files_label = has_attribute(HTML::AttributeNames::multiple) ? "files"sv : "file"sv;
-    state->file_button->string_replace_all(Utf16String::formatted("Select {}...", files_label));
-
-    if (state->selected_files && state->selected_files->length() > 0) {
-        if (state->selected_files->length() == 1)
-            state->file_label->string_replace_all(file_name_for_label(state->selected_files->item(0)->name()));
-        else
-            state->file_label->string_replace_all(Utf16String::formatted("{} files selected.", state->selected_files->length()));
-    } else {
-        state->file_label->string_replace_all(Utf16String::formatted("No {} selected.", files_label));
-    }
-
-    CSS::record_element_replaced_content_input(*this);
 }
 
 static Optional<double> slider_fraction_at_position(DOM::Element& track, DOM::Element& thumb, CSSPixelPoint viewport_position)
@@ -974,8 +845,6 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
     m_text_node = nullptr;
     m_text_input_parts = nullptr;
-    if (auto* state = m_type_specific_state.ptr())
-        state->image_button_alt_text_node = nullptr;
     return should_materialize_shadow_tree;
 }
 
@@ -1053,7 +922,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
             }));
 
             self.m_type_specific_state->load_event_delayer.clear();
-            self.update_image_button_alt_text_shadow_tree();
+            DOM::RustFFI::rust_html_input_shadow_tree_step(&self, DOM::RustFFI::InputShadowTreeStep::UpdateImageButtonAltTextShadowTree, false);
             self.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementSrcAttribute);
         }),
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
@@ -1070,7 +939,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
 
             // NB: The element may have been rendering as blank space while the load was pending;
             //     now that the load failed it renders its alt text instead.
-            self.update_image_button_alt_text_shadow_tree();
+            DOM::RustFFI::rust_html_input_shadow_tree_step(&self, DOM::RustFFI::InputShadowTreeStep::UpdateImageButtonAltTextShadowTree, false);
             self.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLInputElementSrcAttribute);
         }),
         GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self) {
@@ -1080,7 +949,7 @@ WebIDL::ExceptionOr<void> HTMLInputElement::handle_src_attribute(Utf16View value
     if (state.resource_request()->needs_fetching()) {
         state.resource_request()->fetch_resource(request);
     }
-    update_image_button_alt_text_shadow_tree();
+    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateImageButtonAltTextShadowTree, false);
 
     return {};
 }
@@ -1189,16 +1058,6 @@ GC::Ptr<DecodedImageData> HTMLInputElement::image_data() const
     if (auto const* state = m_type_specific_state.ptr(); state && state->resource_request())
         return state->resource_request()->image_data();
     return nullptr;
-}
-
-bool HTMLInputElement::is_image_pending() const
-{
-    // NB: A freshly created request that has not started fetching yet counts as pending too.
-    auto const* state = m_type_specific_state.ptr();
-    if (!state)
-        return false;
-    auto request = state->resource_request();
-    return request && (request->needs_fetching() || request->is_fetching());
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#dom-tabindex

@@ -363,6 +363,7 @@ pub(crate) enum CreatedElementName {
     Li,
     Span,
     Button,
+    Label,
 }
 
 /// The result of creating an element given the node document `document`, and the local name and the namespace of `name`.
@@ -391,6 +392,7 @@ pub(crate) fn create_html_element(
         CreatedElementName::Li => ("li", &namespace::HTML),
         CreatedElementName::Span => ("span", &namespace::HTML),
         CreatedElementName::Button => ("button", &namespace::HTML),
+        CreatedElementName::Label => ("label", &namespace::HTML),
     };
     with_qualified_name(
         main_thread,
