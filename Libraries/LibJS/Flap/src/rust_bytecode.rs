@@ -222,17 +222,33 @@ pub fn generate_instruction_length_from_bytes(
         "/// Works out the size of variable-length instructions from their count; for fixed-"
     )?;
     writeln!(w, "/// length instructions, returns the statically-known size.")?;
+    writeln!(w, "#[inline]")?;
     writeln!(
         w,
         "pub fn instruction_length_from_bytes(opcode: u8, bytes: &[u8], at: usize) -> Result<usize, {error}> {{"
     )?;
+    // Bytecode walks need only the size of each instruction. Keep the common case a table lookup,
+    // leaving variable-length instructions and invalid opcodes to the decoder below.
+    let mut lengths = [0u8; 256];
+    for (i, op) in ops.iter().enumerate() {
+        if let Some(size) = op.layout.size {
+            lengths[i] = u8::try_from(size)?;
+        }
+    }
+    writeln!(w, "    const LENGTHS: [u8; 256] = {lengths:?};")?;
+    writeln!(w, "    let length = LENGTHS[usize::from(opcode)];")?;
+    writeln!(w, "    if length != 0 {{ return Ok(usize::from(length)); }}")?;
+    writeln!(w, "    variable_instruction_length(opcode, bytes, at)")?;
+    writeln!(w, "}}")?;
+    writeln!(w)?;
+    writeln!(
+        w,
+        "fn variable_instruction_length(opcode: u8, bytes: &[u8], at: usize) -> Result<usize, {error}> {{"
+    )?;
     writeln!(w, "    match opcode {{")?;
 
     for (i, op) in ops.iter().enumerate() {
-        if let Some(final_size) = op.layout.size {
-            let op_name = &op.name;
-            writeln!(w, "        {i} => Ok({final_size}), // {op_name}")?;
-        } else {
+        if op.layout.size.is_none() {
             let minimum_length = op.layout.minimum_size;
             let array = op.array.as_ref().expect("variable op missing array metadata");
             let count_offset = op.layout.field_offsets[&op.fields[array.count_field_index].name];
