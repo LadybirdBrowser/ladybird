@@ -31,6 +31,7 @@ use crate::editing::deletion::backspace_start;
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
+use crate::html::autocomplete::credential_type_is_webauthn;
 use crate::html::input_shadow_tree;
 use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
@@ -72,13 +73,60 @@ fn user_typed_in_web_authentication_field(main_thread: &mut MainThread<'_>, cont
     if text_control_core(&control).has(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS) {
         return;
     }
+    user_interacted_with_web_authentication_field(main_thread, control);
+}
+
+/// https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
+/// Says to the page that the user interacted with `control`, an input or textarea element, where it has the "webauthn"
+/// token. NB: The browser process holds the request with conditional mediation, if the document has one, and offers
+/// the credentials for it when the user interacts with a form control that has the "webauthn" token.
+pub(crate) fn user_interacted_with_web_authentication_field(main_thread: &mut MainThread<'_>, control: NodeRef) {
+    text_control_core(&control).set(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, true);
+    if !credential_type_is_webauthn(main_thread, control) {
+        return;
+    }
     hooks::text_control_step(
         main_thread,
         control,
-        TextControlStep::UserInteractedWithWebAuthenticationField,
+        TextControlStep::DidFocusWebAuthenticationField,
         false,
         SelectionSource::Ui,
     );
+}
+
+/// Notes that `control`, an input or textarea element, got the focus, which the user gave with the pointer or the
+/// keyboard where `given_by_user` holds, for C++.
+///
+/// # Safety
+///
+/// The element must be a live input or textarea element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_web_authentication_field_received_focus(control: &NodeCell, given_by_user: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
+    text_control_core(&control).set(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS, false);
+    // NB: Only on focus that the user gave with the pointer or the keyboard. A page can focus a control in many ways
+    //     without the user, such as with autofocus, with a fragment or with the activation of a label.
+    if given_by_user {
+        user_interacted_with_web_authentication_field(&mut main_thread, control);
+    }
+}
+
+/// Notes that a request with conditional mediation started while `control`, an input or textarea element, has the
+/// focus, for C++.
+///
+/// # Safety
+///
+/// The element must be a live input or textarea element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_conditional_web_authentication_request_started(control: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, control) = unsafe { main_thread_and_node(control) };
+    // NB: A page can start its request when the user is already in the control, such as from the focus event. The
+    //     browser process heard of the focus before it had a request to offer credentials for, so it hears again.
+    if text_control_core(&control).has(TEXT_CONTROL_USER_INTERACTED_SINCE_FOCUS) {
+        user_interacted_with_web_authentication_field(&mut main_thread, control);
+    }
 }
 
 /// Inserts `data` in place of the selection of `control`, as the user does, with the input type `input_type`.

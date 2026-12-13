@@ -3925,9 +3925,6 @@ public:
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::Focus, node, other);
             CSS::Invalidation::invalidate_style_after_pseudo_class_state_change(CSS::PseudoClass::FocusVisible, node, other);
             return;
-        case RustFFI::FocusAction::UserInteractedWithWebAuthenticationField:
-            as<HTML::FormAssociatedTextControlElement>(*node).user_interacted_with_web_authentication_field();
-            return;
         }
         VERIFY_NOT_REACHED();
     }

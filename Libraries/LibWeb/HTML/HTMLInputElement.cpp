@@ -681,7 +681,8 @@ void HTMLInputElement::set_slider_value_from_user(double number, CommitChange co
 
 void HTMLInputElement::did_receive_focus()
 {
-    web_authentication_field_received_focus(document().last_focus_trigger());
+    auto focus_trigger = document().last_focus_trigger();
+    DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == FocusTrigger::Click || focus_trigger == FocusTrigger::Key);
 
     if (has_date_picker())
         DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, true, document().last_focus_trigger() == FocusTrigger::Click);

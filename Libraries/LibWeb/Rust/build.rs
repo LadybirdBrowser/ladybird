@@ -3303,7 +3303,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/html/press_targets.rs"),
             manifest_dir.join("src/html/mouse_selection.rs"),
             manifest_dir.join("src/html/key_input.rs"),
-            manifest_dir.join("src/html/autocomplete.rs"),
             manifest_dir.join("src/html/available_images.rs"),
             manifest_dir.join("src/html/bitmap_image.rs"),
             manifest_dir.join("src/html/decoded_image.rs"),
