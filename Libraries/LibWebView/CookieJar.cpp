@@ -620,6 +620,9 @@ void CookieJar::dump_cookies()
 
 Vector<HTTP::Cookie::Cookie> CookieJar::get_all_cookies()
 {
+    // NB: Purging first tells of the cookies that expired since the last purge, as a jar in memory has no purge timer.
+    m_transient_storage.purge_expired_cookies();
+
     Vector<HTTP::Cookie::Cookie> cookies;
     cookies.ensure_capacity(m_transient_storage.size());
 
