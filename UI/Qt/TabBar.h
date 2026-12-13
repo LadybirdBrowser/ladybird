@@ -393,6 +393,8 @@ public:
 signals:
     void current_tab_changed(int index);
     void tab_close_requested(int index);
+    // A tab was added to the tab strip or taken out of it.
+    void tabs_changed();
 
 protected:
     virtual void dragEnterEvent(QDragEnterEvent*) override;

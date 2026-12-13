@@ -1138,12 +1138,16 @@ void TabBar::tabInserted(int index)
 {
     QTabBar::tabInserted(index);
     update_capture_indicators();
+    if (m_tab_widget)
+        emit m_tab_widget->tabs_changed();
 }
 
 void TabBar::tabRemoved(int index)
 {
     QTabBar::tabRemoved(index);
     update_capture_indicators();
+    if (m_tab_widget)
+        emit m_tab_widget->tabs_changed();
 }
 
 void TabBar::tabLayoutChange()
