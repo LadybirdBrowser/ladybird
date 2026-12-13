@@ -8,7 +8,6 @@
 #include <LibWeb/DOM/DocumentFragment.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
-#include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/XML/XMLParser.h>
@@ -21,7 +20,6 @@ bool web_html_insertion_parse_xml_fragment(DOM::RustFFI::HookException*, DOM::No
 bool web_html_insertion_node_document_is_xml_document(DOM::Node*);
 bool web_html_insertion_create_body_element(DOM::RustFFI::HookException*, DOM::Node* node, DOM::Element** result);
 void web_html_insertion_insert(DOM::Node* parent, DOM::Node* node, DOM::Node* child);
-bool web_html_insertion_replace_all_with_fast_parsed_html(DOM::Element*, FlatPtr markup);
 }
 
 using HTMLInsertionTarget = Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>>;
@@ -66,19 +64,6 @@ bool web_html_insertion_create_body_element(DOM::RustFFI::HookException* excepti
 void web_html_insertion_insert(DOM::Node* parent, DOM::Node* node, DOM::Node* child)
 {
     parent->insert_before(*node, child);
-}
-
-// OPTIMIZATION: Markup the fast fragment parser supports needs no fragment. Inserting the parsed nodes directly runs
-//               their insertion steps once and skips removing them from a fragment no one can observe. This returns
-//               false, having changed nothing, for markup that the fast parser does not support.
-bool web_html_insertion_replace_all_with_fast_parsed_html(DOM::Element* element, FlatPtr markup)
-{
-    auto html = Utf16String::from_raw(markup);
-    GC::RootVector<GC::Ref<DOM::Node>> fast_parsed_nodes;
-    if (!HTMLParser::try_parse_html_fragment_fast_into_detached_nodes(*element, html.utf16_view(), fast_parsed_nodes))
-        return false;
-    element->replace_all(move(fast_parsed_nodes));
-    return true;
 }
 
 }

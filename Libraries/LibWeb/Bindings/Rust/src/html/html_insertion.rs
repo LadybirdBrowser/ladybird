@@ -45,7 +45,6 @@ unsafe extern "C" {
         result: *mut *const NodeCell,
     ) -> bool;
     fn web_html_insertion_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>);
-    fn web_html_insertion_replace_all_with_fast_parsed_html(element: &NodeCell, markup: usize) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parser-mode
@@ -431,14 +430,6 @@ pub(crate) fn create_body_element(node: &DomNode) -> WebIdlResult<DomNode> {
 pub(crate) fn insert(node: &DomNode, parent: &DomNode, child: Option<&DomNode>) {
     // SAFETY: The nodes are live, and the bindings run on the main thread.
     unsafe { web_html_insertion_insert(parent.cell(), node.cell(), child.map(DomNode::cell)) }
-}
-
-/// OPTIMIZATION: Markup the fast fragment parser supports needs no fragment. Inserting the parsed nodes directly runs
-///               their insertion steps once and skips removing them from a fragment no one can observe. This returns
-///               false, having changed nothing, for markup that the fast parser does not support.
-pub(crate) fn replace_all_with_fast_parsed_html(element: &DomNode, markup: &Utf16String) -> bool {
-    // SAFETY: The node is a live element, and the bindings run on the main thread.
-    unsafe { web_html_insertion_replace_all_with_fast_parsed_html(element.cell(), markup.raw_identity()) }
 }
 
 /// The compliantString and compliantOptions of a legacy HTML sink: the result of invoking the get trusted type

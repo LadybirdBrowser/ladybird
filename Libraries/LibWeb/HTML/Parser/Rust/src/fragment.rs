@@ -12,7 +12,6 @@
 //! from without a tokenizer or a tree builder. Anything else is turned down before the host has made a single node,
 //! and goes to the general parser.
 
-use crate::code_units::RustFfiHtmlUtf16View;
 use crate::known_names::known_attribute_name;
 use crate::known_names::tag_id;
 use crate::known_names::tag_id_for_name;
@@ -111,20 +110,11 @@ pub struct ScannedFragment {
 
 impl ScannedFragment {
     /// Scans `input`, which gives nothing if it has anything in it that needs the general parser.
-    ///
-    /// # Safety
-    /// `input` must point at `input.length` readable code units.
-    pub unsafe fn scan(input: RustFfiHtmlUtf16View) -> Option<Self> {
+    pub fn scan(input: Utf16View<'_>) -> Option<Self> {
         let mut tape = SPARE_TAPE.take().unwrap_or_default();
-        // SAFETY: The caller promises that `input` points at `input.length` code units.
-        let accepted = unsafe {
-            if input.length == 0 {
-                scan::<u8>(&[], &mut tape)
-            } else if !input.latin1.is_null() {
-                scan(ak::slice_from_raw_parts(input.latin1, input.length), &mut tape)
-            } else {
-                scan(ak::slice_from_raw_parts(input.utf16, input.length), &mut tape)
-            }
+        let accepted = match input {
+            Utf16View::Latin1(code_units) => scan(code_units, &mut tape),
+            Utf16View::Utf16(code_units) => scan(code_units, &mut tape),
         };
         if !accepted {
             keep_as_spare_tape(tape);

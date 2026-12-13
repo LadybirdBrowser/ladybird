@@ -56,8 +56,7 @@ use crate::html::html_insertion::{
     FragmentFastPath, FragmentParserMode, InsertionOptions, create_body_element, filter_and_pre_insert_html,
     filter_and_set_html, filter_and_set_html_with_fast_path, fragment_parsing_algorithm_steps,
     fragment_serializing_algorithm_steps, get_trusted_type_compliant_input_for_legacy_sink,
-    html_fragment_serialization, insert, is_in_xml_document, replace_all_with_fast_parsed_html,
-    target_for_html_insertion,
+    html_fragment_serialization, insert, is_in_xml_document, target_for_html_insertion,
 };
 use crate::html::sanitizer::SetHTMLOptions;
 use crate::trusted_types::require_trusted_types_for_directive::does_sink_require_trusted_types;
@@ -1424,7 +1423,11 @@ fn set_inner_html_to_compliant_input(
     //     that the fast fragment parser parses, and the fragment parser then skips its own fast path.
     let fast_path = match trusted_options {
         Some(_) => FragmentFastPath::Allow,
-        None if target == *this && replace_all_with_fast_parsed_html(this, compliant_string) => return Ok(()),
+        None if target == *this
+            && dom_bindings::replace_all_with_fast_parsed_html(cx, this.cell(), compliant_string) =>
+        {
+            return Ok(());
+        }
         None => FragmentFastPath::Skip,
     };
 

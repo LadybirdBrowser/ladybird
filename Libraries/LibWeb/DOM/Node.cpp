@@ -1950,14 +1950,6 @@ void Node::replace_all(GC::Ptr<Node> node)
     RustFFI::rust_dom_replace_all(this, node.ptr(), &nodes.core());
 }
 
-// Replaces all of this node's children with `added_nodes`, which have no parent and are no DocumentFragment, as
-// replacing all with a DocumentFragment that holds them would, without making one no one can observe.
-void Node::replace_all(GC::RootVector<GC::Ref<Node>> added_nodes)
-{
-    RootedNodeList removed_nodes;
-    RustFFI::rust_dom_replace_all_with_nodes(this, added_nodes.span(), &removed_nodes.core());
-}
-
 void Node::string_replace_all(Utf16View string)
 {
     string_replace_all(Utf16String::from_utf16(string));
