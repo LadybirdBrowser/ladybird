@@ -11,12 +11,13 @@ use crate::display_list::effect_geometry::{
     LARGEST_FILTER_READ_REACH_IN_DEVICE_PIXELS, filter_may_spread_at_some_sample,
 };
 pub use crate::display_list::placement::{
-    CompositeClip, CompositeClipPath, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex,
+    CompositeClip, CompositeClipPath, RasterOfPlane, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex,
 };
 use crate::display_list::placement::{
     EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, extent_limit_rect, is_finite_rect,
     space_and_ancestors_below_viewport,
 };
+use crate::display_list::plane_spaces::space_to_frame_of_plane;
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::DisplayListStorage;
 use crate::display_list::summary::LiveContent;
@@ -30,7 +31,8 @@ use crate::display_list::window_server_placement::{
 };
 use crate::visual_context::queries::backdrop_reader_by_reading_effect_index;
 use crate::visual_context::{
-    EntriesWorkedOutAsRead, VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
+    EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
+    device_offset_for_index,
 };
 use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, affine_to_matrix};
 use std::collections::HashMap;
@@ -512,6 +514,9 @@ pub enum WhyFrameHoldsLayer {
     CompositedWithinAPath,
     ReachesFartherThanASurfaceOfItsOwnHolds,
     UnderALayerTheFrameHolds,
+    /// It holds a plane of a 3D rendering context, which the frame composites in the order a depth sort gives the
+    /// planes of the context, cutting a plane where another one goes through it.
+    ItHoldsAPlaneOfA3DRenderingContext,
 }
 
 impl std::fmt::Display for WhyFrameHoldsLayer {
@@ -527,6 +532,7 @@ impl std::fmt::Display for WhyFrameHoldsLayer {
                 "it reaches farther than a surface of its own holds"
             }
             WhyFrameHoldsLayer::UnderALayerTheFrameHolds => "it is under a layer the frame holds",
+            WhyFrameHoldsLayer::ItHoldsAPlaneOfA3DRenderingContext => "it holds a plane of a 3D rendering context",
         })
     }
 }
@@ -909,7 +915,11 @@ impl LayerStack {
         stack.raster_scale = self.raster_scale.saturating_mul(factor);
         for space in &mut stack.spaces {
             space.extent = scaled(space.extent);
-            if let RasterSpaceAnchorKind::AnimatedTransform { raster_scale } = &mut space.anchor_kind {
+            if let RasterSpaceAnchorKind::AnimatedTransform { raster_scale }
+            | RasterSpaceAnchorKind::Plane {
+                raster: RasterOfPlane::InOwnCoordinates { raster_scale },
+            } = &mut space.anchor_kind
+            {
                 *raster_scale *= factor as f32;
             }
         }
@@ -1042,7 +1052,8 @@ impl LayerStack {
     }
 
     /// Per raster space, by its index, how the frame composites its rasters: at `composite_offsets`, or for a space
-    /// whose anchor the compositor animates, through the matrix `draw_matrix_in_frame` gives its anchor in the frame.
+    /// whose anchor the compositor animates or the space of a plane rastered in its own coordinates, through the matrix
+    /// `draw_matrix_in_frame` gives its anchor in the frame.
     pub fn spaces_to_frame(
         &self,
         composite_offsets: &[IntPoint],
@@ -1064,6 +1075,9 @@ impl LayerStack {
                             .scaled(raster_to_anchor, raster_to_anchor),
                     )
                 }
+                RasterSpaceAnchorKind::Plane {
+                    raster: RasterOfPlane::InOwnCoordinates { raster_scale },
+                } => space_to_frame_of_plane(draw_matrix_in_frame(space.anchor), raster_scale),
                 _ => SpaceToFrame::Offset(composite_offset),
             })
             .collect()
@@ -1162,8 +1176,14 @@ impl LayerStack {
     }
 
     // A layer of a space whose anchor the compositor animates is taken to be anywhere the animation can take it, so
-    // that which media the window server shows stays put from one sample to the next.
-    fn reach_of_layer_in_viewport(&self, layer_index: LayerIndex, composite_offsets: &[IntPoint]) -> IntRect {
+    // that which media the window server shows stays put from one sample to the next. One of the space of a plane is
+    // where the frame composites it.
+    fn reach_of_layer_in_viewport(
+        &self,
+        layer_index: LayerIndex,
+        composite_offsets: &[IntPoint],
+        spaces_to_frame: &[SpaceToFrame],
+    ) -> IntRect {
         let node = &self.layer(layer_index).placement;
         let swept_reach_of_animated_space = self
             .swept_reach_in_parent_space_by_space_index
@@ -1189,8 +1209,12 @@ impl LayerStack {
             }
             None => self.layer(layer_index).reach,
         };
-        let composite_offset = composite_offsets[raster_space_index_of_reach.0];
-        let reach_in_viewport = reach_in_raster_space.translated(composite_offset.x, composite_offset.y);
+        let reach_in_viewport = if self.spaces[raster_space_index_of_reach.0].is_of_a_plane() {
+            spaces_to_frame[raster_space_index_of_reach.0].rect_in_frame(reach_in_raster_space)
+        } else {
+            let composite_offset = composite_offsets[raster_space_index_of_reach.0];
+            reach_in_raster_space.translated(composite_offset.x, composite_offset.y)
+        };
         match self.composite_clip_of_layer_in_viewport(layer_index, composite_offsets) {
             Some(clip) => reach_in_viewport.intersected(clip),
             None => reach_in_viewport,
@@ -1216,6 +1240,9 @@ impl LayerStack {
         layer_index: LayerIndex,
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Result<LayerPresentation, WhyFrameHoldsLayer> {
+        if self.spaces[self.layer(layer_index).placement.raster_space_index.0].is_of_a_plane() {
+            return Err(WhyFrameHoldsLayer::ItHoldsAPlaneOfA3DRenderingContext);
+        }
         // Precompositing the outermost unsupported effect takes care of everything inside it.
         if let Some(group) = self
             .groups_around_layer(layer_index)
@@ -1270,6 +1297,7 @@ impl LayerStack {
     pub fn presentation_of_layers(
         &self,
         composite_offsets: &[IntPoint],
+        spaces_to_frame: &[SpaceToFrame],
         window_server: &WhatWindowServerShowsOfFrame<'_>,
     ) -> Vec<LayerPresentation> {
         use LayerPresentation::{HeldByFrame, ShownByWindowServer};
@@ -1289,7 +1317,7 @@ impl LayerStack {
             }
             // An unsupported layer outside the viewport keeps no other layer in the frame.
             if self
-                .reach_of_layer_in_viewport(layer, composite_offsets)
+                .reach_of_layer_in_viewport(layer, composite_offsets, spaces_to_frame)
                 .intersected(viewport)
                 .is_empty()
             {
@@ -1311,7 +1339,7 @@ impl LayerStack {
             if let Some(lowest) = (first..index).find(|&i| is_independent_media(i)) {
                 let mut held_above = IntRect::default();
                 for i in (lowest..end).rev() {
-                    let reach = self.reach_of_layer_in_viewport(LayerIndex(i), composite_offsets);
+                    let reach = self.reach_of_layer_in_viewport(LayerIndex(i), composite_offsets, spaces_to_frame);
                     if i < index
                         && is_independent_media(i)
                         && held_above.intersected(reach).is_empty()
@@ -1356,6 +1384,7 @@ impl LayerStack {
         let placements_of_effects =
             self.window_server_placements_of_composited_effects(tree, &world_of_frame, window_server_compositing);
         let composite_offsets = self.composite_offsets(scroll_offsets);
+        let spaces_to_frame = self.spaces_to_frame(&composite_offsets, |anchor| world_of_frame.draw_matrix(anchor));
         let mut presentation = WindowServerPresentationOfMedia {
             placements,
             placements_of_effects,
@@ -1364,7 +1393,7 @@ impl LayerStack {
         };
         presentation.presentation_by_layer_index =
             presentation.with_what_window_server_shows_of_frame(|window_server| {
-                self.presentation_of_layers(&composite_offsets, window_server)
+                self.presentation_of_layers(&composite_offsets, &spaces_to_frame, window_server)
             });
         presentation
     }
@@ -1455,6 +1484,7 @@ impl LayerStack {
             RasterSpaceAnchorKind::Scroller => "scroller",
             RasterSpaceAnchorKind::StickyBox { .. } => "sticky",
             RasterSpaceAnchorKind::AnimatedTransform { .. } => "animated",
+            RasterSpaceAnchorKind::Plane { .. } => "plane",
         };
         format!(
             "{anchor_kind_name}@{} in {}",

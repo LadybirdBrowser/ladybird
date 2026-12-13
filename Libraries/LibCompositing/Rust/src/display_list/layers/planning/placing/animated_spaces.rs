@@ -4,9 +4,12 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Geometry of runs in animated transform spaces.
+//! Geometry of runs in animated transform spaces and in the spaces of planes.
 
 use super::*;
+use crate::display_list::animated_transform_spaces::roots_of_transform_animations;
+use crate::display_list::placement::{RasterOfPlane, enclosing_int_rect_within_extent_limit, is_finite_rect};
+use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
 
 impl ListBeingPlaced<'_> {
     pub(super) fn animated_spaces(
@@ -56,6 +59,50 @@ impl ListBeingPlaced<'_> {
             rect.height as f32 / raster_scale,
         );
         self.swept_reach_in_space(space.parent_index, space.anchor, rect_in_anchor_space)
+    }
+
+    /// Whether the compositor animates a transform of the tree, which can turn a plane to show its back face.
+    pub(super) fn tree_has_transform_animations(&self) -> bool {
+        roots_of_transform_animations(self.tree, |_| true).next().is_some()
+    }
+
+    /// Where content within `rect` of the raster of `space`, the space of a plane, shows in the raster coordinates of
+    /// the space it is in, with what antialiasing draws around it. None where part of it lies behind the eye, or where a
+    /// transform the compositor animates moves the plane within that space.
+    pub(super) fn project_plane_rect(&self, space: &RasterSpace, rect: IntRect) -> Option<IntRect> {
+        let raster_scale = match space.anchor_kind {
+            RasterSpaceAnchorKind::Plane {
+                raster: RasterOfPlane::InOwnCoordinates { raster_scale },
+            } => raster_scale,
+            RasterSpaceAnchorKind::Plane {
+                raster: RasterOfPlane::AsContentOfSpaceAround,
+            } => return Some(rect),
+            _ => unreachable!("only the space of a plane is projected into the space it is in"),
+        };
+        let compositor_animates_plane = roots_of_transform_animations(self.tree, |node| node == space.anchor)
+            .next()
+            .is_some();
+        if compositor_animates_plane
+            || self
+                .tables
+                .animation_samples_move_spatial_within_space(space.anchor, space.parent_index)
+        {
+            return None;
+        }
+        let rect_in_plane = FloatRect::new(
+            rect.x as f32 / raster_scale,
+            rect.y as f32 / raster_scale,
+            rect.width as f32 / raster_scale,
+            rect.height as f32 / raster_scale,
+        );
+        let plane_to_parent = self.geometries[space.parent_index.0]
+            .raster
+            .world
+            .draw_matrix(space.anchor);
+        let bounds = bounds_of_projected_rect_if_corners_in_front_of_eye(plane_to_parent, rect_in_plane)
+            .filter(|bounds| is_finite_rect(*bounds))?;
+        let margin = ANTIALIASING_MARGIN_IN_DEVICE_PIXELS;
+        Some(enclosing_int_rect_within_extent_limit(bounds).inflated_edges(margin, margin, margin, margin))
     }
 
     /// Where content of `space`, whose anchor the compositor animates, can show in the raster coordinates of the space

@@ -271,6 +271,16 @@ impl ListBeingPlaced<'_> {
         if reach.is_empty() {
             return None;
         }
+        if spaces[space.0].is_of_a_plane() {
+            let (mut space, mut reach) = (space, reach);
+            while spaces[space.0].is_of_a_plane() {
+                let Some(projected) = self.project_plane_rect(&spaces[space.0], reach) else {
+                    return anywhere_in_viewport;
+                };
+                (space, reach) = (spaces[space.0].parent_index, projected);
+            }
+            return Some((space, reach));
+        }
         if !space_is_animated {
             return Some((space, reach));
         }

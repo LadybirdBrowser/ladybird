@@ -9,20 +9,22 @@
 //! spread their content farther on their own, the bounds of the clip chains fixed in a space, and the extent of each
 //! space.
 
-use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex};
+use crate::display_list::commands::{EffectNodeIndex, SpatialNodeIndex, VISUAL_VIEWPORT_NODE_INDEX};
 use crate::display_list::effect_geometry::filter_may_spread_at_some_sample;
 use crate::display_list::placement::{
-    ClipChainBounds, RasterSpace, RasterSpaceAnchorKind, RasterSpaceGeometry, RasterSpaceIndex, RasterSpaces,
-    WhatEverySpaceOfTreeShares, compositor_scroll_record_of, enclosing_int_rect_within_extent_limit, extent_limit_rect,
-    is_finite_rect, raster_space_anchors, space_is_ancestor_or_self,
+    ClipChainBounds, RasterOfPlane, RasterSpace, RasterSpaceAnchorKind, RasterSpaceGeometry, RasterSpaceIndex,
+    RasterSpaces, WhatEverySpaceOfTreeShares, compositor_scroll_record_of, enclosing_int_rect_within_extent_limit,
+    extent_limit_rect, is_finite_rect, raster_space_anchors, space_is_ancestor_or_self,
     spatial_nodes_that_move_on_their_own_relative_to_spaces_at, spatial_nodes_whose_scroll_offset_placement_leaves_out,
     translation_if_only_translates,
 };
+use crate::display_list::plane_spaces::{plane_is_shown_in_perspective, raster_scale_of_plane};
 use crate::display_list::reach::Reach;
 use crate::host::FfiVisualAnimationTargetKind;
 use crate::visual_context::{SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead};
 use libgfx_rust::{FloatPoint, FloatRect, IntRect};
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -78,7 +80,7 @@ fn extent_of_space(
     let world = world_with_anchors_of_space_at_origin;
     let unbounded = enclosing_int_rect_within_extent_limit(extent_limit_rect());
     let space = &spaces[space.0];
-    if let RasterSpaceAnchorKind::AnimatedTransform { .. } = space.anchor_kind {
+    if let RasterSpaceAnchorKind::AnimatedTransform { .. } | RasterSpaceAnchorKind::Plane { .. } = space.anchor_kind {
         return unbounded;
     }
     if let RasterSpaceAnchorKind::StickyBox { .. } = space.anchor_kind {
@@ -124,22 +126,64 @@ fn extent_of_space(
 }
 
 /// What plans of layers work out of a tree and the scrollers in use on it alone, once for every plan under those: the
-/// anchors of the raster spaces the tree offers, and per spatial node, whether the node moves on its own relative to
-/// those spaces, and whether a plan leaves out the scroll offset of the node.
+/// anchors of the raster spaces the tree offers, how each that is a plane is rastered, and per spatial node, whether the
+/// node moves on its own relative to those spaces, and whether a plan leaves out the scroll offset of the node.
 #[derive(Debug)]
 pub(super) struct RasterSpaceAnchorsOfTree {
     pub(super) scrollers_in_use: Arc<[SpatialNodeIndex]>,
     pub(super) anchors: Vec<SpatialNodeIndex>,
+    raster_by_plane: HashMap<u32, RasterOfPlane>,
     spatial_node_moves_on_its_own: Arc<[bool]>,
     pub(super) leaves_out_scroll_offset_of_node: Vec<bool>,
 }
 
 impl RasterSpaceAnchorsOfTree {
-    pub(super) fn of(tree: &VisualContextTree, scrollers_in_use: Arc<[SpatialNodeIndex]>) -> Self {
+    /// The anchors of `tree`, where a plane that `earlier` anchors of a tree with the same nodes rastered at a scale
+    /// keeps that scale while it suits the plane. A plane is rastered in its own coordinates where the tree shows it
+    /// in perspective, where the plane around it is rastered so, and where the compositor animates a plane; any other
+    /// plane is rastered as content of the space around the planes.
+    pub(super) fn of(
+        tree: &VisualContextTree,
+        scrollers_in_use: Arc<[SpatialNodeIndex]>,
+        earlier: Option<&RasterSpaceAnchorsOfTree>,
+    ) -> Self {
         let anchors = raster_space_anchors(tree, &scrollers_in_use);
+        // No other anchor is in a context that sorts its planes by depth.
+        let roots_of_contexts_sorting_planes_by_depth = tree.roots_of_contexts_sorting_planes_by_depth();
+        let compositor_animates_a_plane = tree.transform_animation_animates_plane_of_sorting_context();
+        let mut raster_by_plane: HashMap<u32, RasterOfPlane> = HashMap::new();
+        for &plane in anchors
+            .iter()
+            .filter(|anchor| roots_of_contexts_sorting_planes_by_depth[anchor.0 as usize].is_some())
+        {
+            let mut plane_around = tree.spatial_nodes[plane.0 as usize].parent;
+            while plane_around != VISUAL_VIEWPORT_NODE_INDEX && !raster_by_plane.contains_key(&plane_around.0) {
+                plane_around = tree.spatial_nodes[plane_around.0 as usize].parent;
+            }
+            let plane_around_is_rastered_in_own_coordinates = matches!(
+                raster_by_plane.get(&plane_around.0),
+                Some(RasterOfPlane::InOwnCoordinates { .. })
+            );
+            let raster = if compositor_animates_a_plane
+                || plane_around_is_rastered_in_own_coordinates
+                || plane_is_shown_in_perspective(tree, plane)
+            {
+                let earlier_raster_scale = earlier.and_then(|earlier| match earlier.raster_by_plane.get(&plane.0) {
+                    Some(RasterOfPlane::InOwnCoordinates { raster_scale }) => Some(*raster_scale),
+                    _ => None,
+                });
+                RasterOfPlane::InOwnCoordinates {
+                    raster_scale: raster_scale_of_plane(tree, plane, earlier_raster_scale),
+                }
+            } else {
+                RasterOfPlane::AsContentOfSpaceAround
+            };
+            raster_by_plane.insert(plane.0, raster);
+        }
         let spatial_node_moves_on_its_own =
             spatial_nodes_that_move_on_their_own_relative_to_spaces_at(tree, &scrollers_in_use, &anchors);
         Self {
+            raster_by_plane,
             leaves_out_scroll_offset_of_node: spatial_nodes_whose_scroll_offset_placement_leaves_out(
                 tree,
                 &scrollers_in_use,
@@ -173,7 +217,12 @@ impl RasterSpacesForPlacing {
     ) -> Self {
         let raster_spaces = RasterSpaces::of_spaces(
             tree,
-            RasterSpaces::spaces_at_anchors(tree, &anchors_of_tree.anchors, viewport_rect),
+            RasterSpaces::spaces_at_anchors(
+                tree,
+                &anchors_of_tree.anchors,
+                |anchor| anchors_of_tree.raster_by_plane.get(&anchor.0).copied(),
+                viewport_rect,
+            ),
         );
         debug_assert!(
             raster_spaces

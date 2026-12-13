@@ -82,6 +82,13 @@ impl ScenePlacement<'_, '_> {
                 parent.children = rest;
                 let child = &mut self.resolved[index];
                 let Some(slot) = child.slot else { continue };
+                if let Some(planes) = child.planes.take() {
+                    debug_assert_eq!(slot, groups[parent.index.0].0.len());
+                    let (container, boundary) = (parent.index, parent.effect);
+                    let nesting = self.emit_planes(&mut groups, container, boundary, &planes, 0);
+                    deepest = deepest.max(open.len() + nesting);
+                    continue;
+                }
                 let item = &self.scene.items[index];
                 if let SceneItem::EffectScope { effect, children } = &item.kind
                     && let Some(why) = child.group
@@ -158,6 +165,51 @@ impl ScenePlacement<'_, '_> {
             return Err(WhyListIsOneLayer::CompositedEffectsNestTooDeep);
         }
         Ok(groups)
+    }
+
+    // Emits the layers of the planes of a 3D rendering context into `container`, inside groups for the effects composited
+    // around them from `level` on, and answers how deep those groups nest. Each node of the outermost level takes the
+    // next slot of the container, as packing reserved them.
+    fn emit_planes(
+        &mut self,
+        groups: &mut Vec<GroupChildren>,
+        container: GroupIndex,
+        boundary: EffectNodeIndex,
+        planes: &[PlaneLayer],
+        level: usize,
+    ) -> usize {
+        let mut nesting = 0;
+        for node in nodes_of_planes_at(planes, level) {
+            let (location, reach) = self.location_and_reach_of_node_of_planes(&planes[node.clone()], level);
+            if let Some(&effect) = planes[node.start].effects_composited_around.get(level) {
+                let group = GroupIndex(groups.len());
+                groups[container.0].0.push(CompositingNode::EffectGroup {
+                    effect,
+                    placement: location,
+                    reach: Reach::Within(reach),
+                    children: group,
+                });
+                groups.push(GroupChildren::default());
+                self.result.placement.composited_effects_by_group_index.push(Some((
+                    WhyEffectIsComposited::ItHoldsContentInAnotherSpace,
+                    Reach::Nothing,
+                )));
+                nesting = nesting.max(1 + self.emit_planes(groups, group, effect, &planes[node], level + 1));
+                continue;
+            }
+            let plane = &planes[node.start];
+            let reach = self.rasterize_in_group(plane.runs.clone(), &location, boundary);
+            if self.result.placement.runs[plane.runs.clone()]
+                .iter()
+                .any(|run| run.moves_within_space)
+                || self.placing.tree_has_transform_animations()
+            {
+                self.result.moving_tiles[location.raster_space_index.0] = true;
+            }
+            let slot = groups[container.0].0.len();
+            groups[container.0].paint(slot, location, reach, plane.runs.clone());
+        }
+        nesting
     }
 
     fn media_for_layer(

@@ -99,6 +99,7 @@ pub fn geometry_inside_context<'a>(
         Rc::new(world),
         &what_every_space_of_tree_shares,
         clips_left_out.into(),
+        false,
     )
 }
 

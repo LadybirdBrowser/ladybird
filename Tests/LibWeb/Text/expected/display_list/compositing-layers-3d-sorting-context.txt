@@ -9,9 +9,9 @@ AccumulatedVisualContext Tree:
     [e0 in s0] effects=[]
 
 Layers (for a window server that shows tiles and filters what is below layers):
-  [L0] base space=viewport
-  [L1] canvas #0 space=viewport region=[5,5 206x126] can be shown by the window server: clip=[0,0 800x600]
-  [L2] painted space=viewport
+  [L0] base space=viewport held by the frame: it is under a layer the frame holds
+  [L1] canvas #0 space=viewport region=[5,5 206x126] replayed: under a layer the frame holds
+  [L2] painted space=plane@s4 in plane@s2 in viewport held by the frame: it holds a plane of a 3D rendering context
 
 DisplayList:
 L1 DrawCanvas@s1/e0 dst_rect=[8,8 200x120] canvas_id=canvas1 scaling_mode=Bilinear owner=CanvasBox<CANVAS>#canvas phase=foreground

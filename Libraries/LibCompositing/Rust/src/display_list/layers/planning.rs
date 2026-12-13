@@ -165,7 +165,7 @@ fn scroll_offset_a_plan_reads(offset: FloatPoint, leaves_out: &[bool], node_inde
 /// sample of the compositor's animations and wherever the document and the scrollers in use are scrolled to. Where the
 /// window server can show the media of the stack is left to be worked out for each frame.
 pub fn plan_layer_stack(inputs: &LayerStackInputs<'_>) -> PlannedLayers {
-    let anchors_of_tree = RasterSpaceAnchorsOfTree::of(inputs.tree, inputs.scrollers_in_use.into());
+    let anchors_of_tree = RasterSpaceAnchorsOfTree::of(inputs.tree, inputs.scrollers_in_use.into(), None);
     let scroll_offsets_read =
         scroll_offsets_layer_plans_read(inputs.scroll_offsets, &anchors_of_tree.leaves_out_scroll_offset_of_node);
     plan_layer_stack_at_anchors(
@@ -224,7 +224,8 @@ impl InputsOfLayerPlan {
     }
 
     /// As `new`, but where `earlier` inputs were made for the same tree with the same scrollers in use, what plans
-    /// work out of those alone comes from them.
+    /// work out of those alone comes from them, and otherwise the planes of 3D rendering contexts keep the scale they
+    /// were rastered at under `earlier` while it suits them.
     pub fn new_after(
         earlier: Option<&Self>,
         list: Arc<DisplayListStorage>,
@@ -238,7 +239,11 @@ impl InputsOfLayerPlan {
             Some(earlier) if Arc::ptr_eq(&earlier.tree, &tree) && *earlier.scrollers_in_use() == scrollers_in_use => {
                 earlier.anchors_of_tree.clone()
             }
-            _ => Arc::new(RasterSpaceAnchorsOfTree::of(&tree, scrollers_in_use)),
+            _ => Arc::new(RasterSpaceAnchorsOfTree::of(
+                &tree,
+                scrollers_in_use,
+                earlier.map(|earlier| &*earlier.anchors_of_tree),
+            )),
         };
         Self {
             scroll_offsets_plan_reads: scroll_offsets_layer_plans_read(
