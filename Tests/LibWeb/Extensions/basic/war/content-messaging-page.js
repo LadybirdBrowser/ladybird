@@ -3,13 +3,6 @@
 addEventListener("message", async event => {
     const { tabId } = event.data;
     const lines = [];
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
     const send = (...args) => describe(browser.tabs.sendMessage(tabId, ...args));
 
     lines.push(`to the top frame: ${await send({ answerFrom: "top" })}`);
