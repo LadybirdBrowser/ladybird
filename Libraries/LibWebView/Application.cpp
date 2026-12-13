@@ -994,6 +994,9 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
             if (auto* background_page = extension->background_page())
                 background_page->start();
         });
+    } else if (extension->is_new_to_profile() || extension->previous_version().has_value()) {
+        // NB: An extension without a background page has nothing to tell of its install or update.
+        m_extension_registry->did_deliver_install_event(*extension);
     }
     extensions_did_change();
 }
