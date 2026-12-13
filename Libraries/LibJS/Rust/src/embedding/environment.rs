@@ -43,11 +43,6 @@ impl CellAbi for JSEnvironment {
     type Cell = Environment;
 }
 
-/// A PrivateEnvironment Record, which C only ever sees behind a pointer.
-pub struct JSPrivateEnvironment {
-    _opaque: [u8; 0],
-}
-
 pub(crate) fn environment_to_abi<T: Extends<Environment>>(environment: Gc<T>) -> *mut JSEnvironment {
     environment.upcast::<Environment>().as_ptr().cast()
 }

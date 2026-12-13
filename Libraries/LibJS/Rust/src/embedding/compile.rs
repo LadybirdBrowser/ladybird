@@ -27,23 +27,6 @@ use crate::runtime::source_text_module::SourceTextModule;
 use crate::script::Script;
 use crate::source_code::SourceCode;
 
-/// JS::ProgramType: whether source text is a classic script or a module.
-pub type JSProgramType = u8;
-
-pub const JS_PROGRAM_TYPE_SCRIPT: JSProgramType = 0;
-pub const JS_PROGRAM_TYPE_MODULE: JSProgramType = 1;
-
-const _: () = assert!(JS_PROGRAM_TYPE_SCRIPT == ProgramType::Script as u8);
-const _: () = assert!(JS_PROGRAM_TYPE_MODULE == ProgramType::Module as u8);
-
-pub fn program_type_from_abi(program_type: JSProgramType) -> ProgramType {
-    match program_type {
-        JS_PROGRAM_TYPE_SCRIPT => ProgramType::Script,
-        JS_PROGRAM_TYPE_MODULE => ProgramType::Module,
-        program_type => panic!("{program_type} is not a program type"),
-    }
-}
-
 /// A program that an embedder parsed, and compiled if it has no syntax errors, outside the VM, on any thread, to turn
 /// into a record on the VM's thread later. It holds nothing of the VM or its heap, so any thread may create, inspect or
 /// destroy it, and it may move between threads.

@@ -37,7 +37,6 @@ static_assert(to_underlying(Promise::RejectionOperation::Reject) == JS_PROMISE_R
 static_assert(to_underlying(Promise::RejectionOperation::Handle) == JS_PROMISE_REJECTION_OPERATION_HANDLE);
 
 static_assert(sizeof(Value) == sizeof(JSValue));
-static_assert(sizeof(JSScriptOrModule) == sizeof(ScriptOrModule));
 
 #if defined(AK_OS_WINDOWS)
 static thread_local VM* s_the = nullptr;
