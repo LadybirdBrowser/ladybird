@@ -1,6 +1,6 @@
-$b0e68552 bigint-truthiness.js:2:5
+$f8c6f133 bigint-truthiness.js:2:5
   Registers: 7
-  Blocks:    4
+  Blocks:    1
   Constants:
     [0] = Undefined
     [1] = String("truthy")
@@ -20,20 +20,11 @@ block0:
   [  1f] Mov dst:reg6, src:String("falsy")
   [  22] SetGlobal `d`, src:reg6
   [  28] Mov dst:reg6, src:String("truthy")
-  [  2b] Jump target:block1
-
-block1:
-  [  30] SetGlobal `e`, src:reg6
-  [  36] Mov dst:reg6, src:String("truthy")
-  [  39] Jump target:block2
-
-block2:
-  [  3e] SetGlobal `f`, src:reg6
-  [  44] Mov dst:reg6, src:String("truthy")
-  [  47] Jump target:block3
-
-block3:
-  [  4c] SetGlobal `g`, src:reg6
-  [  52] SetGlobal `h`, src:Bool(true)
-  [  58] SetGlobal `i`, src:Bool(false)
-  [  5e] End value:reg5
+  [  2b] SetGlobal `e`, src:reg6
+  [  31] Mov dst:reg6, src:String("truthy")
+  [  34] SetGlobal `f`, src:reg6
+  [  3a] Mov dst:reg6, src:String("truthy")
+  [  3d] SetGlobal `g`, src:reg6
+  [  43] SetGlobal `h`, src:Bool(true)
+  [  49] SetGlobal `i`, src:Bool(false)
+  [  4f] End value:reg5
