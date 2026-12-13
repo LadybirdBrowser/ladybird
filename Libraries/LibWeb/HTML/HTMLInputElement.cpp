@@ -355,29 +355,10 @@ FileFilter HTMLInputElement::parse_accept_attribute() const
     return filter;
 }
 
+// NB: libweb_rust runs the steps before these, see Rust/src/html/input_activation.rs.
 // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-void HTMLInputElement::show_the_picker_if_applicable()
+void HTMLInputElement::show_picker_of_supported_type()
 {
-    // To show the picker, if applicable for an input element element:
-
-    // 1. If element's relevant global object does not have transient activation, then return.
-    auto* relevant_window = as_if<Window>(*document().relevant_global_event_target());
-    if (!relevant_window)
-        return;
-    if (!relevant_window->has_transient_activation())
-        return;
-
-    // 2. If element is not mutable, then return.
-    if (!is_mutable())
-        return;
-
-    // 3. Consume user activation given element's relevant global object.
-    relevant_window->consume_user_activation();
-
-    // 4. If element does not support a picker, then return.
-    if (!supports_a_picker())
-        return;
-
     // 5. If element is an input element and element's type attribute is in the File Upload state, then run these steps in parallel:
     if (type_state() == TypeAttributeState::FileUpload) {
         // NOTE: These steps cannot be fully implemented here, and must be done in the PageClient when the response comes back from the PageHost
@@ -430,35 +411,6 @@ void HTMLInputElement::show_the_picker_if_applicable()
                 get_attribute(AttributeNames::min).value_or({}), get_attribute(AttributeNames::max).value_or({}));
         }
     }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker
-WebIDL::ExceptionOr<void> HTMLInputElement::show_picker()
-{
-    // The showPicker() method steps are:
-
-    // 1. If this is not mutable, then throw an "InvalidStateError" DOMException.
-    if (!is_mutable())
-        return WebIDL::InvalidStateError::create("Element is not mutable"_utf16);
-
-    // 2. If this's relevant settings object's origin is not same origin with this's relevant settings object's top-level origin,
-    // and this's type attribute is not in the File Upload state or Color state, then throw a "SecurityError" DOMException.
-    // NOTE: File and Color inputs are exempted from this check for historical reason: their input activation behavior also shows their pickers,
-    //       and has never been guarded by an origin check.
-    if (!relevant_settings_object(*this).origin().is_same_origin(relevant_settings_object(*this).top_level_origin.value())
-        && type_state() != TypeAttributeState::FileUpload && type_state() != TypeAttributeState::Color) {
-        return WebIDL::SecurityError::create("Cross origin pickers are not allowed"_utf16);
-    }
-
-    // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError" DOMException.
-    auto* relevant_window = as_if<Window>(*document().relevant_global_event_target());
-    if (!relevant_window || !relevant_window->has_transient_activation()) {
-        return WebIDL::NotAllowedError::create("Too long since user activation to show picker"_utf16);
-    }
-
-    // 4. Show the picker, if applicable, for this.
-    show_the_picker_if_applicable();
-    return {};
 }
 
 // NB: libweb_rust takes the color, see Rust/src/html/input_interaction.rs.
@@ -601,7 +553,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
     }
     case DOM::RustFFI::InputStep::ListenForPickerIndicatorClick: {
         auto open_picker_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            self.show_the_picker_if_applicable();
+            DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(&self);
         }));
         other->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback), {});
         return false;
@@ -645,8 +597,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         if (document().has_editing_history())
             DOM::RustFFI::rust_editing_history_forget_steps_for(this);
         return false;
-    case DOM::RustFFI::InputStep::ShowThePickerIfApplicable:
-        show_the_picker_if_applicable();
+    case DOM::RustFFI::InputStep::ShowPicker:
+        show_picker_of_supported_type();
         return false;
     case DOM::RustFFI::InputStep::HandleSrcAttribute: {
         auto src = attribute(AttributeNames::src);
@@ -1311,7 +1263,6 @@ u32 web_html_input_element_dimension(HTMLInputElement*, InputElementDimension);
 FlatPtr web_html_input_element_type(HTMLInputElement*);
 Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement*);
 void web_html_input_element_set_files(HTMLInputElement*, Bindings::RustInterfaceCell* files);
-bool web_html_input_element_show_picker(DOM::RustFFI::HookException*, HTMLInputElement*);
 }
 
 u32 web_html_input_element_dimension(HTMLInputElement* element, InputElementDimension which)
@@ -1338,12 +1289,6 @@ Bindings::RustInterfaceCell* web_html_input_element_files(HTMLInputElement* elem
 void web_html_input_element_set_files(HTMLInputElement* element, Bindings::RustInterfaceCell* files)
 {
     element->set_files(static_cast<FileAPI::FileList*>(files));
-}
-
-bool web_html_input_element_show_picker(DOM::RustFFI::HookException* exception, HTMLInputElement* element)
-{
-    auto result = element->show_picker();
-    return DOM::completed_normally(*exception, result);
 }
 
 }

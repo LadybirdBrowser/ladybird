@@ -217,6 +217,7 @@ use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
 use crate::html::input;
 pub use crate::html::input::InputException;
+use crate::html::input_activation;
 use crate::html::input_shadow_tree;
 use crate::html::input_state;
 pub use crate::html::key_input::InputType;
@@ -2137,6 +2138,13 @@ pub fn select_length(cx: impl OnMainThread, this: &NodeCell) -> u32 {
 pub fn set_select_length(cx: impl OnMainThread, this: &NodeCell, value: u32) -> Result<(), OptionsException> {
     let (mut main_thread, select) = main_thread_and_node(cx, this);
     options_collection::set_length(&mut main_thread, select, value)
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-showpicker
+#[inline(always)]
+pub fn input_show_picker(cx: impl OnMainThread, this: &NodeCell) -> Result<(), ShowPickerException> {
+    let (mut main_thread, input) = main_thread_and_node(cx, this);
+    input_activation::show_picker(&mut main_thread, input)
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-select-showpicker

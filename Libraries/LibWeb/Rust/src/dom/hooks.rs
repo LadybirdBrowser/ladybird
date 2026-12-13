@@ -565,8 +565,6 @@ pub struct KeyInputHooks {
     ) -> RawNullableNodeRef,
     /// See [`fire_a_trusted_synthetic_click_event`].
     pub fire_a_trusted_synthetic_click_event: unsafe extern "C" fn(element: RawNodeRef, modifiers: u32),
-    /// See [`show_the_picker_if_applicable`].
-    pub show_the_picker_if_applicable: unsafe extern "C" fn(input: RawNodeRef),
     /// See [`scroll_for_key`].
     pub scroll_for_key:
         unsafe extern "C" fn(handler: EventHandlerRef, document: RawNodeRef, key: u32, scroll: KeyScroll),
@@ -1305,9 +1303,10 @@ pub enum InputStep {
     /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
     /// to show the picker of the target, if applicable.
     ListenForPickerIndicatorClick,
-    /// Shows the picker of the target, if applicable.
+    /// Asks the page to show the picker of the target, which supports one, as steps 5 and 6 of showing the picker, if
+    /// applicable, do.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-    ShowThePickerIfApplicable,
+    ShowPicker,
     /// Fetches the image of the target, an input element, for its src attribute, where it is in the Image Button state.
     /// The flag says that its type attribute just changed back to that state, for which the image is fetched only where
     /// the src attribute changed since the last time.
@@ -2723,21 +2722,23 @@ pub enum SelectStep {
     /// Removes the shadow root of the other node, an option, which may be the element itself where the option has no
     /// select element.
     RemoveShadowRootOfOption,
-    /// Answers whether the relevant global object of the element has transient activation.
+    /// Answers whether the relevant global object of the element, which may be an input element, has transient
+    /// activation.
     /// https://html.spec.whatwg.org/multipage/interaction.html#transient-activation
     HasTransientActivation,
-    /// Consumes user activation given the relevant global object of the element.
+    /// Consumes user activation given the relevant global object of the element, which may be an input element.
     /// https://html.spec.whatwg.org/multipage/interaction.html#consume-user-activation
     ConsumeUserActivation,
-    /// Answers whether the origin of the relevant settings object of the element is same origin with its top-level
-    /// origin.
+    /// Answers whether the origin of the relevant settings object of the element, which may be an input element, is
+    /// same origin with its top-level origin.
     IsSameOriginWithTopLevelOrigin,
     /// Answers whether the element meets the rendering requirements of a focusable area, which treats an element
     /// outside a display: none subtree as being rendered, without forcing layout.
     MeetsFocusableAreaRenderingRequirements,
 }
 
-/// Runs `step` for `select`, a select element, with `other` and `flag` as `step` says.
+/// Runs `step` for `select`, a select element, or an input element for the steps that say so, with `other` and `flag`
+/// as `step` says.
 ///
 /// Can run script, allocate and change the tree, where `step` fires events.
 #[inline]
@@ -5478,13 +5479,6 @@ pub(crate) fn keyboard_activation_target(
 pub(crate) fn fire_a_trusted_synthetic_click_event(main_thread: &mut MainThread<'_>, element: NodeRef, modifiers: u32) {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).key_input.fire_a_trusted_synthetic_click_event)(element, modifiers) }
-}
-
-/// Shows the picker of `input`, if applicable. Can run script.
-/// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
-pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, input: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).key_input.show_the_picker_if_applicable)(input) }
 }
 
 /// Scrolls `document`, the active document of the navigable of the event handler `handler`, as the key does, which
