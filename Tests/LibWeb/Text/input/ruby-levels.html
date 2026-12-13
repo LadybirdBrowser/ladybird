@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    div { width: min-content; }
+    .over { ruby-position: over; }
+    .under { ruby-position: under; }
+    .bases { display: ruby-base-container; }
+</style>
+<div id="single"><ruby><rb>A</rb><rtc><rt>x</rt></rtc></ruby></div>
+<div id="alternate"><ruby><rb>A</rb><rtc><rt>x</rt></rtc><rtc><rt>y</rt></rtc></ruby></div>
+<div id="both"><ruby><rb>A</rb><rtc class="over"><rt>x</rt></rtc><rtc class="under"><rt>yyyy</rt></rtc></ruby></div>
+<div id="over"><ruby class="over"><rb>A</rb><rtc><rt>x</rt></rtc><rtc><rt>y</rt></rtc></ruby></div>
+<div id="under"><ruby class="under"><rb>A</rb><rtc><rt>x</rt></rtc><rtc><rt>y</rt></rtc></ruby></div>
+<div id="pairs"><ruby><rb>A</rb><rb>B</rb><rtc class="over"><rt>a</rt><rt>bbb</rt></rtc><rtc class="under"><rt>xxx</rt><rt>y</rt></rtc></ruby></div>
+<div id="empty-first"><ruby><rb>A</rb><rb>B</rb><rtc><rt>x</rt><rt></rt></rtc><rtc><rt>u</rt><rt>v</rt></rtc></ruby></div>
+<div id="empty-second"><ruby><rb>A</rb><rb>B</rb><rtc><rt>x</rt><rt>y</rt></rtc><rtc><rt>u</rt><rt></rt></rtc></ruby></div>
+<div id="span"><ruby><rb>A</rb><rb>B</rb><rtc class="over"><rt>x</rt><rt>y</rt></rtc><rtc class="under">abcdef</rtc></ruby></div>
+<div id="reverse"><ruby class="over"><rb>A</rb><rb>B</rb><rtc>abcdef</rtc><rtc><rt>x</rt><rt>y</rt></rtc></ruby></div>
+<div id="segments"><ruby><span class="bases"><rb>A</rb></span><span class="bases"><rb>B</rb></span><rtc><rt>x</rt></rtc></ruby></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        for (const div of document.querySelectorAll("div")) {
+            const box = div.getBoundingClientRect();
+            const positions = [];
+            for (const child of div.querySelectorAll("rb, rt, rtc, span")) {
+                if (!child.textContent || child.childElementCount)
+                    continue;
+                const range = document.createRange();
+                range.selectNodeContents(child);
+                const rect = range.getBoundingClientRect();
+                positions.push(`${child.textContent.trim().replace(/\s+/g, " ") || "space"}(${rect.left - box.left},${rect.top - box.top},${rect.width})`);
+            }
+            println(`${div.id} ${box.width} x ${box.height} ${positions.join(" ")}`);
+        }
+        done();
+    });
+</script>

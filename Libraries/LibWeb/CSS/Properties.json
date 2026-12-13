@@ -5277,7 +5277,7 @@
     "style-group": "InheritedListTableValues",
     "animation-type": "discrete",
     "inherited": true,
-    "initial": "over",
+    "initial": "alternate",
     "requires-computation": "never",
     "valid-types": [
       "ruby-position"
