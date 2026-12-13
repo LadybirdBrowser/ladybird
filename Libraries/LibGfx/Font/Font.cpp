@@ -82,8 +82,12 @@ FontPixelMetrics Font::compute_pixel_metrics() const
         auto requested_typo_metrics = os2.contains(62, 2) && (os2.u16_at(62) & USE_TYPO_METRICS);
         auto hhea_has_metrics = hhea.contains(4, 4) && (hhea.i16_at(4) != 0 || hhea.i16_at(6) != 0);
         if (!requested_typo_metrics && hhea_has_metrics) {
+            // NB: FreeType rounds the line height to the nearest pixel as a whole, so the line gap is what's left of it
+            //     once the ascent and descent take their enclosing pixel sizes.
+            auto line_height = AK::round(metrics.ascent + metrics.descent + metrics.line_gap);
             metrics.ascent = AK::ceil(AK::round(metrics.ascent * text_shaping_resolution) / text_shaping_resolution);
             metrics.descent = AK::ceil(AK::round(metrics.descent * text_shaping_resolution) / text_shaping_resolution);
+            metrics.line_gap = max(0.0f, line_height - metrics.ascent - metrics.descent);
         }
     }
 #endif
