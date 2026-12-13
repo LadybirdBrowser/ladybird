@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const image = await server.createEcho("GET", "/pending.svg", {
+            status: 200,
+            headers: { "Content-Type": "image/svg+xml" },
+            body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+            wait_for_unblock: token,
+        });
+        const xml = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+            <script>parent.println("script ran");<\/script>
+            <img src="${image}"/>
+        </body></html>`;
+        const frame = document.createElement("iframe");
+        frame.sandbox = "allow-same-origin";
+        frame.src = URL.createObjectURL(new Blob([xml], { type: "application/xhtml+xml" }));
+        document.body.append(frame);
+        await server.waitForRequest(image);
+        const doc = frame.contentDocument;
+        println(`Before stop: ${doc.readyState}`);
+        frame.contentWindow.stop();
+        println(`After stop: ${doc.readyState}`);
+        await fetch(new URL(`/unblock/${token}`, image));
+    });
+</script>

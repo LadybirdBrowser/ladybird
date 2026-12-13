@@ -2241,7 +2241,7 @@ pub fn document_update_the_current_document_readiness(
 #[inline(always)]
 pub fn document_discard_pending_scripts_for_open(cx: impl OnMainThread, this: &NodeCell) {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
-    script::discard_pending_scripts_for_open(&mut main_thread, document);
+    script::discard_pending_parser_scripts(&mut main_thread, document);
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#ignore-destructive-writes-counter

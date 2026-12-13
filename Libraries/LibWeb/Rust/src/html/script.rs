@@ -638,8 +638,7 @@ pub(crate) fn ignore_destructive_writes_counter(document: NodeRef) -> u32 {
     document_scripts(document).map_or(0, |scripts| scripts.ignore_destructive_writes_counter.get())
 }
 
-/// Discards the scripts that the parser of `document` left to execute, as document.open() replaces the parser.
-pub(crate) fn discard_pending_scripts_for_open(main_thread: &mut MainThread<'_>, document: NodeRef) {
+pub(crate) fn discard_pending_parser_scripts(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };

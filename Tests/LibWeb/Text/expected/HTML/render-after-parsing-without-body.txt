@@ -1,0 +1,2 @@
+rendered before deferred script: true
+deferred script ran: true

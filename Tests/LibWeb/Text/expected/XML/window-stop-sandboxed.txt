@@ -1,0 +1,2 @@
+Before stop: interactive
+After stop: complete

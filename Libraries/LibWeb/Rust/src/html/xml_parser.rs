@@ -25,6 +25,7 @@ use crate::dom::element_factory::create_an_element;
 use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects;
@@ -50,6 +51,8 @@ use crate::html::parser::utf16_view_from_ffi;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::template::template_contents;
+use crate::html::the_end;
+use crate::html::the_end::release_service_worker_jobs;
 use crate::html::the_end::run_the_end_without_an_html_parser;
 use crate::html::the_end::update_the_current_document_readiness;
 use crate::stage::MainThread;
@@ -451,6 +454,12 @@ impl<'a> XmlDocumentBuilder<'a> {
         open_elements.truncate(open_elements.len() - 1);
     }
 
+    fn was_aborted(&self) -> bool {
+        self.document
+            .document_core()
+            .has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
+    }
+
     fn element_popped(&self, main_thread: &mut MainThread<'_>, element: NodeRef) {
         // https://html.spec.whatwg.org/multipage/media.html#blocked-on-parser
         // When a media element is popped off the stack of open elements of an HTML parser or XML parser, the user agent
@@ -470,11 +479,17 @@ impl<'a> XmlDocumentBuilder<'a> {
         // the user agent must perform a microtask checkpoint,
         // SAFETY: The parser runs on the main thread.
         unsafe { web_xml_parser_perform_a_microtask_checkpoint() };
+        if self.was_aborted() {
+            return;
+        }
 
         // and then prepare the script element.
         // AD-HOC: Set the script text value for Trusted Types as the HTML parser does, matching other engines.
         script::set_script_text_from_parser(main_thread, element);
         script::prepare_script(main_thread, element);
+        if self.was_aborted() {
+            return;
+        }
 
         // If this causes there to be a pending parsing-blocking script, then the user agent must run the following
         // steps:
@@ -501,6 +516,10 @@ impl<'a> XmlDocumentBuilder<'a> {
 
         // 3. Unblock this instance of the XML parser, such that tasks that invoke it can again be run.
         // NOTE: Noop.
+
+        if self.was_aborted() {
+            return;
+        }
 
         // 4. Execute the script element given by the pending parsing-blocking script.
         script::execute_script(main_thread, pending_parsing_blocking_script);
@@ -538,7 +557,7 @@ impl<'a> XmlDocumentBuilder<'a> {
         Self::append(main_thread, self.current_node(open_elements), node);
     }
 
-    fn document_end(&mut self, open_elements: &mut RootedNodes<'_>) {
+    fn pop_open_elements(&self, open_elements: &mut RootedNodes<'_>) {
         // When an XML parser reaches the end of its input, it must stop parsing, following the same rules as the HTML
         // parser.
         // NB: Stopping parsing pops every element off the stack of open elements, which includes the ones that a fatal
@@ -555,9 +574,15 @@ impl<'a> XmlDocumentBuilder<'a> {
                 unsafe { web_xml_parser_media_element_popped(element.cell()) };
             }
         }
-
-        run_the_end_without_an_html_parser(self.document.cell());
     }
+}
+
+#[unsafe(no_mangle)]
+extern "C" fn rust_xml_abort_parser(document: &NodeCell) {
+    the_end::abort(document);
+    update_the_current_document_readiness(document, DocumentReadyState::Interactive);
+    update_the_current_document_readiness(document, DocumentReadyState::Complete);
+    release_service_worker_jobs(document);
 }
 
 /// Resolves the name of an HTML character entity as libxml_rust asks for it.
@@ -617,6 +642,10 @@ fn parse_xml_document(
         names: vec![None; parsed.names.len()],
     };
 
+    document
+        .document_core()
+        .set_loading_flag(DocumentLoadingFlag::XmlParserActive, true);
+
     // SAFETY: The list roots the open elements for as long as the walk lasts.
     unsafe {
         with_rooted_node_list(|open_elements| {
@@ -675,11 +704,19 @@ fn parse_xml_document(
                     }
                     _ => unreachable!("attribute and value rows follow the row they belong to"),
                 }
+                if builder.was_aborted() {
+                    break;
+                }
                 row += 1;
             }
-            builder.document_end(open_elements);
+            builder.pop_open_elements(open_elements);
         });
     }
+
+    if builder.was_aborted() {
+        return Ok(());
+    }
+    run_the_end_without_an_html_parser(document.cell());
 
     if let Some(error) = parsed.errors.first() {
         return Err(XmlParseFailure::ParseError(format!(

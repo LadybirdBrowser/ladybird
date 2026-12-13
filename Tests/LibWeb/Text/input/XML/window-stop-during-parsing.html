@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        const { promise, resolve } = Promise.withResolvers();
+        window.stopped = () => setTimeout(resolve, 0);
+        const xml = `<html xmlns="http://www.w3.org/1999/xhtml">
+            <body>
+                <p id="before"/>
+                <script>
+                    window.stop();
+                    parent.stopped();
+                <\/script>
+                <p id="after"/>
+                <script>parent.println("second script ran");<\/script>
+            </body>
+        </html>`;
+        frame.src = URL.createObjectURL(new Blob([xml], { type: "application/xhtml+xml" }));
+        document.body.append(frame);
+        await promise;
+        const doc = frame.contentDocument;
+        println(doc.readyState);
+        println([...doc.querySelectorAll("p")].map(p => p.id).join(", "));
+    });
+</script>

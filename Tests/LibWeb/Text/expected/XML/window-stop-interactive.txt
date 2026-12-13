@@ -1,0 +1,3 @@
+interactive
+complete
+After stop: complete
