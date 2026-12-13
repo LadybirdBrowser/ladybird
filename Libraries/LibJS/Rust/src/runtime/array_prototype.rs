@@ -1098,6 +1098,19 @@ impl ArrayPrototype {
         // 6. Let itemCount be the number of elements in sortedList.
         let item_count = sorted_list.len() as u64;
 
+        // A comparator can change the receiver, so check the current storage before
+        // writing back. Every target must still be a writable own data property.
+        if item_count == length
+            && let Some(array) = object.downcast::<Array>()
+            && array.is_simple_packed_array()
+            && u64::from(array.indexed_packed_elements_span_size()) == length
+        {
+            for (index, value) in sorted_list.values().iter().enumerate() {
+                array.set_packed_indexed_element(index as u32, *value);
+            }
+            return Ok(Value::from_object(object));
+        }
+
         // 7. Let j be 0.
         let mut j: u64 = 0;
 

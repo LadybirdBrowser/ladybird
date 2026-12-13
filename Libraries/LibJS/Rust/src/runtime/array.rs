@@ -554,6 +554,17 @@ pub fn sort_indexed_properties<'vm>(
     holes: Holes,
 ) -> ThrowCompletionOr<MarkedVec<'vm, Value>> {
     // 1. Let items be a new empty List.
+    // A packed array has an own data property for every index, so neither HasProperty
+    // nor Get can invoke user code. Keep a rooted snapshot across comparator calls.
+    if object.is_array_exotic_object()
+        && as_array(object).is_simple_packed_array()
+        && u64::from(object.indexed_packed_elements_span_size()) == length
+    {
+        let items = object.indexed_packed_elements(vm);
+        array_merge_sort(vm, sort_compare, &items)?;
+        return Ok(items);
+    }
+
     let items = MarkedVec::new(vm);
 
     // 2. Let k be 0.

@@ -203,6 +203,43 @@ describe("Array.prototype.sort", () => {
         Array.prototype.sort.call(obj);
     });
 
+    test("writeback observes a setter installed by the comparator", () => {
+        const array = [3, 1, 2];
+        const writes = [];
+        let installed = false;
+        array.sort((a, b) => {
+            if (!installed) {
+                installed = true;
+                Object.defineProperty(array, 1, {
+                    set(value) {
+                        writes.push([array[0], value, array[2]]);
+                    },
+                });
+            }
+            return a - b;
+        });
+        expect(writes).toEqual([[1, 2, 2]]);
+        expect(array[2]).toBe(3);
+    });
+
+    test("a comparator can freeze the original array or append to it", () => {
+        const frozen = [2, 1];
+        expect(() =>
+            frozen.sort((a, b) => {
+                Object.freeze(frozen);
+                return a - b;
+            })
+        ).toThrow(TypeError);
+        expect(frozen).toEqual([2, 1]);
+
+        const longer = [2, 1];
+        longer.sort((a, b) => {
+            longer.push(0);
+            return a - b;
+        });
+        expect(longer).toEqual([1, 2, 0]);
+    });
+
     test("an ordered run needs one comparison per adjacent pair", () => {
         for (const array of [
             [1, 2, 2, 4, 5],
