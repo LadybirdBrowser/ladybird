@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	e.style['ruby-align'] = "auto" should not set the property value
+Pass	e.style['ruby-align'] = "left" should not set the property value
+Pass	e.style['ruby-align'] = "10px" should not set the property value
+Pass	e.style['ruby-align'] = "center start" should not set the property value

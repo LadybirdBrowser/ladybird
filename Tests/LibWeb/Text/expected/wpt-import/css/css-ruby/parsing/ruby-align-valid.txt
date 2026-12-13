@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	e.style['ruby-align'] = "start" should set the property value
+Pass	e.style['ruby-align'] = "center" should set the property value
+Pass	e.style['ruby-align'] = "space-between" should set the property value
+Pass	e.style['ruby-align'] = "space-around" should set the property value
