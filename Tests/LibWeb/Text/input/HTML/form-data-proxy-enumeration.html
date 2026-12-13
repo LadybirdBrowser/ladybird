@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<form><input name="a" value="1"><input name="b" value=""></form>
+<script>
+    test(() => {
+        const data = new FormData(document.forms[0]);
+        const parameters = new Proxy(data, {
+            ownKeys(target) {
+                return Object.keys(Object.fromEntries(target));
+            },
+            getOwnPropertyDescriptor(target, key) {
+                return Object.getOwnPropertyDescriptor(Object.fromEntries(target), key);
+            },
+        });
+        for (const key in parameters) {
+            if (data.has(key))
+                println(key);
+        }
+    });
+</script>
