@@ -80,7 +80,7 @@ public:
 
     static NonnullRefPtr<NetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
 
-    static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner);
+    static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner, Optional<NavigationFrame> = {});
 
     void set_disk_cache_enabled_for_testing() { m_disk_cache_enabled_for_testing = true; }
 

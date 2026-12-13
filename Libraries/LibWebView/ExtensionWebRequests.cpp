@@ -16,6 +16,7 @@
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebRequests.h>
@@ -200,6 +201,35 @@ static RefPtr<CanonicalDocument> hosted_document(int client_id, Optional<u64> pa
     return document;
 }
 
+RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id)
+{
+    if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id)) {
+        auto frame = instance->navigation_client_frame(client_id);
+        return frame.has_value() ? RequestFrame { frame->frame_id, frame->parent_frame_id } : RequestFrame {};
+    }
+    if (!page_id.has_value() || !document_namespace_id.has_value() || !document_local_id.has_value())
+        return {};
+    Web::HTML::CrossProcessId document_id { *document_namespace_id, *document_local_id };
+    RequestFrame request_frame;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        auto* page = client.page(Web::PageId { *page_id });
+        if (!page || !page->is_open())
+            return IterationDecision::Break;
+        page->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            auto document = navigable.document_with_id(document_id);
+            if (!document || document->host() != page)
+                return IterationDecision::Continue;
+            auto const* parent = navigable.parent();
+            request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 };
+            return IterationDecision::Break;
+        });
+        return IterationDecision::Break;
+    });
+    return request_frame;
+}
+
 bool is_request_of_background_page(int client_id, Optional<u64> page_id)
 {
     if (!page_id.has_value())
@@ -338,7 +368,6 @@ void when_request_held_for_testing(Function<void()> callback)
 }
 
 static void dispatch(StringView event_name, ExtensionWebRequest const& request, Function<void(Decision)> on_decided);
-
 void start_hold_may_have_ended()
 {
     static bool is_releasing = false;

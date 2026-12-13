@@ -152,6 +152,9 @@ pub struct RequestInfo<'a> {
     pub tab_id: i64,
     /// The ID of the window of that tab, or -1.
     pub window_id: i64,
+    /// The frame that the request is for, 0 for a top-level one, and its parent, or -1.
+    pub frame_id: i64,
+    pub parent_frame_id: i64,
     /// The URL that the response redirects to, for onBeforeRedirect.
     pub redirect_url: Option<&'a str>,
     /// The error that the request failed with, for onErrorOccurred.
@@ -519,10 +522,9 @@ impl WebRequestListeners {
         details.insert("url".to_owned(), json!(request.url));
         details.insert("method".to_owned(), json!(request.method));
         details.insert("type".to_owned(), json!(resource_type));
-        // FIXME: Give the frame of the request.
         details.insert("tabId".to_owned(), json!(request.tab_id));
-        details.insert("frameId".to_owned(), json!(0));
-        details.insert("parentFrameId".to_owned(), json!(-1));
+        details.insert("frameId".to_owned(), json!(request.frame_id));
+        details.insert("parentFrameId".to_owned(), json!(request.parent_frame_id));
         let time_stamp = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0.0, |duration| duration.as_secs_f64() * 1000.0);
@@ -851,6 +853,8 @@ mod tests {
             response_headers: &[],
             tab_id: 3,
             window_id: 7,
+            frame_id: 0,
+            parent_frame_id: -1,
             redirect_url: None,
             error: None,
         }

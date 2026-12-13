@@ -129,6 +129,8 @@ public:
     // Starts creating the navigation params of a navigation of the navigable, from the source document that the request's
     // fetch client names. Returns null if the request names one and the source is not given.
     NonnullRefPtr<NetworkLoader> create_network_loader(MayReadLocalFile);
+    // The loader of the requests of a navigation of the frame.
+    NonnullRefPtr<NetworkLoader> create_network_loader(MayReadLocalFile, NavigationFrame const&);
     // A traversal to an entry whose document state held a WebExtension's page names the extension, whose files it may
     // load all of again.
     RefPtr<NavigationParamsCreation> start_creating_navigation_params(CanonicalNavigable&, Web::HTML::NavigationPopulationRequest const&, OngoingNavigation expected_ongoing_navigation, Optional<SourceOfNavigation> const& source, AllowPOST, MayReadLocalFile, StartedInBrowserUI, Optional<String> const& held_extension_uuid, Function<void(NavigationPopulationResult)> completion_steps);

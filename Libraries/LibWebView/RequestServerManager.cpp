@@ -57,6 +57,12 @@ bool RequestServerInstance::navigation_client_may_use_cookies_under(int client_i
     return client.has_value() && client->top_level_site == top_level_site;
 }
 
+Optional<NavigationFrame> RequestServerInstance::navigation_client_frame(int client_id) const
+{
+    auto client = m_navigation_clients.get(client_id);
+    return client.has_value() ? client->frame : Optional<NavigationFrame> {};
+}
+
 Optional<u64> RequestServerInstance::navigation_client_performance_owner(int client_id) const
 {
     auto client = m_navigation_clients.get(client_id);
@@ -219,7 +225,7 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_new_client(
     return Error::from_string_literal("RequestServer keeps handing out client IDs that are in use");
 }
 
-ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_client(BrowsingSession& session, Optional<NavigationRequestSites> const& sites, Optional<u64> performance_owner)
+ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_client(BrowsingSession& session, Optional<NavigationRequestSites> const& sites, Optional<u64> performance_owner, Optional<NavigationFrame> frame)
 {
     auto instance = sites.has_value() ? TRY(instance_for_site(session, sites->top_level_site)) : TRY(browser_instance(session));
     auto connection = TRY(connect_new_client(*instance, session, RequestServer::SiteBinding::Bound));
@@ -227,7 +233,7 @@ ErrorOr<RequestServerClientConnection> RequestServerManager::connect_navigation_
     //     its navigation clients get every grant.
     if (sites.has_value() && !send_sync_to_helper<Messages::RequestServerControl::BindClientToSite>(instance->control_client(), connection.client_id, sites->top_level_site, sites->frame_site, true, true))
         return Error::from_string_literal("Failed to bind a navigation client to its sites");
-    instance->m_navigation_clients.set(connection.client_id, { sites.map([](auto const& sites) { return sites.top_level_site; }), performance_owner });
+    instance->m_navigation_clients.set(connection.client_id, { sites.map([](auto const& sites) { return sites.top_level_site; }), performance_owner, frame });
     return connection;
 }
 

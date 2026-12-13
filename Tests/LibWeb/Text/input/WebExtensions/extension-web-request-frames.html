@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The requests of a tab name the frame that they are for with the IDs that webNavigation gives the frame: those of
+    // a navigation the frame that it loads, and those of a document its own frame.
+    promiseTest(async () => {
+        const { uuid } = JSON.parse(await internals.loadTestExtension("web-request-frames"));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const page = async (name, host, body, contentType = "text/html") => {
+            const url = new URL(
+                await server.createEcho("GET", `/frames-${name}-${token}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": contentType },
+                    body,
+                })
+            );
+            url.hostname = `${host}.webrequest.localhost`;
+            return url.href;
+        };
+        const image = await page("image", "b", "<svg xmlns='http://www.w3.org/2000/svg'/>", "image/svg+xml");
+        const nested = await page("nested", "c", "nested");
+        const cross = await page("cross", "b", `<img src="${image}"><iframe src="${nested}"></iframe>`);
+        const same = await page("same", "a", "same");
+        const top = await page(
+            "top",
+            "a",
+            `<iframe src="${same}"></iframe><iframe src="${cross}"></iframe>
+            <script>addEventListener("load", () => opener.postMessage("loaded", "*"));<\/script>`
+        );
+
+        const message = () => new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const loaded = message();
+        const tab = window.open(top);
+        await loaded;
+
+        const reported = message();
+        const report = document.createElement("iframe");
+        report.src = `moz-extension://${uuid}/war/report.html#${token}`;
+        document.body.appendChild(report);
+        for (const line of await reported) println(line);
+        tab.close();
+    });
+</script>

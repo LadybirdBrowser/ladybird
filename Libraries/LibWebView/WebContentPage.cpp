@@ -4195,20 +4195,30 @@ void WebContentPage::release_held_source_of_navigation(Utf16String const& naviga
     held_sources_of_navigation().remove(navigation_id);
 }
 
-NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file)
+static NonnullRefPtr<NetworkLoader> create_network_loader_for(WebContentPage& page, MayReadLocalFile may_read_local_file, Optional<NavigationFrame> frame)
 {
     auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
-    auto* performance_view = view_if_exists();
+    auto* performance_view = page.view_if_exists();
     auto performance_owner = performance_view ? performance_view->owner_view_id().value_or(performance_view->view_id()) : Optional<u64> {};
-    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(client().session(), performance_owner), content_blocking, may_read_local_file);
+    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(page.client().session(), performance_owner, frame), content_blocking, may_read_local_file);
     if (Application::web_content_options().proxy_autoconfig_url.has_value())
         network_loader->set_uses_proxy_autoconfig();
-    if (auto* view = view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
+    if (auto* view = page.view_if_exists(); view && view->disk_cache_enabled_for_navigations_for_testing())
         network_loader->set_disk_cache_enabled_for_testing();
-    if (auto const& data = client().site_compatibility_data_for_testing())
+    if (auto const& data = page.client().site_compatibility_data_for_testing())
         network_loader->set_site_compatibility_data_for_testing(*data);
     network_loader->set_sites_without_content_blocking(Application::the().sites_without_content_blocking());
     return network_loader;
+}
+
+NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file)
+{
+    return create_network_loader_for(*this, may_read_local_file, {});
+}
+
+NonnullRefPtr<NetworkLoader> WebContentPage::create_network_loader(MayReadLocalFile may_read_local_file, NavigationFrame const& frame)
+{
+    return create_network_loader_for(*this, may_read_local_file, frame);
 }
 
 // A navigation the user starts in the browser's UI may load every file of every extension, a traversal to an entry
@@ -4241,7 +4251,9 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
     auto source = fetch_client.has_value() ? given_source : Optional<SourceOfNavigation> {};
 
     auto& session = client().session();
-    auto network_loader = create_network_loader(may_read_local_file);
+    // NB: The requests of the navigation are for the navigable, which the Hub names to extensions by its frame ID.
+    auto const* parent = navigable.parent();
+    auto network_loader = create_network_loader(may_read_local_file, NavigationFrame { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 });
     network_loader->set_extension_access(extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {

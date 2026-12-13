@@ -1,0 +1,20 @@
+top: main_frame frameId 0 parentFrameId -1
+    tab as webNavigation: true
+same: sub_frame
+    frameId as webNavigation: true
+    frameId of its own: true
+    parentFrameId: true
+    tab: true
+cross: sub_frame
+    frameId as webNavigation: true
+    frameId of its own: true
+    parentFrameId: true
+    tab: true
+nested: sub_frame
+    frameId as webNavigation: true
+    frameId of its own: true
+    parentFrameId: true
+    tab: true
+image of the cross-site frame: image
+    frameId: true
+    parentFrameId: true
