@@ -30,6 +30,14 @@
         `notifications.create(): ${await settle(browser.notifications.create({ type: "basic", title: "t", message: "m" }))}`
     );
     report(`notifications.onClosed: ${JSON.stringify(await closed)}`);
+    const closedInBrowser = new Promise(resolve =>
+        browser.notifications.onClosed.addListener(function listener(...args) {
+            browser.notifications.onClosed.removeListener(listener);
+            resolve(args);
+        })
+    );
+    chrome.notifications.create("from-chrome", { type: "basic", title: "t", message: "m" });
+    report(`chrome notification closes in browser: ${JSON.stringify(await closedInBrowser)}`);
     report(
         `notifications.create("id"): ${await settle(browser.notifications.create("id", { type: "basic", title: "t", message: "m" }))}`
     );
