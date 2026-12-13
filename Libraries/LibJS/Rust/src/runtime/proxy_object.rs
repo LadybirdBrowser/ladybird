@@ -134,7 +134,7 @@ pub static PROXY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_construct: Some(ProxyObject::internal_construct),
     has_constructor: |object| as_proxy_object(object).has_constructor(),
     name_for_call_stack: |_| ProxyObject::name_for_call_stack(),
-    eligible_for_own_property_enumeration_fast_path: |_| false,
+    eligible_for_own_property_enumeration_fast_path: Some(|_| false),
     get_stack_frame_info: ProxyObject::get_stack_frame_info,
     ..FUNCTION_OBJECT_METHODS
 };

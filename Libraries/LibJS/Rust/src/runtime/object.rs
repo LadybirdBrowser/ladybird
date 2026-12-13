@@ -256,7 +256,8 @@ pub struct ObjectMethods {
     pub is_cacheable_for_absence_of: fn(&Object, &Vm, &PropertyKey) -> bool,
     pub is_cacheable_for_inherited_property: fn(&Object) -> bool,
     pub is_cacheable_across_realms: fn(&Object) -> bool,
-    pub eligible_for_own_property_enumeration_fast_path: fn(&Object) -> bool,
+    /// None when the class always supports enumerating its own properties directly.
+    pub eligible_for_own_property_enumeration_fast_path: Option<fn(&Object) -> bool>,
     /// The step of a built-in iterator whose next method is the original one, which IteratorStep takes without calling
     /// it; given the iterator and the next method of its iterator record.
     pub as_builtin_iterator_if_next_is_not_redefined: fn(&Object, Value) -> Option<BuiltinIteratorNext>,
@@ -300,7 +301,7 @@ pub static ORDINARY_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     is_cacheable_for_absence_of: |object, _, _| object.is_cacheable_for_property_absence(),
     is_cacheable_for_inherited_property: |_| true,
     is_cacheable_across_realms: |_| true,
-    eligible_for_own_property_enumeration_fast_path: |_| true,
+    eligible_for_own_property_enumeration_fast_path: None,
     as_builtin_iterator_if_next_is_not_redefined: |_, _| None,
     error_data: error_data_of_error,
     has_internal_slots: None,
@@ -2275,7 +2276,9 @@ impl Object {
     }
 
     pub fn eligible_for_own_property_enumeration_fast_path(&self) -> bool {
-        (self.methods().eligible_for_own_property_enumeration_fast_path)(self)
+        self.methods()
+            .eligible_for_own_property_enumeration_fast_path
+            .is_none_or(|check| check(self))
     }
 
     /// Whether this object's own string-keyed properties are exactly the properties of its shape, in the shape's
