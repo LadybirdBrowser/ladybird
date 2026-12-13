@@ -1,14 +1,5 @@
 --- a/include/mimalloc/types.h
 +++ b/include/mimalloc/types.h
-@@ -186,7 +186,7 @@
- #define MI_SMALL_PAGE_SHIFT               (MI_SEGMENT_SLICE_SHIFT)       // 64KiB
- #endif
- #ifndef MI_MEDIUM_PAGE_SHIFT
--#define MI_MEDIUM_PAGE_SHIFT              ( 3 + MI_SMALL_PAGE_SHIFT)     // 512KiB
-+#define MI_MEDIUM_PAGE_SHIFT              ( 1 + MI_SMALL_PAGE_SHIFT)     // 128KiB
- #endif
- 
- // Derived constants
 @@ -200,7 +200,7 @@
  #define MI_MEDIUM_PAGE_SIZE               (MI_ZU(1)<<MI_MEDIUM_PAGE_SHIFT)
  
