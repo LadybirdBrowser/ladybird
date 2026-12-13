@@ -12,7 +12,6 @@ use ak::Utf16StringUnits;
 
 use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
-use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
@@ -22,8 +21,6 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::strings::split_on_ascii_whitespace;
-
-crate::stage::main_thread_ffi_entries!(without_host);
 
 /// Whether the autocomplete attribute of `element` wears the autofill anchor mantle, rather than the autofill
 /// expectation mantle.
@@ -351,13 +348,6 @@ pub(crate) fn autocomplete(main_thread: &MainThread<'_>, element: NodeRef) -> ak
 /// Whether the non-autofill credential type of `element`, an input, select or textarea element, is "webauthn". Runs no
 /// script.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#non-autofill-credential-type
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_autocomplete_credential_type_is_webauthn(element: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    autofill_processing_model(&main_thread, element).credential_type_is_webauthn
+pub(crate) fn credential_type_is_webauthn(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
+    autofill_processing_model(main_thread, element).credential_type_is_webauthn
 }

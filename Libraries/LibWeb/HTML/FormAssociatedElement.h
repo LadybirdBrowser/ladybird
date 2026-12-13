@@ -204,13 +204,6 @@ public:
     static void will_fire_user_edit_input_event(DOM::Node* control, bool data_changed);
     static void did_fire_user_edit_input_event(DOM::Node* control);
 
-    // https://w3c.github.io/webauthn/#GetAssn-ConditionalMediation-Interact-FormControl
-    // NB: The browser process holds the request with conditional mediation, if the document has one, and offers the
-    //     credentials for it when the user interacts with a form control that has the "webauthn" token.
-    void user_interacted_with_web_authentication_field();
-    void web_authentication_field_received_focus(FocusTrigger);
-    void conditional_web_authentication_request_started();
-
 protected:
     // NB: libweb_rust keeps the value, the selection and the flags of a text control in its core, see
     //     Rust/src/html/text_control.rs.

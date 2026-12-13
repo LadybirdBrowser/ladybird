@@ -62,7 +62,8 @@ void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
 
 void HTMLTextAreaElement::did_receive_focus()
 {
-    web_authentication_field_received_focus(document().last_focus_trigger());
+    auto focus_trigger = document().last_focus_trigger();
+    DOM::RustFFI::rust_html_web_authentication_field_received_focus(this, focus_trigger == FocusTrigger::Click || focus_trigger == FocusTrigger::Key);
 
     if (!m_text_node)
         return;

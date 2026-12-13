@@ -22,7 +22,7 @@ use crate::dom::cssom_view::{
 };
 use crate::dom::dispatch::{EVENT_INIT_BUBBLES, EVENT_INIT_CANCELABLE, fire_an_event, retarget_node};
 use crate::dom::editability::{editing_host, is_editable, is_editable_or_editing_host, is_editing_host};
-use crate::dom::hooks::{self, FocusAction, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
+use crate::dom::hooks::{self, FocusStep, GeometryRead, GeometryReadFacts, ImageStep, box_kind};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{DOCUMENT_STYLE_HAS_SPELLING_MARKERS, NodeMember};
@@ -41,6 +41,7 @@ use crate::html::input_state::{self, INPUT_FACT_HAS_SELECTABLE_TEXT};
 use crate::html::key_input::{InputEventsTarget, InputEventsTargetKind, is_text_entry_control};
 use crate::html::press_targets::{PressTargetQuery, context_menu_url_token, press_target_query};
 use crate::html::text_control::{is_text_control, text_control_core, text_node};
+use crate::html::text_control_editing;
 use crate::layout::node_data::{FfiNodeIdentity, NodeSlotId};
 use crate::layout::node_facts::kind_is_text;
 use crate::layout::text_queries::{host_inline_word_range, host_text_word_range};
@@ -682,13 +683,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             let was_focused_before = focused_area(self.document) == Some(focus_candidate);
             self.focus(focus_candidate, FocusTrigger::Click);
             if was_focused_before && is_text_control(&focus_candidate) {
-                hooks::focus_action(
-                    self.main_thread,
-                    focus_candidate,
-                    FocusAction::UserInteractedWithWebAuthenticationField,
-                    None,
-                    0,
-                );
+                text_control_editing::user_interacted_with_web_authentication_field(self.main_thread, focus_candidate);
             }
         } else {
             // INTEROP: For clicks without a focusable target, focus the clicked document's viewport.

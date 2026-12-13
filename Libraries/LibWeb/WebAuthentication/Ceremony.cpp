@@ -213,10 +213,8 @@ u64 web_authentication_get_assertion(HTML::Window* window, GetAssertionRequestAb
     auto& document = window->associated_document();
     auto request_id = window->page().get_assertion(document.id(), request, callback);
     if (request.is_conditional) {
-        if (auto* input = as_if<HTML::HTMLInputElement>(document.focused_area().ptr()))
-            input->conditional_web_authentication_request_started();
-        else if (auto* textarea = as_if<HTML::HTMLTextAreaElement>(document.focused_area().ptr()))
-            textarea->conditional_web_authentication_request_started();
+        if (auto* focused_area = document.focused_area().ptr(); is<HTML::HTMLInputElement>(focused_area) || is<HTML::HTMLTextAreaElement>(focused_area))
+            DOM::RustFFI::rust_html_conditional_web_authentication_request_started(focused_area);
     }
     return request_id;
 }

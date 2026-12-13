@@ -1460,9 +1460,9 @@ pub enum TextControlStep {
     InvalidateStyleAfterDirectionalityChange,
     /// Focuses the target without scrolling it into view.
     FocusWithoutScrolling,
-    /// Tells the page that the user interacted with the target, which offers the credentials of a request with
-    /// conditional mediation for a target with the "webauthn" autofill token.
-    UserInteractedWithWebAuthenticationField,
+    /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
+    /// offers the credentials of a request with conditional mediation.
+    DidFocusWebAuthenticationField,
     /// Selects all the text of the target, as the user does.
     SelectAll,
 }
@@ -2122,8 +2122,6 @@ pub enum FocusAction {
     PublishFocusState,
     /// Has the style engine hear that :focus and :focus-visible moved from the node, an element, to the other node.
     InvalidateFocusPseudoClasses,
-    /// Notes that the user interacted with the node, a text control, as a web authentication field.
-    UserInteractedWithWebAuthenticationField,
 }
 
 /// Runs `step` for `node`, and answers what the step answers and the node it gives, or none.
