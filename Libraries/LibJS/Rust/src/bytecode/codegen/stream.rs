@@ -553,7 +553,7 @@ pub(super) enum Exit {
 }
 
 /// How control reaches a `finally` clause or the disposal of a scope's resources.
-pub struct Finally {
+pub(super) struct Finally {
     completion_type: Operand,
     completion_value: Operand,
     body: Label,
@@ -563,20 +563,6 @@ pub struct Finally {
     has_normal_completion: bool,
     /// The exits that went through the clause, which go on from there. Their completion types follow the fixed ones.
     exits: Vec<Exit>,
-}
-
-impl Finally {
-    pub(super) const NORMAL: i32 = 0;
-    pub const THROW: i32 = 1;
-    pub(super) const FIRST_EXIT: i32 = 2;
-}
-
-/// The kind of a disposable resource, as the hint operand of AddDisposableResource encodes it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u32)]
-pub enum DisposableResourceKind {
-    SyncDispose = 0,
-    AsyncDispose = 1,
 }
 
 /// An iterator that has to get closed if control leaves the code that uses it.
@@ -1201,7 +1187,7 @@ impl Generator<'_> {
             self.emit_mov(completion_value, value);
         }
         let kind =
-            self.add_constant_i32(Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits"));
+            self.add_constant_i32(FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits"));
         self.emit_mov(completion_type, kind);
         self.jump(body);
     }
@@ -1239,7 +1225,7 @@ impl Generator<'_> {
         let finally = self.context.stream.finallies.last_mut().expect("an active finally");
         finally.has_normal_completion = true;
         let (completion_type, body) = (finally.completion_type, finally.body);
-        let normal = self.add_constant_i32(Finally::NORMAL);
+        let normal = self.add_constant_i32(FINALLY_NORMAL);
         self.emit_mov(completion_type, normal);
         self.jump(body);
     }
@@ -1260,7 +1246,7 @@ impl Generator<'_> {
             dst: finally.completion_value,
         });
         self.restore_lexical_environment(finally.entry_environment);
-        let throw = self.add_constant_i32(Finally::THROW);
+        let throw = self.add_constant_i32(FINALLY_THROW);
         self.emit_mov(finally.completion_type, throw);
         self.bind_label(finally.body);
         finally
@@ -1273,9 +1259,9 @@ impl Generator<'_> {
             return;
         }
         let (completion_type, completion_value) = (finally.completion_type, finally.completion_value);
-        let normal = finally.has_normal_completion.then_some((Finally::NORMAL, None));
+        let normal = finally.has_normal_completion.then_some((FINALLY_NORMAL, None));
         let exits = finally.exits.into_iter().enumerate().map(|(position, exit)| {
-            let kind = Finally::FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
+            let kind = FINALLY_FIRST_EXIT + i32::try_from(position).expect("a function has few exits");
             (kind, Some(exit))
         });
         let mut arms = normal.into_iter().chain(exits);

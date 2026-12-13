@@ -25,7 +25,7 @@ mod names;
 mod nodes;
 mod operators;
 pub mod scope;
-pub mod stream;
+mod stream;
 mod sweep;
 
 use std::sync::Arc;
@@ -43,7 +43,6 @@ use context::Generator;
 pub use environment::EnclosingEnvironmentScope;
 use libjs_parser::base::OutOfStack;
 use nodes::NodeId;
-pub use stream::DisposableResourceKind;
 
 /// How many arguments a call keeps as separate operands before the rest go into an array.
 pub(crate) fn inline_argument_limit(builtin_abstract_operations_enabled: bool) -> usize {

@@ -18,6 +18,20 @@ pub const UNCACHED_SITE: u32 = u16::MAX as u32;
 /// operands of the instruction.
 pub(crate) const MAX_OPERAND_LIST_LENGTH: usize = 200;
 
+/// The completion saved on entry to a finalizer. A break, continue or return
+/// uses the index of its dispatch arm starting at FINALLY_FIRST_EXIT.
+pub(crate) const FINALLY_NORMAL: i32 = 0;
+pub(crate) const FINALLY_THROW: i32 = 1;
+pub(crate) const FINALLY_FIRST_EXIT: i32 = 2;
+
+/// The kind of a disposable resource, as the hint operand of AddDisposableResource encodes it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u32)]
+pub(crate) enum DisposableResourceKind {
+    SyncDispose = 0,
+    AsyncDispose = 1,
+}
+
 /// A cache index as an instruction holds it. `u32::MAX` means none, which stays all bits set.
 #[inline]
 pub fn narrow_index(index: u32) -> u16 {
