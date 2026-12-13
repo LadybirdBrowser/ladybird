@@ -73,16 +73,19 @@ fn executable_of(frame: &ExecutionContext) -> Gc<Executable> {
     Executable::from_head(frame.executable.get().expect("the frame runs an executable"))
 }
 
-/// The frames above `frame` on the running frame's chain of callers, innermost first, or `None` if `frame` is not on
-/// it.
-fn frames_above(vm: &Vm, frame: NonNull<ExecutionContext>) -> Option<Vec<NonNull<ExecutionContext>>> {
-    let mut frames = Vec::new();
+/// Visits the frames above `frame` on the running frame's chain of callers, innermost first. Returns `None` if
+/// the walk reaches the end of the chain without finding `frame`. The visitor must leave the chain intact.
+fn visit_frames_above(
+    vm: &Vm,
+    frame: NonNull<ExecutionContext>,
+    mut visit: impl FnMut(NonNull<ExecutionContext>),
+) -> Option<()> {
     let mut running = NonNull::new(vm.head.running_execution_context.get());
     while let Some(current) = running {
         if current == frame {
-            return Some(frames);
+            return Some(());
         }
-        frames.push(current);
+        visit(current);
         running = NonNull::new(frame_of(current).caller_frame.get());
     }
     None
