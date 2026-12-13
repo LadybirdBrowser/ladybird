@@ -54,3 +54,26 @@ describe("normal behavior", () => {
         expect(filterItems(fruits, "P")).toEqual(["Apple", "Grape", "Peach", "Pineapple", "Raspberry"]);
     });
 });
+
+test("filter defines own elements and respects changes to the result length descriptor", () => {
+    const input = [1, 2];
+    const output = [];
+    Object.setPrototypeOf(output, {
+        set 0(value) {
+            throw new Error("filter must ignore inherited setters");
+        },
+    });
+    input.constructor = {
+        [Symbol.species]: function () {
+            return output;
+        },
+    };
+    expect(() => {
+        input.filter(value => {
+            if (value === 2) Object.defineProperty(output, "length", { writable: false });
+            return true;
+        });
+    }).toThrow(TypeError);
+    expect(output[0]).toBe(1);
+    expect(output.length).toBe(1);
+});

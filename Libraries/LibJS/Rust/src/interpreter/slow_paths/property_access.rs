@@ -759,9 +759,28 @@ pub fn create_data_property_or_throw(
     values: &mut op::CreateDataPropertyOrThrowValues,
 ) -> SlowPathControl {
     let object = values.object.as_object();
-    let property = asm_try!(vm, pc, values.property.to_property_key(vm));
     let value = values.value;
-    asm_try!(vm, pc, object.create_data_property_or_throw(vm, &property, value));
+
+    // Defining an own data property ignores inherited setters. Recheck the result array
+    // on every write, as a species constructor can expose it to the callback.
+    if is_non_negative_int32(values.property)
+        && let Some(array) = object.downcast::<Array>()
+        && !array.may_interfere_with_indexed_property_access()
+        && !array.is_proxy_target()
+        && array.extensible()
+        && array.length_is_writable()
+        && array.indexed_storage_kind() != IndexedStorageKind::Dictionary
+    {
+        let index = values.property.as_i32() as u32;
+        if index == array.indexed_array_like_size() {
+            array.indexed_append(value, DEFAULT_ATTRIBUTES);
+        } else {
+            array.indexed_put(index, value, DEFAULT_ATTRIBUTES);
+        }
+    } else {
+        let property = asm_try!(vm, pc, values.property.to_property_key(vm));
+        asm_try!(vm, pc, object.create_data_property_or_throw(vm, &property, value));
+    }
     SlowPathControl::continue_at(pc + op::CreateDataPropertyOrThrow::LENGTH)
 }
 

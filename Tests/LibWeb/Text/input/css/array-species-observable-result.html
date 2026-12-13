@@ -2,7 +2,7 @@
 <script src="../include.js"></script>
 <script>
     test(() => {
-        for (const method of ["concat", "slice", "splice"]) {
+        for (const method of ["concat", "slice", "splice", "map", "filter"]) {
             const shadow = document.createElement("div").attachShadow({ mode: "open" });
             const values = [{}];
             values.constructor = {
@@ -11,7 +11,7 @@
                 },
             };
             try {
-                values[method](0);
+                values[method](method === "map" || method === "filter" ? value => value : 0);
                 println(`${method} accepted a non-stylesheet`);
             } catch (error) {
                 println(`${method}: ${error.name}, length ${shadow.adoptedStyleSheets.length}`);
