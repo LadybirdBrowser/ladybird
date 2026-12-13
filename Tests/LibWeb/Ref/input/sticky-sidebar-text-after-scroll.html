@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/sticky-sidebar-text-after-scroll-ref.html">
+<style>
+    body { margin: 0; }
+    main { height: 200px; overflow: auto; scrollbar-width: none; }
+    section { height: 10000px; }
+    #temporary { position: absolute; overflow: scroll; height: 10px; }
+    #temporary div { height: 100px; }
+    aside { position: sticky; top: 0; height: 100px; }
+    nav { overflow: auto; height: 40px; line-height: 20px; scrollbar-width: none; }
+</style>
+<main>
+    <section>
+        <div id="temporary"><div></div></div>
+        <aside></aside>
+    </section>
+</main>
+<script>
+    async function paint() {
+        await new Promise(requestAnimationFrame);
+        await new Promise(requestAnimationFrame);
+    }
+
+    window.onload = async () => {
+        await paint();
+        temporary.remove();
+        await paint();
+        const nav = document.createElement("nav");
+        nav.innerHTML = "First<br>Second<br>Third";
+        document.querySelector("aside").append(nav);
+        nav.scrollTop = 20;
+        await paint();
+        document.querySelector("main").scrollTop = 5000;
+        await paint();
+        document.documentElement.classList.remove("reftest-wait");
+    };
+</script>
