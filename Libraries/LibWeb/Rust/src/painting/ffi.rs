@@ -164,12 +164,6 @@ pub unsafe extern "C" fn document_host_set_paint_preparation_host(
     host.host_tables().paint_preparation_host.set(Some(callbacks));
 }
 
-/// Has the next preparation of the paint and hit testing properties of `host`'s document update its visual contexts.
-#[unsafe(no_mangle)]
-pub extern "C" fn document_host_note_visual_contexts_need_update(host: &DocumentHost) {
-    host.paint_preparation().visual_contexts_need_update.set(true);
-}
-
 /// Whether the next preparation of the paint and hit testing properties of `host`'s document updates its visual
 /// contexts.
 #[unsafe(no_mangle)]
@@ -1272,6 +1266,7 @@ pub extern "C" fn render_state_note_svg_paint_resources_changed(host: &DocumentH
     let enrolled = host.svg_paint_resources_may_be_enrolled();
     if enrolled {
         queue(host, PaintChange::SvgPaintResourcesChanged);
+        host.paint_preparation().visual_contexts_need_update.set(true);
     }
     enrolled
 }

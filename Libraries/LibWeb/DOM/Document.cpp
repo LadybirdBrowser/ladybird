@@ -2233,9 +2233,6 @@ void Document::after_layout_commit(Layout::BegunRead const& read, LayoutTreeChan
 
     set_needs_to_record_display_list();
 
-    // The round that committed the layout prepared it for rendering, but for the visual contexts, which update next.
-    set_needs_accumulated_visual_contexts_update();
-
     // A tree update can replace layout nodes referenced by selection state.
     if (auto range = get_selection()->range())
         RustFFI::rust_paint_selection_states(this, layout_node_arena().host(), &read, range.ptr());
@@ -9422,13 +9419,6 @@ void Document::request_frame_for_pending_repaint()
         container->document().request_frame_for_pending_repaint();
 }
 
-void Document::set_needs_accumulated_visual_contexts_update()
-{
-    if (m_layout_node_arena)
-        Layout::RustFFI::document_host_note_visual_contexts_need_update(m_layout_node_arena->host());
-    set_needs_repaint(InvalidateDisplayList::No);
-}
-
 // A pattern connecting or disconnecting needs no republication of its own here: one that can be named has an id, and
 // the id's arrival or departure republishes the patterns that name it.
 void Document::register_svg_pattern_element(Badge<SVG::SVGPatternElement>, SVG::SVGPatternElement& pattern)
@@ -9505,7 +9495,7 @@ void Document::note_svg_paint_resources_changed()
     if (!m_layout_node_arena)
         return;
     if (Layout::RustFFI::render_state_note_svg_paint_resources_changed(m_layout_node_arena->host()))
-        set_needs_accumulated_visual_contexts_update();
+        set_needs_repaint(InvalidateDisplayList::No);
 }
 
 bool Document::svg_paint_resources_are_as_painted_frame_saw_them() const
@@ -9517,7 +9507,7 @@ void Document::schedule_full_accumulated_visual_context_rebuild(Layout::RustFFI:
 {
     if (m_layout_node_arena)
         Layout::RustFFI::render_state_visual_context_request_full_rebuild(m_layout_node_arena->host(), scope);
-    set_needs_accumulated_visual_contexts_update();
+    set_needs_repaint(InvalidateDisplayList::No);
 }
 
 void Document::schedule_accumulated_visual_context_update(Layout::Node const& layout_node, AccumulatedVisualContextUpdateScope scope)
@@ -9537,7 +9527,7 @@ void Document::schedule_accumulated_visual_context_update(Layout::Node const& la
         && Painting::display(layout_node).is_table_inside() && Painting::has_committed_box(*wrapper))
         note_style_change(*wrapper);
 
-    set_needs_accumulated_visual_contexts_update();
+    set_needs_repaint(InvalidateDisplayList::No);
 }
 
 void Document::schedule_accumulated_visual_context_update(Layout::BegunRead const& read, Element& element, AccumulatedVisualContextUpdateScope scope)
