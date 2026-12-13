@@ -23,7 +23,12 @@ public:
     virtual Node const* item(u32 index) const = 0;
 
 protected:
-    explicit NodeList();
+    // The direct getter of NodeList.length needs to distinguish the two layouts behind the same wrapper.
+    enum class Storage {
+        Live,
+        Static,
+    };
+    explicit NodeList(Storage);
 };
 
 }

@@ -44,6 +44,7 @@ pub use entry::generate_entry_trampoline;
 mod array_iterators;
 mod arrays;
 mod concatenation;
+mod direct_getter;
 mod elements;
 mod environments;
 mod float64;
@@ -2030,12 +2031,13 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_load_compressed_cell_or_branch(output, &field, exit);
                 self.box_object(output);
             }
-            Op::LoadDirectGetter { fields } => {
+            Op::LoadDirectGetter { fields, .. } => {
                 let exit = self.exit_site(node_id);
                 let output = self.output(node_id);
+                let fields = self.snapshot[*fields][0];
                 self.emit_direct_getter_load(
                     self.input(node_id, 0),
-                    *fields,
+                    fields,
                     [self.temp(node_id, 0), output],
                     (output, crate::snapshot::direct_getter_repr(fields.value)),
                     exit,

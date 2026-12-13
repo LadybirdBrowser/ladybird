@@ -487,8 +487,8 @@ impl Op<'_> {
             Op::LoadAccessorFunction { .. } => OpInfo::pure(I::OBJECT)
                 .with_properties(P::reading(Locations::NAMED_SLOTS))
                 .exiting(ExitKind::BadCallTarget),
-            Op::LoadDirectGetter { fields } => OpInfo::pure(I::POINTER)
-                .with_properties(if fields.value.is_immutable() {
+            Op::LoadDirectGetter { immutable, .. } => OpInfo::pure(I::POINTER)
+                .with_properties(if *immutable {
                     P::PURE
                 } else {
                     P::reading(Locations::HOST_FIELDS)

@@ -43,10 +43,16 @@ mod last_stamp {
     #[repr(transparent)]
     struct LastStamp(UnsafeCell<u64>);
 
-    // SAFETY: Only the main thread reads or writes the stamp, which every access proves with its token.
+    // SAFETY: Only the main thread reads or writes the stamp. Rust checks the token, and compiled getters
+    //         check the receiver for a collection class that is only exposed on the main thread.
     unsafe impl Sync for LastStamp {}
 
     static LAST_STAMP: LastStamp = LastStamp(UnsafeCell::new(0));
+
+    /// The stable address at which a compiled collection length getter on the main thread can read the stamp.
+    pub fn last_stamp_address() -> *const u64 {
+        LAST_STAMP.0.get().cast_const()
+    }
 
     #[inline(always)]
     pub(super) fn get(_main_thread: &MainThread<'_>) -> u64 {
@@ -60,6 +66,9 @@ mod last_stamp {
         unsafe { *LAST_STAMP.0.get() = stamp };
     }
 }
+
+#[cfg(not(test))]
+pub use last_stamp::last_stamp_address;
 
 // NB: Unit tests run on many threads, each of which stands in for the main thread of its own DOM.
 #[cfg(test)]

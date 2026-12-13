@@ -7,6 +7,7 @@
 #include <LibGC/Heap.h>
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibWeb/DOM/Node.h>
+#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/DOM/StaticNodeList.h>
 
 namespace Web::DOM {
@@ -24,13 +25,14 @@ GC::Ref<NodeList> StaticNodeList::create(GC::RootVector<GC::Ref<Node>>&& nodes)
 }
 
 StaticNodeList::StaticNodeList(ReadonlySpan<GC::Ref<Node>> nodes)
-    : NodeList()
+    : NodeList(Storage::Static)
     , m_static_nodes(nodes)
 {
+    static_assert(offsetof(StaticNodeList, m_static_nodes) + decltype(m_static_nodes)::offset_of_size() == RustFFI::STATIC_NODE_LIST_LENGTH_OFFSET);
 }
 
 StaticNodeList::StaticNodeList(Vector<GC::Ref<Node>>&& nodes)
-    : NodeList()
+    : NodeList(Storage::Static)
     , m_static_nodes(move(nodes))
 {
 }

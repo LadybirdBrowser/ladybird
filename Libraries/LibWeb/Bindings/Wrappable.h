@@ -212,7 +212,7 @@ protected:
 private:
     // NB: The flag of the embedder flags of the cell that says that the wrapper in the main world is preserved, which
     //     the Rust bindings set (Libraries/LibWeb/Bindings/Rust/src/bindings/wrapper.rs), and which this reads to visit
-    //     the wrapper. DOM::EventTarget keeps one more flag there, RustFFI::WRAPPABLE_IS_EVENT_TARGET_THAT_IS_NO_NODE.
+    //     the wrapper. DOM::EventTarget and DOM::NodeList also keep flags there.
     static constexpr u8 main_world_wrapper_is_preserved_flag = 1 << 0;
 
     bool main_world_wrapper_is_preserved() const { return embedder_flags() & main_world_wrapper_is_preserved_flag; }

@@ -974,6 +974,24 @@ fn direct_getter(field: Field, class: DirectGetterClass, wrapper_offset: usize, 
         Field::Uint32(offset) => (offset, DirectGetterValue::Uint32),
         Field::ImmutableUint16(offset) => (offset, DirectGetterValue::ImmutableUint16),
         Field::ImmutableUint32(offset) => (offset, DirectGetterValue::ImmutableUint32),
+        Field::CollectionLength { static_length } => {
+            use libweb_rust::dom::collection::{CollectionCore, WRAPPABLE_IS_STATIC_NODE_LIST};
+            use libweb_rust::dom::tree_version::last_stamp_address;
+            // Only reuse a known count while no tree version has moved. The ordinary getter handles
+            // collections with extra C++ state, recounts and the COLLECTION_LENGTH_UNKNOWN sentinel.
+            let fixed = static_length.map(|offset| libjs_rust::api::FixedUint32 {
+                flags: direct_getters::WRAPPABLE_FLAGS_OFFSET as u32,
+                mask: WRAPPABLE_IS_STATIC_NODE_LIST,
+                offset: offset as u32,
+            });
+            let cache = libjs_rust::api::Uint32Cache {
+                generation: CollectionCore::STAMP_OFFSET as u32,
+                current_generation: last_stamp_address() as u64,
+                extra_state: CollectionCore::CPP_STATE_OFFSET as u32,
+                fixed,
+            };
+            (CollectionCore::LENGTH_OFFSET, DirectGetterValue::CachedUint32(cache))
+        }
     };
     // The main world wrapper lives on the wrappable, never in Rust host data.
     if matches!(value, DirectGetterValue::Wrapper { .. }) {

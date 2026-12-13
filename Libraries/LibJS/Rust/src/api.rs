@@ -177,3 +177,4 @@ pub use crate::utf16::{
 };
 pub use crate::utilities::js::{error_code_to_string, system_error_string};
 pub use libgc_api::{Trace, Visitor};
+pub use libjs_abi::direct_getter::{FixedUint32, Uint32Cache};
