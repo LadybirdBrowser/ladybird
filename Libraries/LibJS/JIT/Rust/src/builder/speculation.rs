@@ -1406,7 +1406,23 @@ impl<'a> GraphBuilder<'a, '_> {
             let lhs = self.branch_to_next_case(&mut paths, BranchCondition::String, &[lhs], true);
             let rhs = self.branch_to_next_case(&mut paths, BranchCondition::String, &[rhs], true);
             let result = self.emit(Op::StringsEqual, &[lhs, rhs], Some(Repr::Tagged));
-            let result = self.branch_if_empty(&mut paths, result);
+            // Comparing the contents of two strings cannot run JavaScript. If the inline
+            // comparison needs their contents, SameValue agrees with both loose and strict
+            // equality here and does not need to publish an interpreter frame.
+            let intrinsic = crate::snapshot::Intrinsic::ObjectIs;
+            let result = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
+                let empty = self.constant(value::EMPTY);
+                let (known, compare) =
+                    self.branch_with_cold_side(BranchCondition::TaggedEquals { equal: true }, &[result, empty], false);
+                self.block = compare;
+                let receiver = self.constant(value::UNDEFINED);
+                let same = self.emit(Op::CallIntrinsic { intrinsic }, &[receiver, lhs, rhs], Some(Repr::Bool));
+                let same = self.emit(Op::BoxBool, &[same], Some(Repr::Tagged));
+                self.join_blocks(&[known, compare]);
+                self.add_phi(&[result, same])
+            } else {
+                self.branch_if_empty(&mut paths, result)
+            };
             let truth = self.constant(value::TRUE);
             let result = self.emit(Op::TaggedEquals { equal }, &[result, truth], Some(Repr::Bool));
             self.end_hot_path(&mut paths, &[result]);
