@@ -38,6 +38,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal_ascii;
 use crate::dom::{slots, top_layer};
+use crate::html::custom_states::with_custom_states;
 use crate::html::{directionality, frameset, html_element, table};
 use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
@@ -48,15 +49,8 @@ unsafe extern "C" {
     /// Gives `node`, an element or text node, the style node identity `style_node`, or none where it is zero, and
     /// answers an element's `SIZE_CONTAINER_*` facts.
     fn web_css_set_style_node_id(node: &NodeCell, style_node: u32) -> u8;
-    /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, interning its custom states
-    /// through `push_custom_state`.
-    fn web_css_element_arrival_facts(
-        element: &NodeCell,
-        asks: u8,
-        facts: &mut FfiElementArrivalFacts,
-        push_custom_state: unsafe extern "C" fn(context: *mut c_void, raw: usize),
-        context: *mut c_void,
-    );
+    /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them.
+    fn web_css_element_arrival_facts(element: &NodeCell, asks: u8, facts: &mut FfiElementArrivalFacts);
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
@@ -414,19 +408,6 @@ struct ElementPublication<'r, 'a, 'b, 'c> {
     elements: &'r mut RootedNodes<'c>,
 }
 
-/// Interns the custom state whose raw identity is `raw` for the publication `context` points at.
-///
-/// # Safety
-///
-/// `context` must point at the `(&DocumentHost, &mut Vec<u32>)` of the call, and `raw` be the raw identity of a live
-/// `AK::Utf16FlyString`.
-unsafe extern "C" fn push_custom_state(context: *mut c_void, raw: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (host, states) = unsafe { &mut *context.cast::<(&DocumentHost, &mut Vec<u32>)>() };
-    // SAFETY: Guaranteed by the caller.
-    states.push(unsafe { host_atoms::intern(host, raw) }.0);
-}
-
 fn intern_ascii(host: &DocumentHost, text: &str) -> StyleAtomID {
     let name = ak::Utf16FlyString::from_utf8(text);
     // SAFETY: The name is live for the call.
@@ -608,18 +589,16 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             asks |= ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED;
         }
         let custom_states_before = self.custom_states.len();
+        with_custom_states(element, |states| {
+            for state in states {
+                // SAFETY: The state is live for the call.
+                self.custom_states
+                    .push(unsafe { host_atoms::intern(self.host, state.raw_identity()) }.0);
+            }
+        });
         let mut facts = FfiElementArrivalFacts::default();
-        let mut context = (self.host, &mut self.custom_states);
-        // SAFETY: The element is live, the caller roots it, and the context is what push_custom_state() reads.
-        unsafe {
-            web_css_element_arrival_facts(
-                element.cell(),
-                asks,
-                &mut facts,
-                push_custom_state,
-                (&raw mut context).cast(),
-            );
-        }
+        // SAFETY: The element is live, and the caller roots it.
+        unsafe { web_css_element_arrival_facts(element.cell(), asks, &mut facts) };
         let custom_state_count = self.custom_states.len() - custom_states_before;
 
         // NB: The tag is computed afresh. One cached where the element used to be says nothing about where it arrives, as
@@ -783,16 +762,8 @@ fn needs_preparation_for_style_computation(element: NodeRef) -> bool {
     let class = element.class_id();
     if class.is_a(NodeClassId::HTMLImageElement) || class.is_a(NodeClassId::SVGUseElement) {
         let mut facts = FfiElementArrivalFacts::default();
-        // SAFETY: The element is live, and the call interns no custom state.
-        unsafe {
-            web_css_element_arrival_facts(
-                element.cell(),
-                ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY,
-                &mut facts,
-                push_custom_state,
-                core::ptr::null_mut(),
-            );
-        }
+        // SAFETY: The element is live.
+        unsafe { web_css_element_arrival_facts(element.cell(), ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY, &mut facts) };
         return facts.answers & ARRIVAL_ANSWERS_NEEDS_PREPARATION != 0;
     }
     class.is_a(NodeClassId::HTMLDetailsElement)

@@ -24,6 +24,7 @@ pub(crate) mod constraint_validation;
 pub mod custom_element_algorithms;
 pub mod custom_element_reactions;
 pub mod custom_element_registry;
+pub mod custom_states;
 pub(crate) mod data_list;
 pub(crate) mod date_time_fields;
 pub(crate) mod dates;

@@ -17,7 +17,6 @@
 #include <LibWeb/DOM/SelectorQuery.h>
 #include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/StaticNodeList.h>
-#include <LibWeb/HTML/CustomElements/CustomStateSet.h>
 #include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/SelectorRustFFI.h>
@@ -132,9 +131,6 @@ constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
         auto const* heading = as_if<HTML::HTMLHeadingElement>(element_from_ffi(element));
         return heading ? heading->computed_heading_level() : 0;
     },
-    .has_custom_state = [](Node const* element, size_t state) {
-        auto states = element_from_ffi(element).custom_state_set();
-        return states && states->has_state(Utf16FlyString::from_raw(state)); },
 };
 
 // A selector query as the DOM matcher takes it, made in the context of the tree `node` is in and scoped to `scope`.

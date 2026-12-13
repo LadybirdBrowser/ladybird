@@ -37,6 +37,7 @@ use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
 use crate::html::custom_element_reactions::CustomElementReactionQueueField;
 use crate::html::custom_element_registry::CustomElementFields;
+use crate::html::custom_states::CustomStatesField;
 use crate::html::date_time_fields::DateTimeFieldsField;
 use crate::html::dialog::DialogListsField;
 use crate::html::focus::DocumentFocusField;
@@ -120,6 +121,8 @@ pub(crate) struct RarerExtras {
     pub(crate) svg_script_core: SvgScriptCoreField,
     /// The part names of an element.
     pub(crate) part_names: PartNamesField,
+    /// The set entries of the CustomStateSet of an element.
+    pub(crate) custom_states: CustomStatesField,
     /// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
     pub(crate) document_scripts: DocumentScriptsField,
     /// The autofocus candidates of a document, and whether its focused container was focused itself.

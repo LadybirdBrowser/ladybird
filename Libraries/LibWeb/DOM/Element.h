@@ -679,7 +679,6 @@ public:
     bool is_referenced() const;
     bool has_referenced_and_hidden_ancestor(Layout::BegunRead const& read) const;
 
-    GC::Ptr<HTML::CustomStateSet const> custom_state_set() const;
     HTML::CustomStateSet& ensure_custom_state_set();
 
     GC::Ptr<HTML::CustomElementDefinition> custom_element_definition() const;

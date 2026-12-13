@@ -242,8 +242,6 @@ macro_rules! style_boundary {
         rust_writes {
             $($RustChange:ident { $($rust_field:ident: $rust_type:ty),+ } => $rust_apply:expr;)*
         }
-        |$host:ident|
-        host_writes { $($host_write:ident { $($host_field:ident: $host_type:ty),+ } => $host_apply:expr;)+ }
         reads { $($read:ident($($argument:ident: $argument_type:ty),*) -> $answer:ty $(=> $ask:expr)?;)+ }
     ) => {
         /// A write of the host or of Rust to the document's style engine, which the render state applies to it.
@@ -278,19 +276,6 @@ macro_rules! style_boundary {
         )+
 
         $(
-            #[unsafe(export_name = concat!("style_engine_", stringify!($host_write)))]
-            pub unsafe extern "C" fn $host_write($host: &DocumentHost $(, $host_field: <$host_type as Carried>::Ffi)+) {
-                abort_on_panic(|| {
-                    // SAFETY: Guaranteed by the caller.
-                    $(let Some($host_field) = <$host_type>::applied(unsafe { <$host_type>::carry($host_field) }) else {
-                        return;
-                    };)+
-                    $host_apply
-                });
-            }
-        )+
-
-        $(
             #[unsafe(export_name = concat!("style_engine_", stringify!($read)))]
             pub unsafe extern "C" fn $read(
                 host: &DocumentHost,
@@ -309,19 +294,13 @@ macro_rules! style_boundary {
         #[cfg(test)]
         fn cpp_declarations() -> impl Iterator<Item = String> {
             let writes = [$(("void", stringify!($write), "", vec![$($((<$type>::CPP, stringify!($field))),+)?])),+];
-            let host_writes = [$((
-                "void",
-                stringify!($host_write),
-                "",
-                vec![$((<$host_type>::CPP, stringify!($host_field))),+],
-            )),+];
             let reads = [$((
                 <$answer>::CPP,
                 stringify!($read),
                 ", BegunRead const*",
                 vec![$((<$argument_type>::CPP, stringify!($argument))),*],
             )),+];
-            writes.into_iter().chain(host_writes).chain(reads).map(|(answer, entry, read, parameters)| {
+            writes.into_iter().chain(reads).map(|(answer, entry, read, parameters)| {
                 let parameters: String = parameters.iter().map(|(cpp, name)| format!(", {cpp} {name}")).collect();
                 format!("{answer} style_engine_{entry}(DocumentHost const*{read}{parameters});")
             })
@@ -426,14 +405,6 @@ style_boundary! {
             let (column_borders, row_borders) = (column_borders.into(), row_borders.into());
             engine.set_element_frameset_layout(node, FrameSetLayout { columns, rows, column_borders, row_borders, border_thickness });
         };
-    }
-
-    // The writes of the host's projection rows, which the host makes on its own thread as its DOM changes, and the
-    // render owner takes at the host's next barrier (see `pipeline::projection::ProjectionWriter`).
-    |host|
-    host_writes {
-        set_element_custom_states { node: StyleNodeID, states: Box<[StyleAtomID]> } =>
-            host.engine_memo().projection.borrow_mut().writes().set_element_custom_states(node, &states);
     }
 
     reads {

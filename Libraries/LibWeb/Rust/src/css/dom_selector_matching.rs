@@ -35,6 +35,7 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::StringField;
+use crate::html::custom_states;
 use crate::stage::MainThread;
 
 use smallvec::SmallVec;
@@ -69,7 +70,6 @@ pub struct FfiDomSelectorCallbacks {
     pub directionality: unsafe extern "C" fn(element: &NodeCell) -> usize,
     /// The element's heading level, or zero when it is not a heading.
     pub heading_level: unsafe extern "C" fn(element: &NodeCell) -> u32,
-    pub has_custom_state: unsafe extern "C" fn(element: &NodeCell, state: usize) -> bool,
 }
 
 /// A node or null that a query names, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer
@@ -969,7 +969,7 @@ impl<'q> SelectorSubject for DomSubject<'q> {
     #[inline]
     fn has_custom_state(&self, element: Element<'q>, state: StyleAtomID) -> bool {
         let state = self.raw(state);
-        state != 0 && unsafe { (self.dom.has_custom_state)(element.node().cell(), state) }
+        state != 0 && custom_states::has_custom_state(NodeRef::from(element.node()), state)
     }
 
     #[inline]

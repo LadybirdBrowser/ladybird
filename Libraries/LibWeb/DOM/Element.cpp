@@ -4656,12 +4656,6 @@ HTML::CustomStateSet& Element::ensure_custom_state_set()
     return *custom_state_set;
 }
 
-GC::Ptr<HTML::CustomStateSet const> Element::custom_state_set() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->custom_state_set : nullptr;
-}
-
 Optional<Utf16FlyString> Element::is_value() const
 {
     auto is = RustFFI::rust_html_is_value(this);
