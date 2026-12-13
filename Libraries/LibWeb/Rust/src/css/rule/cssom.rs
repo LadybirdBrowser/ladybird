@@ -14,6 +14,7 @@ use ak::Utf16String;
 use super::{NativeRule, NativeRuleList, NativeRuleType, RuleInsertionResult, RulePayload, RuleRemovalResult};
 use crate::css::css_string::CssString;
 use crate::css::css_tokenizer::TokenizerInput;
+use crate::css::declaration_block::DeclarationBlock;
 use crate::css::descriptor_block::{DescriptorData, FfiDescriptorBlock, serialize_descriptors};
 use crate::css::descriptor_metadata::{CUSTOM_DESCRIPTOR_ID, descriptor_longhands, descriptor_metadata};
 use crate::css::font_feature_values::FontFeatureValuesRuleKind;
@@ -21,15 +22,137 @@ use crate::css::parser::descriptor_parser::parse_descriptor_text;
 use crate::css::parser::query_parser::{FfiQueryHandle, serialized_query_condition, supports_query_matches};
 use crate::css::parser::syntax::SyntaxNode;
 use crate::css::parser::syntax_parser::{
-    PageSelectorList, parse_descriptor_block_text, parse_keyframe_selector_list, parse_page_selector_list,
-    serialized_page_selectors,
+    PageSelectorList, RuleContext, parse_declaration_block_contents, parse_descriptor_block_text, parse_keyframe_rule,
+    parse_keyframe_selector_list, parse_one_native_rule, parse_page_selector_list, serialized_page_selectors,
 };
+use crate::css::parser::value_parser::ParseContext;
+use crate::css::parser::value_parser::RandomFunctionIndex;
 use crate::css::property_metadata::is_custom_property_name;
 use crate::css::serialize::{
     SerializationMode, StringUnits, TextSink, serialize_a_string, serialize_an_identifier, serialize_style_value,
 };
 use crate::css::style_value::{ShorthandPayload, StyleValueData};
 use crate::css::style_value_arc::StyleValueArc;
+
+fn rule_context_for_rule(rule_type: NativeRuleType) -> RuleContext {
+    match rule_type {
+        NativeRuleType::Container => RuleContext::AtContainer,
+        NativeRuleType::CounterStyle => RuleContext::AtCounterStyle,
+        NativeRuleType::Style | NativeRuleType::NestedDeclarations => RuleContext::Style,
+        NativeRuleType::Media => RuleContext::AtMedia,
+        NativeRuleType::FontFace => RuleContext::AtFontFace,
+        NativeRuleType::FontFeatureValues => RuleContext::AtFontFeatureValues,
+        NativeRuleType::FontPaletteValues => RuleContext::AtFontPaletteValues,
+        NativeRuleType::Function => RuleContext::AtFunction,
+        NativeRuleType::Keyframes => RuleContext::AtKeyframes,
+        NativeRuleType::Keyframe => RuleContext::Keyframe,
+        NativeRuleType::Supports => RuleContext::AtSupports,
+        NativeRuleType::Scope => RuleContext::AtScope,
+        NativeRuleType::LayerBlock => RuleContext::AtLayer,
+        NativeRuleType::Margin => RuleContext::Margin,
+        NativeRuleType::Page => RuleContext::AtPage,
+        NativeRuleType::PositionTry => RuleContext::AtPositionTry,
+        NativeRuleType::Property => RuleContext::AtProperty,
+        NativeRuleType::StartingStyle => RuleContext::AtStartingStyle,
+        NativeRuleType::Import
+        | NativeRuleType::LayerStatement
+        | NativeRuleType::Namespace
+        | NativeRuleType::FunctionDeclarations => unreachable!(),
+    }
+}
+
+// https://drafts.csswg.org/css-nesting-1/#nested-group-rules
+fn rule_type_is_allowed_in_style_rules(rule_type: NativeRuleType) -> bool {
+    matches!(
+        rule_type,
+        NativeRuleType::Style
+            | NativeRuleType::NestedDeclarations
+            | NativeRuleType::Container
+            | NativeRuleType::LayerBlock
+            | NativeRuleType::LayerStatement
+            | NativeRuleType::Media
+            | NativeRuleType::Scope
+            | NativeRuleType::StartingStyle
+            | NativeRuleType::Supports
+    )
+}
+
+pub fn parse_a_keyframe_rule(rule: &Utf16String) -> Option<Rc<NativeRule>> {
+    if rule.is_empty() {
+        return None;
+    }
+    parse_keyframe_rule(rule.as_units().into())
+}
+
+/// Steps 3 and 4 of https://drafts.csswg.org/cssom/#insert-a-css-rule, with the nested flag set, for a rule whose
+/// ancestors, innermost first, are of `ancestors`. An error is the message of the SyntaxError to throw.
+pub fn parse_a_nested_rule_to_insert(
+    rule: &Utf16String,
+    ancestors: &[NativeRuleType],
+    sheet_rules: Option<&NativeRuleList>,
+) -> Result<Rc<NativeRule>, &'static str> {
+    let source: TokenizerInput<'_> = rule.as_units().into();
+    let contexts: Vec<RuleContext> = ancestors
+        .iter()
+        .rev()
+        .map(|&rule_type| rule_context_for_rule(rule_type))
+        .collect();
+    // AD-HOC: The spec doesn't include a declared_namespaces parameter, but we need it to handle parsing of namespaced
+    //         selectors.
+    let declared_namespaces = sheet_rules.and_then(NativeRuleList::namespace_context);
+    let random_function_index = RandomFunctionIndex::default();
+    let parse_context = ParseContext {
+        declared_namespaces: declared_namespaces.as_deref(),
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+
+    // 3. Set new rule to the results of performing parse a CSS rule on argument rule.
+    let mut new_rule = parse_one_native_rule(source, contexts.clone(), true, &parse_context);
+    if new_rule.is_none() {
+        let starts_with = |prefix: &str| match string_units(rule) {
+            StringUnits::Ascii(bytes) => bytes.trim_ascii_start().starts_with(prefix.as_bytes()),
+            StringUnits::Utf16(units) => {
+                let start = units
+                    .iter()
+                    .position(|&unit| !u8::try_from(unit).is_ok_and(|unit| unit.is_ascii_whitespace()));
+                units[start.unwrap_or(units.len())..]
+                    .iter()
+                    .copied()
+                    .take(prefix.len())
+                    .eq(prefix.bytes().map(u16::from))
+            }
+        };
+        if starts_with("@import") || starts_with("@namespace") {
+            new_rule = parse_one_native_rule(source, Vec::new(), false, &parse_context);
+        } else if starts_with("@") && contexts.contains(&RuleContext::Style) {
+            // NB: An at-rule that can't be nested in a style rule is no syntax error, but a rule that the next step fails
+            //     to insert, with a HierarchyRequestError. One that can be nested failed for another reason.
+            new_rule = parse_one_native_rule(source, Vec::new(), false, &parse_context)
+                .filter(|rule| !rule_type_is_allowed_in_style_rules(rule.rule_type));
+        }
+    }
+
+    // 4. If new rule is a syntax error, and nested is set, perform the following substeps:
+    if let Some(new_rule) = new_rule {
+        return Ok(new_rule);
+    }
+    // - Set declarations to the results of performing parse a CSS declaration block, on argument rule.
+    let declarations = parse_declaration_block_contents(source, contexts, &parse_context);
+
+    // - If declarations is empty, throw a SyntaxError exception.
+    if declarations.is_empty() {
+        return Err("Unable to parse CSS declarations block.");
+    }
+
+    // - Otherwise, set new rule to a new nested declarations rule with declarations as it contents.
+    Ok(NativeRule::new(
+        NativeRuleType::NestedDeclarations,
+        RulePayload::NestedDeclarations(Box::new(DeclarationBlock::new(declarations))),
+        None,
+        None,
+    ))
+}
 
 /// The at-rule id of @counter-style, as the descriptors of the generated metadata know it.
 const COUNTER_STYLE_AT_RULE: u8 = 3;

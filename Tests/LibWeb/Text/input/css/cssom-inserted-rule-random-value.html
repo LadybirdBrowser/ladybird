@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<style>
+    @keyframes a {
+    }
+    @media all {
+    }
+</style>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const rules = document.styleSheets[0].cssRules;
+
+        rules[0].appendRule("from { width: random(1px, 2px); }");
+        println(`appendRule keeps the declaration: ${rules[0].cssRules[0].style.width !== ""}`);
+
+        rules[1].insertRule("div { width: random(1px, 2px); }");
+        println(`insertRule keeps the declaration: ${rules[1].cssRules[0].style.width !== ""}`);
+    });
+</script>
