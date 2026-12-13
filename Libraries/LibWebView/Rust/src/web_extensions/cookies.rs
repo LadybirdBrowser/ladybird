@@ -620,14 +620,16 @@ fn cookie_to_set(
     // NB: The extension sees a Secure cookie of a host that it may reach over http only, where the jar counts http to
     //     that host as secure. So that it is not told that a cookie it set could not be, it may not set one there.
     if secure {
-        let cookie_domain = domain
-            .clone()
+        // NB: As for a Set-Cookie header, the jar takes an empty domain as none, so that the cookie is of the host only.
+        let domain_attribute = domain.clone().filter(|domain| !domain.is_empty());
+        let host_only = domain_attribute.is_none();
+        let cookie_domain = domain_attribute
             .or_else(|| url.serialized_host().map(str::to_ascii_lowercase))
             .unwrap_or_default();
         let http_is_secure = (rules.is_secure)(&format!("http://{cookie_domain}/"));
         if !access
             .hosts
-            .grants_cookie_of(&cookie_domain, domain.is_none(), true, http_is_secure)
+            .grants_cookie_of(&cookie_domain, host_only, true, http_is_secure)
         {
             return Err("Permission denied to set the cookie".to_owned());
         }
@@ -983,6 +985,12 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cookie.domain.as_deref(), Some("."));
+        let cookie = set(
+            &some,
+            json!({ "url": "https://a.example.com/", "name": "n", "domain": "", "secure": true }),
+        )
+        .unwrap();
+        assert_eq!(cookie.domain.as_deref(), Some(""));
         assert!(set(&some, json!({ "url": "https://b.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "ftp://a.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "https://a.example.com/", "name": "a=b" })).is_err());
