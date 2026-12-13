@@ -1,6 +1,8 @@
 direct next line 20
 descendant next line 20
 nested next line 20
+justified base 0 final glyph 20
+outside base 140 final glyph 20
 normal wrapped false first at 10
 annotation wrapped false first at 10
 base wrapped true first at 10

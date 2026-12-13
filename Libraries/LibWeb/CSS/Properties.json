@@ -5263,6 +5263,26 @@
       "line-width"
     ]
   },
+  "ruby-align": {
+    "style-group": "InheritedListTableValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "space-around",
+    "requires-computation": "never",
+    "valid-types": [
+      "ruby-align"
+    ]
+  },
+  "ruby-position": {
+    "style-group": "InheritedListTableValues",
+    "animation-type": "discrete",
+    "inherited": true,
+    "initial": "over",
+    "requires-computation": "never",
+    "valid-types": [
+      "ruby-position"
+    ]
+  },
   "rule": {
     "affects-layout": false,
     "initial": "medium none currentColor",

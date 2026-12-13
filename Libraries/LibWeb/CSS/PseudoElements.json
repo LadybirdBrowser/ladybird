@@ -86,7 +86,7 @@
       "#inline-typesetting-properties",
       "#text-decoration-properties",
       "#custom-properties",
-      "FIXME: ruby-position",
+      "ruby-position",
       "#inline-layout-properties"
     ],
     "accepts-animations": false,
@@ -130,7 +130,7 @@
       "#inline-typesetting-properties",
       "#text-decoration-properties",
       "#custom-properties",
-      "FIXME: ruby-position"
+      "ruby-position"
     ],
     "implementation": "element-reference"
   },

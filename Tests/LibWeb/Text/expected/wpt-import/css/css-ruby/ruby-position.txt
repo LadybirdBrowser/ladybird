@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Pass
+Pass	ruby-position:over on <ruby> works
+Pass	ruby-position:under on <rt> should not work
+Pass	ruby-position:over on <rtc> works
+Pass	ruby-position:under on <ruby> works
+Pass	ruby-position:over on <rt> should not work
+Pass	ruby-position:under on <rtc> works
