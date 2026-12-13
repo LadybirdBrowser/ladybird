@@ -159,6 +159,13 @@ pub struct Permissions {
     pub hosts: Vec<String>,
 }
 
+impl Permissions {
+    /// Whether the manifest asks for the API permission, such as "storage".
+    pub fn has(&self, permission: &str) -> bool {
+        self.api.iter().any(|name| name == permission)
+    }
+}
+
 /// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/browser_specific_settings
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct BrowserSpecificSettings {
