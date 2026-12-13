@@ -94,6 +94,7 @@ private:
     virtual void create_platform_arguments(Core::ArgsParser&) override;
     virtual Optional<pid_t> ui_process_id() const override;
     virtual Optional<WebView::ViewImplementation&> active_web_view() const override;
+    virtual bool ui_places_tabs_in_windows() const override;
     virtual Optional<WebView::ViewImplementation&> open_blank_new_tab(Web::HTML::ActivateTab, WebView::ViewImplementation const* related_view = nullptr, MayBePrivate = MayBePrivate::Yes) const override;
     virtual void open_url_in_new_tab(URL::URL const&, Web::HTML::ActivateTab, WebView::ViewImplementation const* source_view = nullptr) const override;
     virtual void open_urls_in_new_tabs(ReadonlySpan<URL::URL>) const override;

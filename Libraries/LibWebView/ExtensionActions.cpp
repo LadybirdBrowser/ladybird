@@ -145,6 +145,9 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
         return "No extension has this ID"_string;
     if (!ExtensionTabs::is_tab(tab))
         return "Only a tab has the toolbar buttons of extensions"_string;
+    auto tab_json = ExtensionTabs::tab_json(*extension, tab);
+    if (!tab_json.has_value())
+        return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
     if (!state.has_value())
         return "The extension has no toolbar button"_string;
@@ -159,7 +162,7 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     // NB: The click is a left click with no modifier keys, as the UI tells of no other. A document that has yet to commit
     //     may listen already, as its scripts run before it commits.
     auto event_name = MUST(String::formatted("{}.onClicked", *extension->action_namespace()));
-    auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", ExtensionTabs::tab_json(*extension, tab)));
+    auto arguments = MUST(String::formatted("[{},{{\"modifiers\":[],\"button\":0}}]", *tab_json));
     ClickAwaitingListeners click { .token = Extension::allocate_event_token(), .event_name = event_name, .awaited_documents = {} };
     WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) {
         click.awaited_documents.set(document_id, &page);

@@ -1,0 +1,436 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The Hub's side of the windows API, and the arguments of the events of tabs and windows that the window model
+//! derives, as each extension sees them.
+//! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
+
+use serde_json::{Map, Value, json};
+
+use super::tabs::{Tab, TabAccess, optional_bool, properties};
+use super::window_model::{Event, Window, WindowState};
+
+/// windows.WINDOW_ID_NONE, which onFocusChanged tells as the focus leaves every window that extensions see.
+const WINDOW_ID_NONE: i64 = -1;
+/// windows.WINDOW_ID_CURRENT, which names the window of the caller.
+pub const WINDOW_ID_CURRENT: i64 = -2;
+
+/// The most window types that getInfo may name.
+const MAX_WINDOW_TYPES: usize = 8;
+
+fn state_name(state: WindowState) -> &'static str {
+    match state {
+        WindowState::Normal => "normal",
+        WindowState::Minimized => "minimized",
+        WindowState::Maximized => "maximized",
+        WindowState::Fullscreen => "fullscreen",
+    }
+}
+
+fn type_name(window: &Window) -> &'static str {
+    if window.is_popup { "popup" } else { "normal" }
+}
+
+/// The window that the caller acts from: the window of its tab, or for a page in no tab, the window that had the focus
+/// last.
+pub(super) fn current_window_id(tabs: &[Tab], windows: &[Window], sender_tab: Option<u64>) -> Option<u64> {
+    sender_tab
+        .and_then(|id| tabs.iter().find(|tab| tab.id == id))
+        .map(|tab| tab.window_id)
+        .or_else(|| last_focused_window_id(windows))
+}
+
+pub(super) fn last_focused_window_id(windows: &[Window]) -> Option<u64> {
+    windows
+        .iter()
+        .find(|window| window.is_last_focused)
+        .map(|window| window.id)
+}
+
+/// The window that a window ID names, where WINDOW_ID_CURRENT names the window that the caller acts from.
+fn find_window<'a>(
+    id: &Value,
+    tabs: &[Tab],
+    windows: &'a [Window],
+    sender_tab: Option<u64>,
+) -> Result<&'a Window, String> {
+    let invalid = || format!("Invalid window ID: {id}");
+    let id = match id.as_i64() {
+        Some(WINDOW_ID_CURRENT) => current_window_id(tabs, windows, sender_tab).ok_or_else(invalid)?,
+        Some(id) => u64::try_from(id).map_err(|_| invalid())?,
+        None => return Err(invalid()),
+    };
+    windows.iter().find(|window| window.id == id).ok_or_else(invalid)
+}
+
+/// Whether getInfo asks for the tabs of each window, and which types of windows it asks for, if it names any.
+fn get_info(value: &Value) -> Result<(bool, Option<Vec<&str>>), String> {
+    let Some(object) = properties(value, "getInfo")? else {
+        return Ok((false, None));
+    };
+    let populate = optional_bool(object, "populate")?.unwrap_or(false);
+    let window_types = match object.get("windowTypes") {
+        None | Some(Value::Null) => None,
+        Some(Value::Array(types)) if types.len() <= MAX_WINDOW_TYPES => Some(
+            types
+                .iter()
+                .map(|value| value.as_str().ok_or("windowTypes is not a list of strings"))
+                .collect::<Result<Vec<_>, _>>()?,
+        ),
+        Some(_) => return Err("windowTypes is not a list of strings".to_owned()),
+    };
+    Ok((populate, window_types))
+}
+
+impl TabAccess {
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/Window
+    pub fn window_json(&self, window: &Window, tabs: &[Tab], populate: bool) -> Value {
+        let mut object = Map::new();
+        object.insert("id".to_owned(), json!(window.id));
+        object.insert("focused".to_owned(), json!(window.focused));
+        object.insert("top".to_owned(), json!(window.bounds.top));
+        object.insert("left".to_owned(), json!(window.bounds.left));
+        object.insert("width".to_owned(), json!(window.bounds.width));
+        object.insert("height".to_owned(), json!(window.bounds.height));
+        object.insert("incognito".to_owned(), json!(false));
+        object.insert("type".to_owned(), json!(type_name(window)));
+        object.insert("state".to_owned(), json!(state_name(window.state)));
+        object.insert("alwaysOnTop".to_owned(), json!(false));
+        let tabs: Vec<&Tab> = tabs.iter().filter(|tab| tab.window_id == window.id).collect();
+        // NB: The title of a window is that of its active tab, which the extension may not see.
+        if let Some(active) = tabs.iter().find(|tab| tab.active)
+            && let Some(title) = self.tab_json(active).get("title")
+        {
+            object.insert("title".to_owned(), title.clone());
+        }
+        if populate {
+            object.insert(
+                "tabs".to_owned(),
+                Value::Array(tabs.iter().map(|tab| self.tab_json(tab)).collect()),
+            );
+        }
+        Value::Object(object)
+    }
+
+    /// Runs the function of the windows API that a page of the extension called, with its arguments, given the tabs in
+    /// the order of their windows and places, the windows, and the tab of the page, if it is in one.
+    pub(super) fn handle_windows(
+        &self,
+        function: &str,
+        arguments: &[Value],
+        tabs: &[Tab],
+        windows: &[Window],
+        sender_tab: Option<u64>,
+    ) -> Result<Value, String> {
+        match (function, arguments) {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/get
+            ("get", [id, info]) => {
+                let window = find_window(id, tabs, windows, sender_tab)?;
+                let (populate, _) = get_info(info)?;
+                Ok(self.window_json(window, tabs, populate))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/getCurrent
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/getLastFocused
+            ("getCurrent" | "getLastFocused", [info]) => {
+                let (populate, _) = get_info(info)?;
+                let id = if function == "getCurrent" {
+                    current_window_id(tabs, windows, sender_tab)
+                } else {
+                    last_focused_window_id(windows)
+                };
+                let window = id
+                    .and_then(|id| windows.iter().find(|window| window.id == id))
+                    .ok_or("There is no window")?;
+                Ok(self.window_json(window, tabs, populate))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/getAll
+            ("getAll", [info]) => {
+                let (populate, window_types) = get_info(info)?;
+                Ok(Value::Array(
+                    windows
+                        .iter()
+                        .filter(|window| {
+                            window_types
+                                .as_ref()
+                                .is_none_or(|types| types.contains(&type_name(window)))
+                        })
+                        .map(|window| self.window_json(window, tabs, populate))
+                        .collect(),
+                ))
+            }
+            ("get" | "getCurrent" | "getLastFocused" | "getAll", _) => Err("Wrong number of arguments".to_owned()),
+            _ => Err(format!("windows.{function}() is not supported")),
+        }
+    }
+
+    /// The events, by name with the JSON of their arguments, that tell the extension of the change, given the tabs and
+    /// the windows after it.
+    pub fn placement_event_arguments(
+        &self,
+        event: &Event,
+        tabs: &[Tab],
+        windows: &[Window],
+    ) -> Vec<(&'static str, String)> {
+        match event {
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onCreated
+            Event::WindowCreated(id) => windows
+                .iter()
+                .find(|window| window.id == *id)
+                .map(|window| {
+                    (
+                        "windows.onCreated",
+                        json!([self.window_json(window, tabs, false)]).to_string(),
+                    )
+                })
+                .into_iter()
+                .collect(),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onCreated
+            Event::TabCreated(id) => tabs
+                .iter()
+                .find(|tab| tab.id == *id)
+                .map(|tab| ("tabs.onCreated", json!([self.tab_json(tab)]).to_string()))
+                .into_iter()
+                .collect(),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
+            Event::TabRemoved {
+                tab_id,
+                window_id,
+                is_window_closing,
+            } => vec![(
+                "tabs.onRemoved",
+                json!([tab_id, { "windowId": window_id, "isWindowClosing": is_window_closing }]).to_string(),
+            )],
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onDetached
+            Event::TabDetached {
+                tab_id,
+                old_window_id,
+                old_position,
+            } => vec![(
+                "tabs.onDetached",
+                json!([tab_id, { "oldWindowId": old_window_id, "oldPosition": old_position }]).to_string(),
+            )],
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onAttached
+            Event::TabAttached {
+                tab_id,
+                new_window_id,
+                new_position,
+            } => vec![(
+                "tabs.onAttached",
+                json!([tab_id, { "newWindowId": new_window_id, "newPosition": new_position }]).to_string(),
+            )],
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onMoved
+            Event::TabMoved {
+                tab_id,
+                window_id,
+                from_index,
+                to_index,
+            } => vec![(
+                "tabs.onMoved",
+                json!([tab_id, { "windowId": window_id, "fromIndex": from_index, "toIndex": to_index }]).to_string(),
+            )],
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onHighlighted
+            // NB: The browser highlights no tab but the active one of each window.
+            Event::TabActivated {
+                tab_id,
+                previous_tab_id,
+                window_id,
+            } => {
+                let mut activated = json!({ "tabId": tab_id, "windowId": window_id });
+                if let Some(previous) = previous_tab_id {
+                    activated["previousTabId"] = json!(previous);
+                }
+                vec![
+                    ("tabs.onActivated", json!([activated]).to_string()),
+                    (
+                        "tabs.onHighlighted",
+                        json!([{ "windowId": window_id, "tabIds": [tab_id] }]).to_string(),
+                    ),
+                ]
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onRemoved
+            Event::WindowRemoved(id) => vec![("windows.onRemoved", json!([id]).to_string())],
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/onFocusChanged
+            Event::FocusChanged(id) => {
+                let id = id.map_or(WINDOW_ID_NONE, |id| i64::try_from(id).unwrap_or(WINDOW_ID_NONE));
+                vec![("windows.onFocusChanged", json!([id]).to_string())]
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::web_extensions::manifest::Manifest;
+    use crate::web_extensions::tabs::Action;
+    use crate::web_extensions::window_model::Bounds;
+    use liburl_rust::url::ExtensionFlavor;
+
+    fn access(permissions: &[&str]) -> TabAccess {
+        let mut manifest = Manifest::default();
+        manifest.permissions.api = permissions.iter().map(|name| (*name).to_owned()).collect();
+        TabAccess::new(
+            &manifest,
+            ExtensionFlavor::Firefox,
+            "0b0c3e4a-5f6d-4e7a-8b9c-0d1e2f3a4b5c",
+        )
+    }
+
+    fn tab(id: u64, window_id: u64, index: u32) -> Tab<'static> {
+        Tab {
+            id,
+            window_id,
+            index,
+            active: index == 0,
+            url: "https://a.example/",
+            title: "Title",
+            ..Tab::default()
+        }
+    }
+
+    fn window(id: u64, focused: bool) -> Window {
+        Window {
+            id,
+            focused,
+            is_last_focused: focused,
+            bounds: Bounds {
+                width: 800,
+                height: 600,
+                ..Bounds::default()
+            },
+            ..Window::default()
+        }
+    }
+
+    #[test]
+    fn windows_are_described_as_the_extension_sees_them() {
+        let tabs = [tab(1, 1, 0), tab(2, 1, 1), tab(3, 2, 0)];
+        let windows = [window(1, true), window(2, false)];
+        let handle = |access: &TabAccess, function: &str, arguments: Value, sender: Option<u64>| {
+            access.handle_windows(function, arguments.as_array().unwrap(), &tabs, &windows, sender)
+        };
+        let without = access(&[]);
+        let got = handle(&without, "get", json!([2, { "populate": true }]), None).unwrap();
+        assert_eq!(got["id"], 2);
+        assert_eq!(got["state"], "normal");
+        assert_eq!(got["type"], "normal");
+        assert_eq!(got["width"], 800);
+        assert!(got.get("title").is_none());
+        assert_eq!(got["tabs"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            handle(&access(&["tabs"]), "get", json!([2, null]), None).unwrap()["title"],
+            "Title"
+        );
+        assert!(
+            handle(&without, "get", json!([2, null]), None)
+                .unwrap()
+                .get("tabs")
+                .is_none()
+        );
+        assert_eq!(
+            handle(&without, "get", json!([7, null]), None),
+            Err("Invalid window ID: 7".to_owned())
+        );
+        assert_eq!(handle(&without, "get", json!([-2, null]), Some(3)).unwrap()["id"], 2);
+        assert_eq!(handle(&without, "getCurrent", json!([null]), Some(3)).unwrap()["id"], 2);
+        assert_eq!(handle(&without, "getCurrent", json!([null]), None).unwrap()["id"], 1);
+        assert_eq!(
+            handle(&without, "getLastFocused", json!([null]), Some(3)).unwrap()["id"],
+            1
+        );
+        assert_eq!(
+            handle(&without, "getAll", json!([null]), None)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(
+            handle(&without, "getAll", json!([{ "windowTypes": ["popup"] }]), None)
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            0
+        );
+        assert_eq!(
+            without.handle_windows("getLastFocused", &[Value::Null], &tabs, &[], None),
+            Err("There is no window".to_owned())
+        );
+    }
+
+    #[test]
+    fn a_page_in_no_tab_acts_from_the_window_that_had_the_focus_last() {
+        let tabs = [tab(1, 1, 0), tab(2, 2, 0)];
+        let last_focused = Window {
+            is_last_focused: true,
+            ..window(2, false)
+        };
+        let windows = [window(1, false), last_focused];
+        assert_eq!(current_window_id(&tabs, &windows, None), Some(2));
+        assert_eq!(current_window_id(&tabs, &windows, Some(1)), Some(1));
+        let access = access(&["tabs"]);
+        let Ok(Action::Result(json)) = access.handle("windows.getLastFocused", &[Value::Null], &tabs, &windows, None)
+        else {
+            panic!("getLastFocused() fails");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&json).unwrap()["id"], 2);
+        let Ok(Action::Result(json)) =
+            access.handle("query", &[json!({ "currentWindow": true })], &tabs, &windows, None)
+        else {
+            panic!("query() fails");
+        };
+        assert_eq!(serde_json::from_str::<Value>(&json).unwrap()[0]["id"], 2);
+    }
+
+    #[test]
+    fn events_have_the_arguments_that_the_extension_sees() {
+        let access = access(&[]);
+        let tabs = [tab(1, 1, 0)];
+        let windows = [window(1, true)];
+        let arguments = |event: Event| access.placement_event_arguments(&event, &tabs, &windows);
+        let created = arguments(Event::WindowCreated(1));
+        assert_eq!(created[0].0, "windows.onCreated");
+        assert!(created[0].1.starts_with(r#"[{"id":1,"focused":true,"#));
+        assert!(arguments(Event::WindowCreated(9)).is_empty());
+        assert!(
+            arguments(Event::TabCreated(1))[0]
+                .1
+                .starts_with(r#"[{"id":1,"index":0,"windowId":1"#)
+        );
+        assert_eq!(
+            arguments(Event::TabActivated {
+                tab_id: 1,
+                previous_tab_id: Some(2),
+                window_id: 1
+            }),
+            [
+                (
+                    "tabs.onActivated",
+                    r#"[{"tabId":1,"windowId":1,"previousTabId":2}]"#.to_owned()
+                ),
+                ("tabs.onHighlighted", r#"[{"windowId":1,"tabIds":[1]}]"#.to_owned()),
+            ]
+        );
+        assert_eq!(
+            arguments(Event::TabRemoved {
+                tab_id: 1,
+                window_id: 1,
+                is_window_closing: true
+            }),
+            [(
+                "tabs.onRemoved",
+                r#"[1,{"windowId":1,"isWindowClosing":true}]"#.to_owned()
+            )]
+        );
+        assert_eq!(
+            arguments(Event::FocusChanged(None)),
+            [("windows.onFocusChanged", "[-1]".to_owned())]
+        );
+    }
+}

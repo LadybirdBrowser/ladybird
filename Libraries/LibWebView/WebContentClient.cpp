@@ -39,6 +39,7 @@
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/HSTSStore.h>
@@ -1057,6 +1058,15 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 return;
             }
             answer(action == "click-action"sv ? ExtensionActions::click_for_testing(*view, argument) : ExtensionActions::state_for_testing(*view, argument));
+            return;
+        }
+        if (action == "window-report"sv) {
+            auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
+            if (!view.has_value()) {
+                answer("The page has no view"_string);
+                return;
+            }
+            ExtensionTabs::report_window_for_testing(*view, argument, move(answer));
             return;
         }
         if (action == "unload"sv) {

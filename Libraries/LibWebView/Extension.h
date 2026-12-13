@@ -28,6 +28,8 @@
 namespace WebView::FFI {
 
 struct FfiExtension;
+struct FfiPlacementEvent;
+struct WindowModel;
 
 }
 
@@ -373,13 +375,17 @@ public:
     // Runs webNavigation.getFrame() or webNavigation.getAllFrames() for a document of the extension, with its arguments
     // as a JSON array, on the frames of all tabs. Gives the JSON of the result, or the error.
     ExtensionAPIAnswer handle_web_navigation_frames_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionFrame>) const;
-    // Runs the function of the tabs API that a document of the extension called, with its arguments as a JSON array,
-    // given the tabs and the tab of the document, if it is in one.
-    ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, Optional<u64> sender_tab_id) const;
+    // Runs the function of the tabs API, or of the windows API under its qualified name, that a document of the
+    // extension called, with its arguments as a JSON array, given the tabs in the order of their windows and places,
+    // the windows, and the tab of the document, if it is in one.
+    ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, FFI::WindowModel const& windows, Optional<u64> sender_tab_id) const;
     // The JSON of the tab, as the extension sees it.
     String tab_json(ExtensionTab const&) const;
     // The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
     Optional<String> tab_updated_event_arguments(ExtensionTab const&, ExtensionTabChanges) const;
+    // Calls the callback with the name and the JSON of the arguments of each event that tells the extension of the change
+    // of tabs and windows, given the tabs and the windows after it.
+    void for_each_placement_event(FFI::FfiPlacementEvent const&, ReadonlySpan<ExtensionTab>, FFI::WindowModel const& windows, Function<void(StringView name, String const& arguments)> const&) const;
     // The files of the extension's content scripts that go into the document with the URL, if any do. The principal URL
     // is the URL of the document that an about:blank or about:srcdoc document inherits its origin from, if that origin
     // is not opaque.

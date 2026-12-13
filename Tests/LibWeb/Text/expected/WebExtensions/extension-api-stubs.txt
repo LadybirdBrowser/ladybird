@@ -23,10 +23,10 @@ contextMenus.onClicked: true
 commands.getAll(): resolves [{"name":"lock","description":"Lock the extension","shortcut":""}]
 commands.onCommand: true
 windows.WINDOW_ID_NONE: -1, WINDOW_ID_CURRENT: -2
-windows.getCurrent(): resolves {"id":1,"focused":true,"incognito":false,"alwaysOnTop":false,"type":"normal","state":"normal"}
-windows.get() of the tab's window: resolves {"id":1,"focused":true,"incognito":false,"alwaysOnTop":false,"type":"normal","state":"normal"}
-windows.get(7): rejects Invalid window ID: 7
-windows.getAll(): 1
+windows.getCurrent(): the tab's window true, normal, normal, incognito false
+windows.get() of the tab's window: the tab's window true, normal, normal, incognito false, tabs 1
+windows.get(999999999): rejects Invalid window ID: 999999999
+windows.getAll(): has the tab's window true
 windows.create(): rejects windows.create() is not supported
 windows events: true
 permissions.contains({"permissions":["storage"]}): resolves true
@@ -94,5 +94,5 @@ runtime.setUninstallURL("https://example.com/goodbye"): resolves undefined
 runtime.setUninstallURL(""): resolves undefined
 runtime.setUninstallURL("ftp://example.com/"): rejects Invalid URL: "ftp://example.com/".
 chrome.windows.getCurrent(callback): true, lastError: undefined
-chrome.windows.get(7, callback): lastError: Invalid window ID: 7
+chrome.windows.get(999999999, callback): lastError: Invalid window ID: 999999999
 after the page changed built-ins: moz-extension://c0ffee00-0000-4000-8000-000000000001/popup/popup.html?from=manifest

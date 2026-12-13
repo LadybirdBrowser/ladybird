@@ -26,6 +26,7 @@
 #include <LibWebCommon/Clipboard/SystemClipboard.h>
 #include <LibWebView/CaptureAuthorizer.h>
 #include <LibWebView/DefaultBrowser.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/HistoryVisitTransition.h>
 #include <LibWebView/ProcessSnapshot.h>
 #include <LibWebView/SessionHistory.h>
@@ -58,6 +59,19 @@ struct Core::GeolocationCoordinates {
 struct Core::GeolocationError {
     Core::GeolocationError::Type type;
     String message;
+}
+
+[ExistingCpp]
+struct WebView::WindowReport {
+    u64 window_key;
+    bool is_popup;
+    WebView::WindowState state;
+    bool is_focused;
+    bool is_closing;
+    Gfx::IntRect bounds;
+    Vector<Optional<u64>> view_ids;
+    Optional<u32> current_index;
+    Optional<u64> moved_view_id;
 }
 
 [ExistingCpp]
@@ -252,6 +266,8 @@ endpoint HubServer
     pause_active_downloads() =|
     cancel_unresumable_downloads() =|
     active_view_changed(Optional<u64> view_id) =|
+    // A complete report of a window, at each change of it. See LibWebView/ExtensionTabs.h.
+    window_did_report(WebView::WindowReport report) =|
     answer_clipboard_text(u64 request_id, Utf16String text) =|
     answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) =|
     answer_download_path(u64 request_id, Optional<ByteString> path) =|

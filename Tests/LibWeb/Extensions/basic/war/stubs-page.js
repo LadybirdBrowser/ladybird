@@ -55,10 +55,16 @@
         `windows.WINDOW_ID_NONE: ${browser.windows.WINDOW_ID_NONE}, WINDOW_ID_CURRENT: ${browser.windows.WINDOW_ID_CURRENT}`
     );
     const tab = await browser.tabs.getCurrent();
-    report(`windows.getCurrent(): ${await settle(browser.windows.getCurrent())}`);
-    report(`windows.get() of the tab's window: ${await settle(browser.windows.get(tab.windowId))}`);
-    report(`windows.get(7): ${await settle(browser.windows.get(7))}`);
-    report(`windows.getAll(): ${(await browser.windows.getAll()).length}`);
+    // NB: Other tests open windows at the same time, so the IDs and the number of windows vary.
+    const describeWindow = window =>
+        `the tab's window ${window.id === tab.windowId}, ${window.type}, ${window.state}, incognito ${window.incognito}`;
+    report(`windows.getCurrent(): ${describeWindow(await browser.windows.getCurrent())}`);
+    const ownWindow = await browser.windows.get(tab.windowId, { populate: true });
+    report(`windows.get() of the tab's window: ${describeWindow(ownWindow)}, tabs ${ownWindow.tabs.length}`);
+    report(`windows.get(999999999): ${await settle(browser.windows.get(999999999))}`);
+    report(
+        `windows.getAll(): has the tab's window ${(await browser.windows.getAll()).some(window => window.id === tab.windowId)}`
+    );
     report(`windows.create(): ${await settle(browser.windows.create({}))}`);
     report(
         `windows events: ${["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"].every(name => isEvent(browser.windows[name]))}`
@@ -156,8 +162,8 @@
         })
     );
     await new Promise(resolve =>
-        chrome.windows.get(7, () => {
-            report(`chrome.windows.get(7, callback): lastError: ${chrome.runtime.lastError.message}`);
+        chrome.windows.get(999999999, () => {
+            report(`chrome.windows.get(999999999, callback): lastError: ${chrome.runtime.lastError.message}`);
             resolve();
         })
     );

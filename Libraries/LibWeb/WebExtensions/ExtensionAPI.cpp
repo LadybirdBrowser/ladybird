@@ -191,7 +191,7 @@ double web_extensions_send_request(ExtensionContext&, FlatPtr namespace_name, Fl
 void web_extensions_reply(ExtensionContext&, double token, bool has_listeners, bool has_response, FlatPtr response_json, FlatPtr error);
 void web_extensions_set_handler(ExtensionContext&, WebIDL::CallbackType&);
 u8 web_extensions_public_suffix(u8 query, FlatPtr hostname, u8 options, FlatPtr* result);
-void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, u64 document_namespace_id, u64 document_local_id));
+void web_extensions_views(ExtensionContext&, u8 type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id));
 }
 
 double web_extensions_send_request(ExtensionContext& context, FlatPtr namespace_name, FlatPtr function_name, FlatPtr arguments_json)
@@ -297,10 +297,11 @@ u8 web_extensions_public_suffix(u8 raw_query, FlatPtr raw_hostname, u8 options, 
 }
 
 // https://developer.chrome.com/docs/extensions/reference/api/extension#method-getViews
-// The Windows of the top-level pages of the extension in this process that are of the type, and in the tab, if it is
-// not negative, or in the window of tabs, if asked for, which the context's document can reach. A type of None is any.
-// Each comes with its type, its tab, or -1 if it is not in one, and the ID of its document.
-void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bool in_window, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, u64 document_namespace_id, u64 document_local_id))
+// The Windows of the top-level pages of the extension in this process that are of the type, in the tab, if it is not
+// negative, and in the window, if it is not -1, where -2 is the window of the context's page, which the context's
+// document can reach. A type of None is any. Each comes with its type, its tab and its window, or -1 if it is not in
+// one, and the ID of its document.
+void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i64 window_id, void* ctx, void (*on_view)(void*, HTML::WindowProxy*, u8 type, i64 tab_id, i64 window_id, u64 document_namespace_id, u64 document_local_id))
 {
     using enum ExtensionViewType;
     auto type = static_cast<ExtensionViewType>(raw_type);
@@ -308,11 +309,19 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
     if (context.content_script_extension_uuid().has_value())
         return;
     auto const& origin = context.document().origin();
+    // NB: The window of a background page is the one that it acts from, which the browser keeps up to date, and a page
+    //     that acts from no window, as when there is none, has none whose views it could ask for.
+    Optional<u64> wanted_window;
+    if (window_id == -2)
+        wanted_window = context.document().page().extension_window_id().value_or(0);
+    else if (window_id >= 0)
+        wanted_window = static_cast<u64>(window_id);
     // NB: The WindowProxy of each view is at the same index of the rooted list, which keeps it alive while the callbacks
     //     run script.
     struct View {
         ExtensionViewType type;
         i64 tab_id;
+        i64 window_id;
         HTML::CrossProcessId document_id;
     };
     Vector<View> views;
@@ -332,7 +341,9 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
                 continue;
             if (tab_id >= 0 && page.extension_tab_id() != static_cast<u64>(tab_id))
                 continue;
-            if (in_window && view_type == BackgroundPage)
+            // NB: A background page acts from a window, but is in none.
+            auto view_window_id = view_type == BackgroundPage ? Optional<u64> {} : page.extension_window_id();
+            if (wanted_window.has_value() && view_window_id != wanted_window)
                 continue;
             if (!document.origin().is_same_origin(origin))
                 continue;
@@ -341,12 +352,12 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, bo
                 continue;
             window_proxies.append(*window_proxy);
             auto view_tab_id = view_type == Tab && page.extension_tab_id().has_value() ? static_cast<i64>(*page.extension_tab_id()) : -1;
-            views.append({ view_type, view_tab_id, document.optional_id().value_or({}) });
+            views.append({ view_type, view_tab_id, view_window_id.has_value() ? static_cast<i64>(*view_window_id) : -1, document.optional_id().value_or({}) });
         }
     }
     for (size_t i = 0; i < views.size(); ++i) {
         auto const& view = views[i];
-        on_view(ctx, window_proxies[i].ptr(), to_underlying(view.type), view.tab_id, view.document_id.namespace_id, view.document_id.local_id);
+        on_view(ctx, window_proxies[i].ptr(), to_underlying(view.type), view.tab_id, view.window_id, view.document_id.namespace_id, view.document_id.local_id);
     }
 }
 

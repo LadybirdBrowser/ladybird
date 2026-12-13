@@ -20,6 +20,7 @@
 #include <LibWebView/DefaultBrowser.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionPopup.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/PageTranslation.h>
 #include <LibWebView/ProcessSnapshot.h>
@@ -184,6 +185,11 @@ void ConnectionFromUI::view_answer_pin(u64 view_id, u64 answer_id, Optional<Stri
 void ConnectionFromUI::active_view_changed(Optional<u64> view_id)
 {
     Application::the().set_active_view(view_id);
+}
+
+void ConnectionFromUI::window_did_report(WebView::WindowReport report)
+{
+    WebView::ExtensionTabs::window_did_report(report);
 }
 
 void ConnectionFromUI::answer_clipboard_text(u64 request_id, Utf16String text)
