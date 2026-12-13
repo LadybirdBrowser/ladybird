@@ -252,6 +252,12 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
         return;
     }
 
+    if readiness == DocumentReadyState::Complete {
+        document_ref
+            .document_core()
+            .set_loading_flag(DocumentLoadingFlag::XmlParserActive, false);
+    }
+
     // 2. Set document's current document readiness to readinessValue.
     document_ref.document_core().set_readiness(readiness);
 
@@ -358,10 +364,12 @@ fn parser_generation(document: &NodeCell) -> u64 {
     node_of(document).document_core().parser_generation()
 }
 
-fn parser_was_replaced(document: &NodeCell, parser: Option<NonNull<HtmlParser>>, generation: u64) -> bool {
+fn parser_was_replaced_or_aborted(document: &NodeCell, parser: Option<NonNull<HtmlParser>>, generation: u64) -> bool {
     let document = node_of(document);
     let core = document.document_core();
-    core.parser_generation() != generation || core.parser() != parser
+    core.parser_generation() != generation
+        || core.parser() != parser
+        || core.has_loading_flag(DocumentLoadingFlag::ActiveParserWasAborted)
 }
 
 fn scroll_to_the_pending_text_directive(document: &NodeCell) {
@@ -617,7 +625,7 @@ impl EndState {
         // document.open() can replace the parser after this completion task
         // was queued but before it gets a chance to run. Do not let the old
         // parser mark the replacement document ready for post-load tasks.
-        if parser_was_replaced(document, self.parser, self.parser_generation) {
+        if parser_was_replaced_or_aborted(document, self.parser, self.parser_generation) {
             return;
         }
         // NB: Step 8 can stop spinning and queue this task before an already-queued task reopens a descendant document.
@@ -666,7 +674,7 @@ impl EndState {
 
         // INTEROP: Step 1 can run a readystatechange event handler which calls document.open(), so recheck after it
         //          returns.
-        if parser_was_replaced(document, parser, generation) {
+        if parser_was_replaced_or_aborted(document, parser, generation) {
             return;
         }
 
@@ -825,7 +833,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     // INTEROP: Blink and WebKit keep a parser object associated with media documents, so parser identity prevents stale
     //          completion after document.open(). Ladybird's media documents are parserless, so also compare a generation
     //          that changes whenever a replacement parser is associated with the Document.
-    if parser_was_replaced(document, document_parser, parser_generation) {
+    if parser_was_replaced_or_aborted(document, document_parser, parser_generation) {
         return;
     }
 
@@ -850,7 +858,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     update_the_current_document_readiness(document, DocumentReadyState::Interactive);
 
     // INTEROP: Step 3 can run a readystatechange event handler which calls document.open(), so recheck after it returns.
-    if parser_was_replaced(document, document_parser, parser_generation) {
+    if parser_was_replaced_or_aborted(document, document_parser, parser_generation) {
         return;
     }
 
@@ -961,9 +969,18 @@ pub extern "C" fn rust_html_the_end_schedule_progress_check(document: &NodeCell)
     }
 }
 
+pub(crate) fn abort(document: &NodeCell) {
+    cancel(document);
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    script::discard_pending_parser_scripts(&mut main_thread, document);
+}
+
 /// Cancels the parser end state of `document`, if it has one, which the Document then no longer has.
 pub(crate) fn cancel(document: &NodeCell) {
-    if let Some(state) = node_of(document).document_core().parser_end_state().replace(None) {
+    let document = node_of(document);
+    let core = document.document_core();
+    core.set_loading_flag(DocumentLoadingFlag::XmlParserActive, false);
+    if let Some(state) = core.parser_end_state().replace(None) {
         state.cancel();
     }
 }

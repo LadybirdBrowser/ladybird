@@ -2100,6 +2100,11 @@ impl HtmlParser {
 
         // 2. Set the parser's aborted to true.
         self.aborted.set(true);
+        if update_readiness {
+            the_end::abort(self.document().cell());
+        } else {
+            script::discard_scripts_waiting_for_parsing(self.document());
+        }
 
         // 3. Throw away any pending content in the input stream, and discard any future content that would have been
         //    added to it.
@@ -2135,8 +2140,6 @@ impl HtmlParser {
         // NB: Run Job delays the service worker jobs of a document until it has dispatched DOMContentLoaded, which the
         //     document of an aborted parser does not do.
         the_end::release_service_worker_jobs(self.document().cell());
-
-        script::discard_scripts_waiting_for_parsing(self.document());
     }
 }
 
@@ -2174,7 +2177,8 @@ pub(crate) fn active_parser(document: NodeRef) -> Option<NonNull<HtmlParser>> {
     document.document_core().parser().filter(|parser| {
         // SAFETY: The document keeps its parser alive.
         let parser = unsafe { parser.as_ref() };
-        !parser.is_aborted() && !parser.is_stopped()
+        !parser.is_aborted()
+            && (!parser.is_stopped() || script::first_script_to_execute_when_parsing_has_finished(document).is_some())
     })
 }
 

@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const frame = document.createElement("iframe");
+        const { promise, resolve } = Promise.withResolvers();
+        window.stopped = resolve;
+        const xml = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+            <script>
+                document.addEventListener("readystatechange", () => {
+                    parent.println(document.readyState);
+                    if (document.readyState === "interactive") {
+                        window.stop();
+                        parent.stopped();
+                    }
+                });
+                document.addEventListener("DOMContentLoaded", () => parent.println("DOMContentLoaded"));
+                window.addEventListener("load", () => parent.println("load"));
+            <\/script>
+        </body></html>`;
+        frame.src = URL.createObjectURL(new Blob([xml], { type: "application/xhtml+xml" }));
+        document.body.append(frame);
+        await promise;
+        println(`After stop: ${frame.contentDocument.readyState}`);
+    });
+</script>

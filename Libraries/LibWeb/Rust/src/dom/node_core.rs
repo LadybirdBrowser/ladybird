@@ -560,6 +560,7 @@ pub enum DocumentLoadingFlag {
     NavigationParserIsPending = 1 << 5,
     /// https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
     AllowDeclarativeShadowRoots = 1 << 6,
+    XmlParserActive = 1 << 7,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate

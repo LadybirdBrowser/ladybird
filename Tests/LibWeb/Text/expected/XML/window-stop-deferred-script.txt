@@ -1,0 +1,2 @@
+application/xhtml+xml: interactive, complete, parent load, script ran: false
+text/html: interactive, complete, parent load, script ran: false

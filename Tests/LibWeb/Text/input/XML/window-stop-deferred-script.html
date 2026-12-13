@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    async function stopWithPendingScript(type) {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const script = await server.createEcho("GET", `/${token}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "window.scriptRan = true;",
+            wait_for_unblock: token,
+        });
+        const source = `<html xmlns="http://www.w3.org/1999/xhtml"><body>
+            <script defer="defer" src="${script}"><\/script>
+        </body></html>`;
+        const url = URL.createObjectURL(new Blob([source], { type }));
+        const outer = document.createElement("iframe");
+        const loaded = new Promise(resolve => outer.onload = resolve);
+        outer.srcdoc = `<iframe src="${url}"></iframe>`;
+        document.body.append(outer);
+
+        await server.waitForRequest(script);
+        const inner = outer.contentDocument.querySelector("iframe");
+        const doc = inner.contentDocument;
+        if (doc.readyState === "loading")
+            await new Promise(resolve => doc.addEventListener("readystatechange", resolve, { once: true }));
+
+        const events = [doc.readyState];
+        doc.addEventListener("readystatechange", () => events.push(doc.readyState));
+        inner.contentWindow.addEventListener("load", () => events.push("child load"));
+        inner.contentWindow.stop();
+        await fetch(new URL(`/unblock/${token}`, script));
+        await loaded;
+        events.push("parent load");
+        return `${type}: ${events.join(", ")}, script ran: ${!!inner.contentWindow.scriptRan}`;
+    }
+
+    promiseTest(async () => {
+        const results = await Promise.all(["application/xhtml+xml", "text/html"].map(stopWithPendingScript));
+        results.forEach(result => println(result));
+    });
+</script>

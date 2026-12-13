@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const script = await server.createEcho("GET", `/${token}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript" },
+            body: "window.ran = true;",
+            wait_for_unblock: token,
+        });
+        const frame = document.createElement("iframe");
+        const loaded = new Promise(resolve => frame.onload = resolve);
+        frame.srcdoc = `<body><script defer src="${script}"><\/script>`;
+        document.body.append(frame);
+        await server.waitForRequest(script);
+        const doc = frame.contentDocument;
+        await waitForCondition(() => doc.readyState === "interactive");
+
+        doc.body.remove();
+        const box = doc.createElement("div");
+        box.style.cssText = "width: 100px; height: 100px; background: green";
+        doc.documentElement.append(box);
+        let rendered = false;
+        frame.contentWindow.requestAnimationFrame(() => {
+            rendered = box.offsetWidth === 100 && !frame.contentWindow.ran;
+        });
+        for (let i = 0; i < 5 && !rendered; ++i)
+            await new Promise(resolve => requestAnimationFrame(resolve));
+        println(`rendered before deferred script: ${rendered}`);
+        await fetch(new URL(`/unblock/${token}`, script));
+        await loaded;
+        println(`deferred script ran: ${frame.contentWindow.ran}`);
+    });
+</script>

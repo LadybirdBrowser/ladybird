@@ -257,6 +257,8 @@ struct PendingAnimationEventHost {
 
 extern "C" {
 
+void rust_xml_abort_parser(Document&);
+
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
@@ -6160,13 +6162,24 @@ void Document::abort()
         m_navigation_id = {};
     }
 
+    auto parser = active_parser();
+    auto navigable = this->navigable();
+    // AD-HOC: Don't complete a document that's being replaced, or discard fetched scripts on a page whose
+    //         script-inserted scripts wait for the parser's scripts to finish.
+    bool preserve_deferred_scripts = parser && parser->stopped()
+        && (unload_counter() > 0 || (navigable && !navigable->ongoing_navigation().has<Empty>())
+            || RustFFI::rust_html_document_script_inserted_scripts_wait_for_parsing(this));
+
     // 4. If document has an active parser, then:
-    if (auto parser = active_parser()) {
+    if ((parser && !preserve_deferred_scripts) || has_loading_flag(RustFFI::DocumentLoadingFlag::XmlParserActive)) {
         // 1. Set document's active parser was aborted to true.
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
 
         // 2. Abort that parser with updateReadiness set to true.
-        parser->abort(HTML::HTMLParser::UpdateReadiness::Yes);
+        if (parser)
+            parser->abort(HTML::HTMLParser::UpdateReadiness::Yes);
+        else
+            rust_xml_abort_parser(*this);
 
         // 3. Make document unsalvageable given document and "parser-aborted".
         make_unsalvageable("parser-aborted"_utf16);
@@ -8872,9 +8885,14 @@ bool Document::is_render_blocked() const
     if (!m_render_blocking_elements.is_empty())
         return true;
 
-    // AD-HOC: HTML blocks a bodyless document even after parsing. Limit that to a pending or active parser so that
-    //         removing the body after parsing doesn't stop rendering.
-    return allows_adding_render_blocking_elements() && (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending) || active_parser());
+    // AD-HOC: HTML blocks a bodyless document even after parsing. Removing the body while deferred scripts are
+    //         pending shouldn't stop rendering once the parser has stopped.
+    if (!allows_adding_render_blocking_elements())
+        return false;
+    if (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending))
+        return true;
+    auto parser = active_parser();
+    return parser && !parser->stopped();
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#allows-adding-render-blocking-elements
