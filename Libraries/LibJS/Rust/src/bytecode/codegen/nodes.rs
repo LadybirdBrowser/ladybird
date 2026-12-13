@@ -123,6 +123,21 @@ pub(super) enum ClassElementKey {
     Computed(NodeId),
 }
 
+impl ClassElementKey {
+    /// Computed keys get their names when the class is evaluated.
+    pub(super) fn identifier(self, tree: &SyntaxTree<'_>) -> Option<Utf16String> {
+        match self {
+            Self::Name(name) => Some(tree.name_text(name).into()),
+            Self::Private(name) => Some(tree.private_name_text(name)),
+            Self::Literal(key) => Some(match tree.pattern_key_text(key) {
+                StringLiteralText::Source(text) => text.into(),
+                StringLiteralText::Processed(text) => text,
+            }),
+            Self::Computed(_) => None,
+        }
+    }
+}
+
 /// A class element, with `static` taken off.
 #[derive(Clone, Copy)]
 pub(super) enum ClassElementData {
@@ -362,7 +377,7 @@ impl SyntaxTree<'_> {
     }
 
     #[inline(always)]
-    fn class_element_key(&self, key: NodeId, computed: bool) -> ClassElementKey {
+    pub(super) fn class_element_key(&self, key: NodeId, computed: bool) -> ClassElementKey {
         if computed {
             return ClassElementKey::Computed(self.skip_parens(key));
         }
