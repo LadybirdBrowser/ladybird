@@ -813,7 +813,7 @@ pub fn compile_module(parsed: ParsedProgram) -> CompiledModule {
 // Dynamic functions
 // =============================================================================
 
-// 20.2.1.1.1 CreateDynamicFunction ( constructor, newTarget, kind, parameterArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
+// 20.2.1.1.1 CreateDynamicFunction ( ctor, newTarget, kind, paramArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
 /// Checks the parameters and the body of a dynamic function on their own and then describes `full_source`, the function
 /// expression made of them, or returns the first errors one of these steps reports. `body_source` is the body as the
 /// caller wraps it in newlines.
@@ -823,20 +823,20 @@ pub fn parse_dynamic_function(
     body_source: &[u16],
     kind: ast::FunctionKind,
 ) -> Result<SharedFunctionDescription, Vec<ParseError>> {
-    // 17. Let parameters be ParseText(P, parameterSym).
-    // 18. If parameters is a List of errors, throw a SyntaxError exception.
+    // 18. Let params be ParseText(joinedParamsString, paramGrammar).
+    // 19. If params is a List of errors, throw a SyntaxError exception.
     check_function_parameters(&ak::Utf16String::from_utf16(parameters_source), kind)?;
 
-    // 19. Let body be ParseText(bodyParseString, bodySym).
-    // 20. If body is a List of errors, throw a SyntaxError exception.
+    // 20. Let body be ParseText(bodyParseString, bodyGrammar).
+    // 21. If body is a List of errors, throw a SyntaxError exception.
     let mut options = ParseOptions::new(ProgramType::Script);
     options.function_body = Some(kind);
     check_syntax(&ak::Utf16String::from_utf16(body_source), &options)?;
 
-    // 21. NOTE: The parameters and body are parsed separately to ensure that each is valid alone. For example, new Function("/*", "*/ ) {") does not evaluate to a function.
-    // 22. NOTE: If this step is reached, sourceText must have the syntax of exprSym (although the reverse implication does not hold). The purpose of the next two steps is to enforce any Early Error rules which apply to exprSym directly.
-    // 23. Let expr be ParseText(sourceText, exprSym).
-    // 24. If expr is a List of errors, throw a SyntaxError exception.
+    // 22. NOTE: The parameters and body are parsed separately to ensure that each is valid alone. For example, new Function("/*", "*/ ) {") does not evaluate to a function.
+    // 23. NOTE: If this step is reached, sourceText must have the syntax of exprGrammar (although the reverse implication does not hold). The purpose of the next two steps is to enforce any Early Error rules which apply to exprGrammar directly.
+    // 24. Let expr be ParseText(sourceText, exprGrammar).
+    // 25. If expr is a List of errors, throw a SyntaxError exception.
     // NB: As a function expression, the function has no Program scope whose globals its identifiers could bind to.
     let mut options = ParseOptions::new(ProgramType::Script);
     options.suppress_globals = true;
