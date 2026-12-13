@@ -13,12 +13,13 @@
 
 use std::collections::BTreeMap;
 
+use liburl_rust::Url;
 use liburl_rust::url::{ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
-use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
 
 use super::manifest::Manifest;
+use super::parse_url;
 
 /// The events of the API that the Hub fires.
 pub const EVENTS: [&str; 9] = [
@@ -182,10 +183,6 @@ fn origin_of(url: &Url) -> Option<String> {
         Some(port) => format!("{}://{host}:{port}", url.scheme()),
         None => format!("{}://{host}", url.scheme()),
     })
-}
-
-fn parse_url(text: &str) -> Option<Url> {
-    basic_parse(text, BasicParseOptions::new())
 }
 
 impl WebRequestListeners {

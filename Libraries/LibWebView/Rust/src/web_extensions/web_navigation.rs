@@ -11,10 +11,11 @@
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 
+use liburl_rust::Url;
 use liburl_rust::url::{ExcludeFragment, default_port_for_scheme};
-use liburl_rust::{BasicParseOptions, Url, basic_parse};
 use serde_json::{Map, Value, json};
 
+use super::parse_url;
 use super::web_request::DocumentKey;
 
 /// The events of the API.
@@ -294,7 +295,7 @@ impl WebNavigationListeners {
     /// The documents whose listeners see the event of the navigation, with the event's arguments as JSON: the IDs of
     /// the listeners, and the details of the navigation.
     pub fn recipients(&self, event: &str, navigation: &NavigationInfo) -> Vec<(DocumentKey, String)> {
-        let url = basic_parse(navigation.url, BasicParseOptions::new());
+        let url = parse_url(navigation.url);
         let mut details = Map::new();
         details.insert("tabId".to_owned(), json!(navigation.tab_id));
         details.insert("url".to_owned(), json!(navigation.url));

@@ -22,10 +22,12 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use liburl_rust::{BasicParseOptions, basic_parse};
 use serde_json::{Map, Value, json};
 
+use liburl_rust::{BasicParseOptions, basic_parse};
+
 use super::manifest::Manifest;
+use super::parse_url;
 use super::popup;
 use super::registry::Extension;
 use super::tabs::bounded_title;
@@ -343,7 +345,7 @@ impl ActionState {
     //          extension's own URLs, as runtime.getURL() and getPopup() give them, names its file too.
     fn popup_url_path_of(&self, extension: &Extension, popup: &str) -> Result<String, String> {
         let not_a_file = || "The popup is not a file of the extension".to_owned();
-        let base_url = basic_parse(self.base_url.as_str(), BasicParseOptions::new()).ok_or_else(not_a_file)?;
+        let base_url = parse_url(self.base_url.as_str()).ok_or_else(not_a_file)?;
         let url =
             basic_parse(popup, BasicParseOptions::new().base_url(base_url.as_url_ref())).ok_or_else(not_a_file)?;
         if url.scheme() != base_url.scheme() || url.serialized_host() != base_url.serialized_host() {

@@ -19,6 +19,7 @@ use super::content_scripts::{ContentScriptInjection, ContentScripts};
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::{ContentScriptWorld, RunAt};
+use super::parse_url;
 use super::permission_text;
 use super::popup;
 use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
@@ -838,7 +839,7 @@ pub unsafe extern "C" fn web_extensions_extension_locate_resource(
         let requester = match origin.as_str() {
             "" => Requester::Unknown,
             "null" => Requester::OpaqueOrigin,
-            origin => match liburl_rust::basic_parse(origin, liburl_rust::BasicParseOptions::new()) {
+            origin => match parse_url(origin) {
                 Some(url) => Requester::Origin {
                     url,
                     extension_id: (!extension_id.is_empty()).then_some(extension_id),
