@@ -13,7 +13,6 @@ use crate::bytecode::Operand;
 use crate::code::Repr;
 use crate::ir::BinaryOp;
 use crate::ir::BranchCondition;
-use crate::ir::Comparison;
 use crate::ir::Op;
 use crate::ir::value;
 
@@ -61,22 +60,25 @@ impl GraphBuilder<'_, '_> {
             &[receiver, keys],
             true,
         );
-        let cursor_index = self.branch_to_slow_path(
-            &mut slow_paths,
-            BranchCondition::NonNegativeInt32,
-            &[cursor_value],
-            true,
-        );
+        let cursor_index =
+            self.branch_to_slow_path(&mut slow_paths, BranchCondition::Int32Value, &[cursor_value], true);
         let index = self.emit(Op::UnboxInt32, &[cursor_index], Some(Repr::Int32));
+        // One unsigned comparison rules out negative cursors and leaves room for the increment.
+        // At i32::MAX the slow path can widen the cursor if there are still keys left.
+        let limit = self.int32_constant(i32::MAX);
+        let index = self.branch_to_slow_path(&mut slow_paths, BranchCondition::IndexInBounds, &[index, limit], true);
         let count = self.emit(Op::LoadPropertyIteratorKeyCount, &[keys], Some(Repr::Int32));
-        let (more, finished) = self.branch_both_ways(BranchCondition::Int32(Comparison::LessThan), &[index, count]);
+        let (more, finished) = self.branch_both_ways(BranchCondition::IndexInBounds, &[index, count]);
 
         self.block = more;
-        let index = self.refine(BranchCondition::Int32(Comparison::LessThan), true, &[index, count]);
+        let index = self.refine(BranchCondition::IndexInBounds, true, &[index, count]);
         let key = self.emit(Op::LoadPropertyIteratorKey, &[keys, index], Some(Repr::Tagged));
-        // NB: The index is below the count, so the next one is an int32 too.
         let one = self.int32_constant(1);
-        let next = self.emit_checked(Op::Int32Binary { op: BinaryOp::Add }, &[index, one], Some(Repr::Int32));
+        let next = self.emit(
+            Op::Int32WrappingBinary { op: BinaryOp::Add },
+            &[index, one],
+            Some(Repr::Int32),
+        );
         let next = self.emit(Op::BoxInt32, &[next], Some(Repr::Tagged));
         let not_done = self.constant(value::FALSE);
 
