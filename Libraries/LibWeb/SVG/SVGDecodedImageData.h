@@ -24,7 +24,7 @@ namespace Web::SVG {
 // Decodes an SVG image: parses its document into a page of its own, which the SVG images of the host page share, and
 // resolves once the document has loaded completely.
 using SVGImageDecodePromise = Core::Promise<GC::Root<HTML::DecodedImageData>>;
-NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page>, URL::URL const&, ReadonlyBytes encoded_svg);
+WEB_API NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page>, URL::URL const&, ReadonlyBytes encoded_svg);
 
 // The client of the page of the documents of SVG images, see decode_svg_image().
 class SVGPageClient final : public PageClient {

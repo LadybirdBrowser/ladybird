@@ -422,6 +422,7 @@ public:
     size_t active_timer_count(HTML::Window&);
     Vector<i32> active_timer_ids(HTML::Window&);
     WebIDL::UnsignedLongLong task_queue_length();
+    GC::Ptr<DOM::Node> active_favicon();
     Utf16String canvas_color_scheme();
     Vector<String> image_request_urls(DOM::Document const&) const;
     WebIDL::ExceptionOr<JsonObject> image_animation_state_for_url(Utf16String const& url);

@@ -433,14 +433,14 @@ void HTMLLinkElement::process_icon_resource(bool success, URL::URL const& reques
                 return;
 
             element.m_loaded_icon = make<LoadedFavicon>(favicon.bitmap, request_url, favicon.svg_image.ptr(), favicon.color_scheme);
-            element.document().check_favicon_after_loading_link_resource();
+            element.document().update_favicon(FaviconChangeCause::Page);
         }))
         .when_rejected(GC::weak_callback(*this, [generation](HTMLLinkElement& element, Error&) {
             if (element.m_link_core.current_fetch_generation != generation || !element.document().is_fully_active())
                 return;
 
             element.m_loaded_icon.clear();
-            element.document().check_favicon_after_loading_link_resource();
+            element.document().update_favicon(FaviconChangeCause::Page);
         }));
 }
 
@@ -714,7 +714,7 @@ void HTMLLinkElement::load_fallback_favicon_if_needed(GC::Ref<DOM::Document> doc
                     if (document.has_active_favicon())
                         return;
                     if (favicon.svg_image)
-                        document.set_fallback_svg_favicon(*favicon.svg_image, icon_url, favicon.color_scheme);
+                        document.set_fallback_svg_favicon(*favicon.svg_image, favicon.bitmap, icon_url, favicon.color_scheme);
                     else
                         document.clear_fallback_svg_favicon();
                     navigable->page().client().page_did_change_favicon(document.id(), icon_url, *favicon.bitmap, FaviconChangeCause::Page);

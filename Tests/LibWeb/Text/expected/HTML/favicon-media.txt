@@ -1,0 +1,5 @@
+dark: true
+light: true
+dark again: true
+last matching icon: true
+after failed decode: true

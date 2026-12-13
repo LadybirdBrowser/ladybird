@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const originalSize = [innerWidth, innerHeight];
+        function addIcon(color, media) {
+            const link = document.createElement("link");
+            link.rel = "icon";
+            link.media = media;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="${color}"/></svg>`;
+            link.href = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+            document.head.append(link);
+            return link;
+        }
+        async function resize(width) {
+            internals.resizeWindow(width, 600);
+            await waitForCondition(() => innerWidth === width);
+            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        }
+
+        try {
+            await resize(600);
+            const small = addIcon("red", "(max-width: 800px)");
+            println(`small loaded: ${await waitForCondition(() => internals.activeFavicon() === small)}`);
+            await resize(1000);
+            const large = addIcon("blue", "(min-width: 801px)");
+            println(`large loaded: ${await waitForCondition(() => internals.activeFavicon() === large)}`);
+            await resize(600);
+            println(`small after resize: ${internals.activeFavicon() === small}`);
+            await resize(1000);
+            println(`large after resize: ${internals.activeFavicon() === large}`);
+        } finally {
+            internals.resizeWindow(...originalSize);
+        }
+    });
+</script>

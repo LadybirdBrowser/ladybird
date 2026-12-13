@@ -5288,9 +5288,9 @@ void WebContentPage::did_request_prompt(Utf16String message, Utf16String default
         view().on_request_prompt(message, default_);
 }
 
-void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Gfx::ShareableBitmap favicon, Web::HTML::FaviconChangeCause cause)
+void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, Optional<URL::URL> icon_url, Optional<Gfx::ShareableBitmap> favicon, Web::HTML::FaviconChangeCause cause)
 {
-    if (!favicon.is_valid()) {
+    if (favicon.has_value() && !favicon->is_valid()) {
         dbgln("DidChangeFavicon: Received invalid favicon");
         return;
     }
@@ -5298,7 +5298,8 @@ void WebContentPage::did_change_favicon(Web::HTML::CrossProcessId document_id, O
     if (displays_tab() && hosts_active_document_of(traversable()) && traversable().active_document().id() == document_id) {
         if (cause == Web::HTML::FaviconChangeCause::Page)
             maybe_record_history_visit_for_current_load(view().url(), history_title(view().title(), view().url()), "favicon change"sv);
-        view().set_favicon({}, *favicon.bitmap(), icon_url, cause);
+        auto bitmap = favicon.map([](auto const& icon) -> Gfx::Bitmap const& { return *icon.bitmap(); });
+        view().set_favicon({}, bitmap, icon_url, cause);
     }
 }
 
