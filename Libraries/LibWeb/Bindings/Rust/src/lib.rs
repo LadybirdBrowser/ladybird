@@ -286,6 +286,8 @@ pub(crate) mod intersection_observer;
 )]
 pub(crate) mod largest_contentful_paint;
 #[cfg(not(test))]
+pub(crate) mod loader;
+#[cfg(not(test))]
 #[cfg_attr(
     not(web_idl_bindings),
     allow(dead_code, reason = "only the generated bindings use the interfaces")
