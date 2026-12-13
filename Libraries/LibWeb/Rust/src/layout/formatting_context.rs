@@ -2672,6 +2672,12 @@ pub(crate) fn size_containment_content_block_size(facts: &NodeFacts<'_>) -> Opti
     } else if facts.is_select_box() {
         // NB: A select with no options still shows its empty label, which is one line high.
         style.line_height()
+    } else if formatting_context_type_created_by_box(*facts) == Some(FormattingContextType::Grid)
+        && facts.default_preferred_width().is_none()
+        && facts.default_preferred_height().is_none()
+    {
+        // NB: A grid without content still has its explicit tracks, which it sizes itself.
+        return None;
     } else {
         CssPixels::default()
     })
