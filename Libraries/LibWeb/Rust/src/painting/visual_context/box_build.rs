@@ -291,8 +291,6 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
     positioned_descendants: &mut crate::cow_map::CowMap<NodeSlotId, PositionedDescendants>,
 ) -> PaintableVisualContextAssignment {
     let layout_arena = env.layout_arena;
-    let (facts, svg_filter_bounds) =
-        super::build::BoxFacts::gather(layout_arena, slot, env.pixel_ratio, env.force_dark, true);
     let position = crate::painting::style_queries::position(layout_arena, slot);
     let is_fixed = position == crate::css::css_enums::positioning::FIXED;
     let is_absolute = position == crate::css::css_enums::positioning::ABSOLUTE;
@@ -302,6 +300,14 @@ pub(crate) fn build_box_visual_context_nodes<Arena: PaintableRowsRead>(
         layout_arena,
         slot,
         inherited.enclosing_stacking_context,
+    );
+    let (facts, svg_filter_bounds) = super::build::BoxFacts::gather(
+        layout_arena,
+        slot,
+        env.pixel_ratio,
+        env.force_dark,
+        layout_arena.default_scroll_shift_anchor(slot),
+        stacking_context_facts.establishes_stacking_context,
     );
     let mut assignment = PaintableVisualContextAssignment::from_data(
         slot,
