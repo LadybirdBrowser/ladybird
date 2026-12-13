@@ -992,6 +992,48 @@ fn call_with_scalar_values(
     Ok(())
 }
 
+fn store_call_output(
+    emit: &mut Emit<'_>,
+    field: &crate::metadata::SlowPathField,
+    values_offset: i64,
+    skip: Label,
+) -> Result<(), CompileError> {
+    use super::Condition;
+    use crate::metadata::NO_OPERAND;
+    use crate::target::registers::aarch64::{SP, X11, X12, X13, X27};
+
+    call_values_load(
+        emit,
+        MemoryWidth::Byte,
+        X12,
+        MachineMemoryAddress::offset(X21, field.instruction_offset as i64),
+    )?;
+    if field.optional {
+        move_immediate(emit, X13, NO_OPERAND, IntegerWidth::U32);
+        emit!(emit.output, Aarch64;
+            Opcode::CompareRegister(IntegerWidth::U32) => [register X12, register X13];
+            Opcode::BranchCondition(Condition::Equal) => [label skip.clone()];
+        );
+    }
+    call_values_load(
+        emit,
+        MemoryWidth::DoubleWord,
+        X11,
+        MachineMemoryAddress::offset(SP, values_offset + field.value_offset as i64),
+    )?;
+    call_values_store(
+        emit,
+        MemoryWidth::DoubleWord,
+        MachineMemoryAddress {
+            scale: Some(8),
+            ..MachineMemoryAddress::indexed(X27, X12)
+        },
+        X11,
+    )?;
+    emit!(emit.output, Aarch64; Opcode::Label => [label skip];);
+    Ok(())
+}
+
 fn call_with_values(
     emit: &mut Emit<'_>,
     function: crate::low_ir::Relocation,
@@ -1245,35 +1287,7 @@ fn call_with_values(
                 continue;
             }
             let skip = emit.unique_label("skip_output_value");
-            call_values_load(
-                emit,
-                MemoryWidth::Byte,
-                X12,
-                MachineMemoryAddress::offset(X21, field.instruction_offset as i64),
-            )?;
-            if field.optional {
-                move_immediate(emit, X13, NO_OPERAND, IntegerWidth::U32);
-                emit!(emit.output, Aarch64;
-                    Opcode::CompareRegister(IntegerWidth::U32) => [register X12, register X13];
-                    Opcode::BranchCondition(Condition::Equal) => [label skip.clone()];
-                );
-            }
-            call_values_load(
-                emit,
-                MemoryWidth::DoubleWord,
-                X11,
-                MachineMemoryAddress::offset(SP, values_offset + field.value_offset as i64),
-            )?;
-            call_values_store(
-                emit,
-                MemoryWidth::DoubleWord,
-                MachineMemoryAddress {
-                    scale: Some(8),
-                    ..MachineMemoryAddress::indexed(X27, X12)
-                },
-                X11,
-            )?;
-            emit!(emit.output, Aarch64; Opcode::Label => [label skip];);
+            store_call_output(emit, field, values_offset, skip)?;
         }
         if kind == crate::target::backend::HelperCallKind::SlowPath {
             if layout.array.is_some() {
@@ -1306,35 +1320,7 @@ fn call_with_values(
         }
         for field in layout.fields.iter().filter(|field| field.mode == ParameterMode::InOut) {
             let skip = emit.unique_label("skip_exceptional_output");
-            call_values_load(
-                emit,
-                MemoryWidth::Byte,
-                X12,
-                MachineMemoryAddress::offset(X21, field.instruction_offset as i64),
-            )?;
-            if field.optional {
-                move_immediate(emit, X13, NO_OPERAND, IntegerWidth::U32);
-                emit!(emit.output, Aarch64;
-                    Opcode::CompareRegister(IntegerWidth::U32) => [register X12, register X13];
-                    Opcode::BranchCondition(Condition::Equal) => [label skip.clone()];
-                );
-            }
-            call_values_load(
-                emit,
-                MemoryWidth::DoubleWord,
-                X11,
-                MachineMemoryAddress::offset(SP, values_offset + field.value_offset as i64),
-            )?;
-            call_values_store(
-                emit,
-                MemoryWidth::DoubleWord,
-                MachineMemoryAddress {
-                    scale: Some(8),
-                    ..MachineMemoryAddress::indexed(X27, X12)
-                },
-                X11,
-            )?;
-            emit!(emit.output, Aarch64; Opcode::Label => [label skip];);
+            store_call_output(emit, field, values_offset, skip)?;
         }
     }
     emit!(emit.output, Aarch64; Opcode::Label => [label restore];);
