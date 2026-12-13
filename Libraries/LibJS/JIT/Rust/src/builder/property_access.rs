@@ -601,27 +601,31 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         debug_assert!(getter.is_none(), "all entries have the same checked getter");
         // OPTIMIZATION: A field read that exits where the getter needs to run is a load the optimizer can move
         //               out of loops. After such an exit, keep the inline read with a call as its fallback.
-        let value = if let Some(&fields) = self.snapshot[target.direct_getter].first()
-            && self.may_speculate(ExitKind::SlowPath)
-        {
-            let receiver = self.cell_address(object);
-            let repr = crate::snapshot::direct_getter_repr(fields.value);
-            let load = Op::LoadDirectGetter {
-                fields: target.direct_getter,
-                immutable: fields.value.is_immutable(),
-                offset: fields.implementation_value,
-            };
-            let value = self.emit_checked(load, &[receiver], Some(repr));
-            if repr == Repr::Bool {
-                self.emit(Op::BoxBool, &[value], Some(Repr::Tagged))
-            } else {
-                self.tagged(value)
-            }
+        let value = if !target.direct_getter.is_empty() && self.may_speculate(ExitKind::SlowPath) {
+            self.build_direct_getter(object, target)
         } else {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };
         self.write(dst, value)?;
         Ok(true)
+    }
+
+    /// Both a checked accessor and a zero-argument method can read a field directly.
+    pub(super) fn build_direct_getter(&mut self, object: NodeId, target: NativeCallTarget) -> NodeId {
+        let fields = self.snapshot[target.direct_getter][0];
+        let receiver = self.cell_address(object);
+        let repr = crate::snapshot::direct_getter_repr(fields.value);
+        let load = Op::LoadDirectGetter {
+            fields: target.direct_getter,
+            immutable: fields.value.is_immutable(),
+            offset: fields.implementation_value,
+        };
+        let value = self.emit_checked(load, &[receiver], Some(repr));
+        if repr == Repr::Bool {
+            self.emit(Op::BoxBool, &[value], Some(Repr::Tagged))
+        } else {
+            self.tagged(value)
+        }
     }
 
     /// Builds `base.property = src` for a property that a prototype holds as

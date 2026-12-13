@@ -12,6 +12,10 @@
         return node.nodeType;
     }
 
+    function hasChildren(node) {
+        return node.hasChildNodes();
+    }
+
     function rejectsReceiver(receiver) {
         try {
             nodeType(receiver);
@@ -48,6 +52,45 @@
         for (let i = 0; i < 1000; ++i)
             nodeType(receivers[i % receivers.length]);
         println(`document, doctype, fragment, attribute: ${receivers.slice(0, 4).map(nodeType).join(", ")}`);
+        let matches = true;
+        for (let i = 0; i < 2000; ++i) {
+            const node = receivers[i % receivers.length];
+            matches &&= hasChildren(node) === (node.firstChild !== null);
+        }
+        println(`mixed hasChildNodes: ${matches}`);
+        // A form can start returning named controls without changing the wrapper's shape.
+        const form = children[names.indexOf("form")];
+        const control = document.createElement("input");
+        control.name = "nodeType";
+        form.append(control);
+        println(`named control shadows a getter: ${nodeType(form) === control}`);
+        control.name = "hasChildNodes";
+        let shadowed = false;
+        try {
+            hasChildren(form);
+        } catch (error) {
+            shadowed = error instanceof TypeError;
+        }
+        println(`named control shadows a method: ${shadowed}`);
+        control.remove();
+        println(`after removing the control: ${nodeType(form) === 1 && !hasChildren(form)}`);
+        children[0].append("text");
+        const hadChildren = hasChildren(children[0]);
+        children[0].replaceChildren();
+        println(`after append and clear: ${hadChildren && !hasChildren(children[0])}`);
+        const method = Node.prototype.hasChildNodes;
+        Node.prototype.hasChildNodes = () => 42;
+        const replacedMethod = hasChildren(parent);
+        Node.prototype.hasChildNodes = method;
+        println(`replacing and restoring the method: ${replacedMethod}, ${hasChildren(parent)}`);
+        println(`method: ${method.name}/${method.length}`);
+        let rejected = false;
+        try {
+            hasChildren({ hasChildNodes: method });
+        } catch (error) {
+            rejected = error instanceof TypeError;
+        }
+        println(`method rejects a plain object: ${rejected}`);
         println(`ordinary object rejected: ${rejectsReceiver(Object.create(prototype))}`);
         const event = new Event("test");
         Object.setPrototypeOf(event, prototype);

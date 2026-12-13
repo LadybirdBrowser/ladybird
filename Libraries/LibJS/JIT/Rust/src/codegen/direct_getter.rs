@@ -119,6 +119,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
                         self.masm.shr32_imm(temp, temp, mask.trailing_zeros() as u8);
                     }
                 }
+                DirectGetterValue::HasCompressedPointer => {
+                    self.masm.load32(temp, &value);
+                    self.masm.compare32_imm_set(Condition::NotEqual, temp, temp, 0);
+                }
                 DirectGetterValue::Uint8 => self.masm.load8(temp, &value),
                 DirectGetterValue::Uint16 | DirectGetterValue::ImmutableUint16 => self.masm.load16(temp, &value),
                 DirectGetterValue::Uint32 | DirectGetterValue::ImmutableUint32 | DirectGetterValue::CachedUint32(_) => {

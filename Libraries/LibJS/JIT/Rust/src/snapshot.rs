@@ -747,7 +747,7 @@ pub fn direct_getter_repr(value: DirectGetterValue) -> crate::code::Repr {
     use crate::code::Repr;
     match value {
         DirectGetterValue::Wrapper { .. } => Repr::Tagged,
-        DirectGetterValue::Flag(_) => Repr::Bool,
+        DirectGetterValue::Flag(_) | DirectGetterValue::HasCompressedPointer => Repr::Bool,
         DirectGetterValue::Uint8
         | DirectGetterValue::Uint16
         | DirectGetterValue::Uint32

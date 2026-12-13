@@ -4,6 +4,14 @@ own data property: true
 intervening getter: true
 after deleting the getter: true
 document, doctype, fragment, attribute: 9, 10, 11, 2
+mixed hasChildNodes: true
+named control shadows a getter: true
+named control shadows a method: true
+after removing the control: true
+after append and clear: true
+replacing and restoring the method: 42, true
+method: hasChildNodes/0
+method rejects a plain object: true
 ordinary object rejected: true
 other platform object rejected: true
 replacing and restoring the getter: 42, 1

@@ -23,7 +23,7 @@ interface Node : EventTarget {
     [ImplementedIn=Rust] Node getRootNode(optional GetRootNodeOptions options = {});
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? parentNode;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Element? parentElement;
-    [ImplementedIn=Rust] boolean hasChildNodes();
+    [ImplementedIn=Rust, DirectGetter] boolean hasChildNodes();
     [SameObject, ImplementedIn=Rust] readonly attribute NodeList childNodes;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? firstChild;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node? lastChild;

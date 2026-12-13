@@ -277,6 +277,22 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
     return f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
 
 
+def rust_operation_definition(interface: Interface, operation_set: RustOperationSet, context: GenerationContext) -> str:
+    """Define an operation on the interface prototype or an unforgeable operation on a wrapper."""
+    name = operation_set.name
+    function = native_function_of_operation_set(operation_set)
+    if any("DirectGetter" in overload.operation.extended_attributes for overload in operation_set.overloads):
+        operation = operation_set.overloads[0].operation
+        if len(operation_set.overloads) != 1 or operation.parameters or operation_is_unforgeable(operation_set):
+            raise RuntimeError(
+                f"Expected a single regular operation without parameters for [DirectGetter] on {interface.name}.{name}"
+            )
+        fields = direct_getter_fields(interface, operation, context)
+        return f'crate::bindings::interface::define_direct_getter_operation(vm, realm, prototype, "{name}", {function}, {fields});'
+    define = "define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"
+    return f'{define}(vm, realm, prototype, "{name}", {function}, {operation_set.length});'
+
+
 def wrapper_class_path(interface: Interface) -> str:
     """The path of the static of the class of the wrappers of an interface, from a module of Bindings/RustBindings.rs."""
     return f"super::wrapper_classes::{wrapper_name(interface).upper()}_HOST_CLASS"
@@ -1581,12 +1597,9 @@ def write_rust_interface(
         )
     for operation_set in members.operation_sets:
         name = operation_set.name
-        function = operation_set.function
-        length = operation_set.length
-        definition = f'define_operation(vm, realm, prototype, "{name}", {native_function_of_operation_set(operation_set)}, {length});'
         out.write(
             member_exposure_definition(
-                definition,
+                rust_operation_definition(interface, operation_set, context),
                 secure_context_only=operation_set.is_secure_context_only,
                 exposure_condition=operation_set.exposure_condition,
                 experimental_name=experimental_member_name(
@@ -3566,7 +3579,7 @@ pub(crate) mod {rust_module_name(interface)} {{
             f"""
     /// Defines {interface.name}.{operation_set.name}() on the interface prototype object.
     pub(crate) fn {rust_member_definition_entry_point(interface, operation_set.overloads[0].operation)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {"define_unforgeable_operation" if operation_is_unforgeable(operation_set) else "define_operation"}(vm, realm, prototype, "{operation_set.name}", {native_function_of_operation_set(operation_set)}, {operation_set.length});
+        {rust_operation_definition(interface, operation_set, context)}
     }}
 """
         )

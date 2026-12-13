@@ -70,6 +70,8 @@ pub enum DirectGetterValue {
     },
     /// One bit of a byte, given by a mask.
     Flag(u8),
+    /// Whether a compressed cell pointer is non-null.
+    HasCompressedPointer,
     Uint8,
     Uint16,
     Uint32,
