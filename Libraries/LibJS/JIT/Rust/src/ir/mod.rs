@@ -1025,6 +1025,7 @@ define_ops! {
         /// ran for every checked shape. Input 0 is the receiver's CellAddress.
         /// Exits before the access if the native getter needs to run.
         LoadDirectGetter {
+            getter: CellId,
             fields: List<DirectGetterFields>,
             immutable: bool,
             offset: u32,
