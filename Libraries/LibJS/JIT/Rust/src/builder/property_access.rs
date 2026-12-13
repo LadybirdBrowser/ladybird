@@ -386,14 +386,18 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         {
             return Ok(false);
         }
+        self.build_checked_array_length(dst, base)?;
+        Ok(true)
+    }
+
+    pub(super) fn build_checked_array_length(&mut self, dst: Operand, base: Operand) -> Result<(), CompileFailure> {
         let object = self.read(base)?;
         let array = self.emit_checked(Op::CheckArray, &[object], Some(Repr::Tagged));
         let address = self.cell_address(array);
         let length = self.emit(Op::LoadElementsLength, &[address], Some(Repr::Int32));
         let length = self.emit_checked(Op::CheckNonNegativeInt32, &[length], Some(Repr::Int32));
         let boxed = self.emit(Op::BoxInt32, &[length], Some(Repr::Tagged));
-        self.write(dst, boxed)?;
-        Ok(true)
+        self.write(dst, boxed)
     }
 
     /// Builds `dst = base.length` for typed arrays, whose `length` the

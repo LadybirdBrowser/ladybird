@@ -40,6 +40,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
+        Intrinsic::ObjectKeys => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
@@ -58,6 +59,21 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMin
         | Intrinsic::MathImul => 0,
     }
+}
+
+/// Object.keys(argument).length, or -1 to resume at the call without running any user code.
+#[jit_abi]
+extern "C" fn object_keys_length(_vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    let argument = Value::from_bits(argument);
+    if argument.is_object() {
+        let object = argument.as_object();
+        if object.own_property_keys_are_those_of_its_shape()
+            && let Some(count) = object.shape().cached_enumerable_string_key_count()
+        {
+            return count as u64;
+        }
+    }
+    u64::from(u32::MAX)
 }
 
 /// Object.is compares even NaN to itself. Identical bits always suffice, including for signed zero.

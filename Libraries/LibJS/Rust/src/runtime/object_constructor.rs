@@ -48,6 +48,7 @@ define_native_function_class!(
 );
 
 pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
+pub(crate) static KEYS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::keys);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -130,7 +131,7 @@ impl ObjectConstructor {
         define_native_function(&names.freeze, raw_native!(ObjectConstructor::freeze), 1);
         define_native_function(&names.fromEntries, raw_native!(ObjectConstructor::from_entries), 1);
         define_native_function(&names.seal, raw_native!(ObjectConstructor::seal), 1);
-        define_native_function(&names.keys, raw_native!(ObjectConstructor::keys), 1);
+        define_native_function(&names.keys, KEYS_FUNCTION, 1);
         define_native_function(&names.values, raw_native!(ObjectConstructor::values), 1);
         define_native_function(&names.entries, raw_native!(ObjectConstructor::entries), 1);
         define_native_function(&names.create, raw_native!(ObjectConstructor::object_create), 2);
