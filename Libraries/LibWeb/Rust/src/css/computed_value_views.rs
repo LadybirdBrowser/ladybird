@@ -11,11 +11,12 @@
 
 use crate::css::calc;
 use crate::css::computed_value_types::{
-    AlignmentValues, AnchorValues, BackgroundValues, BorderLayoutFacts, BorderValues, BoxValues, ComputedAspectRatio,
-    ComputedGap, ComputedLengthPercentageOrAuto, ComputedSize, ComputedSizeKind, ComputedStyleValueHandle,
-    ContentValues, EffectsValues, FontValues, GridValues, InheritedListTableValues, InheritedSVGValues,
-    InheritedTextLayoutFacts, InheritedTextValues, InheritedUIValues, MaskValues, MiscInteractionValues,
-    MiscLayoutValues, SVGResetValues, SizingValues, SurroundValues, TextResetValues, TransformValues,
+    AlignmentValues, AnchorValues, AnimationValues, BackgroundValues, BorderLayoutFacts, BorderValues, BoxValues,
+    ComputedAspectRatio, ComputedGap, ComputedLengthPercentageOrAuto, ComputedSize, ComputedSizeKind,
+    ComputedStyleValueHandle, ContentValues, EffectsValues, FontValues, GridValues, InheritedListTableValues,
+    InheritedSVGValues, InheritedTextLayoutFacts, InheritedTextValues, InheritedUIValues, MaskValues,
+    MiscInteractionValues, MiscLayoutValues, SVGResetValues, SizingValues, SurroundValues, TextResetValues,
+    TransformValues,
 };
 use crate::css::computed_values::StyleBitField;
 use crate::css::css_enums::{direction, writing_mode};
@@ -1303,6 +1304,11 @@ impl<'a> ComputedValuesView<'a> {
     #[inline]
     pub(crate) fn misc_interaction(self) -> &'a MiscInteractionValues {
         self.native_group(group_index::MISC_INTERACTION)
+    }
+
+    #[inline]
+    pub(crate) fn animation(self) -> &'a AnimationValues {
+        self.native_group(group_index::ANIMATION)
     }
 
     #[inline]

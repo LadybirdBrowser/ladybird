@@ -1368,19 +1368,6 @@ impl TimelineHandle {
         }))
     }
 
-    /// A new reference to the timeline the host holds a reference to.
-    ///
-    /// # Safety
-    /// `cell` must be a timeline the host holds a reference to.
-    pub(crate) unsafe fn retained_from_host(cell: &TimelineCell) -> Self {
-        let cell = std::ptr::from_ref(cell);
-        // SAFETY: Guaranteed by the caller.
-        unsafe {
-            Rc::increment_strong_count(cell);
-            Self(Rc::from_raw(cell))
-        }
-    }
-
     /// Whether `self` and `other` are the same timeline.
     #[must_use]
     pub(crate) fn ptr_eq(&self, other: &Self) -> bool {

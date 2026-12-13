@@ -21,6 +21,7 @@ pub(crate) mod host_effects;
 pub(crate) mod host_timing;
 pub(crate) mod keyframe_reflection;
 pub(crate) mod keyframes;
+pub(crate) mod named_timelines;
 pub(crate) mod pending_animation_events;
 pub(crate) mod procedures;
 pub(crate) mod provisional_transitions;

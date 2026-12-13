@@ -13,7 +13,6 @@
 #include <LibCore/ThreadEventQueue.h>
 #include <LibGC/Heap.h>
 #include <LibGC/HeapAccess.h>
-#include <LibWeb/Animations/NamedTimelines.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/FontComputer.h>
@@ -1392,8 +1391,18 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
     //     animation that moved to another timeline takes its time from it in this frame, so the timelines update their
     //     current time and style and layout run again.
     bool animations_changed_timeline = false;
-    if (document.has_named_timelines())
-        animations_changed_timeline = document.named_timelines().update_tracked_animations();
+    {
+        // NB: The animations stay alive while their timelines are looked up, which can run script.
+        GC::RootVector<Animations::AnimationRef> animations;
+        Animations::RustFFI::FfiNamedTimelinesHost host {
+            .context = &animations,
+            .timeline_declarations_generation = document.timeline_declarations_generation(),
+            .keep_alive = Animations::keep_animation_alive_in,
+            .in_execution_context = Animations::in_execution_context_of_animation,
+            .perform = Animations::web_animation_perform_host_effect,
+        };
+        animations_changed_timeline = Animations::RustFFI::animations_document_update_named_timelines(&document, &host);
+    }
     if (animations_changed_timeline)
         requires_style_and_layout_update = true;
 
@@ -1595,9 +1604,6 @@ Layout::RustFFI::FfiFlightBlocker EventLoop::style_flight_blocker(DOM::Document&
     if (document.has_boxes_with_auto_content_visibility())
         return Blocker::ContentVisibilityAuto;
     if (Animations::RustFFI::animations_document_animations_query(&document.document_animations(), Animations::RustFFI::DocumentAnimationsQuery::AnyScrollTimeline))
-        return Blocker::ScrollTimeline;
-    // The animations that name their timeline look it up again after style and layout.
-    if (document.has_named_timelines())
         return Blocker::ScrollTimeline;
     return Blocker::None;
 }

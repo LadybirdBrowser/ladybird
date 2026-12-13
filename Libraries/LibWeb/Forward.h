@@ -96,7 +96,6 @@ class Animatable;
 class AnimationRef;
 class EffectRef;
 class KeyframeSetView;
-class NamedTimelines;
 class TimelineView;
 
 }

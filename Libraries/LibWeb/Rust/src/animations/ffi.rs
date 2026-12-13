@@ -783,10 +783,8 @@ unsafe fn apply_css_animation_properties(
 #[repr(C)]
 pub struct FfiCssAnimationHost {
     pub context: *mut c_void,
-    /// https://drafts.csswg.org/scroll-animations-1/#target-timeline
-    /// The target timeline of the owner of the animations for the timeline name `name`, a raw fly string, which the
-    /// host holds a reference to until the call returns, or null for none.
-    pub named_timeline: unsafe extern "C" fn(context: *mut c_void, name: usize) -> Option<&'static TimelineCell>,
+    /// The generation of the timeline declarations of the document of the owner of the animations.
+    pub timeline_declarations_generation: u64,
     /// Invalidates the composite order of the animations associated with the host's `DOM::Element` `element`.
     pub invalidate_composite_order: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>),
     pub keep_alive: FfiKeepAlive,
@@ -829,21 +827,27 @@ unsafe fn set_effect_keyframes(effect: &EffectHandle, keyframes: *const c_void) 
     true
 }
 
-/// The timeline the host finds of the name `definition` names for `owner`, through `host`.
+/// The timeline of the name `definition` names for `owner`.
 ///
 /// # Safety
-/// The definition must name a live CSS string.
+/// The definition must name a live CSS string, and the call must be made on the main thread.
 unsafe fn named_timeline_of(
     definition: &crate::css::style_compute::FfiComputedAnimation,
+    owner: OwningElement,
     host: &FfiCssAnimationHost,
 ) -> Option<TimelineHandle> {
     // SAFETY: Guaranteed by the caller.
     let name = unsafe { definition.timeline_name.as_ref() }
         .map_or_else(RetainedUtf16FlyString::none, |name| name.to_fly_string());
-    // NB: The timeline is retained before anything can run the GC, and the animation then keeps it alive.
-    // SAFETY: The host hands out a timeline it holds a reference to, or null.
-    unsafe { (host.named_timeline)(host.context, name.raw()) }
-        .map(|timeline| unsafe { TimelineHandle::retained_from_host(timeline) })
+    let keep_alive = super::timeline_host::keep_alive_with(host.keep_alive, host.context);
+    let update_host = super::timeline_host::TimelineUpdateHost {
+        keep_alive: &keep_alive,
+        perform: host.perform,
+    };
+    // SAFETY: Guaranteed by the caller.
+    unsafe {
+        super::named_timelines::target_timeline(owner, &name, host.timeline_declarations_generation, &update_host)
+    }
 }
 
 /// The anonymous scroll timeline source `definition` describes for `owner`.
@@ -914,7 +918,7 @@ unsafe fn should_update_timeline(
             return !same(Some(default_document_timeline(element_node_document(owner.element))));
         }
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => return !same(unsafe { named_timeline_of(definition, host) }),
+        FfiAnimationTimelineKind::Named => return !same(unsafe { named_timeline_of(definition, owner, host) }),
         FfiAnimationTimelineKind::View | FfiAnimationTimelineKind::Scroll => {}
     }
     let Some(old_timeline) = old_timeline else {
@@ -1009,7 +1013,7 @@ unsafe fn materialize_timeline(
             ),
         )),
         // SAFETY: Guaranteed by the caller.
-        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(definition, host) },
+        FfiAnimationTimelineKind::Named => unsafe { named_timeline_of(definition, owner, host) },
     }
 }
 
@@ -1296,30 +1300,32 @@ pub unsafe extern "C" fn animations_document_animations_prepare_to_observe_css_a
 #[repr(C)]
 pub struct FfiNamedTimelinesHost {
     pub context: *mut c_void,
-    /// The timeline the host finds of the name `name`, a raw fly string, for the element `owner`, or null.
-    pub target_timeline: unsafe extern "C" fn(
-        context: *mut c_void,
-        owner: FfiOwningElement,
-        name: usize,
-    ) -> Option<&'static TimelineCell>,
+    /// The generation of the timeline declarations of the document.
+    pub timeline_declarations_generation: u64,
     pub keep_alive: FfiKeepAlive,
     pub in_execution_context: FfiInExecutionContext,
     pub perform: HostEffectPerformer,
 }
 
-/// Looks the named timeline each CSS animation of a document whose animations are `animations` follows up again from
-/// its owning element, through `host`, and sets it as the animation's timeline where it changed, answering whether that
-/// changed the timeline of any.
+/// Looks the named timeline each CSS animation of the host's `DOM::Document` `document` follows up again from its
+/// owning element, where the timelines its elements declare changed since they last did, and sets it as the
+/// animation's timeline where it changed, answering whether that changed the timeline of any.
 ///
 /// # Safety
-/// `animations` must be what a live document knows of animations, which the host may reach as it performs.
+/// Must be called on the main thread, with a live document, which the host may reach as it performs.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_animations_update_named_timelines(
-    animations: *mut DocumentAnimations,
+pub unsafe extern "C" fn animations_document_update_named_timelines(
+    document: NonNull<c_void>,
     host: &FfiNamedTimelinesHost,
 ) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    if !unsafe {
+        super::named_timelines::tracked_animations_need_update(document, host.timeline_declarations_generation)
+    } {
+        return false;
+    }
     // SAFETY: Guaranteed by the caller, and the borrow ends before the host performs anything.
-    let following = unsafe { &mut *animations }
+    let following = unsafe { super::timeline_host::document_animations(document) }
         .set_mut(DocumentAnimationSetKind::FollowingNamedTimelines)
         .alive();
     for animation in &following {
@@ -1351,22 +1357,29 @@ fn update_named_timeline(animation: &AnimationCell, host: &FfiNamedTimelinesHost
             .expect("a CSS animation that follows a named timeline has an owning element");
         (state.named_timeline.clone(), owner)
     };
-    let owner = FfiOwningElement {
-        element: owner.element.as_ptr(),
-        pseudo_element: owner.pseudo_element.unwrap_or(0),
-        has_pseudo_element: owner.pseudo_element.is_some(),
+    let keep_alive = super::timeline_host::keep_alive_with(host.keep_alive, host.context);
+    let update_host = super::timeline_host::TimelineUpdateHost {
+        keep_alive: &keep_alive,
+        perform: host.perform,
     };
-    // SAFETY: The host finds the timeline for a live element and a live raw fly string, which it holds a reference to.
-    let timeline = unsafe { (host.target_timeline)(host.context, owner, named_timeline.raw()) };
-    let current = animation
-        .borrow()
-        .timeline()
-        .map(|timeline| std::ptr::from_ref::<TimelineCell>(timeline));
-    if current == timeline.map(std::ptr::from_ref) {
+    // SAFETY: The caller runs on the main thread, and the animation keeps its owning element alive.
+    let timeline = unsafe {
+        super::named_timelines::target_timeline(
+            owner,
+            &named_timeline,
+            host.timeline_declarations_generation,
+            &update_host,
+        )
+    };
+    let current = animation.borrow().timeline().cloned();
+    let unchanged = match (&current, &timeline) {
+        (Some(current), Some(timeline)) => current.ptr_eq(timeline),
+        (None, None) => true,
+        _ => false,
+    };
+    if unchanged {
         return false;
     }
-    // SAFETY: As above.
-    let timeline = timeline.map(|timeline| unsafe { TimelineHandle::retained_from_host(timeline) });
     in_host_execution_context(host.in_execution_context, host.context, animation, || {
         run_procedure(animation, host.perform, |procedures| procedures.set_timeline(timeline));
     });
@@ -2374,6 +2387,12 @@ pub extern "C" fn animations_document_animations_visit_edges(
             unsafe { visit(context, cell.as_ptr(), kind) }
         });
     }
+    if let Some(named_timelines) = &animations.named_timelines {
+        // SAFETY: The host visits an element of the document that declares timelines.
+        named_timelines
+            .borrow()
+            .for_each_element(|element| unsafe { visit(context, element.as_ptr(), HostCellKind::Element) });
+    }
 }
 
 /// Adds `effect` to the set `kind` of the effects a document knows of, answering whether the set did not hold it yet.
@@ -2858,43 +2877,6 @@ pub enum FfiTimelineKind {
     Internal,
 }
 
-/// One side of the view progress visibility range of a view timeline, as `ViewTimelineInsetEdge` describes it, whose
-/// calculation, if any, is a style value or null.
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiViewTimelineInsetEdge {
-    pub is_auto: bool,
-    pub px: f64,
-    pub percentage: f64,
-    pub calculated: *const c_void,
-}
-
-/// https://drafts.csswg.org/scroll-animations-1/#view-timeline-inset
-#[repr(C)]
-#[derive(Clone, Copy)]
-pub struct FfiViewTimelineInset {
-    pub start: FfiViewTimelineInsetEdge,
-    pub end: FfiViewTimelineInsetEdge,
-}
-
-impl FfiViewTimelineInset {
-    /// # Safety
-    /// The calculations must be null or live style values.
-    pub(crate) unsafe fn retained(&self) -> ViewTimelineInset {
-        let edge = |edge: &FfiViewTimelineInsetEdge| ViewTimelineInsetEdge {
-            is_auto: edge.is_auto,
-            px: edge.px,
-            percentage: edge.percentage,
-            // SAFETY: Guaranteed by the caller.
-            calculated: unsafe { retained_optional_value(edge.calculated) },
-        };
-        ViewTimelineInset {
-            start: edge(&self.start),
-            end: edge(&self.end),
-        }
-    }
-}
-
 /// https://drafts.csswg.org/scroll-animations-1/#dom-scrolltimeline-source
 /// The host's `DOM::Element` that is the source of a scroll timeline, or null, or, where `is_anonymous`, the host's
 /// `CSS::Scroller` that an anonymous timeline finds from `target`, the host's `DOM::Element`, or from its
@@ -2908,19 +2890,6 @@ pub struct FfiScrollTimelineSource {
     pub target: *mut c_void,
     pub pseudo_element: u8,
     pub has_pseudo_element: bool,
-}
-
-impl FfiScrollTimelineSource {
-    pub(crate) fn get(&self) -> ScrollTimelineSource {
-        if !self.is_anonymous {
-            return ScrollTimelineSource::Element(NonNull::new(self.element));
-        }
-        ScrollTimelineSource::Anonymous {
-            scroller: self.scroller,
-            target: NonNull::new(self.target).expect("an anonymous timeline has a target"),
-            pseudo_element: self.has_pseudo_element.then_some(self.pseudo_element),
-        }
-    }
 }
 
 impl From<ScrollTimelineSource> for FfiScrollTimelineSource {
@@ -2951,54 +2920,6 @@ impl From<ScrollTimelineSource> for FfiScrollTimelineSource {
         }
         ffi
     }
-}
-
-/// What the host makes a timeline of: a document timeline's origin time, a scroll timeline's source and axis, and a
-/// view timeline's inset besides.
-#[repr(C)]
-pub struct FfiTimelineDescription {
-    pub kind: FfiTimelineKind,
-    pub origin_time: f64,
-    pub source: FfiScrollTimelineSource,
-    /// The host's `ScrollAxis`.
-    pub axis: u8,
-    pub inset: FfiViewTimelineInset,
-}
-
-/// A new timeline associated with the host's `DOM::Document` `document`, as `description` describes it, which has no
-/// object script sees of it yet.
-///
-/// # Safety
-/// The calculations of a view timeline's inset must be null or live style values.
-pub(crate) unsafe fn timeline_of_description(
-    document: NonNull<c_void>,
-    description: &FfiTimelineDescription,
-) -> TimelineHandle {
-    let scroll = |view| {
-        TimelineKind::Scroll(Box::new(ScrollTimelineState {
-            source: description.source.get(),
-            axis: description.axis,
-            last_max_scroll_offset: None,
-            followed_scroller: None,
-            view,
-        }))
-    };
-    let kind = match description.kind {
-        FfiTimelineKind::Document => TimelineKind::Document {
-            origin_time: description.origin_time,
-        },
-        FfiTimelineKind::Scroll => scroll(None),
-        FfiTimelineKind::View => scroll(Some(ViewTimelineState {
-            // SAFETY: Guaranteed by the caller.
-            inset: unsafe { description.inset.retained() },
-            last_metrics: None,
-            subject_style_node: None,
-        })),
-        FfiTimelineKind::Internal => TimelineKind::Internal {
-            time_for_observation: None,
-        },
-    };
-    TimelineHandle::new(document, kind)
 }
 
 /// What the host reads of a timeline: its kind and its current time, which is unresolved where the timeline is

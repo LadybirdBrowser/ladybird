@@ -95,7 +95,6 @@ struct RenderingStats;
 namespace Web::Animations::RustFFI {
 
 struct DocumentAnimations;
-struct FfiNamedTimelinesHost;
 struct FfiPendingAnimationEvent;
 
 }
@@ -1447,12 +1446,6 @@ public:
     // https://www.w3.org/TR/web-animations-1/#dom-document-timeline
     Animations::TimelineView timeline();
 
-    // The scroll progress timelines and view progress timelines the elements of the document declare by name.
-    Animations::NamedTimelines& named_timelines();
-    // Looks the named timeline each CSS animation that follows one looks up again, answering whether that changed the
-    // timeline of any.
-    bool update_named_timelines_of_animations(Animations::RustFFI::FfiNamedTimelinesHost const&);
-    bool has_named_timelines() const { return m_named_timelines != nullptr; }
     // Moves on whenever the timelines an element declares by name, or the timeline names it scopes, may have changed.
     u64 timeline_declarations_generation() const { return m_timeline_declarations_generation; }
     void did_change_timeline_declarations() { ++m_timeline_declarations_generation; }
@@ -2440,7 +2433,6 @@ private:
     u32 m_tree_order_compares_at_dom_tree_version { 0 };
     u32 m_element_count_at_last_tree_positions_walk { 0 };
 
-    GC::Ptr<Animations::NamedTimelines> m_named_timelines;
     u64 m_timeline_declarations_generation { 0 };
     Optional<double> m_last_animation_frame_timestamp;
 
