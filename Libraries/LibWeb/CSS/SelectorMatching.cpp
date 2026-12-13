@@ -256,18 +256,7 @@ ElementStateQuestions element_state_questions(DOM::Element const& element)
     return questions;
 }
 
-FocusWithinChain::FocusWithinChain(DOM::Document const& document)
-    : m_document(document)
-{
-    DOM::Element::set_marks_on_focus_within_chain(*m_document, true);
-}
-
-FocusWithinChain::~FocusWithinChain()
-{
-    DOM::Element::set_marks_on_focus_within_chain(*m_document, false);
-}
-
-CSS::PseudoClassBitmap element_states(DOM::Element const& element, ElementStateQuestions questions, FocusWithinChain const& focus_within_chain, AskLocalLink ask_local_link, AskValidity ask_validity)
+CSS::PseudoClassBitmap element_states(DOM::Element const& element, ElementStateQuestions questions, AskLocalLink ask_local_link, AskValidity ask_validity)
 {
     CSS::PseudoClassBitmap states;
     auto set = [&](CSS::PseudoClass pseudo_class, bool holds) {
@@ -277,7 +266,7 @@ CSS::PseudoClassBitmap element_states(DOM::Element const& element, ElementStateQ
 #define __SET_STATE(name, holds) set(CSS::PseudoClass::name, holds);
 
     ENUMERATE_ELEMENT_STATES(__SET_STATE)
-    set(CSS::PseudoClass::FocusWithin, focus_within_chain.contains(element));
+    set(CSS::PseudoClass::FocusWithin, element.is_marked_on_focus_within_chain());
 
     // A custom element's definition says whether it's form-associated, and elements of one name can differ in that.
     if (element.has_custom_element_definition())

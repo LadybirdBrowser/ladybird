@@ -26,52 +26,32 @@ use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_core::NodeType;
 use crate::dom::strings::{FlyStringField, StringField};
 use crate::render_state::{ArenaChange, DocumentHost};
+use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!();
 
-/// A node a struct holds, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer field, and a
-/// `GC::Ref` field would keep the structs C++ gathers out of its vectors.
-#[repr(transparent)]
-pub struct FfiNode<'a>(&'a NodeCell);
-
-/// A node or null that a struct holds, which C++ sees as an opaque pointer, as it sees an FfiNode.
+/// A node or null that a struct holds, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer
+/// field.
 #[repr(transparent)]
 pub struct FfiNullableNode<'a>(Option<&'a NodeCell>);
 
 /// A text node of an arriving subtree, and its identity and what it is beyond the characters it holds.
-#[repr(C)]
-pub struct FfiArrivingText<'a> {
-    pub text: FfiNode<'a>,
-    pub node: u32,
-    pub is_in_user_agent_shadow_tree: bool,
-    pub is_password_input: bool,
+pub(crate) struct ArrivingText {
+    pub(crate) text: crate::dom::node_ref::NodeRef,
+    pub(crate) node: StyleNodeID,
+    pub(crate) is_in_user_agent_shadow_tree: bool,
+    pub(crate) is_password_input: bool,
 }
 
 /// Writes each text node of an arriving subtree, with the characters it holds, in one write.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and each text a live text node.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_text_arrivals(
-    host: &DocumentHost,
-    texts: ak::Span<'_, FfiArrivingText<'_>>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
+pub(crate) fn stage_text_arrivals(host: &DocumentHost, main_thread: &MainThread<'_>, texts: &[ArrivingText]) {
     let texts: Box<[TextArrival]> = texts
-        .as_slice()
         .iter()
-        .filter_map(|text| {
-            Some(TextArrival {
-                node: StyleNodeID::from_raw(text.node)?,
-                // SAFETY: Guaranteed by the caller.
-                data: unsafe { Node::from_cell(text.text.0, &main_thread) }
-                    .data()
-                    .to_utf16_string(),
-                is_in_user_agent_shadow_tree: text.is_in_user_agent_shadow_tree,
-                is_password_input: text.is_password_input,
-            })
+        .map(|text| TextArrival {
+            node: text.node,
+            data: text.text.read(main_thread).data().to_utf16_string(),
+            is_in_user_agent_shadow_tree: text.is_in_user_agent_shadow_tree,
+            is_password_input: text.is_password_input,
         })
         .collect();
     if !texts.is_empty() {
@@ -102,45 +82,35 @@ pub(crate) fn record_text_data_change(text: Node<'_>) {
 /// An element of an arriving subtree, with the facts its selectors test that the host gathers, and whether it takes its
 /// place in the tree with them, which it does as its core places it there, assigned to the slot whose identity is
 /// `assigned_slot`, or zero. Elements that took their place in the tree earlier arrive with `has_relations` false.
-#[repr(C)]
-pub struct FfiElementArrivalRow<'a> {
-    pub element: FfiNode<'a>,
-    pub arrival: FfiElementArrival,
-    pub unique_node_id: u64,
-    pub assigned_slot: u32,
-    pub has_relations: bool,
+pub(crate) struct ElementArrivalRow {
+    pub(crate) element: crate::dom::node_ref::NodeRef,
+    pub(crate) arrival: FfiElementArrival,
+    pub(crate) unique_node_id: u64,
+    pub(crate) assigned_slot: u32,
+    pub(crate) has_relations: bool,
 }
 
 /// Writes the arrival of each element of `rows` into its projection row in one go, with every fact its selectors test:
 /// those the row carries, and those read from the element itself, which are its name, ID, classes and attributes, and
 /// whether a text child keeps it from being `:empty`. `custom_states` holds each row's custom states in turn. Where
 /// `fold_ids_and_classes`, as in a quirks-mode document, IDs and classes are published in ASCII lowercase. Keeps what
-/// the elements arrive with beside their rows for the host's next barrier.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, each row's element a live element, and the DOM must
-/// not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_arrival_rows(
+/// the elements arrive with beside their rows for the host's next barrier. The DOM must not change for the call.
+pub(crate) fn stage_element_arrival_rows(
     host: &DocumentHost,
-    rows: ak::Span<'_, FfiElementArrivalRow<'_>>,
-    custom_states: ak::Span<'_, u32>,
+    main_thread: &MainThread<'_>,
+    rows: &[ElementArrivalRow],
+    mut custom_states: &[u32],
     fold_ids_and_classes: bool,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    let rows = rows.as_slice();
-    let mut custom_states = custom_states.as_slice();
-
     // NB: Interning writes beside the projection rows, so every element's names are interned before the rows are
     //     written.
     let mut arriving_names = ArrivingNames::new(host, fold_ids_and_classes);
     let elements: Vec<ElementNames> = rows
         .iter()
         .map(|row| {
-            // SAFETY: Guaranteed by the caller.
-            let element = unsafe { Node::from_cell(row.element.0, &main_thread) }
+            let element = row
+                .element
+                .read(main_thread)
                 .as_element()
                 .expect("an arriving element is an element");
             arriving_names.of(element)
@@ -170,8 +140,9 @@ pub unsafe extern "C" fn style_engine_stage_element_arrival_rows(
                 attributes: &arriving_names.attributes[names.attributes.clone()],
             };
             let relations = row.has_relations.then(|| {
-                // SAFETY: Guaranteed by the caller.
-                let element = unsafe { Node::from_cell(row.element.0, &main_thread) }
+                let element = row
+                    .element
+                    .read(main_thread)
                     .as_element()
                     .expect("an arriving element is an element");
                 relations_of(element, PreviousSiblings::Arrived, row.assigned_slot).decode()
@@ -209,15 +180,6 @@ pub unsafe extern "C" fn style_engine_stage_element_arrival_rows(
     }
 }
 
-/// An element of an arriving subtree that takes its place in the tree as its core places it there, assigned to the slot
-/// whose identity is `assigned_slot`, or zero, with the unique node id the document names it by. Its features follow.
-#[repr(C)]
-pub struct FfiArrivingElement<'a> {
-    pub element: FfiNode<'a>,
-    pub unique_node_id: u64,
-    pub assigned_slot: u32,
-}
-
 /// The relations an element stands in before it stands in none.
 const DETACHED: FfiTreeRelations = FfiTreeRelations {
     parent: 0,
@@ -240,27 +202,20 @@ unsafe fn element_of<'a>(cell: &'a NodeCell, main_thread: &'a crate::stage::Main
 }
 
 /// Writes the arrival of each element of an arriving subtree into the host's projection rows in one call, as a tree
-/// delta from standing in no tree, and the unique node ids the document names them by.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, each element a live element that has taken its
-/// identity, and the DOM must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_arrivals(
+/// delta from standing in no tree, and the unique node ids the document names them by: each element, which has taken
+/// its identity, with its unique node id and the identity of the slot it is assigned to, or zero. The DOM must not
+/// change for the call.
+pub(crate) fn stage_element_arrivals(
     host: &DocumentHost,
-    elements: ak::Span<'_, FfiArrivingElement<'_>>,
+    main_thread: &MainThread<'_>,
+    elements: &[(crate::dom::node_ref::NodeRef, u64, u32)],
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    let elements = elements.as_slice();
     let mut ids = Vec::with_capacity(elements.len());
     {
         let mut projection = host.engine_memo().projection.borrow_mut();
         let mut writes = projection.writes();
-        for arriving in elements {
-            // SAFETY: Guaranteed by the caller.
-            let element = unsafe { element_of(arriving.element.0, &main_thread) };
+        for &(element, unique_node_id, assigned_slot) in elements {
+            let element = element.read(main_thread).as_element().expect("the node is an element");
             let Some(node) = element.node().core().style_node_id() else {
                 debug_assert!(false, "an arriving element has no identity");
                 continue;
@@ -270,9 +225,9 @@ pub unsafe extern "C" fn style_engine_stage_element_arrivals(
                 old_connected: false,
                 new_connected: true,
                 old_relations: DETACHED,
-                new_relations: relations_of(element, PreviousSiblings::Arrived, arriving.assigned_slot),
+                new_relations: relations_of(element, PreviousSiblings::Arrived, assigned_slot),
             });
-            ids.push((node, arriving.unique_node_id.cast_signed()));
+            ids.push((node, unique_node_id.cast_signed()));
         }
     }
     if !ids.is_empty() {
@@ -301,6 +256,19 @@ pub unsafe extern "C" fn style_engine_link_nodes_in_dom_order(host: &DocumentHos
         .iter()
         // SAFETY: Guaranteed by the caller.
         .flat_map(|node| dom_order_link_of(unsafe { Node::from_cell(node.0, &main_thread) }))
+        .collect();
+    host.queue_change(ArenaChange::Engine(EngineWrite::DomOrderLinks(links)));
+}
+
+/// See [`style_engine_link_nodes_in_dom_order`].
+pub(crate) fn link_nodes_in_dom_order(
+    host: &DocumentHost,
+    main_thread: &MainThread<'_>,
+    nodes: &[crate::dom::node_ref::NodeRef],
+) {
+    let links: Box<[u32]> = nodes
+        .iter()
+        .flat_map(|node| dom_order_link_of(node.read(main_thread)))
         .collect();
     host.queue_change(ArenaChange::Engine(EngineWrite::DomOrderLinks(links)));
 }
@@ -390,10 +358,21 @@ pub unsafe extern "C" fn style_engine_stage_element_relinked(
     let main_thread = unsafe { main_thread(host) };
     // SAFETY: Guaranteed by the caller.
     let element = unsafe { element_of(element, &main_thread) };
+    stage_element_relinked(host, element, assigned_slot, old_assigned_slot, old_tree_scope.copied());
+}
+
+/// See [`style_engine_stage_element_relinked`].
+pub(crate) fn stage_element_relinked(
+    host: &DocumentHost,
+    element: Element<'_>,
+    assigned_slot: u32,
+    old_assigned_slot: u32,
+    old_tree_scope: Option<u32>,
+) {
     let new_relations = relations_of(element, PreviousSiblings::Arrived, assigned_slot);
     let old_relations = FfiTreeRelations {
         assigned_slot: old_assigned_slot,
-        tree_scope: old_tree_scope.copied().unwrap_or(new_relations.tree_scope),
+        tree_scope: old_tree_scope.unwrap_or(new_relations.tree_scope),
         ..new_relations
     };
     host.engine_memo()

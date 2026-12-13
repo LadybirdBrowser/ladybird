@@ -201,7 +201,7 @@ pub(crate) fn add_an_element_to_the_top_layer(main_thread: &mut MainThread<'_>, 
     // FIXME: 4. At the UA !important cascade origin, add a rule targeting el containing an overlay: auto declaration.
     set_rendered_in_top_layer(main_thread, element, true);
     hooks::top_layer_step(main_thread, element, TopLayerStep::MembershipChanged);
-    hooks::top_layer_step(main_thread, document, TopLayerStep::TopLayerChanged);
+    crate::css::style::arrival_walk::record_top_layer_changed(document);
 }
 
 /// https://drafts.csswg.org/css-position-4/#request-an-element-to-be-removed-from-the-top-layer
@@ -244,7 +244,7 @@ pub(crate) fn remove_an_element_from_the_top_layer_immediately(main_thread: &mut
     set_rendered_in_top_layer(main_thread, element, false);
 
     hooks::top_layer_step(main_thread, element, TopLayerStep::MembershipChanged);
-    hooks::top_layer_step(main_thread, document, TopLayerStep::TopLayerChanged);
+    crate::css::style::arrival_walk::record_top_layer_changed(document);
 }
 
 /// https://drafts.csswg.org/css-position-4/#process-top-layer-removals
@@ -273,7 +273,7 @@ fn process_top_layer_removals(main_thread: &mut MainThread<'_>, document: NodeRe
     }
     if removed_any {
         top_layer_membership_changed(document, lists);
-        hooks::top_layer_step(main_thread, document, TopLayerStep::TopLayerChanged);
+        crate::css::style::arrival_walk::record_top_layer_changed(document);
     }
 }
 

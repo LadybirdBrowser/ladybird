@@ -223,23 +223,6 @@ pub(crate) fn node_for_style_node(document: NodeRef, style_node: u32) -> Option<
     host.engine_memo().style_nodes.node(StyleNodeID::from_raw(style_node)?)
 }
 
-/// Makes `node` the node `style_node` names in the document of `host`.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, and `node` a live node of its document.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_register_style_node(host: &DocumentHost, style_node: u32, node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    let Some(style_node) = StyleNodeID::from_raw(style_node) else {
-        return;
-    };
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    host.engine_memo().style_nodes.register(style_node, node);
-}
-
 /// Forgets the node `style_node` names in the document of `host`, as it leaves its node.
 ///
 /// # Safety

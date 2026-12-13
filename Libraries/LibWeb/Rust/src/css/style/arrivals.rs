@@ -47,15 +47,6 @@ unsafe extern "C" {
     fn web_css_is_in_style_stabilization_epoch(document: &NodeCell) -> bool;
     /// Whether `element` matches the state pseudo-class of the state fact `fact`.
     fn web_css_element_matches_state_fact(element: &NodeCell, fact: u8) -> bool;
-    /// Records the arrival of the subtrees under `count` of `roots`, in tree order, whose children wait where
-    /// `children_wait` says, and publishes their elements where `publishes`.
-    fn web_css_record_subtree_arrivals(
-        document: &NodeCell,
-        roots: *const NodeRef,
-        children_wait: *const bool,
-        count: usize,
-        publishes: bool,
-    );
 }
 
 /// How a take-in treats the children of an element that arrives in a display:none subtree. They have no boxes, and their
@@ -105,7 +96,7 @@ impl Arrivals {
         );
     }
 
-    fn request_frame_for_first_recorded_input(&self, host: &DocumentHost, document: NodeRef, flush: bool) {
+    pub(super) fn request_frame_for_first_recorded_input(&self, host: &DocumentHost, document: NodeRef, flush: bool) {
         let flush = flush && document.document_core().may_have_deferred_style_change_event();
         if !flush && (self.pending.get() > 0 || host.engine_memo().has_unpublished_writes()) {
             return;
@@ -201,7 +192,7 @@ fn has(node: NodeRef, flag: u8) -> bool {
     node.cpp_flags().has(flag)
 }
 
-fn set(node: NodeRef, flag: u8, value: bool) {
+pub(super) fn set(node: NodeRef, flag: u8, value: bool) {
     node.cpp_flags().set(flag, value);
 }
 
@@ -355,7 +346,7 @@ fn release_waiting_children_until_submitted(host: &DocumentHost, element: NodeRe
     note_waiting_children_may_arrive(host, element.document());
 }
 
-fn release_waiting_children_holding(host: &DocumentHost, node: NodeRef) {
+pub(super) fn release_waiting_children_holding(host: &DocumentHost, node: NodeRef) {
     if let Some(holder) = element_whose_waiting_children_hold(node) {
         release_waiting_children_until_submitted(host, holder);
     }
@@ -679,16 +670,15 @@ fn take_in_pending_style_arrivals(
         }
         decision.finish();
         if !roots.children_wait.is_empty() && document.document_core().style_engine_host().is_some() {
-            // SAFETY: The document is live, and the list roots the nodes for the call.
-            unsafe {
-                web_css_record_subtree_arrivals(
-                    document.cell(),
-                    roots.nodes.as_slice().as_ptr(),
-                    roots.children_wait.as_ptr(),
-                    roots.children_wait.len(),
-                    publishes,
-                );
-            }
+            super::arrival_walk::record_subtree_arrivals(
+                main_thread,
+                host,
+                document,
+                roots.nodes,
+                &roots.children_wait,
+                publishes,
+                read,
+            );
         }
     });
     arrivals.taking_in.set(false);
@@ -787,7 +777,7 @@ pub extern "C" fn style_engine_has_pending_arrivals(host: &DocumentHost) -> bool
 }
 
 /// Whether no pending arrival in the document of `host` can affect the style of an element in the chain, given by its
-/// elements' style nodes.
+/// elements' style nodes, nor an element waiting for its initial features or its preparation for style computation.
 ///
 /// # Safety
 ///
@@ -801,7 +791,10 @@ pub unsafe extern "C" fn style_engine_pending_arrivals_cannot_affect_chain(
     chain_len: usize,
 ) -> bool {
     let arrivals = &host.engine_memo().arrivals;
-    if arrivals.unlisted.get() || arrivals.may_have_waiting_children.get() {
+    if !host.engine_memo().initial_features.is_empty()
+        || arrivals.unlisted.get()
+        || arrivals.may_have_waiting_children.get()
+    {
         return false;
     }
     // SAFETY: Guaranteed by the caller.
@@ -966,21 +959,6 @@ pub unsafe extern "C" fn style_engine_waiting_element_state_change_matters(eleme
     };
     let keys = host.engine_memo().arrivals.last_keys();
     (keys.reached_by_any_arrival || !keys.states.is_empty()) && element_whose_waiting_children_hold(element).is_some()
-}
-
-/// Releases the waiting children that hold `node`, if any do, as it is rendered whatever display:none subtree it is
-/// in.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_release_waiting_children_holding(node: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, node) = unsafe { main_thread_and_node(node) };
-    if let Some(host) = tracking_host(&node) {
-        release_waiting_children_holding(host, node);
-    }
 }
 
 /// A host's shadow tree takes the place of its children in the flat tree, so children that waited below it arrive, as

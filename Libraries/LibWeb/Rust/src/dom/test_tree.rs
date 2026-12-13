@@ -325,7 +325,7 @@ pub(crate) fn set_document(node: Node<'_>, document: Node<'_>) {
 
 /// Gives the node the identity `node` in its document's style engine, or none.
 pub(crate) fn set_style_node_id(node: Node<'_>, style_node_id: Option<StyleNodeID>) {
-    node.core().set_style_node_id_for_test(style_node_id);
+    node.core().set_style_node_id(style_node_id);
 }
 
 /// Numbers the tree scope of a shadow root.

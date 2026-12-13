@@ -238,7 +238,7 @@ fn frame_border_thickness(element: Node<'_>) -> u32 {
 /// Gives the style engine what layout and painting need from the attributes and children of `element`, a frameset
 /// element that it identified.
 /// https://html.spec.whatwg.org/multipage/rendering.html#frames-and-framesets
-fn publish_layout_data(main_thread: &MainThread<'_>, element: NodeRef) {
+pub(crate) fn publish_layout_data(main_thread: &MainThread<'_>, element: NodeRef) {
     let element = element.read(main_thread);
     let Some(node) = element.core().style_node_id() else {
         return;
@@ -413,18 +413,6 @@ pub(crate) fn children_changed_steps(
     // NB: A frameset that just arrived can have inherited something else. The steps do not say which child arrived, so
     //     this publishes the layout data of every nested frameset again, which gives the same result.
     layout_data_changed(main_thread, element);
-}
-
-/// Publishes the layout data of `element`, a frameset element, as the style engine identifies it.
-///
-/// # Safety
-///
-/// The element must be a live frameset element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_frameset_element_publish_layout_data(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
-    publish_layout_data(&main_thread, element);
 }
 
 /// Publishes the layout data of `element`, a frameset element, and of the frameset elements nested in it, as the

@@ -2289,15 +2289,12 @@ pub enum TopLayerStep {
     RenderedInTopLayerChanged,
     /// Notes that the element joined or left the top layer, for the layout tree update to plan its box again.
     MembershipChanged,
-    /// Tells the style engine that the top layer of the document changed.
-    TopLayerChanged,
     /// Answers whether the element is rendered.
     /// https://html.spec.whatwg.org/multipage/rendering.html#being-rendered
     IsRendered,
 }
 
-/// Runs `step` for `node`, an element or, for TopLayerStep::TopLayerChanged, a document, and answers what the step
-/// answers, or false.
+/// Runs `step` for `node`, an element, and answers what the step answers, or false.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]

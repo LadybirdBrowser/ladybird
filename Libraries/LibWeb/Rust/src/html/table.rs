@@ -703,7 +703,7 @@ pub(crate) fn cell_index(cell: NodeRef) -> i32 {
 /// Publishes the spans the attributes of `element` give it, under its identity, which table fixup reads before the build
 /// that stamps the element's row is over: a td or th element's colspan and rowspan, and a col or colgroup element's
 /// span. Every other element spans one of each and publishes nothing.
-fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
+pub(crate) fn publish_spans(main_thread: &MainThread<'_>, element: NodeRef) {
     let class = element.class_id();
     let element = element.read(main_thread);
     let Some(node) = element.core().style_node_id() else {

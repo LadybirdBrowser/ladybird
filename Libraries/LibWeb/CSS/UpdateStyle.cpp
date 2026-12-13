@@ -850,7 +850,7 @@ static bool update_style_for_element(Layout::BegunRead const& read, DOM::Documen
             }
             if (chain_settled
                 && !StyleEngineFFI::style_engine_unpublished_writes_may_affect_chain(style_engine.host(), &read, chain_style_ids.data(), chain_style_ids.size())
-                && (!document.descendant_style_arrival_pending() || style_engine.pending_arrivals_cannot_affect_chain(read, chain_style_ids))) {
+                && (!document.descendant_style_arrival_pending() || StyleEngineFFI::style_engine_pending_arrivals_cannot_affect_chain(style_engine.host(), &read, chain_style_ids.data(), chain_style_ids.size()))) {
                 if (mode == StyleUpdateMode::StopAtDisplayNone && target_is_display_none)
                     return false;
                 return true;
