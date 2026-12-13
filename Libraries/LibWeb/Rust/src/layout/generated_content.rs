@@ -30,6 +30,18 @@ pub(crate) fn marker_shows_list_style_image(style: ComputedValuesView<'_>) -> bo
     style.content_keyword_is_normal() && style.list_style_image_is_set()
 }
 
+pub(crate) fn marker_gradient(style: ComputedValuesView<'_>) -> Option<&StyleValueData> {
+    if !style.content_keyword_is_normal() {
+        return None;
+    }
+    match style.inherited_list().list_style_image.data()? {
+        gradient @ (StyleValueData::LinearGradient { .. }
+        | StyleValueData::ConicGradient { .. }
+        | StyleValueData::RadialGradient { .. }) => Some(gradient),
+        _ => None,
+    }
+}
+
 /// What a list marker whose `content` is `normal` shows, resolved from the published records of the
 /// marker box and of the list item box it belongs to.
 pub(crate) enum MarkerContent<'a> {

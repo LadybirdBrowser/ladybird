@@ -321,6 +321,28 @@ impl ReplacedIntrinsicSize {
         }
     }
 
+    fn for_marker(self, marker: ComputedValuesView<'_>) -> Self {
+        use super::replaced_sizing::{Fraction, SizeWithAspectRatio, run_default_sizing_algorithm};
+        let natural = if generated_content::marker_gradient(marker).is_some() {
+            SizeWithAspectRatio::default()
+        } else if self.width.is_some() && self.height.is_some() {
+            return self;
+        } else {
+            SizeWithAspectRatio {
+                width: self.width,
+                height: self.height,
+                aspect_ratio: self
+                    .aspect_ratio
+                    .map(|ratio| Fraction::of(ratio.numerator, ratio.denominator)),
+            }
+        };
+        // https://drafts.csswg.org/css-lists-3/#image-markers
+        // AD-HOC: CSS Lists specifies a 1em square. For compatibility, use half the marker font's ascent instead.
+        let side = CssPixels::nearest_value_for_f32(marker.font_ascent() / 2.0);
+        let concrete = run_default_sizing_algorithm(None, None, &natural, CssPixelSize::new(side, side));
+        Self::of_size((concrete.width, concrete.height))
+    }
+
     fn natural(natural_size: NaturalSize) -> Self {
         Self {
             width: natural_size.width.map(CssPixels::from_raw),
@@ -1109,6 +1131,15 @@ impl<'pass> NodeFacts<'pass> {
 
     fn physical_replaced_content(&self) -> ReplacedContentFacts {
         let mut facts = self.zoomed_physical_replaced_content();
+        if self.data().kind.get() == NodeKind::ImageBox
+            && self.is_anonymous()
+            && let Some(parent) = self.parent_data()
+            && parent.kind.get() == NodeKind::ListItemMarkerBox
+            && let Some(marker) = self.parent_computed_values_view_if_styled()
+            && marker.content_keyword_is_normal()
+        {
+            facts.auto_content_size = facts.auto_content_size.for_marker(marker);
+        }
         // NB: The explicit intrinsic inner inline size already resolves against computed lengths, so it replaces the
         //     natural inline size after zoom, including the natural size that an <svg> root negotiates.
         if node_may_have_replaced_content_facts(self.data())
