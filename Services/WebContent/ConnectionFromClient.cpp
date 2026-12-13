@@ -84,6 +84,7 @@
 #include <LibWeb/Loader/ResourceLoader.h>
 #include <LibWeb/Loader/SourceHighlighter.h>
 #include <LibWeb/Namespace.h>
+#include <LibWeb/Page/EventHandler.h>
 #include <LibWeb/Page/RenderingStats.h>
 #include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/Painting/DocumentPaintState.h>
@@ -1081,6 +1082,17 @@ void ConnectionFromClient::key_event(Web::PageId page_id, Web::KeyEvent event)
 void ConnectionFromClient::mouse_event(Web::PageId page_id, Web::MouseEvent event)
 {
     enqueue_mouse_event(page_id, {}, move(event));
+}
+
+void ConnectionFromClient::update_hover_in_hosted_root(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
+{
+    auto page = this->page(page_id);
+    if (!page.has_value())
+        return;
+    auto* navigable = as_if<Web::HTML::LocalNavigable>(page->page().navigable_with_id(navigable_id).ptr());
+    if (!navigable || !navigable->is_local_root() || navigable->is_top_level_traversable())
+        return;
+    navigable->event_handler().update_hover_from_embedder(position, screen_position, buttons, modifiers);
 }
 
 void ConnectionFromClient::mouse_event_in_hosted_root(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::MouseEvent event)

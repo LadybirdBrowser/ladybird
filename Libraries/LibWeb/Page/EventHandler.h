@@ -102,6 +102,8 @@ public:
     EventResult insert_replacement_text(Utf16String const&);
     bool select_word_for_dictionary_lookup(CSSPixelPoint visual_viewport_position);
     void update_hover_at_last_known_mouse_position(Optional<i64> visual_animation_sample_time_nanoseconds = {});
+    void update_hover_from_embedder(Optional<CSSPixelPoint> position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers);
+    void did_change_browser_zoom(double previous_device_pixels_per_css_pixel);
 
     struct MousePosition {
         CSSPixelPoint visual_viewport_position;
@@ -269,6 +271,7 @@ private:
         bool pointer_event_stream_suppressed { false };
         unsigned buttons { 0 };
         unsigned modifiers { 0 };
+        Optional<CSSPixelPoint> previous_screen_position_for_movement;
         // NB: A pointercancel uses the last dispatched position.
         Optional<PointerEventPosition> last_position;
         Optional<PointerEventSnapshot> last_event;
@@ -377,7 +380,7 @@ private:
     void report_hovered_link_to_client(GC::Ptr<DOM::Node>);
 
     void dispatch_chrome_widget_pointer_event(Optional<Compositing::RustFFI::NodeSlotId> resize_handle, PointerEventType, unsigned button, CSSPixelPoint visual_viewport_position);
-    void update_nested_navigable_under_pointer(GC::Ptr<HTML::LocalNavigable>);
+    void update_nested_navigable_under_pointer(GC::Ptr<HTML::Navigable>);
 
     void update_cursor(Layout::BegunRead const& read, Layout::Node const*, GC::Ptr<DOM::Node> host_element, Layout::Node const* dispatch_layout_node, Optional<Compositing::RustFFI::NodeSlotId> resize_handle, bool hit_text_fragment = false);
     void note_hover_may_be_stale();
@@ -405,7 +408,7 @@ private:
     GC::Weak<DOM::Node> m_last_mousedown_target;
     GC::Weak<DOM::Node> m_mousedown_target;
     bool m_mousedown_was_locked { false };
-    GC::Weak<HTML::LocalNavigable> m_nested_navigable_under_pointer;
+    GC::Weak<HTML::Navigable> m_nested_navigable_under_pointer;
     Optional<CSSPixelPoint> m_mousedown_visual_viewport_position;
     int m_mousedown_click_count { 0 };
     bool m_mousedown_target_is_drag_candidate { false };
@@ -413,7 +416,6 @@ private:
     bool m_mousedown_preserved_selection { false };
 #endif
 
-    Optional<CSSPixelPoint> m_mousemove_previous_screen_position;
     Optional<CSSPixelPoint> m_last_known_mouse_visual_viewport_position;
     // Whether what is under the pointer may have moved, or changed its cursor, since the hover last followed it.
     bool m_hover_may_be_stale { false };

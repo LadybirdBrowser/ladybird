@@ -686,6 +686,11 @@ void PageClient::report_finished_handling_input_event(Web::PageId page_id, u64 e
     client().async_did_finish_handling_input_event(page_id, event_id, event_was_handled);
 }
 
+void PageClient::forward_hover_to_remote_navigable(Web::HTML::CrossProcessId frame_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
+{
+    client().async_did_forward_hover_to_child_frame(m_id, frame_id, position, screen_position, buttons, modifiers);
+}
+
 void PageClient::forward_mouse_event_to_remote_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id, Web::MouseEvent event)
 {
     client().async_did_forward_mouse_event_to_child_frame(page_id, navigable_id, move(event));
@@ -790,6 +795,7 @@ bool PageClient::hosted_documents_are_hidden() const
 
 void PageClient::set_zoom_level(double zoom_level)
 {
+    auto previous_device_pixels_per_css_pixel = device_pixels_per_css_pixel();
     auto zoom_level_changed = m_zoom_level != zoom_level;
     m_zoom_level = zoom_level;
     if (m_pending_browser_zoom == zoom_level)
@@ -797,8 +803,11 @@ void PageClient::set_zoom_level(double zoom_level)
     // A local root another page's document embeds is sized by that page again at the new zoom level.
     if (page().has_local_traversable())
         page().local_traversable()->set_viewport_size(page().device_to_css_size(m_viewport_size), Web::InvalidateDisplayList::PaintCommandsAndHitTestList);
-    if (zoom_level_changed)
+    if (zoom_level_changed) {
+        for (auto const& navigable : page().hosted_navigables())
+            navigable->event_handler().did_change_browser_zoom(previous_device_pixels_per_css_pixel);
         device_pixels_per_css_pixel_did_change();
+    }
 }
 
 void PageClient::request_frame()

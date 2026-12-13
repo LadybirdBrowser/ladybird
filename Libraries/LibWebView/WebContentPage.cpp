@@ -4554,6 +4554,14 @@ void WebContentPage::did_update_child_frame_viewport(Web::HTML::CrossProcessId f
     child_frame->set_viewport(viewport_rect, viewport_intersection, device_pixel_ratio);
 }
 
+void WebContentPage::did_forward_hover_to_child_frame(Web::HTML::CrossProcessId frame_id, Optional<Web::CSSPixelPoint> position, Web::CSSPixelPoint screen_position, u32 buttons, u32 modifiers)
+{
+    auto child_frame = traversable().find(frame_id);
+    if (!child_frame.has_value() || !holds_container_of(*child_frame, "did_forward_hover_to_child_frame"sv) || !child_frame->has_remote_host())
+        return;
+    child_frame->remote_host().async_update_hover_in_hosted_root(frame_id, position, screen_position, buttons, modifiers);
+}
+
 // The page found the pointer over a child frame another process hosts, and hands the event down to that process. The
 // view displaying the tab waits for the event until the process it went to finishes it.
 void WebContentPage::did_forward_mouse_event_to_child_frame(Web::HTML::CrossProcessId frame_id, Web::MouseEvent event)

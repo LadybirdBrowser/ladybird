@@ -224,15 +224,20 @@ Optional<EventResult> EventHandler::dispatch_mouse_event_to_captured_child(Layou
     return dispatch_event_to_nested_navigable(*this, *layout_node, container, position, nullptr, forward<Callback>(dispatch));
 }
 
-// The same-process nested navigable whose content `layout_node`, a hit of `node`, shows, if it is one.
-static GC::Ptr<HTML::LocalNavigable> local_nested_navigable_at(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node)
+// The nested navigable whose content `layout_node`, a hit of `node`, shows, if it is one.
+static GC::Ptr<HTML::Navigable> nested_navigable_at(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node)
 {
     if (!node || !Painting::is_navigable_container_viewport_paintable(layout_node))
         return {};
     auto* container = as_if<HTML::NavigableContainer>(*node);
     if (!container)
         return {};
-    return as_if<HTML::LocalNavigable>(container->content_navigable().ptr());
+    return container->content_navigable();
+}
+
+static GC::Ptr<HTML::LocalNavigable> local_nested_navigable_at(Layout::Node const& layout_node, GC::Ptr<DOM::Node> node)
+{
+    return as_if<HTML::LocalNavigable>(nested_navigable_at(layout_node, node).ptr());
 }
 
 // Whether the identity names an element. The document names itself rather than a style node, and a text node's style
@@ -642,12 +647,12 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
     // The nested navigable the pointer leaves hears of it before anything here does, as its events may disturb the
     // world: the move is hit tested here after them.
     if (m_nested_navigable_under_pointer) {
-        auto nested_navigable = [&]() -> GC::Ptr<HTML::LocalNavigable> {
+        auto nested_navigable = [&]() -> GC::Ptr<HTML::Navigable> {
             if (auto* layout_node = lane_hover_target ? lane_hover_target->unsafe_layout_node(read) : nullptr)
-                return local_nested_navigable_at(*layout_node, lane_hover_target);
+                return nested_navigable_at(*layout_node, lane_hover_target);
             auto hit = target_for_mouse_position(visual_viewport_position);
             auto* layout_node = hit.has_value() ? hit->layout_node(read) : nullptr;
-            return layout_node ? local_nested_navigable_at(*layout_node, hit->dom_node()) : nullptr;
+            return layout_node ? nested_navigable_at(*layout_node, hit->dom_node()) : nullptr;
         }();
         if (nested_navigable != m_nested_navigable_under_pointer.ptr()) {
             update_nested_navigable_under_pointer(nullptr);
@@ -699,7 +704,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
 
         // A move the lanes handed to a same-process iframe goes to it, whose lanes hovered what is under the pointer there.
         if ((!goes_to_lane_hover_target || Painting::is_navigable_container_viewport_paintable(*target_layout_node)) && !next_pointer_event_is_captured()) {
-            auto nested_navigable = local_nested_navigable_at(*target_layout_node, node);
+            auto nested_navigable = nested_navigable_at(*target_layout_node, node);
             auto dispath_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
                 return event_handler.handle_mousemove(position, screen_position, buttons, modifiers, remote_target);
             });
@@ -729,7 +734,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
 
             auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *layout_node);
             auto movement = compute_mouse_event_movement(screen_position);
-            m_mousemove_previous_screen_position = screen_position;
+            m_mouse_pointer.previous_screen_position_for_movement = screen_position;
 
             page_cancelled_move = dispatch_a_pointer_event_for_a_device_that_supports_hover(read, PointerEventType::PointerMove, *node, resize_handle, coordinates, screen_position, movement, UIEvents::MouseButton::Primary, buttons, modifiers).result != PointerEventDispatchResult::RunDefaultActions;
         }
@@ -739,7 +744,7 @@ EventResult EventHandler::handle_mousemove(CSSPixelPoint visual_viewport_positio
         //       boundary of the user agent.
         auto coordinates = compute_mouse_event_coordinates(visual_viewport_position, viewport_position, *document->layout_node(read));
         auto movement = compute_mouse_event_movement(screen_position);
-        m_mousemove_previous_screen_position = screen_position;
+        m_mouse_pointer.previous_screen_position_for_movement = screen_position;
 
         page_cancelled_move = dispatch_a_pointer_event_for_a_device_that_supports_hover(read, PointerEventType::PointerMove, document_element, {}, coordinates, screen_position, movement, UIEvents::MouseButton::Primary, buttons, modifiers).result != PointerEventDispatchResult::RunDefaultActions;
     }
@@ -1456,14 +1461,53 @@ EventResult EventHandler::handle_mousecancel()
     return EventResult::Handled;
 }
 
-// The same-process nested navigable the pointer was over last hears that it left, as the pointer moves elsewhere: its
-// document hovers nothing more, and fires the boundary events of that.
-void EventHandler::update_nested_navigable_under_pointer(GC::Ptr<HTML::LocalNavigable> navigable)
+// The nested navigable the pointer was over last hears that it left, as the pointer moves elsewhere: its document
+// hovers nothing more, and fires the boundary events of that.
+void EventHandler::update_nested_navigable_under_pointer(GC::Ptr<HTML::Navigable> navigable)
 {
-    GC::Ptr<HTML::LocalNavigable> previous = m_nested_navigable_under_pointer.ptr();
+    GC::Ptr<HTML::Navigable> previous = m_nested_navigable_under_pointer.ptr();
     m_nested_navigable_under_pointer = navigable;
-    if (previous && previous != navigable && !previous->has_been_destroyed())
-        (void)previous->event_handler().handle_mouseleave();
+    if (!previous || previous == navigable || previous->has_been_destroyed())
+        return;
+    if (auto* local = as_if<HTML::LocalNavigable>(*previous))
+        (void)local->event_handler().handle_mouseleave();
+    else
+        m_navigable->page().client().forward_hover_to_remote_navigable(previous->id(), {}, {}, 0, 0);
+}
+
+void EventHandler::update_hover_from_embedder(Optional<CSSPixelPoint> position, CSSPixelPoint screen_position, unsigned buttons, unsigned modifiers)
+{
+    if (!position.has_value()) {
+        (void)handle_mouseleave();
+        return;
+    }
+    record_last_known_mouse_position(*position, screen_position, buttons, modifiers);
+    note_hover_may_be_stale();
+}
+
+void EventHandler::did_change_browser_zoom(double previous_device_pixels_per_css_pixel)
+{
+    auto rescale = [&](CSSPixelPoint position) {
+        auto device_position = (position.to_type<double>() * previous_device_pixels_per_css_pixel).to_rounded<DevicePixels>();
+        return m_navigable->page().device_to_css_point(device_position);
+    };
+    auto rescale_movement_history = [&](PointerState& pointer) {
+        if (pointer.previous_screen_position_for_movement.has_value())
+            pointer.previous_screen_position_for_movement = rescale(*pointer.previous_screen_position_for_movement);
+    };
+    rescale_movement_history(m_mouse_pointer);
+    for (auto const& entry : m_additional_pointers)
+        rescale_movement_history(entry.value->state);
+    m_last_known_mouse_screen_position = rescale(m_last_known_mouse_screen_position);
+
+    if (!m_navigable->is_top_level_traversable()) {
+        m_last_known_mouse_visual_viewport_position.clear();
+        return;
+    }
+    if (!m_last_known_mouse_visual_viewport_position.has_value())
+        return;
+    m_last_known_mouse_visual_viewport_position = rescale(*m_last_known_mouse_visual_viewport_position);
+    note_hover_may_be_stale();
 }
 
 void EventHandler::update_hover_at_last_known_mouse_position(Optional<i64> visual_animation_sample_time_nanoseconds)
@@ -1648,20 +1692,20 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
 
     // A hover target of a lane's keeps the hover in this document, where it may be the element of the nested navigable
     // the pointer is over.
-    auto hover_target_nested_navigable = [&]() -> GC::Ptr<HTML::LocalNavigable> {
+    auto hover_target_nested_navigable = [&]() -> GC::Ptr<HTML::Navigable> {
         auto* layout_node = hover_target ? hover_target->unsafe_layout_node(read) : nullptr;
-        return layout_node ? local_nested_navigable_at(*layout_node, hover_target) : nullptr;
+        return layout_node ? nested_navigable_at(*layout_node, hover_target) : nullptr;
     };
 
     // The nested navigable the pointer leaves hears of it before anything here does, as its events may disturb the
     // world: the hover is hit tested here after them.
     if (m_nested_navigable_under_pointer) {
-        auto nested_navigable = [&]() -> GC::Ptr<HTML::LocalNavigable> {
+        auto nested_navigable = [&]() -> GC::Ptr<HTML::Navigable> {
             if (hover_target)
                 return hover_target_nested_navigable();
             auto hit = target_for_mouse_position(visual_viewport_position, visual_animation_sample_time_nanoseconds);
             auto* layout_node = hit.has_value() ? hit->layout_node(read) : nullptr;
-            return layout_node ? local_nested_navigable_at(*layout_node, hit->dom_node()) : nullptr;
+            return layout_node ? nested_navigable_at(*layout_node, hit->dom_node()) : nullptr;
         }();
         if (nested_navigable != m_nested_navigable_under_pointer.ptr()) {
             update_nested_navigable_under_pointer(nullptr);
@@ -1708,12 +1752,16 @@ void EventHandler::update_hover_after_scroll(HoverUpdateCause cause, CSSPixelPoi
         return;
 
     if (!hover_target) {
-        auto nested_navigable = local_nested_navigable_at(*target_layout_node, node);
-        auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, nullptr, [&](EventHandler& event_handler, CSSPixelPoint position) {
+        auto nested_navigable = nested_navigable_at(*target_layout_node, node);
+        Optional<RemoteInputEventTarget> remote_target;
+        auto dispatch_result = dispatch_event_to_nested_navigable(*this, *target_layout_node, node, visual_viewport_position, &remote_target, [&](EventHandler& event_handler, CSSPixelPoint position) {
+            event_handler.record_last_known_mouse_position(position, screen_position, buttons, modifiers);
             event_handler.update_hover_after_scroll(cause, position, screen_position, button, buttons, modifiers);
             return EventResult::Handled;
         });
         if (dispatch_result.has_value()) {
+            if (remote_target.has_value() && cause == HoverUpdateCause::PointerRests)
+                m_navigable->page().client().forward_hover_to_remote_navigable(remote_target->navigable_id, remote_target->position, screen_position, buttons, modifiers);
             update_nested_navigable_under_pointer(nested_navigable);
             clear_hover.disarm();
             return;
@@ -2826,7 +2874,8 @@ CSSPixelPoint EventHandler::compute_mouse_event_movement(CSSPixelPoint screen_po
     if (PointerLock::pointer_lock_target(m_navigable->page()))
         return m_navigable->page().locked_pointer_movement();
 
-    if (!m_mousemove_previous_screen_position.has_value())
+    auto const& previous_position = m_mouse_pointer.previous_screen_position_for_movement;
+    if (!previous_position.has_value())
         // When unlocked, the system cursor can exit and re-enter the user agent window. If it does so and the user agent
         // was not the target of operating system mouse move events then the most recent pointer position will be unknown
         // to the user agent and movementX/movementY can not be computed and must be set to zero.
@@ -2834,7 +2883,7 @@ CSSPixelPoint EventHandler::compute_mouse_event_movement(CSSPixelPoint screen_po
         //        the window.
         return { 0, 0 };
 
-    return { screen_position.x() - m_mousemove_previous_screen_position.value().x(), screen_position.y() - m_mousemove_previous_screen_position.value().y() };
+    return screen_position - *previous_position;
 }
 
 Layout::Node* EventHandler::validated_latched_wheel_event_target_layout_node(Layout::BegunRead const& read, DOM::Document& document)
@@ -3854,7 +3903,10 @@ EventResult EventHandler::handle_pointer_event(Web::MouseEvent const& input, CSS
     } else if (input.type == Web::MouseEvent::Type::MouseUp && pointer.buttons == 0)
         name = UIEvents::EventNames::pointerup;
     auto button = input.type == Web::MouseEvent::Type::MouseMove ? i16 { -1 } : UIEvents::mouse_button_to_button_code(input.button);
-    auto movement = name == UIEvents::EventNames::pointermove && previous_position.has_value() ? screen_position - previous_position->screen_position : CSSPixelPoint {};
+    CSSPixelPoint movement;
+    if (name == UIEvents::EventNames::pointermove && pointer.previous_screen_position_for_movement.has_value())
+        movement = screen_position - *pointer.previous_screen_position_for_movement;
+    pointer.previous_screen_position_for_movement = screen_position;
     pointer.last_position = PointerEventPosition { coordinates, screen_position };
     if (name == UIEvents::EventNames::pointerdown) {
         pointer.down_target = target;
@@ -4899,7 +4951,6 @@ void EventHandler::clear_per_test_input_state()
     m_removed_native_mouse_hover_target_ancestor = nullptr;
     if (auto operation = exchange(m_drag_and_drop_operation, nullptr))
         web_html_abandon_drag_and_drop(*operation);
-    m_mousemove_previous_screen_position.clear();
     m_visual_animation_sample_time_nanoseconds.clear();
     m_last_known_mouse_visual_viewport_position.clear();
     m_last_known_mouse_screen_position = {};
