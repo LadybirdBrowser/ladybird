@@ -40,6 +40,8 @@ unsafe extern "C" {
     /// The offset of the realm execution context of an HTML::EnvironmentSettingsObject, a RealmExecutionContext cell
     /// that the settings object keeps alive and holds in a pointer at that offset.
     static web_html_environment_settings_object_realm_execution_context_offset: usize;
+
+    fn web_html_is_scripting_disabled(settings_object: *mut c_void) -> bool;
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#realm-execution-context
@@ -384,6 +386,12 @@ pub(crate) fn add_module_to_resolved_module_set(
 
     // 4. Append record to global's resolved module set.
     realm_data(vm, realm).resolved_module_set.borrow_mut().push(record);
+}
+
+/// https://html.spec.whatwg.org/multipage/webappapis.html#concept-environment-noscript
+pub(crate) fn is_scripting_disabled(settings: &CppEnvironmentSettingsObject) -> bool {
+    // SAFETY: The settings object is live.
+    unsafe { web_html_is_scripting_disabled(settings.as_ptr()) }
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#module-type-allowed
