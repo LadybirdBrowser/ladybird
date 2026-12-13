@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const input = document.createElement("input");
+        input.type = "file";
+        println(`not required: valueMissing=${input.validity.valueMissing}`);
+        input.required = true;
+        println(`required: valueMissing=${input.validity.valueMissing} checkValidity=${input.checkValidity()}`);
+        const transfer = new DataTransfer();
+        transfer.items.add(new File(["x"], "a.txt"));
+        input.files = transfer.files;
+        println(`required with a file: valueMissing=${input.validity.valueMissing} checkValidity=${input.checkValidity()}`);
+        input.type = "text";
+        println(`text: valueMissing=${input.validity.valueMissing}`);
+    });
+</script>

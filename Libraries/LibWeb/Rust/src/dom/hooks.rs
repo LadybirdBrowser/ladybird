@@ -1246,8 +1246,7 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
 }
 
 /// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` `element`, an input element, is suffering
-/// from, among being missing in the Radio Button and File Upload states, a type mismatch, a pattern mismatch and bad
-/// input, which C++ works out.
+/// from, of which C++ works out only a pattern mismatch.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.

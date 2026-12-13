@@ -1181,19 +1181,6 @@ bool HTMLInputElement::is_focusable() const
 // https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#suffering-from-being-missing
 // NB: libweb_rust works out whether the element is suffering from being missing in the other states, see
 //     Rust/src/html/input_state.rs.
-bool HTMLInputElement::suffering_from_being_missing() const
-{
-    // NB: libweb_rust works out being missing in the other states, see Rust/src/html/input_state.rs.
-    switch (type_state()) {
-    case TypeAttributeState::FileUpload:
-        // https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
-        // If the element is required and the list of selected files is empty, then the element is suffering from being missing.
-        return has_attribute(HTML::AttributeNames::required) && const_cast<HTMLInputElement&>(*this).files()->length() == 0;
-    default:
-        return false;
-    }
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#the-pattern-attribute%3Asuffering-from-a-pattern-mismatch
 bool HTMLInputElement::suffering_from_a_pattern_mismatch() const
 {
