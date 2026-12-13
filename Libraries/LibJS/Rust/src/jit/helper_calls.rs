@@ -94,7 +94,14 @@ extern "C" fn object_keys_length(_vm: &Vm, _receiver: u64, argument: u64) -> u64
 /// Object.is compares even NaN to itself. Identical bits always suffice, including for signed zero.
 #[jit_abi]
 extern "C" fn object_is(_vm: &Vm, _receiver: u64, lhs: u64, rhs: u64) -> u64 {
-    u64::from(lhs == rhs || crate::runtime::value::same_value(Value::from_bits(lhs), Value::from_bits(rhs)))
+    if lhs == rhs {
+        return 1;
+    }
+    let (lhs, rhs) = (Value::from_bits(lhs), Value::from_bits(rhs));
+    if lhs.is_string() && rhs.is_string() {
+        return u64::from(*lhs.as_string() == *rhs.as_string());
+    }
+    u64::from(crate::runtime::value::same_value(lhs, rhs))
 }
 
 /// The string of a value JIT code checked to be a string.

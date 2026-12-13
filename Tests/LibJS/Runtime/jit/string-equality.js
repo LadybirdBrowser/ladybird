@@ -34,6 +34,12 @@ describe("String equality in JIT code", () => {
             expect(equals(long, "a longer string " + i)).toBeTrue();
             expect(equals(long, "a longer strinG " + i)).toBeFalse();
             expect(equals(long, "a longer string " + i + "!")).toBeFalse();
+            expect(differs(long, "a longer strinG " + i)).toBeTrue();
+            expect(looselyEquals(long, "a longer string " + i)).toBeTrue();
+
+            const wide = made("🚲", String(i), " bicycle");
+            expect(equals(wide, "🚲" + i + " bicycle")).toBeTrue();
+            expect(differs(wide, "🚲" + i + " bicyclE")).toBeTrue();
 
             const rope = "left part " + i + " right part";
             expect(equals(rope, made("left part ", String(i), " right part"))).toBeTrue();
