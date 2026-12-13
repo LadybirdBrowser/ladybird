@@ -293,6 +293,11 @@ void Application::set_active_view(Optional<u64> view_id)
     m_active_view_id = view_id;
 }
 
+bool Application::ui_places_tabs_in_windows() const
+{
+    return ConnectionFromUI::the() != nullptr;
+}
+
 Optional<WebView::ViewImplementation&> Application::active_web_view() const
 {
     if (!m_active_view_id.has_value())

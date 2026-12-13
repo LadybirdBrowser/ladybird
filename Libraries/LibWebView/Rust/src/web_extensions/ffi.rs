@@ -36,6 +36,8 @@ use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
 use super::web_navigation::{self, Frame, NavigationInfo, WebNavigationListeners};
 use super::web_request::{self, DocumentKey, RequestInfo, WebRequestListeners};
+use super::window_model::{self, Bounds, Event, Report, WindowModel, WindowState};
+use super::windows;
 
 type OnString = unsafe extern "C" fn(ctx: *mut c_void, string: FfiBytes);
 
@@ -1639,6 +1641,349 @@ impl FfiTab {
     }
 }
 
+/// The most tabs of a window that the UI reports, see window_model::MAX_TABS_PER_REPORT.
+pub const WINDOW_REPORT_MAX_TABS: usize = 10_000;
+const _: () = assert!(WINDOW_REPORT_MAX_TABS == window_model::MAX_TABS_PER_REPORT);
+
+/// What the UI reports of one of its windows, see window_model::Report.
+#[repr(C)]
+pub struct FfiWindowReport {
+    pub key: u64,
+    pub is_popup: bool,
+    /// A window_model::WindowState.
+    pub state: u8,
+    pub focused: bool,
+    pub closing: bool,
+    pub left: i32,
+    pub top: i32,
+    pub width: i32,
+    pub height: i32,
+    /// The views of the tabs in the order of the tab strip, where 0 is a tab that shows no page.
+    pub view_ids: *const u64,
+    pub view_count: usize,
+    /// The position of the current tab in the views, or -1.
+    pub current: i64,
+    /// The view of the tab that the user moved, or 0.
+    pub moved_view_id: u64,
+}
+
+/// Where a tab is, see window_model::Placement.
+#[repr(C)]
+#[derive(Default)]
+pub struct FfiPlacement {
+    pub window_id: u64,
+    pub index: u32,
+    pub active: bool,
+}
+
+/// What changed, see window_model::Event.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub enum FfiPlacementEventKind {
+    WindowCreated,
+    TabCreated,
+    TabRemoved,
+    TabDetached,
+    TabAttached,
+    TabMoved,
+    TabActivated,
+    WindowRemoved,
+    FocusChanged,
+}
+
+/// An event of tabs and windows, with the IDs and the positions that its kind has, or 0.
+#[repr(C)]
+pub struct FfiPlacementEvent {
+    pub kind: FfiPlacementEventKind,
+    pub tab_id: u64,
+    /// The window that the event is of: the window that a tab was removed from, is attached to, moved or became
+    /// active in, the window that was created or removed, or that has the focus now.
+    pub window_id: u64,
+    /// The window that a tab was detached from, or the tab that was active before.
+    pub other_id: u64,
+    /// The position that a tab was detached from, attached at or moved from.
+    pub position: u32,
+    /// The position that a tab moved to.
+    pub to_index: u32,
+    pub is_window_closing: bool,
+}
+
+impl FfiPlacementEvent {
+    fn new(kind: FfiPlacementEventKind) -> Self {
+        Self {
+            kind,
+            tab_id: 0,
+            window_id: 0,
+            other_id: 0,
+            position: 0,
+            to_index: 0,
+            is_window_closing: false,
+        }
+    }
+
+    fn from_event(event: &Event) -> Self {
+        use FfiPlacementEventKind as Kind;
+        match *event {
+            Event::WindowCreated(id) => Self {
+                window_id: id,
+                ..Self::new(Kind::WindowCreated)
+            },
+            Event::TabCreated(id) => Self {
+                tab_id: id,
+                ..Self::new(Kind::TabCreated)
+            },
+            Event::TabRemoved {
+                tab_id,
+                window_id,
+                is_window_closing,
+            } => Self {
+                tab_id,
+                window_id,
+                is_window_closing,
+                ..Self::new(Kind::TabRemoved)
+            },
+            Event::TabDetached {
+                tab_id,
+                old_window_id,
+                old_position,
+            } => Self {
+                tab_id,
+                other_id: old_window_id,
+                position: old_position,
+                ..Self::new(Kind::TabDetached)
+            },
+            Event::TabAttached {
+                tab_id,
+                new_window_id,
+                new_position,
+            } => Self {
+                tab_id,
+                window_id: new_window_id,
+                position: new_position,
+                ..Self::new(Kind::TabAttached)
+            },
+            Event::TabMoved {
+                tab_id,
+                window_id,
+                from_index,
+                to_index,
+            } => Self {
+                tab_id,
+                window_id,
+                position: from_index,
+                to_index,
+                ..Self::new(Kind::TabMoved)
+            },
+            Event::TabActivated {
+                tab_id,
+                previous_tab_id,
+                window_id,
+            } => Self {
+                tab_id,
+                window_id,
+                other_id: previous_tab_id.unwrap_or(0),
+                ..Self::new(Kind::TabActivated)
+            },
+            Event::WindowRemoved(id) => Self {
+                window_id: id,
+                ..Self::new(Kind::WindowRemoved)
+            },
+            Event::FocusChanged(id) => Self {
+                window_id: id.unwrap_or(0),
+                ..Self::new(Kind::FocusChanged)
+            },
+        }
+    }
+
+    fn event(&self) -> Event {
+        use FfiPlacementEventKind as Kind;
+        let nonzero = |id: u64| (id != 0).then_some(id);
+        match self.kind {
+            Kind::WindowCreated => Event::WindowCreated(self.window_id),
+            Kind::TabCreated => Event::TabCreated(self.tab_id),
+            Kind::TabRemoved => Event::TabRemoved {
+                tab_id: self.tab_id,
+                window_id: self.window_id,
+                is_window_closing: self.is_window_closing,
+            },
+            Kind::TabDetached => Event::TabDetached {
+                tab_id: self.tab_id,
+                old_window_id: self.other_id,
+                old_position: self.position,
+            },
+            Kind::TabAttached => Event::TabAttached {
+                tab_id: self.tab_id,
+                new_window_id: self.window_id,
+                new_position: self.position,
+            },
+            Kind::TabMoved => Event::TabMoved {
+                tab_id: self.tab_id,
+                window_id: self.window_id,
+                from_index: self.position,
+                to_index: self.to_index,
+            },
+            Kind::TabActivated => Event::TabActivated {
+                tab_id: self.tab_id,
+                previous_tab_id: nonzero(self.other_id),
+                window_id: self.window_id,
+            },
+            Kind::WindowRemoved => Event::WindowRemoved(self.window_id),
+            Kind::FocusChanged => Event::FocusChanged(nonzero(self.window_id)),
+        }
+    }
+}
+
+type OnPlacementEvent = unsafe extern "C" fn(ctx: *mut c_void, event: &FfiPlacementEvent);
+
+fn report_placement_events(ctx: *mut c_void, on_event: OnPlacementEvent, events: &[Event]) {
+    for event in events {
+        // SAFETY: The caller of the function that reports passes a callback for `ctx`.
+        unsafe { on_event(ctx, &FfiPlacementEvent::from_event(event)) };
+    }
+}
+
+/// The window model of the Hub, which lives as long as the Hub does.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_create() -> *mut WindowModel {
+    abort_on_panic(|| Box::into_raw(Box::new(WindowModel::new())))
+}
+
+/// Takes the UI's report of a window, see WindowModel::report(), and calls `on_event` with each event that it makes.
+///
+/// # Safety
+/// The report must lend its views for the call, and `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_report(
+    model: &mut WindowModel,
+    report: &FfiWindowReport,
+    has_ui: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_event: OnPlacementEvent,
+) {
+    abort_on_panic(|| {
+        let state = match report.state {
+            0 => WindowState::Normal,
+            1 => WindowState::Minimized,
+            2 => WindowState::Maximized,
+            3 => WindowState::Fullscreen,
+            _ => return,
+        };
+        // NB: Of a report that is too long, the model keeps the tabs that come first, and sees that there were more.
+        let view_count = report.view_count.min(window_model::MAX_TABS_PER_REPORT + 1);
+        // SAFETY: The caller lends the views, of which this reads no more than it has.
+        let view_ids = unsafe { ak::slice_from_raw_parts(report.view_ids, view_count) };
+        let report = Report {
+            key: report.key,
+            is_popup: report.is_popup,
+            state,
+            focused: report.focused,
+            closing: report.closing,
+            bounds: Bounds {
+                left: report.left,
+                top: report.top,
+                width: report.width,
+                height: report.height,
+            },
+            slots: view_ids.iter().map(|id| (*id != 0).then_some(*id)).collect(),
+            current: usize::try_from(report.current).ok(),
+            moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
+        };
+        report_placement_events(ctx, on_event, &model.report(report, has_ui, now));
+    });
+}
+
+/// A view that extensions see as a tab opened, see WindowModel::tab_opened().
+///
+/// # Safety
+/// `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_tab_opened(
+    model: &mut WindowModel,
+    tab_id: u64,
+    has_ui: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_event: OnPlacementEvent,
+) {
+    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_opened(tab_id, has_ui, now)));
+}
+
+/// The view of a tab closed, see WindowModel::tab_closed().
+///
+/// # Safety
+/// `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_tab_closed(
+    model: &mut WindowModel,
+    tab_id: u64,
+    has_ui: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_event: OnPlacementEvent,
+) {
+    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_closed(tab_id, has_ui, now)));
+}
+
+/// Time passed, see WindowModel::tick().
+///
+/// # Safety
+/// `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_tick(
+    model: &mut WindowModel,
+    has_ui: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_event: OnPlacementEvent,
+) {
+    abort_on_panic(|| report_placement_events(ctx, on_event, &model.tick(has_ui, now)));
+}
+
+/// The time at which the model needs a tick, or 0 if it needs none, see WindowModel::next_deadline().
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel) -> u64 {
+    abort_on_panic(|| model.next_deadline().unwrap_or(0))
+}
+
+/// Whether the tab is in a window, with where it is in `placement`.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_placement(
+    model: &WindowModel,
+    tab_id: u64,
+    placement: &mut FfiPlacement,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(found) = model.placement_of(tab_id) else {
+            return false;
+        };
+        *placement = FfiPlacement {
+            window_id: found.window_id,
+            index: found.index,
+            active: found.active,
+        };
+        true
+    })
+}
+
+/// The window that has the focus, or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel) -> u64 {
+    abort_on_panic(|| {
+        model
+            .windows()
+            .iter()
+            .find(|window| window.focused)
+            .map_or(0, |window| window.id)
+    })
+}
+
+/// The window that had the focus last, of the windows that extensions see, or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_last_focused_window(model: &WindowModel) -> u64 {
+    abort_on_panic(|| windows::last_focused_window_id(model.windows()).unwrap_or(0))
+}
+
 /// What C++ does for a request of the tabs API, see tabs::Action.
 #[repr(u8)]
 pub enum FfiTabsActionKind {
@@ -1704,8 +2049,64 @@ pub struct FfiInjectionFile {
 /// The most bytes of the files that one injection reads.
 const MAX_INJECTION_LENGTH: u64 = resource_path::MAX_RESOURCE_LENGTH;
 
-/// Runs a request of the tabs API of a page of the extension, see tabs::TabAccess::handle(), given the tabs and the ID
-/// of the page's tab, or 0, and calls `on_action` with what to do.
+/// The tabs that C++ lends, with their strings.
+fn tabs_of<'a>(ffi_tabs: &[FfiTab], strings: &'a [TabStrings]) -> Vec<tabs::Tab<'a>> {
+    ffi_tabs
+        .iter()
+        .zip(strings)
+        .map(|(tab, strings)| tab.tab(strings))
+        .collect()
+}
+
+/// # Safety
+/// Each tab must lend its bytes for the call.
+unsafe fn strings_of(ffi_tabs: &[FfiTab]) -> Vec<TabStrings> {
+    // SAFETY: The caller lends the bytes of each tab.
+    ffi_tabs.iter().map(|tab| unsafe { tab.strings() }).collect()
+}
+
+/// Calls `on_event` with the name and the JSON of the arguments of each event that tells the extension of the change,
+/// given the tabs in the order of their windows and places, see TabAccess::placement_event_arguments().
+///
+/// # Safety
+/// `extension` must be live, `tabs` must point to `tab_count` tabs that lend their bytes for the call, and `on_event`
+/// must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_placement_event(
+    extension: &FfiExtension,
+    event: &FfiPlacementEvent,
+    tabs: *const FfiTab,
+    tab_count: usize,
+    model: &WindowModel,
+    ctx: *mut c_void,
+    on_event: unsafe extern "C" fn(ctx: *mut c_void, name: FfiBytes, arguments: FfiBytes),
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the tabs and their bytes.
+        let (ffi_tabs, strings) = unsafe {
+            let ffi_tabs = ak::slice_from_raw_parts(tabs, tab_count);
+            (ffi_tabs, strings_of(ffi_tabs))
+        };
+        let tabs = tabs_of(ffi_tabs, &strings);
+        for (name, arguments) in extension
+            .tabs
+            .placement_event_arguments(&event.event(), &tabs, model.windows())
+        {
+            // SAFETY: The caller passes a callback for `ctx`.
+            unsafe {
+                on_event(
+                    ctx,
+                    FfiBytes::from_slice(name.as_bytes()),
+                    FfiBytes::from_slice(arguments.as_bytes()),
+                );
+            }
+        }
+    });
+}
+
+/// Runs a request of the tabs API, or of the windows API under its qualified name, of a page of the extension, see
+/// tabs::TabAccess::handle(), given the tabs in the order of their windows and places, the windows of the model, and the
+/// ID of the page's tab, or 0, and calls `on_action` with what to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `tabs` must point to `tab_count` tabs that
@@ -1717,6 +2118,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
     arguments_json: FfiBytes,
     tabs: *const FfiTab,
     tab_count: usize,
+    model: &WindowModel,
     sender_tab_id: u64,
     ctx: *mut c_void,
     on_action: unsafe extern "C" fn(ctx: *mut c_void, action: &FfiTabsAction),
@@ -1731,16 +2133,12 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             )
         };
         // SAFETY: The caller lends the bytes of each tab.
-        let strings: Vec<TabStrings> = ffi_tabs.iter().map(|tab| unsafe { tab.strings() }).collect();
-        let tabs: Vec<tabs::Tab> = ffi_tabs
-            .iter()
-            .zip(&strings)
-            .map(|(tab, strings)| tab.tab(strings))
-            .collect();
+        let strings = unsafe { strings_of(ffi_tabs) };
+        let tabs = tabs_of(ffi_tabs, &strings);
         let sender_tab = (sender_tab_id != 0).then_some(sender_tab_id);
         let mut answer = extension
             .tabs
-            .handle_request(&function, &arguments_json, &tabs, sender_tab);
+            .handle_request(&function, &arguments_json, &tabs, model.windows(), sender_tab);
         // NB: The files of an injection are read here, as the Hub does it.
         let mut file_contents = Vec::new();
         if let Ok(tabs::Action::Inject { injection, .. }) = &answer {

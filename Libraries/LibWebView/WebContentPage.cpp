@@ -2024,9 +2024,9 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    // NB: These events tell of tabs, and extensions see no tab of a private session, so the Hub sends none of them to a
-    //     page in a private session.
-    if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv)) {
+    // NB: These events tell of tabs and windows, and extensions see no tab of a private session, so the Hub sends none
+    //     of them to a page in a private session.
+    if (client().is_private() == IsPrivate::Yes && function_name == "addListener"sv && namespace_name.is_one_of("webNavigation"sv, "webRequest"sv, "tabs"sv, "windows"sv)) {
         async_deliver_extension_api_response(document_id, {}, request_id, "The pages of extensions in private windows get no such events"_string, {});
         return;
     }
@@ -2054,6 +2054,13 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
 
     if (namespace_name == "tabs"sv) {
         ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, function_name, arguments_json);
+        return;
+    }
+
+    // NB: The windows that tabs are in are those of the tabs API, so its functions run under their qualified names.
+    if (namespace_name == "windows"sv) {
+        auto qualified_name = MUST(String::formatted("windows.{}", function_name));
+        ExtensionTabs::handle_request(*this, *extension, sender->navigable, sender->url, document_id, request_id, qualified_name, arguments_json);
         return;
     }
 

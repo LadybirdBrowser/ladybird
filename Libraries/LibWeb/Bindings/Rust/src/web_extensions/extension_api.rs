@@ -54,16 +54,16 @@ unsafe extern "C" {
     fn web_extensions_public_suffix(query: u8, hostname: usize, options: u8, result: *mut usize) -> u8;
 
     /// Calls `on_view` with each main-world HTML::WindowProxy of the top-level pages of the extension that the
-    /// context's document can reach, of the type, in the tab, if it is not negative, and in the window of tabs, if
-    /// asked for, with its type, its tab or -1, and the namespace and local IDs of its document. See
-    /// LibWeb/WebExtensions/ExtensionAPI.cpp.
+    /// context's document can reach, of the type, in the tab, if it is not negative, and in the window, if it is not
+    /// -1, where -2 is the window of the context's page, with its type, its tab or -1, its window or -1, and the
+    /// namespace and local IDs of its document. See LibWeb/WebExtensions/ExtensionAPI.cpp.
     fn web_extensions_views(
         context: *mut c_void,
         view_type: u8,
         tab_id: i64,
-        in_window: bool,
+        window_id: i64,
         ctx: *mut c_void,
-        on_view: unsafe extern "C" fn(*mut c_void, *mut c_void, u8, i64, u64, u64),
+        on_view: unsafe extern "C" fn(*mut c_void, *mut c_void, u8, i64, i64, u64, u64),
     );
 }
 
@@ -189,66 +189,77 @@ fn public_suffix(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
     }
 }
 
-// views(type, tabId, inWindow, describe): the Windows of the extension's pages for extension.getViews() and
-// getBackgroundPage(), with the type as an ExtensionViewType and a negative tab ID for any tab. With describe, each is
-// instead an array of the Window, its type, its tab or -1, and the ID of its document, for runtime.getContexts().
+// views(type, tabId, windowId, describe): the Windows of the extension's pages for extension.getViews() and
+// getBackgroundPage(), with the type as an ExtensionViewType, a tab ID of -1 for any tab, and a window ID of -1 for any
+// window or -2 for the caller's window. With describe, each is instead an array of the Window, its type, its tab or -1,
+// the ID of its document, and its window or -1, for runtime.getContexts().
 fn views(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     let view_type = vm.argument(0).to_double(vm)?;
     let tab_id = vm.argument(1).to_double(vm)?;
-    let in_window = vm.argument(2).to_boolean();
+    let window_id = vm.argument(2).to_double(vm)?;
     let describe = vm.argument(3).to_boolean();
-    // NB: A tab ID of -1 asks for the views of any tab.
-    if !(0.0..=MAX_VIEW_TYPE).contains(&view_type) || view_type.fract() != 0.0 || tab_id.fract() != 0.0 || tab_id < -1.0
+    if !(0.0..=MAX_VIEW_TYPE).contains(&view_type)
+        || view_type.fract() != 0.0
+        || tab_id.fract() != 0.0
+        || tab_id < -1.0
+        || window_id.fract() != 0.0
+        || window_id < -2.0
     {
         return vm.throw_completion_with_utf16_message(
             ErrorKind::TypeError,
-            Utf16String::from_utf8("The view type or the tab ID is not one"),
+            Utf16String::from_utf8("The view type, the tab ID or the window ID is not one"),
         );
     }
     let realm = vm.current_realm().expect("a native function runs in a realm");
     let values = MarkedVec::new(vm);
-    // NB: No tab has an ID above the largest safe integer.
-    if tab_id > MAX_SAFE_INTEGER {
+    // NB: No tab or window has an ID above the largest safe integer.
+    if tab_id > MAX_SAFE_INTEGER || window_id > MAX_SAFE_INTEGER {
         return Ok(Value::from_object(
             Array::create_from(vm, realm, &values.values()).upcast::<Object>(),
         ));
     }
-    let mut add_view =
-        |window_proxy: *mut c_void, view_type: u8, view_tab_id: i64, namespace_id: u64, local_id: u64| {
-            // SAFETY: LibWeb passes a live WindowProxy, which it keeps rooted for the call.
-            let Some(window_proxy) = (unsafe { window_proxy_of_realm(window_proxy, realm) }) else {
-                return;
-            };
-            let window = Value::from_object(window_proxy.wrapper());
-            if !describe {
-                values.push(window);
-                return;
-            }
-            let document_id = format!("{namespace_id:016X}{local_id:016X}");
-            let description = MarkedVec::new(vm);
-            description.push(window);
-            description.push(Value::from_f64(f64::from(view_type)));
-            description.push(Value::from_f64(view_tab_id as f64));
-            description.push(Value::from_string(PrimitiveString::create_from_ascii(
-                vm,
-                document_id.as_bytes(),
-            )));
-            values.push(Value::from_object(
-                Array::create_from(vm, realm, &description.values()).upcast::<Object>(),
-            ));
+    let mut add_view = |window_proxy: *mut c_void,
+                        view_type: u8,
+                        view_tab_id: i64,
+                        view_window_id: i64,
+                        namespace_id: u64,
+                        local_id: u64| {
+        // SAFETY: LibWeb passes a live WindowProxy, which it keeps rooted for the call.
+        let Some(window_proxy) = (unsafe { window_proxy_of_realm(window_proxy, realm) }) else {
+            return;
         };
-    let mut add_view: &mut dyn FnMut(*mut c_void, u8, i64, u64, u64) = &mut add_view;
+        let window = Value::from_object(window_proxy.wrapper());
+        if !describe {
+            values.push(window);
+            return;
+        }
+        let document_id = format!("{namespace_id:016X}{local_id:016X}");
+        let description = MarkedVec::new(vm);
+        description.push(window);
+        description.push(Value::from_f64(f64::from(view_type)));
+        description.push(Value::from_f64(view_tab_id as f64));
+        description.push(Value::from_string(PrimitiveString::create_from_ascii(
+            vm,
+            document_id.as_bytes(),
+        )));
+        description.push(Value::from_f64(view_window_id as f64));
+        values.push(Value::from_object(
+            Array::create_from(vm, realm, &description.values()).upcast::<Object>(),
+        ));
+    };
+    let mut add_view: &mut dyn FnMut(*mut c_void, u8, i64, i64, u64, u64) = &mut add_view;
     unsafe extern "C" fn on_view(
         ctx: *mut c_void,
         window_proxy: *mut c_void,
         view_type: u8,
         tab_id: i64,
+        window_id: i64,
         namespace_id: u64,
         local_id: u64,
     ) {
         // SAFETY: ctx is the add_view below.
-        let add_view = unsafe { &mut *ctx.cast::<&mut dyn FnMut(*mut c_void, u8, i64, u64, u64)>() };
-        add_view(window_proxy, view_type, tab_id, namespace_id, local_id);
+        let add_view = unsafe { &mut *ctx.cast::<&mut dyn FnMut(*mut c_void, u8, i64, i64, u64, u64)>() };
+        add_view(window_proxy, view_type, tab_id, window_id, namespace_id, local_id);
     }
     // SAFETY: The function keeps the context alive, and add_view outlives the call.
     unsafe {
@@ -256,7 +267,7 @@ fn views(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
             context.as_ptr(),
             view_type as u8,
             tab_id as i64,
-            in_window,
+            window_id as i64,
             (&raw mut add_view).cast(),
             on_view,
         );

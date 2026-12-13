@@ -3677,10 +3677,10 @@ void ConnectionFromClient::set_page_is_never_rendered(Web::PageId page_id, bool 
         page->page().set_is_never_rendered(is_never_rendered);
 }
 
-void ConnectionFromClient::set_extension_view(Web::PageId page_id, Web::WebExtensions::ExtensionViewType type, Optional<u64> tab_id)
+void ConnectionFromClient::set_extension_view(Web::PageId page_id, Web::WebExtensions::ExtensionViewType type, Optional<u64> tab_id, Optional<u64> window_id)
 {
     if (auto page = this->page(page_id); page.has_value())
-        page->page().set_extension_view(type, tab_id);
+        page->page().set_extension_view(type, tab_id, window_id);
 }
 
 void ConnectionFromClient::set_zoom_level(Web::PageId page_id, double zoom_level)

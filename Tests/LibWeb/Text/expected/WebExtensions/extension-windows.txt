@@ -1,0 +1,34 @@
+moved into a window: from position 0, to position 0
+new foreground tab: in the window true, index 1, active true
+activated: in the window true, previous tab true, after onCreated true
+highlighted: 1 tab, in the window true
+query of the window: this,new
+this tab: index 0, active false
+reorder to [new,this]: new moved from 1 to 0, in the window true
+reorder to [this,new]: new moved from 0 to 1, in the window true
+reorder to [new,this]: this moved from 0 to 1, in the window true
+reorder to [this,new]: this moved from 1 to 0, in the window true
+reorder to [new,this] without the name: this moved from 0 to 1, in the window true
+reorder to [this,new] without the name: new moved from 0 to 1, in the window true
+detached: from the first window true, position 1; attached: to the second window true, position 1
+activated in the second window true, previous tab true, after onAttached true
+this tab activated in the first window true, previous tab true
+moved tab: in the second window true, index 1, active true
+views of the window of the new tab: 1, of the second window 0
+views after the move: of its window before 0, of the second window 1
+contexts of the second window: 1
+focused: onFocusChanged seen
+focus left: focused false
+focus came back: onFocusChanged seen
+window closed first: removed from its window true, window closing true
+tabs closed first: removed from its window true, window closing false
+closed window: error: Invalid window ID: ID
+leaving tab: in the first window true, index 1, in its query true
+left from the first window true, position 1
+focus moved after the close: tab removed first true, window removed first true
+views of the current window of the background page are those of its windows.getCurrent(): true
+background page in the views of a window: false
+a new window is the last focused one: false
+back in a window of its own: true
+onMoved events: 6
+onCreated of this tab: 0

@@ -607,7 +607,16 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
     };
 }
 
-ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, Optional<u64> sender_tab_id) const
+static Vector<FFI::FfiTab> ffi_tabs_of(ReadonlySpan<ExtensionTab> tabs)
+{
+    Vector<FFI::FfiTab> ffi_tabs;
+    ffi_tabs.ensure_capacity(tabs.size());
+    for (auto const& tab : tabs)
+        ffi_tabs.unchecked_append(ffi_tab_of(tab));
+    return ffi_tabs;
+}
+
+ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel const& windows, Optional<u64> sender_tab_id) const
 {
     // NB: A page of the extension can still send requests after the extension is unloaded.
     if (!m_extension) {
@@ -615,12 +624,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         action.string = "The extension is not loaded"_string;
         return action;
     }
-    Vector<FFI::FfiTab> ffi_tabs;
-    ffi_tabs.ensure_capacity(tabs.size());
-    for (auto const& tab : tabs)
-        ffi_tabs.unchecked_append(ffi_tab_of(tab));
+    auto ffi_tabs = ffi_tabs_of(tabs);
     ExtensionTabsAction action;
-    FFI::web_extensions_extension_handle_tabs_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), ffi_tabs.data(), ffi_tabs.size(), sender_tab_id.value_or(0), &action, [](void* context, FFI::FfiTabsAction const* ffi_action) {
+    FFI::web_extensions_extension_handle_tabs_request(m_extension, bytes_of(function_name), bytes_of(arguments_json), ffi_tabs.data(), ffi_tabs.size(), &windows, sender_tab_id.value_or(0), &action, [](void* context, FFI::FfiTabsAction const* ffi_action) {
         auto& action = *static_cast<ExtensionTabsAction*>(context);
         switch (ffi_action->kind) {
         case FFI::FfiTabsActionKind::Result:
@@ -736,6 +742,16 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;
+}
+
+void Extension::for_each_placement_event(FFI::FfiPlacementEvent const& event, ReadonlySpan<ExtensionTab> tabs, FFI::WindowModel const& windows, Function<void(StringView name, String const& arguments)> const& callback) const
+{
+    if (!m_extension)
+        return;
+    auto ffi_tabs = ffi_tabs_of(tabs);
+    FFI::web_extensions_extension_placement_event(m_extension, &event, ffi_tabs.data(), ffi_tabs.size(), &windows, const_cast<Function<void(StringView, String const&)>*>(&callback), [](void* context, FFI::FfiBytes name, FFI::FfiBytes arguments) {
+        (*static_cast<Function<void(StringView, String const&)>*>(context))(StringView { name.data, name.length }, string_of(arguments));
+    });
 }
 
 u64 Extension::allocate_event_token()

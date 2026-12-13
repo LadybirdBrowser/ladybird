@@ -298,13 +298,16 @@ public:
     // which the browser sizes to fit its content, as the page tells it.
     bool is_extension_popup() const { return m_extension_view_type == WebExtensions::ExtensionViewType::Popup; }
 
-    // What the browser shows the page in, as the pages of an extension see it, and the ID of the tab, if it is one.
+    // What the browser shows the page in, as the pages of an extension see it, the ID of the tab, if it is one, and the
+    // ID of the window that it is in, or for a page in no tab, the window that it acts from, if there is one.
     WebExtensions::ExtensionViewType extension_view_type() const { return m_extension_view_type; }
     Optional<u64> extension_tab_id() const { return m_extension_tab_id; }
-    void set_extension_view(WebExtensions::ExtensionViewType type, Optional<u64> tab_id)
+    Optional<u64> extension_window_id() const { return m_extension_window_id; }
+    void set_extension_view(WebExtensions::ExtensionViewType type, Optional<u64> tab_id, Optional<u64> window_id)
     {
         m_extension_view_type = type;
         m_extension_tab_id = tab_id;
+        m_extension_window_id = window_id;
     }
 
     bool should_block_pop_ups() const { return m_should_block_pop_ups; }
@@ -747,6 +750,7 @@ private:
     bool m_is_never_rendered { false };
     WebExtensions::ExtensionViewType m_extension_view_type { WebExtensions::ExtensionViewType::None };
     Optional<u64> m_extension_tab_id;
+    Optional<u64> m_extension_window_id;
     bool m_should_block_pop_ups { true };
     bool m_enable_autoscroll { true };
     bool m_enable_primary_paste { true };

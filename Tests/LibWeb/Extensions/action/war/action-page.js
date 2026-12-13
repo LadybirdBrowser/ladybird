@@ -77,7 +77,8 @@ const commands = {
         const nextLoad = () => new Promise(resolve => (loaded = resolve));
         channel.onmessage = event => loaded(event.data);
         let load = nextLoad();
-        await browser.runtime.openOptionsPage();
+        // NB: Two calls in a row open one tab, also before the first tab loaded the page.
+        await Promise.all([browser.runtime.openOptionsPage(), browser.runtime.openOptionsPage()]);
         const tabId = await load;
         await browser.runtime.openOptionsPage();
         const isOptionsPage = view => view.location.pathname === "/war/options.html";

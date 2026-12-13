@@ -306,6 +306,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             | "warmup" | "detectLanguage",
         ) => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "discard") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        ("windows", "get" | "getCurrent" | "getLastFocused" | "getAll" | "addListener" | "removeListener") => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         ("action" | "browserAction" | "pageAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
         (
             "action" | "browserAction" | "pageAction",

@@ -19,10 +19,8 @@ use serde_json::{Map, Value, json};
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
 use super::parse_url;
-
-/// The ID of the window that a tab is in, as extensions name it with windowId.
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/WINDOW_ID_CURRENT
-const WINDOW_ID_CURRENT: i64 = -2;
+use super::window_model::Window;
+use super::windows::{self, WINDOW_ID_CURRENT};
 
 /// The longest URL that an extension may open in a tab.
 const MAX_URL_LENGTH: usize = 2 * 1024 * 1024;
@@ -471,13 +469,15 @@ impl TabAccess {
         })
     }
 
-    /// Runs the function of the tabs API that a page of the extension called, with its arguments as a JSON array, given
-    /// the tabs and the tab of the page, if it is in one.
+    /// Runs the function of the tabs API, or of the windows API under its qualified name, that a page of the extension
+    /// called, with its arguments as a JSON array, given the tabs in the order of their windows and places, the windows,
+    /// and the tab of the page, if it is in one.
     pub fn handle_request(
         &self,
         function: &str,
         arguments_json: &str,
         tabs: &[Tab],
+        windows: &[Window],
         sender_tab: Option<u64>,
     ) -> Result<Action, String> {
         if arguments_json.len() > MAX_ARGUMENTS_LENGTH {
@@ -486,33 +486,40 @@ impl TabAccess {
         let Ok(Value::Array(arguments)) = serde_json::from_str::<Value>(arguments_json) else {
             return Err("The arguments are not a list".to_owned());
         };
-        self.handle(function, &arguments, tabs, sender_tab)
+        self.handle(function, &arguments, tabs, windows, sender_tab)
     }
 
-    /// Runs the function of the tabs API that a page of the extension called, with its arguments, given the tabs and
-    /// the tab of the page, if it is in one.
+    /// Runs the function of the tabs API, or of the windows API under its qualified name, that a page of the extension
+    /// called, with its arguments, given the tabs, the windows and the tab of the page, if it is in one.
     pub fn handle(
         &self,
         function: &str,
         arguments: &[Value],
         tabs: &[Tab],
+        windows: &[Window],
         sender_tab: Option<u64>,
     ) -> Result<Action, String> {
         if let Some(function) = function.strip_prefix("scripting.") {
             return self.handle_scripting(function, arguments, tabs);
         }
+        if let Some(function) = function.strip_prefix("windows.") {
+            return Ok(Action::Result(
+                self.handle_windows(function, arguments, tabs, windows, sender_tab)?
+                    .to_string(),
+            ));
+        }
+        let current_window = windows::current_window_id(tabs, windows, sender_tab);
         let find = |id: u64| {
             tabs.iter()
                 .find(|tab| tab.id == id)
                 .ok_or_else(|| format!("Invalid tab ID: {id}"))
         };
-        // NB: A function that takes an optional tab ID acts on the tab that the user works in without one.
+        // NB: A function that takes an optional tab ID acts on the active tab of the current window without one.
         let tab_or_current = |id: &Value| -> Result<u64, String> {
             if id.is_null() {
                 let current = tabs
                     .iter()
-                    .find(|tab| tab.focused)
-                    .or_else(|| tabs.iter().find(|tab| tab.active));
+                    .find(|tab| tab.active && Some(tab.window_id) == current_window);
                 return current
                     .map(|tab| tab.id)
                     .ok_or_else(|| "There is no current tab".to_owned());
@@ -541,7 +548,8 @@ impl TabAccess {
             ("query", [query_info]) => {
                 let query_info = properties(query_info, "query properties")?;
                 let empty = Map::new();
-                let matching = self.query(query_info.unwrap_or(&empty), tabs)?;
+                let last_focused_window = windows::last_focused_window_id(windows);
+                let matching = self.query(query_info.unwrap_or(&empty), tabs, current_window, last_focused_window)?;
                 Ok(Action::Result(Value::Array(matching).to_string()))
             }
             ("get", [id]) => Ok(Action::Result(self.tab_json(find(tab_id_of(id)?)?).to_string())),
@@ -713,8 +721,15 @@ impl TabAccess {
         }
     }
 
+    /// The tabs that match the query, given the window that the caller acts from and the window that had the focus last.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/query
-    fn query(&self, query_info: &Map<String, Value>, tabs: &[Tab]) -> Result<Vec<Value>, String> {
+    fn query(
+        &self,
+        query_info: &Map<String, Value>,
+        tabs: &[Tab],
+        current_window_id: Option<u64>,
+        last_focused_window_id: Option<u64>,
+    ) -> Result<Vec<Value>, String> {
         let active = optional_bool(query_info, "active")?;
         let highlighted = optional_bool(query_info, "highlighted")?;
         let current_window = optional_bool(query_info, "currentWindow")?;
@@ -756,13 +771,12 @@ impl TabAccess {
             .map(|urls| MatchPatternSet::parse_tab_query(urls, &self.uuid))
             .transpose()?;
 
-        // FIXME: Know which window each tab is in. Until the Hub does, a tab is in the current window unless it is the
-        //        active tab of another window, which it is if it is active while another tab has the focus. The one
-        //        window ID that tabs have names the current window too.
-        let some_tab_has_focus = tabs.iter().any(|tab| tab.focused);
-        let is_in_current_window = |tab: &Tab| !(some_tab_has_focus && tab.active && !tab.focused);
+        let is_in_current_window = |tab: &Tab| Some(tab.window_id) == current_window_id;
         let is_in_window = |tab: &Tab, id: i64| {
-            (id == WINDOW_ID_CURRENT || u64::try_from(id) == Ok(tab.window_id)) && is_in_current_window(tab)
+            if id == WINDOW_ID_CURRENT {
+                return is_in_current_window(tab);
+            }
+            u64::try_from(id) == Ok(tab.window_id)
         };
 
         Ok(tabs
@@ -770,7 +784,9 @@ impl TabAccess {
             .filter(|tab| active.is_none_or(|active| tab.active == active))
             .filter(|tab| highlighted.is_none_or(|highlighted| tab.active == highlighted))
             .filter(|tab| current_window.is_none_or(|current| is_in_current_window(tab) == current))
-            .filter(|tab| last_focused_window.is_none_or(|current| is_in_current_window(tab) == current))
+            .filter(|tab| {
+                last_focused_window.is_none_or(|focused| (Some(tab.window_id) == last_focused_window_id) == focused)
+            })
             .filter(|tab| window_id.is_none_or(|id| is_in_window(tab, id)))
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
@@ -838,7 +854,7 @@ mod tests {
             Tab {
                 id: 3,
                 index: 0,
-                window_id: 1,
+                window_id: 2,
                 active: true,
                 url: "https://a.example/other",
                 title: "Other window",
@@ -847,8 +863,23 @@ mod tests {
         ]
     }
 
+    fn windows() -> Vec<Window> {
+        vec![
+            Window {
+                id: 1,
+                focused: true,
+                is_last_focused: true,
+                ..Window::default()
+            },
+            Window {
+                id: 2,
+                ..Window::default()
+            },
+        ]
+    }
+
     fn query(access: &TabAccess, query_info: Value) -> Result<Vec<Value>, String> {
-        match access.handle("query", &[query_info], &tabs(), None)? {
+        match access.handle("query", &[query_info], &tabs(), &windows(), None)? {
             Action::Result(json) => Ok(serde_json::from_str::<Vec<Value>>(&json).unwrap()),
             action => panic!("query() asks for {action:?}"),
         }
@@ -951,8 +982,13 @@ mod tests {
                 ..Tab::default()
             },
         ];
-        let query = |access: &TabAccess, url: &str| match access.handle("query", &[json!({ "url": url })], &tabs, None)
-        {
+        let query = |access: &TabAccess, url: &str| match access.handle(
+            "query",
+            &[json!({ "url": url })],
+            &tabs,
+            &windows(),
+            None,
+        ) {
             Ok(Action::Result(json)) => Ok(ids(&serde_json::from_str::<Vec<Value>>(&json).unwrap())),
             Ok(action) => panic!("query() asks for {action:?}"),
             Err(error) => Err(error),
@@ -992,8 +1028,9 @@ mod tests {
     #[test]
     fn functions_name_existing_tabs() {
         let access = access(&["tabs"]);
-        let handle =
-            |function: &str, arguments: Value| access.handle(function, arguments.as_array().unwrap(), &tabs(), Some(2));
+        let handle = |function: &str, arguments: Value| {
+            access.handle(function, arguments.as_array().unwrap(), &tabs(), &windows(), Some(2))
+        };
         let Ok(Action::Result(tab)) = handle("get", json!([3])) else {
             panic!("get() fails");
         };
@@ -1006,7 +1043,7 @@ mod tests {
         };
         assert_eq!(serde_json::from_str::<Value>(&tab).unwrap()["id"], 2);
         assert_eq!(
-            access.handle("getCurrent", &[], &tabs(), None),
+            access.handle("getCurrent", &[], &tabs(), &windows(), None),
             Ok(Action::Result("null".to_owned()))
         );
         assert_eq!(handle("remove", json!([[3, 1, 3]])), Ok(Action::Remove(vec![3, 1])));
@@ -1056,7 +1093,7 @@ mod tests {
             ..Tab::default()
         }];
         assert_eq!(
-            access.handle("duplicate", &[json!(7), Value::Null], &file_tab, None),
+            access.handle("duplicate", &[json!(7), Value::Null], &file_tab, &[], None),
             Err("Tab 7 cannot be duplicated".to_owned())
         );
         assert_eq!(
@@ -1099,7 +1136,7 @@ mod tests {
     #[test]
     fn tabs_open_only_web_pages_and_the_extensions_own() {
         let access = access(&[]);
-        let create = |url: &str| access.handle("create", &[json!({ "url": url })], &[], None);
+        let create = |url: &str| access.handle("create", &[json!({ "url": url })], &[], &[], None);
         assert_eq!(
             create("https://example.org/"),
             Ok(Action::Create {
@@ -1123,7 +1160,7 @@ mod tests {
         assert!(create(&format!("{SCHEME}://other/page.html")).is_err());
         assert!(create(&format!("https://example.org/{}", "a".repeat(MAX_URL_LENGTH))).is_err());
         assert_eq!(
-            access.handle("create", &[json!({ "active": false })], &[], None),
+            access.handle("create", &[json!({ "active": false })], &[], &[], None),
             Ok(Action::Create {
                 url: None,
                 active: false,
@@ -1138,7 +1175,7 @@ mod tests {
             let Value::Array(arguments) = arguments else {
                 unreachable!()
             };
-            access(&[]).handle("connect", &arguments, &tabs(), None)
+            access(&[]).handle("connect", &arguments, &tabs(), &windows(), None)
         };
         assert_eq!(
             connect(json!([2, {"name": "port", "frameId": 0}])),
@@ -1166,7 +1203,7 @@ mod tests {
             let Value::Array(arguments) = arguments else {
                 unreachable!()
             };
-            access(&[]).handle("sendMessage", &arguments, &tabs(), None)
+            access(&[]).handle("sendMessage", &arguments, &tabs(), &windows(), None)
         };
         assert_eq!(
             send(json!([2, {"a": [1]}, null])),
@@ -1216,7 +1253,7 @@ mod tests {
             let Value::Array(arguments) = arguments else {
                 unreachable!()
             };
-            access.handle(function, &arguments, &tabs(), None)
+            access.handle(function, &arguments, &tabs(), &windows(), None)
         };
         assert_eq!(
             inject("executeScript", json!([null, {"code": "1"}])),

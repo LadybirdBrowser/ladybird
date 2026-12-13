@@ -162,16 +162,34 @@
     const onActionClicked = makeEvent();
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
-    // The Hub sends the events of tabs only to the documents that listen to them.
-    const tabsEventNames = ["onCreated", "onUpdated", "onRemoved", "onActivated", "onZoomChange"];
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
+    // The Hub sends the events of tabs and windows only to the documents that listen to them, by their qualified names.
+    const tabsEventNames = [
+        "onCreated",
+        "onUpdated",
+        "onRemoved",
+        "onActivated",
+        "onZoomChange",
+        "onMoved",
+        "onAttached",
+        "onDetached",
+        "onHighlighted",
+    ];
+    const windowsEventNames = ["onCreated", "onRemoved", "onFocusChanged"];
+    const hubEventNames = [];
+    for (let i = 0; i < tabsEventNames.length; ++i)
+        call(ArrayPrototypePush, hubEventNames, ["tabs", tabsEventNames[i]]);
+    for (let i = 0; i < windowsEventNames.length; ++i)
+        call(ArrayPrototypePush, hubEventNames, ["windows", windowsEventNames[i]]);
     const tabsEvents = new MapConstructor();
-    for (let i = 0; i < tabsEventNames.length; ++i) {
-        const eventName = tabsEventNames[i];
+    for (let i = 0; i < hubEventNames.length; ++i) {
+        const namespace = hubEventNames[i][0];
+        const eventName = hubEventNames[i][1];
         const tabsEvent = makeEvent();
         const event = tabsEvent.event;
         const tellHub = functionName =>
-            call(PromisePrototypeThen, request("tabs", functionName, [eventName]), undefined, error =>
-                call(consoleError, console, `tabs.${eventName}.${functionName}(): ${errorMessage(error)}`)
+            call(PromisePrototypeThen, request(namespace, functionName, [eventName]), undefined, error =>
+                call(consoleError, console, `${namespace}.${eventName}.${functionName}(): ${errorMessage(error)}`)
             );
         const addListener = event.addListener;
         const removeListener = event.removeListener;
@@ -186,7 +204,7 @@
             call(removeListener, event, listener);
             if (hadListeners && !call(hasListeners, event)) tellHub("removeListener");
         };
-        call(MapPrototypeSet, tabsEvents, eventName, tabsEvent);
+        call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
     // Calls each listener of the event, made by makeEvent(), with the arguments, a list.
@@ -807,8 +825,8 @@
             dispatchStorageChange(changesAndAreaName[0], changesAndAreaName[1]);
             return;
         }
-        if (call(StringPrototypeStartsWith, text, "tabs.")) {
-            const tabsEvent = call(MapPrototypeGet, tabsEvents, call(StringPrototypeSlice, text, 5));
+        if (call(StringPrototypeStartsWith, text, "tabs.") || call(StringPrototypeStartsWith, text, "windows.")) {
+            const tabsEvent = call(MapPrototypeGet, tabsEvents, text);
             if (tabsEvent !== undefined) dispatchEvent(tabsEvent, JSONParse(json));
             return;
         }
@@ -1189,8 +1207,6 @@
         return typeof value === "string" ? value : "";
     }
 
-    // NB: The Hub has one window, whose ID is that of the windows of the tabs API.
-    const windowId = 1;
     const windowIdCurrent = -2;
 
     // The namespaces of extension pages that the browser has no feature for yet. Their functions do nothing and settle
@@ -1309,40 +1325,13 @@
             };
         }
 
-        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
-        // NB: A stub. There is one window, which the extension can neither create, change nor close.
-        const describeWindow = () => ({
-            id: windowId,
-            focused: true,
-            incognito: false,
-            alwaysOnTop: false,
-            type: "normal",
-            state: "normal",
-        });
-        const getWindow = args => {
-            const id = args[0];
-            if (id !== windowId && id !== windowIdCurrent) throw new ErrorConstructor(`Invalid window ID: ${id}`);
-            return describeWindow();
-        };
         const notSupported = name => () => {
             throw new ErrorConstructor(`${name}() is not supported`);
         };
-        api.windows = {
-            WINDOW_ID_NONE: -1,
-            WINDOW_ID_CURRENT: windowIdCurrent,
-            get: stubFunction(takesCallbacks, getWindow),
-            getCurrent: stubFunction(takesCallbacks, describeWindow),
-            getLastFocused: stubFunction(takesCallbacks, describeWindow),
-            getAll: stubFunction(takesCallbacks, () => [describeWindow()]),
-            create: stubFunction(takesCallbacks, notSupported("windows.create")),
-            update: stubFunction(takesCallbacks, notSupported("windows.update")),
-            remove: stubFunction(takesCallbacks, notSupported("windows.remove")),
-            onCreated: makeEvent().event,
-            onRemoved: makeEvent().event,
-            onFocusChanged: makeEvent().event,
-            // NB: The bounds of the one window are not told of.
-            onBoundsChanged: makeEvent().event,
-        };
+        // FIXME: Let extensions create, change and close windows.
+        api.windows.create = stubFunction(takesCallbacks, notSupported("windows.create"));
+        api.windows.update = stubFunction(takesCallbacks, notSupported("windows.update"));
+        api.windows.remove = stubFunction(takesCallbacks, notSupported("windows.remove"));
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
         // NB: A stub. The user is always active.
@@ -1642,10 +1631,9 @@
             tabs.show = stubFunction(takesCallbacks, nothing);
         }
         for (let i = 0; i < tabsEventNames.length; ++i)
-            tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
-        // NB: These never fire: a tab keeps its ID, its window and its place, no tab is highlighted but the active one,
-        //     and pages are not zoomed by extensions.
-        const inertTabsEvents = ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted"];
+            tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, `tabs.${tabsEventNames[i]}`).event;
+        // NB: This never fires: a tab keeps its ID.
+        const inertTabsEvents = ["onReplaced"];
         if (bootstrap.manifest.manifest_version === 2)
             call(ArrayPrototypePush, inertTabsEvents, "onActiveChanged", "onHighlightChanged", "onSelectionChanged");
         for (let i = 0; i < inertTabsEvents.length; ++i) tabs[inertTabsEvents[i]] = makeEvent().event;
@@ -1654,6 +1642,21 @@
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
         if (isContentScript) return api;
         api.tabs = tabs;
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
+        const windowsEvent = name => call(MapPrototypeGet, tabsEvents, `windows.${name}`).event;
+        api.windows = {
+            WINDOW_ID_NONE: -1,
+            WINDOW_ID_CURRENT: windowIdCurrent,
+            get: asyncFunction("windows", "get", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
+            getCurrent: asyncFunction("windows", "getCurrent", takesCallbacks, firstArgument),
+            getLastFocused: asyncFunction("windows", "getLastFocused", takesCallbacks, firstArgument),
+            getAll: asyncFunction("windows", "getAll", takesCallbacks, firstArgument),
+            onCreated: windowsEvent("onCreated"),
+            onRemoved: windowsEvent("onRemoved"),
+            onFocusChanged: windowsEvent("onFocusChanged"),
+            // NB: The other browser does not tell when a window moves or changes size either.
+            onBoundsChanged: makeEvent().event,
+        };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
         api.permissions = {
@@ -1881,7 +1884,7 @@
         // NB: The types are those of Web::WebExtensions::ExtensionViewType.
         let type = 0;
         let tabId = -1;
-        let inWindow = false;
+        let windowId = -1;
         if (fetchProperties !== undefined && fetchProperties !== null) {
             if (typeof fetchProperties !== "object") throw new TypeErrorConstructor("The properties are not an object");
             const viewType = fetchProperties.type;
@@ -1900,14 +1903,13 @@
             const window = fetchProperties.windowId;
             if (window !== undefined && window !== null) {
                 if (!NumberIsInteger(window)) throw new TypeErrorConstructor("The window ID is not an integer");
-                // NB: WINDOW_ID_NONE asks for views of any window.
-                if (window !== -1) {
-                    if (window !== windowId && window !== windowIdCurrent) return [];
-                    inWindow = true;
-                }
+                // NB: WINDOW_ID_NONE asks for views of any window, WINDOW_ID_CURRENT for those of the caller's window, and
+                //     no window has an ID above the largest safe integer.
+                if (window < windowIdCurrent || window > NumberMaxSafeInteger) return [];
+                windowId = window;
             }
         }
-        return views(type, tabId, inWindow);
+        return views(type, tabId, windowId);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getContexts
@@ -1939,7 +1941,7 @@
         // NB: The types are those of Web::WebExtensions::ExtensionViewType.
         const contextTypes = [null, "TAB", "POPUP", "BACKGROUND"];
         const documentOrigin = new URLConstructor(bootstrap.baseURL).origin;
-        const described = views(0, -1, false, true);
+        const described = views(0, -1, -1, true);
         const contexts = [];
         for (let i = 0; i < described.length; ++i) {
             const view = described[i];
@@ -1955,7 +1957,7 @@
                 frameId: 0,
                 incognito: false,
                 tabId: view[2],
-                windowId: contextType === "BACKGROUND" ? -1 : windowId,
+                windowId: view[4],
             };
             let matches = incognito !== true;
             for (let j = 0; matches && j < filters.length; ++j)
@@ -1967,7 +1969,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extension/getBackgroundPage
     function getBackgroundPage() {
-        const pages = views(3, -1, false);
+        const pages = views(3, -1, -1);
         return pages.length > 0 ? pages[0] : null;
     }
 

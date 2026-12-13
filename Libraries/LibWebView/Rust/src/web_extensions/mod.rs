@@ -35,6 +35,8 @@ pub mod ui_text;
 pub mod web_accessible_resources;
 pub mod web_navigation;
 pub mod web_request;
+pub mod window_model;
+pub mod windows;
 pub mod zip_archive;
 
 /// The URL that the text is, if it is one.
