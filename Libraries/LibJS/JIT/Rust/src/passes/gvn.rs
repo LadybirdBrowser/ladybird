@@ -25,7 +25,6 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use ak::FastHasher;
 use ak::ZoneBitSet;
-use ak::ZoneMap;
 use core::hash::Hash;
 use core::hash::Hasher;
 use core::mem::discriminant;
@@ -69,12 +68,13 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut changed = false;
-    // NB: Hash borrowed inputs instead of allocating keys. Candidates with
-    //     the same hash form a chain through `previous`; equality is checked
-    //     before reusing one, including when hashes collide.
-    let mut available: ZoneMap<u64, NodeId> = ZoneMap::new_in(work);
-    let mut previous = ZoneVec::from_elem_in(None, graph.nodes.len(), work);
-    let mut added = ZoneVec::new_in(work);
+    // Entries leave in reverse insertion order, so the stack doubles as
+    // the collision chains. Each bucket holds the stack depth of its most
+    // recent entry, or zero. Popping that entry restores the previous head.
+    let bucket_count = graph.nodes.len().next_power_of_two();
+    let bucket = |key: u64| key as usize & (bucket_count - 1);
+    let mut heads = ZoneVec::from_elem_in(0usize, bucket_count, work);
+    let mut added: ZoneVec<(u64, NodeId, usize)> = ZoneVec::new_in(work);
 
     // Iterative preorder walk of the dominator tree; leaving a block drops
     // what its nodes made available.
@@ -95,12 +95,8 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
             Step::Enter(block) => block,
             Step::Leave(checkpoint) => {
                 while added.len() > checkpoint {
-                    let (key, previous) = added.pop().expect("the scope added a node");
-                    if let Some(previous) = previous {
-                        available.insert(key, previous);
-                    } else {
-                        available.remove(&key);
-                    }
+                    let (key, _, previous) = added.pop().expect("the scope added a node");
+                    heads[bucket(key)] = previous;
                 }
                 continue;
             }
@@ -112,9 +108,15 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
                 continue;
             }
             let key = hash(node, &replacements);
-            let mut candidate = available.get(&key).copied();
+            let head = &mut heads[bucket(key)];
+            let mut candidate = *head;
             let mut existing = None;
-            while let Some(id) = candidate {
+            while candidate != 0 {
+                let (other_key, id, previous) = added[candidate - 1];
+                candidate = previous;
+                if other_key != key {
+                    continue;
+                }
                 let other = graph.node(id);
                 if other.op == node.op
                     && other.inputs.len() == node.inputs.len()
@@ -127,7 +129,6 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
                     existing = Some(id);
                     break;
                 }
-                candidate = previous[id.index()];
             }
             if let Some(existing) = existing {
                 if node.repr.is_some() {
@@ -137,9 +138,8 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
                 changed = true;
                 continue;
             }
-            let old = available.insert(key, node_id);
-            previous[node_id.index()] = old;
-            added.push((key, old));
+            added.push((key, node_id, *head));
+            *head = added.len();
         }
         steps.push(Step::Leave(checkpoint));
         for child in dominators.children(block).iter().rev() {
@@ -177,5 +177,42 @@ mod tests {
         run_with_hash(&mut graph, crate::test_zone(), |_, _| 0);
         assert_eq!(graph.blocks[0].body, [first, different_input, different_operation]);
         assert_eq!(graph.node(returned).inputs, [first]);
+    }
+
+    #[test]
+    fn leaving_a_branch_restores_colliding_entries_from_its_dominators() {
+        let mut graph = Graph::default();
+        let entry = graph.add_block(Block::default());
+        let left = graph.add_block(Block::default());
+        let right = graph.add_block(Block::default());
+        let a = graph.add(Op::Constant(1), &[], Some(Repr::Int32), 0);
+        let b = graph.add(Op::Constant(2), &[], Some(Repr::Int32), 0);
+        let common = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
+        let branch = graph.add(
+            Op::Branch {
+                condition: crate::ir::BranchCondition::Bool,
+                if_true: left,
+                if_false: right,
+            },
+            &[],
+            None,
+            0,
+        );
+        graph.blocks[entry.index()].body.push(common);
+        graph.blocks[entry.index()].control = Some(branch);
+        for block in [left, right] {
+            let local = graph.add(Op::BoxInt32, &[b], Some(Repr::Tagged), 0);
+            let duplicate = graph.add(Op::BoxInt32, &[a], Some(Repr::Tagged), 0);
+            let returned = graph.add(Op::Return, &[duplicate], None, 0);
+            graph.blocks[block.index()].predecessors.push(entry);
+            graph.blocks[block.index()].body.assign(&[local, duplicate]);
+            graph.blocks[block.index()].control = Some(returned);
+        }
+        run_with_hash(&mut graph, crate::test_zone(), |_, _| 0);
+        for block in [left, right] {
+            assert_eq!(graph.block(block).body.len(), 1);
+            assert_eq!(graph.node(graph.block(block).body[0]).inputs, [b]);
+            assert_eq!(graph.control(block).inputs, [common]);
+        }
     }
 }
