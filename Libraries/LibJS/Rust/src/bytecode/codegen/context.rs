@@ -348,14 +348,6 @@ impl<'t> Generator<'t> {
         }
     }
 
-    pub(super) fn emit_jump_if(&mut self, condition: Operand, true_target: Label, false_target: Label) {
-        self.put(op::JumpIf {
-            condition,
-            true_target,
-            false_target,
-        });
-    }
-
     // --- Cache index allocation ---
 
     next_shared_cache_method!(next_property_lookup_cache, property_lookup);

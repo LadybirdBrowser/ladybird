@@ -577,12 +577,8 @@ pub(super) fn emit_dispose_resources(
             generator.emit_mov(awaited.value, undefined);
 
             let step_block = generator.new_label();
-            let await_block = generator.new_label();
-            let continuation_block = generator.new_label();
             let done_block = generator.new_label();
-            generator.put(op::Jump { target: step_block });
-
-            generator.bind_reachable_label(step_block);
+            generator.bind_label(step_block);
             generator.put(op::AsyncDisposeResourcesStep {
                 done,
                 awaited_value,
@@ -592,19 +588,11 @@ pub(super) fn emit_dispose_resources(
                 await_completion_type: awaited.completion_type,
                 await_completion_value: awaited.value,
             });
-            generator.emit_jump_if(done, done_block, await_block);
-
-            generator.bind_reachable_label(await_block);
-            generator.put(op::Await {
-                continuation_label: continuation_block,
-                argument: awaited_value,
-            });
-
-            generator.bind_reachable_label(continuation_block);
-            awaited.receive(generator);
+            generator.jump_if(done, done_block);
+            generate_await_completion(generator, awaited_value, awaited);
             generator.put(op::Jump { target: step_block });
 
-            generator.bind_reachable_label(done_block);
+            generator.bind_label(done_block);
         }
     }
 }
