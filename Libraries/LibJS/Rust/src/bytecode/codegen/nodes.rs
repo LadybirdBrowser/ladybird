@@ -117,8 +117,7 @@ impl ClassData<'_> {
 /// The key of a class element.
 #[derive(Clone, Copy)]
 pub(super) enum ClassElementKey {
-    Name(Name),
-    Literal(NodeId),
+    Fixed(NodeId),
     Private(Name),
     Computed(NodeId),
 }
@@ -127,9 +126,8 @@ impl ClassElementKey {
     /// Computed keys get their names when the class is evaluated.
     pub(super) fn identifier(self, tree: &SyntaxTree<'_>) -> Option<Utf16String> {
         match self {
-            Self::Name(name) => Some(tree.name_text(name).into()),
             Self::Private(name) => Some(tree.private_name_text(name)),
-            Self::Literal(key) => Some(match tree.pattern_key_text(key) {
+            Self::Fixed(key) => Some(match tree.fixed_key_text(key) {
                 StringLiteralText::Source(text) => text.into(),
                 StringLiteralText::Processed(text) => text,
             }),
@@ -349,8 +347,8 @@ impl SyntaxTree<'_> {
         }
     }
 
-    /// The text of the key of a property of a pattern, which refers to no binding.
-    pub(super) fn pattern_key_text(&self, key: NodeId) -> StringLiteralText<'_> {
+    /// The text of a non-computed property key. An identifier here refers to no binding.
+    pub(super) fn fixed_key_text(&self, key: NodeId) -> StringLiteralText<'_> {
         match self.node_tag(key) {
             tag::IDENT | tag::IDENT_KEY => StringLiteralText::Source(self.name_text(Name(self.node_a(key)))),
             tag::STR | tag::STR_KEY => self.string_literal_text(key),
@@ -391,9 +389,8 @@ impl SyntaxTree<'_> {
             return ClassElementKey::Computed(self.skip_parens(key));
         }
         match self.node_tag(key) {
-            tag::IDENT | tag::IDENT_KEY => ClassElementKey::Name(Name(self.node_a(key))),
             tag::PRIVATE_NAME => ClassElementKey::Private(Name(self.node_a(key))),
-            _ => ClassElementKey::Literal(key),
+            _ => ClassElementKey::Fixed(key),
         }
     }
 

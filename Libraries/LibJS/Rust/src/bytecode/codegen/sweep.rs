@@ -561,7 +561,7 @@ impl Generator<'_> {
             self.value_of_function_with_text_name(function_row, None, Some(object));
             return;
         }
-        let text = tree.pattern_key_text(key);
+        let text = tree.fixed_key_text(key);
         let name = match method_tag {
             tag::GETTER | tag::SETTER => {
                 let mut prefixed = crate::utf16::Utf16StringBuilder::new();
@@ -641,7 +641,7 @@ impl Generator<'_> {
             }
             tag::STR_KEY if next == tag::PROPERTY && is_proto_key(tree, mark_node) => None,
             tag::STR_KEY | tag::NUM_KEY if next == tag::PROPERTY => {
-                let text = tree.pattern_key_text(mark_node);
+                let text = tree.fixed_key_text(mark_node);
                 Some(self.intern_identifier_text(text.view()))
             }
             _ => None,

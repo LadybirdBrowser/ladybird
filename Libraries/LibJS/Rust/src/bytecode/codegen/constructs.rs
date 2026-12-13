@@ -1700,7 +1700,7 @@ impl Generator<'_> {
                 }
                 _ => {
                     let key = NodeId(tree.node_a(item));
-                    let text = tree.pattern_key_text(key);
+                    let text = tree.fixed_key_text(key);
                     element = NodeId(tree.node_b(item));
                     // NB: The mark of a BigInt key has nothing to go by here.
                     element_first_row = key.index() + 1 + usize::from(tree.node_tag(key) == tag::BIGINT);
