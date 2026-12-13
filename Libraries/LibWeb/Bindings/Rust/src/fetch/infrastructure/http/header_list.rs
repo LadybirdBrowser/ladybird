@@ -9,6 +9,9 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
+use libhttp_rust::header::Header;
+use libhttp_rust::header_list::HeaderList;
+
 unsafe extern "C" {
     fn web_fetch_header_list_create() -> *mut c_void;
     fn web_fetch_header_list_unref(header_list: *mut c_void);
@@ -153,6 +156,16 @@ impl CppHeaderList {
         unsafe {
             web_fetch_header_list_for_each(self.as_ptr(), (&raw mut callback).cast(), trampoline::<F>);
         }
+    }
+
+    /// A copy of the header list.
+    pub(crate) fn to_header_list(&self) -> HeaderList {
+        let mut header_list = HeaderList::new();
+        self.for_each(|name, value| {
+            header_list.append_with_normalized_name(Header::new(name, value));
+            true
+        });
+        header_list
     }
 
     /// https://fetch.spec.whatwg.org/#concept-header-list-sort-and-combine

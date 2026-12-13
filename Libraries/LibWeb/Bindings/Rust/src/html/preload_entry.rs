@@ -31,6 +31,8 @@ unsafe extern "C" {
     fn web_html_preload_entry_take_and_call_on_response_available(entry: *mut c_void, response: *mut c_void);
     fn web_html_preload_entry_cancelled(entry: *mut c_void) -> bool;
     fn web_html_preload_entry_cancel(entry: *mut c_void);
+    fn web_html_preload_entry_set_is_speculative(entry: *mut c_void);
+    fn web_html_has_preloaded_resource(document: *mut c_void, key: *mut c_void) -> bool;
     fn web_html_set_preloaded_resource(document: *mut c_void, key: *mut c_void, entry: *mut c_void);
 }
 
@@ -105,6 +107,18 @@ impl CppPreloadEntry {
         // SAFETY: The entry is live.
         unsafe { web_html_preload_entry_cancel(self.0.as_ptr()) };
     }
+
+    /// Marks this entry as one that offers a speculative fetch's response to the normal parser's fetch.
+    pub(crate) fn set_is_speculative(&self) {
+        // SAFETY: The entry is live.
+        unsafe { web_html_preload_entry_set_is_speculative(self.0.as_ptr()) };
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
+pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &CppPreloadKey) -> bool {
+    // SAFETY: The document is live, and the key is lent for the call.
+    unsafe { web_html_has_preloaded_resource(document.as_ptr(), key.0.as_ptr()) }
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources

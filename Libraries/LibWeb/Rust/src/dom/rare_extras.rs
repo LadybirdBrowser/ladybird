@@ -14,9 +14,10 @@
 //! (see html/popover.rs), the open dialogs lists of documents (see html/dialog.rs), the top layers of documents (see
 //! top_layer.rs), the lists of pending fullscreen events of documents (see fullscreen.rs), and the constraint
 //! validation state of submittable elements (see html/constraint_validation.rs), the DOMTokenLists of the reflected
-//! IDL attributes of elements (see html/reflected_token_lists.rs), and the state of SVG script elements and the scripts
-//! that documents are going to execute (see html/script.rs). Most nodes have none of these, so a node spends no
-//! more than the one pointer of its rare data on them.
+//! IDL attributes of elements (see html/reflected_token_lists.rs), the state of SVG script elements and the scripts
+//! that documents are going to execute (see html/script.rs), and the lists of speculative fetch URLs of documents (see
+//! html/speculative_html_parser.rs). Most nodes have none of these, so a node spends no more than the one pointer of
+//! its rare data on them.
 //!
 //! Only Rust reads and writes the extras, and frees them as C++ destroys the rare data, which happens as the node is
 //! destroyed, never in a finalizer.
@@ -50,6 +51,7 @@ use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
 use crate::html::script::DocumentScriptsField;
 use crate::html::script::SvgScriptCoreField;
+use crate::html::speculative_html_parser::SpeculativeFetchUrlsField;
 use crate::stage::MainThread;
 use crate::svg::animation::SmilField;
 use crate::svg::reflected_objects::ReflectedObjectsField;
@@ -127,6 +129,8 @@ pub(crate) struct RarerExtras {
     pub(crate) document_scripts: DocumentScriptsField,
     /// The autofocus candidates of a document, and whether its focused container was focused itself.
     pub(crate) document_focus: DocumentFocusField,
+    /// The list of speculative fetch URLs of a document.
+    pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
 }
 
 impl RareExtras {

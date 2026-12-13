@@ -43,7 +43,6 @@ OnFetchScriptComplete create_on_fetch_script_complete(GC::Heap& heap, Callable&&
 // NB: The Rust bindings fetch scripts, and keep the module maps, in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs
 //     and Libraries/LibWeb/Bindings/Rust/src/html/module_map.rs.
 Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, EnvironmentSettingsObject& settings_object);
-void set_up_module_script_request(Fetch::Infrastructure::Request&, ScriptFetchOptions const&);
 void fetch_classic_script(URL::URL const&, EnvironmentSettingsObject& settings_object, ScriptFetchOptions options, CORSSettingAttribute cors_setting, Utf16String const& character_encoding, OnFetchScriptComplete on_complete);
 WEB_API void fetch_classic_worker_script(URL::URL const&, FetchClient const& fetch_client, Fetch::Infrastructure::Request::Destination, EnvironmentSettingsObject& settings_object, PerformTheFetchHook, OnFetchScriptComplete);
 WebIDL::ExceptionOr<GC::Ref<ClassicScript>> fetch_a_classic_worker_imported_script(URL::URL const&, HTML::EnvironmentSettingsObject&, PerformTheFetchHook = nullptr);

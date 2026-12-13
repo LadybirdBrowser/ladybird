@@ -411,7 +411,7 @@ fn set_up_the_classic_script_request(request: &CppRequest, options: &ScriptFetch
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-module-script-request
-fn set_up_the_module_script_request(request: &CppRequest, options: &ScriptFetchOptions) {
+pub(crate) fn set_up_the_module_script_request(request: &CppRequest, options: &ScriptFetchOptions) {
     // Set request's cryptographic nonce metadata to options's cryptographic nonce, its integrity metadata to options's
     // integrity metadata, its parser metadata to options's parser metadata, its credentials mode to options's credentials
     // mode, its referrer policy to options's referrer policy, its render-blocking to options's render-blocking, and its
@@ -423,19 +423,6 @@ fn set_up_the_module_script_request(request: &CppRequest, options: &ScriptFetchO
     request.set_referrer_policy(options.referrer_policy as u8);
     request.set_render_blocking(options.render_blocking);
     request.set_priority(options.fetch_priority as u8);
-}
-
-/// Sets up the module script request, which C++ hands over a reference to.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-module-script-request
-///
-/// # Safety
-///
-/// `request` must be a request that the caller hands over a reference to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_set_up_the_module_script_request(request: *mut c_void, options: ScriptFetchOptions) {
-    // SAFETY: Guaranteed by the caller.
-    let request = unsafe { CppRequest::adopt(request) };
-    set_up_the_module_script_request(&request, &options);
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#get-the-descendant-script-fetch-options
