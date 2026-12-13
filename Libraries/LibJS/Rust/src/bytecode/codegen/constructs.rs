@@ -235,11 +235,7 @@ impl Generator<'_> {
 
         let mut has_private_environment = false;
         for element in data.elements_without_constructor() {
-            let key = match tree.class_element(element) {
-                ClassElementData::Method { key, .. } | ClassElementData::Field { key, .. } => key,
-                ClassElementData::StaticInitializer { .. } => continue,
-            };
-            if let ClassElementKey::Private(name) = key {
+            if let Some(ClassElementKey::Private(name)) = tree.class_element(element).key() {
                 if !has_private_environment {
                     self.enter_class_private_environment();
                     has_private_environment = true;
@@ -258,11 +254,7 @@ impl Generator<'_> {
                 continue;
             }
             let element_data = tree.class_element(element);
-            let key = match element_data {
-                ClassElementData::Method { key, .. } | ClassElementData::Field { key, .. } => Some(key),
-                ClassElementData::StaticInitializer { .. } => None,
-            };
-            if let Some(ClassElementKey::Computed(expression)) = key {
+            if let Some(ClassElementKey::Computed(expression)) = element_data.key() {
                 let value = self.sweep_value(first_element_row, expression)?;
                 let operand = emit_to_primitive_property_key(self, value);
                 if let ClassElementData::Method { is_static: true, .. } = element_data {
@@ -270,7 +262,7 @@ impl Generator<'_> {
                 }
                 element_keys.push(operand);
             }
-            class_elements.push(self.pending_class_element(element_data, key));
+            class_elements.push(self.pending_class_element(element_data));
         }
 
         let constructor_row = match data.constructor {
@@ -386,12 +378,9 @@ impl Generator<'_> {
     }
 
     /// What `NewClass` has to know of an element of a class.
-    fn pending_class_element(
-        &mut self,
-        element: ClassElementData,
-        key: Option<ClassElementKey>,
-    ) -> PendingClassElement {
+    fn pending_class_element(&mut self, element: ClassElementData) -> PendingClassElement {
         let tree = self.tree;
+        let key = element.key();
         let identifier = key.and_then(|key| key.identifier(tree));
         let is_private = matches!(key, Some(ClassElementKey::Private(_)));
         match element {
