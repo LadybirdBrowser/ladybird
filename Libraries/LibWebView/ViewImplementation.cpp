@@ -6640,17 +6640,32 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     });
 }
 
-void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, Optional<u64> text_fragment_generation_id)
+void ViewImplementation::did_request_link_context_menu(Badge<WebContentPage>, WebContentPage& requesting_page, Gfx::IntPoint content_position, Web::HTML::PreparedNavigationDescriptor navigation, Optional<u64> text_fragment_generation_id)
 {
     request_text_fragment_url(text_fragment_generation_id);
     prepare_inspect_element(content_position);
-    ++m_context_menu_request_id;
+
+    auto request_id = ++m_context_menu_request_id;
 
     ContextMenuRequest request;
     request.kind = ContextMenuKind::Link;
     request.link_navigation = move(navigation);
     request.makes_link_to_highlight = text_fragment_generation_id.has_value();
-    send_context_menu_request(move(request), content_position);
+    // NB: Extensions see the text that is selected in a link too, while the menu of the link itself does not offer it.
+    //     The menu waits for it only if an extension may show an item for it, and only from the page that asked for the
+    //     menu, which holds the link.
+    if (!ExtensionMenus::shows_selection_items(*this) || &focused_navigable_host() != &requesting_page) {
+        send_context_menu_request(move(request), content_position);
+        return;
+    }
+    auto open_menu = [weak_this = make_weak_ptr(), request_id, request = move(request), content_position, selection_page = requesting_page.id()](Optional<String> selected_text) mutable {
+        if (!weak_this || request_id != weak_this->m_context_menu_request_id)
+            return;
+        weak_this->send_context_menu_request(move(request), content_position, selected_text, selection_page);
+    };
+    selected_text_with_whitespace_collapsed()
+        ->when_resolved([open_menu](auto& selected_text) mutable { open_menu(selected_text); })
+        .when_rejected([open_menu](auto&) mutable { open_menu({}); });
 }
 
 void ViewImplementation::download_url(URL::URL const& url, PromptForPath prompt_for_path, Optional<String> const& image_mime_type)
