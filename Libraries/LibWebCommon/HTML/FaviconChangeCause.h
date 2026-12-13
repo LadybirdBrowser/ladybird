@@ -12,7 +12,7 @@ namespace Web::HTML {
 
 enum class FaviconChangeCause : u8 {
     Page,
-    ColorScheme,
+    MediaQuery,
 };
 
 }

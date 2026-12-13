@@ -5112,6 +5112,8 @@ void Document::evaluate_media_queries_and_report_changes()
     m_needs_media_query_list_evaluation = false;
 
     if (evaluate_media_query_lists) {
+        update_favicon(HTML::FaviconChangeCause::MediaQuery);
+
         // NOTE: Not in the spec, but we take this opportunity to prune null WeakPtrs.
         m_media_query_lists.remove_all_matching([](auto& it) {
             return !it;
@@ -5443,85 +5445,69 @@ void Document::set_page_showing(bool page_showing)
         page_showing);
 }
 
-void Document::check_favicon_after_loading_link_resource()
+static GC::Ptr<HTML::HTMLLinkElement> select_favicon(Document& document)
 {
     // https://html.spec.whatwg.org/multipage/links.html#rel-icon
     // NOTE: firefox also load favicons outside the head tag, which is against spec (see table 4.6.7)
-    auto* head_element = head();
-    if (!head_element)
-        return;
-
-    auto favicon_link_elements = HTMLCollection::create(*head_element, HTMLCollection::Scope::Descendants, GC::create_function(GC::Heap::the(), [](Element const& element) {
-        if (auto const* link_element = as_if<HTML::HTMLLinkElement>(element))
-            return link_element->has_loaded_icon();
-        return false; }), HTMLCollection::AttributeInvalidationType::None);
-
-    if (favicon_link_elements->length() == 0) {
-        dbgln_if(SPAM_DEBUG, "No favicon found to be used");
-        return;
-    }
+    auto* head = document.head();
+    if (!head)
+        return nullptr;
 
     // If multiple icons are provided, the user agent must select the most appropriate icon according to the type,
     // media, and sizes attributes. If there are multiple equally appropriate icons, user agents must use the last one
     // declared in tree order at the time that the user agent collected the list of icons.
-    Optional<HTML::HTMLLinkElement::LoadedFavicon const&> largest_icon;
-
-    for (auto i = favicon_link_elements->length(); i-- > 0;) {
-        auto* link_element = static_cast<HTML::HTMLLinkElement*>(favicon_link_elements->item(i));
-        if (link_element == m_active_element.ptr())
-            return;
-
-        // If the user agent tries to use an icon but that icon is determined, upon closer examination, to in fact be
-        // inappropriate (e.g. because it uses an unsupported format), then the user agent must try the
-        // next-most-appropriate icon as determined by the attributes.
-        if (auto icon = link_element->associated_favicon(); icon.has_value()) {
-            if (!largest_icon.has_value() || icon->bitmap->size().area() > largest_icon->bitmap->size().area()) {
-                m_active_favicon = link_element;
-                largest_icon = icon;
-            }
-        }
-    }
-
-    if (largest_icon.has_value()) {
-        as<HTML::HTMLLinkElement>(*m_active_favicon).update_svg_icon_for_color_scheme();
-        if (auto navigable = this->navigable(); navigable && navigable->is_traversable())
-            navigable->page().client().page_did_change_favicon(id(), largest_icon->url, *largest_icon->bitmap, HTML::FaviconChangeCause::Page);
-    } else {
-        dbgln_if(SPAM_DEBUG, "No favicon found to be used");
-    }
+    GC::Ptr<HTML::HTMLLinkElement> selected;
+    head->for_each_in_subtree_of_type<HTML::HTMLLinkElement>([&](auto& link) {
+        if (!link.has_loaded_icon())
+            return TraversalDecision::Continue;
+        auto media = link.media();
+        if (!media.is_empty() && !CSS::RustMediaList::parse(media).evaluate(document))
+            return TraversalDecision::Continue;
+        if (!selected || link.associated_favicon()->bitmap->size().area() >= selected->associated_favicon()->bitmap->size().area())
+            selected = link;
+        return TraversalDecision::Continue;
+    });
+    return selected;
 }
 
-void Document::set_fallback_svg_favicon(HTML::DecodedImageData& image, URL::URL icon_url, CSS::PreferredColorScheme color_scheme)
+void Document::set_fallback_svg_favicon(HTML::DecodedImageData& image, NonnullRefPtr<Gfx::Bitmap const> bitmap, URL::URL icon_url, CSS::PreferredColorScheme color_scheme)
 {
-    m_fallback_svg_favicon = FallbackSVGFavicon { image, move(icon_url), color_scheme };
+    m_fallback_svg_favicon = FallbackSVGFavicon { image, move(bitmap), move(icon_url), color_scheme };
 }
 
-void Document::update_svg_favicon_for_color_scheme()
+void Document::update_favicon(HTML::FaviconChangeCause cause)
 {
     auto navigable = this->navigable();
     if (!navigable || !navigable->is_traversable())
         return;
 
-    if (m_active_favicon) {
-        auto* link_element = as_if<HTML::HTMLLinkElement>(*m_active_favicon);
-        if (!link_element || &link_element->document() != this || !link_element->update_svg_icon_for_color_scheme())
+    auto link = select_favicon(*this);
+    bool changed = link.ptr() != m_active_favicon.ptr();
+    m_active_favicon = link;
+    if (link) {
+        if (!link->update_svg_icon_for_color_scheme() && !changed && cause == HTML::FaviconChangeCause::MediaQuery)
             return;
-        auto const& favicon = *link_element->associated_favicon();
-        navigable->page().client().page_did_change_favicon(id(), favicon.url, *favicon.bitmap, HTML::FaviconChangeCause::ColorScheme);
+        auto const& favicon = *link->associated_favicon();
+        navigable->page().client().page_did_change_favicon(id(), favicon.url, *favicon.bitmap, cause);
         return;
     }
 
-    if (!m_fallback_svg_favicon.has_value())
+    if (!m_fallback_svg_favicon.has_value()) {
+        if (changed)
+            navigable->page().client().page_did_change_favicon(id(), {}, {}, cause);
         return;
+    }
     auto& fallback = *m_fallback_svg_favicon;
     auto color_scheme = page().preferred_color_scheme();
-    if (fallback.color_scheme == color_scheme)
-        return;
-    auto bitmap = HTML::HTMLLinkElement::rasterize_svg_favicon(*fallback.image, color_scheme);
-    if (!bitmap)
-        return;
-    fallback.color_scheme = color_scheme;
-    navigable->page().client().page_did_change_favicon(id(), fallback.url, *bitmap, HTML::FaviconChangeCause::ColorScheme);
+    if (fallback.color_scheme != color_scheme) {
+        if (auto bitmap = HTML::HTMLLinkElement::rasterize_svg_favicon(*fallback.image, color_scheme)) {
+            fallback.bitmap = bitmap.release_nonnull();
+            fallback.color_scheme = color_scheme;
+            changed = true;
+        }
+    }
+    if (changed)
+        navigable->page().client().page_did_change_favicon(id(), fallback.url, *fallback.bitmap, cause);
 }
 
 void Document::set_window(HTML::Window& window)

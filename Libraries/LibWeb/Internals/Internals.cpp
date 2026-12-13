@@ -4162,6 +4162,11 @@ WebIDL::UnsignedLongLong Internals::task_queue_length()
     return HTML::main_thread_event_loop().task_queue().size_slow();
 }
 
+GC::Ptr<DOM::Node> Internals::active_favicon()
+{
+    return window().associated_document().active_favicon();
+}
+
 Utf16String Internals::canvas_color_scheme()
 {
     auto& document = window().associated_document();

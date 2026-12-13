@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        function icon(color, media) {
+            const link = document.createElement("link");
+            link.rel = "icon";
+            link.type = "image/svg+xml";
+            link.media = media;
+            const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="${color}"/></svg>`;
+            link.href = URL.createObjectURL(new Blob([svg], { type: link.type }));
+            return link;
+        }
+
+        internals.setPreferredColorScheme("dark");
+        try {
+            const dark = icon("orange", "(prefers-color-scheme: dark)");
+            const light = icon("blue", "(prefers-color-scheme: light)");
+            document.head.append(dark);
+            println(`dark: ${await waitForCondition(() => internals.activeFavicon() === dark)}`);
+            internals.setPreferredColorScheme("light");
+            dark.before(light);
+            println(`light: ${await waitForCondition(() => internals.activeFavicon() === light)}`);
+            internals.setPreferredColorScheme("dark");
+            println(`dark again: ${internals.activeFavicon() === dark}`);
+            const last = icon("green", "all");
+            document.head.append(last);
+            println(`last matching icon: ${await waitForCondition(() => internals.activeFavicon() === last)}`);
+            last.href = URL.createObjectURL(new Blob(["invalid"], { type: last.type }));
+            println(`after failed decode: ${await waitForCondition(() => internals.activeFavicon() === dark)}`);
+        } finally {
+            internals.setPreferredColorScheme("auto");
+        }
+    });
+</script>

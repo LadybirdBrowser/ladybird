@@ -30,6 +30,7 @@
 #include <LibGC/Weak.h>
 #include <LibGC/WeakHashMap.h>
 #include <LibGC/WeakHashSet.h>
+#include <LibGfx/Bitmap.h>
 #include <LibGfx/Point.h>
 #include <LibHTTP/Cache/CacheMode.h>
 #include <LibURL/Origin.h>
@@ -76,6 +77,7 @@
 #include <LibWebCommon/Fullscreen/FullscreenRequestType.h>
 #include <LibWebCommon/HTML/CrossOrigin/OpenerPolicy.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
+#include <LibWebCommon/HTML/FaviconChangeCause.h>
 #include <LibWebCommon/HTML/FocusTrigger.h>
 #include <LibWebCommon/HTML/RegistrableDomainSuffix.h>
 #include <LibWebCommon/HTML/SandboxingFlagSet.h>
@@ -1114,11 +1116,11 @@ public:
     // root set; the layout node arena keeps the escape bit next to those roots.
     void record_partial_relayout_escape(PartialRelayoutEscapeReason);
 
+    GC::Ptr<Node> active_favicon() const { return m_active_favicon; }
     bool has_active_favicon() const { return !!m_active_favicon; }
-    void check_favicon_after_loading_link_resource();
-    void set_fallback_svg_favicon(HTML::DecodedImageData&, URL::URL icon_url, CSS::PreferredColorScheme);
+    void update_favicon(HTML::FaviconChangeCause);
+    void set_fallback_svg_favicon(HTML::DecodedImageData&, NonnullRefPtr<Gfx::Bitmap const>, URL::URL icon_url, CSS::PreferredColorScheme);
     void clear_fallback_svg_favicon() { m_fallback_svg_favicon.clear(); }
-    void update_svg_favicon_for_color_scheme();
 
     // https://html.spec.whatwg.org/multipage/dom.html#is-initial-about:blank
     bool is_initial_about_blank() const { return has_loading_flag(RustFFI::DocumentLoadingFlag::IsInitialAboutBlank); }
@@ -1920,6 +1922,7 @@ private:
     GC::Ptr<Node> m_active_favicon;
     struct FallbackSVGFavicon {
         GC::Ref<HTML::DecodedImageData> image;
+        NonnullRefPtr<Gfx::Bitmap const> bitmap;
         URL::URL url;
         CSS::PreferredColorScheme color_scheme;
     };
