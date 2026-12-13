@@ -1,0 +1,4 @@
+not required: valueMissing=false
+required: valueMissing=true checkValidity=false
+required with a file: valueMissing=false checkValidity=true
+text: valueMissing=true

@@ -17,6 +17,7 @@ use crate::dom::clone::Cloning;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
+use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
 use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
 use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
@@ -722,9 +723,19 @@ pub(crate) fn is_mutable(main_thread: &MainThread<'_>, input: NodeRef, facts: u3
         && !(facts & INPUT_FACT_READONLY_APPLIES != 0 && has_attribute(as_element(main_thread, input), "readonly"))
 }
 
+/// https://html.spec.whatwg.org/multipage/input.html#file-upload-state-(type%3Dfile)%3Asuffering-from-being-missing
+/// Whether `input`, in the File Upload state, is suffering from being missing.
+pub(crate) fn file_upload_suffering_from_being_missing(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    // If the element is required and the list of selected files is empty, then the element is suffering from being
+    // missing.
+    type_state(input) == INPUT_TYPE_STATE_FILE_UPLOAD
+        && has_attribute(as_element(main_thread, input), "required")
+        && hooks::selected_file_count(main_thread, input) == 0
+}
+
 /// What `input` is suffering from among being missing, being too long and being too short, as the VALIDITY_* bits of
-/// html/constraint_validation.rs, but for being missing in the File Upload state, which C++ works out from the selected
-/// files it keeps.
+/// html/constraint_validation.rs, but for being missing in the File Upload state, see
+/// [`file_upload_suffering_from_being_missing`].
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#definitions
 pub(crate) fn validity_flags(main_thread: &MainThread<'_>, input: NodeRef, wanted: u16) -> u16 {
     let type_state = type_state(input);

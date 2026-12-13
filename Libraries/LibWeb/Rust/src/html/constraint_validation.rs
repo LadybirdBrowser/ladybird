@@ -8,7 +8,7 @@
 //! https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constraints
 //!
 //! An element keeps its custom validity error message, and a form-associated custom element its validity flags and its
-//! validation message, in its rarer extras. Input and textarea elements work out what they are suffering from in C++,
+//! validation message, in its rarer extras. Input elements work out whether they suffer from a pattern mismatch in C++,
 //! which the steps here reach through hooks::constraint_flags().
 
 use crate::dom::dispatch::{EVENT_INIT_CANCELABLE, INVALID, fire_an_event};
@@ -174,8 +174,11 @@ pub(crate) fn validity_flags(main_thread: &mut MainThread<'_>, element: NodeRef,
             // NB: libweb_rust works out the constraints of the value and checkedness of the element, which are cheap,
             //     before C++ works out the rest.
             let mut flags = input_state::validity_flags(main_thread, element, wanted);
-            if !(stop_at_first && flags != 0) && wanted & VALIDITY_VALUE_MISSING != 0 {
-                flags |= hooks::constraint_flags(main_thread, element, VALIDITY_VALUE_MISSING);
+            if !(stop_at_first && flags != 0)
+                && wanted & VALIDITY_VALUE_MISSING != 0
+                && input_state::file_upload_suffering_from_being_missing(main_thread, element)
+            {
+                flags |= VALIDITY_VALUE_MISSING;
             }
             if !(stop_at_first && flags != 0)
                 && wanted & VALIDITY_TYPE_MISMATCH != 0

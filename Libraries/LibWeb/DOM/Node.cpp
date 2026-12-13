@@ -3440,17 +3440,9 @@ public:
 
     static u16 constraint_flags(Node* element, u16 wanted)
     {
-        u16 flags = 0;
-        auto add = [&](u16 flag, auto suffering) {
-            if ((wanted & RustFFI::VALIDITY_STOP_AT_FIRST) && flags)
-                return;
-            if ((wanted & flag) && suffering())
-                flags |= flag;
-        };
-        auto& input = as<HTML::HTMLInputElement>(*element);
-        add(RustFFI::VALIDITY_VALUE_MISSING, [&] { return input.suffering_from_being_missing(); });
-        add(RustFFI::VALIDITY_PATTERN_MISMATCH, [&] { return input.suffering_from_a_pattern_mismatch(); });
-        return flags;
+        if ((wanted & RustFFI::VALIDITY_PATTERN_MISMATCH) && as<HTML::HTMLInputElement>(*element).suffering_from_a_pattern_mismatch())
+            return RustFFI::VALIDITY_PATTERN_MISMATCH;
+        return 0;
     }
 
     static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
