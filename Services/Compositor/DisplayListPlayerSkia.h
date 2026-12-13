@@ -8,11 +8,9 @@
 
 #include <AK/Function.h>
 #include <AK/Noncopyable.h>
-#include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
-#include <AK/Vector.h>
 #include <Compositor/DrawnResources.h>
 #include <Compositor/Forward.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
@@ -79,7 +77,7 @@ public:
 private:
     struct PainterCallbacks;
 
-    Gfx::PaintingSurface& surface() const;
+    Gfx::PaintingSurface& surface() const { return *m_surface; }
     Gfx::Font const& font(Compositing::FontResourceId id) const { return m_resources.fonts.font(id); }
     Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_resources.image_frames->image_frame(id); }
     DisplayListRasterCache& raster_cache() const { return m_resources.raster_cache; }
@@ -151,14 +149,15 @@ private:
 
     PainterResources const& m_resources;
     PainterOptions m_options;
-
-    // The surface painted into last, which a tile or vector image raster stacks on top of the target.
-    Vector<NonnullRefPtr<Gfx::PaintingSurface>, 4> m_surfaces;
+    NonnullRefPtr<Gfx::PaintingSurface> m_surface;
     ReadonlyBytes m_current_command_payload;
 
-    // The tile and vector image rasters the painter replays into, which hold Skia objects.
-    struct RasterState;
-    NonnullOwnPtr<RasterState> m_raster_state;
+    // How many levels the save stack of the canvas had as the painting began. A fill at that level passed through no
+    // clip but the one that the painting began with.
+    int m_save_count_of_canvas_at_start { 0 };
+    // Whole pixels of the surface under an opaque fill, where text can be drawn with LCD antialiasing. Empty until the
+    // painting draws such a fill.
+    Gfx::IntRect m_opaque_text_background;
 };
 
 }
