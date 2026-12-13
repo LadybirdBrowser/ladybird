@@ -1048,6 +1048,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_cond(condition_code(condition), target);
     }
 
+    fn branch32_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label) {
+        self.load_store(MemOp::LdrW, ADDRESS_SCRATCH.0, address);
+        self.assembler.cmp(W32, ADDRESS_SCRATCH, rhs);
+        self.assembler.b_cond(condition_code(condition), target);
+    }
+
     fn branch64_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label) {
         self.load_store(MemOp::LdrX, ADDRESS_SCRATCH.0, address);
         self.assembler.cmp(W64, ADDRESS_SCRATCH, rhs);

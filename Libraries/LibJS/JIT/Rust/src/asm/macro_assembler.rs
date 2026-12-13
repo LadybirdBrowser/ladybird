@@ -286,6 +286,8 @@ pub trait PortableMacroAssembler: Sized {
     fn branch_test8_memory(&mut self, condition: Condition, address: &Address, target: Label);
     /// Compares the 16-bit value at `address`, zero-extended, with `imm`.
     fn branch16_memory_imm(&mut self, condition: Condition, address: &Address, imm: u16, target: Label);
+    /// Compares the 32-bit value at `address` with `rhs`.
+    fn branch32_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label);
     /// Compares the 64-bit value at `address` with `rhs`.
     fn branch64_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label);
     /// Compares the 64-bit value at `address` with `imm`.
