@@ -1140,7 +1140,6 @@ pub struct ScriptDeclarations {
     pub var_names: Vec<ak::Utf16FlyString>,
     /// The last declaration of each function name, in source order.
     pub functions_to_initialize: Vec<SharedFunctionDescription>,
-    pub var_scoped_names: Vec<ak::Utf16FlyString>,
     pub annex_b_candidate_names: Vec<ak::Utf16FlyString>,
     pub lexical_bindings: Vec<LexicalBinding>,
 }
@@ -1150,7 +1149,6 @@ impl ScriptDeclarations {
         // NB: The names are interned, so only the records that refer to them count.
         size_of::<Self>()
             + size_of_val(&*self.var_names)
-            + size_of_val(&*self.var_scoped_names)
             + size_of_val(&*self.annex_b_candidate_names)
             + self.functions_to_initialize.len()
                 * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>())
@@ -1164,15 +1162,10 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
 
     let scope = program_scope(tree);
 
-    // Var names include the top-level function declarations, which var-scoped names leave out.
+    // The declaration instantiation algorithms skip declared function names when collecting variables.
     let mut var_names = Vec::new();
-    let mut var_scoped_names = Vec::new();
     for child in &scope.children {
-        collect_var_declared_names(child, &mut |name| {
-            let name = name.to_utf16_fly_string();
-            var_names.push(name.clone());
-            var_scoped_names.push(name);
-        });
+        collect_var_declared_names(child, &mut |name| var_names.push(name.to_utf16_fly_string()));
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
         {
@@ -1247,7 +1240,6 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     ScriptDeclarations {
         var_names,
         functions_to_initialize,
-        var_scoped_names,
         annex_b_candidate_names: scope
             .annexb_function_names()
             .iter()
