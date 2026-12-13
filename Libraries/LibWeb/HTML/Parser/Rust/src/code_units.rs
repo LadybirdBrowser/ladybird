@@ -84,6 +84,15 @@ impl Default for CodeUnits {
     }
 }
 
+impl From<Utf16View<'_>> for CodeUnits {
+    fn from(view: Utf16View<'_>) -> Self {
+        match view {
+            Utf16View::Latin1(code_units) => Self::Latin1(code_units.to_vec()),
+            Utf16View::Utf16(code_units) => Self::Utf16(code_units.to_vec()),
+        }
+    }
+}
+
 impl From<Vec<u8>> for CodeUnits {
     fn from(code_units: Vec<u8>) -> Self {
         Self::Latin1(code_units)

@@ -1043,7 +1043,7 @@ public:
 
     bool allow_focus() const;
 
-    void set_parser(Badge<HTML::HTMLParser>, HTML::HTMLParser&);
+    void set_parser(HTML::HTMLParser&);
     void detach_parser();
     GC::Ptr<HTML::HTMLParser> parser() const { return m_parser; }
     u64 parser_generation() const { return m_parser_generation; }

@@ -932,7 +932,7 @@ unsafe extern "C" {
     fn web_html_parser_insert_eof(parser: *mut c_void);
     fn web_html_parser_abort(parser: *mut c_void);
     fn web_html_parser_run_the_end_when_parsing_stops(parser: *mut c_void);
-    fn web_html_parser_the_end(parser: *mut c_void);
+    fn web_html_parser_the_end(document: *mut c_void, parser: *mut c_void);
     fn web_dom_document_open_window(
         exception: *mut HookException,
         document: *mut c_void,
@@ -1786,7 +1786,7 @@ pub(crate) fn close(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult
     }
 
     // SAFETY: The parser is live, as the stack keeps it, and the bindings run on the main thread.
-    unsafe { web_html_parser_the_end(parser) };
+    unsafe { web_html_parser_the_end(document_pointer, parser) };
     Ok(())
 }
 

@@ -28,7 +28,6 @@ use libweb_html_tokenizer::code_units::CodeUnits;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 
 use crate::dom::node_core::DocumentLoadingFlag;
-use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
 use crate::encoding_declaration_prescan::EncodingDeclarationScanResult;
 use crate::encoding_sniffing::DocumentFacts;
@@ -44,8 +43,9 @@ use crate::html::parser::HtmlParser;
 type Host = *mut c_void;
 
 unsafe extern "C" {
-    /// Creates the HTML parser of the document, which the C++ IncrementalDocumentParser keeps alive, and gives its state.
-    fn web_html_incremental_document_parser_create_html_parser(host: Host) -> NonNull<c_void>;
+    /// Creates the HTML parser of the document, which the C++ IncrementalDocumentParser keeps alive.
+    #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
+    fn web_html_incremental_document_parser_create_html_parser(host: Host) -> NonNull<HtmlParser>;
     /// Sets `*out_encoding` to the name of the document's encoding, if it has one, or else to nothing.
     fn web_html_incremental_document_parser_document_encoding(host: Host, out_encoding: &mut ak::Span<'static, u8>);
     fn web_html_incremental_document_parser_document_facts(
@@ -75,7 +75,7 @@ const NUMBER_OF_FIRST_SLICES: u32 = 6;
 
 pub struct IncrementalDocumentParser {
     host: Host,
-    /// The state of the HTML parser of the document, once there is one, which the host keeps alive.
+    /// The HTML parser of the document, once there is one, which the host keeps alive.
     parser: Cell<Option<NonNull<HtmlParser>>>,
 
     decoder: RefCell<Option<StreamingDecoder>>,
@@ -153,9 +153,8 @@ impl IncrementalDocumentParser {
     }
 
     fn ready_to_run_scripts(&self) -> bool {
-        // SAFETY: The parser keeps its document alive.
-        let document = unsafe { NodeRef::from_cell_unchecked(NonNull::from(self.html_parser().document())) };
-        document
+        self.html_parser()
+            .document()
             .document_core()
             .has_loading_flag(DocumentLoadingFlag::ReadyToRunScripts)
     }
@@ -181,7 +180,7 @@ impl IncrementalDocumentParser {
         // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence
         // is set along with its encoding.
         let parser = unsafe { web_html_incremental_document_parser_create_html_parser(self.host) };
-        self.parser.set(Some(parser.cast()));
+        self.parser.set(Some(parser));
         // NB: The parser keeps this alive through its host, see HtmlParser::set_owner().
         self.html_parser().set_owner(self);
 
