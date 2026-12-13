@@ -382,7 +382,7 @@ static void add_extension_items(QMenu& menu, u64 view_id, ContextMenuRequest con
         for (auto const& item : items)
             top_level_count += item.parent_id.has_value() ? 0 : 1;
         menu.addSeparator();
-        auto* top_level_menu = top_level_count > 1 ? menu.addMenu(qstring_from_ak_string(extension_menu.extension_name)) : &menu;
+        auto* top_level_menu = top_level_count > 1 ? menu.addMenu(escape_ampersands(qstring_from_ak_string(extension_menu.extension_name))) : &menu;
         HashMap<u64, QMenu*> submenus;
         for (auto const& item : items) {
             auto* target = item.parent_id.has_value() ? submenus.get(*item.parent_id).value_or(nullptr) : top_level_menu;
