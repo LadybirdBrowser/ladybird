@@ -9,6 +9,8 @@
 //! function is.
 
 use super::Codegen;
+use super::RegisterList;
+use super::slow_path_calls::slow_path_saved_registers;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
@@ -25,7 +27,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// the same string, like the interpreter's `string_compare`) or if their
     /// lengths differ, and short strings (whose ASCII bytes are in their
     /// storage word, so that equal ones have equal words) compare their
-    /// words. The others result in the empty value. Needs a temp.
+    /// words. The others result in the empty value for `StringsEqual`.
+    /// `StringEqualsValue` checks the second operand's tag and compares
+    /// contents out of line, keeping each literal comparison in one block.
     pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, check_rhs: bool) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let temp = self.temp(node, 0);
@@ -71,12 +75,45 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.branch64(Condition::Equal, temp, scratch, equal);
         self.masm.jump(not_equal);
 
-        for (label, result) in [(equal, value::TRUE), (not_equal, value::FALSE), (slow, value::EMPTY)] {
+        if check_rhs {
+            self.deferred_string_comparisons.push((node, slow, done));
+        } else {
+            self.masm.bind(slow);
+            self.masm.move_imm64(output, value::EMPTY);
+            self.masm.jump(done);
+        }
+        for (label, result) in [(equal, value::TRUE), (not_equal, value::FALSE)] {
             self.masm.bind(label);
             self.masm.move_imm64(output, result);
             self.masm.jump(done);
         }
         self.masm.bind(done);
+    }
+
+    /// Only two strings can get here. SameValue on them cannot run JavaScript or collect.
+    pub(super) fn emit_deferred_string_comparisons(&mut self) {
+        for (node, slow, done) in self.deferred_string_comparisons.take() {
+            self.annotate(super::CodeAnnotation::Deferred(node));
+            self.masm.bind(slow);
+            let output = self.output(node);
+            let saved = slow_path_saved_registers::<M>()
+                .without(output)
+                .iter()
+                .collect::<RegisterList<_>>();
+            self.emit_save_registers(&saved);
+            // Either input may be in an argument register.
+            let args = M::ARGUMENT_GPRS;
+            self.masm.move64(self.pinned.scratch, self.input(node, 1));
+            self.masm.move64(args[2], self.input(node, 0));
+            self.masm.move64(args[3], self.pinned.scratch);
+            self.masm.move64(args[0], self.pinned.vm);
+            self.masm.move_imm64(args[1], value::UNDEFINED);
+            let helper = (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs);
+            self.masm.call_absolute(helper);
+            self.emit_box_bool(output, M::RETURN_GPRS[0]);
+            self.emit_restore_registers(&saved, None);
+            self.masm.jump(done);
+        }
     }
 
     /// Loads the code unit at `index` (an int32 in bounds) of the string at
