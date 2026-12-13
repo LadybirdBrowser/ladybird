@@ -1,0 +1,90 @@
+// Makes menu items through both names of the API, and answers the commands of the test that framed this page.
+const lines = [];
+const report = line => lines.push(line);
+const describe = async promise => {
+    try {
+        return JSON.stringify(await promise);
+    } catch (error) {
+        return `error: ${error.message}`;
+    }
+};
+
+const onclick = name => () => parent.postMessage({ onclick: name }, "*");
+
+browser.menus.onClicked.addListener((info, tab) => {
+    parent.postMessage({ clicked: info, tabIsNumber: typeof tab?.id === "number" }, "*");
+});
+
+const commands = {
+    async create() {
+        report(`same API: ${browser.menus.onClicked === browser.contextMenus.onClicked}`);
+        report(`page: ${browser.menus.create({ id: "page", title: "Page item", onclick: onclick("page") })}`);
+        await new Promise(resolve =>
+            chrome.contextMenus.create({ id: "link", title: "Open %s", contexts: ["link", "selection"] }, resolve)
+        );
+        browser.menus.create({ id: "parent", title: "Parent", contexts: ["image"] });
+        browser.menus.create({ id: "child", parentId: "parent", title: "Child" });
+        browser.menus.create({ id: "box", type: "checkbox", title: "Box", contexts: ["selection"] });
+        report(`separator ID: ${typeof browser.menus.create({ type: "separator", contexts: ["selection"] })}`);
+        browser.menus.create({ id: "other", title: "Other site", documentUrlPatterns: ["https://other.example/*"] });
+        browser.menus.create({ id: "hidden", title: "Hidden", visible: false });
+        report(
+            `duplicate: ${await new Promise(resolve => chrome.contextMenus.create({ id: "page", title: "Again" }, () => resolve(chrome.runtime.lastError?.message)))}`
+        );
+        report(
+            `no title: ${await new Promise(resolve => chrome.contextMenus.create({ id: "untitled" }, () => resolve(chrome.runtime.lastError?.message)))}`
+        );
+        report(`update missing: ${await describe(browser.menus.update("missing", { title: "M" }))}`);
+        report(`getTargetElement: ${browser.menus.getTargetElement(1)}`);
+    },
+    async update() {
+        report(`update: ${await describe(browser.menus.update("page", { title: "Renamed", enabled: false }))}`);
+    },
+    async remove() {
+        report(`remove parent: ${await describe(browser.menus.remove("parent"))}`);
+        report(`update removed child: ${await describe(browser.menus.update("child", { title: "C" }))}`);
+    },
+    async generated() {
+        // NB: Each frame of this page makes an item without an ID, which all frames of the extension tell apart.
+        let error;
+        const id = await new Promise(resolve => {
+            const id = browser.menus.create({ title: "Generated", contexts: ["video"] }, () => {
+                error = chrome.runtime.lastError?.message;
+                resolve(id);
+            });
+        });
+        report(`generated: ${typeof id}, error: ${error}`);
+        return id;
+    },
+    async order() {
+        browser.menus.create({ id: "first", title: "First", contexts: ["audio"] });
+        browser.menus.create({ id: "second", title: "Second", contexts: ["audio"] });
+        report(`move first: ${await describe(browser.menus.update("first", { parentId: "second" }))}`);
+    },
+    async onclicks() {
+        // NB: The update is answered after the create, so its onclick is the one that stays.
+        browser.menus.create({ id: "callback", title: "Callback", contexts: ["audio"], onclick: onclick("A") });
+        report(`update onclick: ${await describe(browser.menus.update("callback", { onclick: onclick("B") }))}`);
+        report(
+            `failed update: ${await describe(browser.menus.update("callback", { type: "invalid", onclick: null }))}`
+        );
+        browser.menus.create({ id: "p2", title: "P2", contexts: ["audio"] });
+        browser.menus.create({ id: "c2", parentId: "p2", title: "C2", onclick: onclick("C2") });
+        report(`remove p2: ${await describe(browser.menus.remove("p2"))}`);
+        await new Promise(resolve =>
+            browser.menus.create({ id: "c2", title: "C2 again", contexts: ["audio"] }, resolve)
+        );
+    },
+    async removeAll() {
+        report(`removeAll: ${await describe(browser.contextMenus.removeAll())}`);
+    },
+};
+
+addEventListener("message", async event => {
+    const command = event.data.command;
+    if (!commands[command]) return;
+    lines.length = 0;
+    const result = await commands[command]();
+    parent.postMessage({ command, lines: [...lines], result }, "*");
+});
+parent.postMessage({ ready: true }, "*");

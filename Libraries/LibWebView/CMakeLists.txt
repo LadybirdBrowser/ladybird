@@ -41,6 +41,7 @@ set(SOURCES
     ExtensionPopup.cpp
     ExtensionPorts.cpp
     ExtensionRegistry.cpp
+    ExtensionMenus.cpp
     ExtensionTabs.cpp
     ExtensionToolbarIcons.cpp
     ExtensionWebNavigation.cpp

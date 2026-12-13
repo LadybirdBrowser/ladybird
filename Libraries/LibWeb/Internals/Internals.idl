@@ -449,6 +449,14 @@ interface Internals {
     // Answers a request as the UI does once it did it, from the JSON {id, error, window}, where window is the key of a
     // window that the request opened. Resolves with the empty string, or with why the answer was not taken.
     Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
+    // Resolves with the JSON list of the items of extensions that a context menu of the tab of this page would show, for
+    // the context as JSON: {linkUrl, srcUrl, mediaType, selectionText, editable}, or of the last context menu of the tab
+    // for the empty string. Each item has {id, parentId, extension (its ID), type, title, enabled, checked}, and the IDs
+    // are those that extensionMenuItemClickForTesting() takes.
+    Promise<DOMString> extensionMenuItemsForTesting(DOMString context);
+    // Clicks the item with the ID of the last list of extensionMenuItemsForTesting(). Resolves with the empty string
+    // once the click is sent, or with why it was not.
+    Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
     Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
 

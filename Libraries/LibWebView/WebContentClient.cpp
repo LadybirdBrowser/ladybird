@@ -37,6 +37,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionActions.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
+#include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
@@ -1058,6 +1059,15 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 return;
             }
             answer(action == "click-action"sv ? ExtensionActions::click_for_testing(*view, argument) : ExtensionActions::state_for_testing(*view, argument));
+            return;
+        }
+        if (action.is_one_of("menu-items"sv, "menu-click"sv)) {
+            auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
+            if (!view.has_value()) {
+                answer("The page has no view"_string);
+                return;
+            }
+            answer(action == "menu-items"sv ? ExtensionMenus::items_for_testing(*view, argument) : ExtensionMenus::click_for_testing(*view, argument));
             return;
         }
         if (action.is_one_of("window-report"sv, "window-request"sv, "window-request-done"sv)) {

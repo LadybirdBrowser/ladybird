@@ -83,6 +83,28 @@ Extension::Extension(FFI::FfiExtension* extension)
     });
 }
 
+String Extension::menu_items_json(StringView context_json) const
+{
+    String items = "[]"_string;
+    if (m_extension) {
+        FFI::web_extensions_extension_menu_items(m_extension, bytes_of(context_json), &items, [](void* context, FFI::FfiBytes json) {
+            *static_cast<String*>(context) = string_of(json);
+        });
+    }
+    return items;
+}
+
+Optional<String> Extension::click_menu_item(StringView item_id_json, StringView context_json) const
+{
+    Optional<String> info;
+    if (m_extension) {
+        FFI::web_extensions_extension_menu_click(m_extension, bytes_of(item_id_json), bytes_of(context_json), &info, [](void* context, FFI::FfiBytes json) {
+            *static_cast<Optional<String>*>(context) = string_of(json);
+        });
+    }
+    return info;
+}
+
 Extension::~Extension()
 {
     if (m_extension)

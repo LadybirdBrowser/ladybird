@@ -35,6 +35,7 @@
 #include <LibWebView/CrashReportOutbox.h>
 #include <LibWebView/CrashReportReview.h>
 #include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionMenus.h>
 #include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/HelperProcess.h>
@@ -159,6 +160,7 @@ ViewImplementation::~ViewImplementation()
 {
     ExtensionTabs::view_will_close(*this);
     ExtensionActions::view_will_close(*this);
+    ExtensionMenus::view_will_close(*this);
     ExtensionWebNavigation::view_will_close(*this);
     stop_counting_as_owned_view();
     Application::the().view_will_be_destroyed(view_id());
@@ -6288,6 +6290,7 @@ void ViewImplementation::send_context_menu_request(ContextMenuRequest request, G
 {
     request.widget_position = to_widget_position(content_position);
     request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
+    request.extension_menus = ExtensionMenus::menus_for(*this, request);
     did_request_context_menu(move(request));
 }
 

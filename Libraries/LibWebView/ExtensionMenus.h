@@ -1,0 +1,39 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#pragma once
+
+#include <AK/String.h>
+#include <AK/StringView.h>
+#include <AK/Vector.h>
+#include <LibWebView/ContextMenuRequest.h>
+#include <LibWebView/Export.h>
+#include <LibWebView/Forward.h>
+
+// The Hub's side of the menus API of extensions, also called contextMenus: which items of extensions a context menu of a
+// tab shows, and what a click on one of them does.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus
+namespace WebView::ExtensionMenus {
+
+// The page is about to ask the view for a context menu, see menus_for().
+void page_will_request_context_menu(ViewImplementation&, WebContentPage const&);
+
+// The items of extensions that the context menu of the view shows, which the view keeps, with what the menu is for,
+// until the next menu opens. The page that last asked for a menu is the one that the menu is for.
+Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&);
+
+// The user clicked the item with the ID in the last context menu of the view, which fires menus.onClicked in the pages
+// of its extension.
+WEBVIEW_API void click(ViewImplementation&, u64 item_id);
+
+// What the test of the tab asked for: the items for a context menu for the context as JSON, or of the last menu for the
+// empty string, and a click on one of them.
+String items_for_testing(ViewImplementation&, StringView context_json);
+String click_for_testing(ViewImplementation&, StringView item_id);
+
+void view_will_close(ViewImplementation const&);
+
+}

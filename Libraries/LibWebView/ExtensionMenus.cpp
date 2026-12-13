@@ -1,0 +1,252 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+#include <AK/HashMap.h>
+#include <AK/JsonArray.h>
+#include <AK/JsonObject.h>
+#include <AK/JsonValue.h>
+#include <AK/NeverDestroyed.h>
+#include <LibWebView/Application.h>
+#include <LibWebView/CanonicalNavigable.h>
+#include <LibWebView/CanonicalTraversable.h>
+#include <LibWebView/Extension.h>
+#include <LibWebView/ExtensionMenus.h>
+#include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ViewImplementation.h>
+#include <LibWebView/WebContentPage.h>
+
+namespace WebView::ExtensionMenus {
+
+struct ShownItem {
+    String extension_id;
+    String item_id_json;
+};
+
+// The last context menu of a view: what it is for, as JSON, and the items of extensions in it, by their IDs.
+struct ShownMenu {
+    String context_json;
+    HashMap<u64, ShownItem> items;
+    Vector<ExtensionMenu> menus;
+};
+
+static HashMap<u64, ShownMenu>& shown_menus()
+{
+    static NeverDestroyed<HashMap<u64, ShownMenu>> menus;
+    return *menus;
+}
+
+// The page that last asked for a context menu of each view.
+static HashMap<u64, Web::PageId>& requesting_pages()
+{
+    static NeverDestroyed<HashMap<u64, Web::PageId>> pages;
+    return *pages;
+}
+
+void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page)
+{
+    requesting_pages().set(view.view_id(), page.id());
+}
+
+// The URLs of the documents of the view's tab that the page hosts.
+static void append_document_urls(ViewImplementation& view, WebContentPage const& page, JsonArray& urls)
+{
+    view.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        if (page.hosts_active_document_of(navigable))
+            urls.must_append(navigable.active_document_url().serialize());
+        return IterationDecision::Continue;
+    });
+}
+
+// The items of each loaded extension for the context, which the view keeps.
+static Vector<ExtensionMenu> build(ViewImplementation& view, String context_json)
+{
+    static u64 s_next_item_id = 1;
+    ShownMenu shown { .context_json = context_json, .items = {}, .menus = {} };
+    Vector<ExtensionMenu> menus;
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (!extension->is_loaded())
+            continue;
+        auto items = JsonValue::from_string(extension->menu_items_json(context_json));
+        if (items.is_error() || !items.value().is_array() || items.value().as_array().is_empty())
+            continue;
+        ExtensionMenu menu { .extension_id = extension->id(), .extension_name = extension->name(), .items = {} };
+        HashMap<String, u64> ids;
+        for (auto const& value : items.value().as_array().values()) {
+            if (!value.is_object())
+                continue;
+            auto const& item = value.as_object();
+            auto item_id_json = item.get("id"sv).value_or(JsonValue {}).serialized();
+            auto parent = item.get("parentId"sv);
+            Optional<u64> parent_id;
+            if (parent.has_value() && !parent->is_null()) {
+                // NB: An item comes after its parent, as the Hub lists them.
+                parent_id = ids.get(parent->serialized());
+                if (!parent_id.has_value())
+                    continue;
+            }
+            auto id = s_next_item_id++;
+            ids.set(item_id_json, id);
+            shown.items.set(id, { .extension_id = extension->id(), .item_id_json = move(item_id_json) });
+            menu.items.append({
+                .id = id,
+                .parent_id = parent_id,
+                .type = item.get_string("type"sv).value_or("normal"_string),
+                .title = item.get_string("title"sv).value_or({}),
+                .enabled = item.get_bool("enabled"sv).value_or(true),
+                .checked = item.get_bool("checked"sv).value_or(false),
+            });
+        }
+        if (!menu.items.is_empty())
+            menus.append(move(menu));
+    }
+    shown.menus = menus;
+    shown_menus().set(view.view_id(), move(shown));
+    return menus;
+}
+
+static bool shows_extension_items(ViewImplementation const& view)
+{
+    // NB: Extensions do not run in private windows, so they add nothing to their menus.
+    return view.is_private() == IsPrivate::No && ExtensionTabs::is_tab(view);
+}
+
+Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request)
+{
+    shown_menus().remove(view.view_id());
+    auto requesting_page_id = requesting_pages().take(view.view_id());
+    if (!shows_extension_items(view))
+        return {};
+    JsonObject context;
+    context.set("pageUrl"sv, view.url().serialize());
+    // NB: The link and the media come from a document that the requesting page hosts, and the selected text from one
+    //     that the page of the focused navigable hosts. The Hub knows which documents those are, but not which of
+    //     them, so a click tells what they hold only to an extension that sees them all.
+    JsonArray document_urls;
+    if (auto page = requesting_page_id.has_value() ? WebContentPage::page_with_id(*requesting_page_id) : nullptr; page && view.has_traversable())
+        append_document_urls(view, *page, document_urls);
+    if (request.selected_text.has_value() && view.has_traversable()) {
+        if (auto focused_host = view.traversable().focused_navigable_host(); focused_host && focused_host->id() != requesting_page_id)
+            append_document_urls(view, *focused_host, document_urls);
+    }
+    context.set("documentUrls"sv, move(document_urls));
+    if (request.link_navigation.has_value())
+        context.set("linkUrl"sv, request.link_navigation->url.serialize());
+    if (request.kind == ContextMenuKind::Image && request.navigation.has_value()) {
+        context.set("srcUrl"sv, request.navigation->url.serialize());
+        context.set("mediaType"sv, "image"sv);
+    }
+    if (request.kind == ContextMenuKind::Media && request.media.has_value()) {
+        if (request.media->media_url.has_value())
+            context.set("srcUrl"sv, request.media->media_url->serialize());
+        context.set("mediaType"sv, request.media->is_video ? "video"sv : "audio"sv);
+    }
+    // NB: onClicked tells no more of the selection than this.
+    static constexpr size_t max_selection_length = 64 * 1024;
+    if (request.selected_text.has_value()) {
+        auto selection = request.selected_text->code_points();
+        context.set("selectionText"sv, MUST(String::from_utf8(selection.unicode_substring_view(0, min(selection.length(), max_selection_length)).as_string())));
+    }
+    context.set("editable"sv, request.is_editable);
+    return build(view, context.serialized());
+}
+
+static RefPtr<Extension> loaded_extension(StringView extension_id)
+{
+    for (auto const& extension : Application::extension_registry().extensions()) {
+        if (extension->id() == extension_id && extension->is_loaded())
+            return extension;
+    }
+    return {};
+}
+
+static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id)
+{
+    auto shown = shown_menus().get(view.view_id());
+    auto item = shown.has_value() ? shown->items.get(item_id) : Optional<ShownItem const&> {};
+    if (!item.has_value())
+        return "The menu has no such item"_string;
+    auto extension = loaded_extension(item->extension_id);
+    if (!extension)
+        return "The extension of the item is gone"_string;
+    auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json);
+    if (!info_json.has_value())
+        return "The item is gone"_string;
+    auto info = JsonValue::from_string(*info_json);
+    if (info.is_error() || !info.value().is_object())
+        return "The item is gone"_string;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
+    // NB: The click is a left click with no modifier keys, as the UI tells of no other.
+    auto& object = info.value().as_object();
+    object.set("modifiers"sv, JsonArray {});
+    object.set("button"sv, 0);
+    auto tab_json = ExtensionTabs::tab_json(*extension, view);
+    auto arguments = MUST(String::formatted("[{},{}]", object.serialized(), tab_json.value_or("null"_string)));
+    auto event_name = "menus.onClicked"_string;
+    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    return {};
+}
+
+void click(ViewImplementation& view, u64 item_id)
+{
+    (void)click_item(view, item_id);
+}
+
+String items_for_testing(ViewImplementation& view, StringView context_json)
+{
+    Vector<ExtensionMenu> menus;
+    if (context_json.is_empty()) {
+        if (auto shown = shown_menus().get(view.view_id()); shown.has_value())
+            menus = shown->menus;
+    } else {
+        auto parsed = JsonValue::from_string(context_json);
+        if (parsed.is_error() || !parsed.value().is_object())
+            return "The context is not an object"_string;
+        if (!shows_extension_items(view)) {
+            shown_menus().remove(view.view_id());
+            return "[]"_string;
+        }
+        // NB: The menu is for the page of the test, which is all that the menu holds.
+        auto context = parsed.release_value().as_object();
+        context.set("pageUrl"sv, view.url().serialize());
+        JsonArray document_urls;
+        document_urls.must_append(view.url().serialize());
+        context.set("documentUrls"sv, move(document_urls));
+        menus = build(view, context.serialized());
+    }
+    JsonArray list;
+    for (auto const& menu : menus) {
+        for (auto const& item : menu.items) {
+            JsonObject object;
+            object.set("id"sv, item.id);
+            object.set("parentId"sv, item.parent_id.has_value() ? JsonValue { *item.parent_id } : JsonValue {});
+            object.set("extension"sv, menu.extension_id);
+            object.set("type"sv, item.type);
+            object.set("title"sv, item.title);
+            object.set("enabled"sv, item.enabled);
+            object.set("checked"sv, item.checked);
+            list.must_append(move(object));
+        }
+    }
+    return list.serialized();
+}
+
+String click_for_testing(ViewImplementation& view, StringView item_id)
+{
+    auto id = item_id.to_number<u64>();
+    if (!id.has_value())
+        return "The ID is not a number"_string;
+    auto result = click_item(view, *id);
+    return result.is_error() ? result.release_error() : String {};
+}
+
+void view_will_close(ViewImplementation const& view)
+{
+    shown_menus().remove(view.view_id());
+    requesting_pages().remove(view.view_id());
+}
+
+}
