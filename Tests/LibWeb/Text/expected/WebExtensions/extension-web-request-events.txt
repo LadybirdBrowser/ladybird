@@ -51,3 +51,4 @@ frame:
     target: onResponseStarted 200 false
     target: onCompleted 200 text/html
     one requestId for both: true
+requests of another tab or window: 0

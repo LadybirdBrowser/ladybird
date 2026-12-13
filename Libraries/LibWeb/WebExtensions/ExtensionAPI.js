@@ -50,6 +50,7 @@
     const TypeErrorConstructor = TypeError;
     const URLConstructor = URL;
     const consoleError = console.error;
+    const consoleWarn = console.warn;
     const fetchFunction = globalObject.fetch;
     const createImageBitmapFunction = globalObject.createImageBitmap;
     const OffscreenCanvasConstructor = globalObject.OffscreenCanvas;
@@ -288,6 +289,7 @@
     // The Hub keeps the filter of each listener, and sends the event of a request with the IDs of the listeners that
     // see it.
     const webRequestListeners = new MapConstructor();
+    let hasWarnedOfAuthAnswers = false;
 
     function makeWebRequestEvent(eventName) {
         return makeHubEvent("webRequest", eventName, webRequestListeners, (filter, extraInfoSpec) => {
@@ -299,6 +301,19 @@
             if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
                 throw new TypeErrorConstructor("The options of the listener must be a list");
             const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+            if (
+                eventName === "onAuthRequired" &&
+                options !== null &&
+                (call(ArrayPrototypeIncludes, options, "blocking") ||
+                    call(ArrayPrototypeIncludes, options, "asyncBlocking")) &&
+                !hasWarnedOfAuthAnswers
+            ) {
+                // FIXME: Let the answer of such a listener give credentials to the request, once the Hub can pass them
+                //        to the network without the process of the page seeing them. Until then the listener only
+                //        sees the event, as password managers add it as they start and must not fail there.
+                hasWarnedOfAuthAnswers = true;
+                call(consoleWarn, console, "webRequest.onAuthRequired: answers of listeners are not supported yet");
+            }
             return id => [eventName, id, filter, options];
         });
     }

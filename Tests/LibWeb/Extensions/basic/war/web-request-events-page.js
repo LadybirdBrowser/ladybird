@@ -36,6 +36,10 @@
         },
         onErrorOccurred: details => details.error,
     };
+    // NB: No request is of a tab or a window with such an ID.
+    let otherTabRequests = 0;
+    browser.webRequest.onCompleted.addListener(() => ++otherTabRequests, { ...filter, tabId: 999999 });
+    browser.webRequest.onCompleted.addListener(() => ++otherTabRequests, { ...filter, windowId: 999999 });
     for (const event of Object.keys(describe)) {
         const extraInfoSpec = {
             onSendHeaders: ["requestHeaders"],
@@ -52,7 +56,7 @@
                 if (event === "onCompleted" || event === "onErrorOccurred" || event === "onBeforeRedirect")
                     lastEventOf[name]();
                 if (event === "onSendHeaders" && name === "aborted") headersOfAbortedSent();
-                // NB: A blocking listener of onAuthRequired cannot answer, so this leaves the response alone.
+                // NB: The answer of a listener of onAuthRequired is not used yet, so this leaves the response alone.
                 if (event === "onAuthRequired") return { cancel: true };
             },
             filter,
@@ -123,5 +127,6 @@
             lines.push(`    another requestId for it: ${ids.size === 2}`);
         }
     }
+    lines.push(`requests of another tab or window: ${otherTabRequests}`);
     parent.postMessage(lines, "*");
 })();

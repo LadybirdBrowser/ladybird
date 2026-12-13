@@ -1691,6 +1691,8 @@ pub struct FfiWebRequest {
     pub response_header_count: usize,
     /// The ID of the tab that the request is for, or -1.
     pub tab_id: i64,
+    /// The ID of the window of that tab, or -1.
+    pub window_id: i64,
     /// The URL that the response redirects to, for onBeforeRedirect, or empty.
     pub redirect_url: FfiBytes,
     /// The error that the request failed with, for onErrorOccurred, or empty.
@@ -1859,6 +1861,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             status_code: (request.status_code != 0).then_some(request.status_code),
             response_headers: &response_headers,
             tab_id: request.tab_id,
+            window_id: request.window_id,
             redirect_url: (!redirect_url.is_empty()).then_some(redirect_url.as_str()),
             error: (!error.is_empty()).then_some(error.as_str()),
         };
