@@ -13,7 +13,7 @@ block0:
   [  2a] End value:reg5
 
 
-f$2d76a1c1 generator-yield-star.js:4:5
+f$aed89a49 generator-yield-star.js:4:5
   Registers: 14
   Blocks:    16
   Constants:
@@ -33,52 +33,52 @@ block2:
 block3:
   [  1c] ThrowIfNotObject src:reg9
   [  1e] GetById dst:reg10, base:reg9, `done`
-  [  25] JumpIf condition:reg10, true_target:block4, false_target:block5
+  [  25] JumpFalse condition:reg10, target:block5
 
 block4:
-  [  2f] GetById dst:reg11, base:reg9, `value`
-  [  36] Jump target:block15
+  [  2b] GetById dst:reg11, base:reg9, `value`
+  [  32] Jump target:block15
 
 block5:
-  [  3b] YieldIteratorResult continuation_label:block14, value:reg9
+  [  37] YieldIteratorResult continuation_label:block14, value:reg9
 
 block6:
-  [  41] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
+  [  3d] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:5, true_target:block7, false_target:block10
 
 block7:
-  [  51] GetMethod dst:reg12, object:reg7, `throw`
-  [  58] JumpUndefined condition:reg12, true_target:block9, false_target:block8
+  [  4d] GetMethod dst:reg12, object:reg7, `throw`
+  [  54] JumpUndefined condition:reg12, true_target:block9, false_target:block8
 
 block8:
-  [  62] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  6a] Jump target:block3
+  [  5e] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  66] Jump target:block3
 
 block9:
-  [  6f] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
-  [  76] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
-  [  7a] Throw src:reg13
+  [  6b] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
+  [  72] NewTypeError dst:reg13, yield* protocol violation: iterator must have a throw method
+  [  76] Throw src:reg13
 
 block10:
-  [  7c] GetMethod dst:reg12, object:reg7, `return`
-  [  83] JumpUndefined condition:reg12, true_target:block11, false_target:block12
+  [  78] GetMethod dst:reg12, object:reg7, `return`
+  [  7f] JumpUndefined condition:reg12, true_target:block11, false_target:block12
 
 block11:
-  [  8d] Yield value:reg6
+  [  89] Yield value:reg6
 
 block12:
-  [  94] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  9c] ThrowIfNotObject src:reg9
-  [  9e] GetById dst:reg10, base:reg9, `done`
-  [  a5] JumpIf condition:reg10, true_target:block13, false_target:block5
+  [  90] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
+  [  98] ThrowIfNotObject src:reg9
+  [  9a] GetById dst:reg10, base:reg9, `done`
+  [  a1] JumpFalse condition:reg10, target:block5
 
 block13:
-  [  af] GetById dst:reg13, base:reg9, `value`
-  [  b6] Yield value:reg13
+  [  a7] GetById dst:reg13, base:reg9, `value`
+  [  ae] Yield value:reg13
 
 block14:
-  [  bd] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [  c1] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
+  [  b5] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
+  [  b9] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
 
 block15:
-  [  d1] Mov dst:reg5, src:reg11
-  [  d4] Yield value:Undefined
+  [  c9] Mov dst:reg5, src:reg11
+  [  cc] Yield value:Undefined
