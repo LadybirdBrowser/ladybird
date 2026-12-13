@@ -813,6 +813,7 @@ address field → page. F6 moves between the chrome and the page.
 |---|---|---|
 | New tab | ⌘T | Ctrl+T |
 | Close tab | ⌘W | Ctrl+W, Ctrl+F4 |
+| Close window | ⇧⌘W | Ctrl+Shift+W |
 | Reopen closed tab | ⇧⌘T | Ctrl+Shift+T |
 | New window | ⌘N | Ctrl+N |
 | New private window | ⇧⌘N | Ctrl+Shift+N |

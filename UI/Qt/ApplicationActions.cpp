@@ -77,8 +77,10 @@ QMenuBar* Application::create_application_menu_bar(ForBrowserWindow for_browser_
     file_menu->addAction(m_new_window_action);
     file_menu->addAction(m_new_private_window_action);
     file_menu->addAction(m_reopen_recently_closed_tab_action);
-    if (for_browser_window == ForBrowserWindow::Yes)
+    if (for_browser_window == ForBrowserWindow::Yes) {
         file_menu->addAction(m_close_current_tab_action);
+        file_menu->addAction(m_close_current_window_action);
+    }
     file_menu->addSeparator();
     file_menu->addAction(m_open_file_action);
     if (for_browser_window == ForBrowserWindow::Yes)
@@ -179,6 +181,7 @@ void Application::add_global_application_actions(QWidget& parent)
     parent.addAction(m_new_private_window_action);
     parent.addAction(m_reopen_recently_closed_tab_action);
     parent.addAction(m_close_current_tab_action);
+    parent.addAction(m_close_current_window_action);
     parent.addAction(m_open_next_tab_action);
     parent.addAction(m_open_previous_tab_action);
     parent.addAction(m_search_tabs_action);
@@ -251,6 +254,12 @@ void Application::create_application_actions(PageOptions const& options)
         close_tab_shortcuts.append(control_f4);
 #endif
     m_close_current_tab_action->setShortcuts(close_tab_shortcuts);
+
+    m_close_current_window_action = make_action("Close Current Win&dow"sv, [this]() {
+        if (auto* window = active_window_if_any())
+            window->close();
+    });
+    m_close_current_window_action->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_W));
 
     m_open_next_tab_action = make_action("Open &Next Tab"sv, [this]() {
         if (auto* window = active_window_if_any())
