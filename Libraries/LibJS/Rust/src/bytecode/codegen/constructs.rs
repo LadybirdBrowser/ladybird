@@ -1075,8 +1075,6 @@ impl Generator<'_> {
         let end_label = self.new_label();
         let update_label = self.new_label();
         let not_nullish = self.new_label();
-        self.reference_label(end_label);
-        self.reference_label(not_nullish);
         self.put(op::JumpNullish {
             condition: source,
             true_target: end_label,
@@ -1556,8 +1554,6 @@ impl Generator<'_> {
         self.copy_locals_on_stack();
         let end_label = self.new_label();
         let next = self.new_label();
-        self.reference_label(end_label);
-        self.reference_label(next);
         self.put(op::JumpUndefined {
             condition: value,
             true_target: next,

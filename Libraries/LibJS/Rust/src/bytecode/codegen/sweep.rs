@@ -77,7 +77,6 @@ pub(super) fn sweep_function_body(generator: &mut Generator<'_>, function: NodeI
     if generator.is_in_generator_function() {
         // NB: The code of a generator starts when something asks for its first value.
         let start = generator.new_label();
-        generator.reference_label(start);
         let undefined = generator.context.constants.add_undefined();
         generator.put(op::Yield {
             continuation_label: Some(start),

@@ -785,6 +785,13 @@ impl Stream {
         self.has_left_entry = true;
         self.has_resolved_this = self.has_resolved_this_for_good;
     }
+
+    #[inline(always)]
+    fn reference_label(&mut self, label: Label) {
+        self.label_is_referenced[label.0 as usize] = true;
+        self.has_backward_jump |= self.labels[label.0 as usize] != UNBOUND;
+        self.note_control_flow();
+    }
 }
 
 impl Generator<'_> {
@@ -969,6 +976,7 @@ impl Generator<'_> {
         if self.context.stream.current.dead {
             return UNBOUND;
         }
+        instruction.for_each_label(|label| self.context.stream.reference_label(label));
         let position = if instruction.may_specialize() {
             self.put_specialized(&instruction.to_instruction(), watched)
         } else {
@@ -1343,8 +1351,6 @@ impl Generator<'_> {
             cache,
         });
         let call = self.new_label();
-        self.reference_label(after_return);
-        self.reference_label(call);
         self.put(op::JumpUndefined {
             condition: method,
             true_target: after_return,
@@ -1387,7 +1393,6 @@ impl Generator<'_> {
             return;
         }
         if let Some(done) = done {
-            self.reference_label(after);
             self.put(op::JumpTrue {
                 condition: done,
                 target: after,
@@ -1618,16 +1623,6 @@ impl Generator<'_> {
         label
     }
 
-    #[inline(always)]
-    pub(super) fn reference_label(&mut self, label: Label) {
-        let stream = &mut self.context.stream;
-        if !stream.current.dead {
-            stream.label_is_referenced[label.0 as usize] = true;
-            stream.has_backward_jump |= stream.labels[label.0 as usize] != UNBOUND;
-        }
-        stream.note_control_flow();
-    }
-
     pub(super) fn bind_label(&mut self, label: Label) {
         let stream = &mut self.context.stream;
         let segment = &mut stream.current;
@@ -1655,7 +1650,6 @@ impl Generator<'_> {
         if self.context.stream.current.dead {
             return;
         }
-        self.reference_label(target);
         let stream = &self.context.stream;
         let start = u32_from_usize(stream.current.bytes.len());
         let label_position_count = u32_from_usize(stream.current.label_positions.len());
@@ -1673,7 +1667,6 @@ impl Generator<'_> {
         if self.context.stream.current.dead {
             return;
         }
-        self.reference_label(target);
         self.put(op::JumpLoop { target });
     }
 
@@ -1711,10 +1704,8 @@ impl Generator<'_> {
             }
             return;
         }
-        self.reference_label(target);
         if let Some(comparison) = self.take_last_comparison(condition) {
             let next = self.new_label();
-            self.reference_label(next);
             self.put_fused_jump(comparison, next, target, false);
             self.bind_label(next);
             return;
@@ -1730,10 +1721,8 @@ impl Generator<'_> {
             }
             return;
         }
-        self.reference_label(target);
         if let Some(comparison) = self.take_last_comparison(condition) {
             let next = self.new_label();
-            self.reference_label(next);
             self.put_fused_jump(comparison, target, next, false);
             self.bind_label(next);
             return;
@@ -1749,10 +1738,8 @@ impl Generator<'_> {
             }
             return;
         }
-        self.reference_label(target);
         if let Some(comparison) = self.take_last_comparison(condition) {
             let next = self.new_label();
-            self.reference_label(next);
             self.put_fused_jump(comparison, target, next, true);
             self.bind_label(next);
             return;
@@ -1772,8 +1759,6 @@ impl Generator<'_> {
         if self.is_stream_dead() {
             return;
         }
-        self.reference_label(true_target);
-        self.reference_label(false_target);
         let arith_feedback = self.next_arith_feedback();
         let comparison = Comparison {
             operator,
@@ -2528,8 +2513,6 @@ impl Generator<'_> {
             .expect("a chain is going on");
         let condition = self.context.stream.values.last().expect("a chain has a base").a;
         let next = self.new_label();
-        self.reference_label(short_circuit);
-        self.reference_label(next);
         self.put(op::JumpNullish {
             condition,
             true_target: short_circuit,
@@ -2930,8 +2913,6 @@ impl Generator<'_> {
             LogicalOp::Or => self.jump_if(dst, end_label),
             LogicalOp::NullishCoalescing => {
                 let next = self.new_label();
-                self.reference_label(end_label);
-                self.reference_label(next);
                 self.put(op::JumpNullish {
                     condition: dst,
                     true_target: next,
@@ -3715,7 +3696,6 @@ impl Generator<'_> {
     pub(super) fn while_head(&mut self) {
         let head = self.new_label();
         let break_label = self.new_label();
-        self.reference_label(head);
         self.bind_label(head);
         self.context.stream.controls.push(Control::Loop {
             continue_label: head,
@@ -3750,7 +3730,6 @@ impl Generator<'_> {
         let head = self.new_label();
         let continue_label = self.new_label();
         let break_label = self.new_label();
-        self.reference_label(head);
         self.bind_label(head);
         self.context.stream.controls.push(Control::Loop {
             continue_label,
