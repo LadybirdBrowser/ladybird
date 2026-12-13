@@ -1,25 +1,14 @@
 <!doctype html>
 <title>Active tab</title>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
 <script>
     // A click on the menu item of an extension with the activeTab permission gives it host access to the tab, which
     // tells it what is on the page, also in a frame of another site, and lets it put scripts into the page. A click that
     // does not count, or one in a menu shown for a page of another origin than the tab shows now, gives none.
     promiseTest(async () => {
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("active-tab"));
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push(event.data);
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
+        const { nextMessage } = messageQueue();
         try {
             const iframe = document.createElement("iframe");
             iframe.src = `moz-extension://${uuid}/page.html`;

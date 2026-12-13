@@ -1,5 +1,6 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
 <script>
     // Extensions add items to the context menus of pages, and hear of clicks on them. Only an extension with host access
     // to the page learns what is on it.
@@ -7,19 +8,7 @@
         // NB: Other copies of this test may run at the same time, so each loads extensions of its own.
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
         const other = JSON.parse(await internals.loadTestExtension("menus-no-hosts"));
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push(event.data);
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
+        const { messages, nextMessage } = messageQueue();
         const frame = src => {
             const iframe = document.createElement("iframe");
             iframe.src = src;
