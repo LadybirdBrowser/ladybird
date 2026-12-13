@@ -345,12 +345,32 @@ impl ArrayPrototype {
             if spreadable {
                 assert!(arg.is_object());
                 let obj = arg.as_object();
-                let mut k: u64 = 0;
                 let length = length_of_array_like(vm, &obj)?;
 
                 if (n + length) as f64 > MAX_ARRAY_LIKE_INDEX {
                     return vm.throw_completion(ErrorKind::TypeError, ErrorType::ArrayMaxSize, &[]);
                 }
+
+                // Even when another argument needs the general path, a packed Array has only own data
+                // properties to copy. Recheck the result here, after any spreadability and length getters:
+                // a species constructor can expose it to those getters, or return an input itself.
+                if n + length <= u64::from(u32::MAX)
+                    && let Some(source) = obj.downcast::<Array>()
+                    && source.is_simple_packed_array()
+                    && let Some(result) = fast_array_species_result(new_array)
+                    && result != source
+                    && u64::from(result.indexed_array_like_size()) == n
+                    && matches!(
+                        result.indexed_storage_kind(),
+                        IndexedStorageKind::None | IndexedStorageKind::Packed
+                    )
+                {
+                    result.indexed_append_packed_elements_of(&source);
+                    n += length;
+                    return Ok(());
+                }
+
+                let mut k: u64 = 0;
                 while k < length {
                     let k_exists = obj.has_property(vm, &property_key(k))?;
                     if k_exists {
