@@ -325,7 +325,9 @@ fn partition(
     let top_level_site = optional_string(key, "topLevelSite")?;
     let has_cross_site_ancestor = optional_bool(key, "hasCrossSiteAncestor")?;
     match top_level_site {
+        // NB: An empty site names the unpartitioned cookies, which have no cross-site ancestor.
         None if has_cross_site_ancestor.is_some() => Err(INVALID_PARTITION_KEY.to_owned()),
+        Some("") if has_cross_site_ancestor == Some(true) => Err(INVALID_PARTITION_KEY.to_owned()),
         None if every_partition == EveryPartition::Allowed => Ok(Partition::Any),
         None | Some("") => Ok(Partition::Unpartitioned),
         Some(top_level_site) => {
@@ -991,6 +993,20 @@ mod tests {
         )
         .unwrap();
         assert_eq!(cookie.domain.as_deref(), Some(""));
+        assert_eq!(
+            set(
+                &some,
+                json!({ "url": "https://a.example.com/", "name": "n", "partitionKey": { "topLevelSite": "", "hasCrossSiteAncestor": true } })
+            )
+            .map(|_| ()),
+            Err(INVALID_PARTITION_KEY.to_owned())
+        );
+        let cookie = set(
+            &some,
+            json!({ "url": "https://a.example.com/", "name": "n", "partitionKey": { "topLevelSite": "", "hasCrossSiteAncestor": false } }),
+        )
+        .unwrap();
+        assert_eq!(cookie.partition_site, None);
         assert!(set(&some, json!({ "url": "https://b.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "ftp://a.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "https://a.example.com/", "name": "a=b" })).is_err());
