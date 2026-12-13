@@ -20,6 +20,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
+use super::manifest::MAX_VERSION_LENGTH;
 use super::profile_files::{self, MissingDirectory};
 
 /// Whether the text is a UUID as this makes them: 36 lowercase hexadecimal digits and dashes, in groups of 8-4-4-4-12.
@@ -64,6 +65,9 @@ struct Entry {
     /// is kept apart from the binding, so that an extension whose binding was written before the browser closed is
     /// told at its next load.
     install_event_pending: bool,
+    /// The version of the extension when it was last told all that there was to tell it, from which the next load tells
+    /// whether its version changed.
+    version: Option<String>,
 }
 
 /// Why an extension gets no UUID.
@@ -140,6 +144,7 @@ impl ExtensionUuids {
                         uuid,
                         directory: None,
                         install_event_pending: false,
+                        version: None,
                     },
                     Value::Object(object) => {
                         let Some(Value::String(uuid)) = object.get("uuid") else {
@@ -156,6 +161,11 @@ impl ExtensionUuids {
                             uuid: uuid.clone(),
                             directory: Some(directory),
                             install_event_pending: object.get("installEventPending") == Some(&Value::Bool(true)),
+                            version: object
+                                .get("version")
+                                .and_then(Value::as_str)
+                                .filter(|version| version.len() <= MAX_VERSION_LENGTH)
+                                .map(str::to_owned),
                         }
                     }
                     _ => continue,
@@ -247,16 +257,34 @@ impl ExtensionUuids {
         self.pinned_uuids.contains_key(id) || self.entries.get(id).is_some_and(|entry| entry.install_event_pending)
     }
 
-    /// Notes that the extension with the ID was told that it was installed, so that it is not told again.
-    pub fn did_deliver_install_event(&mut self, id: &str) -> Result<(), String> {
+    /// The version that the extension with the ID had when it was last told of its install or update, if the file held
+    /// one that is not the version given when it was last read. A pinned UUID has none.
+    pub fn version_before(&self, id: &str, version: &str) -> Option<String> {
+        if self.pinned_uuids.contains_key(id) {
+            return None;
+        }
+        self.entries
+            .get(id)?
+            .version
+            .clone()
+            .filter(|previous| previous != version)
+    }
+
+    /// Notes that the extension with the ID, at the version, was told that it was installed or updated, or that there
+    /// was nothing to tell it, so that it is not told again.
+    pub fn did_deliver_install_event(&mut self, id: &str, version: &str) -> Result<(), String> {
         if self.pinned_uuids.contains_key(id) {
             return Ok(());
         }
         self.update(|entries| {
-            let Some(entry) = entries.get_mut(id).filter(|entry| entry.install_event_pending) else {
+            let Some(entry) = entries
+                .get_mut(id)
+                .filter(|entry| entry.install_event_pending || entry.version.as_deref() != Some(version))
+            else {
                 return Ok(false);
             };
             entry.install_event_pending = false;
+            entry.version = Some(version.to_owned());
             Ok(true)
         })
     }
@@ -276,6 +304,7 @@ impl ExtensionUuids {
             uuid: uuid.to_owned(),
             directory: Some(directory.as_os_str().as_encoded_bytes().to_vec()),
             install_event_pending: true,
+            version: None,
         };
         let mut bound_to_this_directory = false;
         let result = self.update(|entries| {
@@ -451,6 +480,9 @@ impl ExtensionUuids {
                         if entry.install_event_pending {
                             value["installEventPending"] = Value::Bool(true);
                         }
+                        if let Some(version) = &entry.version {
+                            value["version"] = Value::String(version.clone());
+                        }
                         value
                     }
                     None => Value::String(entry.uuid.clone()),
@@ -523,7 +555,7 @@ mod tests {
         // NB: The browser may close before the event is delivered.
         let mut reloaded = ExtensionUuids::load(Some(&path)).unwrap();
         assert!(reloaded.is_install_event_pending("a@example.com"));
-        reloaded.did_deliver_install_event("a@example.com").unwrap();
+        reloaded.did_deliver_install_event("a@example.com", "1").unwrap();
         assert!(!reloaded.is_install_event_pending("a@example.com"));
         let mut reloaded = ExtensionUuids::load(Some(&path)).unwrap();
         assert!(!reloaded.is_install_event_pending("a@example.com"));

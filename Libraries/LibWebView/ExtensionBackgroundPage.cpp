@@ -144,7 +144,6 @@ void ExtensionBackgroundPage::start()
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
 // NB: The page added its listeners as its scripts ran, which they did before its load finished.
-// FIXME: Fire it with the reason "update" for an extension that is developed, whose version changed since it last loaded.
 void ExtensionBackgroundPage::fire_installed_once()
 {
     auto const& previous_version = m_extension.previous_version();

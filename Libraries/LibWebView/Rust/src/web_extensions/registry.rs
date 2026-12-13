@@ -7,7 +7,7 @@
 //! The extensions that are loaded, each from an unpacked directory or from a packed one.
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -286,7 +286,8 @@ pub struct Extension {
     /// Whether the profile had no UUID for the extension before it loaded, as for an extension that was just installed,
     /// or one whose UUID is pinned.
     pub is_new_to_profile: bool,
-    /// The version that ran before, if this is the first load of an installed extension since it was updated.
+    /// The version that ran before, if the version of the extension changed since it was last told of its install or
+    /// update.
     pub previous_version: Option<String>,
 }
 
@@ -646,6 +647,10 @@ impl Extension {
             Err(error) => return Err(uuid_error(error)),
         }
         let is_new_to_profile = uuids.is_install_event_pending(&id);
+        // NB: An extension that is yet to be told of its install is not told of an update.
+        let previous_version = uuids
+            .version_before(&id, &manifest.version)
+            .filter(|_| !is_new_to_profile);
         let mut display_name = ui_text::sanitize_ui_text(&manifest.name, ui_text::MAX_NAME_LENGTH);
         // NB: A name that shows nothing would leave the user nothing to tell the extension by.
         if display_name.is_empty() {
@@ -665,7 +670,7 @@ impl Extension {
             web_accessible_resources,
             display_name,
             is_new_to_profile,
-            previous_version: None,
+            previous_version,
         })
     }
 
@@ -788,7 +793,8 @@ fn html_escape_attribute(text: &str) -> String {
 pub struct ExtensionRegistry {
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
     uuids: Result<ExtensionUuids, String>,
-    loaded_ids: HashSet<String>,
+    /// The versions of the loaded extensions, by ID.
+    loaded_versions: HashMap<String, String>,
     /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
     /// developed with the same ID, by ID, with the update time of the package that runs.
     loaded_installed: HashMap<String, u64>,
@@ -938,7 +944,7 @@ impl ExtensionRegistry {
         let (installed, installed_warnings) = InstalledExtensions::open(extensions_directory);
         Self {
             uuids: ExtensionUuids::load(uuids_path),
-            loaded_ids: HashSet::new(),
+            loaded_versions: HashMap::new(),
             loaded_installed: HashMap::new(),
             load_sources: HashMap::new(),
             ui_locale: ui_locale.to_owned(),
@@ -1002,8 +1008,15 @@ impl ExtensionRegistry {
             }
             None => Extension::load(directory, uuids, &self.ui_locale, undeclared_id)?,
         };
-        if !self.loaded_ids.insert(extension.id.clone()) {
+        if self.loaded_versions.contains_key(&extension.id) {
             return Err(LoadError::AlreadyLoaded(extension.id));
+        }
+        self.loaded_versions
+            .insert(extension.id.clone(), extension.manifest.version.clone());
+        // NB: An extension with nothing to tell it counts as told at this version, so that a later change of its version
+        //     is told. The next load notes it if it cannot be kept now.
+        if !extension.is_new_to_profile && extension.previous_version.is_none() {
+            let _ = uuids.did_deliver_install_event(&extension.id, &extension.manifest.version);
         }
         let source = match undeclared_id {
             UndeclaredId::Installed(_) => LoadSource::Installed,
@@ -1041,15 +1054,14 @@ impl ExtensionRegistry {
         let mut extension = self
             .load_from(&path, undeclared_id, Some(id))
             .map_err(|error| error.to_string())?;
-        // NB: The extension was loaded before, so it is neither new to the profile nor updated, even if its UUID could
-        //     not be kept or was pinned.
+        // NB: The extension was loaded before, so it is not new to the profile, even if its UUID could not be kept or was
+        //     pinned. It is updated if its version changed since.
         extension.is_new_to_profile = false;
-        extension.previous_version = None;
         Ok(extension)
     }
 
     pub fn did_unload(&mut self, id: &str) {
-        self.loaded_ids.remove(id);
+        self.loaded_versions.remove(id);
         self.loaded_installed.remove(id);
     }
 
@@ -1057,7 +1069,7 @@ impl ExtensionRegistry {
     /// browser deletes the rest of what it kept for the ID, so that nothing passes to the extension that loads with
     /// the ID next. Returns whether there was anything to forget.
     pub fn forget(&mut self, id: &str) -> Result<bool, String> {
-        if self.loaded_ids.contains(id) {
+        if self.loaded_versions.contains_key(id) {
             return Err(format!("The extension with the ID {id} is loaded"));
         }
         // NB: The extension that loads with the ID next starts in the toolbar, as any new one does. That is changed first,
@@ -1165,10 +1177,14 @@ impl ExtensionRegistry {
         if self.loaded_installed.contains_key(id) && self.ownership == ProfileOwnership::Owner {
             self.installed.did_first_load(id)?;
         }
+        let version = self
+            .loaded_versions
+            .get(id)
+            .ok_or_else(|| format!("The extension with the ID {id} is not loaded"))?;
         self.uuids
             .as_mut()
             .map_err(|error| error.clone())?
-            .did_deliver_install_event(id)
+            .did_deliver_install_event(id, version)
     }
 
     /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
@@ -1244,7 +1260,7 @@ impl ExtensionRegistry {
         //     accepts. So is one that an ID that is bound to another path belongs to, which would keep the installed
         //     one from loading. The package of an installed extension is checked where it goes, even if it is
         //     missing, as installing it again puts it back.
-        let mut replaces_folder_copy = installed.is_none() && self.loaded_ids.contains(&id);
+        let mut replaces_folder_copy = installed.is_none() && self.loaded_versions.contains_key(&id);
         let uuids = self.uuids.as_ref().map_err(|error| error.clone())?;
         let installed_path = match installed.and_then(|installed| self.installed.package_path(installed)) {
             Some(path) => canonical_path_of_file(&path)?,
@@ -1285,7 +1301,7 @@ impl ExtensionRegistry {
             installed_update_time: installed.map(|installed| installed.update_time),
             install_generation: self.install_generations.get(id).copied().unwrap_or(0),
             binding: self.uuids.as_ref().ok().and_then(|uuids| uuids.binding(id)),
-            runs_folder_copy: self.loaded_ids.contains(id) && !self.loaded_installed.contains_key(id),
+            runs_folder_copy: self.loaded_versions.contains_key(id) && !self.loaded_installed.contains_key(id),
         }
     }
 
@@ -1391,7 +1407,7 @@ impl ExtensionRegistry {
             let id = pending.prompt.id.clone();
             // NB: The extension that is replaced stops first, so that what it keeps can be deleted, and the request is
             //     answered again then.
-            if self.loaded_ids.contains(&id) {
+            if self.loaded_versions.contains_key(&id) {
                 let mut pending = pending;
                 pending.unloaded_folder_copy = true;
                 self.pending_installs.insert(request, pending);
@@ -1440,7 +1456,7 @@ impl ExtensionRegistry {
         // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
         let change = if self.loaded_installed.contains_key(&id) {
             InstalledChange::ReloadNow
-        } else if self.loaded_ids.contains(&id) {
+        } else if self.loaded_versions.contains_key(&id) {
             InstalledChange::AtNextStart
         } else {
             InstalledChange::LoadNow
@@ -1452,7 +1468,7 @@ impl ExtensionRegistry {
         self.installed.set_enabled(id, enabled)?;
         // NB: An extension that is developed with the same ID keeps the installed one from loading until the next start.
         Ok(match (enabled, self.loaded_installed.contains_key(id)) {
-            (true, false) if self.loaded_ids.contains(id) => InstalledChange::AtNextStart,
+            (true, false) if self.loaded_versions.contains_key(id) => InstalledChange::AtNextStart,
             (true, false) => InstalledChange::LoadNow,
             (false, true) => InstalledChange::UnloadNow,
             _ => InstalledChange::Done,
@@ -1492,7 +1508,7 @@ impl ExtensionRegistry {
         let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
         let toolbar_pins = &mut self.toolbar_pins;
-        let is_loaded = self.loaded_ids.contains(id);
+        let is_loaded = self.loaded_versions.contains_key(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
         //     the UUID and the storage for the next install of the ID. A toolbar file that cannot be written does not,
         //     as the next install of the ID resets its entry again.
@@ -1629,6 +1645,8 @@ mod tests {
         let impostor = extension_directory(manifest);
         let mut registry = ExtensionRegistry::new(None, "en-US");
         let first = registry.load(&installed.path).unwrap();
+        assert!(first.is_new_to_profile);
+        registry.did_deliver_install_event(&first.id).unwrap();
         registry.did_unload(&first.id);
 
         let error = registry.load(&impostor.path).unwrap_err();
@@ -1648,8 +1666,6 @@ mod tests {
         assert!(message.contains("--forget-extension=bound@example.com"), "{message}");
 
         // The extension still loads from its own directory.
-        assert!(first.is_new_to_profile);
-        registry.did_deliver_install_event(&first.id).unwrap();
         let again = registry.load(&installed.path).unwrap();
         assert_eq!(again.uuid, first.uuid);
         assert!(!again.is_new_to_profile);
@@ -2271,7 +2287,7 @@ mod tests {
         );
         registry.did_unload(&first.id);
         assert!(registry.load_again(&first.id).is_err());
-        assert!(registry.loaded_ids.is_empty());
+        assert!(registry.loaded_versions.is_empty());
         assert!(registry.load_again("never@example.com").is_err());
         // NB: Nothing was kept for the other ID, so the directory is new as that extension.
         assert!(!registry.load_sources.contains_key("other@example.com"));
@@ -2309,6 +2325,54 @@ mod tests {
         let again = registry.load_again(&id).unwrap();
         assert!(!again.is_new_to_profile);
         assert!(again.previous_version.is_none());
+    }
+
+    #[test]
+    fn an_extension_in_a_directory_whose_version_changed_is_updated() {
+        let manifest = |version: &str| {
+            format!(
+                r#"{{ "manifest_version": 2, "name": "Test", "version": "{version}",
+                    "browser_specific_settings": {{ "gecko": {{ "id": "developed@example.com" }} }} }}"#
+            )
+        };
+        let directory = extension_directory(&manifest("1"));
+        let profile = TemporaryDirectory::new("profile");
+        let mut registry = profile_registry(&profile);
+        let first = registry.load(&directory.path).unwrap();
+        assert!(first.is_new_to_profile && first.previous_version.is_none());
+        registry.did_deliver_install_event(&first.id).unwrap();
+
+        // The same version again, in the next session, is neither new nor updated.
+        let mut registry = profile_registry(&profile);
+        let again = registry.load(&directory.path).unwrap();
+        assert!(!again.is_new_to_profile && again.previous_version.is_none());
+
+        // A version that changed is told until the extension heard of it, also as it loads again in the session.
+        directory.write("manifest.json", &manifest("2"));
+        registry.did_unload(&first.id);
+        let updated = registry.load_again(&first.id).unwrap();
+        assert_eq!(updated.previous_version.as_deref(), Some("1"));
+        let mut registry = profile_registry(&profile);
+        let updated = registry.load(&directory.path).unwrap();
+        assert!(!updated.is_new_to_profile);
+        assert_eq!(updated.previous_version.as_deref(), Some("1"));
+        registry.did_deliver_install_event(&first.id).unwrap();
+        registry.did_unload(&first.id);
+        assert!(registry.load_again(&first.id).unwrap().previous_version.is_none());
+
+        // An extension that the profile knew before it kept versions is told of the next change only.
+        let uuids_path = profile.path.join("Extensions/ExtensionUUIDs.json");
+        let kept = std::fs::read_to_string(&uuids_path).unwrap();
+        std::fs::write(&uuids_path, kept.replace(r#""version": "2""#, r#""unused": 0"#)).unwrap();
+        directory.write("manifest.json", &manifest("3"));
+        let mut registry = profile_registry(&profile);
+        assert!(registry.load(&directory.path).unwrap().previous_version.is_none());
+        directory.write("manifest.json", &manifest("2"));
+        let mut registry = profile_registry(&profile);
+        assert_eq!(
+            registry.load(&directory.path).unwrap().previous_version.as_deref(),
+            Some("3")
+        );
     }
 
     #[test]
@@ -2506,7 +2570,7 @@ mod tests {
         registry.installed.mark_removed(&id).unwrap();
 
         let mut restarted = profile_registry(&profile);
-        restarted.loaded_ids.insert(id.clone());
+        restarted.loaded_versions.insert(id.clone(), "1".to_owned());
         let (ids, warnings) = restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(ids.is_empty() && warnings.is_empty());
         assert!(restarted.installed().is_empty());
