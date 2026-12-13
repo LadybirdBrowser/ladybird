@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face {
+        font-family: Tall;
+        src: url(wpt-import/fonts/Ahem.ttf);
+        ascent-override: 82%;
+        descent-override: 25%;
+    }
+    body { font: 16px/1.5 Tall; }
+</style>
+<div><span>A</span><br><ruby>B<rt>x</rt></ruby><br><span>C</span></div>
+<div><span>A</span><br><ruby style="ruby-position: under">B<rt>x</rt></ruby><br><span>C</span></div>
+<div><span>A</span><br><ruby>B<rt><span style="display: inline-block; height: 20px"></span></rt></ruby></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("16px Tall");
+        for (const div of document.querySelectorAll("div")) {
+            const [first, base, last] = div.querySelectorAll("span, ruby");
+            const top = node => node.getBoundingClientRect().top;
+            if (last.parentNode === div)
+                println([top(base) - top(first), top(last) - top(base)].join(" "));
+            else
+                println("Tall reading fits " + (top(last) >= first.getBoundingClientRect().bottom));
+        }
+        done();
+    });
+</script>
