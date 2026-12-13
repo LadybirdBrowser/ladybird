@@ -744,10 +744,9 @@ fn read_arena<R>(host: &DocumentHost, read: impl FnOnce(&mut crate::layout::Layo
 pub(crate) fn rendered_text_of_text_row(host: &DocumentHost, primary: NodeSlotId) -> Vec<u16> {
     // The rows carry the text each text row renders, unless the row waits for its text to be rendered again, which only
     // the render state does.
-    let from_rows = host.read_rows_with_rendered_text(
-        ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY),
-        |rows, awaiting_render| crate::layout::text_queries::rendered_text_of_rows(rows, awaiting_render, primary),
-    );
+    let from_rows = host.read_rows_with_snapshot(ScriptForcedRead::at_script_entry(&SCRIPT_ENTRY), |snapshot, rows| {
+        crate::layout::text_queries::rendered_text_of_rows(rows, snapshot.text_awaiting_render(), primary)
+    });
     match from_rows {
         Some(text) => text,
         None => read_arena(host, |arena| crate::layout::text_queries::rendered_text(arena, primary)),
