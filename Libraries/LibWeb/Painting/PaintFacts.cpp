@@ -167,22 +167,9 @@ static void queue_video_paint_facts(HTML::HTMLVideoElement const& element)
     });
 }
 
-static bool paints_replaced_image_from_facts(Layout::Node const& layout_node)
-{
-    return layout_node.kind() == Layout::RustFFI::NodeKind::ImageBox || layout_node.kind() == Layout::RustFFI::NodeKind::SVGImageBox;
-}
-
 static void queue_box_image_paint_facts(Layout::Node const& layout_node)
 {
     Layout::RustFFI::render_state_set_row_shown_image_paint_facts(layout_node.document_host(), Layout::Node::slot_id(&layout_node), as_if<DOM::Element>(layout_node.dom_node()));
-}
-
-void push_replaced_image_paint_facts(Layout::Node& layout_node)
-{
-    if (!paints_replaced_image_from_facts(layout_node))
-        return;
-    queue_box_image_paint_facts(layout_node);
-    request_document_repaint(layout_node.document(), InvalidateDisplayList::PaintCommands);
 }
 
 void push_replaced_image_paint_facts(DOM::Element const& element)
