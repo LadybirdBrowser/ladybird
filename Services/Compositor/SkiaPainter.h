@@ -60,7 +60,8 @@ struct PainterOptions {
 
 // Paints with Skia whatever a Rust replay draws through the raster painter it is handed. It knows nothing of the
 // visual context tree, scroll offsets or frames: every value it gets is resolved for what it draws. A painter is made
-// for one painting, into the surface and with the resources that it is made with, and the painting ends with it.
+// for one painting, into the surface, from the matrix and the clip, and with the resources that it is made with. The
+// painting ends with it, which leaves the canvas of the surface as the painter found it.
 class SkiaPainter final {
     AK_MAKE_NONCOPYABLE(SkiaPainter);
     AK_MAKE_NONMOVABLE(SkiaPainter);
@@ -68,11 +69,14 @@ class SkiaPainter final {
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    SkiaPainter(Gfx::PaintingSurface&, PainterResources const&, PainterOptions);
+    SkiaPainter(Gfx::PaintingSurface&, Compositing::RustFFI::CanvasAtStart const&, PainterResources const&, PainterOptions);
     ~SkiaPainter();
 
-    // What the Rust replay drives the painter through, with the canvas of the surface as it is now.
+    // What the Rust replay drives the painter through.
     Compositing::RustFFI::FfiRasterPainter raster_painter();
+
+    // The matrix and the clip that the canvas of a surface has now.
+    static Compositing::RustFFI::CanvasAtStart canvas_as_it_is(Gfx::PaintingSurface const&);
 
 private:
     struct PainterCallbacks;
@@ -120,7 +124,7 @@ private:
         void (*paint)(void* context, Compositing::RustFFI::FfiRasterPainter*);
         void* context;
     };
-    void paint_raster(Gfx::PaintingSurface&, RasterContent);
+    void paint_raster(Gfx::PaintingSurface&, Compositing::RustFFI::CanvasAtStart const&, RasterContent);
     void play_command_with_tile(Compositing::DisplayListCommandType, ReadonlyBytes payload, Compositing::RustFFI::TileRaster const&, RasterContent);
     // The raster the cache holds of the tile, or one that is painted now. Null where no surface can hold the tile.
     sk_sp<SkImage> raster_of_tile(Compositing::RustFFI::TileRaster const&, RasterContent);
@@ -143,8 +147,10 @@ private:
     PainterResources const& m_resources;
     PainterOptions m_options;
     NonnullRefPtr<Gfx::PaintingSurface> m_surface;
+    Compositing::RustFFI::CanvasAtStart m_canvas_at_start;
     ReadonlyBytes m_current_command_payload;
 
+    int m_save_count_of_canvas_before_painting { 0 };
     // How many levels the save stack of the canvas had as the painting began. A fill at that level passed through no
     // clip but the one that the painting began with.
     int m_save_count_of_canvas_at_start { 0 };
