@@ -2199,6 +2199,52 @@ impl RegExpPrototype {
 
         let need_legacy = typed_regexp.legacy_features_enabled() && realm == typed_regexp.realm();
 
+        // A complete split without captures can search once and reuse the regex VM across matches.
+        // find_all advances one code unit after an empty match, so Unicode patterns still use the loop
+        // below. Keep the scratch buffer bounded even when the separator matches at every position.
+        if limit == u32::MAX
+            && n_capture_groups == 0
+            && !unicode_matching
+            && size <= 2 * 1024 * 1024
+            && let Some(matches) = compiled_regex.find_all(utf16_view, 0)
+        {
+            let mut last_match = None;
+            for matched in matches.iter() {
+                // Split never searches at the end of the string. Other empty matches still affect
+                // legacy RegExp properties, even if they do not produce a field.
+                if matched.start() >= size {
+                    break;
+                }
+                last_match = Some(matched);
+                if matched.end() == last_match_end {
+                    continue;
+                }
+                array.indexed_put(
+                    array_length,
+                    substring(vm, string, last_match_end, matched.start() - last_match_end),
+                    DEFAULT_ATTRIBUTES,
+                );
+                array_length += 1;
+                last_match_end = matched.end();
+            }
+            if need_legacy && let Some(matched) = last_match {
+                update_legacy_regexp_static_properties_lazy(
+                    vm,
+                    realm.intrinsics().regexp_constructor(vm),
+                    string,
+                    matched.start(),
+                    matched.end(),
+                    &legacy_capture_slots(&compiled_regex, 0),
+                );
+            }
+            array.indexed_put(
+                array_length,
+                substring(vm, string, last_match_end, size - last_match_end),
+                DEFAULT_ATTRIBUTES,
+            );
+            return Ok(Some(Value::from_object(array)));
+        }
+
         while next_search_from < size {
             // The spec's split algorithm uses sticky semantics: match must
             // start at exactly next_search_from. We do a forward search and
