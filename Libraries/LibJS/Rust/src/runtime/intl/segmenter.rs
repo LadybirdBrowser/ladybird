@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -38,7 +38,13 @@ pub struct Segmenter {
     segmenter: RefCell<Option<unicode::Segmenter>>,
 }
 
-define_cell!(Segmenter, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    Segmenter,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for Segmenter {
     type Target = Object;
@@ -51,6 +57,15 @@ impl Deref for Segmenter {
 impl Finalize for Segmenter {
     fn finalize(&self) {
         drop(self.segmenter.replace(None));
+    }
+}
+
+impl ExternalMemorySize for Segmenter {
+    fn external_memory_size(&self) -> usize {
+        self.segmenter
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode::Segmenter::memory_size)
     }
 }
 
@@ -100,7 +115,8 @@ impl Segmenter {
             .clone_segmenter()
     }
 
-    pub fn set_segmenter(&self, segmenter: unicode::Segmenter) {
+    pub fn set_segmenter(&self, vm: &Vm, segmenter: unicode::Segmenter) {
+        vm.heap().did_allocate_external_memory(segmenter.memory_size());
         self.segmenter.replace(Some(segmenter));
     }
 }

@@ -281,6 +281,12 @@ extern "C" bool unicode_collator_ignore_punctuation(void const* collator)
     return static_cast<Unicode::Collator const*>(collator)->ignore_punctuation();
 }
 
+extern "C" size_t unicode_collator_memory_size(void const* collator)
+{
+    VERIFY(collator);
+    return static_cast<Unicode::Collator const*>(collator)->memory_size();
+}
+
 extern "C" void unicode_collator_destroy(void* collator)
 {
     VERIFY(collator);
@@ -447,6 +453,12 @@ extern "C" bool unicode_segmenter_is_current_boundary_word_like(void const* segm
 {
     VERIFY(segmenter);
     return static_cast<Unicode::Segmenter const*>(segmenter)->is_current_boundary_word_like();
+}
+
+extern "C" size_t unicode_segmenter_memory_size(void const* segmenter)
+{
+    VERIFY(segmenter);
+    return static_cast<Unicode::Segmenter const*>(segmenter)->memory_size();
 }
 
 extern "C" void unicode_segmenter_destroy(void* segmenter)

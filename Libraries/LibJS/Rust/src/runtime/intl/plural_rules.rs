@@ -137,5 +137,5 @@ pub fn resolve_plural_range(
     // 8. Let compactDisplay be pluralRules.[[CompactDisplay]].
     // 9. Return PluralRuleSelectRange(locale, type, notation, compactDisplay, xp.[[PluralCategory]], yp.[[PluralCategory]]).
     let (start, end) = (start.to_value(), end.to_value());
-    Ok(plural_rules.with_formatter(|formatter| formatter.select_plural_range(&start, &end)))
+    Ok(plural_rules.with_range_formatter(vm, |formatter| formatter.select_plural_range(&start, &end)))
 }

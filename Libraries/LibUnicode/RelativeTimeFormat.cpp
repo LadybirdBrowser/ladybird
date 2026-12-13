@@ -92,6 +92,10 @@ static Utf16String icu_relative_time_format_field_to_string(i32 field)
     VERIFY_NOT_REACHED();
 }
 
+// What ICU allocates for a relative time format that has formatted a few times. TestICUMemory checks this against ICU's
+// allocations.
+static constexpr size_t relative_time_format_icu_memory_size = 10 * KiB;
+
 class RelativeTimeFormatImpl : public RelativeTimeFormat {
 public:
     explicit RelativeTimeFormatImpl(NonnullOwnPtr<icu::RelativeDateTimeFormatter> formatter)
@@ -100,6 +104,8 @@ public:
     }
 
     virtual ~RelativeTimeFormatImpl() override = default;
+
+    virtual size_t memory_size() const override { return relative_time_format_icu_memory_size; }
 
     virtual Utf16String format(double time, TimeUnit unit, NumericDisplay numeric_display) const override
     {

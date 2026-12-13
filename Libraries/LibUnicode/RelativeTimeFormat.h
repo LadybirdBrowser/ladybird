@@ -42,6 +42,8 @@ public:
     static NonnullOwnPtr<RelativeTimeFormat> create(Utf16View locale, Style style);
     virtual ~RelativeTimeFormat() = default;
 
+    virtual size_t memory_size() const = 0;
+
     struct Partition {
         Utf16String type;
         Utf16String value;

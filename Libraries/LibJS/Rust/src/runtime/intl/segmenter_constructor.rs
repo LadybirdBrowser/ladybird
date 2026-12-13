@@ -143,7 +143,7 @@ impl SegmenterConstructor {
             Utf16View::of_string(&result.icu_locale),
             segmenter.segmenter_granularity(),
         );
-        segmenter.set_segmenter(locale_segmenter);
+        segmenter.set_segmenter(vm, locale_segmenter);
 
         // 10. Return segmenter.
         Ok(segmenter.upcast())

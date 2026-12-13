@@ -266,12 +266,17 @@ private:
     i32 m_haystack_length { 0 };
 };
 
+// What ICU allocates for a collator. TestICUMemory checks this against ICU's allocations.
+static constexpr size_t collator_icu_memory_size = 1 * KiB;
+
 class CollatorImpl : public Collator {
 public:
     explicit CollatorImpl(NonnullOwnPtr<icu::Collator> collator)
         : m_collator(move(collator))
     {
     }
+
+    virtual size_t memory_size() const override { return collator_icu_memory_size; }
 
     virtual Collator::Order compare(Utf16View const& lhs, Utf16View const& rhs) const override
     {

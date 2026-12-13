@@ -170,7 +170,7 @@ impl RelativeTimeFormatConstructor {
             Utf16View::of_string(&result.icu_locale),
             relative_time_format.style(),
         );
-        relative_time_format.set_formatter(formatter);
+        relative_time_format.set_formatter(vm, formatter);
 
         // 18. Return relativeTimeFormat.
         Ok(relative_time_format.upcast())

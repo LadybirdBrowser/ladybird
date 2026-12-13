@@ -72,6 +72,7 @@ void* unicode_collator_create(UnicodeIntlText locale, u8 usage, UnicodeIntlText 
 u8 unicode_collator_compare(void const* collator, UnicodeIntlText lhs, UnicodeIntlText rhs);
 u8 unicode_collator_sensitivity(void const* collator);
 bool unicode_collator_ignore_punctuation(void const* collator);
+size_t unicode_collator_memory_size(void const* collator);
 void unicode_collator_destroy(void* collator);
 void* unicode_collator_create_substring_searcher(void const* collator, UnicodeIntlText haystack, UnicodeIntlText needle);
 bool unicode_substring_searcher_find_from(void* searcher, size_t offset, size_t* start, size_t* end);
@@ -96,5 +97,6 @@ size_t unicode_segmenter_current_boundary(void* segmenter);
 bool unicode_segmenter_previous_boundary(void* segmenter, size_t index, bool inclusive, size_t* boundary);
 bool unicode_segmenter_next_boundary(void* segmenter, size_t index, bool inclusive, size_t* boundary);
 bool unicode_segmenter_is_current_boundary_word_like(void const* segmenter);
+size_t unicode_segmenter_memory_size(void const* segmenter);
 void unicode_segmenter_destroy(void* segmenter);
 }

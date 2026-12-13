@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Class, Finalize, GcCell, define_cell};
+use crate::gc::class::{Class, ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -84,7 +84,13 @@ pub struct NumberFormatBase {
     formatter: RefCell<Option<unicode::NumberFormat>>,
 }
 
-define_cell!(NumberFormatBase, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    NumberFormatBase,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for NumberFormatBase {
     type Target = Object;
@@ -97,6 +103,15 @@ impl Deref for NumberFormatBase {
 impl Finalize for NumberFormatBase {
     fn finalize(&self) {
         drop(self.formatter.replace(None));
+    }
+}
+
+impl ExternalMemorySize for NumberFormatBase {
+    fn external_memory_size(&self) -> usize {
+        self.formatter
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode::NumberFormat::memory_size)
     }
 }
 
@@ -323,7 +338,17 @@ impl NumberFormatBase {
         )
     }
 
-    pub fn set_formatter(&self, formatter: unicode::NumberFormat) {
+    /// Like with_formatter(), for a callback that formats a range, which the first range does with a new ICU formatter.
+    pub fn with_range_formatter<R>(&self, vm: &Vm, callback: impl FnOnce(&unicode::NumberFormat) -> R) -> R {
+        let old_size = self.external_memory_size();
+        let result = self.with_formatter(callback);
+        vm.heap()
+            .account_external_memory_change(old_size, self.external_memory_size());
+        result
+    }
+
+    pub fn set_formatter(&self, vm: &Vm, formatter: unicode::NumberFormat) {
+        vm.heap().did_allocate_external_memory(formatter.memory_size());
         self.formatter.replace(Some(formatter));
     }
 }
@@ -728,7 +753,7 @@ pub fn partition_number_range_pattern(
     throw_if_range_is_nan(vm, start, end)?;
 
     let (start, end) = (start.to_value(), end.to_value());
-    Ok(number_format.with_formatter(|formatter| formatter.format_range_to_parts(&start, &end)))
+    Ok(number_format.with_range_formatter(vm, |formatter| formatter.format_range_to_parts(&start, &end)))
 }
 
 // 16.5.22 FormatNumericRange ( numberFormat, x, y ), https://tc39.es/ecma402/#sec-formatnumericrange
@@ -752,7 +777,7 @@ pub fn format_numeric_range(
     //     a. Set result to the string-concatenation of result and part.[[Value]].
     // 4. Return result.
     let (start, end) = (start.to_value(), end.to_value());
-    Ok(number_format.with_formatter(|formatter| formatter.format_range(&start, &end)))
+    Ok(number_format.with_range_formatter(vm, |formatter| formatter.format_range(&start, &end)))
 }
 
 // 16.5.23 FormatNumericRangeToParts ( numberFormat, x, y ), https://tc39.es/ecma402/#sec-formatnumericrangetoparts

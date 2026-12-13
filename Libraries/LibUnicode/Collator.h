@@ -66,6 +66,8 @@ public:
 
     virtual ~Collator() = default;
 
+    virtual size_t memory_size() const = 0;
+
     enum class Order {
         Before,
         Equal,

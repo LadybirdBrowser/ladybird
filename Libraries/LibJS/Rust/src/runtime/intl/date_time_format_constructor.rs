@@ -706,7 +706,7 @@ pub fn create_date_time_format(
     date_time_format.set_date_time_format(formatter.chosen_pattern());
 
     // Non-standard, create an ICU number formatter for this Intl object.
-    date_time_format.set_formatter(formatter);
+    date_time_format.set_formatter(vm, formatter);
 
     // 36. Return dateTimeFormat.
     Ok(date_time_format)

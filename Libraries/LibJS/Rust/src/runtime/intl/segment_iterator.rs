@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -33,7 +33,13 @@ pub struct SegmentIterator {
     segments: Cell<Gc<Segments>>,
 }
 
-define_cell!(SegmentIterator, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    SegmentIterator,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for SegmentIterator {
     type Target = Object;
@@ -46,6 +52,15 @@ impl Deref for SegmentIterator {
 impl Finalize for SegmentIterator {
     fn finalize(&self) {
         drop(self.iterating_segmenter.replace(None));
+    }
+}
+
+impl ExternalMemorySize for SegmentIterator {
+    fn external_memory_size(&self) -> usize {
+        self.iterating_segmenter
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode::Segmenter::memory_size)
     }
 }
 
@@ -66,6 +81,7 @@ impl SegmentIterator {
         // 5. Set iterator.[[IteratedStringNextSegmentCodeUnitIndex]] to 0.
         // 6. Return iterator.
         segmenter.set_segmented_text(Utf16View::of_string(&string));
+        vm.heap().did_allocate_external_memory(segmenter.memory_size());
         realm.create_object(vm, |_| SegmentIterator {
             base: Object::new_with_prototype(
                 vm,

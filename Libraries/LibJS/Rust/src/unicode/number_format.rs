@@ -115,6 +115,7 @@ unsafe extern "C" {
         context: *mut c_void,
         append_category: UnicodeAppendPluralCategory,
     );
+    fn unicode_number_format_memory_size(number_format: *const c_void) -> usize;
     fn unicode_number_format_destroy(number_format: *mut c_void);
 
     fn unicode_get_currency_code(currency: UnicodeIntlText, has_minor_unit: *mut bool, minor_unit: *mut i32) -> bool;
@@ -441,6 +442,12 @@ pub struct NumberFormat {
 }
 
 impl NumberFormat {
+    /// The memory that ICU holds for the number format.
+    pub fn memory_size(&self) -> usize {
+        // SAFETY: The number format is alive.
+        unsafe { unicode_number_format_memory_size(self.number_format.as_ptr()) }
+    }
+
     /// Unicode::NumberFormat::create.
     pub fn create(locale: Utf16View<'_>, display_options: &DisplayOptions, rounding_options: &RoundingOptions) -> Self {
         let (has_currency, currency) = optional_text(display_options.currency.as_ref());

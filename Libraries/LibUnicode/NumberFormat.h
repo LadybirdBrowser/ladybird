@@ -131,6 +131,8 @@ public:
 
     virtual ~NumberFormat() = default;
 
+    virtual size_t memory_size() const = 0;
+
     struct Partition {
         Utf16String type;
         Utf16String value;
