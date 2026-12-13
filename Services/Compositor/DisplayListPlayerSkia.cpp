@@ -10,6 +10,7 @@
 #include <AK/StringHash.h>
 #include <AK/TemporaryChange.h>
 #include <AK/Time.h>
+#include <AK/Vector.h>
 #include <core/SkBitmap.h>
 #include <core/SkBlurTypes.h>
 #include <core/SkCanvas.h>
@@ -53,31 +54,15 @@ namespace Compositor {
 
 using namespace Compositing;
 
-struct DisplayListPlayerSkia::RasterState {
-    AK_ALLOC_WITH_KMALLOC;
-
-    int base_save_count { 0 };
-    SkRect opaque_text_background { SkRect::MakeEmpty() };
-};
-
 DisplayListPlayerSkia::DisplayListPlayerSkia(Gfx::PaintingSurface& surface, PainterResources const& resources, PainterOptions options)
     : m_resources(resources)
     , m_options(options)
-    , m_raster_state(make<RasterState>())
+    , m_surface(surface)
+    , m_save_count_of_canvas_at_start(surface.canvas().getSaveCount())
 {
-    m_surfaces.append(surface);
-    m_raster_state->base_save_count = surface.canvas().getSaveCount();
 }
 
-DisplayListPlayerSkia::~DisplayListPlayerSkia()
-{
-    VERIFY(m_surfaces.size() == 1);
-}
-
-Gfx::PaintingSurface& DisplayListPlayerSkia::surface() const
-{
-    return *m_surfaces.last();
-}
+DisplayListPlayerSkia::~DisplayListPlayerSkia() = default;
 
 static Gfx::FloatMatrix4x4 to_gfx_matrix4x4(SkM44 const& matrix)
 {
@@ -281,9 +266,8 @@ void DisplayListPlayerSkia::play_command(DrawGlyphRun const& command)
         return;
 
     auto& canvas = surface().canvas();
-    auto const& opaque_background = m_raster_state->opaque_text_background;
+    auto opaque_background = to_skia_rect(m_opaque_text_background);
     bool uses_lcd_text = !opaque_background.isEmpty()
-        && m_surfaces.size() == 1
         && command.stroke_width == 0
         && command.orientation == Gfx::GlyphRunOrientation::Horizontal
         && canvas.getTopProps().pixelGeometry() != kUnknown_SkPixelGeometry
@@ -338,16 +322,15 @@ void DisplayListPlayerSkia::fill_rect(RustFFI::ResolvedFillRect const& fill)
     if (m_options.allows_lcd_text
         && fill.color.alpha() == 255
         && fill.compositing_and_blending_operator == Gfx::CompositingAndBlendingOperator::Normal
-        && m_surfaces.size() == 1
-        && canvas.getSaveCount() == m_raster_state->base_save_count
+        && canvas.getSaveCount() == m_save_count_of_canvas_at_start
         && canvas.getTopProps().pixelGeometry() != kUnknown_SkPixelGeometry
         && canvas.getLocalToDeviceAs3x3().isTranslate()) {
         // This fill passed through only the compositor's damage clip, which also clips the text.
         // Store the fill's bounds independent of that clip so partial repaints use the same edging.
-        auto opaque_bounds = SkRect::Make(canvas.getLocalToDeviceAs3x3().mapRect(rect).roundIn());
-        auto& opaque_background = m_raster_state->opaque_text_background;
-        if (opaque_background.isEmpty() || opaque_bounds.contains(opaque_background))
-            opaque_background = opaque_bounds;
+        auto whole_pixels_of_fill = canvas.getLocalToDeviceAs3x3().mapRect(rect).roundIn();
+        auto opaque_background = to_skia_rect(m_opaque_text_background);
+        if (opaque_background.isEmpty() || SkRect::Make(whole_pixels_of_fill).contains(opaque_background))
+            m_opaque_text_background = { whole_pixels_of_fill.x(), whole_pixels_of_fill.y(), whole_pixels_of_fill.width(), whole_pixels_of_fill.height() };
     }
 }
 
@@ -1574,7 +1557,7 @@ void DisplayListPlayerSkia::push_transform(Gfx::AffineTransform const& transform
 void DisplayListPlayerSkia::push_layer(ReplayLayer const& layer)
 {
     auto& canvas = surface().canvas();
-    if (layer.can_draw_directly_for_lcd_text && m_surfaces.size() == 1 && !m_raster_state->opaque_text_background.isEmpty()) {
+    if (layer.can_draw_directly_for_lcd_text && !m_opaque_text_background.is_empty()) {
         canvas.save();
         return;
     }
