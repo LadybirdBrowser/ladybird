@@ -548,6 +548,7 @@ Optional<WebContentPage::ViewPosition> WebContentPage::view_position(Web::HTML::
 // A dialog blocks the whole tab, so every other page of the tab is told of the one a document of this page opened.
 void WebContentPage::did_open_dialog(Web::PendingDialog dialog, Utf16String const& message)
 {
+    traversable().set_dialog_page(this);
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         if (&page != this)
             page.async_did_open_dialog_in_another_process(dialog, message);
@@ -818,6 +819,7 @@ void WebContentPage::close()
             view->did_lose_input_event_endpoint({}, *this);
     }
     m_needs_beforeunload_check = true;
+    m_has_reported_needs_beforeunload_check = false;
     m_had_user_edits = false;
     m_history_recorded_url_for_current_load.clear();
     if (m_client) {
@@ -1571,6 +1573,7 @@ Messages::WebContentClient::ConnectToStorageAreaResponse WebContentPage::connect
 void WebContentPage::did_change_needs_beforeunload_check(bool needs_beforeunload_check)
 {
     m_needs_beforeunload_check = needs_beforeunload_check;
+    m_has_reported_needs_beforeunload_check = true;
 }
 
 void WebContentPage::did_change_had_user_edits(bool had_user_edits)
@@ -5044,6 +5047,7 @@ void WebContentPage::did_request_before_unload(String source)
     auto close_prompt = [weak_traversable, origin_page_id](bool accepted) {
         if (!weak_traversable)
             return;
+        weak_traversable->set_dialog_page(nullptr);
 
         weak_traversable->for_each_hosting_page([&](WebContentPage& page) {
             if (page.id() != origin_page_id)

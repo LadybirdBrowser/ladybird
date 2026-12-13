@@ -1312,8 +1312,25 @@ RefPtr<WebContentPage> CanonicalTraversable::page_hosting(CanonicalNavigable con
     return {};
 }
 
+bool CanonicalTraversable::is_checking_if_unloading_is_canceled() const
+{
+    if (!m_pending_beforeunload_checks.is_empty())
+        return true;
+    // NB: A navigation runs the part of its population page after the Hub's part is over.
+    return for_each_in_inclusive_subtree([](CanonicalNavigable const& navigable) {
+        auto navigation_id = navigable.ongoing_navigation_id();
+        auto navigation = navigation_id.has_value() ? navigable.navigation_with_id(*navigation_id) : nullptr;
+        if (navigation && navigation->state.has<CanonicalNavigation::CheckingIfUnloadingIsCanceled>())
+            return IterationDecision::Break;
+        return IterationDecision::Continue;
+    }) == IterationDecision::Break;
+}
+
 void CanonicalTraversable::did_lose_page(WebContentPage& page, WebContentProcessLost process_lost)
 {
+    // NB: A dialog goes away with the page that opened it.
+    if (m_dialog_page == &page)
+        m_dialog_page = nullptr;
     if (auto view = this->view(); view.has_value())
         view->did_lose_page({}, page, process_lost);
 }

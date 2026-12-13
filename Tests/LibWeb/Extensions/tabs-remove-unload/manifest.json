@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Unload check of tabs.remove() test extension",
+    "version": "1.0",
+    "permissions": ["tabs"],
+    "web_accessible_resources": ["war/*"]
+}

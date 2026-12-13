@@ -227,6 +227,8 @@ public:
     bool consume_transient_user_activation();
 
     bool needs_beforeunload_check() const { return m_needs_beforeunload_check; }
+    // NB: Until the page reports, needs_beforeunload_check() assumes a handler, which the page may not have.
+    bool has_reported_beforeunload_handler() const { return m_has_reported_needs_beforeunload_check && m_needs_beforeunload_check; }
     bool had_user_edits() const { return m_had_user_edits; }
     bool detached_close_pending() const { return m_detached_close_pending; }
     void set_detached_close_pending(bool pending) { m_detached_close_pending = pending; }
@@ -591,6 +593,7 @@ private:
     bool m_capturing_video { false };
     Optional<PresentedBackingStores> m_presented_backing_stores;
     bool m_needs_beforeunload_check { true };
+    bool m_has_reported_needs_beforeunload_check { false };
     bool m_had_user_edits { false };
     bool m_detached_close_pending { false };
     Optional<String> m_history_recorded_url_for_current_load;
