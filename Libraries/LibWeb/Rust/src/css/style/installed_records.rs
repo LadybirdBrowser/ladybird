@@ -122,7 +122,7 @@ fn record_depends_on_viewport_metrics(installed: &InstalledRecord) -> bool {
 }
 
 /// Whether a box styled with `record` opens or closes quotes in `content`.
-fn record_opens_or_closes_quotes(record: &Record) -> bool {
+pub(super) fn record_opens_or_closes_quotes(record: &Record) -> bool {
     crate::css::computed_value_views::ComputedValuesView::of(&record.payloads).content_opens_or_closes_quotes()
 }
 

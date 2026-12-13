@@ -649,10 +649,18 @@ mod animation_overlay_slots {
             final_style_record
         }
 
-        /// How many slots hold a record: one that a target is assigned, or one that only a pin or a holder elsewhere
-        /// keeps.
-        pub(super) fn occupied_slots(&self) -> usize {
-            self.slots.len() - self.free.len()
+        pub(super) fn holds_no_records_opening_or_closing_quotes(&self) -> bool {
+            // NB: Bound the work of a geometry read, including slots left empty by earlier animations.
+            //     A box may pin an overlay after its target let the assignment go. Check every sampled
+            //     style, including retired records still available to readers.
+            if self.slots.len() == self.free.len() && self.retired.is_empty() {
+                return true;
+            }
+            const MAX_SLOTS_TO_CHECK: usize = 64;
+            self.slots.len() + self.retired.len() <= MAX_SLOTS_TO_CHECK
+                && !self
+                    .records()
+                    .any(|record| super::super::installed_records::record_opens_or_closes_quotes(record))
         }
 
         pub(super) fn retired_records(&self) -> usize {
@@ -1038,10 +1046,10 @@ impl ComputedGroupSets {
 
     /// Whether no record that an element or a box holds, and no animation overlay, opens or closes quotes in `content`.
     pub(super) fn holds_no_records_opening_or_closing_quotes(&self) -> bool {
-        // NB: A box may pin an overlay after its target let the assignment go, so every occupied slot counts.
         self.installed.holds_no_records_opening_or_closing_quotes()
-            && self.animation_overlay_slots.occupied_slots() == 0
-            && self.retired_animation_overlay_records() == 0
+            && self
+                .animation_overlay_slots
+                .holds_no_records_opening_or_closing_quotes()
     }
 
     /// Whether no node holds any pseudo-element record.

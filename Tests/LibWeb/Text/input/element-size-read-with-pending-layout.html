@@ -29,6 +29,16 @@
     .styles-first-letter::first-letter {
         color: red;
     }
+    @keyframes move {
+        to { transform: translateX(10px); }
+    }
+    @keyframes open {
+        to { content: open-quote; }
+    }
+    .animated-quote::before {
+        content: "Text";
+        animation: open 1s -1s paused forwards;
+    }
 </style>
 <div id="area"></div>
 <script src="include.js"></script>
@@ -714,6 +724,26 @@
                 for (let other = document.getElementById("other"); other; other = other.nextSibling)
                     block(other, "height: 20px");
             }
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with an animated transform",
+            area => {
+                const target = targetWithBoxAfter(area);
+                block(area, "animation: move 1s -0.5s paused");
+                return target;
+            },
+            addToBoxAfter
+        );
+
+        runTreeChangeCase(
+            "child added to a later box, with an animated quote",
+            area => {
+                const target = targetWithBoxAfter(area);
+                block(area, "").className = "animated-quote";
+                return target;
+            },
+            addToBoxAfter
         );
 
         runTreeChangeCase(
