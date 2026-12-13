@@ -175,7 +175,7 @@ pub struct RustFfiEncodingSniffingInput<'a> {
     pub is_file_url: bool,
 }
 
-fn non_empty(span: ak::Span<'_, u8>) -> Option<&[u8]> {
+pub(crate) fn non_empty(span: ak::Span<'_, u8>) -> Option<&[u8]> {
     Some(span.as_slice()).filter(|bytes| !bytes.is_empty())
 }
 

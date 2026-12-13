@@ -27,7 +27,6 @@ struct RustFfiHtmlUtf16View;
 
 namespace Web::HTML {
 
-class IncrementalDocumentParser;
 class HTMLParser;
 
 namespace Parser {

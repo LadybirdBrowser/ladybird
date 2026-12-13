@@ -30,6 +30,7 @@ mod gfx_test_stubs;
 pub(crate) mod heap_size;
 #[cfg(not(test))]
 pub mod incremental_document_parser;
+pub(crate) mod main_thread_cell;
 #[cfg(test)]
 mod url_test_stubs;
 pub(crate) use libcompositing_rust::fast_hash;
