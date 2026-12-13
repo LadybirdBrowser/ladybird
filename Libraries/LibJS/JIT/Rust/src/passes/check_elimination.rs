@@ -714,6 +714,7 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             }
         }
         Op::LoadNamed { .. }
+        | Op::LoadDirectGetter { .. }
         | Op::LoadGlobalBinding { .. }
         | Op::LoadEnvironmentBinding { .. }
         | Op::LoadElementsLength
@@ -850,6 +851,11 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
         Op::LoadNamed { offset, .. } => Location::Named {
             object: input(0),
             offset,
+        },
+        Op::LoadDirectGetter { getter, immutable, .. } => Location::DirectGetter {
+            object: storage_object(graph, decisions, input(0)),
+            getter,
+            immutable,
         },
         Op::LoadGlobalBinding { environment, index } => Location::GlobalBinding { environment, index },
         Op::LoadEnvironmentBinding { index } => Location::Binding {

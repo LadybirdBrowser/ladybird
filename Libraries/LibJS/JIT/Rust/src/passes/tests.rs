@@ -416,6 +416,63 @@ fn loads_of_slots_that_nothing_writes_move_out_of_loops_that_call() {
 }
 
 #[test]
+fn direct_getter_loads_are_reused_until_a_call_may_change_the_field() {
+    let mut graph = Graph::default();
+    graph.add_block(Block::default());
+    let object = node(&mut graph, Op::LoadSlot { slot: 0 }, vec![], Some(Repr::Tagged));
+    let address = node(&mut graph, Op::CellAddress, vec![object], Some(Repr::Pointer));
+    let state = graph.add_frame_state(crate::ir::FrameState {
+        executable: 0,
+        pc: 0,
+        mode: crate::code::ResumeMode::ResumeAt,
+        values: ak::ZoneVec::new_in(crate::test_zone()),
+        in_frame: ak::ZoneVec::new_in(crate::test_zone()),
+        parent: None,
+        passed_argument_count: None,
+        legacy_arguments: 0..0,
+    });
+    let load = |graph: &mut Graph, getter, immutable| {
+        let op = Op::LoadDirectGetter {
+            getter: crate::snapshot::CellId::from_address(getter),
+            fields: crate::snapshot::List::empty(),
+            immutable,
+            offset: 16,
+        };
+        node(graph, op, vec![address], Some(Repr::Int32))
+    };
+    let first = load(&mut graph, 8, false);
+    let other = load(&mut graph, 16, false);
+    let constant = load(&mut graph, 24, true);
+    let second = load(&mut graph, 8, false);
+    let call = node(
+        &mut graph,
+        Op::Generic {
+            opcode: crate::bytecode::OpCode::Call,
+            executable: 0,
+            pc: 0,
+        },
+        vec![],
+        None,
+    );
+    let third = load(&mut graph, 8, false);
+    let still_constant = load(&mut graph, 24, true);
+    graph.blocks[0].body.extend([object, address]);
+    for id in [first, other, constant, second, call, third, still_constant] {
+        graph.nodes[id.index()].frame_state = Some(state);
+        graph.blocks[0].body.push(id);
+    }
+    let ret = node(&mut graph, Op::Return, vec![object], None);
+    graph.blocks[0].control = Some(ret);
+    verify(&graph).unwrap();
+    super::check_elimination::run(&mut graph, crate::test_zone(), &mut crate::test_steps());
+    assert_eq!(
+        graph.blocks[0].body.as_slice(),
+        &[object, address, first, other, constant, call, third]
+    );
+    verify(&graph).unwrap();
+}
+
+#[test]
 fn typed_array_storage_offsets_are_reused_across_stores_but_not_calls() {
     use crate::ir::{ElementsKind, TypedArrayElement};
     let mut graph = Graph::default();

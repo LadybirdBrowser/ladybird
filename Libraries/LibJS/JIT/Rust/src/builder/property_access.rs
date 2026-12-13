@@ -616,6 +616,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let receiver = self.cell_address(object);
         let repr = crate::snapshot::direct_getter_repr(fields.value);
         let load = Op::LoadDirectGetter {
+            getter: target.function,
             fields: target.direct_getter,
             immutable: fields.value.is_immutable(),
             offset: fields.implementation_value,
