@@ -1419,7 +1419,7 @@ fn fake_object_layout() -> RuntimeLayout {
         property_iterator_property_values: 40,
         property_iterator_property_value_count: 48,
         property_iterator_property_offsets: 56,
-        property_iterator_fast_path_none: 0,
+        property_iterator_fast_path_plain_named: 1,
         property_iterator_fast_path_packed_indexed: 2,
         property_lookup_cache_data_pointer_mask: !3,
         property_lookup_cache_entry_type: 0,
