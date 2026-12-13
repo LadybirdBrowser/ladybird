@@ -1081,6 +1081,10 @@ inline fn arith_feedback_bits(value: Value) -> i32 {
         bits = ARITH_FEEDBACK_BIGINT;
     } else if tag == BOOLEAN_TAG {
         bits = ARITH_FEEDBACK_BOOLEAN;
+    } else if tag == NAN_BASE_TAG {
+        # Value<f64> excludes the NaN-boxing range. The base tag itself is
+        # the canonical NaN, which the JIT accepts as a double.
+        bits = ARITH_FEEDBACK_DOUBLE;
     }
     bits
 }
