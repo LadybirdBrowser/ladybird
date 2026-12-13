@@ -420,7 +420,7 @@ impl SharedFunctionInstanceData {
         Self::create_from_owned_description(vm, description.clone(), enclosing_strict, source_code)
     }
 
-    fn create_from_owned_description(
+    pub(crate) fn create_from_owned_description(
         vm: &Vm,
         description: SharedFunctionDescription,
         enclosing_strict: bool,
