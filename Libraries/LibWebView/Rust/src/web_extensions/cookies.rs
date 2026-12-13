@@ -581,10 +581,7 @@ fn cookie_to_set(
     };
     // NB: As a Set-Cookie header does, a leading "." of the domain does not count, and a path that does not start
     //     with "/" is the default path of the URL.
-    let domain = attribute("domain")?.map(|domain| {
-        let domain = domain.strip_prefix('.').unwrap_or(domain);
-        domain.to_ascii_lowercase()
-    });
+    let domain = attribute("domain")?.map(libhttp_rust::cookie::cookie_domain_of_attribute);
     let path = attribute("path")?
         .filter(|path| path.starts_with('/'))
         .map(str::to_owned);
@@ -979,6 +976,13 @@ mod tests {
         assert_eq!(cookie.path, None);
         assert_eq!(cookie.same_site, Some("None"));
         assert_eq!(cookie.expiry_ms, Some(NOW + MAX_COOKIE_AGE_MS));
+        // NB: A lone "." stays, so that the jar refuses it as it does in a Set-Cookie header.
+        let cookie = set(
+            &some,
+            json!({ "url": "https://a.example.com/", "name": "n", "domain": "." }),
+        )
+        .unwrap();
+        assert_eq!(cookie.domain.as_deref(), Some("."));
         assert!(set(&some, json!({ "url": "https://b.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "ftp://a.example.com/", "name": "n" })).is_err());
         assert!(set(&some, json!({ "url": "https://a.example.com/", "name": "a=b" })).is_err());

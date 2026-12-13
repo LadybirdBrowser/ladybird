@@ -419,6 +419,14 @@ fn on_domain_attribute(parsed_cookie: &mut ParsedCookie, attribute_value: &str) 
         return Err("Domain must be a string of ASCII characters");
     }
 
+    // 4. Append an attribute to the cookie-attribute-list with an attribute-name of Domain and an attribute-value of
+    //    cookie-domain.
+    parsed_cookie.domain = Some(cookie_domain_of_attribute(attribute_value));
+    Ok(())
+}
+
+/// Steps 1 to 3 of the Domain attribute: the cookie-domain of an attribute-value.
+pub fn cookie_domain_of_attribute(attribute_value: &str) -> String {
     // 1. Let cookie-domain be the attribute-value.
     // 2. If cookie-domain starts with %x2E ("."), let cookie-domain be cookie-domain without its leading %x2E (".").
     // NB: We deliberately keep a lone "." rather than reducing it to "". By the letter of the spec this would become an
@@ -430,10 +438,7 @@ fn on_domain_attribute(parsed_cookie: &mut ParsedCookie, attribute_value: &str) 
     };
 
     // 3. Convert the cookie-domain to lower case.
-    // 4. Append an attribute to the cookie-attribute-list with an attribute-name of Domain and an attribute-value of
-    //    cookie-domain.
-    parsed_cookie.domain = Some(cookie_domain.to_ascii_lowercase());
-    Ok(())
+    cookie_domain.to_ascii_lowercase()
 }
 
 // https://datatracker.ietf.org/doc/html/draft-ietf-httpbis-rfc6265bis-22#section-5.6.4
