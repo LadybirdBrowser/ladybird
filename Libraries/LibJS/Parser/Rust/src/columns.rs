@@ -105,7 +105,7 @@ pub mod tag {
     // The last link of an optional chain, if it gets called.
     pub const OPT_MEMBER_CALLEE: u8 = 216; pub const OPT_INDEX_CALLEE: u8 = 217;
     // `super` as what gets called, and that call.
-    pub const SUPER_CALLEE: u8 = 218; pub const SUPER_CALL: u8 = 219;
+    pub const SUPER_CALLEE: u8 = 218; pub const SUPER_CALL: u8 = 219; pub const SUPER_CALL_ARRAY: u8 = 241;
     // Properties of `super`, and those of private names, in the way of MEMBER and MEMBER_MARKED.
     pub const SUPER_MEMBER_MARKED: u8 = 220; pub const SUPER_INDEX_MARKED: u8 = 227;
     pub const SUPER_MEMBER_CALLEE: u8 = 220; pub const SUPER_MEMBER_TARGET: u8 = 221;

@@ -434,15 +434,11 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                         self.uses_this_from_environment |= self.in_arrow;
                     }
                     let call_tag = if self.ast.tag[callee as usize] == tag::SUPER_CALLEE {
-                        tag::SUPER_CALL
+                        self.call_tag(tag::SUPER_CALL, tag::SUPER_CALL_ARRAY)
                     } else if self.marks && is_eval {
-                        if self.arguments_in_array {
-                            tag::CALL_DIRECT_EVAL_ARRAY
-                        } else {
-                            tag::CALL_DIRECT_EVAL
-                        }
+                        self.call_tag(tag::CALL_DIRECT_EVAL, tag::CALL_DIRECT_EVAL_ARRAY)
                     } else {
-                        self.call_tag(tag::CALL)
+                        self.call_tag(tag::CALL, tag::CALL_ARRAY)
                     };
                     base = self.ast.push(call_tag, operator_pos, base, arguments);
                 }
@@ -477,9 +473,12 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
                     match self.tok {
                         T::LParen => {
                             let arguments = self.parse_arguments(chain_pos);
-                            base = self
-                                .ast
-                                .push(self.call_tag(tag::OPT_CALL), operator_pos, base, arguments);
+                            base = self.ast.push(
+                                self.call_tag(tag::OPT_CALL, tag::CALL_ARRAY),
+                                operator_pos,
+                                base,
+                                arguments,
+                            );
                         }
                         T::LBracket => {
                             self.next();
@@ -561,9 +560,9 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
 
     /// What a call with the list of arguments that was parsed last is, of a tree for a sweep too.
     #[inline(always)]
-    fn call_tag(&self, plain: u8) -> u8 {
+    fn call_tag(&self, plain: u8, array: u8) -> u8 {
         if self.marks && self.arguments_in_array {
-            tag::CALL_ARRAY
+            array
         } else {
             plain
         }
@@ -997,8 +996,8 @@ impl<'a: 'k, 'k, U: Unit> Parser<'a, 'k, U> {
         } else {
             self.finish_list(self.scratch.len())
         };
-        let new_tag = if self.marks && has_arguments && self.arguments_in_array {
-            tag::NEW_ARRAY
+        let new_tag = if has_arguments {
+            self.call_tag(tag::NEW, tag::NEW_ARRAY)
         } else {
             tag::NEW
         };
