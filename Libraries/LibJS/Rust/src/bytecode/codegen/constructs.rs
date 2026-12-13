@@ -694,12 +694,10 @@ impl Generator<'_> {
             self.jump(test_label);
         }
         self.bind_reachable_label(body_label);
-        let break_depth = self.control_depth() + 1;
         self.push_control(Control::Loop {
             continue_label,
             break_label: end_label,
-            break_depth,
-            kind: LoopKind::Structured,
+            kind: LoopKind::Ordinary,
         });
         self.sweep_rows(row, body as usize + 1)?;
         self.pop_control();
@@ -1105,12 +1103,10 @@ impl Generator<'_> {
         });
         self.jump_if(done, end_label);
 
-        let break_depth = self.control_depth() + 1;
         self.push_control(Control::Loop {
             continue_label: update_label,
             break_label: end_label,
-            break_depth,
-            kind: LoopKind::Structured,
+            kind: LoopKind::Ordinary,
         });
         self.sweep_loop_body(statement, target, bindings, value)?;
         self.pop_control();
@@ -1167,17 +1163,13 @@ impl Generator<'_> {
         let iterator = OpenIterator {
             object,
             next,
-            done: None,
             outer_handler,
             is_async: is_await,
         };
-        let iterator_depth = self.control_depth();
-        self.push_control(Control::Iterator(iterator));
         self.push_control(Control::Loop {
             continue_label: update_label,
             break_label: end_label,
-            break_depth: iterator_depth,
-            kind: LoopKind::Structured,
+            kind: LoopKind::ForOf(iterator),
         });
 
         self.bind_reachable_label(update_label);
@@ -1218,11 +1210,10 @@ impl Generator<'_> {
         self.sweep_loop_body(statement, target, bindings, value)?;
         self.jump_back(update_label);
         self.pop_control();
-        self.pop_control();
         self.set_handler(outer_handler);
 
         self.bind_reachable_label(close_handler.label);
-        self.close_iterator_after_exception(iterator, entry_environment);
+        self.close_iterator_after_exception(iterator, None, entry_environment);
 
         self.bind_label(end_label);
         self.context.scope.block_end();
@@ -1232,7 +1223,12 @@ impl Generator<'_> {
     }
 
     /// Closes an iterator on the way to whoever handles an exception, which stays what gets thrown.
-    fn close_iterator_after_exception(&mut self, iterator: OpenIterator, entry_environment: Operand) {
+    fn close_iterator_after_exception(
+        &mut self,
+        iterator: OpenIterator,
+        done: Option<Operand>,
+        entry_environment: Operand,
+    ) {
         let error = self.temporary();
         let value_feedback = self.next_value_feedback();
         self.put(op::Catch {
@@ -1265,7 +1261,7 @@ impl Generator<'_> {
             self.put(op::Throw { src: error });
             return;
         }
-        if let Some(done) = iterator.done {
+        if let Some(done) = done {
             self.jump_if(done, rethrow);
         }
         let cache = self.next_property_lookup_cache();
@@ -1767,11 +1763,10 @@ impl Generator<'_> {
         let iterator = OpenIterator {
             object,
             next,
-            done: (!items.is_empty()).then_some(done),
             outer_handler,
             is_async: false,
         };
-        self.push_control(Control::Iterator(iterator));
+        self.push_control(Control::ArrayPattern { iterator, done });
         self.set_handler(element_handler);
 
         let mut row = first_row;
@@ -1831,11 +1826,12 @@ impl Generator<'_> {
         } else {
             self.pop_control();
             self.set_handler(outer_handler);
-            self.put_iterator_close(iterator, end_label);
+            // NB: An empty pattern never steps the iterator, so it always needs closing.
+            self.put_iterator_close(iterator, (!items.is_empty()).then_some(done), end_label);
         }
         if needs_close_handler {
             self.bind_reachable_label(close_handler.label);
-            self.close_iterator_after_exception(iterator, entry_environment);
+            self.close_iterator_after_exception(iterator, Some(done), entry_environment);
         }
         self.bind_label(end_label);
         self.release_held_registers(held);

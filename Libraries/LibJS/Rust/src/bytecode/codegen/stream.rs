@@ -565,8 +565,6 @@ pub(super) struct Finally {
 pub(super) struct OpenIterator {
     pub(super) object: Operand,
     pub(super) next: Operand,
-    /// What tells whether the iterator has run out, if it may have, as in the middle of a pattern.
-    pub(super) done: Option<Operand>,
     /// Where exceptions go from closing the iterator.
     pub(super) outer_handler: Option<Handler>,
     /// Whether this is the iterator of `for await`, whose `return` method gets awaited.
@@ -627,6 +625,15 @@ impl Segment {
     }
 }
 
+/// Only a do-while loop needs a separate head on the control stack. A while loop
+/// continues at its head, and the other loops emit their own back edge.
+#[derive(Clone, Copy)]
+pub(super) enum LoopKind {
+    Ordinary,
+    DoWhile { head: Label },
+    ForOf(OpenIterator),
+}
+
 #[derive(Clone, Copy)]
 pub(super) enum FinalizerKind {
     Finally,
@@ -656,8 +663,6 @@ pub(super) enum Control {
     Loop {
         continue_label: Label,
         break_label: Label,
-        /// How many entries of the control stack a `break` leaves, which may be fewer than are below this one.
-        break_depth: u32,
         kind: LoopKind,
     },
     Block {
@@ -682,21 +687,13 @@ pub(super) enum Control {
         break_label: Label,
     },
     Finalizer(FinalizerKind),
-    Iterator(OpenIterator),
+    ArrayPattern {
+        iterator: OpenIterator,
+        /// A pattern may have exhausted its iterator before an exit, unlike a for-of loop body.
+        done: Operand,
+    },
     /// Everything that leaves goes back to the private environment around a class.
     PrivateEnvironment(ClassPrivateEnvironment),
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum LoopKind {
-    /// Whatever put this on the stack knows what the loop looks like.
-    Structured,
-    While {
-        head: Label,
-    },
-    DoWhile {
-        head: Label,
-    },
 }
 
 /// The state of a compile, which keeps its memory for the next one on the thread.
@@ -1105,11 +1102,6 @@ impl Generator<'_> {
         self.context.stream.controls.pop()
     }
 
-    #[inline(always)]
-    pub(super) fn control_depth(&self) -> u32 {
-        u32_from_usize(self.context.stream.controls.len())
-    }
-
     /// Takes control out of whatever is going on around the code.
     pub(super) fn emit_exit(&mut self, exit: Exit, value: Operand) {
         // NB: Code that can't be reached has no exit for a `finally` clause around it to dispatch to.
@@ -1134,12 +1126,11 @@ impl Generator<'_> {
                         self.restore_lexical_environment(environment.parent);
                     }
                 }
-                Control::Iterator(iterator) => {
-                    self.set_handler(iterator.outer_handler);
-                    let after_close = self.new_label();
-                    self.put_iterator_close(iterator, after_close);
-                    self.bind_label(after_close);
-                }
+                Control::ArrayPattern { iterator, done } => self.close_iterator_on_exit(iterator, Some(done)),
+                Control::Loop {
+                    kind: LoopKind::ForOf(iterator),
+                    ..
+                } => self.close_iterator_on_exit(iterator, None),
                 Control::PrivateEnvironment(private_environment) => {
                     if self.handler() != private_environment.outer_handler {
                         self.set_handler(private_environment.outer_handler);
@@ -1378,8 +1369,15 @@ impl Generator<'_> {
         generate_await_with_completions(self, result, received)
     }
 
+    fn close_iterator_on_exit(&mut self, iterator: OpenIterator, done: Option<Operand>) {
+        self.set_handler(iterator.outer_handler);
+        let after_close = self.new_label();
+        self.put_iterator_close(iterator, done, after_close);
+        self.bind_label(after_close);
+    }
+
     /// Closes `iterator` for a normal completion, and goes on at `after`.
-    pub(super) fn put_iterator_close(&mut self, iterator: OpenIterator, after: Label) {
+    pub(super) fn put_iterator_close(&mut self, iterator: OpenIterator, done: Option<Operand>, after: Label) {
         if iterator.is_async {
             let held = self.hold_registers();
             let result = self.put_async_iterator_return(iterator, after);
@@ -1388,7 +1386,7 @@ impl Generator<'_> {
             self.jump(after);
             return;
         }
-        if let Some(done) = iterator.done {
+        if let Some(done) = done {
             self.reference_label(after);
             self.put(op::JumpTrue {
                 condition: done,
@@ -3719,12 +3717,10 @@ impl Generator<'_> {
         let break_label = self.new_label();
         self.reference_label(head);
         self.bind_label(head);
-        let break_depth = self.control_depth() + 1;
         self.context.stream.controls.push(Control::Loop {
             continue_label: head,
             break_label,
-            break_depth,
-            kind: LoopKind::While { head },
+            kind: LoopKind::Ordinary,
         });
     }
 
@@ -3739,14 +3735,14 @@ impl Generator<'_> {
 
     pub(super) fn while_end(&mut self) {
         let Some(Control::Loop {
+            continue_label,
             break_label,
-            kind: LoopKind::While { head },
             ..
         }) = self.context.stream.controls.pop()
         else {
-            unreachable!("a while loop is what is going on")
+            unreachable!("a loop is what is going on")
         };
-        self.jump_back(head);
+        self.jump_back(continue_label);
         self.bind_label(break_label);
     }
 
@@ -3756,11 +3752,9 @@ impl Generator<'_> {
         let break_label = self.new_label();
         self.reference_label(head);
         self.bind_label(head);
-        let break_depth = self.control_depth() + 1;
         self.context.stream.controls.push(Control::Loop {
             continue_label,
             break_label,
-            break_depth,
             kind: LoopKind::DoWhile { head },
         });
     }
@@ -3774,12 +3768,12 @@ impl Generator<'_> {
 
     pub(super) fn do_end(&mut self) {
         let Some(Control::Loop {
-            break_label,
             kind: LoopKind::DoWhile { head },
+            break_label,
             ..
         }) = self.context.stream.controls.pop()
         else {
-            unreachable!("a do loop is what is going on")
+            unreachable!("a do-while loop is what is going on")
         };
         let (test, _) = self.pop_operand();
         self.end_of_statement();
@@ -3797,23 +3791,12 @@ impl Generator<'_> {
             .enumerate()
             .rev()
             .find_map(|(index, control)| match (control, label) {
-                (
-                    Control::Loop {
-                        break_label,
-                        break_depth,
-                        ..
-                    },
-                    None,
-                ) => Some(Exit::Jump {
-                    depth: *break_depth,
-                    target: *break_label,
-                }),
-                (Control::Switch { break_label }, None) => Some(Exit::Jump {
-                    depth: u32_from_usize(index + 1),
+                (Control::Loop { break_label, .. } | Control::Switch { break_label }, None) => Some(Exit::Jump {
+                    depth: u32_from_usize(index),
                     target: *break_label,
                 }),
                 (Control::Labeled { name, break_label }, Some(label)) if *name == label => Some(Exit::Jump {
-                    depth: u32_from_usize(index + 1),
+                    depth: u32_from_usize(index),
                     target: *break_label,
                 }),
                 _ => None,
