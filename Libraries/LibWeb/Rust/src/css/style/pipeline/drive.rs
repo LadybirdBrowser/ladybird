@@ -337,6 +337,7 @@ impl RetainedState {
         parent: Option<StyleNodeID>,
     ) -> crate::css::style_compute::FfiBoxTypeTransformationInput {
         let mut parent_display = None;
+        let mut parent_inlinifies = false;
         let mut parent_writing_mode = crate::css::css_enums::writing_mode::HORIZONTAL_TB;
         let mut ancestor = parent;
         while let Some(current) = ancestor {
@@ -348,18 +349,25 @@ impl RetainedState {
             let writing_mode = longhands.effective_writing_mode(view.animated_overlay);
             if !display.is_contents() {
                 parent_display = Some(display);
+                parent_inlinifies = display.is_ruby_inside()
+                    || display.is_internal_ruby()
+                    || (display.is_inline_outside()
+                        && display.is_flow_inside()
+                        && view.record.facts().in_ruby_context());
                 parent_writing_mode = writing_mode;
                 break;
             }
             ancestor = self.projection.inheritance_parent(current);
         }
-        crate::css::style_compute::rust_box_type_transformation_input(
+        let mut input = crate::css::style_compute::rust_box_type_transformation_input(
             facts,
             target,
             parent_display.is_some(),
             parent_display.unwrap_or_else(crate::css::display::FfiDisplay::block),
             parent_writing_mode,
-        )
+        );
+        input.parent_inlinifies = parent_inlinifies;
+        input
     }
 
     /// The box-type transformation input of the composition the host samples over the record of

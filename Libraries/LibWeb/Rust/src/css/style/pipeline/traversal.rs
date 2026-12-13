@@ -2213,6 +2213,7 @@ impl<'a> Scratch<'a> {
                 parent_inherited_values: parent_record.payloads.inherited_values(),
                 parent_dependency_flags: parent_record.facts().publication_dependency_flags(),
                 parent_display,
+                parent_in_ruby_context: parent_record.facts().in_ruby_context(),
                 parent_custom_properties: [
                     custom_store_identity(parent_store.as_deref()),
                     custom_store_identity(parent_held.as_deref()),
@@ -2269,6 +2270,7 @@ impl<'a> Scratch<'a> {
                 parent_inherited_values: inherited.inherited_values,
                 parent_dependency_flags: inherited.dependency_flags,
                 parent_display: inherited.record.facts().display(),
+                parent_in_ruby_context: inherited.record.facts().in_ruby_context(),
                 parent_custom_properties: [
                     custom_store_identity(inherited.handed_down.as_ref()),
                     custom_store_identity(inherited.held.as_ref()),
