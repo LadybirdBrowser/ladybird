@@ -269,6 +269,10 @@ impl ConstantTable {
         Operand::constant(self.append(ConstantValue::AbstractOperation(operation)))
     }
 
+    pub(super) fn is_positive_zero(&self, operand: Operand) -> bool {
+        matches!(self.get(operand), Some(ConstantValue::Number(n)) if *n == 0.0 && n.is_sign_positive())
+    }
+
     #[inline(always)]
     pub(super) fn get(&self, operand: Operand) -> Option<&ConstantValue> {
         if operand.is_constant() {

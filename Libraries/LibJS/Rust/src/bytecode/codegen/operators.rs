@@ -7,7 +7,6 @@
 //! Unary, binary, logical, conditional and update expressions.
 
 use crate::ast::BinaryOp;
-use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::operand::Operand;
 
 use crate::bytecode::instruction::typed as op;
@@ -15,227 +14,48 @@ use crate::bytecode::instruction::typed as op;
 use super::context::Generator;
 
 pub(super) fn emit_binary_op(generator: &mut Generator<'_>, op: BinaryOp, dst: Operand, lhs: Operand, rhs: Operand) {
+    macro_rules! arithmetic {
+        ($instruction:ident) => {{
+            let arith_feedback = generator.next_arith_feedback();
+            generator.put(op::$instruction {
+                arith_feedback,
+                dst,
+                lhs,
+                rhs,
+            });
+        }};
+    }
+
     match op {
-        BinaryOp::Addition => {
+        BinaryOp::Addition => arithmetic!(Add),
+        BinaryOp::Subtraction => arithmetic!(Sub),
+        BinaryOp::Multiplication => arithmetic!(Mul),
+        BinaryOp::Division => arithmetic!(Div),
+        BinaryOp::Modulo => arithmetic!(Mod),
+        BinaryOp::Exponentiation => arithmetic!(Exp),
+        BinaryOp::StrictlyEquals => arithmetic!(StrictlyEquals),
+        BinaryOp::StrictlyInequals => arithmetic!(StrictlyInequals),
+        BinaryOp::LooselyEquals => arithmetic!(LooselyEquals),
+        BinaryOp::LooselyInequals => arithmetic!(LooselyInequals),
+        BinaryOp::GreaterThan => arithmetic!(GreaterThan),
+        BinaryOp::GreaterThanEquals => arithmetic!(GreaterThanEquals),
+        BinaryOp::LessThan => arithmetic!(LessThan),
+        BinaryOp::LessThanEquals => arithmetic!(LessThanEquals),
+        BinaryOp::BitwiseAnd => arithmetic!(BitwiseAnd),
+        // OPTIMIZATION: x | 0 and x >> 0 both convert x to Int32.
+        BinaryOp::BitwiseOr | BinaryOp::RightShift if generator.context.constants.is_positive_zero(rhs) => {
             let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Add {
+            generator.put(op::ToInt32 {
                 arith_feedback,
                 dst,
-                lhs,
-                rhs,
+                value: lhs,
             });
         }
-        BinaryOp::Subtraction => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Sub {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::Multiplication => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Mul {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::Division => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Div {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::Modulo => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Mod {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::Exponentiation => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::Exp {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::StrictlyEquals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::StrictlyEquals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::StrictlyInequals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::StrictlyInequals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::LooselyEquals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::LooselyEquals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::LooselyInequals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::LooselyInequals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::GreaterThan => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::GreaterThan {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::GreaterThanEquals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::GreaterThanEquals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::LessThan => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::LessThan {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::LessThanEquals => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::LessThanEquals {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::BitwiseAnd => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::BitwiseAnd {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::BitwiseOr => {
-            // OPTIMIZATION: x | 0 == ToInt32(x)
-            if let Some(ConstantValue::Number(n)) = generator.get_constant(rhs) {
-                if *n == 0.0 && n.is_sign_positive() {
-                    let arith_feedback = generator.next_arith_feedback();
-                    generator.put(op::ToInt32 {
-                        arith_feedback,
-                        dst,
-                        value: lhs,
-                    });
-                } else {
-                    let arith_feedback = generator.next_arith_feedback();
-                    generator.put(op::BitwiseOr {
-                        arith_feedback,
-                        dst,
-                        lhs,
-                        rhs,
-                    });
-                }
-            } else {
-                let arith_feedback = generator.next_arith_feedback();
-                generator.put(op::BitwiseOr {
-                    arith_feedback,
-                    dst,
-                    lhs,
-                    rhs,
-                });
-            }
-        }
-        BinaryOp::BitwiseXor => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::BitwiseXor {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::LeftShift => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::LeftShift {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
-        BinaryOp::RightShift => {
-            // OPTIMIZATION: x >> 0 == ToInt32(x)
-            if let Some(ConstantValue::Number(n)) = generator.get_constant(rhs) {
-                if *n == 0.0 && n.is_sign_positive() {
-                    let arith_feedback = generator.next_arith_feedback();
-                    generator.put(op::ToInt32 {
-                        arith_feedback,
-                        dst,
-                        value: lhs,
-                    });
-                } else {
-                    let arith_feedback = generator.next_arith_feedback();
-                    generator.put(op::RightShift {
-                        arith_feedback,
-                        dst,
-                        lhs,
-                        rhs,
-                    });
-                }
-            } else {
-                let arith_feedback = generator.next_arith_feedback();
-                generator.put(op::RightShift {
-                    arith_feedback,
-                    dst,
-                    lhs,
-                    rhs,
-                });
-            }
-        }
-        BinaryOp::UnsignedRightShift => {
-            let arith_feedback = generator.next_arith_feedback();
-            generator.put(op::UnsignedRightShift {
-                arith_feedback,
-                dst,
-                lhs,
-                rhs,
-            });
-        }
+        BinaryOp::BitwiseOr => arithmetic!(BitwiseOr),
+        BinaryOp::BitwiseXor => arithmetic!(BitwiseXor),
+        BinaryOp::LeftShift => arithmetic!(LeftShift),
+        BinaryOp::RightShift => arithmetic!(RightShift),
+        BinaryOp::UnsignedRightShift => arithmetic!(UnsignedRightShift),
         BinaryOp::In => generator.put(op::In { dst, lhs, rhs }),
         BinaryOp::InstanceOf => generator.put(op::InstanceOf { dst, lhs, rhs }),
     }
