@@ -30,3 +30,20 @@ test("compiled ToInt32 of sums of int32 values that saw overflows wraps", () => 
     ])
         expect([store(heap, a, b, c), ...heap]).toEqual(expected(a, b, c));
 });
+
+test("comparison feedback treats NaN as a number", () => {
+    const atLeast = new Function("a", "b", "return a >= b;");
+    jit.prepare(atLeast);
+    for (let i = 0; i < 10; ++i) {
+        atLeast(i, i);
+        atLeast(NaN, NaN);
+    }
+    expect(jit.compile(atLeast)).toBe(jit.enabled);
+    expect(atLeast(NaN, 1)).toBeFalse();
+    expect(atLeast(1, NaN)).toBeFalse();
+    expect(atLeast(NaN, NaN)).toBeFalse();
+    expect(atLeast(-0, 0)).toBeTrue();
+    expect(atLeast(1.5, 1)).toBeTrue();
+    if (jit.enabled && !jit.forcesExits) expect(jit.exitCount(atLeast)).toBe(0);
+    expect(atLeast("10", "2")).toBeFalse();
+});
