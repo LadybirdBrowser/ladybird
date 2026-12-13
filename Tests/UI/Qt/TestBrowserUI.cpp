@@ -9,8 +9,11 @@
 #include <LibURL/URL.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BrowserWindow.h>
+#include <UI/Qt/StringUtils.h>
 
 #include <QAction>
+#include <QKeyEvent>
+#include <QKeySequence>
 #include <QMenu>
 #include <QTemporaryDir>
 
@@ -50,4 +53,21 @@ TEST_CASE(new_tab_from_tab_menu_focuses_the_address_bar)
     EXPECT_EQ(window.current_tab(), window.tab_at(1));
     EXPECT_EQ(window.focusWidget(), &window.current_tab()->location_edit());
     EXPECT(window.current_tab()->url_is_hidden());
+}
+
+TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)
+{
+    BrowserWindow window({ URL::about_blank() });
+    auto check_shortcuts = [&](Qt::KeyboardModifier modifier) {
+        for (int key = Qt::Key_1; key <= Qt::Key_9; ++key) {
+            QKeyEvent shortcut(QEvent::ShortcutOverride, key, modifier);
+            QApplication::sendEvent(&window.view(), &shortcut);
+            if (shortcut.isAccepted())
+                FAIL(ByteString::formatted("Web content overrode {}", QKeySequence(shortcut.keyCombination()).toString()));
+        }
+    };
+    check_shortcuts(Qt::ControlModifier);
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
+    check_shortcuts(Qt::AltModifier);
+#endif
 }
