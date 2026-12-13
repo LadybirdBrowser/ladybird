@@ -2719,13 +2719,9 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             return;
         }
 
-        if (RemoteDownloads::the().has_active_downloads()) {
-            if (visible_browser_window_count() <= 1) {
-                if (!Application::the().confirm_stop_active_downloads(this)) {
-                    event->ignore();
-                    return;
-                }
-            }
+        if (!may_stop_active_downloads_on_close()) {
+            event->ignore();
+            return;
         }
 
         begin_window_close_preflight();
@@ -2774,6 +2770,13 @@ void BrowserWindow::closeEvent(QCloseEvent* event)
             m_tabs_container->tab(i)->clear_session_tab_id();
         Application::the().update_reopen_recently_closed_actions();
     }
+}
+
+bool BrowserWindow::may_stop_active_downloads_on_close()
+{
+    if (!RemoteDownloads::the().has_active_downloads() || visible_browser_window_count() > 1)
+        return true;
+    return Application::the().confirm_stop_active_downloads(this);
 }
 
 void BrowserWindow::request_close_preflight(Function<void(bool approved)> on_complete)

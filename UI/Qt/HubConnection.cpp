@@ -398,6 +398,13 @@ void HubConnection::app_open_view_in_new_tab(u64 view_id, Optional<u64> source_v
     Application::the().open_view_in_new_tab(view_id, source_view_id, is_private, activate_tab);
 }
 
+void HubConnection::window_request(WebView::WindowRequest request)
+{
+    Application::the().do_window_request(request, [this, request_id = request.id](Optional<String> error, Optional<u64> window_key) {
+        async_window_request_done(request_id, move(error), window_key);
+    });
+}
+
 void HubConnection::app_display_error_dialog(String message)
 {
     Application::the().display_error_dialog(message);

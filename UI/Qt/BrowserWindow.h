@@ -177,6 +177,8 @@ public:
 
     WebContentView& view() const { return m_current_tab->view(); }
     WebView::IsPrivate is_private() const { return m_is_private; }
+    // The window's name in its reports to the Hub.
+    u64 hub_window_key() const { return m_hub_window_key; }
     SessionStore& session() const;
     Optional<WebView::HistoryEntry> history_entry_for_url(URL::URL const&) const;
     QIcon favicon_for_unloaded_tab(URL::URL const&, Optional<WebView::HistoryEntry> const&) const;
@@ -224,6 +226,8 @@ public:
     // Asks every tab's page if the window may close, without closing it, and reports the answer. Once the pages agree,
     // a close() goes straight through.
     void request_close_preflight(Function<void(bool approved)> on_complete);
+    // Whether the user lets the active downloads stop, if closing this window ends them.
+    bool may_stop_active_downloads_on_close();
     // Brings the window forward for a page's beforeunload prompt during an application-wide close check.
     void raise_for_close_prompt();
     // Unminimizes, raises and activates the window, so the user sees it in front.

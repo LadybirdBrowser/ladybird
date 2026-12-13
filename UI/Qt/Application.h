@@ -291,6 +291,9 @@ private:
     OwnPtr<WebView::MediaSessionPlatformBackend> create_media_session_platform_backend();
     WebView::MediaSessionPlatformBackend* media_session_platform_backend();
     void focus_view_from_notification(u64 view_id);
+    // Does a request of extensions for the tabs and windows, and answers it once it did, after the windows that changed
+    // reported to the Hub.
+    void do_window_request(WebView::WindowRequest const&, Function<void(Optional<String> error, Optional<u64> window_key)> on_done);
     void open_url_in_new_tab_from_notification(URL::URL const&, Optional<u64> view_id, WebView::IsPrivate);
 
     virtual bool supports_picture_in_picture() const override { return true; }

@@ -41,6 +41,10 @@ ConnectionFromUI::ConnectionFromUI(NonnullOwnPtr<IPC::Transport> transport)
 {
     s_the = this;
 
+    WebView::ExtensionTabs::set_ui_window_request_handler([this](WebView::WindowRequest const& request) {
+        async_window_request(request);
+    });
+
     // NB: The UI reads the gamepads.
     WebView::GamepadManager::the().set_source(make<GamepadSourceInUI>());
     Application::settings().on_persist = [this](JsonValue const& settings) {
@@ -69,6 +73,7 @@ ConnectionFromUI::~ConnectionFromUI()
     auto& browser_process = Application::the().browser_process();
     browser_process.on_new_tab = nullptr;
     browser_process.on_new_window = nullptr;
+    WebView::ExtensionTabs::set_ui_window_request_handler({});
     s_the = nullptr;
 }
 
@@ -190,6 +195,11 @@ void ConnectionFromUI::active_view_changed(Optional<u64> view_id)
 void ConnectionFromUI::window_did_report(WebView::WindowReport report)
 {
     WebView::ExtensionTabs::window_did_report(report);
+}
+
+void ConnectionFromUI::window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)
+{
+    WebView::ExtensionTabs::window_request_done(request_id, move(error), window_key);
 }
 
 void ConnectionFromUI::answer_clipboard_text(u64 request_id, Utf16String text)
