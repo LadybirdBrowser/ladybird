@@ -270,7 +270,8 @@ fn are_code_units_of<C: CodeUnit>(units: &[C], key: &PropertyKey) -> bool {
     C::equals_utf16_view(units, Utf16View::of_fly_string(key.as_string()))
 }
 
-/// A string value of a text with the code units it was made from, which are ASCII and are followed by zeros.
+/// For ASCII text the two words hold the entire value, padded with zeros. For UTF-16 text they
+/// hold a sample of the value, so a hit must also compare the string itself.
 #[derive(Clone, Copy, Default)]
 struct StringValueEntry {
     units: [u64; 2],
@@ -320,6 +321,32 @@ impl StringValueCache {
                 return vm.single_ascii_character_string(unit as u8);
             }
         }
+        if size_of::<C>() == 2 && (4..=32).contains(&units.len()) {
+            // Use the first and last four code units as a fingerprint. This also distinguishes values
+            // that differ only by a numeric suffix, without packing each UTF-16 code unit into a byte.
+            let word = |units: &[C]| {
+                let unit = |i: usize| u64::from(Into::<u32>::into(units[i]));
+                unit(0) | (unit(1) << 16) | (unit(2) << 32) | (unit(3) << 48)
+            };
+            let packed = [word(units), word(&units[units.len() - 4..])];
+            let entry = self.entry(packed, units.len());
+            let cached = entry.get();
+            if cached.units == packed
+                && let Some(string) = cached.string
+                && C::equals_utf16_view(units, string.utf16_string_view())
+            {
+                return string;
+            }
+
+            let string = C::make_primitive_string(vm, units);
+            // Zero is never the length of a cached ASCII value.
+            entry.set(StringValueEntry {
+                units: packed,
+                length: 0,
+                string: Some(string),
+            });
+            return string;
+        }
         if units.len() > Self::MAX_CACHED_LENGTH {
             return C::make_primitive_string(vm, units);
         }
@@ -338,8 +365,7 @@ impl StringValueCache {
         let packed = [packed as u64, (packed >> 64) as u64];
         let length = units.len() as u8;
 
-        let hash = (packed[0] ^ packed[1].rotate_left(29) ^ u64::from(length)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
-        let entry = &self.entries[(hash >> 55) as usize];
+        let entry = self.entry(packed, units.len());
         let cached = entry.get();
         if cached.units == packed
             && cached.length == length
@@ -355,6 +381,11 @@ impl StringValueCache {
             string: Some(string),
         });
         string
+    }
+
+    fn entry(&self, packed: [u64; 2], length: usize) -> &Cell<StringValueEntry> {
+        let hash = (packed[0] ^ packed[1].rotate_left(29) ^ length as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+        &self.entries[(hash >> 55) as usize]
     }
 
     fn remove_dead_strings(&self, sweep: &Sweep<'_>) {

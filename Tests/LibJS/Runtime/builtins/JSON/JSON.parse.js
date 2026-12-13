@@ -309,3 +309,12 @@ test("text that is not valid in the middle of objects and arrays", () => {
     expect(() => JSON.parse('[{"a":1,"b":[1,2,{"c":}]}]')).toThrow(SyntaxError);
     expect(JSON.parse('[{"a":1,"b":[1,2,{"c":3}]}]')).toEqual([{ a: 1, b: [1, 2, { c: 3 }] }]);
 });
+
+test("repeated string values with identical prefixes and suffixes", () => {
+    const values = ["abcd水efgh", "abcd火efgh", "abcd🚀efgh", "abcd🌍efgh", "abcd水efgh", "abcdéefgh"];
+    const text = JSON.stringify(values);
+    for (let i = 0; i < 3; ++i) {
+        expect(JSON.parse('"abcdefgh"')).toBe("abcdefgh");
+        expect(JSON.parse(text)).toEqual(values);
+    }
+});
