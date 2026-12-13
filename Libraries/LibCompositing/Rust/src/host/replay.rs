@@ -164,8 +164,8 @@ pub struct FfiRasterPainter {
     pub push_device_space_plane_clip: unsafe extern "C" fn(*mut c_void, *const FloatVector3, usize),
     pub push_transform: unsafe extern "C" fn(*mut c_void, *const AffineTransform),
     pub push_clip_path_bytes: unsafe extern "C" fn(*mut c_void, *const u8, usize, WindingRule, ClipMode),
-    // Arguments: the command type, the command struct, and the payload its spans point into, with its size.
-    pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, *const u8, usize),
+    // Arguments: the command type, and the payload that starts with the command struct, with its size.
+    pub play_command: unsafe extern "C" fn(*mut c_void, DisplayListCommandType, *const u8, usize),
     pub fill_rect: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRect),
     pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
     pub paint_scrollbar: unsafe extern "C" fn(*mut c_void, *const PresentedScrollbar),
@@ -244,17 +244,9 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.push_clip_path_bytes)(self.context, path_bytes.as_ptr(), path_bytes.len(), winding_rule, mode) };
     }
 
-    fn play_command(&mut self, command_type: DisplayListCommandType, command: &[u8], payload: &[u8]) {
-        // SAFETY: The C++ painter copies the command struct out of `command` and reads the payload synchronously.
-        unsafe {
-            (self.play_command)(
-                self.context,
-                command_type,
-                command.as_ptr(),
-                payload.as_ptr(),
-                payload.len(),
-            );
-        }
+    fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]) {
+        // SAFETY: The C++ painter reads the payload synchronously.
+        unsafe { (self.play_command)(self.context, command_type, payload.as_ptr(), payload.len()) };
     }
 
     fn fill_rect(&mut self, fill: &ResolvedFillRect) {

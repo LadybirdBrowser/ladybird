@@ -84,7 +84,7 @@ private:
         return { reinterpret_cast<T const*>(bytes.data()), bytes.size() / sizeof(T) };
     }
 
-    void play_command_bytes(Compositing::DisplayListCommandType, u8 const* command, ReadonlyBytes payload);
+    void play_command_bytes(Compositing::DisplayListCommandType, ReadonlyBytes payload);
 #define DECLARE_PLAY_COMMAND(command_type) \
     void play_command(Compositing::command_type const&);
     ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(DECLARE_PLAY_COMMAND)

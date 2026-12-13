@@ -60,9 +60,8 @@ pub trait ReplayPainter {
     fn push_device_space_plane_clip(&mut self, vertices: &[FloatVector3]);
     fn push_transform(&mut self, transform: &AffineTransform);
     fn push_clip_path_bytes(&mut self, path_bytes: &[u8], winding_rule: WindingRule, mode: ClipMode);
-    /// Plays one command as it was recorded. `command` holds the command struct, which can differ from the one at the
-    /// start of `payload`; the command's spans point into `payload`.
-    fn play_command(&mut self, command_type: DisplayListCommandType, command: &[u8], payload: &[u8]);
+    /// Plays one command as it was recorded. `payload` starts with the command struct, whose spans point into it.
+    fn play_command(&mut self, command_type: DisplayListCommandType, payload: &[u8]);
     fn fill_rect(&mut self, fill: &ResolvedFillRect);
     fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
     fn paint_scrollbar(&mut self, scrollbar: &PresentedScrollbar);
@@ -735,7 +734,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::PaintCaret => {
             let command = read_command::<PaintCaret>(payload);
             if caret_is_visible_at_time(&command, context.frame.time_ns) {
-                canvas.painter.play_command(header.command_type, payload, payload);
+                canvas.painter.play_command(header.command_type, payload);
             }
         }
         DisplayListCommandType::PaintScrollBar => {
@@ -867,17 +866,17 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 );
                 canvas.end_tile_raster();
             }
-            canvas.painter.play_command(header.command_type, payload, payload);
+            canvas.painter.play_command(header.command_type, payload);
         }
         DisplayListCommandType::FillPath => {
             let command = read_command::<FillPath>(payload);
             rasterize_tile_if_pattern(command.paint_kind, &command.paint_style, payload, context, canvas);
-            canvas.painter.play_command(header.command_type, payload, payload);
+            canvas.painter.play_command(header.command_type, payload);
         }
         DisplayListCommandType::StrokePath => {
             let command = read_command::<StrokePath>(payload);
             rasterize_tile_if_pattern(command.paint_kind, &command.paint_style, payload, context, canvas);
-            canvas.painter.play_command(header.command_type, payload, payload);
+            canvas.painter.play_command(header.command_type, payload);
         }
         DisplayListCommandType::PaintVectorImage => {
             let command = read_command::<PaintVectorImage>(payload);
@@ -907,7 +906,7 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
             );
             canvas.end_vector_image();
         }
-        _ => canvas.painter.play_command(header.command_type, payload, payload),
+        _ => canvas.painter.play_command(header.command_type, payload),
     }
 }
 
@@ -2376,7 +2375,7 @@ mod tests {
 
         fn push_clip_path_bytes(&mut self, _path_bytes: &[u8], _winding_rule: WindingRule, _mode: ClipMode) {}
 
-        fn play_command(&mut self, _command_type: DisplayListCommandType, _command: &[u8], _payload: &[u8]) {}
+        fn play_command(&mut self, _command_type: DisplayListCommandType, _payload: &[u8]) {}
         fn fill_rect(&mut self, fill: &ResolvedFillRect) {
             self.filled_rects.push(fill.rect);
         }

@@ -129,7 +129,7 @@ struct DisplayListPlayerSkia::PainterCallbacks {
             .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::player(context).push_device_space_plane_clip({ vertices, vertex_count }); },
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::player(context).push_transform(*transform); },
             .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::player(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
-            .play_command = [](void* context, DisplayListCommandType command_type, u8 const* command, u8 const* payload, size_t payload_size) { PainterCallbacks::player(context).play_command_bytes(command_type, command, { payload, payload_size }); },
+            .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::player(context).play_command_bytes(command_type, { payload, payload_size }); },
             .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::player(context).fill_rect(*fill); },
             .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::player(context).fill_rect_with_rounded_corners(*fill); },
             .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::player(context).paint_scrollbar(*scrollbar); },
@@ -179,13 +179,13 @@ void DisplayListPlayerSkia::end_painting()
     m_current_video_frame = nullptr;
 }
 
-void DisplayListPlayerSkia::play_command_bytes(DisplayListCommandType command_type, u8 const* command, ReadonlyBytes payload)
+void DisplayListPlayerSkia::play_command_bytes(DisplayListCommandType command_type, ReadonlyBytes payload)
 {
     TemporaryChange current_command_payload_change { m_current_command_payload, payload };
     switch (command_type) {
-#define PLAY_DISPLAY_LIST_COMMAND(command_type)                                                  \
-    case DisplayListCommandType::command_type:                                                   \
-        play_command(read_display_list_object<command_type>({ command, sizeof(command_type) })); \
+#define PLAY_DISPLAY_LIST_COMMAND(command_type)                        \
+    case DisplayListCommandType::command_type:                         \
+        play_command(read_display_list_object<command_type>(payload)); \
         break;
         ENUMERATE_DISPLAY_LIST_COMMANDS_PLAYED_AS_RECORDED(PLAY_DISPLAY_LIST_COMMAND)
 #undef PLAY_DISPLAY_LIST_COMMAND
