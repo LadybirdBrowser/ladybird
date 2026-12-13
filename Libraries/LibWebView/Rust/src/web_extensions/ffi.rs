@@ -35,7 +35,7 @@ use super::registry::{
 };
 use super::resource_path::{self, ResourcePathError};
 use super::storage::{self, ExtensionStorage};
-use super::tabs::{self, TabAccess};
+use super::tabs::{self, TabAccess, web_origin};
 use super::toolbar;
 use super::ui_text::{MAX_NAME_LENGTH, MAX_TEXT_LENGTH, sanitize_ui_text};
 use super::web_accessible_resources::Requester;
@@ -1023,7 +1023,8 @@ const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 
 /// Reads the JSON of a context menu that the Hub describes: the URL of the page, and if they are there, the URL of the
 /// link, the URL and the type of the media, the selected text, and whether the menu is for an editable field. It also
-/// has "documentUrls", the URLs of the documents that the link, the media and the selected text may come from.
+/// has "documentUrls", the URLs of the documents that the link, the media and the selected text may come from, and
+/// "tabId", the ID of the tab of the menu.
 fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
     Some(MenuContext {
@@ -1053,24 +1054,31 @@ fn offers_items_on(extension: &FfiExtension, page_url: &str) -> bool {
 /// do, the items are on every page, but without host access a click tells only which item.
 // NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
 //     browsers tell.
-// FIXME: Grant activeTab on a click, as other browsers do, which then also lets the click tell what is on the page.
-fn sees_page_of_menu(extension: &FfiExtension, url: &str) -> bool {
-    url.starts_with(&extension.base_url) || extension.tabs.may_inject_into(url, None, false)
+fn sees_page_of_menu(extension: &FfiExtension, url: &str, tab_id: Option<u64>) -> bool {
+    url.starts_with(&extension.base_url) || extension.tabs.may_inject_into(url, None, false, tab_id)
 }
 
 /// What the extension may learn of a context menu, from the JSON of the menu, see menu_context(): the URL of the page
 /// with host access to it, and what the documents of the menu hold, its link, media and selected text, with host access
 /// to each document that it may come from. The Hub found those from the processes that sent what the menu is for, so
 /// that a document of another site in a frame of the page tells nothing to an extension that may see only the page.
+/// As in other browsers, activeTab for the tab, which the click itself grants first, lets the click tell all of it.
 fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext) -> PageAccess {
+    let tab_id = json.get("tabId").and_then(Value::as_u64);
+    if tab_id.is_some_and(|tab_id| extension.tabs.has_active_tab(tab_id, context.page_url)) {
+        return PageAccess {
+            page: true,
+            documents: true,
+        };
+    }
     let document_urls = json.get("documentUrls").and_then(Value::as_array);
     PageAccess {
-        page: sees_page_of_menu(extension, context.page_url),
+        page: sees_page_of_menu(extension, context.page_url, tab_id),
         documents: document_urls.is_some_and(|urls| {
             !urls.is_empty()
                 && urls
                     .iter()
-                    .all(|url| url.as_str().is_some_and(|url| sees_page_of_menu(extension, url)))
+                    .all(|url| url.as_str().is_some_and(|url| sees_page_of_menu(extension, url, None)))
         }),
     }
 }
@@ -1105,7 +1113,8 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
 }
 
 /// The user clicked the item with the ID, as JSON, in a context menu, see web_extensions_extension_menu_items(). Calls
-/// `on_info` with the JSON of the OnClickData of menus.onClicked, if the item is still there for the menu.
+/// `on_info` with the JSON of the OnClickData of menus.onClicked, if the item is still there for the menu. The tab shows
+/// the page with `tab_url` now.
 ///
 /// # Safety
 /// `extension` must be live, the bytes must be lent for the call, and `on_info` must be safe to call with `ctx`.
@@ -1114,12 +1123,19 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
     extension: &mut FfiExtension,
     item_id_json: FfiBytes,
     context_json: FfiBytes,
+    tab_url: FfiBytes,
     ctx: *mut c_void,
     on_info: OnString,
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (item_id_json, context_json) = unsafe { (item_id_json.to_string_lossy(), context_json.to_string_lossy()) };
+        let (item_id_json, context_json, tab_url) = unsafe {
+            (
+                item_id_json.to_string_lossy(),
+                context_json.to_string_lossy(),
+                tab_url.to_string_lossy(),
+            )
+        };
         if context_json.len() > MAX_MENU_CONTEXT_LENGTH || item_id_json.len() > MAX_MENU_CONTEXT_LENGTH {
             return;
         }
@@ -1134,6 +1150,20 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
         };
         if !offers_items_on(extension, context.page_url) {
             return;
+        }
+        if !extension
+            .menus
+            .as_ref()
+            .is_some_and(|menus| menus.can_click(&item_id, &context))
+        {
+            return;
+        }
+        // NB: As in other browsers, a click that counts is a user action on the extension for the tab, but only for the
+        //     page that the menu was shown for, if the tab still shows a page of its origin.
+        if let Some(tab_id) = json.get("tabId").and_then(Value::as_u64)
+            && web_origin(&tab_url).is_some_and(|origin| web_origin(context.page_url) == Some(origin))
+        {
+            extension.tabs.grant_active_tab(tab_id, context.page_url);
         }
         let access = access_to_menu(extension, &json, &context);
         let Some(info) = extension
@@ -2881,7 +2911,11 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
                 &url,
                 principal_url,
                 is_top_level,
-                |match_about_blank| extension.tabs.may_inject_into(&url, principal_url, match_about_blank),
+                |match_about_blank| {
+                    extension
+                        .tabs
+                        .may_inject_into(&url, principal_url, match_about_blank, None)
+                },
                 &mut report_file,
             );
         }
@@ -2919,13 +2953,54 @@ pub unsafe extern "C" fn web_extensions_extension_may_inject_into(
     url: FfiBytes,
     principal_url: FfiBytes,
     match_about_blank: bool,
+    tab_id: u64,
 ) -> bool {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
         let (url, principal_url) = unsafe { (url.to_string_lossy(), principal_url.to_string_lossy()) };
         let principal_url = (!principal_url.is_empty()).then_some(principal_url.as_str());
-        extension.tabs.may_inject_into(&url, principal_url, match_about_blank)
+        extension
+            .tabs
+            .may_inject_into(&url, principal_url, match_about_blank, Some(tab_id))
     })
+}
+
+/// The user acted on the UI of the extension for the tab, which shows a page with the URL, see
+/// TabAccess::grant_active_tab(). Returns whether the extension got host access to the tab.
+///
+/// # Safety
+/// `extension` must be live, and the bytes must be lent for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_grant_active_tab(
+    extension: &mut FfiExtension,
+    tab_id: u64,
+    url: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        extension.tabs.grant_active_tab(tab_id, &url)
+    })
+}
+
+/// The tab shows a page with the URL now, or is gone if `is_gone`, see TabAccess::tab_did_change().
+///
+/// # Safety
+/// `extension` must be live, and the bytes must be lent for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_tab_did_change(
+    extension: &mut FfiExtension,
+    tab_id: u64,
+    url: FfiBytes,
+    is_gone: bool,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let url = unsafe { url.to_string_lossy() };
+        extension
+            .tabs
+            .tab_did_change(tab_id, (!is_gone).then_some(url.as_str()));
+    });
 }
 
 /// What the toolbar button of an extension shows for a tab, see action::ActionState::resolved(). Its texts are as the UI

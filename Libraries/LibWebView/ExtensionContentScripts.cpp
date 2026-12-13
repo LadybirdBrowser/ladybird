@@ -16,6 +16,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentClient.h>
 #include <LibWebView/WebContentPage.h>
 
@@ -241,6 +242,12 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     Vector<Target> targets;
     HashTable<u64> found_frame_ids;
     bool may_inject_into_named_frames = true;
+    auto tab = traversable.view();
+    if (!tab.has_value()) {
+        reject("The tab is gone"_string);
+        return;
+    }
+    auto tab_id = tab->view_id();
     for_each_hosted_navigable([&](WebContentPage& page, CanonicalNavigable const& navigable) {
         if (&page.traversable() != &traversable)
             return;
@@ -248,7 +255,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
         if (!is_named && !action.all_frames)
             return;
         auto const& document = navigable.active_document();
-        auto may_inject = may_put_content_into(page, document) && extension.may_inject_into(document.creation_url(), principal_url_of(navigable, document.origin()), action.match_about_blank);
+        auto may_inject = may_put_content_into(page, document) && extension.may_inject_into(document.creation_url(), principal_url_of(navigable, document.origin()), action.match_about_blank, tab_id);
         if (is_named) {
             found_frame_ids.set(navigable.extension_frame_id());
             may_inject_into_named_frames &= may_inject;

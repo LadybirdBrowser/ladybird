@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Active tab test extension",
+    "version": "1.0",
+    "permissions": ["activeTab", "contextMenus"],
+    "web_accessible_resources": ["page.html", "page.js"]
+}

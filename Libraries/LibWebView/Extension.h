@@ -355,8 +355,8 @@ public:
     // LibWebView/Rust/src/web_extensions/menus.rs.
     String menu_items_json(StringView context_json) const;
     // The user clicked the item with the ID, as JSON, in a menu for the context. Returns the JSON of the OnClickData of
-    // menus.onClicked, if the item is still there for the menu.
-    Optional<String> click_menu_item(StringView item_id_json, StringView context_json) const;
+    // menus.onClicked, if the item is still there for the menu. The tab shows the page with the URL now.
+    Optional<String> click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const;
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
     // Who sent a request, which the Hub knows from the process that it came from.
@@ -434,9 +434,15 @@ public:
     static u64 last_load_serial();
     // Whether any content script of the manifest of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
-    // Whether the extension may put scripts and style sheets into the document with the URL, with the principal URL as
-    // for content_scripts_of_document() if the injection matches about:blank.
-    bool may_inject_into(URL::URL const&, Optional<URL::URL> const& principal_url, bool match_about_blank) const;
+    // Whether the extension may put scripts and style sheets into the document with the URL, in the tab with the ID, with
+    // the principal URL as for content_scripts_of_document() if the injection matches about:blank.
+    bool may_inject_into(URL::URL const&, Optional<URL::URL> const& principal_url, bool match_about_blank, u64 tab_id) const;
+
+    // The user acted on the UI of the extension for the tab, which grants it host access to the tab with the activeTab
+    // permission, until the tab shows a page of another origin or goes away, see tab_did_change().
+    void grant_active_tab(ViewImplementation const& tab) const;
+    // The tab shows a page with the URL now, or with none, is gone.
+    void tab_did_change(u64 tab_id, Optional<URL::URL> const&) const;
 
     // A token for an event that the Hub sends to the documents of extensions, which they answer with.
     static u64 allocate_event_token();

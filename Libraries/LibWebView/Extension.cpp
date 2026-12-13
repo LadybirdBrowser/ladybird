@@ -17,6 +17,7 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ViewImplementation.h>
 #include <LibWebView/WebContentPage.h>
 #include <RustFFI.h>
 
@@ -96,11 +97,12 @@ String Extension::menu_items_json(StringView context_json) const
     return items;
 }
 
-Optional<String> Extension::click_menu_item(StringView item_id_json, StringView context_json) const
+Optional<String> Extension::click_menu_item(StringView item_id_json, StringView context_json, URL::URL const& tab_url) const
 {
     Optional<String> info;
     if (m_extension) {
-        FFI::web_extensions_extension_menu_click(m_extension, bytes_of(item_id_json), bytes_of(context_json), &info, [](void* context, FFI::FfiBytes json) {
+        auto serialized_tab_url = tab_url.serialize();
+        FFI::web_extensions_extension_menu_click(m_extension, bytes_of(item_id_json), bytes_of(context_json), bytes_of(serialized_tab_url), &info, [](void* context, FFI::FfiBytes json) {
             *static_cast<Optional<String>*>(context) = string_of(json);
         });
     }
@@ -990,13 +992,30 @@ bool Extension::content_scripts_run_in_document(URL::URL const& url, Optional<UR
     return FFI::web_extensions_extension_content_scripts_run_in_document(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), is_top_level);
 }
 
-bool Extension::may_inject_into(URL::URL const& url, Optional<URL::URL> const& principal_url, bool match_about_blank) const
+bool Extension::may_inject_into(URL::URL const& url, Optional<URL::URL> const& principal_url, bool match_about_blank, u64 tab_id) const
 {
     if (!m_extension)
         return false;
     auto serialized_url = url.serialize();
     auto serialized_principal_url = principal_url.has_value() ? principal_url->serialize() : String {};
-    return FFI::web_extensions_extension_may_inject_into(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), match_about_blank);
+    return FFI::web_extensions_extension_may_inject_into(m_extension, bytes_of(serialized_url.bytes_as_string_view()), bytes_of(serialized_principal_url.bytes_as_string_view()), match_about_blank, tab_id);
+}
+
+void Extension::grant_active_tab(ViewImplementation const& tab) const
+{
+    // NB: Extensions see no tab of a private session.
+    if (!m_extension || !ExtensionTabs::is_tab(tab))
+        return;
+    auto url = tab.url().serialize();
+    (void)FFI::web_extensions_extension_grant_active_tab(m_extension, tab.view_id(), bytes_of(url));
+}
+
+void Extension::tab_did_change(u64 tab_id, Optional<URL::URL> const& url) const
+{
+    if (!m_extension)
+        return;
+    auto serialized_url = url.has_value() ? url->serialize() : String {};
+    FFI::web_extensions_extension_tab_did_change(m_extension, tab_id, bytes_of(serialized_url), !url.has_value());
 }
 
 Optional<Web::WebExtensions::ContentScriptsOfExtension> Extension::content_scripts_of_document(URL::URL const& url, Optional<URL::URL> const& principal_url, bool is_top_level) const
