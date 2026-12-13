@@ -404,7 +404,7 @@ pub(crate) fn collect_var_declared_names(mut statement: ast::Statement<'_>, push
 fn child_statements<'a>(statement: ast::Statement<'a>, children: &mut Vec<ast::Statement<'a>>) {
     match statement.kind() {
         StatementKind::Block(scope) => {
-            children.extend(&scope.children);
+            children.extend(&scope);
         }
         StatementKind::If(data) => {
             children.push(data.consequent);
@@ -433,7 +433,7 @@ fn child_statements<'a>(statement: ast::Statement<'a>, children: &mut Vec<ast::S
         }
         StatementKind::Switch(data) => {
             for case in &data.cases {
-                children.extend(&case.scope.children);
+                children.extend(&case.scope);
             }
         }
         StatementKind::Try(data) => {
@@ -624,7 +624,7 @@ fn collect_module_declarations(
 ) -> (ModuleDeclarations, Arc<bytecode::codegen::EnclosingEnvironmentScope>) {
     use ast::ExportEntryKind;
 
-    let scope = &program_scope(tree);
+    let scope = program_scope(tree);
     let mut declarations = ModuleDeclarations {
         has_top_level_await: tree.has_top_level_await(),
         import_entries: Vec::new(),
@@ -651,7 +651,7 @@ fn collect_module_declarations(
 
     // An export can refer to an import declared later in the module.
     let mut exports = Vec::new();
-    for child in &scope.children {
+    for child in &scope {
         match child.kind() {
             StatementKind::Import(import) => {
                 let module_request_index = request_index(import.module_request());
@@ -728,7 +728,7 @@ fn collect_module_declarations(
     }
 
     let mut var_names = indexmap::IndexSet::new();
-    for child in &scope.children {
+    for child in &scope {
         collect_module_var_names(&child, &mut |name| {
             var_names.insert(name.to_utf16_fly_string());
         });
@@ -736,7 +736,7 @@ fn collect_module_declarations(
     declarations.var_names = var_names.into_iter().collect();
 
     let mut functions = Vec::new();
-    for child in &scope.children {
+    for child in &scope {
         let (declaration, is_exported) = match child.kind() {
             StatementKind::Export(export_data) => match export_data.statement {
                 Some(statement) => (statement.kind(), true),
@@ -907,17 +907,14 @@ impl ParsedDynamicFunction {
 /// Describes the function that the source of a dynamic function defines.
 fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDescription, Vec<ParseError>> {
     // The program is a single ExpressionStatement wrapping a FunctionExpression.
-    let function_id = program_scope(tree)
-        .children
-        .iter()
-        .find_map(|child| match child.kind() {
-            StatementKind::FunctionDeclaration(function_declaration) => Some(function_declaration.function_id),
-            StatementKind::Expression(expression) => match expression.kind() {
-                ast::ExpressionKind::Function(function_id) => Some(function_id),
-                _ => None,
-            },
+    let function_id = program_scope(tree).iter().find_map(|child| match child.kind() {
+        StatementKind::FunctionDeclaration(function_declaration) => Some(function_declaration.function_id),
+        StatementKind::Expression(expression) => match expression.kind() {
+            ast::ExpressionKind::Function(function_id) => Some(function_id),
             _ => None,
-        });
+        },
+        _ => None,
+    });
     let Some(function_id) = function_id else {
         return Err(vec![ParseError {
             message: "Failed to parse dynamic function".to_string(),
@@ -958,7 +955,7 @@ pub fn parse_builtin_file(source: &ak::Utf16String) -> Vec<SharedFunctionDescrip
 fn describe_named_functions(tree: &SyntaxTree<'_>) -> Vec<SharedFunctionDescription> {
     let enclosing_code = EnclosingCode::of_program(tree);
     let mut descriptions = Vec::new();
-    for child in &program_scope(tree).children {
+    for child in &program_scope(tree) {
         if let StatementKind::FunctionDeclaration(function_declaration) = child.kind()
             && function_declaration.name.is_some()
         {
@@ -1164,7 +1161,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
 
     // The declaration instantiation algorithms skip declared function names when collecting variables.
     let mut var_names = Vec::new();
-    for child in &scope.children {
+    for child in &scope {
         collect_var_declared_names(child, &mut |name| var_names.push(name.to_utf16_fly_string()));
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
@@ -1177,7 +1174,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     // (ECMAScript hoisting semantics), but emit them in source order. Two
     // forward passes; name keys keep the inserts to a u32 compare.
     let mut last_position: std::collections::HashMap<ast::Name, usize> = std::collections::HashMap::new();
-    for (index, child) in scope.children.iter().enumerate() {
+    for (index, child) in scope.iter().enumerate() {
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
         {
@@ -1186,7 +1183,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     }
     let enclosing_code = EnclosingCode::of_program(tree);
     let mut functions_to_initialize = Vec::new();
-    for (index, child) in scope.children.iter().enumerate() {
+    for (index, child) in scope.iter().enumerate() {
         if let Some(function) = child.function_declaration_for_labelled_item()
             && let Some(name) = function.name
             && last_position.get(&name.name).copied() == Some(index)
@@ -1202,7 +1199,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     }
 
     let mut lexical_bindings = Vec::new();
-    for child in &scope.children {
+    for child in &scope {
         match child.kind() {
             StatementKind::VariableDeclaration(declaration) if declaration.kind != DeclarationKind::Var => {
                 let is_constant = declaration.kind == DeclarationKind::Const;
@@ -1240,8 +1237,8 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
     ScriptDeclarations {
         var_names,
         functions_to_initialize,
-        annex_b_candidate_names: scope
-            .annexb_function_names()
+        annex_b_candidate_names: tree
+            .annexb_function_names
             .iter()
             .map(|&name| tree.name_text(name).to_utf16_fly_string())
             .collect(),

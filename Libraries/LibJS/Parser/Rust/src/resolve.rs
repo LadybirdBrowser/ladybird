@@ -165,7 +165,6 @@ struct ScopedName {
     group: u32,
     /// The position of the parameter of this name, where the last one of a name counts, or NONE.
     parameter_position: u32,
-    local: Option<LocalBinding>,
     is_in_annexb_function_names: bool,
 }
 
@@ -232,7 +231,6 @@ impl ScopedNames<'_> {
             binding_flags: 0,
             group: NONE,
             parameter_position: NONE,
-            local: None,
             is_in_annexb_function_names: false,
         });
         frame.first_name = new_id;
@@ -289,16 +287,9 @@ struct Frame<'z> {
     functions_to_hoist: ZoneVec<'z, Name>,
     /// What nested scopes passed on, which goes behind the scope's own functions.
     functions_hoisted_from_nested_scopes: ZoneVec<'z, Name>,
-    local_variables: ZoneVec<'z, LocalVariable>,
-    annexb_function_names: ZoneVec<'z, Name>,
-    /// Where the block of this scope starts and ends, if the scope is a block.
-    block_offsets: Option<(u32, u32)>,
-    /// How many loops this scope is in the body of, counting those around the function it is in.
-    loop_depth: u32,
+    local_variable_count: u32,
     /// The row of the code of a class that runs as a function in this scope.
     code_of_class_row: Option<u32>,
-    /// Whether the code that gets compiled as the unit of this scope can change the running environment.
-    creates_environment: bool,
 }
 
 impl<'z> Frame<'z> {
@@ -315,12 +306,8 @@ impl<'z> Frame<'z> {
             groups_from_nested_scopes: ZoneVec::new_in(zone),
             functions_to_hoist: ZoneVec::new_in(zone),
             functions_hoisted_from_nested_scopes: ZoneVec::new_in(zone),
-            local_variables: ZoneVec::new_in(zone),
-            annexb_function_names: ZoneVec::new_in(zone),
-            block_offsets: None,
-            loop_depth: 0,
+            local_variable_count: 0,
             code_of_class_row: None,
-            creates_environment: false,
         }
     }
 
@@ -337,11 +324,8 @@ impl<'z> Frame<'z> {
         self.groups_from_nested_scopes.clear();
         self.functions_to_hoist.clear();
         self.functions_hoisted_from_nested_scopes.clear();
-        self.local_variables.clear();
-        self.annexb_function_names.clear();
-        self.block_offsets = None;
+        self.local_variable_count = 0;
         self.code_of_class_row = None;
-        self.creates_environment = false;
     }
 
     fn is_top_level(&self) -> bool {
@@ -349,16 +333,6 @@ impl<'z> Frame<'z> {
             self.kind,
             FrameKind::Program | FrameKind::Function | FrameKind::ClassStaticInitializer
         )
-    }
-
-    /// Whether the code of this scope gets compiled by itself, without the code around it.
-    fn is_compile_unit(&self) -> bool {
-        self.is_top_level() || self.kind == FrameKind::ClassField
-    }
-
-    /// Whether the bindings that this scope declares itself live in an environment of its own, if they are not locals.
-    fn has_environment_for_non_locals(&self) -> bool {
-        matches!(self.kind, FrameKind::Block | FrameKind::ForLoop | FrameKind::Catch)
     }
 
     fn holds_locals(&self) -> bool {
@@ -405,19 +379,10 @@ pub struct TooDeep {
     pub position: u32,
 }
 
-/// The scope table that a resolver fills in.
-struct ScopeColumns<'z> {
-    rows: ZoneVec<'z, ScopeRow>,
-    local_variables: ZoneVec<'z, LocalVariable>,
-    annexb_function_names: ZoneVec<'z, Name>,
-}
-
 /// What resolving found out about a tree, in the work zone, for the tree to refer to.
 pub struct Resolved<'z> {
     pub resolutions: &'z [Resolution],
-    pub scopes: ScopeTable<'z>,
-    pub program_scope_row: u32,
-    pub function_scope_rows: &'z [(u32, u32)],
+    pub annexb_function_names: &'z [Name],
     /// The resolutions for the functions nested in the tree, as (key, resolution), with keys from `outer_key()`. Every
     /// function nested in the code leaves a reference behind, so that without any there are none.
     pub outer_entries: &'z mut [(u64, Resolution)],
@@ -433,8 +398,7 @@ struct Resolver<'t, 'z> {
     script: ScriptView<'t>,
     zone: &'z Zone,
     resolutions: ZoneVec<'z, Resolution>,
-    scopes: ScopeColumns<'z>,
-    function_scope_rows: ZoneVec<'z, (u32, u32)>,
+    annexb_function_names: ZoneVec<'z, Name>,
     names: ScopedNames<'z>,
     frames: ZoneVec<'z, Frame<'z>>,
     spare_frames: ZoneVec<'z, Frame<'z>>,
@@ -445,8 +409,6 @@ struct Resolver<'t, 'z> {
     outer_references: ZoneVec<'z, (u32, Name, u32)>,
     /// The links of the chains of operators being walked, see [`Resolver::expression()`].
     chain_links: ZoneVec<'z, u32>,
-    /// How many loops the code being walked is in the body of.
-    loop_depth: u32,
     is_module: bool,
     initiated_by_eval: bool,
     suppress_globals: bool,
@@ -467,12 +429,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         Self {
             zone,
             resolutions,
-            scopes: ScopeColumns {
-                rows: ZoneVec::new_in(zone),
-                local_variables: ZoneVec::new_in(zone),
-                annexb_function_names: ZoneVec::new_in(zone),
-            },
-            function_scope_rows: ZoneVec::new_in(zone),
+            annexb_function_names: ZoneVec::new_in(zone),
             names: ScopedNames {
                 innermost: ZoneVec::new_in(zone),
                 entries: ZoneVec::new_in(zone),
@@ -483,7 +440,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
             bound_names: ZoneVec::new_in(zone),
             outer_references: ZoneVec::with_capacity_in(outer_reference_count, zone),
             chain_links: ZoneVec::new_in(zone),
-            loop_depth: 0,
             is_module: script.is_module,
             initiated_by_eval: options.initiated_by_eval,
             suppress_globals: options.suppress_globals,
@@ -497,24 +453,15 @@ impl<'t, 'z> Resolver<'t, 'z> {
     /// What the resolver found out.
     fn finish(self) -> Resolved<'z> {
         assert!(self.frames.is_empty());
-        let function_scope_rows = self.function_scope_rows.into_slice();
-        function_scope_rows.sort_unstable_by_key(|&(node, _)| node);
         let resolutions = self.resolutions.into_slice();
         let outer_entries = self.zone.alloc_slice_from_iter(
             self.outer_references
                 .iter()
                 .map(|&(row, name, node)| (outer_key(row, name), resolutions[node as usize])),
         );
-        let scopes = self.scopes;
         Resolved {
-            program_scope_row: u32_from_usize(scopes.rows.len()) - 1,
             resolutions,
-            scopes: ScopeTable {
-                rows: scopes.rows.into_slice(),
-                local_variables: scopes.local_variables.into_slice(),
-                annexb_function_names: scopes.annexb_function_names.into_slice(),
-            },
-            function_scope_rows,
+            annexb_function_names: self.annexb_function_names.into_slice(),
             outer_entries,
         }
     }
@@ -565,11 +512,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         &self.tree.ast.extra[start + 1..start + 1 + count]
     }
 
-    /// Where the code after a block starts, given the list of the block's statements.
-    fn block_end(&self, list: u32) -> u32 {
-        self.extra(list + 1 + self.extra(list))
-    }
-
     fn resolution(&mut self, node: u32) -> &mut Resolution {
         &mut self.resolutions[node as usize]
     }
@@ -599,7 +541,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         let zone = self.zone;
         let mut frame = self.spare_frames.pop().unwrap_or_else(|| Frame::new(zone));
         frame.reset(kind, u32_from_usize(self.frames.len()));
-        frame.loop_depth = self.loop_depth;
         frame
     }
 
@@ -611,15 +552,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
 
     fn top(&mut self) -> &mut Frame<'z> {
         self.frames.last_mut().expect("there is an open scope")
-    }
-
-    /// Notes that the code being walked can change the running environment. This is everything that generating code
-    /// for it makes an environment for, apart from the declaration instantiation of a function, which `compile.rs` knows
-    /// about. Code that turns out to be unreachable counts as well, which only costs saving an environment for nothing.
-    fn note_creates_environment(&mut self) {
-        if let Some(frame) = self.frames.iter_mut().rev().find(|frame| frame.is_compile_unit()) {
-            frame.creates_environment = true;
-        }
     }
 
     /// An empty list for the names that a pattern or parameter list binds, for [`Self::give_back_bound_names()`] after.
@@ -644,7 +576,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
     }
 
     /// Closes the innermost scope: resolves what can be resolved in it and passes the rest on to the scope around it.
-    fn close_frame(&mut self) -> ScopeRow {
+    fn close_frame(&mut self) {
         let mut frame = self.frames.pop().expect("there is an open scope");
 
         let mut nested_groups = frame.groups_from_nested_scopes.take();
@@ -675,16 +607,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                     self.resolutions[node as usize].set_declaration_kind(kind);
                 }
             }
-            let is_passed_on = self.resolve_group(&mut frame, &mut group);
-            if frame.has_environment_for_non_locals() {
-                let entry = self.names.get(group.scoped_name);
-                if entry.binding_flags & (decl::LEXICAL | decl::SIMPLE_CATCH | decl::CATCH_PATTERN) != 0
-                    && entry.local.is_none()
-                {
-                    self.note_creates_environment();
-                }
-            }
-            if is_passed_on {
+            if self.resolve_group(&mut frame, &mut group) {
                 groups[passed_on_count] = group;
                 passed_on_count += 1;
             }
@@ -702,19 +625,8 @@ impl<'t, 'z> Resolver<'t, 'z> {
 
         self.hoist_functions(&mut frame);
 
-        let mut row = ScopeRow {
-            creates_environment: frame.creates_environment,
-            ..ScopeRow::default()
-        };
-        if frame.holds_locals() || frame.kind == FrameKind::Program {
-            let scopes = &mut self.scopes;
-            row.local_variables = append_to_column(&mut scopes.local_variables, &frame.local_variables);
-            row.annexb_function_names =
-                append_to_column(&mut scopes.annexb_function_names, &frame.annexb_function_names);
-        }
         self.names.remove_scope(&frame);
         self.spare_frames.push(frame);
-        row
     }
 
     /// A new node that nothing in the tree refers to, which holds a resolution for a function compiled later.
@@ -848,37 +760,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                     index: position,
                 }
             } else {
-                let variable = if is_parameter {
-                    LocalVariable {
-                        name,
-                        kind: LocalVarKind::PatternParameter,
-                        is_mutable: true,
-                        scope_offsets: None,
-                        enclosing_loops: 0,
-                    }
-                } else {
-                    let kind = if is_catch_parameter {
-                        LocalVarKind::CatchClauseParameter
-                    } else if is_arguments_of_function {
-                        LocalVarKind::ArgumentsObject
-                    } else if is_top_level && flags & decl::VAR != 0 {
-                        LocalVarKind::Var
-                    } else if flags & decl::LEXICAL != 0 {
-                        LocalVarKind::LetOrConst
-                    } else if flags & decl::FUNCTION != 0 {
-                        LocalVarKind::Function
-                    } else {
-                        LocalVarKind::Var
-                    };
-                    LocalVariable {
-                        name,
-                        kind,
-                        is_mutable: group.declaration_kind != Some(DeclarationKind::Const),
-                        scope_offsets: frame.block_offsets,
-                        enclosing_loops: 0,
-                    }
-                };
-                let Some(index) = self.add_local_variable(frame, group, variable) else {
+                let Some(index) = self.add_local_variable(frame, group) else {
                     return false;
                 };
                 LocalBinding {
@@ -889,7 +771,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
             for node in group.nodes(&self.links) {
                 self.resolutions[node as usize].set_local(binding);
             }
-            self.names.get_mut(group.scoped_name).local = Some(binding);
             return false;
         }
         if frame.kind == FrameKind::With {
@@ -910,26 +791,22 @@ impl<'t, 'z> Resolver<'t, 'z> {
     }
 
     /// Adds a local to the function or static block around a scope, or to the program if there is neither.
-    fn add_local_variable(&mut self, frame: &mut Frame<'z>, group: &Group, mut variable: LocalVariable) -> Option<u32> {
+    fn add_local_variable(&mut self, frame: &mut Frame<'z>, group: &Group) -> Option<u32> {
         let holder = if frame.holds_locals() {
             frame
         } else if let Some(function) = self.frames.iter_mut().rev().find(|frame| frame.holds_locals()) {
-            variable.enclosing_loops = frame.loop_depth - function.loop_depth;
             function
         } else {
             if group.declaration_kind == Some(DeclarationKind::Var) {
                 return None;
             }
-            let program = self.frames.first_mut().expect("there is a program scope");
-            variable.enclosing_loops = frame.loop_depth - program.loop_depth;
-            program
+            self.frames.first_mut().expect("there is a program scope")
         };
-        let list = &mut holder.local_variables;
-        let index = u32_from_usize(list.len());
+        let index = holder.local_variable_count;
         if index > Resolution::MAX_LOCAL_INDEX {
             return None;
         }
-        list.push(variable);
+        holder.local_variable_count += 1;
         Some(index)
     }
 
@@ -945,12 +822,12 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 continue;
             }
             if frame.is_top_level() {
-                if self.names.binding(name, frame.depth) & decl::ANNEX_B_NAME != 0 {
+                if frame.kind == FrameKind::Program && self.names.binding(name, frame.depth) & decl::ANNEX_B_NAME != 0 {
                     let id = self.names.find_or_add(name, frame);
                     let entry = self.names.get_mut(id);
                     if !entry.is_in_annexb_function_names {
                         entry.is_in_annexb_function_names = true;
-                        frame.annexb_function_names.push(name);
+                        self.annexb_function_names.push(name);
                     }
                 }
             } else if let Some(parent) = self.frames.last_mut() {
@@ -984,8 +861,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::Program, self.b(root));
         let list = self.list(self.a(root));
         self.statements(list);
-        let row = self.close_frame();
-        self.scopes.rows.push(row);
+        self.close_frame();
     }
 
     fn statements(&mut self, list: &[u32]) {
@@ -997,9 +873,8 @@ impl<'t, 'z> Resolver<'t, 'z> {
     // === Statements ===
 
     fn block(&mut self, node: u32) {
-        let (start, list, row) = (self.pos(node), self.a(node), self.b(node));
+        let (list, row) = (self.a(node), self.b(node));
         self.push_frame(FrameKind::Block, row);
-        self.top().block_offsets = Some((start, self.block_end(list)));
         self.statements(self.list(list));
         self.close_frame();
     }
@@ -1032,17 +907,16 @@ impl<'t, 'z> Resolver<'t, 'z> {
             }
             tag::WHILE => {
                 self.expression(a);
-                self.loop_body(b);
+                self.statement(b);
             }
             tag::DO_WHILE => {
-                self.loop_body(a);
+                self.statement(a);
                 self.expression(b);
             }
             tag::SWITCH => self.switch_statement(node),
             tag::WITH => {
                 let (body, row) = (self.extra(b), self.extra(b + 1));
                 self.expression(a);
-                self.note_creates_environment();
                 self.push_frame(FrameKind::With, row);
                 self.statement(body);
                 self.close_frame();
@@ -1089,12 +963,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         }
     }
 
-    fn loop_body(&mut self, body: u32) {
-        self.loop_depth += 1;
-        self.statement(body);
-        self.loop_depth -= 1;
-    }
-
     /// A loop, whose head the block around it scopes.
     fn for_statement(&mut self, node: u32) {
         let (inner, row) = (self.a(node), self.b(node));
@@ -1115,7 +983,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
             if update != 0 {
                 self.expression(update);
             }
-            self.loop_body(body);
+            self.statement(body);
         } else {
             let (right, body) = (self.extra(b), self.extra(b + 1));
             let is_pattern = matches!(self.tag(a), tag::ARRAY_PATTERN | tag::OBJECT_PATTERN);
@@ -1127,7 +995,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 self.expression(a);
             }
             self.expression(right);
-            self.loop_body(body);
+            self.statement(body);
             // NB: The names of a pattern get resolved as if the pattern came after the loop's body.
             if is_pattern {
                 let mut bound = self.take_bound_names();
@@ -1224,7 +1092,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.register(function, name, None);
         self.resolution(function).set_is_declared_function();
         if !self.top().is_top_level() {
-            self.note_creates_environment();
             let frame = self.frames.last_mut().expect("there is an open scope");
             if self.names.binding(name, frame.depth) & decl::HOISTABLE != 0 {
                 frame.functions_to_hoist.push(name);
@@ -1282,10 +1149,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         } else {
             self.statements(self.list(body));
         }
-        let scope = self.close_frame();
-        self.function_scope_rows
-            .push((node, u32_from_usize(self.scopes.rows.len())));
-        self.scopes.rows.push(scope);
+        self.close_frame();
     }
 
     /// The parameters of the function of the innermost scope. Their names come after everything in them that the
@@ -1327,7 +1191,6 @@ impl<'t, 'z> Resolver<'t, 'z> {
         let row = self.extra(extra + 2);
         let constructor_index = self.extra(extra + 3);
 
-        self.note_creates_environment();
         self.push_frame(FrameKind::Class, row);
         if super_class != 0 {
             self.expression(super_class);
@@ -1377,8 +1240,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::ClassField, self.extra(extra));
         self.top().code_of_class_row = Some(self.extra(extra + 1));
         self.expression(value);
-        let row = self.close_frame();
-        *self.resolution(initializer) = Resolution(u32::from(row.creates_environment));
+        self.close_frame();
     }
 
     fn static_block(&mut self, block: u32) {
@@ -1386,9 +1248,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
         self.push_frame(FrameKind::ClassStaticInitializer, self.extra(b));
         self.top().code_of_class_row = Some(self.extra(b + 1));
         self.statements(self.list(a));
-        let row = self.close_frame();
-        *self.resolution(block) = Resolution(u32_from_usize(self.scopes.rows.len()));
-        self.scopes.rows.push(row);
+        self.close_frame();
     }
 
     // === Patterns ===
@@ -1620,15 +1480,7 @@ impl<'t, 'z> Resolver<'t, 'z> {
             | tag::NEW_TARGET
             | tag::IMPORT_META
             | tag::PRIVATE_NAME => {}
-            tag::FUNCTION => {
-                let flags = self.script.index.flags[b as usize];
-                let is_method = flags & function_flag::METHOD != 0;
-                let name = self.script.index.name[b as usize];
-                if !is_method && name != NONE && flags & function_flag::NAME_UNUSED == 0 {
-                    self.note_creates_environment();
-                }
-                self.function(node);
-            }
+            tag::FUNCTION => self.function(node),
             tag::PAREN | tag::SPREAD | tag::AWAIT | tag::UNARY | tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE => {
                 self.expression(a);
             }
@@ -1736,14 +1588,5 @@ impl<'t, 'z> Resolver<'t, 'z> {
                 _ => {}
             }
         }
-    }
-}
-
-fn append_to_column<T: Copy>(column: &mut ZoneVec<'_, T>, items: &[T]) -> ColumnRange {
-    let start = u32_from_usize(column.len());
-    column.extend_from_slice(items);
-    ColumnRange {
-        start,
-        end: u32_from_usize(column.len()),
     }
 }
