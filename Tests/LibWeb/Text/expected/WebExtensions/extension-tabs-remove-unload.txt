@@ -1,0 +1,14 @@
+joined, prompts: 1
+joined, first: removed, second: removed
+joined, prompts after: 1
+refused: error: A tab was not closed, closed false
+busy: error: A tab was not closed
+busy, prompts: 1
+dialog: error: A tab was not closed
+framed: removed
+framed, prompts: 1
+popup, prompts: 1
+popup: removed
+own, prompts before the other answered: 0
+own, prompts after: 1
+own tab closed, other tab closed: true

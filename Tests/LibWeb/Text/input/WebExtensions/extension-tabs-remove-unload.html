@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // tabs.remove() asks the pages of each tab whether they may unload, once per tab, and leaves alone a tab that asks
+    // for another reason or that shows a dialog. The tab of the page that asked is asked last.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, and its pages
+        //     have hosts of their own.
+        const { uuid } = JSON.parse(await internals.loadTestExtension("tabs-remove-unload"));
+        const token = uuid.replaceAll("-", "");
+        const extensionOrigin = `moz-extension://${uuid}`;
+
+        const reports = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            const { key, value } = event.data ?? {};
+            if (key === undefined) return;
+            reports.set(key, value);
+            waiters.get(key)?.(value);
+        });
+        const report = key =>
+            new Promise(resolve => {
+                if (reports.has(key)) resolve(reports.get(key));
+                else waiters.set(key, resolve);
+            });
+
+        const server = httpTestServer();
+        const pageURL = async (name, body) => {
+            const url = new URL(
+                await server.createEcho("GET", `/tabs-remove-unload-${name}-${token}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html>${body}`,
+                })
+            );
+            url.hostname = `${name}-${token}.localhost`;
+            return url;
+        };
+        // A page that asks to stay open as it would unload, as a page with unsaved changes would.
+        const guard = key => `<script>
+            // NB: Only a visible page asks.
+            internals.setSystemVisibilityState("visible");
+            internals.grantTransientActivation();
+            addEventListener("beforeunload", event => event.preventDefault());
+            addEventListener("message", event => {
+                if (event.data === "navigate") location.href = location.href + "?next";
+                if (event.data === "alert") {
+                    opener.postMessage({ key: "${key} alerting", value: true }, "*");
+                    alert("open");
+                }
+            });
+            (opener ?? parent.opener).postMessage({ key: "${key}", value: "ready" }, "*");
+        <\/script>`;
+        const openGuarded = async (name, extra = "") => {
+            const url = await pageURL(name, guard(name) + extra);
+            const tab = window.open(url.href);
+            await report(name);
+            await internals.holdBeforeUnloadPrompts(url.origin);
+            return { url, tab };
+        };
+
+        const remover = window.open(`${extensionOrigin}/war/remover.html`);
+        await report("ready");
+        let calls = 0;
+        const remove = (...tabs) => {
+            const key = `remove ${++calls}`;
+            remover.postMessage({ key, remove: tabs.map(tab => (tab === "self" || tab.title ? tab : tab.url.href)) }, "*");
+            return report(key);
+        };
+
+        // A second call for a tab whose pages are asked waits for the same answer.
+        const joined = await openGuarded("joined");
+        const first = remove(joined);
+        const second = remove(joined);
+        println(`joined, prompts: ${await internals.waitForBeforeUnloadPrompt(joined.url.origin)}`);
+        await internals.answerBeforeUnloadPrompt(joined.url.origin, true);
+        println(`joined, first: ${await first}, second: ${await second}`);
+        println(`joined, prompts after: ${await internals.holdBeforeUnloadPrompts(joined.url.origin)}`);
+
+        // A tab whose page says no stays open.
+        const refused = await openGuarded("refused");
+        const refusedCall = remove(refused);
+        await internals.waitForBeforeUnloadPrompt(refused.url.origin);
+        await internals.answerBeforeUnloadPrompt(refused.url.origin, false);
+        println(`refused: ${await refusedCall}, closed ${refused.tab.closed}`);
+
+        // A tab that asks its pages for a navigation of its own is not asked again, and stays open.
+        const busy = await openGuarded("busy");
+        busy.tab.postMessage("navigate", "*");
+        await internals.waitForBeforeUnloadPrompt(busy.url.origin);
+        println(`busy: ${await remove(busy)}`);
+        await internals.answerBeforeUnloadPrompt(busy.url.origin, false);
+        println(`busy, prompts: ${await internals.holdBeforeUnloadPrompts(busy.url.origin)}`);
+
+        // A tab that shows a dialog stays open.
+        const dialog = await openGuarded("dialog");
+        dialog.tab.postMessage("alert", "*");
+        await report("dialog alerting");
+        println(`dialog: ${await remove(dialog)}`);
+
+        // The pages of a tab with a frame in another process ask once for all of them.
+        const frameURL = await pageURL("frame", guard("frame"));
+        const framed = await openGuarded("framed", `<iframe src="${frameURL.href}"></iframe>`);
+        await report("frame");
+        const framedCall = remove(framed);
+        await internals.waitForBeforeUnloadPrompt(framed.url.origin);
+        await internals.answerBeforeUnloadPrompt(framed.url.origin, true);
+        println(`framed: ${await framedCall}`);
+        println(`framed, prompts: ${await internals.holdBeforeUnloadPrompts(framed.url.origin)}`);
+
+        // A popup that still shows its initial about:blank, with a handler that its opener set, is asked too.
+        const popupTitle = `popup-${token}`;
+        const popupOpenerURL = await pageURL(
+            "popup",
+            `<script>
+                const popup = window.open("");
+                popup.document.title = "${popupTitle}";
+                popup.internals.setSystemVisibilityState("visible");
+                popup.internals.grantTransientActivation();
+                popup.addEventListener("beforeunload", event => event.preventDefault());
+                opener.postMessage({ key: "popup", value: "ready" }, "*");
+            <\/script>`
+        );
+        const popupOpener = window.open(popupOpenerURL.href);
+        await report("popup");
+        await internals.holdBeforeUnloadPrompts(popupOpenerURL.origin);
+        const popupCall = remove({ title: popupTitle });
+        println(`popup, prompts: ${await internals.waitForBeforeUnloadPrompt(popupOpenerURL.origin)}`);
+        await internals.answerBeforeUnloadPrompt(popupOpenerURL.origin, true);
+        println(`popup: ${await popupCall}`);
+        popupOpener.close();
+
+        for (const { url } of [refused, busy]) {
+            const call = remove({ url });
+            await internals.waitForBeforeUnloadPrompt(url.origin);
+            await internals.answerBeforeUnloadPrompt(url.origin, true);
+            await call;
+        }
+
+        // The tab of the page that asked is asked once the others answered, and closes once the call answered.
+        const other = await openGuarded("other");
+        await internals.holdBeforeUnloadPrompts(extensionOrigin);
+        remover.postMessage({ key: "guard", guard: true }, "*");
+        await report("guard");
+        // NB: The page goes away with its tab, so whether it heard the answer first is not told here.
+        remove("self", other);
+        await internals.waitForBeforeUnloadPrompt(other.url.origin);
+        println(`own, prompts before the other answered: ${await internals.holdBeforeUnloadPrompts(extensionOrigin)}`);
+        await internals.answerBeforeUnloadPrompt(other.url.origin, true);
+        println(`own, prompts after: ${await internals.waitForBeforeUnloadPrompt(extensionOrigin)}`);
+        await internals.answerBeforeUnloadPrompt(extensionOrigin, true);
+        while (!remover.closed) await new Promise(resolve => setTimeout(resolve, 0));
+        println(`own tab closed, other tab closed: ${other.tab.closed}`);
+    });
+</script>

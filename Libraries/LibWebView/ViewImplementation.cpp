@@ -3753,6 +3753,7 @@ void ViewImplementation::set_is_fullscreen(Web::ViewportIsFullscreen is_fullscre
 // NB: Every page of the tab holds the dialog a document of one of them opened.
 void ViewImplementation::alert_closed()
 {
+    traversable().set_dialog_page(nullptr);
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_alert_closed();
     });
@@ -3760,11 +3761,13 @@ void ViewImplementation::alert_closed()
 
 void ViewImplementation::before_unload_closed(bool accepted)
 {
+    traversable().set_dialog_page(nullptr);
     page().routed_proxy()->async_before_unload_closed(page().id(), accepted);
 }
 
 void ViewImplementation::confirm_closed(bool accepted)
 {
+    traversable().set_dialog_page(nullptr);
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_confirm_closed(accepted);
     });
@@ -3772,6 +3775,7 @@ void ViewImplementation::confirm_closed(bool accepted)
 
 void ViewImplementation::prompt_closed(Optional<Utf16String> const& response)
 {
+    traversable().set_dialog_page(nullptr);
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_prompt_closed(response);
     });

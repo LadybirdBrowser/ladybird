@@ -1091,66 +1091,171 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, Strin
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
-// A call of tabs.remove() that waits for the pages of its tabs to say whether they may close.
-class TabRemoval : public RefCounted<TabRemoval> {
+// The check of tabs.remove() whether a tab may close, over each document of the tab in whichever process hosts it, with
+// one prompt for all of them. The tab closes once the calls that wait for the check heard its answer.
+class TabCloseCheck : public RefCounted<TabCloseCheck> {
 public:
-    TabRemoval(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, size_t unanswered)
-        : m_page(page)
-        , m_document_id(document_id)
-        , m_request_id(request_id)
-        , m_unanswered(unanswered)
+    using OnAnswer = Function<void(bool closes)>;
+
+    static void run(ViewImplementation& view, OnAnswer on_answer)
     {
+        // NB: Another call that removes the tab waits for the same check, so that the pages are asked once.
+        if (auto check = running_checks().get(view.view_id()); check.has_value()) {
+            (*check)->m_waiters.append(move(on_answer));
+            return;
+        }
+        auto check = adopt_ref(*new TabCloseCheck(view));
+        check->m_waiters.append(move(on_answer));
+        running_checks().set(view.view_id(), check.ptr());
+        check->start();
     }
 
-    ~TabRemoval()
+    ~TabCloseCheck()
     {
-        if (m_unanswered == 0)
+        if (auto check = running_checks().get(m_view_id); check.has_value() && *check == this)
+            running_checks().remove(m_view_id);
+        if (m_waiters.is_empty())
             return;
-        // NB: The view of a tab went away with the question to its page, so it is closed already. The other tabs close
-        //     once the event loop runs, as the view is on its way out.
-        Core::deferred_invoke([page = m_page, document_id = m_document_id, request_id = m_request_id, declined = m_declined, approved = move(m_approved)] {
-            finish(page, document_id, request_id, declined, approved);
+        // NB: The tab went away with the question to its pages, so it is closed.
+        Core::deferred_invoke([waiters = move(m_waiters)] mutable {
+            for (auto& waiter : waiters)
+                waiter(true);
         });
     }
 
-    // The tab closes once the call answered, as it is the tab of the page that asked.
-    void close_after_answer(WeakPtr<ViewImplementation> view)
+private:
+    explicit TabCloseCheck(ViewImplementation& view)
+        : m_view(view.make_weak_ptr())
+        , m_view_id(view.view_id())
     {
-        m_approved.append(move(view));
     }
 
-    void did_answer(WeakPtr<ViewImplementation> view, bool may_close)
+    static HashMap<u64, TabCloseCheck*>& running_checks()
     {
-        if (may_close)
-            m_approved.append(move(view));
-        else
-            m_declined = true;
-        if (--m_unanswered == 0)
-            finish(m_page, m_document_id, m_request_id, m_declined, m_approved);
+        static NeverDestroyed<HashMap<u64, TabCloseCheck*>> checks;
+        return *checks;
     }
 
-    static void finish(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, bool declined, Vector<WeakPtr<ViewImplementation>> const& approved)
+    void start()
     {
-        if (page.is_open()) {
-            Optional<String> error;
-            if (declined)
-                error = "A tab was not closed"_string;
-            page.async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
+        auto& traversable = m_view->traversable();
+        // NB: A tab that shows a dialog, or whose pages are asked whether they may unload for another reason, stays
+        //     open, as the user decides about it already. Pages with no beforeunload handler ask the user nothing.
+        if (traversable.has_open_dialog()) {
+            answer(false);
+            return;
         }
-        for (auto const& view : approved) {
-            if (!view)
-                continue;
-            close_tab(*view);
+        // NB: Only a page that reported a beforeunload handler can prompt, so a tab without one, such as a new tab whose
+        //     first page has yet to report, closes without a check, and the checks that it runs do not keep it open.
+        auto has_handler = false;
+        traversable.for_each_hosting_page([&](WebContentPage& page) {
+            if (page.has_reported_beforeunload_handler())
+                has_handler = true;
+        });
+        if (!has_handler) {
+            answer(true);
+            return;
         }
+        if (traversable.is_checking_if_unloading_is_canceled()) {
+            answer(false);
+            return;
+        }
+        m_document_id = traversable.active_document().id();
+        Vector<Web::HTML::CrossProcessId> navigables;
+        traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+            navigables.append(navigable.id());
+            return IterationDecision::Continue;
+        });
+        (void)traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
+            [self = NonnullRefPtr { *this }](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) {
+                if (!self->m_view) {
+                    self->answer(true);
+                    return;
+                }
+                if (result != Web::HTML::CheckIfUnloadingIsCanceledResult::Continue) {
+                    self->answer(false);
+                    return;
+                }
+                // NB: The pages approved for a document that is gone, so the one that replaced it is asked.
+                if (self->m_view->traversable().active_document().id() != self->m_document_id) {
+                    self->start();
+                    return;
+                }
+                self->answer(true);
+            });
+    }
+
+    void answer(bool closes)
+    {
+        running_checks().remove(m_view_id);
+        auto waiters = move(m_waiters);
+        for (auto& waiter : waiters)
+            waiter(closes);
+        if (closes && m_view)
+            close_tab(*m_view);
+    }
+
+    WeakPtr<ViewImplementation> m_view;
+    u64 m_view_id { 0 };
+    Web::HTML::CrossProcessId m_document_id;
+    Vector<OnAnswer> m_waiters;
+};
+
+// A call of tabs.remove(). The tab of the page that made the call is checked last, so that the call answers before
+// that tab closes.
+class TabRemoval : public RefCounted<TabRemoval> {
+public:
+    TabRemoval(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64 request_id, WeakPtr<ViewImplementation> sender_tab)
+        : m_page(page)
+        , m_document_id(document_id)
+        , m_request_id(request_id)
+        , m_sender_tab(move(sender_tab))
+    {
+    }
+
+    void check(ViewImplementation& view)
+    {
+        ++m_unanswered;
+        TabCloseCheck::run(view, [self = NonnullRefPtr { *this }](bool closes) {
+            if (!closes)
+                self->m_declined = true;
+            self->did_answer();
+        });
+    }
+
+    void did_answer()
+    {
+        if (--m_unanswered != 0)
+            return;
+        if (!m_sender_tab) {
+            respond(true);
+            return;
+        }
+        auto sender_tab = move(m_sender_tab);
+        TabCloseCheck::run(*sender_tab, [self = NonnullRefPtr { *this }](bool closes) {
+            self->respond(closes);
+        });
     }
 
 private:
+    void respond(bool sender_tab_closes)
+    {
+        if (!m_page->is_open())
+            return;
+        Optional<String> error;
+        if (m_declined || !sender_tab_closes)
+            error = "A tab was not closed"_string;
+        m_page->async_deliver_extension_api_response(m_document_id, {}, m_request_id, move(error), {});
+    }
+
     NonnullRefPtr<WebContentPage> m_page;
     Web::HTML::CrossProcessId m_document_id;
     u64 m_request_id { 0 };
-    size_t m_unanswered { 0 };
+    // NB: One more than the tabs whose checks run, until each was started, so that a check that answers at once does
+    //     not finish the call early.
+    size_t m_unanswered { 1 };
     bool m_declined { false };
-    Vector<WeakPtr<ViewImplementation>> m_approved;
+    WeakPtr<ViewImplementation> m_sender_tab;
 };
 
 // Answers the call with the tab, or, if it closed before extensions heard of it, with that.
@@ -1284,48 +1389,21 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
     case ExtensionTabsAction::Kind::Remove: {
-        // NB: The page of a tab may keep it open with a beforeunload handler, so the Hub first asks each page that has
-        //     one. The call answers once each did, and then the tabs that may close do, as one of them may be the page
-        //     that asked. A tab that goes away before its page answers counts as closed. The tabs whose pages have no
-        //     such handler close without waiting for any page, so that a page that does not answer keeps only its own
-        //     tab open. Each document of a tab is asked, in whichever process hosts it.
-        Vector<ViewImplementation*> asked;
-        Vector<WeakPtr<ViewImplementation>> closing;
-        Optional<WeakPtr<ViewImplementation>> sender_tab;
+        // NB: Each tab closes as soon as its pages approve, so that a page that does not answer keeps only its own tab
+        //     open. A tab that goes away before its pages answer counts as closed.
+        WeakPtr<ViewImplementation> sender_tab;
+        Vector<ViewImplementation*> tabs;
         for (auto tab_id : action.tab_ids) {
             auto* view = view_of_tab(tab_id);
-            if (view->needs_beforeunload_check())
-                asked.append(view);
-            else if (tab_id == sender_tab_id)
+            if (tab_id == sender_tab_id)
                 sender_tab = view->make_weak_ptr();
             else
-                closing.append(view->make_weak_ptr());
+                tabs.append(view);
         }
-        if (asked.is_empty()) {
-            if (sender_tab.has_value())
-                closing.append(sender_tab.release_value());
-            TabRemoval::finish(page, document_id, request_id, false, closing);
-            return;
-        }
-        auto removal = adopt_ref(*new TabRemoval(page, document_id, request_id, asked.size()));
-        if (sender_tab.has_value())
-            removal->close_after_answer(sender_tab.release_value());
-        for (auto* view : asked) {
-            auto& traversable = view->traversable();
-            Vector<Web::HTML::CrossProcessId> navigables;
-            traversable.for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-                navigables.append(navigable.id());
-                return IterationDecision::Continue;
-            });
-            (void)traversable.check_if_unloading_is_canceled(move(navigables), {}, {}, {}, Web::HTML::UnloadPromptShown::No,
-                [removal, view = view->make_weak_ptr()](Web::HTML::CheckIfUnloadingIsCanceledResult result, Web::HTML::UnloadPromptShown) mutable {
-                    removal->did_answer(move(view), result == Web::HTML::CheckIfUnloadingIsCanceledResult::Continue);
-                });
-        }
-        for (auto const& view : closing) {
-            if (view)
-                close_tab(*view);
-        }
+        auto removal = adopt_ref(*new TabRemoval(page, document_id, request_id, move(sender_tab)));
+        for (auto* view : tabs)
+            removal->check(*view);
+        removal->did_answer();
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/move
