@@ -2037,7 +2037,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     self.input(node_id, 0),
                     *fields,
                     [self.temp(node_id, 0), output],
-                    (output, fields.value.repr()),
+                    (output, crate::snapshot::direct_getter_repr(fields.value)),
                     exit,
                 );
             }
@@ -2088,7 +2088,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 property,
                 direct_getter,
             } => {
-                self.emit_probe_property_cache(node_id, *executable, *cache, *property, *direct_getter)?;
+                let direct_getter = direct_getter.map(|(function, fields)| (function, self.snapshot[fields][0]));
+                self.emit_probe_property_cache(node_id, *executable, *cache, *property, direct_getter)?;
             }
             Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,

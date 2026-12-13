@@ -1222,21 +1222,26 @@ pub(crate) mod property_access {
         use crate::snapshot::DirectGetterFields;
         use crate::snapshot::NativeCallTarget;
         let program = assemble(|_| vec![get_by_id(r(5), a(0), 0), Instruction::Return { value: r(5) }]);
-        let entry = |shape: u64, validated: bool| {
+        let entry = |snapshot: &mut Snapshot, shape: u64, validated: bool| {
             let target = NativeCallTarget {
                 function: CellId::from_address(0x9000),
                 realm: CellId::from_address(inlining::REALM),
                 entry: core::num::NonZeroU64::new(0xb000),
-                direct_getter: validated.then_some(DirectGetterFields {
-                    wrapper_implementation: 8,
-                    implementation_value: 16,
-                    class: None,
-                    value: crate::snapshot::DirectGetterValue::Wrapper {
-                        compressed: false,
-                        main_world_wrapper: 24,
-                        weak_impl_value: 32,
-                    },
-                }),
+                direct_getter: snapshot.add(
+                    validated
+                        .then_some(DirectGetterFields {
+                            wrapper_implementation: 8,
+                            implementation_value: 16,
+                            class: None,
+                            value: crate::snapshot::DirectGetterValue::Wrapper {
+                                filter: crate::snapshot::WrapperFilter::None,
+                                compressed: false,
+                                main_world_wrapper: 24,
+                                weak_impl_value: 32,
+                            },
+                        })
+                        .as_slice(),
+                ),
             };
             let mut entry = own(PropertyCacheEntryType::GetOwnProperty, shape, 1);
             entry.holds_accessor = true;
@@ -1249,19 +1254,27 @@ pub(crate) mod property_access {
             });
             entry
         };
-        let text = dump_with_caches(&program, vec![cache(vec![entry(0x100, true)])], Vec::new());
+        let dump_entries = |validated: &[bool], exits: &[(u32, ExitKind)]| {
+            let mut snapshot = snapshot_for(&program, test_layout());
+            let entries = validated
+                .iter()
+                .enumerate()
+                .map(|(index, valid)| entry(&mut snapshot, (index as u64 + 1) * 0x100, *valid))
+                .collect();
+            snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(entries)]);
+            snapshot.executables[0].exit_sites = snapshot.add(exits);
+            snapshot.runtime.heap_region_offset_mask = (1 << 48) - 1;
+            dump(&optimized_graph(&snapshot), &test_layout())
+        };
+        let text = dump_entries(&[true], &[]);
         assert!(text.contains("CheckAccessorFunction +1 Getter 0x9000"), "{text}");
         assert!(text.contains("LoadDirectGetter +16"), "{text}");
         assert!(!text.contains("CallNativeAccessor"), "{text}");
-        let text = dump_with_caches(
-            &program,
-            vec![cache(vec![entry(0x100, true)])],
-            vec![(0, ExitKind::SlowPath)],
-        );
+        let text = dump_entries(&[true], &[(0, ExitKind::SlowPath)]);
         assert!(text.contains("CallNativeAccessor @0 Getter 0x9000 direct"), "{text}");
         // The interpreter validates only the first entry of a cache.
-        for entries in [vec![entry(0x100, false)], vec![entry(0x100, true), entry(0x200, false)]] {
-            let text = dump_with_caches(&program, vec![cache(entries)], Vec::new());
+        for entries in [&[false][..], &[true, false]] {
+            let text = dump_entries(entries, &[]);
             assert!(text.contains("CallNativeAccessor @0 Getter 0x9000"), "{text}");
             assert!(!text.contains("LoadDirectGetter"), "{text}");
             assert!(!text.contains("0x9000 direct"), "{text}");
@@ -1284,7 +1297,8 @@ pub(crate) mod property_access {
             (Some(crate::snapshot::keyed_feedback_bits::MAGICAL_LENGTH), false),
         ] {
             let mut snapshot = snapshot_for(&get_length, test_layout());
-            snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(vec![entry(0x100, true)])]);
+            let entry = entry(&mut snapshot, 0x100, true);
+            snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache(vec![entry])]);
             let keyed = feedback.map(|bits| crate::snapshot::KeyedFeedbackSnapshot { bits });
             snapshot.executables[0].feedback.keyed = snapshot.add(keyed.as_slice());
             snapshot.runtime.heap_region_offset_mask = (1 << 48) - 1;
@@ -1294,8 +1308,9 @@ pub(crate) mod property_access {
         }
 
         // Entries that validated the getter differently still share its cached value.
-        let cached = |shape: u64, validated: bool| {
-            let mut entry = entry(shape, validated);
+        let mut snapshot = snapshot_for(&program, test_layout());
+        let mut cached = |shape: u64, validated: bool| {
+            let mut entry = entry(&mut snapshot, shape, validated);
             entry.entry_type = PropertyCacheEntryType::GetPropertyInPrototypeChain;
             entry.prototype = Some(CellId::from_address(0x7000));
             entry.prototype_chain_validity = Some(CellId::from_address(0x8000));
@@ -1304,11 +1319,10 @@ pub(crate) mod property_access {
             }
             entry
         };
-        let text = dump_with_caches(
-            &program,
-            vec![cache(vec![cached(0x100, true), cached(0x200, false)])],
-            Vec::new(),
-        );
+        let cache = cache(vec![cached(0x100, true), cached(0x200, false)]);
+        snapshot.executables[0].property_caches = add_caches(&mut snapshot, &[cache]);
+        snapshot.runtime.heap_region_offset_mask = (1 << 48) - 1;
+        let text = dump(&optimized_graph(&snapshot), &test_layout());
         assert!(text.contains("LoadNamed +2"), "{text}");
     }
 

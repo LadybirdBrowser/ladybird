@@ -55,13 +55,12 @@ use crate::relocation::CellEncoding;
 use crate::relocation::CompressedCell;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectCallTarget;
-use crate::snapshot::DirectGetterFields;
-use crate::snapshot::DirectGetterValue;
 use crate::snapshot::EnvironmentTemplateSnapshot;
 use crate::snapshot::InlinedFunctionSnapshot;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::RawNativeResult;
 use crate::snapshot::RuntimeOffsets;
+use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperFilter};
 
 /// A field JIT code stores a constant into: its offset, its size in bytes, and its value (in the low `size` bytes).
 pub(super) type ConstantField = (u32, u32, Field);
@@ -1474,7 +1473,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let check = self.masm.new_label();
         let done = self.masm.new_label();
 
-        if let (AccessorPart::Getter, Some(fields)) = (part, target.direct_getter) {
+        if let (AccessorPart::Getter, Some(&fields)) = (part, self.snapshot[target.direct_getter].first()) {
             let call = self.masm.new_label();
             let [receiver, implementation, temp] = temps;
             self.emit_unbox_cell(receiver, self.input(node, 0));
@@ -1530,6 +1529,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Ok(())
     }
 
+    fn branch_unless_class_id(&mut self, cell: Gpr, class: ClassIdRange, temp: Gpr, fail: Label) {
+        self.masm.load16(temp, &Address::new(cell, class.offset as i32));
+        self.masm.sub32_imm(temp, temp, i32::from(class.first));
+        self.masm
+            .branch32_imm(Condition::Above, temp, i32::from(class.last - class.first), fail);
+    }
+
     /// Reads a platform object attribute without calling the getter. Branches
     /// to `slow` for an invalid receiver or where the getter must make a
     /// wrapper or return a window proxy. `temp` may be `output`.
@@ -1554,14 +1560,27 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.and32_imm(scratch, scratch, u32::from(mask));
         self.masm
             .branch32_imm(Condition::NotEqual, scratch, i32::from(platform_object), slow);
+        if let Some(DirectGetterClass::Host { address, subclasses }) = fields.class {
+            self.masm.load64(temp, &field(receiver, layout.host_object_host_class));
+            if subclasses {
+                // Like is_host_instance_of(), walk the static host class chain.
+                let check = self.masm.new_label();
+                let valid = self.masm.new_label();
+                self.masm.bind(check);
+                self.masm.branch64_imm(Condition::Equal, temp, address as i64, valid);
+                self.masm.load64(temp, &field(temp, layout.host_class_parent));
+                self.masm.branch64_imm(Condition::NotEqual, temp, 0, check);
+                self.masm.jump(slow);
+                self.masm.bind(valid);
+            } else {
+                self.masm.branch64_imm(Condition::NotEqual, temp, address as i64, slow);
+            }
+        }
         self.masm
             .load64(implementation, &field(receiver, fields.wrapper_implementation));
         self.masm.branch64_imm(Condition::Equal, implementation, 0, slow);
-        if let Some(class) = fields.class {
-            self.masm.load16(temp, &field(implementation, class.offset));
-            self.masm.sub32_imm(temp, temp, i32::from(class.first));
-            self.masm
-                .branch32_imm(Condition::Above, temp, i32::from(class.last - class.first), slow);
+        if let Some(DirectGetterClass::Id(class)) = fields.class {
+            self.branch_unless_class_id(implementation, class, temp, slow);
         }
 
         let value = field(implementation, fields.implementation_value);
@@ -1569,11 +1588,30 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             compressed,
             main_world_wrapper,
             weak_impl_value,
+            filter,
         } = fields.value
         else {
-            self.masm.load16(output, &value);
+            match fields.value {
+                DirectGetterValue::Flag(mask) => {
+                    self.masm.load8(temp, &value);
+                    self.masm.and32_imm(temp, temp, u32::from(mask));
+                    if mask != 1 {
+                        self.masm.shr32_imm(temp, temp, mask.trailing_zeros() as u8);
+                    }
+                }
+                DirectGetterValue::Uint8 => self.masm.load8(temp, &value),
+                DirectGetterValue::Uint16 | DirectGetterValue::ImmutableUint16 => self.masm.load16(temp, &value),
+                DirectGetterValue::Uint32 | DirectGetterValue::ImmutableUint32 => {
+                    self.masm.load32(temp, &value);
+                    // The native getter returns a double for the upper half of the unsigned range.
+                    self.masm.branch_test32(Condition::Negative, temp, u32::MAX, slow);
+                }
+                DirectGetterValue::Wrapper { .. } => unreachable!(),
+            }
             if repr == Repr::Tagged {
-                self.masm.or64_imm(output, output, value::tagged(value::INT32_TAG));
+                self.emit_box(output, temp, crate::snapshot::direct_getter_repr(fields.value));
+            } else if temp != output {
+                self.masm.move32(output, temp);
             }
             return;
         };
@@ -1590,6 +1628,16 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         } else {
             self.masm.load64(implementation, &value);
             self.masm.branch64_imm(Condition::Equal, implementation, 0, null);
+        }
+        match filter {
+            WrapperFilter::None => {}
+            WrapperFilter::OtherThanSelf => self.masm.branch64_memory(
+                Condition::Equal,
+                &field(receiver, fields.wrapper_implementation),
+                implementation,
+                null,
+            ),
+            WrapperFilter::Class(class) => self.branch_unless_class_id(implementation, class, temp, null),
         }
         self.masm.load64(temp, &field(implementation, main_world_wrapper));
         self.masm.branch64_imm(Condition::Equal, temp, 0, slow);

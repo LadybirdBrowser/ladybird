@@ -1306,6 +1306,8 @@ fn fake_object_layout() -> RuntimeLayout {
         object_flag_is_typed_array: FLAG_IS_TYPED_ARRAY,
         object_flag_is_htmldda: HTMLDDA_FLAG,
         object_flag_is_platform_object: FLAG_IS_PLATFORM_OBJECT,
+        host_object_host_class: 72,
+        host_class_parent: 0,
         object_flag_is_global_object: FLAG_IS_GLOBAL_OBJECT,
         object_flag_requires_slow_add_own_property: FLAG_REQUIRES_SLOW_ADD_OWN_PROPERTY,
         named_properties_capacity: -8,
@@ -3250,37 +3252,15 @@ fn get_by_id_reads_direct_getter_wrappers_of_compressed_fields_inline() {
     get_by_id_reads_direct_getter_wrappers_inline_from(true);
 }
 
-#[test]
-fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
+fn read_direct_getter(
+    fake: &FakeCachedObject,
+    function: &[u64],
+    fields: crate::snapshot::DirectGetterFields,
+    kind: crate::snapshot::PropertyCacheKind,
+    exit: Option<crate::code::ExitKind>,
+) -> u64 {
     use crate::builder::tests::property_access::{add_caches, cache, own};
-    use crate::snapshot::{
-        AccessorFunctionSnapshot, CellId, DirectGetterClass, DirectGetterFields, DirectGetterValue, NativeCallTarget,
-        PropertyCacheEntryType, PropertyCacheKind,
-    };
-
-    let function = low_cell(&[0; 4]);
-    let mut accessor = [0, compressed(function)];
-    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
-    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
-    let mut implementation = [0_u16, 0xffff, 0, 0];
-    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
-    fake.object[10] = implementation.as_ptr() as u64;
-    let function = CellId::from_address(function.as_ptr() as u64);
-    let target = NativeCallTarget {
-        function,
-        realm: CellId::from_address(crate::builder::tests::inlining::REALM),
-        entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
-        direct_getter: Some(DirectGetterFields {
-            wrapper_implementation: 80,
-            implementation_value: 2,
-            class: Some(DirectGetterClass {
-                offset: 0,
-                first: 3,
-                last: 5,
-            }),
-            value: DirectGetterValue::ImmutableUint16,
-        }),
-    };
+    use crate::snapshot::{AccessorFunctionSnapshot, CellId, NativeCallTarget, PropertyCacheEntryType};
     let program = assemble(|_| {
         vec![
             Instruction::Enter,
@@ -3293,29 +3273,59 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
             Instruction::Return { value: r(5) },
         ]
     });
-    let get = |fake: &FakeCachedObject, kind| {
-        let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);
-        entry.holds_accessor = true;
-        entry.accessor_function = Some(AccessorFunctionSnapshot {
-            function,
-            intrinsic: None,
-            inline_executable: None,
-            cached_value_offset: None,
-            native: Some(target),
-        });
-        let mut lookup = cache(vec![entry]);
-        lookup.kind = kind;
-        let result = run_program_with_snapshot(
-            &program,
-            &[fake.value()],
-            |snapshot| {
-                snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
-                snapshot.executables[0].property_caches = add_caches(snapshot, &[cache(Vec::new()), lookup]);
-            },
-            |_| {},
-        );
-        instruction_result(result).0
+    let result = run_program_with_snapshot(
+        &program,
+        &[fake.value()],
+        |snapshot| {
+            let function = CellId::from_address(function.as_ptr() as u64);
+            let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);
+            entry.holds_accessor = true;
+            entry.accessor_function = Some(AccessorFunctionSnapshot {
+                function,
+                intrinsic: None,
+                inline_executable: None,
+                cached_value_offset: None,
+                native: Some(NativeCallTarget {
+                    function,
+                    realm: CellId::from_address(crate::builder::tests::inlining::REALM),
+                    entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
+                    direct_getter: snapshot.add(&[fields]),
+                }),
+            });
+            let mut lookup = cache(vec![entry]);
+            lookup.kind = kind;
+            if let Some(exit) = exit {
+                snapshot.executables[0].exit_sites = snapshot.add(&[(program.offsets[1], exit)]);
+            }
+            snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
+            snapshot.executables[0].property_caches = add_caches(snapshot, &[cache(Vec::new()), lookup]);
+        },
+        |_| {},
+    );
+    instruction_result(result).0
+}
+
+#[test]
+fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
+    use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    let function = low_cell(&[0; 4]);
+    let mut accessor = [0, compressed(function)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    let mut implementation = [0_u16, 0xffff, 0, 0];
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[10] = implementation.as_ptr() as u64;
+    let fields = DirectGetterFields {
+        wrapper_implementation: 80,
+        implementation_value: 2,
+        class: Some(DirectGetterClass::Id(ClassIdRange {
+            offset: 0,
+            first: 3,
+            last: 5,
+        })),
+        value: DirectGetterValue::ImmutableUint16,
     };
+    let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, function, fields, kind, None);
     // The megamorphic cache has one recent entry and two hash tables of 16 entries each.
     let mut megamorphic = vec![0_u64; 8 * (1 + 2 * 16)];
     let (primary, _) = megamorphic_indices(fake.shape.as_ptr() as u64, 0);
@@ -3351,11 +3361,62 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
     std::hint::black_box((&accessor, &implementation, &megamorphic));
 }
 
-fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
-    use crate::builder::tests::property_access::{add_caches, cache, own};
-    use crate::snapshot::{
-        AccessorFunctionSnapshot, CellId, DirectGetterFields, NativeCallTarget, PropertyCacheEntryType,
+#[test]
+fn direct_getters_check_the_host_class_and_unsigned_range() {
+    use crate::snapshot::{DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    let function = low_cell(&[0; 4]);
+    let accessor = [0, compressed(function)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    let parent_class = [0_u64];
+    let host_class = [parent_class.as_ptr() as u64];
+    let mut implementation = [0_u32];
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[9] = host_class.as_ptr() as u64;
+    fake.object[10] = implementation.as_ptr() as u64;
+    let read = |class: &[u64], subclasses: bool, value, exit| {
+        let fields = DirectGetterFields {
+            wrapper_implementation: 80,
+            implementation_value: 0,
+            class: Some(DirectGetterClass::Host {
+                address: class.as_ptr() as u64,
+                subclasses,
+            }),
+            value,
+        };
+        read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, exit)
     };
+    implementation[0] = u32::from_ne_bytes([0x84, 0, 0, 0]);
+    assert_eq!(read(&host_class, false, DirectGetterValue::Flag(4), None), value::TRUE);
+    assert_eq!(read(&host_class, false, DirectGetterValue::Flag(2), None), value::FALSE);
+    assert_eq!(read(&parent_class, false, DirectGetterValue::Uint8, None), EXITED);
+    assert_eq!(
+        read(&parent_class, true, DirectGetterValue::Uint8, None),
+        value::int32(0x84)
+    );
+    assert_eq!(read(&[1], true, DirectGetterValue::Uint8, None), EXITED);
+    implementation[0] = i32::MAX as u32;
+    assert_eq!(
+        read(&host_class, false, DirectGetterValue::Uint32, None),
+        value::int32(i32::MAX)
+    );
+    implementation[0] += 1;
+    assert_eq!(read(&host_class, false, DirectGetterValue::Uint32, None), EXITED);
+    assert_eq!(
+        read(
+            &host_class,
+            false,
+            DirectGetterValue::Uint32,
+            Some(crate::code::ExitKind::SlowPath)
+        ),
+        NATIVE_GETTER_RESULT,
+    );
+    std::hint::black_box((&accessor, &implementation, &parent_class, &host_class));
+}
+
+fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
+    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind, WrapperFilter};
+
     // A wrapper whose implementation is in its word 10, with an accessor
     // property 1 whose getter reads the implementation's word 2 (or, as a
     // compressed pointer, the high half of it), and the main world wrapper
@@ -3378,61 +3439,24 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
     let mut implementation = vec![0, weak.as_ptr() as u64, result_implementation_field];
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     fake.object[10] = implementation.as_ptr() as u64;
-    let target = NativeCallTarget {
-        function: CellId::from_address(function.as_ptr() as u64),
-        realm: CellId::from_address(crate::builder::tests::inlining::REALM),
-        entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
-        direct_getter: Some(DirectGetterFields {
-            wrapper_implementation: 80,
-            implementation_value: if compressed_field { 20 } else { 16 },
-            class: None,
-            value: crate::snapshot::DirectGetterValue::Wrapper {
-                compressed: compressed_field,
-                main_world_wrapper: 8,
-                weak_impl_value: 8,
-            },
-        }),
+    let fields = DirectGetterFields {
+        wrapper_implementation: 80,
+        implementation_value: if compressed_field { 20 } else { 16 },
+        class: None,
+        value: DirectGetterValue::Wrapper {
+            filter: WrapperFilter::None,
+            compressed: compressed_field,
+            main_world_wrapper: 8,
+            weak_impl_value: 8,
+        },
     };
-    let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);
-    entry.holds_accessor = true;
-    entry.accessor_function = Some(AccessorFunctionSnapshot {
-        function: target.function,
-        intrinsic: None,
-        inline_executable: None,
-        cached_value_offset: None,
-        native: Some(target),
-    });
-    let program = assemble(|_| {
-        vec![
-            Instruction::Enter,
-            Instruction::GetById {
-                dst: r(5),
-                base: argument(0),
-                property: crate::bytecode::PropertyKeyTableIndex(0),
-                cache: 1,
-            },
-            Instruction::Return { value: r(5) },
-        ]
-    });
-    let get = |fake: &FakeCachedObject, exit_sites: &[(u32, crate::code::ExitKind)]| {
-        let result = run_program_with_snapshot(
-            &program,
-            &[fake.value()],
-            |snapshot| {
-                snapshot.executables[0].exit_sites = snapshot.add(exit_sites);
-                snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
-                snapshot.executables[0].property_caches =
-                    add_caches(snapshot, &[cache(Vec::new()), cache(vec![entry])]);
-            },
-            |_| {},
-        );
-        instruction_result(result).0
+    let get = |fake: &FakeCachedObject, exit| {
+        read_direct_getter(fake, function, fields, PropertyCacheKind::Monomorphic, exit)
     };
-    let after_exit = [(program.offsets[1], crate::code::ExitKind::SlowPath)];
     let check = |fake: &FakeCachedObject, expected| {
-        assert_eq!(get(fake, &[]), expected);
+        assert_eq!(get(fake, None), expected);
         assert_eq!(
-            get(fake, &after_exit),
+            get(fake, Some(crate::code::ExitKind::SlowPath)),
             if expected == EXITED {
                 NATIVE_GETTER_RESULT
             } else {
@@ -3499,7 +3523,7 @@ fn put_by_id_calls_native_setters_of_prototypes() {
         function: CellId::from_address(function.as_ptr() as u64),
         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
         entry: core::num::NonZeroU64::new(fake_native_setter as *const () as u64),
-        direct_getter: None,
+        direct_getter: crate::snapshot::List::empty(),
     };
     let mut entry = own(
         PropertyCacheEntryType::ChangePropertyInPrototypeChain,

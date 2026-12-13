@@ -6,7 +6,7 @@ interface ShadowRoot : DocumentFragment {
     [ImplementedIn=Rust] readonly attribute boolean serializable;
     [ImplementedIn=Rust] readonly attribute SlotAssignmentMode slotAssignment;
     [ImplementedIn=Rust] readonly attribute boolean clonable;
-    [ImplementedIn=Rust] readonly attribute Element host;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute Element host;
 
     attribute EventHandler onslotchange;
 };

@@ -306,9 +306,9 @@ def cpp_defines_rust_attribute(attribute) -> bool:
     with the functions that rust_attribute_function() names: an unforgeable one, which every object of the interface
     has, without calling into Rust for each, and a [DirectGetter] one whose steps are C++, whose getter the engine
     skips by reading the C++ object at an offset that only C++ knows."""
-    return "LegacyUnforgeable" in attribute.extended_attributes or (
-        "DirectGetter" in attribute.extended_attributes and has_cpp_steps(attribute)
-    )
+    if "DirectGetter" in attribute.extended_attributes:
+        return has_cpp_steps(attribute)
+    return "LegacyUnforgeable" in attribute.extended_attributes
 
 
 def rust_attribute_function(interface: Interface, attribute, kind: str) -> str:

@@ -518,8 +518,13 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "DIRECT_GETTER_FUNCTION_CLASS_ID_OFFSET", "DirectGetterFunction.class_id_offset", "u32", DirectGetterFunction, class_id_offset, 4, "nullable", "scalar");
     field!(w, "DIRECT_GETTER_FUNCTION_FIRST_CLASS_ID", "DirectGetterFunction.first_class_id", "u16", DirectGetterFunction, first_class_id, 2, "nullable", "scalar");
     field!(w, "DIRECT_GETTER_FUNCTION_LAST_CLASS_ID", "DirectGetterFunction.last_class_id", "u16", DirectGetterFunction, last_class_id, 2, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_FLAG_MASK", "DirectGetterFunction.flag_mask", "u32", DirectGetterFunction, flag_mask, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_HOST_CLASS", "DirectGetterFunction.host_class", "u64", DirectGetterFunction, host_class, 8, "nullable", "scalar");
+    offset!(w, "HOST_OBJECT_HOST_CLASS", crate::layout::host_object::HostObject, host_class);
+    offset!(w, "HOST_CLASS_PARENT", crate::layout::host_class::JSHostClass, parent);
     w.constant("DIRECT_GETTER_COMPRESSED_POINTER", DirectGetterKind::CompressedPointer as u32);
     w.constant("DIRECT_GETTER_IMMUTABLE_UINT16", DirectGetterKind::ImmutableUint16 as u32);
+    w.constant("DIRECT_GETTER_FLAG", DirectGetterKind::Flag as u32);
 
     w.section("ECMAScriptFunctionObject layout");
     w.constant("ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA_OFFSET);

@@ -19,11 +19,12 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Attribute, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction, HostObject, HostObjectAllocator,
-    JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR, JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_OBJECT,
-    JSCompletion, JSHostClass, JSHostFunctionHooks, JSObject, JSVM, NativeIntrinsicAccessor, Object, PrimitiveString,
-    PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, RawNativeFunctionResult, Realm,
-    Shape, Trace, Value, Visitor, Vm, completion_into_abi, host_class_of, object_from_abi, vm_from_abi,
+    Attribute, DirectGetterFields, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell,
+    HostFunction, HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
+    JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass, JSHostFunctionHooks, JSObject,
+    JSVM, NativeIntrinsicAccessor, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value, Visitor, Vm, completion_into_abi,
+    host_class_of, object_from_abi, vm_from_abi,
 };
 
 use crate::bindings::cpp_cell::vm_of_cell;
@@ -583,6 +584,7 @@ pub(crate) fn ensure_unforgeable_function(
     attribute_name: &'static str,
     behaviour: RawNativeFunctionPointer,
     function_type: UnforgeableFunctionType,
+    direct_getter: Option<fn() -> DirectGetterFields>,
 ) -> Gc<FunctionObject> {
     let key = UnforgeableFunctionKey(interface_name, attribute_name, function_type);
     let data = realm_data(vm, realm);
@@ -595,12 +597,16 @@ pub(crate) fn ensure_unforgeable_function(
         UnforgeableFunctionType::Setter => (1, "set"),
     };
     let name = PropertyKey::from_utf8(attribute_name);
-    let function = RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None);
+    let function: Gc<FunctionObject> = if let Some(fields) = direct_getter {
+        DirectGetterFunction::create(vm, realm, behaviour, length, &name, fields(), Some(prefix)).upcast()
+    } else {
+        RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None).upcast()
+    };
     data.intrinsics
         .unforgeable_functions
         .borrow_mut(vm)
         .insert(key, function.upcast());
-    function.upcast()
+    function
 }
 
 /// Defines a [LegacyUnforgeable] attribute on a wrapper, with the accessor functions that every wrapper in the realm
@@ -619,9 +625,17 @@ pub(crate) fn define_unforgeable_attribute(
     getter: RawNativeFunctionPointer,
     setter: RawNativeFunctionPointer,
     cached_in_main_world: bool,
+    direct_getter: Option<fn() -> DirectGetterFields>,
 ) {
-    let getter_function =
-        ensure_unforgeable_function(vm, realm, interface_name, name, getter, UnforgeableFunctionType::Getter);
+    let getter_function = ensure_unforgeable_function(
+        vm,
+        realm,
+        interface_name,
+        name,
+        getter,
+        UnforgeableFunctionType::Getter,
+        direct_getter,
+    );
     let setter_function = setter.map(|setter| {
         ensure_unforgeable_function(
             vm,
@@ -630,6 +644,7 @@ pub(crate) fn define_unforgeable_attribute(
             name,
             Some(setter),
             UnforgeableFunctionType::Setter,
+            None,
         )
     });
     let property_key = PropertyKey::from_utf8(name);

@@ -379,6 +379,13 @@ pub struct DocumentFragmentCore {
     style_engine_tree_scope: TreeScopeField,
 }
 
+impl super::direct_getters::Field {
+    pub const SHADOW_ROOT_HOST: Self = Self::Member(
+        core::mem::offset_of!(super::prefix::DocumentFragmentPrefix, core)
+            + core::mem::offset_of!(DocumentFragmentCore, host),
+    );
+}
+
 impl DocumentFragmentCore {
     /// The core of a new DocumentFragment, which has no host, and the tree scope number 0, as the constructor of
     /// DOM::DocumentFragment makes it.
@@ -1342,6 +1349,8 @@ pub struct NodeCore {
 impl NodeCore {
     // The fields in the core that the engine reads for the direct getters of Node's attributes.
     pub(super) const NODE_TYPE_OFFSET: usize = core::mem::offset_of!(NodeCore, node_type);
+    pub(super) const FLAGS_OFFSET: usize = core::mem::offset_of!(NodeCore, flags);
+    pub(super) const DOCUMENT_OFFSET: usize = core::mem::offset_of!(NodeCore, document);
     pub(super) const PARENT_OFFSET: usize = core::mem::offset_of!(NodeCore, parent);
     pub(super) const FIRST_CHILD_OFFSET: usize = core::mem::offset_of!(NodeCore, first_child);
     pub(super) const LAST_CHILD_OFFSET: usize = core::mem::offset_of!(NodeCore, last_child);

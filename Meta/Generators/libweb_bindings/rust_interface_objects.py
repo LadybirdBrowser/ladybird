@@ -26,6 +26,7 @@ from Generators.libweb_bindings.intrinsics import should_have_interface_object
 from Generators.libweb_bindings.named_and_indexed_properties import interface_supports_named_properties
 from Generators.libweb_bindings.named_and_indexed_properties import legacy_platform_object_info_functions
 from Generators.libweb_bindings.overload_resolution import parameter_list_length
+from Generators.libweb_bindings.rust_bindings import direct_getter_fields
 from Generators.libweb_bindings.rust_bindings import wrapper_class_path
 from Generators.libweb_bindings.rust_bindings import write_rust_host_class
 from Generators.libweb_bindings.rust_bindings import write_rust_wrapper_host_class
@@ -177,16 +178,12 @@ class Writer:
                 cached = "true" if "CachedAttribute" in attribute.extended_attributes else "false"
                 definition = (
                     f'define_unforgeable_attribute(vm, realm, object, {self.value(interface.name)}, "{attribute.name}", '
-                    f"{getter}, {setter}, {cached});"
+                    f"{getter}, {setter}, {cached}, None);"
                 )
             elif "DirectGetter" in attribute.extended_attributes:
-                if has_setter:
-                    raise RuntimeError(f"Unsupported [DirectGetter] setter on '{interface.name}.{attribute.name}'")
                 symbol = direct_getter_offset_symbol(interface, attribute)
-                definition = (
-                    f'define_direct_getter_attribute_of_cpp_field(vm, realm, object, "{attribute.name}", {getter}, '
-                    f"unsafe {{ {symbol} }});"
-                )
+                fields = direct_getter_fields(interface, attribute, self.context, cpp_offset=symbol)
+                definition = f'define_direct_getter_attribute(vm, realm, object, "{attribute.name}", {getter}, {setter}, {fields});'
             else:
                 raise RuntimeError(f"Unexpected attribute '{interface.name}.{attribute.name}'")
             out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))
@@ -613,7 +610,7 @@ IMPORTS = """    use core::ffi::c_void;
     use crate::bindings::event_handlers::define_event_handler_attribute;
     use crate::bindings::interface::{
         NavigatorCompatibilityMode, define_callback_interface_object_properties, define_constants,
-        define_direct_getter_attribute_of_cpp_field, define_indexed_properties_iterator,
+        define_direct_getter_attribute, define_indexed_properties_iterator,
         define_interface_object_properties, define_to_string_tag, define_unimplemented_property, define_unscopables,
         define_value_iterator_properties, interface_prototype_object, navigator_compatibility_mode_is,
         realm_exposes_experimental_member, realm_is_secure_context, realm_is_window,

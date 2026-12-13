@@ -37,6 +37,17 @@ pub const EVENT_TIME_STAMP_OFFSET: usize = 112;
 /// Where DOM::Event keeps the GC::Member that names its target, in bytes from the start of the event's cell.
 pub const EVENT_TARGET_MEMBER_OFFSET: usize = EVENT_CORE_OFFSET + offset_of!(EventCore, target);
 
+impl super::direct_getters::Field {
+    pub const EVENT_CURRENT_TARGET: Self = Self::Member(EVENT_CORE_OFFSET + offset_of!(EventCore, current_target));
+    pub const EVENT_EVENT_PHASE: Self = Self::Uint8(EVENT_CORE_OFFSET + offset_of!(EventCore, event_phase));
+    pub const EVENT_CANCEL_BUBBLE: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, stop_propagation), 1);
+    pub const EVENT_BUBBLES: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, bubbles), 1);
+    pub const EVENT_CANCELABLE: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, cancelable), 1);
+    pub const EVENT_DEFAULT_PREVENTED: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, canceled), 1);
+    pub const EVENT_COMPOSED: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, composed), 1);
+    pub const EVENT_IS_TRUSTED: Self = Self::Flag(EVENT_CORE_OFFSET + offset_of!(EventCore, is_trusted), 1);
+}
+
 /// Where UIEvents::UIEvent keeps its detail, in bytes from the start of the event's cell, which UIEvent.cpp asserts.
 pub const UI_EVENT_DETAIL_OFFSET: usize = 128;
 

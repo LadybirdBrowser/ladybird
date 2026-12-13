@@ -224,10 +224,6 @@ def check_interface_is_supported(interface: Interface, module: Module, context: 
         if not is_implemented_in_rust(other):
             fail(f"{other.name}, which is not implemented in Rust, inherits from it")
 
-    for attribute in interface.regular_attributes:
-        if "DirectGetter" in attribute.extended_attributes:
-            fail(f"its attribute {attribute.name} is [DirectGetter], which only a node interface's attribute can be")
-
     rust_members(interface)
 
 
@@ -244,6 +240,41 @@ def rust_wrapper_class_names(interface: Interface) -> tuple[str, str, str]:
         f"{stem}_ITERATOR_HOST_CLASS",
         f"{stem}_ASYNC_ITERATOR_HOST_CLASS",
     )
+
+
+def direct_getter_fields(
+    interface: Interface, member, context: GenerationContext, *, cpp_offset: Optional[str] = None
+) -> str:
+    """The implementation describes the field. The interface determines how to check and unwrap the receiver."""
+    field = member.extended_attributes.get("DirectGetter") or title_case_to_snake_case(member.name)
+    if is_implemented_in_rust(interface):
+        return f"rust_direct_getter::<Implementation>(Implementation::{field.upper()}_GETTER)"
+    if cpp_offset is not None:
+        descriptor = f"libweb_rust::dom::direct_getters::Field::Pointer(unsafe {{ {cpp_offset} }})"
+    else:
+        descriptor = f"libweb_rust::dom::direct_getters::Field::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}"
+    node_class = node_class_name(interface, context)
+    if node_class is not None:
+        return f"crate::bindings::interface::node_direct_getter(libweb_rust::dom::node_class::NodeClassId::{node_class}, {descriptor})"
+    return f"crate::bindings::interface::wrappable_direct_getter(&{wrapper_class_path(interface)}, {descriptor})"
+
+
+def rust_attribute_definition(interface: Interface, attribute: RustAttribute, context: GenerationContext) -> str:
+    """Define an attribute with Rust bindings, whether the interface is implemented in C++ or Rust."""
+    name = attribute.attribute.name
+    getter = f"web_native!({attribute.getter_function})"
+    setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
+    if "DirectGetter" in attribute.attribute.extended_attributes:
+        fields = direct_getter_fields(interface, attribute.attribute, context)
+        if "LegacyUnforgeable" in attribute.attribute.extended_attributes:
+            return (
+                f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
+                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, false, Some(|| {fields}));'
+            )
+        return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {setter}, {fields});'
+    if attribute.is_cached:
+        return f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
+    return f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
 
 
 def wrapper_class_path(interface: Interface) -> str:
@@ -1157,6 +1188,7 @@ RUST_BINDINGS_IMPORTS = """    #![allow(unused_imports)]
     use crate::bindings::interface::{
         Inherits, Interface, Ref, Wrapped, cell_class, construct_arguments, construct_cpp_wrapper, construct_wrapper, create_dictionary_object,
         define_attribute, define_cached_attribute, define_constants, define_direct_getter_attribute,
+        rust_direct_getter,
         define_indexed_properties_iterator, define_unforgeable_operation,
         define_interface_object_properties, define_operation, define_to_string_tag, define_unimplemented_property,
         define_value_iterator_properties, entry_point_arguments, implementation_if, implementation_of,
@@ -1532,26 +1564,11 @@ def write_rust_interface(
             recorded_unimplemented_names.append(attribute)
             continue
         name = attribute.attribute.name
-        getter = f"web_native!({attribute.getter_function})"
         is_secure_context_only = "SecureContext" in attribute.attribute.extended_attributes
         experimental_name = experimental_member_name(interface, name, attribute.attribute.extended_attributes)
-        if attribute.is_cached:
-            definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
-            out.write(
-                member_exposure_definition(
-                    definition,
-                    secure_context_only=is_secure_context_only,
-                    exposure_condition=attribute.exposure_condition,
-                    experimental_name=experimental_name,
-                )
-            )
-            defined_property_names.append(name)
-            continue
-        setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
-        definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             member_exposure_definition(
-                definition,
+                rust_attribute_definition(interface, attribute, context),
                 secure_context_only=is_secure_context_only,
                 exposure_condition=attribute.exposure_condition,
                 experimental_name=experimental_name,
@@ -3532,37 +3549,14 @@ pub(crate) mod {rust_module_name(interface)} {{
     )
     for attribute in members.attributes:
         name = attribute.attribute.name
-        getter = f"web_native!({attribute.getter_function})"
         if cpp_defines_rust_attribute(attribute.attribute):
             write_rust_attribute_functions(out, interface, attribute)
             continue
-        if "DirectGetter" in attribute.attribute.extended_attributes:
-            # NB: The implementation supplies the field layout, which cannot be inferred from the IDL type.
-            if (node_class is None and range_interface is None and interface.name != "Event") or (
-                not attribute.attribute.readonly
-            ):
-                raise UnsupportedByRustBindings(
-                    f"{interface.path}: {interface.name}.{name} is [DirectGetter], which the Rust bindings only "
-                    "handle on a read only attribute of a node or range interface or of Event"
-                )
-            field = attribute.attribute.extended_attributes.get("DirectGetter") or title_case_to_snake_case(name)
-            descriptor = (
-                f"libweb_rust::dom::direct_getters::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}"
-            )
-            receiver = f"Some(NodeClassId::{node_class})" if node_class is not None else "None"
-            definition = (
-                f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {descriptor}, {receiver});'
-            )
-        elif attribute.is_cached:
-            definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
-        else:
-            setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
-            definition = f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'
         out.write(
             f"""
     /// Defines {interface.name}.{name} on the interface prototype object.
     pub(crate) fn {rust_member_definition_entry_point(interface, attribute.attribute)}(vm: &Vm, realm: Gc<Realm>, prototype: Gc<Object>) {{
-        {definition}
+        {rust_attribute_definition(interface, attribute, context)}
     }}
 """
         )

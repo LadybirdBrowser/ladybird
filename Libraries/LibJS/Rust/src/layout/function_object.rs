@@ -52,7 +52,7 @@ pub struct RawNativeFunction {
 
 const _: () = assert!(size_of::<RawNativeFunction>() == 72);
 
-/// How to turn the field of a direct getter into its JavaScript value.
+/// The direct getters supported by the interpreter's GetById fast path.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 #[repr(u32)]
 pub enum DirectGetterKind {
@@ -63,6 +63,8 @@ pub enum DirectGetterKind {
     CompressedPointer,
     /// An unsigned 16-bit integer that never changes over the lifetime of the implementation.
     ImmutableUint16,
+    /// One bit of a byte.
+    Flag,
 }
 
 /// A raw native getter that reads a field of a platform object at offsets the embedder provides.
@@ -76,9 +78,14 @@ pub struct DirectGetterFunction {
     pub weak_impl_value_word_offset: Cell<u32>,
     pub kind: DirectGetterKind,
     pub class_id_offset: u32,
-    /// Zero if only a previously validated cache entry can establish the receiver's type.
+    /// Zero for getters that don't use class ids.
     pub first_class_id: u16,
     pub last_class_id: u16,
+    pub flag_mask: u32,
+    /// The required base class for a host class check, or zero.
+    pub host_class: u64,
+    /// The full descriptor. The interpreter reads the precomputed offsets above for the cases it supports.
+    pub fields: libjs_abi::direct_getter::DirectGetterFields,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

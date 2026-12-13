@@ -1506,6 +1506,13 @@ pub struct ElementCore {
     assigned_slot: ElementMember,
 }
 
+impl super::direct_getters::Field {
+    pub const HTML_OPTION_ELEMENT_SELECTED: Self = Self::Flag(
+        offset_of!(super::prefix::ElementPrefix, core) + offset_of!(ElementCore, class_state),
+        OPTION_SELECTEDNESS,
+    );
+}
+
 impl ElementCore {
     /// The core of a new element named `name`, whose reference passes to it, with the ELEMENT_* flags `flags`, and
     /// otherwise as DOM::Element's constructor makes it: without an ID, classes, attributes, shadow root or assigned

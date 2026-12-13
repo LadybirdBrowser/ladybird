@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function checkLinks(node, connected, parent, owner) {
+        return node.isConnected === connected && node.parentElement === parent && node.ownerDocument === owner;
+    }
+
+    function shadowHost(root) {
+        return root.host;
+    }
+
+    function controls(input, option) {
+        return [input.checked, input.indeterminate, option.selected].join(", ");
+    }
+
+    function eventState(event) {
+        return [event.eventPhase, event.bubbles, event.cancelable, event.composed,
+                event.defaultPrevented, event.cancelBubble, event.isTrusted].join(", ");
+    }
+
+    function currentTarget(event) {
+        return event.currentTarget;
+    }
+
+    function bubbles(event) {
+        return event.bubbles;
+    }
+
+    function toggleChecked(input) {
+        const before = input.checked;
+        input.checked = !before;
+        return before !== input.checked;
+    }
+
+    function mouseState(event) {
+        return [event.buttons, event.ctrlKey, event.shiftKey, event.altKey, event.metaKey].join(", ");
+    }
+
+    function offsets(range) {
+        return [range.startOffset, range.endOffset].join(", ");
+    }
+
+    function dimensions(image) {
+        return [image.width, image.height].join(" x ");
+    }
+
+    function rejectsReceiver(read, prototype, object) {
+        Object.setPrototypeOf(object, prototype);
+        try {
+            read(object);
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+        return false;
+    }
+
+    test(() => {
+        const host = document.createElement("div");
+        const shadow = host.attachShadow({ mode: "open" });
+        const text = document.createTextNode("abcdef");
+        shadow.append(text);
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        const option = new Option();
+        const event = new Event("test", { bubbles: true, cancelable: true, composed: true });
+        const mouse = new MouseEvent("click", { buttons: 65535, ctrlKey: true, altKey: true });
+        const range = new Range();
+        range.selectNodeContents(text);
+        const fixed = new StaticRange({ startContainer: text, startOffset: 2, endContainer: text, endOffset: 5 });
+        const image = new ImageData(2, 3);
+
+        let changed = true;
+        for (let i = 0; i < 1000; ++i) {
+            checkLinks(text, false, null, document);
+            shadowHost(shadow);
+            controls(input, option);
+            eventState(i % 2 ? event : mouse);
+            bubbles(event);
+            changed &&= toggleChecked(input);
+            currentTarget(event);
+            mouseState(mouse);
+            offsets(i % 2 ? range : fixed);
+            dimensions(image);
+        }
+
+        println(`shadow host: ${shadowHost(shadow) === host}`);
+        document.body.append(host);
+        println(`in a connected shadow tree: ${checkLinks(text, true, null, document)}`);
+        host.append(text);
+        println(`element parent: ${checkLinks(text, true, host, document)}`);
+        const other = document.implementation.createHTMLDocument();
+        other.adoptNode(text);
+        println(`adopted node: ${checkLinks(text, false, null, other)}`);
+        println(`document: ${checkLinks(document, true, null, null)}`);
+
+        // The even number of toggles leaves all three flags clear. Activation below clears indeterminate.
+        println(`saw every change: ${changed}`);
+        println(`initial controls: ${controls(input, option)}`);
+        const checked = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "checked");
+        println(`accessors: ${checked.get.name}/${checked.get.length}, ${checked.set.name}/${checked.set.length}`);
+        input.checked = true;
+        option.selected = true;
+        println(`checked and selected: ${controls(input, option)}`);
+        input.indeterminate = true;
+        input.click();
+        option.selected = false;
+        println(`after activation: ${controls(input, option)}`);
+        input.indeterminate = true;
+        println(`indeterminate: ${controls(input, option)}`);
+
+        // Script-created events stay untrusted. Dispatch resets cancelBubble and clears the current target.
+        const trusted = Object.getOwnPropertyDescriptor(event, "isTrusted");
+        println(`unforgeable: ${!trusted.configurable && trusted.get === Object.getOwnPropertyDescriptor(mouse, "isTrusted").get}`);
+        println(`before dispatch: ${eventState(event)}`);
+        host.addEventListener("test", e => {
+            println(`at target: ${eventState(e)}, ${currentTarget(e) === host}`);
+            e.preventDefault();
+            e.cancelBubble = true;
+            println(`canceled: ${eventState(e)}`);
+        });
+        host.dispatchEvent(event);
+        println(`after dispatch: ${eventState(event)}, ${currentTarget(event)}`);
+        event.initEvent("other", false, false);
+        println(`reinitialized: ${eventState(event)}`);
+        println(`mouse: ${mouseState(mouse)}`);
+        println(`derived mouse: ${mouseState(new PointerEvent("click", { buttons: 1, shiftKey: true, metaKey: true }))}`);
+
+        range.setStart(text, 1);
+        range.setEnd(text, 4);
+        println(`changed range: ${offsets(range)}`);
+        text.deleteData(0, 2);
+        println(`after edit: ${offsets(range)}, static: ${offsets(fixed)}`);
+        const large = new StaticRange({ startContainer: text, startOffset: 0x80000000,
+                                        endContainer: text, endOffset: 0xffffffff });
+        println(`large offsets: ${offsets(large)}`);
+        println(`image: ${dimensions(image)}`);
+        println(`new image: ${dimensions(new ImageData(7, 4))}`);
+
+        println(`wrong node class: ${rejectsReceiver(shadowHost, ShadowRoot.prototype, document.createDocumentFragment())}`);
+        println(`wrong event class: ${rejectsReceiver(eventState, Event.prototype, document.createElement("p"))}`);
+        println(`wrong flag receiver: ${rejectsReceiver(bubbles, Event.prototype, document.createElement("p"))}`);
+        println(`wrong range class: ${rejectsReceiver(offsets, Range.prototype, new Event("x"))}`);
+        println(`wrong image class: ${rejectsReceiver(dimensions, ImageData.prototype, new DOMPoint())}`);
+    });
+</script>
