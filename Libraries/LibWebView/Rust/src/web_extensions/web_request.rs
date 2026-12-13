@@ -18,6 +18,7 @@ use liburl_rust::url::{ExtensionFlavor, default_port_for_scheme, is_extension_sc
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
 
+use super::extension_uuids::MAX_BLOCKING_LISTENERS_LENGTH;
 use super::manifest::Manifest;
 use super::parse_url;
 
@@ -86,6 +87,8 @@ pub const RESOURCE_TYPES: [&str; 20] = [
 /// The most listeners that one document may have, and the most URL patterns of a filter.
 const MAX_LISTENERS_PER_DOCUMENT: usize = 1024;
 const MAX_FILTER_URLS: usize = 16 * 1024;
+/// The most blocking listeners whose filters are kept for the next start.
+const MAX_RECORDED_LISTENERS: usize = 64;
 
 /// The longest URL that a blocking listener may redirect a request to.
 const MAX_REDIRECT_URL_LENGTH: usize = 2 * 1024 * 1024;
@@ -183,6 +186,8 @@ pub struct WebRequestListeners {
     may_block: bool,
     own_origin: String,
     listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
+    /// The blocking listeners of the background page in the last session, until it added its own again.
+    primed: Vec<Listener>,
 }
 
 fn origin_of(url: &Url) -> Option<String> {
@@ -207,6 +212,7 @@ impl WebRequestListeners {
             may_block: manifest.permissions.has("webRequestBlocking"),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
+            primed: Vec::new(),
         })
     }
 
@@ -236,11 +242,21 @@ impl WebRequestListeners {
         filter: &Value,
         extra_info_spec: &Value,
     ) -> Result<(), String> {
+        let id = id.as_u64().ok_or("The listener ID is not valid")?;
+        let listener = self.parse_listener(event, filter, extra_info_spec)?;
+        let listeners = self.listeners.entry(document).or_default();
+        if listeners.len() >= MAX_LISTENERS_PER_DOCUMENT && !listeners.contains_key(&id) {
+            return Err("The page has too many listeners".to_owned());
+        }
+        listeners.insert(id, listener);
+        Ok(())
+    }
+
+    fn parse_listener(&self, event: &Value, filter: &Value, extra_info_spec: &Value) -> Result<Listener, String> {
         let event = event
             .as_str()
             .filter(|event| EVENTS.contains(event))
             .ok_or("The event is not supported")?;
-        let id = id.as_u64().ok_or("The listener ID is not valid")?;
         let Value::Object(filter) = filter else {
             return Err("The filter is not an object".to_owned());
         };
@@ -311,25 +327,112 @@ impl WebRequestListeners {
         if blocking && !self.may_block {
             return Err("Blocking listeners need the webRequestBlocking permission".to_owned());
         }
-        let listeners = self.listeners.entry(document).or_default();
-        if listeners.len() >= MAX_LISTENERS_PER_DOCUMENT && !listeners.contains_key(&id) {
-            return Err("The page has too many listeners".to_owned());
+        Ok(Listener {
+            event: event.to_owned(),
+            urls,
+            url_patterns,
+            types,
+            tab_id,
+            window_id,
+            private_only,
+            blocking,
+            with_headers,
+        })
+    }
+
+    /// The filters of the blocking listeners of the document, as JSON, for prime() to hold requests with at the next
+    /// start. Too many, or too long, are kept as one filter of all URLs per event, which holds more requests, never
+    /// fewer.
+    pub fn blocking_listeners_of(&self, document: DocumentKey) -> String {
+        let blocking: Vec<&Listener> = self
+            .listeners
+            .get(&document)
+            .into_iter()
+            .flat_map(BTreeMap::values)
+            .filter(|listener| listener.blocking && !listener.private_only && !listener.url_patterns.is_empty())
+            .collect();
+        let filter_of = |listener: &Listener| {
+            let mut filter = json!({ "urls": listener.url_patterns });
+            if let Some(types) = listener.types {
+                let names: Vec<&str> = RESOURCE_TYPES
+                    .iter()
+                    .enumerate()
+                    .filter(|(index, _)| types & (1 << index) != 0)
+                    .map(|(_, name)| *name)
+                    .collect();
+                filter["types"] = json!(names);
+            }
+            json!({ "event": listener.event, "filter": filter })
+        };
+        if blocking.len() <= MAX_RECORDED_LISTENERS {
+            let json = Value::Array(blocking.iter().map(|listener| filter_of(listener)).collect()).to_string();
+            if json.len() <= MAX_BLOCKING_LISTENERS_LENGTH {
+                return json;
+            }
         }
-        listeners.insert(
-            id,
-            Listener {
-                event: event.to_owned(),
-                urls,
-                url_patterns,
-                types,
-                tab_id,
-                window_id,
-                private_only,
-                blocking,
-                with_headers,
-            },
-        );
-        Ok(())
+        let mut events: Vec<&str> = blocking.iter().map(|listener| listener.event.as_str()).collect();
+        events.sort_unstable();
+        events.dedup();
+        Value::Array(
+            events
+                .into_iter()
+                .map(|event| json!({ "event": event, "filter": { "urls": ["<all_urls>"] } }))
+                .collect(),
+        )
+        .to_string()
+    }
+
+    /// Holds the requests that the blocking listeners of the JSON of blocking_listeners_of() match, until
+    /// clear_primed(), as other browsers do at start until the background page has added its listeners again. What
+    /// is not valid, or no longer allowed, is left out.
+    pub fn prime(&mut self, recorded: &str) {
+        if recorded.len() > MAX_BLOCKING_LISTENERS_LENGTH {
+            return;
+        }
+        let Ok(Value::Array(recorded)) = serde_json::from_str::<Value>(recorded) else {
+            return;
+        };
+        let blocking = json!(["blocking"]);
+        self.primed = recorded
+            .iter()
+            .take(MAX_RECORDED_LISTENERS)
+            .filter_map(|entry| {
+                let listener = self
+                    .parse_listener(entry.get("event")?, entry.get("filter")?, &blocking)
+                    .ok()?;
+                listener.blocking.then_some(listener)
+            })
+            .collect();
+    }
+
+    /// Stops holding requests for the listeners of the last session. Returns whether it held any.
+    pub fn clear_primed(&mut self) -> bool {
+        !std::mem::take(&mut self.primed).is_empty()
+    }
+
+    /// Whether a blocking listener of the last session matches the event of the request, which then waits.
+    pub fn holds_at_start(&self, event: &str, url: &str, resource_type: &str) -> bool {
+        if self.primed.is_empty() {
+            return false;
+        }
+        let Some(url) = parse_url(url) else {
+            return false;
+        };
+        if !self.host_permissions.grants_host_of(&url) {
+            return false;
+        }
+        let resource_type = if RESOURCE_TYPES.contains(&resource_type) {
+            resource_type
+        } else {
+            "other"
+        };
+        self.primed.iter().any(|listener| {
+            listener.event == event
+                && listener.urls.matches(&url)
+                && listener
+                    .types
+                    .is_none_or(|types| resource_type_bit(resource_type).is_some_and(|bit| types & bit != 0))
+        })
     }
 
     /// Forgets the listeners of each document that is not one of the documents, which are those of the extension that
@@ -345,16 +448,19 @@ impl WebRequestListeners {
 
     /// Whether a page of the extension has a listener of the event.
     pub fn has_listeners(&self, event: &str) -> bool {
-        self.listeners
-            .values()
-            .any(|listeners| listeners.values().any(|listener| listener.event == event))
+        self.all_listeners().any(|listener| listener.event == event)
+    }
+
+    /// The listeners of the pages, and those of the last session that still hold requests.
+    fn all_listeners(&self) -> impl Iterator<Item = &Listener> {
+        self.listeners.values().flat_map(BTreeMap::values).chain(&self.primed)
     }
 
     /// The match patterns of the URLs whose requests a listener of a page of the extension may see, or of more URLs.
     /// NB: A listener sees a request only if its patterns match the URL and the host permissions grant its host, so
     ///     either list covers them, and the patterns of the listeners name fewer URLs unless one matches every web URL.
     pub fn observed_url_patterns(&self) -> Vec<String> {
-        let listeners = || self.listeners.values().flat_map(BTreeMap::values);
+        let listeners = || self.all_listeners();
         if listeners().next().is_none() {
             return Vec::new();
         }
@@ -1196,5 +1302,57 @@ mod tests {
         assert_eq!(realm_of("charset=UTF-8, realm=token").as_deref(), Some("token"));
         assert_eq!(realm_of("charset=UTF-8, Bearer realm=other"), None);
         assert_eq!(arguments[1]["challenger"]["port"], 443);
+    }
+
+    #[test]
+    fn blocking_listeners_of_the_last_session_hold_requests_until_cleared() {
+        let mut last_session = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
+        add(
+            &mut last_session,
+            r#"["onBeforeRequest",1,{"urls":["https://*/*"],"types":["script"]},["blocking"]]"#,
+        )
+        .unwrap();
+        add(&mut last_session, r#"["onCompleted",2,{"urls":["<all_urls>"]},null]"#).unwrap();
+        let recorded = last_session.blocking_listeners_of(DOCUMENT);
+        assert_eq!(
+            recorded,
+            r#"[{"event":"onBeforeRequest","filter":{"urls":["https://*/*"],"types":["script"]}}]"#
+        );
+
+        let mut started = listeners(&["webRequest", "webRequestBlocking", "https://*.a.org/*"]);
+        assert!(!started.has_listeners("onBeforeRequest"));
+        started.prime(&recorded);
+        assert!(started.has_listeners("onBeforeRequest"));
+        assert_eq!(started.observed_url_patterns(), vec!["https://*/*".to_owned()]);
+        assert!(started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script"));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/i.png", "image"));
+        assert!(!started.holds_at_start("onBeforeRequest", "https://b.org/s.js", "script"));
+        assert!(!started.holds_at_start("onHeadersReceived", "https://x.a.org/s.js", "script"));
+        assert!(started.clear_primed());
+        assert!(!started.clear_primed());
+        assert!(!started.holds_at_start("onBeforeRequest", "https://x.a.org/s.js", "script"));
+
+        // NB: Without webRequestBlocking now, nothing of the last session holds requests, nor does what is not valid.
+        let mut without_blocking = listeners(&["webRequest", "https://*.a.org/*"]);
+        without_blocking.prime(&recorded);
+        assert!(!without_blocking.clear_primed());
+        started.prime(r#"[{"event":"onNothing","filter":{"urls":["<all_urls>"]}},7]"#);
+        assert!(!started.clear_primed());
+
+        // NB: Too many listeners are kept as one filter of all URLs per event.
+        for id in 0..=MAX_RECORDED_LISTENERS as u64 {
+            add(
+                &mut last_session,
+                &format!(
+                    r#"["onHeadersReceived",{},{{"urls":["https://{id}.a.org/*"]}},["blocking"]]"#,
+                    id + 10
+                ),
+            )
+            .unwrap();
+        }
+        assert_eq!(
+            last_session.blocking_listeners_of(DOCUMENT),
+            r#"[{"event":"onBeforeRequest","filter":{"urls":["<all_urls>"]}},{"event":"onHeadersReceived","filter":{"urls":["<all_urls>"]}}]"#
+        );
     }
 }

@@ -2881,6 +2881,27 @@ GC::Ref<WebIDL::Promise> Internals::unload_extension(Utf16String const& id)
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::restart_extension_as_at_browser_start(Utf16String const& id)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("restart-at-start"_string, id.to_utf8(), on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::start_extension_background_page(Utf16String const& id)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("start-background"_string, id.to_utf8(), on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::extension_request_held_at_start()
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("wait-held"_string, {}, on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::click_extension_action(Utf16String const& id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

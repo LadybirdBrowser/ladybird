@@ -1153,6 +1153,20 @@ impl ExtensionRegistry {
             .did_deliver_install_event(id, version)
     }
 
+    /// The blocking webRequest listeners that the background page of the extension with the ID had in its last
+    /// session, as JSON, which hold requests as it starts until that page added them again.
+    pub fn blocking_listeners(&self, id: &str) -> Option<String> {
+        self.uuids.as_ref().ok()?.blocking_listeners(id).map(str::to_owned)
+    }
+
+    /// Keeps the JSON of the blocking webRequest listeners of the background page of the extension with the ID.
+    pub fn set_blocking_listeners(&mut self, id: &str, uuid: &str, listeners: &str) -> Result<(), String> {
+        self.uuids
+            .as_mut()
+            .map_err(|error| error.clone())?
+            .set_blocking_listeners(id, uuid, listeners)
+    }
+
     /// Copies the package at the path, which the user picked, into the profile, and checks it as it would load. Returns
     /// the request ID that answer_install() takes, and what to ask the user. Nothing is installed or loaded until the
     /// user accepts.

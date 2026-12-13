@@ -127,6 +127,11 @@ public:
     void unload(Extension&);
     // Notes that the extension was told that it was installed or updated, so that it is not told again as it next loads.
     void did_deliver_install_event(Extension const&);
+    // Holds the requests that the blocking webRequest listeners of the extension's background page in its last session
+    // match, as other browsers do at start, until Extension::clear_primed_web_request_listeners().
+    void prime_web_request_listeners(Extension&);
+    // Keeps the blocking webRequest listeners of the document, the background page of the extension, for its next start.
+    void record_blocking_web_request_listeners(Extension const&, Web::HTML::CrossProcessId background_document);
     // Loads the extension with the ID, which was unloaded, again from where it last loaded, so that what changed in its
     // files applies.
     ErrorOr<NonnullRefPtr<Extension>, String> load_again(StringView id);

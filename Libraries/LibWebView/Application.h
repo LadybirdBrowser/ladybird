@@ -138,6 +138,10 @@ public:
     virtual Optional<ByteString> test_extension_directory(StringView) const { return {}; }
     // Loads the extension in the directory as a new one, see ExtensionRegistry::load_with_new_id_for_testing().
     ErrorOr<NonnullRefPtr<Extension>, String> load_extension_with_new_id_for_testing(StringView directory);
+    // Loads the extension with the ID again as it loads when the browser starts, but starts its background page only
+    // with start_extension_background_page_for_testing().
+    ErrorOr<void, String> restart_extension_as_at_browser_start_for_testing(StringView id);
+    ErrorOr<void, String> start_extension_background_page_for_testing(StringView id);
 
     // Installs the extension in the packed file at the path, which the user picked, once the user accepts the prompt
     // that this has the UI show. Nothing is copied into the profile for good or loaded before then.
@@ -767,6 +771,8 @@ private:
     OwnPtr<ExtensionRegistry> m_extension_registry;
     // Whether the extensions that load now do so as the browser starts.
     bool m_loads_extensions_at_start { false };
+    // The extensions whose background pages wait for start_extension_background_page_for_testing().
+    HashTable<String> m_extensions_held_from_start_for_testing;
     // The popup that each tab has open, by the ID of the tab's view.
     HashMap<u64, NonnullOwnPtr<ExtensionPopup>> m_extension_popups;
     struct ExtensionPopupStateWaiter {

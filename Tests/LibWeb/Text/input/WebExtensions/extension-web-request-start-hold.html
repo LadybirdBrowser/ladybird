@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // As the browser starts, the requests that a blocking listener of the last session matches wait until the
+    // background page has added its listeners again, which then decide them. Other requests go on meanwhile.
+    promiseTest(async () => {
+        const { id } = JSON.parse(await internals.loadTestExtension("start-hold"));
+        const server = httpTestServer();
+        const token = crypto.randomUUID();
+        const echo = name =>
+            server.createEcho("GET", `/start-hold-${name}-${token}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: name,
+            });
+        const blockedURL = await echo("blocked");
+        const freeURL = await echo("free");
+
+        println(`restart: "${await internals.restartExtensionAsAtBrowserStart(id)}"`);
+        const blocked = fetch(blockedURL).then(
+            () => "loaded",
+            () => "failed"
+        );
+        const free = await fetch(freeURL);
+        println(`other request: ${await free.text()}`);
+        println(`held: "${await internals.extensionRequestHeldAtStart()}"`);
+        println(`start: "${await internals.startExtensionBackgroundPage(id)}"`);
+        println(`held request: ${await blocked}`);
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

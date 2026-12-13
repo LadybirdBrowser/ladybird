@@ -9,15 +9,18 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/Optional.h>
 #include <AK/OwnPtr.h>
+#include <AK/RefPtr.h>
 #include <AK/String.h>
 #include <AK/Time.h>
 #include <AK/Weakable.h>
+#include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView {
 
 class BackgroundPageView;
+class ResponsivenessWatch;
 
 // A hidden page that a WebExtension's background scripts run in, in the extension's process: no tab, no window, never
 // painted, and never closed by script. The browser starts it again if its process ends, a few times at most.
@@ -37,6 +40,15 @@ public:
     bool has_finished_loading() const { return m_load_finished_at.has_value(); }
     // Calls the callback once the page has finished loading, at once if it has, or with why it never will.
     void when_loaded_for_testing(Function<void(Optional<String>)>);
+    // A webRequest listener of the document may have been added or removed. Those of the page, once its scripts ran, are
+    // kept for the next start of the browser.
+    void web_request_listeners_did_change(Web::HTML::CrossProcessId document_id);
+    // The top-level document of the navigable fired DOMContentLoaded. Once that of the page did, its scripts ran.
+    void top_level_document_did_dispatch_dom_content_loaded(CanonicalNavigable const&);
+    bool is_in(CanonicalTraversable const&) const;
+    // A request waits for the page to start, which ends the wait if its process stops responding first.
+    void request_waits_for_start();
+    void stop_holding_requests();
 
     static constexpr u32 max_restarts_after_crashes = 3;
     static constexpr u32 max_restarts_in_total = 20;
@@ -49,6 +61,7 @@ private:
     void did_crash();
     void did_stop_for_good(String reason);
     bool deliver_event(String name, String arguments_json);
+    Optional<Web::HTML::CrossProcessId> active_document_id() const;
     void fire_installed_once();
 
     Extension& m_extension;
@@ -57,6 +70,12 @@ private:
     u32 m_restarts_in_total { 0 };
     // When the load of the page finished last, if it did since the page started.
     Optional<MonotonicTime> m_load_finished_at;
+    // The document of the page whose scripts ran, once one did since the page last started. The listeners of a later
+    // document, as after a reload, are kept once its scripts ran too.
+    Optional<Web::HTML::CrossProcessId> m_started_document_id;
+    // Whether the start of the page ended, as its scripts ran, or it went to a page of another origin.
+    bool m_start_has_ended { false };
+    RefPtr<ResponsivenessWatch> m_start_responsiveness_watch;
     // Whether runtime.onInstalled fired in the page, which it does once for an extension that is new to the profile.
     bool m_has_fired_installed { false };
     // Whether runtime.onStartup is yet to fire in the page, which it does once.

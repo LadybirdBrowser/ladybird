@@ -576,6 +576,17 @@ bool Extension::has_web_request_listeners(StringView event_name) const
     return m_extension && FFI::web_extensions_extension_has_web_request_listeners(m_extension, bytes_of(event_name));
 }
 
+bool Extension::web_request_holds_at_start(StringView event_name, URL::URL const& url, StringView resource_type) const
+{
+    auto serialized_url = url.serialize();
+    return m_extension && FFI::web_extensions_extension_web_request_holds_at_start(m_extension, bytes_of(event_name), bytes_of(serialized_url.bytes_as_string_view()), bytes_of(resource_type));
+}
+
+bool Extension::clear_primed_web_request_listeners()
+{
+    return m_extension && FFI::web_extensions_extension_clear_primed_web_request_listeners(m_extension);
+}
+
 Vector<String> Extension::web_request_url_patterns() const
 {
     Vector<String> patterns;
