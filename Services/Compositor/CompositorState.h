@@ -134,10 +134,13 @@ private:
     public:
         AK_ALLOC_WITH_KMALLOC;
 
-        PresentedContext(ConnectionFromWebContent&, OwnedCanvasSurfaces);
+        PresentedContext(CompositorState&, ConnectionFromWebContent&, OwnedCanvasSurfaces);
 
         ConnectionFromWebContent& web_content_client;
         ContextRasterTargets raster_targets;
+        // What a painting of the page of the context draws with, and what a painting of the overlays over it does.
+        PainterResources page_painter_resources;
+        PainterResources overlay_painter_resources;
     };
 
     PresentedContext* presented_context_if_present(Web::CompositorContextId);
@@ -149,8 +152,9 @@ private:
     static RustFFI::FfiCompositorCoreHost core_host(CompositorState&);
     static RustFFI::FfiRasterHost raster_host(CompositorState&);
     static RustFFI::GpuBackend gpu_backend(RefPtr<Gfx::SkiaBackendContext> const&);
+    // Makes the painter of a painting, which lives until the painting ends.
     Compositing::RustFFI::FfiRasterPainter begin_painting(Web::CompositorContextId, Gfx::PaintingSurface&, RustFFI::PaintingResources, bool allows_lcd_text, float gain_map_headroom);
-    void end_painting();
+    static void end_painting(void* painter);
     bool create_store(Web::CompositorContextId, RustFFI::StoreKind, Gfx::IntSize, RustFFI::FfiNewStore&);
     void publish_stores(PresentationId, Web::CompositorContextId, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images);
     void retire_published_stores(PresentationId, Web::CompositorContextId, ReadonlySpan<i32> bitmap_ids);
@@ -206,8 +210,10 @@ private:
         Optional<OwnedCanvasSurfaces> canvas_surfaces;
         Gfx::ShareableBitmap target_bitmap;
         RefPtr<Gfx::PaintingSurface> target_surface;
-        // Rasters on the CPU, so the pixels match a raster of the same list in any other process.
-        OwnPtr<DisplayListPlayerSkia> player;
+        // The painter is there while the target is painted into. It rasters on the CPU, so the pixels match a raster
+        // of the same list in any other process.
+        Optional<PainterResources> painter_resources;
+        OwnPtr<DisplayListPlayerSkia> painter;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 
@@ -241,9 +247,6 @@ private:
     RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
     CanvasSurfaceRegistry m_canvas_surface_registry;
     CanvasHost* m_canvas_host_painting_2d_context { nullptr };
-    // A context nested in another is painted while the frame of the other is, by a player of its own.
-    Vector<NonnullOwnPtr<DisplayListPlayerSkia>> m_display_list_players;
-    size_t m_painting_depth { 0 };
     HashMap<Optional<u64>, OwnPtr<VSyncScheduler>> m_vsync_schedulers_by_display;
     double m_maximum_display_refresh_rate { 60.0 };
     HashTable<u64> m_gpu_work_in_flight;

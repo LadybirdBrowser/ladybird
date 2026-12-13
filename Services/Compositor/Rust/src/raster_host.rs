@@ -255,7 +255,8 @@ pub struct FfiRasterHost {
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
 
     /// Arguments: the host, the context, the surface, whose resources it draws with, whether it allows LCD text,
-    /// the gain map headroom (1.0 where it is disabled), and where the painter is written. The painting lasts until `end_painting`, and paintings nest.
+    /// the gain map headroom (1.0 where it is disabled), and where the painter is written. The host makes the painter
+    /// for this painting, which lasts until `end_painting` is handed the `context` of the painter. Paintings nest.
     pub begin_painting: unsafe extern "C" fn(
         *mut c_void,
         u64,
@@ -677,8 +678,8 @@ impl RasterHost {
             painter.assume_init()
         };
         paint(&mut painter);
-        // SAFETY: The host outlives this, and the painting began above.
-        unsafe { (self.0.end_painting)(self.host()) };
+        // SAFETY: The painting began above, and nothing draws through the painter after this.
+        unsafe { (self.0.end_painting)(painter.context) };
     }
 
     pub fn create_store(&self, context_id: CompositorContextId, kind: StoreKind, size: IntSize) -> Option<NewStore> {

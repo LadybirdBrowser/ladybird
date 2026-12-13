@@ -200,9 +200,25 @@ IPC::RawMessage::OutcomeInRust CompositorState::handle_message_from_render_clock
     });
 }
 
-CompositorState::PresentedContext::PresentedContext(ConnectionFromWebContent& web_content_client, OwnedCanvasSurfaces canvas_surfaces)
+CompositorState::PresentedContext::PresentedContext(CompositorState& state, ConnectionFromWebContent& web_content_client, OwnedCanvasSurfaces canvas_surfaces)
     : web_content_client(web_content_client)
     , raster_targets(canvas_surfaces)
+    , page_painter_resources {
+        .skia_backend_context = state.m_skia_backend_context,
+        .fonts = raster_targets.fonts(),
+        .raster_cache = raster_targets.raster_cache(),
+        .image_frames = &raster_targets.image_frames(),
+        .canvas_surfaces = &raster_targets.canvas_surfaces(),
+        .current_video_frame = [&state, &web_content_client](Media::VideoSinkHandle handle) { return state.current_video_frame(web_content_client, handle); },
+    }
+    , overlay_painter_resources {
+        .skia_backend_context = state.m_skia_backend_context,
+        .fonts = raster_targets.overlay_fonts(),
+        .raster_cache = raster_targets.overlay_raster_cache(),
+        .image_frames = nullptr,
+        .canvas_surfaces = nullptr,
+        .current_video_frame = nullptr,
+    }
 {
 }
 
@@ -376,7 +392,7 @@ CompositorState::PlaceholderCanvasPixels CompositorState::read_placeholder_canva
 void CompositorState::create_context(Web::CompositorContextId context_id, Optional<u64> page_id, ConnectionFromWebContent& web_content_client)
 {
     m_presented_contexts.ensure(context_id, [&] {
-        return make<PresentedContext>(web_content_client, OwnedCanvasSurfaces { m_canvas_surface_registry, web_content_client.canvas_surface_owner_id() });
+        return make<PresentedContext>(*this, web_content_client, OwnedCanvasSurfaces { m_canvas_surface_registry, web_content_client.canvas_surface_owner_id() });
     });
     RustFFI::compositor_core_create_context(m_core, context_id.value(), page_id.has_value(), page_id.value_or(0), web_content_client.web_content_client_id().value(), now_nanoseconds());
 }
@@ -1095,23 +1111,25 @@ CompositorState::PresentedContext& CompositorState::presented_context(Web::Compo
 Compositing::RustFFI::FfiRasterPainter CompositorState::begin_painting(Web::CompositorContextId context_id, Gfx::PaintingSurface& surface, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom)
 {
     auto& context = presented_context(context_id);
-    auto& raster_targets = context.raster_targets;
-    if (m_painting_depth == m_display_list_players.size())
-        m_display_list_players.append(make<DisplayListPlayerSkia>(m_skia_backend_context));
-    auto& player = *m_display_list_players[m_painting_depth++];
-    switch (resources) {
-    case RustFFI::PaintingResources::Page:
-        return player.begin_painting(surface, raster_targets.fonts(), &raster_targets.image_frames(), raster_targets.raster_cache(), &raster_targets.canvas_surfaces(), [this, &client = context.web_content_client](Media::VideoSinkHandle handle) { return current_video_frame(client, handle); }, allows_lcd_text, gain_map_headroom);
-    case RustFFI::PaintingResources::Overlays:
-        return player.begin_painting(surface, raster_targets.overlay_fonts(), nullptr, raster_targets.overlay_raster_cache(), nullptr, nullptr);
-    }
-    VERIFY_NOT_REACHED();
+    auto const& painter_resources = [&]() -> PainterResources const& {
+        switch (resources) {
+        case RustFFI::PaintingResources::Page:
+            return context.page_painter_resources;
+        case RustFFI::PaintingResources::Overlays:
+            return context.overlay_painter_resources;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    auto painter = make<DisplayListPlayerSkia>(surface, painter_resources, PainterOptions { .allows_lcd_text = allows_lcd_text, .gain_map_headroom = gain_map_headroom });
+    auto raster_painter = painter->raster_painter();
+    // The painter lives until the core ends the painting.
+    (void)painter.leak_ptr();
+    return raster_painter;
 }
 
-void CompositorState::end_painting()
+void CompositorState::end_painting(void* painter)
 {
-    VERIFY(m_painting_depth > 0);
-    m_display_list_players[--m_painting_depth]->end_painting();
+    (void)adopt_own(*static_cast<DisplayListPlayerSkia*>(painter));
 }
 
 namespace {
@@ -1299,14 +1317,21 @@ bool CompositorState::begin_staged_rasterization(WebContentClientId client, u64 
     }
     __builtin_memset(target.scanline_u8(0), 0, target.size_in_bytes());
     rasterization->target_surface = Gfx::PaintingSurface::wrap_bitmap(target);
-    rasterization->player = make<DisplayListPlayerSkia>(RefPtr<Gfx::SkiaBackendContext> {});
-    DisplayListPlayerSkia::CurrentVideoFrame current_video_frame;
+    rasterization->painter_resources.emplace(PainterResources {
+        .skia_backend_context = nullptr,
+        .fonts = rasterization->fonts,
+        .raster_cache = rasterization->raster_cache,
+        .image_frames = &rasterization->image_frames,
+        .canvas_surfaces = &*rasterization->canvas_surfaces,
+        .current_video_frame = nullptr,
+    });
     if (auto web_content_client = m_web_content_clients.get(client); web_content_client.has_value()) {
-        current_video_frame = [this, &web_content_client = *web_content_client.value()](Media::VideoSinkHandle handle) {
+        rasterization->painter_resources->current_video_frame = [this, &web_content_client = *web_content_client.value()](Media::VideoSinkHandle handle) {
             return this->current_video_frame(web_content_client, handle);
         };
     }
-    painter = rasterization->player->begin_painting(*rasterization->target_surface, rasterization->fonts, &rasterization->image_frames, rasterization->raster_cache, &*rasterization->canvas_surfaces, move(current_video_frame));
+    rasterization->painter = make<DisplayListPlayerSkia>(*rasterization->target_surface, *rasterization->painter_resources, PainterOptions { .allows_lcd_text = false, .gain_map_headroom = 1.f });
+    painter = rasterization->painter->raster_painter();
     return true;
 }
 
@@ -1318,8 +1343,8 @@ void CompositorState::finish_staged_rasterization(WebContentClientId client, u64
     auto rasterization = staged->value.take(token);
     if (!rasterization.has_value())
         return;
-    if (auto& player = (*rasterization)->player) {
-        player->end_painting();
+    if ((*rasterization)->painter) {
+        (*rasterization)->painter = nullptr;
         (*rasterization)->target_surface->flush_and_submit();
     }
 }
@@ -1745,7 +1770,7 @@ RustFFI::FfiRasterHost CompositorState::raster_host(CompositorState& state)
             return true; },
         .flush_surface = [](Gfx::PaintingSurface const* surface) { mutable_surface(surface).flush_and_submit(); },
         .begin_painting = [](void* host, u64 context_id, Gfx::PaintingSurface const* surface, RustFFI::PaintingResources resources, bool allows_lcd_text, float gain_map_headroom, Compositing::RustFFI::FfiRasterPainter* painter) { *painter = state_of(host).begin_painting(Context { context_id }, mutable_surface(surface), resources, allows_lcd_text, gain_map_headroom); },
-        .end_painting = [](void* host) { state_of(host).end_painting(); },
+        .end_painting = [](void* painter) { end_painting(painter); },
         .create_store = [](void* host, u64 context_id, RustFFI::StoreKind kind, Gfx::IntSize size, RustFFI::FfiNewStore* new_store) { return state_of(host).create_store(Context { context_id }, kind, size, *new_store); },
         .publish_stores = [](void* host, u64 presentation_id, u64 context_id, bool added, ReadonlySpan<i32> bitmap_ids, ReadonlySpan<void*> images) { state_of(host).publish_stores(PresentationId { presentation_id }, Context { context_id }, added, bitmap_ids, images); },
         .retire_published_stores = [](void* host, u64 presentation_id, u64 context_id, ReadonlySpan<i32> bitmap_ids) { state_of(host).retire_published_stores(PresentationId { presentation_id }, Context { context_id }, bitmap_ids); },

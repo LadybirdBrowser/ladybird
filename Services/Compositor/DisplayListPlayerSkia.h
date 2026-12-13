@@ -7,6 +7,7 @@
 #pragma once
 
 #include <AK/Function.h>
+#include <AK/Noncopyable.h>
 #include <AK/NonnullOwnPtr.h>
 #include <AK/NonnullRefPtr.h>
 #include <AK/Optional.h>
@@ -39,32 +40,49 @@ sk_sp<SkColorFilter> force_dark_image_color_filter();
 
 using PresentedScrollbar = Compositing::RustFFI::PresentedScrollbar;
 
+// What a painting draws with: the fonts, and the caches of what the painter makes from them and from the rest. It draws
+// no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video without
+// `current_video_frame`. Whoever keeps the resources keeps them for longer than the painters that draw with them.
+struct PainterResources {
+    // The GPU the painter makes images and rasters for, which is none for a painting on the CPU.
+    RefPtr<Gfx::SkiaBackendContext> skia_backend_context;
+    DrawnFonts const& fonts;
+    DisplayListRasterCache& raster_cache;
+    DrawnImageFrames const* image_frames { nullptr };
+    OwnedCanvasSurfaces const* canvas_surfaces { nullptr };
+    // Answers the frame that a video sink shows now, which is null for a sink that shows none.
+    Function<RefPtr<Media::VideoFrame>(Media::VideoSinkHandle)> current_video_frame;
+};
+
+struct PainterOptions {
+    bool allows_lcd_text { false };
+    // How much brighter than white the surface can show an image with a gain map, which is 1 where it cannot.
+    float gain_map_headroom { 1.f };
+};
+
 // Paints with Skia whatever a Rust replay draws through the raster painter it is handed. It knows nothing of the
-// visual context tree, scroll offsets or frames: every value it gets is resolved for what it draws.
+// visual context tree, scroll offsets or frames: every value it gets is resolved for what it draws. A painter is made
+// for one painting, into the surface and with the resources that it is made with, and the painting ends with it.
 class DisplayListPlayerSkia final {
+    AK_MAKE_NONCOPYABLE(DisplayListPlayerSkia);
+    AK_MAKE_NONMOVABLE(DisplayListPlayerSkia);
+
 public:
     AK_ALLOC_WITH_KMALLOC;
 
-    explicit DisplayListPlayerSkia(RefPtr<Gfx::SkiaBackendContext>);
+    DisplayListPlayerSkia(Gfx::PaintingSurface&, PainterResources const&, PainterOptions);
     ~DisplayListPlayerSkia();
 
-    // Answers the frame that a video sink shows now, which is null for a sink that shows none.
-    using CurrentVideoFrame = Function<RefPtr<Media::VideoFrame>(Media::VideoSinkHandle)>;
-
-    // The painter paints into `surface`, with `fonts`, `image_frames` and the caches of `raster_cache`, until
-    // end_painting(). It draws no image frame without `image_frames`, no canvas without `canvas_surfaces`, and no video
-    // without `current_video_frame`.
-    Compositing::RustFFI::FfiRasterPainter begin_painting(Gfx::PaintingSurface&, DrawnFonts const&, DrawnImageFrames const*, DisplayListRasterCache&, OwnedCanvasSurfaces const*, CurrentVideoFrame, bool allows_lcd_text = false, float gain_map_headroom = 1.f);
-    void end_painting();
+    // What the Rust replay drives the painter through, with the canvas of the surface as it is now.
+    Compositing::RustFFI::FfiRasterPainter raster_painter();
 
 private:
     struct PainterCallbacks;
 
     Gfx::PaintingSurface& surface() const;
-    Gfx::Font const& font(Compositing::FontResourceId id) const { return m_fonts->font(id); }
-    Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_image_frames->image_frame(id); }
-    OwnedCanvasSurfaces const* canvas_surfaces() const { return m_canvas_surfaces; }
-    DisplayListRasterCache& raster_cache() const { return *m_raster_cache; }
+    Gfx::Font const& font(Compositing::FontResourceId id) const { return m_resources.fonts.font(id); }
+    Compositing::RegisteredImageFrame const& image_frame(Compositing::ImageFrameResourceId id) const { return m_resources.image_frames->image_frame(id); }
+    DisplayListRasterCache& raster_cache() const { return m_resources.raster_cache; }
 
     ReadonlyBytes inline_data(Compositing::DisplayListDataSpan span) const
     {
@@ -122,17 +140,11 @@ private:
     ReadonlySpan<Color> gradient_colors(Compositing::DisplayListGradientColorStops) const;
     ReadonlySpan<float> gradient_positions(Compositing::DisplayListGradientColorStops) const;
 
-    RefPtr<Gfx::SkiaBackendContext> m_skia_backend_context;
+    PainterResources const& m_resources;
+    PainterOptions m_options;
 
     // The surface painted into last, which a tile or vector image raster stacks on top of the target.
     Vector<NonnullRefPtr<Gfx::PaintingSurface>, 4> m_surfaces;
-    DrawnFonts const* m_fonts { nullptr };
-    DrawnImageFrames const* m_image_frames { nullptr };
-    DisplayListRasterCache* m_raster_cache { nullptr };
-    OwnedCanvasSurfaces const* m_canvas_surfaces { nullptr };
-    bool m_allows_lcd_text { false };
-    float m_gain_map_headroom { 1.f };
-    CurrentVideoFrame m_current_video_frame;
     ReadonlyBytes m_current_command_payload;
 
     // The tile and vector image rasters the painter replays into, which hold Skia objects.
