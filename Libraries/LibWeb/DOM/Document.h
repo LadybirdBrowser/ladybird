@@ -1869,12 +1869,8 @@ private:
 
     virtual void finalize() override final;
 
-    // The row the document's layout tree is rooted at. The tree build records it in the arena, so
-    // the document keeps no copy of its own.
-    [[nodiscard]] Compositing::RustFFI::NodeSlotId layout_root_slot(Layout::BegunRead const& read) const;
     // The layout node arena reports the presence of the viewport's box, the layout tree's root, as it builds it.
     [[nodiscard]] bool has_layout_root() const { return has_layout_box(); }
-    [[nodiscard]] Layout::Node* layout_root_if_live(Layout::BegunRead const& read) const;
     void tear_down_layout_tree();
     void process_pending_top_layer_layout_changes(Layout::BegunRead const& read);
 

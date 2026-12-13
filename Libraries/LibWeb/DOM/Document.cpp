@@ -1718,18 +1718,6 @@ Utf16String Document::title() const
     return Utf16String::adopt_raw(RustFFI::rust_html_document_title(this));
 }
 
-Compositing::RustFFI::NodeSlotId Document::layout_root_slot(Layout::BegunRead const& read) const
-{
-    if (!m_layout_node_arena)
-        return Compositing::RustFFI::NodeSlotId_INVALID;
-    return Layout::RustFFI::render_state_layout_root(m_layout_node_arena->host(), &read);
-}
-
-Layout::Node* Document::layout_root_if_live(Layout::BegunRead const& read) const
-{
-    return m_layout_node_arena ? m_layout_node_arena->node_if_live(read, layout_root_slot(read)) : nullptr;
-}
-
 void Document::tear_down_layout_tree()
 {
     // NB: A document that never made a style computer never built a layout tree. This also runs from finalizers, where
@@ -1737,17 +1725,10 @@ void Document::tear_down_layout_tree()
     if (!m_style_computer)
         return;
 
-    // A frame in flight lands first, and the host pays the layout round it ran, whose build may have replaced boxes the
-    // host still holds, before the tree goes.
     Layout::ForcedReadScope read { *this };
     if (m_layout_node_arena)
-        Layout::RustFFI::render_state_pay_flown_round(m_layout_node_arena->host(), read);
-    auto* layout_root = layout_root_if_live(read);
-    if (layout_root)
-        Layout::RustFFI::render_state_prepare_subtree_for_detach(layout_root->document_host(), Layout::Node::slot_id(layout_root));
+        Layout::RustFFI::render_state_tear_down_layout_tree(m_layout_node_arena->host(), read);
     m_hit_test_items_on_screen = {};
-    if (layout_root)
-        Layout::RustFFI::render_state_drop_subtree(layout_node_arena().host(), read, Layout::Node::slot_id(layout_root));
     m_has_paint_state = false;
     set_needs_full_layout_tree_update();
 }
