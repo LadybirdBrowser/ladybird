@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    section { width: 100px; display: flow-root; }
+    img { display: block; aspect-ratio: 1; box-sizing: border-box; }
+</style>
+<div id="box"></div>
+<script>
+    for (const style of [
+        "padding-left:60px;max-width:70px;max-height:50px",
+        "padding-left:60px;max-width:70px;max-height:65px",
+        "padding-top:60px;max-width:65px;max-height:70px",
+        "padding-left:60px;min-width:90px;min-height:100px",
+        "padding-left:60px;max-width:70px;max-height:50px;float:left",
+        "padding-left:60px;max-width:70px;max-height:65px;float:left",
+    ]) {
+        const img = new Image();
+        img.style.cssText = style;
+        img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1 1'/%3E";
+        const section = document.createElement("section");
+        section.append(img);
+        box.append(section);
+    }
+
+    asyncTest(done => addEventListener("load", () => {
+        for (const section of box.children)
+            println(`${section.firstChild.offsetWidth}x${section.firstChild.offsetHeight}`);
+        done();
+    }));
+</script>

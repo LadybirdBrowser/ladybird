@@ -988,7 +988,7 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         } else {
             self.calculate_inner_inline_size(sized, available_space.inline_size, style.min_width(), constraints)
         };
-        // NB: A maximum of 'none' places no limit, so the table can grow a size to satisfy a minimum in the other axis.
+        // NB: A maximum of 'none' places no limit, so a transfer can grow a size to satisfy a minimum in the other axis.
         let specified_max_inline =
             if self.should_treat_max_inline_size_as_none(node, available_space.inline_size, constraints) {
                 max_dimension_value()
@@ -1011,75 +1011,20 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             };
         let max_block = min_block.max(specified_max_block);
 
-        // These are from the "Constraint Violation" table in spec, but reordered so that each condition is
-        // interpreted as mutually exclusive to any other.
-        if input_inline_size < min_inline && input_block_size > max_block {
-            return (min_inline, max_block);
+        // https://drafts.csswg.org/css-sizing-4/#aspect-ratio-size-transfers
+        // Clamped sizes go through the ratio, so a border-box ratio keeps its borders and padding fixed.
+        let inline = input_inline_size.clamp(min_inline, max_inline);
+        let block = if inline == input_inline_size {
+            input_block_size
+        } else {
+            self.content_block_size_from_aspect_ratio(sized, inline)
+        };
+        let constrained_block = block.clamp(min_block, max_block);
+        if constrained_block == block {
+            return (inline, block);
         }
-        if input_inline_size > max_inline && input_block_size < min_block {
-            return (max_inline, min_block);
-        }
-        if input_inline_size > CssPixels::default() && input_block_size > CssPixels::default() {
-            let max_inline_fraction_le_max_block = (max_inline.raw_value() as i64)
-                * (input_block_size.raw_value() as i64)
-                <= (max_block.raw_value() as i64) * (input_inline_size.raw_value() as i64);
-            if input_inline_size > max_inline && input_block_size > max_block && max_inline_fraction_le_max_block {
-                return (
-                    max_inline,
-                    min_block.max(self.content_block_size_from_aspect_ratio(sized, max_inline)),
-                );
-            }
-            if input_inline_size > max_inline && input_block_size > max_block && !max_inline_fraction_le_max_block {
-                return (
-                    min_inline.max(self.content_inline_size_from_aspect_ratio(sized, max_block)),
-                    max_block,
-                );
-            }
-            let min_inline_fraction_le_min_block = (min_inline.raw_value() as i64)
-                * (input_block_size.raw_value() as i64)
-                <= (min_block.raw_value() as i64) * (input_inline_size.raw_value() as i64);
-            if input_inline_size < min_inline && input_block_size < min_block && min_inline_fraction_le_min_block {
-                return (
-                    max_inline.min(self.content_inline_size_from_aspect_ratio(sized, min_block)),
-                    min_block,
-                );
-            }
-            if input_inline_size < min_inline && input_block_size < min_block && !min_inline_fraction_le_min_block {
-                return (
-                    min_inline,
-                    max_block.min(self.content_block_size_from_aspect_ratio(sized, min_inline)),
-                );
-            }
-        }
-        if input_inline_size > max_inline {
-            return (
-                max_inline,
-                self.content_block_size_from_aspect_ratio(sized, max_inline)
-                    .max(min_block),
-            );
-        }
-        if input_inline_size < min_inline {
-            return (
-                min_inline,
-                self.content_block_size_from_aspect_ratio(sized, min_inline)
-                    .min(max_block),
-            );
-        }
-        if input_block_size > max_block {
-            return (
-                self.content_inline_size_from_aspect_ratio(sized, max_block)
-                    .max(min_inline),
-                max_block,
-            );
-        }
-        if input_block_size < min_block {
-            return (
-                self.content_inline_size_from_aspect_ratio(sized, min_block)
-                    .min(max_inline),
-                min_block,
-            );
-        }
-        (input_inline_size, input_block_size)
+        let inline = self.content_inline_size_from_aspect_ratio(sized, constrained_block);
+        (inline.clamp(min_inline, max_inline), constrained_block)
     }
 
     // The computed inline and block sizes a replaced element is sized from, with sizes that must be
