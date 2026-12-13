@@ -155,7 +155,6 @@ pub(crate) struct RelationalArrivalKeys {
 use crate::css::cascaded_properties::CascadeOrigin;
 #[cfg(test)]
 use crate::css::cascaded_properties::CascadedPropertyStore;
-use crate::css::computed_values::computed_group_output_mask;
 use crate::css::host_shared::HostShared;
 use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::StyleValueData;

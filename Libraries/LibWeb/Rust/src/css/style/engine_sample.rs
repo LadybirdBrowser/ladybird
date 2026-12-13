@@ -242,7 +242,7 @@ impl RetainedState {
             }
             let group = crate::css::property_metadata::property_style_group_index(entry.property)?;
             let readers = match entry.property {
-                prop::COLOR => Self::current_color_dependent_group_mask(longhands)?,
+                prop::COLOR => longhands.current_color_groups(),
                 _ => 0,
             };
             Some(groups | 1 << group | readers)

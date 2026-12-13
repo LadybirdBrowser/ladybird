@@ -728,13 +728,6 @@ impl RetainedState {
         self.computed_group_sets.unpin_style_record(style_record);
     }
 
-    pub(crate) fn current_color_dependent_group_mask(longhands: ViewLonghands<'_>) -> Option<u32> {
-        let dependencies = computed::ComputedGroupSets::current_color_dependency_mask(longhands);
-        let caret_color_group = computed_group_output_mask(crate::css::property_metadata::property_id::CARET_COLOR)?;
-        let accent_color_group = computed_group_output_mask(crate::css::property_metadata::property_id::ACCENT_COLOR)?;
-        Some(dependencies | caret_color_group | accent_color_group)
-    }
-
     pub(crate) fn remove_computed_pseudo(
         &mut self,
         node: StyleNodeID,

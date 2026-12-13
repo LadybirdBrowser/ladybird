@@ -16,11 +16,9 @@ use super::index::StyleAtomID;
 use super::installed_records::{InstalledRecord, InstalledRecordID, InstalledRecords};
 use super::tree::StyleNodeID;
 use crate::css::computed_longhand_table::DEPENDS_ON_VIEWPORT_METRICS;
-use crate::css::computed_values::computed_group_output_mask;
 use crate::css::host_shared::HostShared;
 use crate::css::style_value::RetainedStyleValueData;
 use crate::css::style_value::ShadowPayload;
-use crate::css::style_value::retained_value_depends_on_current_color;
 
 /// The record holds an `<image>` in a property whose images a layout node loads and observes.
 /// Derived from the record's payloads; see `StyleGroups::holds_image_values`.
@@ -383,6 +381,12 @@ impl<'a> ViewLonghands<'a> {
 
     pub(crate) fn uncoordinated_background_value(self, property: u16) -> Option<&'a RetainedStyleValueData> {
         self.0.rare().value_facts.uncoordinated_background_value(property)
+    }
+
+    /// The groups the base style resolved against the element's color, excluding values
+    /// that hold plain `currentcolor` for their readers to resolve.
+    pub(super) fn current_color_groups(self) -> u32 {
+        self.0.rare().value_facts.current_color_groups()
     }
 
     /// The recorded specified values of the longhands whose computed values depend on what the
@@ -1721,31 +1725,6 @@ impl ComputedGroupSets {
         self.pseudo_rows(node)
             .iter()
             .filter_map(|row| (row.published && row.highlight_name.is_none()).then_some(row.kind))
-    }
-
-    /// The groups whose values read, from `values`, the recorded specified values of the longhands
-    /// whose computed values depend on what the element inherits, one that `depends_on_input`.
-    pub(super) fn specified_value_dependency_mask_of<'a>(
-        values: impl Iterator<Item = (u16, &'a RetainedStyleValueData)>,
-        depends_on_input: impl Fn(&RetainedStyleValueData) -> bool,
-    ) -> u32 {
-        values
-            .filter(|(_, value)| depends_on_input(value))
-            // Logical aliases retain their specified values but own no output payload. Their
-            // resolved physical longhands are recorded separately and name the actual group.
-            .filter_map(|(property, _)| computed_group_output_mask(property))
-            .fold(0, |mask, groups| mask | groups)
-    }
-
-    /// The groups whose specified values in `longhands` actually read `currentColor` while computing.
-    #[must_use]
-    pub(crate) fn current_color_dependency_mask(longhands: ViewLonghands<'_>) -> u32 {
-        Self::specified_value_dependency_mask_of(
-            longhands.inheritance_dependent_values(),
-            retained_value_depends_on_current_color,
-        ) | crate::css::table_group_builder::groups_reading_current_color_through_inherited_values(|property| {
-            longhands.value(property)
-        })
     }
 
     /// Whether a raw final record identity still names a live installed record.
