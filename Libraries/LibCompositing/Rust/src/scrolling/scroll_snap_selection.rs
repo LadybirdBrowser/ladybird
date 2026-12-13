@@ -100,11 +100,21 @@ pub struct CoveringRange {
 pub struct SnapPositionCandidate {
     pub offset: CssPixels,
     pub area: SnapAreaIdentity,
-    pub covering_ranges: Vec<CoveringRange>,
     /// The open range of scroll offsets in the container's other axis at which the snap area overlaps the snapport.
     pub cross_axis_visible_range_start: CssPixels,
     pub cross_axis_visible_range_end: CssPixels,
     pub always_stop: bool,
+    /// The alignment of the snap area in this axis.
+    pub align: SnapAlign,
+    /// The scroll offsets at which the snapport's start and end edges meet the snap area's start and end edges, as if
+    /// the scroll container could scroll without limit.
+    pub area_offset_start: CssPixels,
+    pub area_offset_end: CssPixels,
+    /// The size of the snapport in this axis.
+    pub snapport_size: CssPixels,
+    /// The scroll offsets the scroll container can reach in this axis.
+    pub min_offset: CssPixels,
+    pub max_offset: CssPixels,
 }
 
 #[derive(Default)]
@@ -157,7 +167,7 @@ pub struct SnapAxisSelection {
     pub starting_positions_boundary: Option<CssPixels>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Copy, Default)]
 pub struct SnapAxisChoice {
     pub offset: CssPixels,
     pub area: SnapAreaIdentity,
@@ -209,47 +219,17 @@ fn snap_position_candidate_for_axis(
     // If a snap position is unreachable as specified, such that aligning to it would require scrolling the scroll
     // container's viewport past the edge of its scrollable overflow area, the used snap position for this snap area is
     // the position resulting from scrolling as much as possible in each relevant axis toward the desired snap position.
-    let mut candidate = SnapPositionCandidate {
+    let candidate = SnapPositionCandidate {
         offset: offset.clamp(geometry.min_offset, geometry.max_offset),
+        align: alignment,
+        area_offset_start: area_start - geometry.snapport_start,
+        area_offset_end: area_start + area_size - geometry.snapport_start,
+        snapport_size: geometry.snapport_size,
+        min_offset: geometry.min_offset,
+        max_offset: geometry.max_offset,
         ..Default::default()
     };
-    if area_size > geometry.snapport_size {
-        candidate.covering_ranges.push(CoveringRange {
-            start: (area_start - geometry.snapport_start).clamp(geometry.min_offset, geometry.max_offset),
-            end: (area_start + area_size - (geometry.snapport_start + geometry.snapport_size))
-                .clamp(geometry.min_offset, geometry.max_offset),
-        });
-    }
     Some(candidate)
-}
-
-fn restrict_covering_ranges_to_valid_snap_positions(
-    candidates: &mut [SnapPositionCandidate],
-    snapport_size: CssPixels,
-) {
-    let mut snap_positions: Vec<CssPixels> = candidates.iter().map(|candidate| candidate.offset).collect();
-    snap_positions.sort_unstable();
-    for candidate in candidates {
-        if candidate.covering_ranges.is_empty() {
-            continue;
-        }
-        let covering_range = candidate.covering_ranges.remove(0);
-        candidate.covering_ranges.clear();
-        let mut append_valid_offsets_between = |start: CssPixels, end: CssPixels| {
-            let start = start.max(covering_range.start);
-            let end = end.min(covering_range.end);
-            if start <= end {
-                candidate.covering_ranges.push(CoveringRange { start, end });
-            }
-        };
-        append_valid_offsets_between(covering_range.start, snap_positions[0]);
-        for i in 1..snap_positions.len() {
-            if snap_positions[i] - snap_positions[i - 1] > snapport_size {
-                append_valid_offsets_between(snap_positions[i - 1], snap_positions[i]);
-            }
-        }
-        append_valid_offsets_between(snap_positions[snap_positions.len() - 1], covering_range.end);
-    }
 }
 
 fn is_beyond_in_direction(offset: CssPixels, boundary: CssPixels, direction: CssPixels) -> bool {
@@ -280,15 +260,117 @@ pub fn snap_area_is_visible_at_cross_axis_offset(
         && cross_axis_offset < candidate.cross_axis_visible_range_end
 }
 
-/// Every offset within a covering range is a valid snap position of the area that contributes it.
+/// Whether the snapport at `offset` is aligned with `candidate`'s snap area, or lies within it where the area covers
+/// the snapport.
 pub fn candidate_has_snap_position_at(candidate: &SnapPositionCandidate, offset: CssPixels) -> bool {
     if candidate.offset == offset {
         return true;
     }
-    candidate
-        .covering_ranges
-        .iter()
+    if !candidate_covers_snapport(candidate) {
+        return false;
+    }
+    let start = candidate
+        .area_offset_start
+        .clamp(candidate.min_offset, candidate.max_offset);
+    let end = (candidate.area_offset_end - candidate.snapport_size).clamp(candidate.min_offset, candidate.max_offset);
+    offset >= start && offset <= end
+}
+
+/// Whether `offset` is still a snap position that `candidate`'s snap area offers among the other snap areas in
+/// `candidates`, dodging those inside it where it covers the snapport.
+pub fn candidate_offers_snap_position_at(
+    candidate: &SnapPositionCandidate,
+    candidates: &[SnapPositionCandidate],
+    offset: CssPixels,
+    cross_axis_offset: CssPixels,
+) -> bool {
+    if candidate.offset == offset {
+        return true;
+    }
+    // NB: Each range of offsets that selection dodges toward lies in a gap between the other snap areas inside the
+    //     covering one, so the offset is still offered if one of those gaps offers it, wherever the destination was.
+    gaps_between_other_areas(candidate, candidates, candidate.snapport_size, Some(cross_axis_offset))
+        .into_iter()
+        .filter_map(|gap| offsets_within_gap(candidate, gap, candidate.snapport_size))
         .any(|range| offset >= range.start && offset <= range.end)
+}
+
+fn other_area_is_obstacle(
+    other: &SnapPositionCandidate,
+    area: (CssPixels, CssPixels),
+    cross_axis_offset: Option<CssPixels>,
+) -> bool {
+    let intruder = (other.area_offset_start, other.area_offset_end);
+    if intruder.0 > area.1 || intruder.1 < area.0 || (intruder.0 <= area.0 && intruder.1 >= area.1) {
+        return false;
+    }
+    // NB: An area the snapport cannot reach on the cross axis never lies inside it, so it is no obstacle.
+    cross_axis_offset.is_none_or(|offset| snap_area_is_visible_at_cross_axis_offset(other, offset))
+}
+
+/// The stretches of `candidate`'s covering snap area that none of the other snap areas in `candidates` reach into.
+fn gaps_between_other_areas(
+    candidate: &SnapPositionCandidate,
+    candidates: &[SnapPositionCandidate],
+    snapport_size: CssPixels,
+    cross_axis_offset: Option<CssPixels>,
+) -> Vec<(CssPixels, CssPixels)> {
+    let area = (candidate.area_offset_start, candidate.area_offset_end);
+    if area.1 - area.0 <= snapport_size {
+        return Vec::new();
+    }
+    let mut obstacles: Vec<_> = candidates
+        .iter()
+        .filter(|other| other_area_is_obstacle(other, area, cross_axis_offset))
+        .map(|other| (other.area_offset_start, other.area_offset_end))
+        .collect();
+    obstacles.sort_by_key(|obstacle| obstacle.0);
+    let mut gaps = Vec::new();
+    let mut gap_start = area.0;
+    for obstacle in obstacles {
+        if obstacle.0 > gap_start {
+            gaps.push((gap_start, obstacle.0));
+        }
+        gap_start = gap_start.max(obstacle.1);
+    }
+    if area.1 > gap_start {
+        gaps.push((gap_start, area.1));
+    }
+    gaps
+}
+
+/// The scroll offsets at which the snapport lies within `gap` of `candidate`'s covering snap area, or where it aligns
+/// to the edges of the gap as the area's alignment says if the gap is no larger than the snapport.
+fn offsets_within_gap(
+    candidate: &SnapPositionCandidate,
+    gap: (CssPixels, CssPixels),
+    snapport_size: CssPixels,
+) -> Option<CoveringRange> {
+    if gap.0 >= gap.1 {
+        return None;
+    }
+    let (min, max) = (gap.0, gap.1 - snapport_size);
+    let (start, end) = if max > min {
+        (min, max)
+    } else {
+        let offset = match candidate.align {
+            SnapAlign::End => max,
+            SnapAlign::Center => (min + max) / 2,
+            _ => min,
+        };
+        let offset = offset.clamp(candidate.area_offset_start, candidate.area_offset_end - snapport_size);
+        (offset, offset)
+    };
+    Some(CoveringRange {
+        start: start.clamp(candidate.min_offset, candidate.max_offset),
+        end: end.clamp(candidate.min_offset, candidate.max_offset),
+    })
+}
+
+/// Whether `candidate`'s snap area is larger than the snapport, so that it offers the scroll offsets at which it covers
+/// the snapport as snap positions.
+pub fn candidate_covers_snapport(candidate: &SnapPositionCandidate) -> bool {
+    candidate.area_offset_end - candidate.area_offset_start > candidate.snapport_size
 }
 
 fn chosen_offset_is_visible_at_cross_axis_offset(
@@ -330,12 +412,84 @@ pub fn chosen_offsets_are_mutually_visible(
         && chosen_offset_is_visible_at_cross_axis_offset(&candidates.y_candidates, y_offset, x_offset)
 }
 
+// https://drafts.csswg.org/css-scroll-snap-1/#snap-overflow
+// If the snap area is larger than the snapport in a particular axis, then any scroll position in which the snap area
+// covers the snapport, and the distance between the geometrically previous and subsequent snap positions in that axis
+// is larger than size of the snapport in that axis, is a valid snap position in that axis.
+// INTEROP: Other engines treat the other snap areas inside a covering snap area as obstacles: the scroll offsets they
+//          offer keep the snapport clear of them, nearest the destination. Where no such offset fits between them,
+//          the snapport aligns to the edge of an obstacle as the covering snap area's alignment says.
+/// The scroll offsets at which `candidate`'s snap area covers the snapport and dodges the other snap areas in
+/// `candidates`, as near to `destination` as they can be, or none if the area isn't larger than the snapport.
+fn covering_offsets_dodging_other_areas(
+    candidate: &SnapPositionCandidate,
+    candidates: &[SnapPositionCandidate],
+    destination: CssPixels,
+    snapport_size: CssPixels,
+    cross_axis_offset: Option<CssPixels>,
+    restrict: impl Fn(CoveringRange) -> Option<CoveringRange>,
+) -> Option<CoveringRange> {
+    let area = (candidate.area_offset_start, candidate.area_offset_end);
+    if area.1 - area.0 <= snapport_size {
+        return None;
+    }
+    let preferred = (destination, destination + snapport_size);
+    let mut backward = area;
+    let mut middle = Some(area);
+    let mut forward = area;
+    for other in candidates {
+        if !other_area_is_obstacle(other, area, cross_axis_offset) {
+            continue;
+        }
+        let intruder = (other.area_offset_start, other.area_offset_end);
+        // NB: The offsets ahead of every obstacle that reaches into the preferred snapport.
+        if intruder.1 < preferred.0 {
+            backward.0 = backward.0.max(intruder.1);
+        } else {
+            backward.1 = backward.1.min(intruder.0);
+        }
+        // NB: The offsets past every obstacle that reaches into the preferred snapport.
+        if intruder.0 > preferred.1 {
+            forward.1 = forward.1.min(intruder.0);
+        } else {
+            forward.0 = forward.0.max(intruder.1);
+        }
+        // NB: The offsets between the obstacles on either side of the preferred snapport.
+        if let Some(range) = middle.as_mut() {
+            let intruder_contains_snapport = intruder.0 <= preferred.0 && intruder.1 >= preferred.1;
+            let snapport_contains_intruder = preferred.0 <= intruder.0 && preferred.1 >= intruder.1;
+            if intruder_contains_snapport || snapport_contains_intruder {
+                middle = None;
+            } else if intruder.0 <= preferred.0 {
+                range.0 = range.0.max(intruder.1);
+            } else {
+                range.1 = range.1.min(intruder.0);
+            }
+        }
+    }
+    let offsets_within =
+        |gap: (CssPixels, CssPixels)| offsets_within_gap(candidate, gap, snapport_size).and_then(&restrict);
+    if let Some(range) = middle.and_then(offsets_within) {
+        return Some(range);
+    }
+    let distance = |range: &CoveringRange| abs(destination.clamp(range.start, range.end) - destination);
+    match (offsets_within(backward), offsets_within(forward)) {
+        (Some(backward), Some(forward)) => Some(if distance(&backward) < distance(&forward) {
+            backward
+        } else {
+            forward
+        }),
+        (backward, forward) => backward.or(forward),
+    }
+}
+
 pub fn choose_snap_offset_for_axis(
     candidates: &[SnapPositionCandidate],
     selection: &SnapAxisSelection,
     snapport_size: CssPixels,
     strictness: SnapStrictness,
     cross_axis_offset: Option<CssPixels>,
+    snapport_cross_axis_offset: CssPixels,
     only_area: Option<SnapAreaIdentity>,
 ) -> Option<SnapAxisChoice> {
     // AD-HOC: The parameters under which a proximity snap container snaps are left to the user agent. Match the
@@ -396,25 +550,35 @@ pub fn choose_snap_offset_for_axis(
             consider_candidate(candidate.offset, candidate);
         }
 
-        // NB: Every offset in a covering range is a valid snap position, so such a range contributes the offset in it
-        //     nearest the destination. A relative scroll may not select the part of a range it has already traveled
-        //     past, which is the part at or behind the offset it started from.
-        // FIXME: Limit covering ranges to the offsets at which no snap area with scroll-snap-stop: always has entered
-        //        the snapport yet, so a scroll within a covering snap area still stops ahead of such an area.
-        for covering_range in &candidate.covering_ranges {
-            let mut range_start = covering_range.start;
-            let mut range_end = covering_range.end;
+        // NB: A snap area larger than the snapport contributes the scroll offsets at which it covers the snapport,
+        //     dodging the other snap areas inside it, and of those the offset nearest the destination. A relative
+        //     scroll may not select the part of the offsets it has already traveled past, which is the part at or
+        //     behind the offset it started from, so that part is left out of each range before the nearest is chosen.
+        //     The part short of the starting positions boundary stays, so that a scroll stops at the end of an area
+        //     it would otherwise overshoot.
+        let ahead_of_start = |range: CoveringRange| {
+            let mut range = range;
             if selection.starting_positions_boundary.is_some() {
                 if selection.direction > CssPixels::default() {
-                    range_start = range_start.max(selection.start + SNAP_POSITION_BOUNDARY_TOLERANCE);
+                    range.start = range.start.max(selection.start + SNAP_POSITION_BOUNDARY_TOLERANCE);
                 } else if selection.direction < CssPixels::default() {
-                    range_end = range_end.min(selection.start - SNAP_POSITION_BOUNDARY_TOLERANCE);
+                    range.end = range.end.min(selection.start - SNAP_POSITION_BOUNDARY_TOLERANCE);
                 }
             }
-            if range_start > range_end {
-                continue;
-            }
-            consider_candidate(selection.destination.clamp(range_start, range_end), candidate);
+            (range.start <= range.end).then_some(range)
+        };
+        if let Some(covering_range) = covering_offsets_dodging_other_areas(
+            candidate,
+            candidates,
+            selection.destination,
+            snapport_size,
+            Some(snapport_cross_axis_offset),
+            ahead_of_start,
+        ) {
+            consider_candidate(
+                selection.destination.clamp(covering_range.start, covering_range.end),
+                candidate,
+            );
         }
     }
 
@@ -439,6 +603,7 @@ pub fn choose_snap_offset_for_axis(
             snapport_size,
             strictness,
             cross_axis_offset,
+            snapport_cross_axis_offset,
             only_area,
         );
     }
@@ -507,12 +672,6 @@ pub fn build_snap_candidates(
             candidate.cross_axis_visible_range_end = area_rect.right() - x_geometry.snapport_start;
             candidates.y_candidates.push(candidate);
         }
-    }
-    if collect_axes.x {
-        restrict_covering_ranges_to_valid_snap_positions(&mut candidates.x_candidates, x_geometry.snapport_size);
-    }
-    if collect_axes.y {
-        restrict_covering_ranges_to_valid_snap_positions(&mut candidates.y_candidates, y_geometry.snapport_size);
     }
     candidates
 }
@@ -596,6 +755,7 @@ pub fn select_snap_destination_with_candidates(
             snapport.width,
             strictness,
             cross_axis_offset,
+            cross_axis_offset.unwrap_or(destination.y),
             only_area,
         )
     };
@@ -606,6 +766,7 @@ pub fn select_snap_destination_with_candidates(
             snapport.height,
             strictness,
             cross_axis_offset,
+            cross_axis_offset.unwrap_or(destination.x),
             only_area,
         )
     };
@@ -650,6 +811,29 @@ pub fn select_snap_destination_with_candidates(
                 } else {
                     x_choice = choose_x(Some(y.offset), None);
                 }
+            }
+        }
+        // NB: Each axis chose among the offsets at which an area covering the snapport dodges the areas inside it at the
+        //     other axis's destination, so a covering choice is checked again at the offset the other axis chose.
+        let offered_at = |axis_candidates: &[SnapPositionCandidate], choice: &SnapAxisChoice, cross: CssPixels| {
+            axis_candidates.iter().any(|candidate| {
+                candidate.area == choice.area
+                    && candidate_offers_snap_position_at(candidate, axis_candidates, choice.offset, cross)
+            })
+        };
+        // NB: The pair chosen so far keeps both contributing areas visible, so a replacement that would not keep it
+        //     is dropped.
+        if let (Some(x), Some(y)) = (x_choice, y_choice) {
+            if !offered_at(&candidates.x_candidates, &x, y.offset) {
+                x_choice = choose_x(Some(y.offset), None);
+            } else if !offered_at(&candidates.y_candidates, &y, x.offset) {
+                y_choice = choose_y(Some(x.offset), None);
+            }
+            if let (Some(new_x), Some(new_y)) = (x_choice.as_ref(), y_choice.as_ref())
+                && !chosen_offsets_are_mutually_visible(candidates, new_x.offset, new_y.offset)
+            {
+                x_choice = Some(x);
+                y_choice = Some(y);
             }
         }
         if x_choice.is_some() && y_choice.is_none() {

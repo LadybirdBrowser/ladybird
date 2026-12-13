@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    #scroller {
+        width: 200px;
+        height: 500px;
+        overflow: scroll;
+        scroll-snap-type: y mandatory;
+        position: relative;
+    }
+
+    .area {
+        position: absolute;
+        left: 0;
+        width: 100px;
+    }
+
+    #covering {
+        top: 0;
+        height: 2000px;
+        scroll-snap-align: start;
+    }
+
+    #inner {
+        top: 750px;
+        height: 150px;
+        scroll-snap-align: end;
+    }
+</style>
+<div id="scroller">
+    <div class="area" id="covering"></div>
+    <div class="area" id="inner"></div>
+</div>
+<script>
+    test(() => {
+        const scroller = document.getElementById("scroller");
+        scroller.scrollTo(0, 400);
+        println(`after scrollTo(400): ${scroller.scrollTop}`);
+
+        // The covering offsets nearest the destination lie behind the start of the scroll, so it advances past the
+        // inner area to the covering offsets beyond it instead of staying where it started.
+        scroller.scrollBy(0, 40);
+        println(`after scrollBy(40): ${scroller.scrollTop}`);
+    });
+</script>

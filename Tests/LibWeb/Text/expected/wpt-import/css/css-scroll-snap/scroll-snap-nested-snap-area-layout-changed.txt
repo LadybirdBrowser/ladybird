@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	newly larger-than-snapport area is snapped to when straddled close to bottom.
+Pass	snapport remains within newly covering snap area when already in covering position.
