@@ -9,8 +9,6 @@
 //! function is.
 
 use super::Codegen;
-use super::RegisterList;
-use super::slow_path_calls::slow_path_saved_registers;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
@@ -118,10 +116,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.annotate(super::CodeAnnotation::Deferred(node));
             self.masm.bind(slow);
             let output = self.output(node);
-            let saved = slow_path_saved_registers::<M>()
-                .without(output)
-                .iter()
-                .collect::<RegisterList<_>>();
+            let saved = self.registers_live_across_call(node);
             self.emit_save_registers(&saved);
             // Either input may be in an argument register.
             let args = M::ARGUMENT_GPRS;

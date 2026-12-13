@@ -13,10 +13,8 @@
 use ak::ZoneVec;
 
 use super::Codegen;
-use super::RegisterList;
 use super::call::ConstantField;
 use super::call::Field;
-use super::slow_path_calls::slow_path_saved_registers;
 use crate::CompileFailure;
 use crate::asm::Address;
 use crate::asm::Condition;
@@ -213,10 +211,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.annotate(super::CodeAnnotation::Deferred(allocation.node));
             let output = self.output(allocation.node);
             self.masm.bind(allocation.entry);
-            let saved = slow_path_saved_registers::<M>()
-                .without(output)
-                .iter()
-                .collect::<RegisterList<_>>();
+            let saved = self.registers_live_across_call(allocation.node);
             self.emit_save_registers(&saved);
             let arguments = M::ARGUMENT_GPRS;
             match allocation.call {

@@ -60,6 +60,7 @@ pub use verify::verify;
 
 use crate::CompileFailure;
 use crate::asm::Gpr;
+use crate::asm::GprSet;
 use crate::code::Repr;
 use crate::codegen::lowering_info::Clobbers;
 use crate::codegen::lowering_info::FixedRegister;
@@ -273,6 +274,9 @@ pub struct NodeAllocation<'a> {
     /// Where the node finds each input: a register, or a constant for
     /// inputs that may be immediates.
     pub inputs: &'a [Location],
+    /// General purpose registers holding values that live across the node. Excludes the output and
+    /// inputs that die here, including values needed only to exit.
+    pub live_gprs: GprSet,
     pub temps: &'a [u8],
     /// Where the node puts its value: a register, or a stack slot for phis.
     pub output: Option<Location>,
@@ -293,6 +297,7 @@ struct NodeRow {
     exit_values: Run,
     output: Option<Location>,
     spill_slot: Option<u32>,
+    live_gprs: GprSet,
     temps: [u8; MAX_TEMPS],
     temp_count: u8,
 }
@@ -405,6 +410,7 @@ impl<'w> Allocation<'w> {
         NodeAllocation {
             moves_before: &self.moves[row.moves_before.range()],
             inputs: &self.locations[row.inputs.range()],
+            live_gprs: row.live_gprs,
             temps: &row.temps[..usize::from(row.temp_count)],
             output: row.output,
             spill_slot: row.spill_slot,
@@ -499,6 +505,7 @@ pub fn allocate<'w>(graph: &Graph, registers: &RegisterSet, work: &'w Zone) -> R
         liveness: &liveness,
         allocation: Allocation::for_graph(&size, work),
         contents: [None; REGISTER_COUNT],
+        occupied: RegisterMask::default(),
         value_registers: ZoneVec::from_elem_in(None, size.nodes, work),
         end_contents: ZoneVec::from_elem_in(None, size.blocks * REGISTER_COUNT, work),
         finished: ZoneVec::from_elem_in(false, size.blocks, work),
@@ -521,6 +528,8 @@ struct Allocator<'a, 'w> {
     liveness: &'a ValueLiveness<'w>,
     allocation: Allocation<'w>,
     contents: Contents,
+    /// Registers with a value in `contents`.
+    occupied: RegisterMask,
     /// The register each value is in, if any.
     value_registers: ZoneVec<'w, Option<u8>>,
     /// The register contents at the end of each finished block: `REGISTER_COUNT` values for each block.
@@ -660,9 +669,12 @@ impl<'w> Allocator<'_, 'w> {
             self.value_registers[value.index()] = None;
         }
         self.contents = contents;
+        self.occupied = RegisterMask::default();
         for (register, value) in self.contents.iter().enumerate() {
             if let Some(value) = value {
-                self.value_registers[value.index()] = Some(u8::try_from(register).expect("register numbers fit in u8"));
+                let register = u8::try_from(register).expect("register numbers fit in u8");
+                self.occupied = self.occupied.with(register);
+                self.value_registers[value.index()] = Some(register);
             }
         }
     }
@@ -748,6 +760,7 @@ impl<'w> Allocator<'_, 'w> {
 
     fn free_register(&mut self, register: u8) {
         if let Some(value) = self.contents[register as usize].take() {
+            self.occupied.0 &= !(1 << register);
             self.value_registers[value.index()] = None;
         }
     }
@@ -755,6 +768,7 @@ impl<'w> Allocator<'_, 'w> {
     fn assign_register(&mut self, register: u8, value: NodeId) {
         debug_assert!(self.contents[register as usize].is_none());
         self.contents[register as usize] = Some(value);
+        self.occupied = self.occupied.with(register);
         self.value_registers[value.index()] = Some(register);
     }
 
@@ -791,16 +805,13 @@ impl<'w> Allocator<'_, 'w> {
     /// A register of `class` that is not `blocked`, freeing one if necessary
     /// by evicting the value used furthest in the future.
     fn pick_register(&mut self, blocked: RegisterMask, class: RegisterClass) -> u8 {
-        let candidates = || {
-            self.registers
-                .allocatable(class)
-                .iter()
-                .filter(move |register| !blocked.contains(*register))
-        };
-        if let Some(free) = candidates().find(|register| self.contents[*register as usize].is_none()) {
-            return free;
+        let candidates = RegisterMask(self.registers.allocatable(class).0 & !blocked.0);
+        let free = candidates.0 & !self.occupied.0;
+        if free != 0 {
+            return free.trailing_zeros() as u8;
         }
-        let victim = candidates()
+        let victim = candidates
+            .iter()
             .max_by_key(|register| {
                 let value = self.contents[*register as usize].expect("no free register");
                 (self.next_use(value), core::cmp::Reverse(*register))
@@ -1013,6 +1024,9 @@ impl<'w> Allocator<'_, 'w> {
             }
         }
 
+        // The output belongs to the code after the node. A helper returning it must not overwrite
+        // it by restoring the old contents of its register.
+        self.allocation.nodes[node_id.index()].live_gprs = GprSet(self.occupied.0 as u32);
         if let Some(register) = output {
             self.assign_register(register, node_id);
             if self.liveness.needs_spill(node_id) {

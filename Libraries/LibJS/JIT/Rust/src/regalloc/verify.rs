@@ -584,6 +584,16 @@ impl Verifier<'_, '_> {
             self.check_exit_values(state, node_id, context);
         }
 
+        // A helper that saves registers can lose any caller-saved GPR the allocation did not
+        // mark as live across it. Inputs and exit values have already been read.
+        if lowering.clobbers == Clobbers::Floats {
+            for register in self.registers.caller_saved_gprs.iter() {
+                if !allocation.live_gprs.contains(crate::asm::Gpr(register)) {
+                    state.remove(Location::Register(register));
+                }
+            }
+        }
+
         match (node.repr.is_some(), allocation.output) {
             (true, Some(Location::Register(register))) => {
                 self.check_location(Location::Register(register), context);

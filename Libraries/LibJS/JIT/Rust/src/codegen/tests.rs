@@ -2608,6 +2608,7 @@ fn slow_paths_save_no_more_registers_than_the_saves_area_holds() {
         let words = slow_path_calls::slow_path_saved_registers::<M>().len();
         for register in target_registers::<M>().0.allocatable_gprs.iter() {
             let allocation = crate::regalloc::NodeAllocation {
+                live_gprs: crate::asm::GprSet::EMPTY,
                 moves_before: &[],
                 inputs: &[Location::Register(register)],
                 temps: &[],
