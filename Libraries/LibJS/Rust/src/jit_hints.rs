@@ -358,8 +358,9 @@ pub fn discarded_early_compile_point(
 /// `cache_size` entries now (see `jit::code::speculated_cache_size()`): while it has no more than `failed_size`, the
 /// size it had when the code that exited there was compiled. A site from a hint has no such size until the first code
 /// of its executable is installed, so that first code leaves the speculation out whatever the cache learned before.
-pub fn keeps_shape_exit(failed_size: Option<u8>, cache_size: u8) -> bool {
-    failed_size.is_none_or(|failed_size| cache_size <= failed_size)
+/// Later checks need more shapes than both that first compile and the largest failed check in the hint.
+pub fn keeps_shape_exit(failed_size: Option<u8>, hinted_size: u8, cache_size: u8) -> bool {
+    failed_size.is_none_or(|failed_size| cache_size <= failed_size.max(hinted_size))
 }
 
 /// How much of its tier-up budgets an executable spent while it collected feedback: `spent_before` of earlier budgets,
@@ -1016,17 +1017,29 @@ mod tests {
     fn the_first_code_keeps_a_bad_shape_site_from_a_hint() {
         for cache_size in [0, 1, 4, u8::MAX] {
             assert!(
-                keeps_shape_exit(None, cache_size),
+                keeps_shape_exit(None, 0, cache_size),
                 "whatever the cache learned before the first compile"
             );
         }
-        assert!(keeps_shape_exit(Some(1), 1), "later code, while the cache did not grow");
-        assert!(keeps_shape_exit(Some(1), 0));
-        assert!(!keeps_shape_exit(Some(1), 2), "nor once it grew");
         assert!(
-            keeps_shape_exit(Some(u8::MAX), u8::MAX),
+            keeps_shape_exit(Some(1), 0, 1),
+            "later code, while the cache did not grow"
+        );
+        assert!(keeps_shape_exit(Some(1), 0, 0));
+        assert!(!keeps_shape_exit(Some(1), 0, 2), "nor once it grew");
+        assert!(
+            keeps_shape_exit(Some(u8::MAX), 0, u8::MAX),
             "a megamorphic cache grows no more"
         );
+    }
+
+    #[test]
+    fn a_shape_check_waits_for_more_shapes_than_the_last_failed_check() {
+        assert!(keeps_shape_exit(None, 2, 3));
+        assert!(keeps_shape_exit(Some(1), 2, 2));
+        assert!(!keeps_shape_exit(Some(1), 2, 3));
+        assert!(keeps_shape_exit(Some(3), 2, 3));
+        assert!(!keeps_shape_exit(Some(3), 2, 4));
     }
 
     #[test]
