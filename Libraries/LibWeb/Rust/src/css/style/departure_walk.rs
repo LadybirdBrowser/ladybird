@@ -35,8 +35,8 @@ unsafe extern "C" {
     /// Answers the element the hover of `document` is on or inside of, or null.
     fn web_css_hovered_element(document: &NodeCell) -> *const NodeCell;
     /// Republishes what the ancestors of `element`, which moved to another parent, decide for it and the shadow-including
-    /// descendants: its language and directionality, the adjustment facts and box kinds of SVG elements, the hints of
-    /// table cells, and its inherited input.
+    /// descendants: the adjustment facts and box kinds of SVG elements, the hints of table cells, and its inherited
+    /// input.
     fn web_css_republish_context_of_moved_subtree(element: &NodeCell);
 }
 
@@ -484,6 +484,9 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
     record_heading_levels_in_subtree(&main_thread, host, element);
 
     if previous.parent != relations.parent {
+        // Language and directionality resolve through the parent chain, but are published facts rather than computed
+        // values. Republish them for the moved subtree from its new place.
+        super::language_inputs::invalidate_style_after_language_change(&mut main_thread, element);
         // SAFETY: The element is live.
         unsafe { web_css_republish_context_of_moved_subtree(element.cell()) };
 

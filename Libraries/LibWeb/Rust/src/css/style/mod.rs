@@ -87,6 +87,7 @@ pub(crate) mod arrival_walk;
 pub(crate) mod arrivals;
 pub(crate) mod departure_walk;
 pub mod instrumentation;
+pub(crate) mod language_inputs;
 pub(crate) mod layout_style;
 pub(crate) mod memory_report;
 pub mod order;

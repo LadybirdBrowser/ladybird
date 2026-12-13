@@ -177,9 +177,6 @@ public:
     Utf16String advisory_information() const;
 
     Optional<Utf16String> lang() const;
-    Optional<Utf16View> lang_view() const;
-    void invalidate_lang_value();
-    void invalidate_lang_value_of_inclusive_ancestors();
 
     void set_attribute_value(Utf16FlyString const& local_name, Utf16View value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
     void set_attribute_value(Utf16FlyString const& local_name, Utf16String value, Optional<Utf16FlyString> const& prefix = {}, Optional<Utf16FlyString> const& namespace_ = {});
@@ -727,14 +724,6 @@ public:
     using TranslationMode = RustFFI::TranslationMode;
     TranslationMode translation_mode() const;
 
-    enum class Dir {
-        Ltr,
-        Rtl,
-        Auto,
-    };
-    Optional<Dir> dir() const;
-    bool has_auto_directionality() const;
-
     enum class Directionality {
         Ltr,
         Rtl,
@@ -974,7 +963,8 @@ private:
     // NB: This is declared next to the flags above, so that they pack without padding.
     GC::Member<CSS::CSSStyleProperties> m_inline_style;
 
-    mutable Optional<Utf16String> m_lang_value;
+    // NB: libweb_rust caches the element's language here, see Rust/src/dom/language.rs.
+    Optional<Utf16String> m_lang_value;
 };
 
 inline GC::Ptr<Element> Node::parent_element()

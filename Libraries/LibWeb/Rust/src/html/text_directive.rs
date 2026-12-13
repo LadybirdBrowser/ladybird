@@ -1828,17 +1828,11 @@ pub(super) fn find_a_range_from_a_text_directive(
     None
 }
 
-/// The language that C++ passes as the raw word of a string, or 0 for none, as UTF-16 code units.
-///
-/// # Safety
-///
-/// `raw` must be 0 or the raw word of a live string.
-pub(super) unsafe fn language_of_raw(raw: usize) -> Vec<u16> {
+/// The language of a node of `document` whose ancestors say none.
+fn document_language(document: NodeRef) -> Vec<u16> {
     let mut language = Vec::new();
-    if raw != 0 {
-        // SAFETY: Guaranteed by the caller.
-        let string = unsafe { ak::Utf16String::from_raw_borrowed(raw) };
-        push_units(&mut language, string.as_units());
+    if let Some(string) = document.document_core().default_language() {
+        push_units(&mut language, string.units());
     }
     language
 }
@@ -1870,14 +1864,13 @@ pub type TextDirectiveRangeAppend = unsafe extern "C" fn(
 
 /// Runs the invoke text directives steps with the text directives of the fragment directive C++ passes as `length`
 /// bytes at `fragment_directive` and `document`, whose layout `host` holds and is up to date in `read`, and runs
-/// `append` with `context` and the boundary points of each range they answer, in order. `document_language` is the raw
-/// word of the language of a node whose ancestors say none, or 0. Runs no script.
+/// `append` with `context` and the boundary points of each range they answer, in order. Runs no script.
 /// https://wicg.github.io/scroll-to-text-fragment/#invoking-text-directives
 ///
 /// # Safety
 ///
-/// The document and the bytes must be live for the call, `document_language` 0 or the raw word of a live string,
-/// `append` must be safe to call with `context`, and the call must be made on the main thread.
+/// The document and the bytes must be live for the call, `append` must be safe to call with `context`, and the call
+/// must be made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_invoke_text_directives(
     document: &NodeCell,
@@ -1885,7 +1878,6 @@ pub unsafe extern "C" fn rust_html_invoke_text_directives(
     read: &BegunRead,
     fragment_directive: *const u8,
     length: usize,
-    document_language: usize,
     context: *mut c_void,
     append: TextDirectiveRangeAppend,
 ) {
@@ -1895,8 +1887,7 @@ pub unsafe extern "C" fn rust_html_invoke_text_directives(
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     // SAFETY: Guaranteed by the caller.
     let fragment_directive = unsafe { ak::slice_from_raw_parts(fragment_directive, length) };
-    // SAFETY: Guaranteed by the caller.
-    let document_language = unsafe { language_of_raw(document_language) };
+    let document_language = document_language(document);
 
     let text_directives = parse_the_fragment_directive(fragment_directive);
     let Some(searchable_text) = SearchableText::collect(&main_thread, document, host, read, document_language) else {
@@ -1957,13 +1948,11 @@ pub unsafe extern "C" fn rust_html_selection_is_eligible_for_text_fragment_gener
 /// says it has one, with a text directive that indicates `range`, a range of `document` that is eligible for text
 /// fragment generation, whose layout `host` holds and is up to date in `read`. Runs `set_fragment` with `context` and
 /// the bytes of the new fragment, and answers true, or answers false where no text directive indicates the range
-/// alone. `document_language` is the raw word of the language of a node whose ancestors say none, or 0. Runs no
-/// script.
+/// alone. Runs no script.
 ///
 /// # Safety
 ///
-/// The document, the range and the bytes must be live for the call, `document_language` 0 or the raw word of a live
-/// string, `set_fragment` must copy the bytes it is passed and be safe to call with `context`, and the call must be
+/// The document, the range and the bytes must be live for the call, `set_fragment` must copy the bytes it is passed and be safe to call with `context`, and the call must be
 /// made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_generate_text_fragment(
@@ -1971,7 +1960,6 @@ pub unsafe extern "C" fn rust_html_generate_text_fragment(
     host: &DocumentHost,
     read: &BegunRead,
     range: &RangeCell,
-    document_language: usize,
     fragment: *const u8,
     fragment_length: usize,
     has_fragment: bool,
@@ -1984,8 +1972,7 @@ pub unsafe extern "C" fn rust_html_generate_text_fragment(
     let document = unsafe { NodeRef::from_cell(document, &main_thread) };
     // SAFETY: Guaranteed by the caller.
     let current_fragment = has_fragment.then(|| unsafe { ak::slice_from_raw_parts(fragment, fragment_length) });
-    // SAFETY: Guaranteed by the caller.
-    let document_language = unsafe { language_of_raw(document_language) };
+    let document_language = document_language(document);
     let (start, end) = range_boundary_points(&main_thread, range);
     let selection = ((NodeRef::from(start.0), start.1), (NodeRef::from(end.0), end.1));
     let Some(new_fragment) = super::text_directive_generator::generate_text_fragment(

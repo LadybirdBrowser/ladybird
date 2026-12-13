@@ -119,27 +119,12 @@ Element const& element_from_ffi(Node const* element)
     return static_cast<Element const&>(*element);
 }
 
-CSS::SelectorFFI::FfiUtf16View utf16_view_to_ffi(Utf16View view)
-{
-    return {
-        .latin1 = view.has_latin1_storage() ? view.latin1_span().data() : nullptr,
-        .utf16 = view.has_latin1_storage() ? nullptr : reinterpret_cast<u16 const*>(view.utf16_span().data()),
-        .length = view.length_in_code_units(),
-    };
-}
-
 static_assert(sizeof(Utf16FlyString) == sizeof(uintptr_t));
 
 constexpr CSS::SelectorFFI::FfiDomSelectorCallbacks dom_selector_callbacks {
     .synchronize_style_attribute = [](Node const* element) { element_from_ffi(element).synchronize_all_attributes(); },
     .name_filter_bit = [](uintptr_t local_name) { return Element::name_filter_bit(Utf16FlyString::from_raw(local_name)); },
     .matches_state = [](Node const* element, u8 state) { return SelectorMatching::element_matches_state(element_from_ffi(element), pseudo_classes_by_state_fact[state]); },
-    .language = [](Node const* element) -> CSS::SelectorFFI::FfiUtf16View {
-        auto language = element_from_ffi(element).lang_view();
-        if (!language.has_value())
-            return {};
-        return utf16_view_to_ffi(*language);
-    },
     .directionality = [](Node const* element) -> size_t {
         auto const& directionality = element_from_ffi(element).directionality() == Element::Directionality::Rtl ? "rtl"_utf16_fly_string : "ltr"_utf16_fly_string;
         return directionality.raw_identity(); },

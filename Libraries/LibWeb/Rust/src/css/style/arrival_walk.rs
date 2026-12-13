@@ -26,6 +26,7 @@ use crate::css::declaration_block::prefetch;
 use crate::css::ffi_support::{FfiUtf16View, ascii_lowercase};
 use crate::dom::element_core::{ELEMENT_EXTRA_IN_TOP_LAYER, ELEMENT_INITIAL_STYLE_FEATURES_PENDING};
 use crate::dom::hooks::DIRECTIONALITY_RTL;
+use crate::dom::language;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::{
@@ -42,14 +43,8 @@ use crate::render_state::{ArenaChange, BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Drops the language each element of `elements` has cached, and where `publishes`, marks the elements the
-    /// focus-within chain holds on and answers the element the hover is on or inside of, or null.
-    fn web_css_begin_subtree_arrivals(
-        document: &NodeCell,
-        elements: *const NodeRef,
-        count: usize,
-        publishes: bool,
-    ) -> *const NodeCell;
+    /// Marks the elements the focus-within chain holds on and answers the element the hover is on or inside of, or null.
+    fn web_css_begin_subtree_arrivals(document: &NodeCell) -> *const NodeCell;
     /// Gives `node`, an element or text node, the style node identity `style_node`, or none where it is zero, and
     /// answers an element's `SIZE_CONTAINER_*` facts.
     fn web_css_set_style_node_id(node: &NodeCell, style_node: u32) -> u8;
@@ -58,7 +53,7 @@ unsafe extern "C" {
     fn web_css_element_arrival_facts(
         element: &NodeCell,
         asks: u8,
-        facts: &mut FfiElementArrivalFacts<'_>,
+        facts: &mut FfiElementArrivalFacts,
         push_custom_state: unsafe extern "C" fn(context: *mut c_void, raw: usize),
         context: *mut c_void,
     );
@@ -68,13 +63,11 @@ unsafe extern "C" {
     /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
     fn web_css_publish_dom_paint_facts_of_arrivals(document: &NodeCell, nodes: *const NodeRef, count: usize);
     /// Marks each of `roots` for the layout tree build, then where `publishes`, takes the marks off the focus-within
-    /// chain and drops the languages cached up from each of `asked`, and where `took_in`, has the highlights updated.
+    /// chain, and where `took_in`, has the highlights updated.
     fn web_css_finish_subtree_arrivals(
         document: &NodeCell,
         roots: *const NodeRef,
         root_count: usize,
-        asked: *const NodeRef,
-        asked_count: usize,
         publishes: bool,
         took_in: bool,
     );
@@ -87,27 +80,21 @@ pub const ARRIVAL_ASKS_NEEDS_PREPARATION_ONLY: u8 = 1 << 0;
 pub const ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES: u8 = 1 << 1;
 pub const ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED: u8 = 1 << 2;
 pub const ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED: u8 = 1 << 3;
-pub const ARRIVAL_ASKS_PARENT_LANGUAGE: u8 = 1 << 4;
-pub const ARRIVAL_ASKS_OWN_LANGUAGE: u8 = 1 << 5;
 
 pub const ARRIVAL_ANSWERS_NEEDS_PREPARATION: u16 = 1 << 0;
 pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 1;
 pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 2;
 pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 3;
-pub const ARRIVAL_ANSWERS_PARENT_LANGUAGE: u16 = 1 << 7;
-pub const ARRIVAL_ANSWERS_OWN_LANGUAGE: u16 = 1 << 8;
 
 pub const BESIDE_ROW_HINTS: u8 = 1 << 0;
 pub const BESIDE_ROW_REPLACED_CONTENT: u8 = 1 << 1;
 pub const BESIDE_ROW_PARTS_AND_INLINE_STYLE: u8 = 1 << 2;
 
-/// The facts of an arriving element that C++ answers. A language is read only where the answers say it is present.
+/// The facts of an arriving element that C++ answers.
 #[repr(C)]
 #[derive(Default)]
-pub struct FfiElementArrivalFacts<'a> {
+pub struct FfiElementArrivalFacts {
     pub states: u64,
-    pub parent_language: FfiUtf16View<'a>,
-    pub own_language: FfiUtf16View<'a>,
     pub associated_pseudo_kind_plus_one: u8,
     pub answers: u16,
 }
@@ -448,7 +435,7 @@ fn intern_ascii(host: &DocumentHost, text: &str) -> StyleAtomID {
 
 /// OPTIMIZATION: Elements arrive in tree order, and most of them have the language of the one before, which the engine
 ///               was given the tag of already, unless the atom was reclaimed since.
-fn intern_language_atom(host: &DocumentHost, text: FfiUtf16View<'_>) -> StyleAtomID {
+pub(super) fn intern_language_atom(host: &DocumentHost, text: FfiUtf16View<'_>) -> StyleAtomID {
     let generation = host_atoms::atom_generation(host);
     let memo = &host.engine_memo().initial_features;
     {
@@ -469,7 +456,7 @@ fn intern_language_atom(host: &DocumentHost, text: FfiUtf16View<'_>) -> StyleAto
     let name = ak::Utf16FlyString::from_utf16(&lowercase);
     // SAFETY: The name is live for the call.
     let atom = unsafe { host_atoms::intern(host, name.raw_identity()) };
-    host_atoms::style_engine_set_element_language(host, 0, atom.0, text);
+    host_atoms::set_element_language(host, 0, atom.0, text);
     *memo.last_language.borrow_mut() = (units, atom, generation);
     atom
 }
@@ -504,11 +491,10 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
     }
 
-    /// Marks the focus-within chain and finds the hover, once the arriving elements dropped their cached languages.
-    fn begin(&mut self, arriving: &[NodeRef]) {
-        // SAFETY: The document is live, and the caller roots the elements.
-        let hovered =
-            unsafe { web_css_begin_subtree_arrivals(self.document.cell(), arriving.as_ptr(), arriving.len(), true) };
+    /// Marks the focus-within chain and finds the hover.
+    fn begin(&mut self) {
+        // SAFETY: The document is live.
+        let hovered = unsafe { web_css_begin_subtree_arrivals(self.document.cell()) };
         // SAFETY: The document holds the hovered node.
         self.hovered_element =
             core::ptr::NonNull::new(hovered.cast_mut()).map(|cell| unsafe { NodeRef::from_cell_unchecked(cell) });
@@ -545,6 +531,19 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
     fn published(&mut self, element: NodeRef, inherited: Inherited) {
         self.ancestors.push(element);
         self.inherited.push(inherited);
+    }
+
+    /// NB: A tag read now may not be final, as an XML parser sets attributes after insertion, so none is left cached.
+    fn drop_languages_read(&self, main_thread: &mut MainThread<'_>) {
+        for index in 0..self.asked_their_language.len() {
+            language::invalidate_inclusive_ancestors(main_thread, self.asked_their_language.get(index));
+        }
+    }
+
+    fn language_atom(&self, main_thread: &MainThread<'_>, element: NodeRef) -> StyleAtomID {
+        language::language(main_thread, element).map_or(StyleAtomID(0), |language| {
+            intern_language_atom(self.host, FfiUtf16View::from_units(language.units()))
+        })
     }
 
     fn directionality_atom(&self, directionality: u8) -> StyleAtomID {
@@ -608,12 +607,6 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if self.host.known_selectors_test_validity() == Some(false) {
             asks |= ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED;
         }
-        if asks_parent {
-            asks |= ARRIVAL_ASKS_PARENT_LANGUAGE;
-        }
-        if parent_or_host.is_none() || has_own_language {
-            asks |= ARRIVAL_ASKS_OWN_LANGUAGE;
-        }
         let custom_states_before = self.custom_states.len();
         let mut facts = FfiElementArrivalFacts::default();
         let mut context = (self.host, &mut self.custom_states);
@@ -629,13 +622,19 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         }
         let custom_state_count = self.custom_states.len() - custom_states_before;
 
-        if asks_parent {
+        // NB: The tag is computed afresh. One cached where the element used to be says nothing about where it arrives, as
+        //     a subtree that moves while detached is never reached by the walk a `lang` change runs.
+        let parent_language_atom = asks_parent.then(|| {
             let parent = parent_or_host.expect("a parent to ask");
-            let language_atom = if facts.answers & ARRIVAL_ANSWERS_PARENT_LANGUAGE != 0 {
-                intern_language_atom(self.host, facts.parent_language)
-            } else {
-                StyleAtomID(0)
-            };
+            language::invalidate(main_thread, parent);
+            self.language_atom(main_thread, parent)
+        });
+        let own_language_atom = (parent_or_host.is_none() || has_own_language).then(|| {
+            language::invalidate(main_thread, element);
+            self.language_atom(main_thread, element)
+        });
+        if let Some(language_atom) = parent_language_atom {
+            let parent = parent_or_host.expect("a parent to ask");
             self.asked_their_language.push(parent);
             let directionality = directionality::directionality(main_thread, parent);
             self.published(
@@ -652,11 +651,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             Some(inherited) if !has_own_language => inherited.language_atom,
             _ => {
                 self.asked_their_language.push(element);
-                if facts.answers & ARRIVAL_ANSWERS_OWN_LANGUAGE != 0 {
-                    intern_language_atom(self.host, facts.own_language)
-                } else {
-                    StyleAtomID(0)
-                }
+                own_language_atom.unwrap_or_default()
             }
         };
         let has_own_directionality = element_facts::has_own_directionality(main_thread, element) || has_dir_attribute;
@@ -940,25 +935,19 @@ pub(super) fn record_subtree_arrivals(
                     children_wait,
                     publication.as_mut(),
                 );
-                let (asked_nodes, asked_count) = match &publication {
-                    Some(publication) => (
-                        publication.asked_their_language.as_slice().as_ptr(),
-                        publication.asked_their_language.len(),
-                    ),
-                    None => (core::ptr::null(), 0),
-                };
                 let finished_roots = if took_in_roots { roots.as_slice() } else { &[] };
-                // SAFETY: The document is live, and the lists root the nodes.
+                // SAFETY: The document is live, and the list roots the nodes.
                 unsafe {
                     web_css_finish_subtree_arrivals(
                         document.cell(),
                         finished_roots.as_ptr(),
                         finished_roots.len(),
-                        asked_nodes,
-                        asked_count,
                         publishes,
                         true,
                     );
+                }
+                if let Some(publication) = &publication {
+                    publication.drop_languages_read(main_thread);
                 }
             });
         });
@@ -1006,17 +995,16 @@ fn record_subtree_arrivals_with(
                         element_count,
                     } = collected;
 
-                    match publication.as_deref_mut() {
-                        Some(publication) => publication.begin(arrival_list.as_slice()),
-                        // SAFETY: The document is live, and the list roots the nodes.
-                        None => unsafe {
-                            web_css_begin_subtree_arrivals(
-                                document.cell(),
-                                arrival_list.as_slice().as_ptr(),
-                                arrival_list.len(),
-                                false,
-                            );
-                        },
+                    // NB: An arrival reads its language through its parent, which may arrive after it, and whose
+                    //     answer an earlier read left cached from where the subtree stood.
+                    for index in 0..arrival_list.len() {
+                        let node = arrival_list.get(index);
+                        if node.is_element() {
+                            language::invalidate(main_thread, node);
+                        }
+                    }
+                    if let Some(publication) = publication.as_deref_mut() {
+                        publication.begin();
                     }
 
                     if !texts.is_empty() {
@@ -1187,7 +1175,7 @@ fn publish_pending_element_features(
         with_rooted_nodes(main_thread, |main_thread, asked| {
             with_rooted_nodes(main_thread, |main_thread, block| {
                 let mut publication = ElementPublication::new(host, document, ancestors, asked, block);
-                publication.begin(&[]);
+                publication.begin();
                 let style_nodes = &host.engine_memo().style_nodes;
                 for (index, &node) in nodes.iter().enumerate() {
                     prefetch_publication_ahead(index, nodes.len(), |index| style_nodes.node(nodes[index]));
@@ -1210,18 +1198,11 @@ fn publish_pending_element_features(
                     }
                 }
                 publication.finish_block(main_thread);
-                // SAFETY: The document is live, and the list roots the nodes.
+                // SAFETY: The document is live.
                 unsafe {
-                    web_css_finish_subtree_arrivals(
-                        document.cell(),
-                        core::ptr::null(),
-                        0,
-                        publication.asked_their_language.as_slice().as_ptr(),
-                        publication.asked_their_language.len(),
-                        true,
-                        false,
-                    );
+                    web_css_finish_subtree_arrivals(document.cell(), core::ptr::null(), 0, true, false);
                 }
+                publication.drop_languages_read(main_thread);
             });
         });
     });

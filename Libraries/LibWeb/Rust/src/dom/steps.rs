@@ -67,6 +67,8 @@ use super::prefix::CONTENT_EDITABLE_STATE_INHERIT;
 use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_BDI;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
+use crate::html::directionality::has_auto_directionality;
+use crate::stage::MainThread;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
 /// that are no element, document, DocumentFragment or Attr.
@@ -255,6 +257,23 @@ pub(super) fn connecting_text_insertion_steps_do_nothing(node: NodeRef, facts: &
 #[inline(always)]
 fn is_attribute_read_by_connecting_element(attribute: &Attribute) -> bool {
     attribute.name().parts().local_name_facts() & LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT != 0
+}
+
+/// Has the document of `node`, which has just connected, note that an element with auto directionality was connected
+/// where it is one.
+pub(super) fn note_connected_auto_directionality(main_thread: &MainThread<'_>, node: NodeRef) {
+    let Some(core) = node.element_core() else {
+        return;
+    };
+    // OPTIMIZATION: Only a bdi element or an element with a dir attribute can have auto directionality.
+    if core.qualified_name().parts().local_name_facts() & LOCAL_NAME_IS_BDI == 0
+        && !core.attributes().iter().any(is_attribute_read_by_connecting_element)
+    {
+        return;
+    }
+    if has_auto_directionality(main_thread, node) {
+        node.document_core().set_has_element_with_auto_directionality();
+    }
 }
 
 /// Whether the insertion steps with `node`, which is in a subtree that has just connected and whose insertion steps the

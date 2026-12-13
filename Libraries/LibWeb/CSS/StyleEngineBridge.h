@@ -90,14 +90,6 @@ u32 style_engine_style_trace_size(DocumentHost const*, BegunRead const*, StyleNo
 u64 style_engine_style_trace_entry(DocumentHost const*, BegunRead const*, StyleNodeID root, u32 index);
 }
 
-// A view of the code units of a string, Latin-1 or UTF-16 as it stores them, which the engine copies if it keeps them.
-inline FfiUtf16View ffi_utf16_view(Utf16View view)
-{
-    if (view.has_latin1_storage())
-        return { .latin1 = view.latin1_span().data(), .utf16 = nullptr, .length = view.length_in_code_units() };
-    return { .latin1 = nullptr, .utf16 = reinterpret_cast<u16 const*>(view.utf16_span().data()), .length = view.length_in_code_units() };
-}
-
 }
 
 namespace Web::CSS {
@@ -203,7 +195,6 @@ public:
 
     // A name both a selector and the DOM produce as text, with no interned identity on either side:
     // a language subtag and a `:dir()` keyword. Matched ASCII case-insensitively.
-    StyleAtomID intern_text_atom(Utf16View);
 
     // The namespace an element of an HTML document is an HTML element in, or none in any other document. It changes
     // only with the document's kind, so only a change goes to the engine.

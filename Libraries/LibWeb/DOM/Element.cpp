@@ -39,7 +39,6 @@
 #include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
 #include <LibWeb/CSS/Invalidation/CustomElementInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/MainEffects.h>
 #include <LibWeb/CSS/Parser/Parser.h>
@@ -2273,8 +2272,6 @@ void Element::inserted()
         // OPTIMIZATION: An HTMLElement is always in the HTML namespace, which its class tells without its name.
         if (!is_html_element() && (namespace_uri() == Namespace::MathML || namespace_uri() == Namespace::SVG))
             document().set_needs_mathml_and_svg_user_agent_style_sheets();
-        if (has_auto_directionality())
-            document().set_has_element_with_auto_directionality();
         if (id().has_value())
             document().element_with_id_was_added({}, *this);
         if (m_has_name)
@@ -4467,24 +4464,10 @@ void Element::store_scroll_offset(Badge<HTML::LocalNavigable>, Optional<CSS::Pse
     Layout::publish_element_scroll_offset(*this);
 }
 
-Optional<Element::Dir> Element::dir() const
-{
-    auto const* rare_data = element_rare_data();
-    return rare_data ? rare_data->dir : Optional<Dir> {};
-}
-
 // https://html.spec.whatwg.org/multipage/dom.html#translation-mode
 Element::TranslationMode Element::translation_mode() const
 {
     return RustFFI::rust_html_translation_mode(this);
-}
-
-bool Element::has_auto_directionality() const
-{
-    // OPTIMIZATION: The dir attribute state is in the rare data, which is looked up once.
-    if (auto dir = this->dir(); dir.has_value())
-        return dir == Dir::Auto;
-    return local_name() == HTML::TagNames::bdi;
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-directionality
@@ -4526,7 +4509,7 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     //         is, and the style engine is told a language moved by being told, not by asking.
     if (namespace_.has_value()) {
         if (namespace_ == Namespace::XML && local_name == HTML::AttributeNames::lang)
-            CSS::Invalidation::invalidate_style_after_language_change(*this);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::Language);
         return;
     }
 
@@ -4638,29 +4621,11 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
             return;
         }
         set_inline_style_declarations_from_text(*value, true);
-    } else if (local_name == HTML::AttributeNames::dir || local_name == HTML::AttributeNames::lang) {
-        bool const is_dir = local_name == HTML::AttributeNames::dir;
-        if (is_dir) {
-            // https://html.spec.whatwg.org/multipage/dom.html#attr-dir
-            Optional<Dir> dir;
-            if (value_or_empty.equals_ignoring_ascii_case(u"ltr"sv))
-                dir = Dir::Ltr;
-            else if (value_or_empty.equals_ignoring_ascii_case(u"rtl"sv))
-                dir = Dir::Rtl;
-            else if (value_or_empty.equals_ignoring_ascii_case(u"auto"sv))
-                dir = Dir::Auto;
-
-            if (dir.has_value())
-                ensure_element_rare_data().dir = dir;
-            else if (auto* rare_data = element_rare_data())
-                rare_data->dir = {};
-            if (is_connected() && has_auto_directionality())
-                document().set_has_element_with_auto_directionality();
-        }
-        if (is_dir)
-            CSS::Invalidation::invalidate_style_after_directionality_change(*this);
-        else
-            CSS::Invalidation::invalidate_style_after_language_change(*this);
+    } else if (local_name == HTML::AttributeNames::dir) {
+        // NB: libweb_rust reads the state of the dir attribute from its value, see Rust/src/html/directionality.rs.
+        CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::DirAttribute);
+    } else if (local_name == HTML::AttributeNames::lang) {
+        CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::Language);
     } else if (local_name == HTML::AttributeNames::part) {
         if (auto* rare_data = element_rare_data(); rare_data && rare_data->part_list)
             rare_data->part_list->associated_attribute_changed();
@@ -4763,83 +4728,11 @@ Utf16String Element::advisory_information() const
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#the-lang-and-xml:lang-attributes
+// NB: libweb_rust works out the language, see Rust/src/dom/language.rs.
 Optional<Utf16String> Element::lang() const
 {
-    auto determine_lang_attribute = [&]() -> Utf16String {
-        // 1. If the node is an element that has a lang attribute in the XML namespace set
-        //      Use the value of that attribute.
-        auto maybe_xml_lang = get_attribute_ns(Namespace::XML, HTML::AttributeNames::lang);
-        if (maybe_xml_lang.has_value())
-            return maybe_xml_lang.release_value();
-
-        // 2. If the node is an HTML element or an element in the SVG namespace, and it has a lang in no namespace attribute set
-        //      Use the value of that attribute.
-        if (is_html_element() || namespace_uri() == Namespace::SVG) {
-            auto maybe_lang = get_attribute(HTML::AttributeNames::lang);
-            if (maybe_lang.has_value())
-                return maybe_lang.release_value();
-        }
-
-        // 3. If the node's parent is a shadow root
-        //      Use the language of that shadow root's host.
-        if (auto* parent = this->parent(); parent && parent->is_shadow_root()) {
-            if (auto language = static_cast<ShadowRoot const&>(*parent).host()->lang(); language.has_value())
-                return language.release_value();
-            return {};
-        }
-
-        // 4. If the node's parent element is not null
-        //      Use the language of that parent element.
-        if (auto parent = parent_element()) {
-            if (auto language = parent->lang(); language.has_value())
-                return language.release_value();
-            return {};
-        }
-
-        // 5. Otherwise
-        //      - If there is a pragma-set default language set, then that is the language of the node.
-        if (auto language = document().pragma_set_default_language(); language.has_value())
-            return language.release_value();
-
-        //      - If there is no pragma-set default language set, then language information from a higher-level protocol (such as HTTP),
-        if (auto language = document().http_content_language(); language.has_value())
-            return language.release_value();
-
-        //        if any, must be used as the final fallback language instead.
-        //      - In the absence of any such language information, and in cases where the higher-level protocol reports multiple languages,
-        //        the language of the node is unknown, and the corresponding language tag is the empty string.
-        // Default locale sounds like a reasonable fallback here.
-        return {};
-    };
-
-    if (!m_lang_value.has_value())
-        m_lang_value = determine_lang_attribute();
-
-    // If the resulting value is the empty string, then it must be interpreted as meaning that the language of the node is explicitly unknown.
-    if (m_lang_value->is_empty())
-        return {};
-
-    return m_lang_value;
-}
-
-Optional<Utf16View> Element::lang_view() const
-{
-    if (!m_lang_value.has_value())
-        (void)lang();
-    if (m_lang_value->is_empty())
-        return {};
-    return m_lang_value->utf16_view();
-}
-
-void Element::invalidate_lang_value()
-{
-    m_lang_value.clear();
-}
-
-void Element::invalidate_lang_value_of_inclusive_ancestors()
-{
-    for (auto* element = this; element && element->m_lang_value.has_value(); element = element->parent_or_shadow_host_element())
-        element->invalidate_lang_value();
+    auto language = RustFFI::rust_dom_element_language(this);
+    return language ? Optional<Utf16String> { Utf16String::from_raw(language) } : OptionalNone {};
 }
 
 // https://drafts.csswg.org/css-images-4/#element-not-rendered

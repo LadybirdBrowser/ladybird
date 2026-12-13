@@ -671,8 +671,6 @@ pub struct ElementStepHooks {
     pub set_referrer_policy_from_meta_content: unsafe extern "C" fn(document: RawNodeRef, content: usize),
     /// See [`run_shared_declarative_refresh_steps`].
     pub run_shared_declarative_refresh_steps: unsafe extern "C" fn(meta_element: RawNodeRef, input: usize),
-    /// See [`set_pragma_set_default_language`].
-    pub set_pragma_set_default_language: unsafe extern "C" fn(document: RawNodeRef, candidate: usize),
     /// See [`enforce_meta_content_security_policy`].
     pub enforce_meta_content_security_policy: unsafe extern "C" fn(document: RawNodeRef, input: usize),
     /// See [`first_base_elements_changed`].
@@ -1452,8 +1450,6 @@ pub enum TextControlStep {
     /// select event at the target where the flag says so, ends typing coalescence in the editing history, schedules a
     /// selectionchange event, and repaints the target.
     SelectionWasChanged,
-    /// Restyles the target, whose directionality may have changed with its relevant value.
-    InvalidateStyleAfterDirectionalityChange,
     /// Focuses the target without scrolling it into view.
     FocusWithoutScrolling,
     /// Tells the page that the user interacted with the target, a field with the "webauthn" autofill token, which
@@ -3697,21 +3693,6 @@ pub(crate) fn run_shared_declarative_refresh_steps(
     }
 }
 
-/// Sets the pragma-set default language of `document` to `candidate`, which changes the language of the elements
-/// that take it.
-/// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn set_pragma_set_default_language(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    candidate: &ak::Utf16String,
-) {
-    // SAFETY: The callback is called on the main thread with a live document and a live string.
-    unsafe { (hooks(main_thread).element_steps.set_pragma_set_default_language)(document, candidate.raw_identity()) }
-}
-
 /// Steps 3 to 5 of the Content security policy state of a meta element, whose content attribute's value is `input`,
 /// which enforce the policy it gives on `document`.
 /// https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy
@@ -4940,13 +4921,6 @@ pub(crate) fn accessible_name_elements(
     }
 }
 
-/// The dir attribute states of an element, which C++ keeps, see [`DirectionalityStep::DirAttributeState`].
-/// https://html.spec.whatwg.org/multipage/dom.html#the-dir-attribute
-pub const DIR_STATE_UNDEFINED: u8 = 0;
-pub const DIR_STATE_LTR: u8 = 1;
-pub const DIR_STATE_RTL: u8 = 2;
-pub const DIR_STATE_AUTO: u8 = 3;
-
 /// A directionality, numbered as C++'s DOM::Element::Directionality numbers them, or null.
 /// https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 pub const DIRECTIONALITY_LTR: u8 = 0;
@@ -4957,8 +4931,6 @@ pub const DIRECTIONALITY_NULL: u8 = 2;
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DirectionalityStep {
-    /// The state of the dir attribute of the element, a DIR_STATE_*.
-    DirAttributeState,
     /// The auto directionality of the element, an auto-directionality form-associated element, which its value gives,
     /// a DIRECTIONALITY_*.
     /// https://html.spec.whatwg.org/multipage/dom.html#auto-directionality

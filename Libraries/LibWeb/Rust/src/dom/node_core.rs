@@ -20,6 +20,7 @@ use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
 use super::strings::FlyStringField;
+use super::strings::OptionalStringField;
 use super::strings::StringField;
 use super::trace::WrappableMember;
 use super::weak_cells::WeakCellRegistryField;
@@ -641,6 +642,11 @@ pub struct DocumentCore {
     parser_generation: Cell<u64>,
     /// The HTML parser associated with the document, or null.
     parser: HtmlParserMember,
+    /// https://html.spec.whatwg.org/multipage/semantics.html#pragma-set-default-language
+    pragma_set_default_language: OptionalStringField,
+    /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
+    /// it creates the document.
+    http_content_language: OptionalStringField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -697,7 +703,23 @@ impl DocumentCore {
             loading_flags: Cell::new(0),
             parser_generation: Cell::new(0),
             parser: HtmlParserMember::null(),
+            pragma_set_default_language: OptionalStringField::none(),
+            http_content_language: OptionalStringField::none(),
         }
+    }
+
+    /// Sets the pragma-set default language of the document to `language`.
+    pub(crate) fn set_pragma_set_default_language(&self, language: ak::Utf16String) {
+        // SAFETY: The field holds a live AK::Optional<AK::Utf16String>, whose code units nothing borrows across a write.
+        drop(unsafe { self.pragma_set_default_language.replace(Some(language)) });
+    }
+
+    /// The language of a node none of whose ancestors says one: the pragma-set default language, or else the language
+    /// of the higher-level protocol, if either is set.
+    pub(crate) fn default_language(&self) -> Option<&StringField> {
+        self.pragma_set_default_language
+            .get()
+            .or_else(|| self.http_content_language.get())
     }
 
     /// The heap the document was allocated in.
@@ -912,8 +934,15 @@ impl DocumentCore {
     /// Whether an element with auto directionality has ever been connected in the document, see
     /// DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY.
     #[inline(always)]
-    pub(super) fn has_element_with_auto_directionality(&self) -> bool {
+    pub(crate) fn has_element_with_auto_directionality(&self) -> bool {
         self.style_flags.get() & DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY != 0
+    }
+
+    /// Notes that an element with auto directionality was connected in the document.
+    #[inline(always)]
+    pub(crate) fn set_has_element_with_auto_directionality(&self) {
+        self.style_flags
+            .set(self.style_flags.get() | DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY);
     }
 
     /// Whether a connecting node that waits to arrive with its parent element needs no arrival of its own recorded: the

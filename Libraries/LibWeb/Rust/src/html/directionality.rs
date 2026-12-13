@@ -7,6 +7,7 @@
 //! The directionality of elements.
 //! https://html.spec.whatwg.org/multipage/dom.html#the-directionality
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_EMAIL;
 use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
@@ -18,10 +19,6 @@ use crate::dom::element_core::INPUT_TYPE_STATE_TELEPHONE;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::element_core::INPUT_TYPE_STATE_URL;
 use crate::dom::hooks;
-use crate::dom::hooks::DIR_STATE_AUTO;
-use crate::dom::hooks::DIR_STATE_LTR;
-use crate::dom::hooks::DIR_STATE_RTL;
-use crate::dom::hooks::DIR_STATE_UNDEFINED;
 use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::DIRECTIONALITY_NULL;
 use crate::dom::hooks::DIRECTIONALITY_RTL;
@@ -34,6 +31,8 @@ use crate::dom::slots;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::input_state::type_state;
 use crate::html::option::next_in_subtree_skipping_children;
+use crate::html::presentational_hints::attribute_in_no_namespace;
+use crate::html::presentational_hints::equals_ignoring_case;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -45,13 +44,34 @@ fn from_raw(directionality: u8) -> Option<Directionality> {
     (directionality != DIRECTIONALITY_NULL).then_some(directionality)
 }
 
-fn dir_state(main_thread: &mut MainThread<'_>, element: NodeRef) -> u8 {
-    hooks::directionality_step(main_thread, element, DirectionalityStep::DirAttributeState)
+/// The dir attribute states of an element.
+/// https://html.spec.whatwg.org/multipage/dom.html#the-dir-attribute
+const DIR_STATE_UNDEFINED: u8 = 0;
+const DIR_STATE_LTR: u8 = 1;
+const DIR_STATE_RTL: u8 = 2;
+const DIR_STATE_AUTO: u8 = 3;
+
+/// The state of the dir attribute in no namespace of `element`.
+/// https://html.spec.whatwg.org/multipage/dom.html#attr-dir
+fn dir_state(main_thread: &MainThread<'_>, element: NodeRef) -> u8 {
+    let Some(value) = attribute_in_no_namespace(as_element(main_thread, element), "dir") else {
+        return DIR_STATE_UNDEFINED;
+    };
+    let value = value.units();
+    if equals_ignoring_case(value, "ltr") {
+        DIR_STATE_LTR
+    } else if equals_ignoring_case(value, "rtl") {
+        DIR_STATE_RTL
+    } else if equals_ignoring_case(value, "auto") {
+        DIR_STATE_AUTO
+    } else {
+        DIR_STATE_UNDEFINED
+    }
 }
 
 /// Whether `element` is a bdi element whose dir attribute is in the undefined state, or its dir attribute is in the
 /// auto state, as DOM::Element::has_auto_directionality() has it.
-fn has_auto_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
+pub(crate) fn has_auto_directionality(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
     let dir = dir_state(main_thread, element);
     dir == DIR_STATE_AUTO
         || (dir == DIR_STATE_UNDEFINED

@@ -29,7 +29,6 @@
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LinkInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/PresentationalHint.h>
@@ -947,11 +946,11 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
     //     character data node left and joined, before this, see Rust/src/dom/move_node.rs.
     if (auto* moved_element = as_if<Element>(*this)) {
         CSS::StyleEngineFFI::style_engine_record_element_moved(moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
-    } else if (is<Text>(*this)) {
+    } else if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
         if (auto* old_parent_element = as_if<Element>(old_parent); old_parent_element && old_parent_element->is_connected())
-            CSS::Invalidation::invalidate_style_after_text_change_under(*old_parent_element);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(old_parent_element, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
         if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element != &old_parent)
-            CSS::Invalidation::invalidate_style_after_text_change_under(*new_parent_element);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(new_parent_element, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
     }
     if (is_connected()) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
@@ -1472,9 +1471,9 @@ void Node::inserted()
         // a root that connects only when this walk reaches it, so no subtree arrival covered it.
         if (element->style_node_id() == 0 && !arrival_is_recorded())
             CSS::StyleEngineFFI::style_engine_record_node_connected(element);
-        if (is<HTML::HTMLSlotElement>(*element)) {
+        if (is<HTML::HTMLSlotElement>(*element) && document().has_element_with_auto_directionality()) {
             if (auto parent = element->parent_element())
-                CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
+                CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent.ptr(), CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
         }
     } else if (auto* shadow_root = as_if<ShadowRoot>(*this)) {
         // The root gave up its place in the style tree when it disconnected, and the insertion steps
@@ -1493,7 +1492,7 @@ void Node::inserted()
         // OPTIMIZATION: The call does nothing in a document that has never connected an element with auto
         //               directionality, which most are, so that is checked before the call.
         if (text && document().has_element_with_auto_directionality())
-            CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
     }
 
     // Inertness, editability and the wheel handler state are all inherited, so a node that arrives somewhere new
@@ -1518,8 +1517,10 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
     // publish, because what a direction resolves to cannot be stated without walking the text.
     // NB: The removal of a slot invalidates the same, and a Text node is never a slot.
     if (is<Text>(*this) || is<HTML::HTMLSlotElement>(*this)) {
-        if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected())
-            CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
+        // NB: The node may have been adopted into another document during the removal, so the flag is read from the
+        //     document of its old parent.
+        if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected() && parent->document().has_element_with_auto_directionality())
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
     }
 
     set_is_connected(false);
@@ -2802,7 +2803,7 @@ public:
 
         if (steps & RustFFI::SLOT_CHANGE_INVALIDATE) {
             slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
-            CSS::Invalidation::invalidate_style_after_slot_assignment_change(slot_element);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(&slot_element, CSS::StyleEngineFFI::LanguageInputChange::SlotAssignment);
         }
 
         // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a
@@ -3155,20 +3156,6 @@ public:
             return directionality.has_value() ? to_underlying(*directionality) : RustFFI::DIRECTIONALITY_NULL;
         };
         switch (step) {
-        case RustFFI::DirectionalityStep::DirAttributeState: {
-            auto dir = as<Element>(*node).dir();
-            if (!dir.has_value())
-                return RustFFI::DIR_STATE_UNDEFINED;
-            switch (*dir) {
-            case Element::Dir::Ltr:
-                return RustFFI::DIR_STATE_LTR;
-            case Element::Dir::Rtl:
-                return RustFFI::DIR_STATE_RTL;
-            case Element::Dir::Auto:
-                return RustFFI::DIR_STATE_AUTO;
-            }
-            VERIFY_NOT_REACHED();
-        }
         case RustFFI::DirectionalityStep::ValueDirectionality: {
             // https://html.spec.whatwg.org/multipage/dom.html#auto-directionality
             auto const& value = as<HTML::FormAssociatedElement>(*node).form_value();
@@ -3206,14 +3193,6 @@ public:
         auto input = Utf16String::from_raw(raw_input);
         auto& element = as<HTML::HTMLMetaElement>(*meta_element);
         element.document().shared_declarative_refresh_steps(input, &element);
-    }
-
-    static void set_pragma_set_default_language(Node* document_node, size_t raw_candidate)
-    {
-        auto& document = as<Document>(*document_node);
-        // 9. Set the pragma-set default language to candidate.
-        document.set_pragma_set_default_language(Utf16String::from_raw(raw_candidate));
-        CSS::Invalidation::invalidate_style_after_language_change(*document.document_element());
     }
 
     // https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy
@@ -4556,7 +4535,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
         .run_shared_declarative_refresh_steps = RustDOMHooks::run_shared_declarative_refresh_steps,
-        .set_pragma_set_default_language = RustDOMHooks::set_pragma_set_default_language,
         .enforce_meta_content_security_policy = RustDOMHooks::enforce_meta_content_security_policy,
         .first_base_elements_changed = RustDOMHooks::first_base_elements_changed,
         .encoding_parse_and_serialize_url = RustDOMHooks::encoding_parse_and_serialize_url,

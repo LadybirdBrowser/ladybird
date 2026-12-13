@@ -193,6 +193,13 @@ impl<'a> FfiUtf16View<'a> {
         }
     }
 
+    pub(crate) fn from_units(units: ak::Utf16StringUnits<'a>) -> Self {
+        match units {
+            ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units) => Self::from_latin1(units),
+            ak::Utf16StringUnits::Utf16(units) => Self::from_utf16(units),
+        }
+    }
+
     pub(crate) fn from_input(input: TokenizerInput<'a>) -> Self {
         match input {
             TokenizerInput::Latin1(units) => Self::from_latin1(units),

@@ -11,6 +11,8 @@ use ak::Utf16StringUnits;
 use super::presentational_hints::attribute;
 use super::presentational_hints::attribute_in_no_namespace;
 use super::presentational_hints::equals_ignoring_case;
+use crate::css::style::language_inputs;
+use crate::dom::cssom_view::document_element;
 use crate::dom::element::as_element;
 use crate::dom::hooks;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -234,7 +236,10 @@ pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, inserted_node: N
             };
 
             // 9. Set the pragma-set default language to candidate.
-            hooks::set_pragma_set_default_language(main_thread, inserted_node.document(), &candidate);
+            let document = inserted_node.document();
+            document.document_core().set_pragma_set_default_language(candidate);
+            let document_element = document_element(document).expect("the meta element is in the document tree");
+            language_inputs::invalidate_style_after_language_change(main_thread, document_element);
         }
         HttpEquivAttributeState::ContentSecurityPolicy => {
             // https://html.spec.whatwg.org/multipage/semantics.html#attr-meta-http-equiv-content-security-policy

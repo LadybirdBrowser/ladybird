@@ -31,7 +31,6 @@
 //! | ElementPrefix | animation_subtree_style_generation | DOM::Element::m_animation_subtree_style_generation, a u64 | the animation bookkeeping in Rust |
 //! | ElementPrefix | style_flags | DOM::Element's one-bit flags, from m_is_being_activated to m_style_attribute_awaits_content_security_policy_check | flags Rust reads, in the core |
 //! | ElementPrefix | inline_style | DOM::Element::m_inline_style, a GC::Member<CSS::CSSStyleProperties> | the GC API crate |
-//! | ElementPrefix | lang_value | DOM::Element::m_lang_value, an Optional<Utf16String> | the lang value in the core |
 //!
 //! Each level starts after all of the level above it, padding included, which is where #[repr(C)] places a nested
 //! struct's successor, and where every C++ ABI places the members of a derived class. The Itanium ABI could also place
@@ -67,6 +66,7 @@ use super::node_core::NodePointer;
 use super::node_core::NodeType;
 use super::node_core::TreeVersions;
 use super::slots::ShadowRootCore;
+use super::strings::OptionalStringField;
 use crate::css::style::pipeline::Record;
 
 /// The prefix `P` of the object whose cell starts at `cell`, read for `'a`.
@@ -390,6 +390,8 @@ pub struct ElementPrefix {
     /// HTML_ELEMENT_STATE_* masks. Only an HTML element reads or writes it.
     pub(super) html_element_state: Cell<u8>,
     inline_style: OpaqueCxx<u32, 1>,
+    /// DOM::Element::m_lang_value, the cached language of the element, which C++ destroys, and only Rust reads and
+    /// writes, see language.rs.
     lang_value: OpaqueCxx<u64, 1>,
 }
 
@@ -541,6 +543,13 @@ impl ElementPrefix {
                 && self.inline_style.holds([0])
                 && self.lang_value.holds([0])
         }
+    }
+
+    /// The cached language of the element.
+    #[inline(always)]
+    pub(super) fn lang_value(&self) -> &OptionalStringField {
+        // SAFETY: The slot holds an AK::Optional<AK::Utf16String>, whose layout an OptionalStringField has.
+        unsafe { &*core::ptr::from_ref(&self.lang_value).cast::<OptionalStringField>() }
     }
 
     /// The record DOM::Element::m_installed_style, a CSS::InstalledStyle, holds a reference to, or none while it holds
@@ -853,7 +862,7 @@ const _: () = assert!(
 );
 const _: () = assert!(size_of::<ShadowRootPrefix>() == 168 && offset_of!(ShadowRootPrefix, core) == 120);
 const _: () = assert!(
-    size_of::<DocumentPrefix>() == 312
+    size_of::<DocumentPrefix>() == 328
         && offset_of!(DocumentPrefix, tree_versions) == 96
         && offset_of!(DocumentPrefix, core) == 112
 );

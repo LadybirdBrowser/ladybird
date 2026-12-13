@@ -10,7 +10,6 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/EditingHostManager.h>
 #include <LibWeb/DOM/Event.h>
@@ -281,9 +280,6 @@ void FormAssociatedTextControlElement::run_text_control_step(DOM::RustFFI::TextC
             DOM::RustFFI::rust_editing_history_selection_changed(&html_element.document());
 
         selection_was_changed(source);
-        return;
-    case DOM::RustFFI::TextControlStep::InvalidateStyleAfterDirectionalityChange:
-        CSS::Invalidation::invalidate_style_after_directionality_change(html_element);
         return;
     case DOM::RustFFI::TextControlStep::FocusWithoutScrolling:
         html_element.focus({ .prevent_scroll = true });
