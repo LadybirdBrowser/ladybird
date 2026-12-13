@@ -78,17 +78,8 @@ void ShadowRoot::adopted_from(Document& old_document)
     // them to the new identities. Attaching a sheet names even a disconnected root, so the old
     // document's node table may still hold it.
     CSS::StyleEngineFFI::style_engine_unregister_style_node(old_document.style_computer().style_engine().host(), style_node_id().value());
-    set_style_node_id(0);
+    m_core.style_node_id = 0;
     set_style_engine_tree_scope(0);
-}
-
-void ShadowRoot::set_style_node_id(CSS::StyleNodeID style_node_id)
-{
-    m_core.style_node_id = style_node_id;
-    // The layout arena keys layout tree update marks by identity alone, so one handed to this root holds none, whatever
-    // the node that held it before left behind.
-    if (auto* arena = document().layout_node_arena_if_created(); arena && style_node_id != 0)
-        Layout::RustFFI::render_state_clear_layout_tree_update_marks(arena->host(), style_node_id.value());
 }
 
 // https://fullscreen.spec.whatwg.org/#dom-document-fullscreenelement

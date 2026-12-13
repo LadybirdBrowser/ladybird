@@ -127,14 +127,6 @@ static StyleNodeID identity_of_shadow_root(DOM::ShadowRoot& shadow_root, StyleEn
     return StyleNodeID { StyleEngineFFI::style_engine_identify_shadow_root(style_engine.host(), &shadow_root) };
 }
 
-// A child taking its place in a shadow root's DOM child sequence needs the root's identity, since the sequence is named
-// by the root. A root that has none yet is named here rather than leaving the child linked under nothing.
-static void ensure_dom_order_parent_identity(DOM::Node* parent, StyleEngine& style_engine)
-{
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(parent); shadow_root && shadow_root->style_node_id() == no_style_node)
-        (void)identity_of_shadow_root(*shadow_root, style_engine);
-}
-
 // The style scope a node belongs to.
 //
 // The document is scope zero. A shadow root's scope is numbered once and kept for as long as the
@@ -146,21 +138,6 @@ static TreeScopeID tree_scope_of(DOM::Node& document_or_shadow_root)
     if (!is<DOM::ShadowRoot>(document_or_shadow_root))
         return document_tree_scope;
     return TreeScopeID { StyleEngineFFI::style_engine_tree_scope_of(document_or_shadow_root.document().style_computer().style_engine().host(), &document_or_shadow_root) };
-}
-
-template<typename Callback>
-static void for_each_shadow_including_inclusive_descendant_with_scope(DOM::Node& node, TreeScopeID tree_scope, Callback& callback)
-{
-    callback(node, tree_scope);
-
-    if (auto* element = as_if<DOM::Element>(node); element && element->shadow_root()) {
-        auto& shadow_root = *element->shadow_root();
-        auto shadow_scope = tree_scope_of(shadow_root);
-        for_each_shadow_including_inclusive_descendant_with_scope(shadow_root, shadow_scope, callback);
-    }
-
-    for (auto* child = node.first_child(); child; child = child->next_sibling())
-        for_each_shadow_including_inclusive_descendant_with_scope(*child, tree_scope, callback);
 }
 
 TreeScopeID style_engine_tree_scope_for(DOM::Node& document_or_shadow_root)
@@ -703,9 +680,13 @@ DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const*
     return hovered_element_of(document.hovered_node());
 }
 
-u8 StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* element_node, u32 style_node)
+u8 StyleEngineFFI::web_css_set_style_node_id(DOM::Node const* node, u32 style_node)
 {
-    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
+    if (auto* text = as_if<DOM::Text>(*node)) {
+        const_cast<DOM::Text&>(*text).set_style_node_id(StyleNodeID { style_node });
+        return 0;
+    }
+    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
     element.set_style_node_id(StyleNodeID { style_node });
     u8 facts = 0;
     if (element.is_size_query_container())
@@ -713,6 +694,11 @@ u8 StyleEngineFFI::web_css_set_element_style_node_id(DOM::Node const* element_no
     if (element.style_depends_on_size_container_query())
         facts |= SIZE_CONTAINER_DEPENDENT;
     return facts;
+}
+
+DOM::Node const* StyleEngineFFI::web_css_hovered_element(DOM::Node const* document)
+{
+    return hovered_element_of(as<DOM::Document>(*document).hovered_node());
 }
 
 void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node, u8 asks, FfiElementArrivalFacts* facts, void (*push_custom_state)(void*, size_t), void* context)
@@ -850,18 +836,6 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
     document.set_needs_highlight_style_update(PseudoElement::SpellingError);
 }
 
-void record_node_moved_in_dom_order(DOM::Node& node, DOM::Node const& old_parent)
-{
-    auto* style_engine = style_engine_for(node);
-    auto identity = node.style_node_id();
-    if (!style_engine || identity == no_style_node)
-        return;
-    StyleEngineFFI::style_engine_unlink_style_node_from_dom_order(style_engine->host(), identity, old_parent.style_node_id());
-    ensure_dom_order_parent_identity(node.parent(), *style_engine);
-    GC::Ref<DOM::Node> nodes[] { node };
-    StyleEngineFFI::style_engine_link_nodes_in_dom_order(style_engine->host(), nodes);
-}
-
 void record_element_moved(DOM::Element& element, DOM::Node* old_parent, DOM::Element* old_previous_sibling, DOM::Element* old_next_sibling, DOM::Element* old_assigned_slot)
 {
     auto* style_engine = style_engine_for_identified(element);
@@ -970,39 +944,6 @@ void record_slot_assignment_changed(HTML::HTMLSlotElement& slot)
 void StyleEngineFFI::web_css_record_slot_assignment_changed(DOM::Node const* slot)
 {
     record_slot_assignment_changed(const_cast<HTML::HTMLSlotElement&>(as<HTML::HTMLSlotElement>(*slot)));
-}
-
-// `style_engine` is what style_engine_for() answers for the root of the subtree the element departs with, which it
-// answers for every node of that subtree, as they are all connected or all not.
-static void record_element_disconnecting(DOM::Element& element, StyleEngine* style_engine, StyleEngine::PreviousSiblings previous_siblings)
-{
-    if (!style_engine || element.style_node_id() == no_style_node)
-        return;
-    auto node = element.style_node_id();
-
-    // Removing a slot can leave its slottables with no replacement. Publish their departure while
-    // the slot still has an identity; assignment runs after the disconnect walk and cannot name the
-    // old slot by then. If another slot takes over, the ordinary assignment path publishes the
-    // subsequent arrival.
-    if (auto* slot = as_if<HTML::HTMLSlotElement>(element)) {
-        HTML::assign_slottables_if_needed(*slot);
-        for (auto const& slottable : HTML::assigned_nodes_internal(*slot)) {
-            auto* assigned_element = as_if<DOM::Element>(*slottable);
-            if (!assigned_element || assigned_element->style_node_id() == no_style_node)
-                continue;
-            identify_style_tree_parent_of(*assigned_element, *style_engine);
-            style_engine->record_element_relinked(*assigned_element, no_style_node, assigned_slot_identity_of(*assigned_element));
-        }
-    }
-
-    style_engine->cancel_deferred_element_initial_features(element);
-
-    identify_style_tree_parent_of(element, *style_engine);
-    style_engine->record_element_departure(element, previous_siblings, assigned_slot_identity_of(element));
-
-    // Dropping the identity is what makes a second removal a no-op rather than a double retirement.
-    StyleEngineFFI::style_engine_unregister_style_node(element.document().style_computer().style_engine().host(), node.value());
-    element.set_style_node_id(no_style_node);
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)
@@ -1233,158 +1174,6 @@ void record_element_declarations_changed(DOM::Element& element, ElementDeclarati
     // is built here, because the CSSOM object is the block; a hint is built by the cascade.
     if (kind == ElementDeclarationKind::InlineStyle)
         record_element_inline_style_properties(element);
-}
-
-void record_shadow_root_disconnecting(DOM::ShadowRoot& shadow_root)
-{
-    auto node = shadow_root.style_node_id();
-    if (node == no_style_node)
-        return;
-    if (auto* style_engine = style_engine_for(shadow_root))
-        style_engine->record_shadow_root_departure(shadow_root);
-    StyleEngineFFI::style_engine_unregister_style_node(shadow_root.document().style_computer().style_engine().host(), node.value());
-    shadow_root.set_style_node_id(no_style_node);
-}
-
-// `walk` calls the function it is given with each shadow-including inclusive descendant of `root`, in shadow-including
-// tree order, having numbered the scope of each shadow tree it enters, given the scope of `root`'s tree.
-// `root_previous_siblings` tells whether the previous siblings of `root` still stand in the engine's tree.
-template<typename Walk>
-static void record_subtree_disconnecting_in_walk(DOM::Node& root, StyleEngine::PreviousSiblings root_previous_siblings, Walk const& walk)
-{
-    auto* style_engine = style_engine_for(root);
-    // A hovered element that leaves the document takes the engine's hover off it, until it arrives again.
-    if (auto const* hovered = style_engine ? hovered_element_of(root.document().hovered_node()) : nullptr; hovered && root.is_shadow_including_inclusive_ancestor_of(*hovered))
-        style_engine->record_hover({});
-    // Only the root leaves a child sequence that stays in the tree. Every node below it leaves with the sequence it
-    // belongs to.
-    // A shadow root holds no place in a child sequence.
-    if (auto identity = root.style_node_id(); style_engine && identity != no_style_node && !root.is_shadow_root())
-        StyleEngineFFI::style_engine_unlink_style_node_from_dom_order(style_engine->host(), identity, root.parent() ? root.parent()->style_node_id() : no_style_node);
-    // NB: The walk numbers the scope of each shadow tree it enters, which the engine reads from the shadow root as an
-    //     element in that tree departs.
-    auto root_tree_scope = tree_scope_of(root.root());
-    // OPTIMIZATION: Few subtrees hold a shadow root, so the vector that roots them is only made for one that does.
-    Optional<GC::RootVector<GC::Ref<DOM::ShadowRoot>>> shadow_roots;
-    Vector<StyleNodeID, 64> departing_texts;
-    auto disconnect_element = [&](DOM::Node& node, TreeScopeID) {
-        if (auto* element = as_if<DOM::Element>(node)) {
-            // Children that waited leave with the element, which takes them in again as a whole wherever it arrives.
-            element->set_child_style_arrivals_wait(false);
-            record_element_disconnecting(*element, style_engine, &node == &root ? root_previous_siblings : StyleEngine::PreviousSiblings::Departed);
-        } else if (auto* text = as_if<DOM::Text>(node)) {
-            // OPTIMIZATION: Text nodes are far more common than shadow roots, so they are asked for first.
-            if (style_engine && text->style_node_id() != no_style_node) {
-                departing_texts.append(text->style_node_id());
-                StyleEngineFFI::style_engine_unregister_style_node(text->document().style_computer().style_engine().host(), text->style_node_id().value());
-                text->set_style_node_id(no_style_node);
-            }
-        } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {
-            if (!shadow_roots.has_value())
-                shadow_roots.emplace();
-            shadow_roots->append(*shadow_root);
-        }
-    };
-    walk(root_tree_scope, disconnect_element);
-    if (!departing_texts.is_empty())
-        StyleEngineFFI::style_engine_retire_text_style_nodes(style_engine->host(), departing_texts.span());
-
-    // Only once no element still names a shadow root as its parent can the root give up its own
-    // identity.
-    if (shadow_roots.has_value()) {
-        for (auto const& shadow_root : *shadow_roots)
-            record_shadow_root_disconnecting(shadow_root);
-    }
-}
-
-void record_subtree_disconnecting(DOM::Node& root)
-{
-    record_subtree_disconnecting_in_walk(root, StyleEngine::PreviousSiblings::Arrived, [&](TreeScopeID root_tree_scope, auto& callback) {
-        for_each_shadow_including_inclusive_descendant_with_scope(root, root_tree_scope, callback);
-    });
-}
-
-// `shadow_including_inclusive_descendants` holds the shadow-including inclusive descendants of `root` in
-// shadow-including tree order.
-static void record_subtree_disconnecting_in_span(DOM::Node& root, StyleEngine::PreviousSiblings root_previous_siblings, ReadonlySpan<GC::Ref<DOM::Node>> shadow_including_inclusive_descendants)
-{
-    record_subtree_disconnecting_in_walk(root, root_previous_siblings, [&](TreeScopeID, auto& callback) {
-        for (auto node : shadow_including_inclusive_descendants) {
-            // NB: A shadow root comes right after its host, as the walk enters the shadow tree.
-            if (auto* shadow_root = as_if<DOM::ShadowRoot>(*node))
-                (void)tree_scope_of(*shadow_root);
-            callback(*node, document_tree_scope);
-        }
-    });
-}
-
-void record_subtree_disconnecting(DOM::Node& root, ReadonlySpan<GC::Ref<DOM::Node>> shadow_including_inclusive_descendants)
-{
-    record_subtree_disconnecting_in_span(root, StyleEngine::PreviousSiblings::Arrived, shadow_including_inclusive_descendants);
-}
-
-void record_first_children_disconnecting(DOM::Node& parent, ReadonlySpan<GC::Ref<DOM::Node>> shadow_including_inclusive_descendants)
-{
-    // A text child leaving can leave its parent empty, and `:empty` is about the parent. Every text child with text that
-    // leaves before the last one leaves that one behind, so only the departure of the last one of these children empties
-    // the parent, and only where no child after them has text.
-    // NB: The children after them are only looked at up to the first with text, so that removing many children in
-    //     several runs does not look at the same children again for every run.
-    auto* parent_element = as_if<DOM::Element>(parent);
-    DOM::Node const* last_child_with_text = nullptr;
-    DOM::Node const* last_child = nullptr;
-    if (parent_element) {
-        for (auto node : shadow_including_inclusive_descendants) {
-            if (node->parent() != &parent)
-                continue;
-            last_child = node.ptr();
-            if (auto const* text = as_if<DOM::Text>(*node); text && !text->data().is_empty())
-                last_child_with_text = text;
-        }
-    }
-    if (last_child_with_text) {
-        for (auto const* child = last_child->next_sibling(); child; child = child->next_sibling()) {
-            if (auto const* text = as_if<DOM::Text>(*child); text && !text->data().is_empty()) {
-                last_child_with_text = nullptr;
-                break;
-            }
-        }
-    }
-
-    // NB: Each child leaves as a subtree of its own, in tree order, as it does when the children are removed one at a
-    //     time. The nodes of a child's subtree are the run from the child up to the next child.
-    size_t start = 0;
-    while (start < shadow_including_inclusive_descendants.size()) {
-        auto& child = *shadow_including_inclusive_descendants[start];
-        VERIFY(child.parent() == &parent);
-        auto end = start + 1;
-        while (end < shadow_including_inclusive_descendants.size() && shadow_including_inclusive_descendants[end]->parent() != &parent)
-            ++end;
-
-        if (&child == last_child_with_text && style_engine_for_identified(*parent_element))
-            record_feature(*parent_element, StyleEngineFFI::FfiFeatureKind::Emptiness, 0, StyleEngineFFI::FfiFeatureValueKind::Present, 0);
-
-        // NB: Every previous sibling of the child has departed before it, so none is left to name, and scanning past
-        //     them would make removing many children quadratic.
-        record_subtree_disconnecting_in_span(child, StyleEngine::PreviousSiblings::Departed, shadow_including_inclusive_descendants.slice(start, end - start));
-        start = end;
-    }
-}
-
-void record_shadow_root_connected(DOM::ShadowRoot& shadow_root)
-{
-    auto* style_engine = style_engine_for(shadow_root);
-    if (!style_engine)
-        return;
-    // A host's shadow tree takes the place of its children in the flat tree, so children that waited below it arrive,
-    // as do those a host waits with: a shadow host cannot wait to arrive.
-    if (auto* host = shadow_root.host())
-        StyleEngineFFI::style_engine_record_shadow_host_connected(host);
-    // The root retakes its place here rather than when whatever next needs it happens to ask. A
-    // scope's root is how a sheet attached to that scope is bounded, and an empty shadow tree has no
-    // child whose relations would ask for it, so the scope would be left naming a node that has been
-    // given up.
-    (void)identity_of_shadow_root(shadow_root, *style_engine);
 }
 
 // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors

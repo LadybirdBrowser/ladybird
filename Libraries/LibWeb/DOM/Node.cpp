@@ -721,7 +721,7 @@ void Node::report_removal_to_style_engine(Node& parent)
 
     // NB: Recorded here rather than in removed_from(), because StyleEngine's tree delta carries
     //     the old relations and this is the last point at which they are still readable.
-    CSS::record_subtree_disconnecting(*this, nodes.span());
+    CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(this, nodes.data(), nodes.size());
 }
 
 void Node::update_layout_tree_for_removal(Node& parent)
@@ -791,7 +791,7 @@ static size_t report_removal_of_children(Node& parent)
             visit(*node);
     });
 
-    CSS::record_first_children_disconnecting(parent, nodes.span());
+    CSS::StyleEngineFFI::style_engine_record_first_children_disconnecting(&parent, nodes.data(), nodes.size());
     return child_count;
 }
 
@@ -951,7 +951,7 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
 // https://dom.spec.whatwg.org/#move
 void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
 {
-    CSS::record_node_moved_in_dom_order(*this, old_parent);
+    CSS::StyleEngineFFI::style_engine_record_node_moved_in_dom_order(this, &old_parent);
     if (auto* moved_element = as_if<Element>(*this)) {
         CSS::record_element_moved(*moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
     } else if (is<CharacterData>(*this)) {
@@ -1494,7 +1494,7 @@ void Node::inserted()
     } else if (auto* shadow_root = as_if<ShadowRoot>(*this)) {
         // The root gave up its place in the style tree when it disconnected, and the insertion steps
         // reach it after its host, so this is where it can retake it.
-        CSS::record_shadow_root_connected(*shadow_root);
+        CSS::StyleEngineFFI::style_engine_record_shadow_root_connected(shadow_root);
     } else if (auto* parent = as_if<Element>(parent_node())) {
         // A text or comment node connects no element, so no tree delta carries it. It still decides
         // whether its parent is empty, and `:empty` is about the parent.
