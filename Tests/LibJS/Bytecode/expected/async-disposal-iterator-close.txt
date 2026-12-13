@@ -17,7 +17,7 @@ block0:
   [  2b] End value:reg5
 
 
-disposeThenClose$99040804 async-disposal-iterator-close.js:2:22
+disposeThenClose$e2d7c413 async-disposal-iterator-close.js:2:22
   Registers: 16
   Blocks:    27
   Locals:    value~0, held~1
@@ -67,75 +67,74 @@ block7:
 block8:
   [  67] Mov dst:reg12, src:Int32(1)
   [  6a] Mov dst:reg13, src:Undefined
-  [  6d] Jump target:block9
 
 block9:
-  [  72] AsyncDisposeResourcesStep done:reg14, awaited_value:reg15, stack:reg9, completion_type:reg10, completion_value:reg11, await_completion_type:reg12, await_completion_value:reg13
-  [  7a] JumpIf condition:reg14, true_target:block12, false_target:block10
+  [  6d] AsyncDisposeResourcesStep done:reg14, awaited_value:reg15, stack:reg9, completion_type:reg10, completion_value:reg11, await_completion_type:reg12, await_completion_value:reg13
+  [  75] JumpTrue condition:reg14, target:block12
 
 block10:
-  [  84] Await continuation_label:block11, argument:reg15
+  [  7b] Await continuation_label:block11, argument:reg15
 
 block11:
-  [  8a] GetCompletionFields type_dst:reg12, value_dst:reg13, completion:reg0
-  [  8e] Jump target:block9
+  [  81] GetCompletionFields type_dst:reg12, value_dst:reg13, completion:reg0
+  [  85] Jump target:block9
 
 block12:
-  [  93] GetMethod dst:reg12, object:reg6, `return`
-  [  9a] JumpUndefined condition:reg12, true_target:block17, false_target:block13
+  [  8a] GetMethod dst:reg12, object:reg6, `return`
+  [  91] JumpUndefined condition:reg12, true_target:block17, false_target:block13
 
 block13:
-  [  a4] Call call_feedback:1, dst:reg13, callee:reg12, this_value:reg6
-  [  ab] Await continuation_label:block14, argument:reg13
+  [  9b] Call call_feedback:1, dst:reg13, callee:reg12, this_value:reg6
+  [  a2] Await continuation_label:block14, argument:reg13
 
 block14:
-  [  b1] GetCompletionFields type_dst:reg12, value_dst:reg13, completion:reg0
-  [  b5] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg12, rhs:1, true_target:block16, false_target:block15
+  [  a8] GetCompletionFields type_dst:reg12, value_dst:reg13, completion:reg0
+  [  ac] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg12, rhs:1, true_target:block16, false_target:block15
 
 block15:
-  [  c5] Throw src:reg13
+  [  bc] Throw src:reg13
 
 block16:
-  [  c7] ThrowIfNotObject src:reg13
+  [  be] ThrowIfNotObject src:reg13
 
 block17:
-  [  c9] Jump target:block26
+  [  c0] Jump target:block26
 
 block18:
-  [  ce] Catch value_feedback:1, dst:reg9
+  [  c5] Catch value_feedback:1, dst:reg9
 
 block19:
-  [  d2] GetMethod dst:reg10, object:reg6, `return`
-  [  d9] JumpUndefined condition:reg10, true_target:block25, false_target:block20
+  [  c9] GetMethod dst:reg10, object:reg6, `return`
+  [  d0] JumpUndefined condition:reg10, true_target:block25, false_target:block20
 
 block20:
-  [  e3] Call call_feedback:2, dst:reg11, callee:reg10, this_value:reg6
-  [  ea] Await continuation_label:block21, argument:reg11
+  [  da] Call call_feedback:2, dst:reg11, callee:reg10, this_value:reg6
+  [  e1] Await continuation_label:block21, argument:reg11
 
 block21:
-  [  f0] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
-  [  f4] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg10, rhs:1, true_target:block23, false_target:block22
+  [  e7] GetCompletionFields type_dst:reg10, value_dst:reg11, completion:reg0
+  [  eb] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg10, rhs:1, true_target:block23, false_target:block22
 
 block22:
-  [ 104] Throw src:reg11
+  [  fb] Throw src:reg11
 
 block23:
-  [ 106] Jump target:block25
+  [  fd] Jump target:block25
 
 block24:
-  [ 10b] Catch value_feedback:2, dst:reg10
+  [ 102] Catch value_feedback:2, dst:reg10
 
 block25:
-  [ 10f] Throw src:reg9
+  [ 106] Throw src:reg9
 
 block26:
-  [ 111] Yield value:Undefined
+  [ 108] Yield value:Undefined
 
 Exception handlers:
   [  49 ..   4e] => handler block18
   [  4e ..   60] => handler block7
-  [  60 ..   93] => handler block18
-  [  d2 ..  10b] => handler block24
+  [  60 ..   8a] => handler block18
+  [  c9 ..  102] => handler block24
 
 
 closeOnBreak$fcf88b83 async-disposal-iterator-close.js:9:22

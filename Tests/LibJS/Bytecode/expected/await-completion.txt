@@ -36,7 +36,7 @@ block3:
   [  20] Yield value:reg5
 
 
-disposeResource$0cdd667c await-completion.js:6:5
+disposeResource$dba7ad05 await-completion.js:6:5
   Registers: 12
   Blocks:    8
   Locals:    resource~0
@@ -62,21 +62,20 @@ block2:
 block3:
   [  1c] Mov dst:reg8, src:Int32(1)
   [  1f] Mov dst:reg9, src:Undefined
-  [  22] Jump target:block4
 
 block4:
-  [  27] AsyncDisposeResourcesStep done:reg10, awaited_value:reg11, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg8, await_completion_value:reg9
-  [  2f] JumpIf condition:reg10, true_target:block7, false_target:block5
+  [  22] AsyncDisposeResourcesStep done:reg10, awaited_value:reg11, stack:reg5, completion_type:reg6, completion_value:reg7, await_completion_type:reg8, await_completion_value:reg9
+  [  2a] JumpTrue condition:reg10, target:block7
 
 block5:
-  [  39] Await continuation_label:block6, argument:reg11
+  [  30] Await continuation_label:block6, argument:reg11
 
 block6:
-  [  3f] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
-  [  43] Jump target:block4
+  [  36] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
+  [  3a] Jump target:block4
 
 block7:
-  [  48] Yield value:Undefined
+  [  3f] Yield value:Undefined
 
 Exception handlers:
   [   3 ..   15] => handler block2
