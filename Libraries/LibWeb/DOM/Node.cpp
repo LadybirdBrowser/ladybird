@@ -1116,7 +1116,7 @@ void Node::recompute_editable_subtree_flags_and_repaint()
         // Whether an element is an editing host is one of the facts a layout row is built with, which the style
         // mirror holds for the tree build. Only contenteditable and designMode move it, and both reach here.
         if (auto* element = as_if<Element>(node))
-            CSS::record_element_construction_facts(*element);
+            CSS::StyleEngineFFI::style_engine_record_element_facts(element, CSS::StyleEngineFFI::ELEMENT_FACTS_CONSTRUCTION);
         node.publish_dom_paint_facts();
         // The build stamps the boxes with these, and contenteditable and designMode move them without a rebuild. A
         // node's stamps can flip even where its own editable-subtree flag did not, so every node's are marked.
@@ -3573,11 +3573,9 @@ public:
     {
         switch (step) {
         case RustFFI::TopLayerStep::RenderedInTopLayerChanged: {
-            // NB: The top layer is one of the few element facts the tree build reads that moves during the element's
-            //     lifetime, so the style mirror is told here rather than where the element arrives.
+            // NB: libweb_rust has told the style mirror of the move before this, see Rust/src/dom/top_layer.rs.
             auto& element = as<Element>(*node);
             auto rendered_in_top_layer = element.rendered_in_top_layer();
-            CSS::record_element_adjustment_facts(element);
             // NB: Changing the top layer boundary moves ancestor state even when focus and the pointer stay put.
             CSS::Invalidation::invalidate_style_after_subtree_place_changed(element, element.flat_tree_parent());
             if (element.is_being_activated()) {

@@ -16,6 +16,7 @@ use super::arrivals;
 use super::boundary::{self, StyleChange};
 use super::bridge::FfiElementArrival;
 use super::dom_inputs::{self, ArrivingText, ElementArrivalRow};
+use super::element_facts;
 use super::engine_calls::EngineWrite;
 use super::host_atoms;
 use super::index::StyleAtomID;
@@ -88,15 +89,11 @@ pub const ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED: u8 = 1 << 2;
 pub const ARRIVAL_ASKS_VALIDITY_IS_KNOWN_UNTESTED: u8 = 1 << 3;
 pub const ARRIVAL_ASKS_PARENT_LANGUAGE: u8 = 1 << 4;
 pub const ARRIVAL_ASKS_OWN_LANGUAGE: u8 = 1 << 5;
-pub const ARRIVAL_ASKS_IS_IN_USER_AGENT_SHADOW_TREE: u8 = 1 << 6;
 
 pub const ARRIVAL_ANSWERS_NEEDS_PREPARATION: u16 = 1 << 0;
 pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 1;
 pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 2;
 pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 3;
-pub const ARRIVAL_ANSWERS_HEADING: u16 = 1 << 4;
-pub const ARRIVAL_ANSWERS_REPLACED_CONTENT: u16 = 1 << 5;
-pub const ARRIVAL_ANSWERS_OWN_DIRECTIONALITY: u16 = 1 << 6;
 pub const ARRIVAL_ANSWERS_PARENT_LANGUAGE: u16 = 1 << 7;
 pub const ARRIVAL_ANSWERS_OWN_LANGUAGE: u16 = 1 << 8;
 
@@ -111,8 +108,6 @@ pub struct FfiElementArrivalFacts<'a> {
     pub states: u64,
     pub parent_language: FfiUtf16View<'a>,
     pub own_language: FfiUtf16View<'a>,
-    pub open_adjustment_facts: u32,
-    pub open_construction_facts: u32,
     pub associated_pseudo_kind_plus_one: u8,
     pub answers: u16,
 }
@@ -619,9 +614,6 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if parent_or_host.is_none() || has_own_language {
             asks |= ARRIVAL_ASKS_OWN_LANGUAGE;
         }
-        if is_in_user_agent_shadow_tree {
-            asks |= ARRIVAL_ASKS_IS_IN_USER_AGENT_SHADOW_TREE;
-        }
         let custom_states_before = self.custom_states.len();
         let mut facts = FfiElementArrivalFacts::default();
         let mut context = (self.host, &mut self.custom_states);
@@ -667,7 +659,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 }
             }
         };
-        let has_own_directionality = facts.answers & ARRIVAL_ANSWERS_OWN_DIRECTIONALITY != 0 || has_dir_attribute;
+        let has_own_directionality = element_facts::has_own_directionality(main_thread, element) || has_dir_attribute;
         let own_directionality = if has_own_directionality {
             directionality::directionality_unless_from_parent(main_thread, element)
         } else {
@@ -686,7 +678,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
             },
         );
 
-        let heading_level = if facts.answers & ARRIVAL_ANSWERS_HEADING != 0 {
+        let heading_level = if element_facts::is_heading(element) {
             html_element::computed_heading_level(main_thread, element).min(255) as u8
         } else {
             0
@@ -696,6 +688,10 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         } else {
             crate::dom::element_steps::element_box_kind(main_thread, element)
         };
+        let adjustment_facts = kind.adjustment_facts
+            | element_facts::open_style_adjustment_facts(main_thread, element, facts.associated_pseudo_kind_plus_one);
+        let construction_facts = kind.construction_facts
+            | element_facts::open_construction_facts(main_thread, element, is_in_user_agent_shadow_tree);
 
         let mut beside_row = 0;
         if facts.answers & ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT != 0
@@ -703,7 +699,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         {
             beside_row |= BESIDE_ROW_HINTS;
         }
-        if facts.answers & ARRIVAL_ANSWERS_REPLACED_CONTENT != 0 {
+        if element_facts::has_replaced_content(element) {
             beside_row |= BESIDE_ROW_REPLACED_CONTENT;
         }
         if facts.answers & ARRIVAL_ANSWERS_HAS_INLINE_STYLE != 0
@@ -724,8 +720,8 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 is_slot: kind.is_slot,
                 associated_pseudo_kind_plus_one: facts.associated_pseudo_kind_plus_one,
                 box_kind,
-                adjustment_facts: kind.adjustment_facts | facts.open_adjustment_facts,
-                construction_facts: kind.construction_facts | facts.open_construction_facts,
+                adjustment_facts,
+                construction_facts,
             },
             unique_node_id: arriving.map_or(0, |(unique_node_id, _)| unique_node_id),
             assigned_slot: arriving.map_or(0, |(_, assigned_slot)| assigned_slot),

@@ -30,7 +30,7 @@ void SVGGraphicsElement::attribute_changed(Utf16FlyString const& name, Optional<
 
     // NB: Whether the conditional processing attributes evaluate to true decides whether the element has a box.
     if (!namespace_.has_value() && (name == AttributeNames::requiredExtensions || name == AttributeNames::systemLanguage)) {
-        CSS::record_element_box_kind(*this);
+        CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
         set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
     }
 }

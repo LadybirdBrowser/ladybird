@@ -151,6 +151,21 @@ fn text_input_parts<'a>(input: NodeRef) -> Option<&'a TextInputParts> {
     allocation_at(input, HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET).map(|parts| unsafe { parts.cast().as_ref() })
 }
 
+/// Whether `element` is the inner text element of the input that hosts its root, a user agent shadow root.
+pub(crate) fn is_inner_editor_of_text_input(element: NodeRef) -> bool {
+    let root = element.root();
+    if !root.is_shadow_root() || !root.is_user_agent_internal_shadow_root() {
+        return false;
+    }
+    let Some(input) = root
+        .host()
+        .filter(|host| host.class_id().is_a(NodeClassId::HTMLInputElement))
+    else {
+        return false;
+    };
+    text_input_parts(input).and_then(|parts| part(&parts.inner_text_element)) == Some(element)
+}
+
 fn ensure_text_input_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a TextInputParts {
     if text_input_parts(input).is_none() {
         hooks::input_step(main_thread, input, InputStep::EnsureTextInputParts, false);

@@ -44,7 +44,7 @@ static CSS::InstalledStyle declared_only_style(Layout::BegunRead const& read, CS
     return CSS::InstalledStyle::adopt(CSS::StyleEngineFFI::style_engine_declared_only_record(
         style_computer.style_engine().host(),
         &read, document.style_node_id().value(),
-        CSS::element_box_type_adjustment_facts(element),
+        CSS::StyleEngineFFI::style_engine_element_box_type_adjustment_facts(&element),
         CSS::StyleEngineFFI::FfiElementDeclarationKind::SvgPresentationAttribute,
         declarations.data(),
         declarations.size(),

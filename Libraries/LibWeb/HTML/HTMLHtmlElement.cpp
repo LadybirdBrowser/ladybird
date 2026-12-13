@@ -32,7 +32,7 @@ void HTMLHtmlElement::publish_body_construction_facts()
         if (!is<HTMLBodyElement>(*child) && !is<HTMLFrameSetElement>(*child))
             continue;
         auto& element = as<DOM::Element>(*child);
-        CSS::record_element_construction_facts(element);
+        CSS::StyleEngineFFI::style_engine_record_element_facts(&element, CSS::StyleEngineFFI::ELEMENT_FACTS_CONSTRUCTION);
         // The box of an element that starts or stops being the document's body is built again.
         if (!element.has_layout_box())
             continue;
