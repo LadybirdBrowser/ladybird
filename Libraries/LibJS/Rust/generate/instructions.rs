@@ -15,8 +15,6 @@ use flapc::metadata::Specialization;
 use flapc::metadata::SpecializationConstraint;
 use flapc::metadata::SpecializedInstruction;
 use flapc::metadata::SpecializedParameterBinding;
-use flapc::metadata::compute_layouts;
-use flapc::metadata::field_type_info;
 use flapc::rust_bytecode::ArrayFields;
 use flapc::rust_bytecode::InstructionSet;
 use flapc::rust_bytecode::count_field_name;
@@ -244,34 +242,10 @@ fn generate_specialization_selector(
     Ok(())
 }
 
-fn generate_array_bounds(
-    w: &mut impl Write,
-    op: &InstructionDefinition,
-    layouts: &std::collections::HashMap<String, flapc::metadata::OpLayout>,
-) -> Result<(), Box<dyn std::error::Error>> {
-    let layout = layouts.get(&op.name).expect("layout missing for op");
-    for f in &op.fields {
-        if !f.is_array {
-            continue;
-        }
-        let rname = rust_field_name(&f.name);
-        let count_name = rust_field_name(count_field_name(op, f));
-        let offset = layout.field_offsets.get(&f.name).expect("array offset missing");
-        let elem_size = field_type_info(&f.ty).size;
-        writeln!(w, "            let {rname}_offset = at + {offset};")?;
-        writeln!(w, "            let {rname}_count = {count_name} as usize;")?;
-        let length = scaled(&format!("{rname}_count"), elem_size);
-        writeln!(w, "            let {rname}_end = {rname}_offset + {length};")?;
-    }
-    Ok(())
-}
-
 fn generate_instruction_dump_from_bytes(
     mut w: impl Write,
     ops: &[InstructionDefinition],
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let layouts = compute_layouts(ops);
-
     writeln!(w, "#[cfg(not(test))]")?;
     writeln!(w, "#[allow(unused_variables)]")?;
     writeln!(
@@ -283,107 +257,61 @@ fn generate_instruction_dump_from_bytes(
     for (i, op) in ops.iter().enumerate() {
         writeln!(w, "        {i} => {{")?;
         generate_field_reads(&mut w, op, READER)?;
-        generate_array_bounds(&mut w, op, &layouts)?;
         writeln!(w, "            dumper.begin_instruction(\"{}\");", op.name)?;
 
-        let arrays: Vec<&Field> = op.fields.iter().filter(|f| f.is_array).collect();
-        let mut array_to_count = std::collections::HashMap::new();
-        let mut count_fields = std::collections::HashSet::new();
-        for af in arrays {
-            let count_field_name = count_field_name(op, af);
-            count_fields.insert(count_field_name);
-            array_to_count.insert(af.name.clone(), rust_field_name(count_field_name));
-        }
-
-        for f in &op.fields {
-            if f.name == "m_length" || f.name == "m_cache" {
+        for (index, f) in op.fields.iter().enumerate() {
+            if f.name == "m_length"
+                || f.name == "m_cache"
+                || op.array.as_ref().is_some_and(|array| array.count_field_index == index)
+            {
                 continue;
             }
 
             let ty = f.ty.trim();
-            let label = rust_field_name(&f.name);
             let rname = rust_field_name(&f.name);
-
             if f.is_array {
-                let count_name = array_to_count.get(&f.name).expect("array count missing");
-                match ty {
-                    "Operand" => {
-                        writeln!(w, "            if {count_name} != 0 {{")?;
-                        writeln!(w, "                dumper.append_piece(|dumper| {{")?;
-                        writeln!(
-                            w,
-                            "                    dumper.append_operand_list(\"{label}\", bytes, {rname}_offset, {rname}_count);"
-                        )?;
-                        writeln!(w, "                }});")?;
-                        writeln!(w, "            }}")?;
-                    }
-                    "Optional<Operand>" => {
-                        writeln!(w, "            if {count_name} != 0 {{")?;
-                        writeln!(w, "                dumper.append_piece(|dumper| {{")?;
-                        writeln!(
-                            w,
-                            "                    dumper.append_optional_operand_list(\"{label}\", bytes, {rname}_offset, {rname}_count);"
-                        )?;
-                        writeln!(w, "                }});")?;
-                        writeln!(w, "            }}")?;
-                    }
-                    "Value" => {
-                        writeln!(w, "            if {count_name} != 0 {{")?;
-                        writeln!(w, "                dumper.append_piece(|dumper| {{")?;
-                        writeln!(
-                            w,
-                            "                    dumper.append_value_list(\"{label}\", bytes, {rname}_offset, {rname}_count);"
-                        )?;
-                        writeln!(w, "                }});")?;
-                        writeln!(w, "            }}")?;
-                    }
-                    "Label" => {
-                        writeln!(w, "            if {count_name} != 0 {{")?;
-                        writeln!(w, "                dumper.append_piece(|dumper| {{")?;
-                        writeln!(
-                            w,
-                            "                    dumper.append_label_list(\"{label}\", bytes, {rname}_offset, {rname}_count);"
-                        )?;
-                        writeln!(w, "                }});")?;
-                        writeln!(w, "            }}")?;
-                    }
-                    "Optional<Label>" => {
-                        writeln!(w, "            if {count_name} != 0 {{")?;
-                        writeln!(w, "                dumper.append_piece(|dumper| {{")?;
-                        writeln!(
-                            w,
-                            "                    dumper.append_optional_label_list(\"{label}\", bytes, {rname}_offset, {rname}_count);"
-                        )?;
-                        writeln!(w, "                }});")?;
-                        writeln!(w, "            }}")?;
-                    }
-                    _ => {}
-                }
+                let array = op.array.as_ref().expect("Flap validates the trailing array");
+                let count = rust_field_name(&op.fields[array.count_field_index].name);
+                let offset = array.offset;
+                let printer = match ty {
+                    "Operand" => "append_operand_list",
+                    "Optional<Operand>" => "append_optional_operand_list",
+                    "Value" => "append_value_list",
+                    "Label" => "append_label_list",
+                    "Optional<Label>" => "append_optional_label_list",
+                    _ => continue,
+                };
+                writeln!(w, "            if {count} != 0 {{")?;
+                writeln!(
+                    w,
+                    "                dumper.append_piece(|dumper| dumper.{printer}(\"{rname}\", bytes, at + {offset}, {count} as usize));"
+                )?;
+                writeln!(w, "            }}")?;
                 continue;
             }
 
             match ty {
                 "Operand" => writeln!(
                     w,
-                    "            dumper.append_piece(|dumper| dumper.append_operand(\"{label}\", {rname}));"
+                    "            dumper.append_piece(|dumper| dumper.append_operand(\"{rname}\", {rname}));"
                 )?,
                 "Optional<Operand>" => {
                     writeln!(w, "            if let Some({rname}) = {rname} {{")?;
                     writeln!(
                         w,
-                        "                dumper.append_piece(|dumper| dumper.append_operand(\"{label}\", {rname}));"
+                        "                dumper.append_piece(|dumper| dumper.append_operand(\"{rname}\", {rname}));"
                     )?;
                     writeln!(w, "            }}")?;
                 }
                 "Label" => writeln!(
                     w,
-                    "            dumper.append_piece(|dumper| dumper.append_label(\"{label}\", {rname}.0));"
+                    "            dumper.append_piece(|dumper| dumper.append_label(\"{rname}\", {rname}.0));"
                 )?,
                 "Optional<Label>" => {
                     writeln!(w, "            if let Some({rname}) = {rname} {{")?;
                     writeln!(
                         w,
-                        "                dumper.append_piece(|dumper| dumper.append_label(\"{label}\", {rname}.0));"
+                        "                dumper.append_piece(|dumper| dumper.append_label(\"{rname}\", {rname}.0));"
                     )?;
                     writeln!(w, "            }}")?;
                 }
@@ -457,11 +385,11 @@ fn generate_instruction_dump_from_bytes(
                 }
                 "bool" => writeln!(
                     w,
-                    "            dumper.append_piece(|dumper| dumper.append_bool(\"{label}\", {rname}));"
+                    "            dumper.append_piece(|dumper| dumper.append_bool(\"{rname}\", {rname}));"
                 )?,
                 "PutKind" => writeln!(
                     w,
-                    "            dumper.append_piece(|dumper| dumper.append_put_kind(\"{label}\", {rname}));"
+                    "            dumper.append_piece(|dumper| dumper.append_put_kind(\"{rname}\", {rname}));"
                 )?,
                 "ArithFeedbackIndex"
                 | "ValueFeedbackIndex"
@@ -473,23 +401,19 @@ fn generate_instruction_dump_from_bytes(
                 | "EnvironmentCoordinateCacheIndex"
                 | "ObjectShapeCacheIndex" => writeln!(
                     w,
-                    "            dumper.append_piece(|dumper| dumper.append_number(\"{label}\", {rname}));"
+                    "            dumper.append_piece(|dumper| dumper.append_number(\"{rname}\", {rname}));"
                 )?,
                 _ if rname == "shared_function_data_index" => {
                     writeln!(
                         w,
-                        "            dumper.append_piece(|dumper| dumper.append_number(\"{label}\", {rname}));"
+                        "            dumper.append_piece(|dumper| dumper.append_number(\"{rname}\", {rname}));"
                     )?;
                     writeln!(w, "            dumper.append_function_name({rname});")?;
                 }
-                _ if (ty == "i32" || ty == "u32" || ty == "u64" || ty == "u8" || ty == "u16")
-                    && !count_fields.contains(f.name.as_str()) =>
-                {
-                    writeln!(
-                        w,
-                        "            dumper.append_piece(|dumper| dumper.append_number(\"{label}\", {rname}));"
-                    )?;
-                }
+                "i32" | "u32" | "u64" | "u8" | "u16" => writeln!(
+                    w,
+                    "            dumper.append_piece(|dumper| dumper.append_number(\"{rname}\", {rname}));"
+                )?,
                 _ => {}
             }
         }
