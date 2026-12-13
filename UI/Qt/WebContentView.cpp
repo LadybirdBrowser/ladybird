@@ -343,6 +343,14 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     m_accessibility_manager->on_live_region_changed = [](auto text, auto live_value) {
         Ladybird::post_accessibility_announcement(text, live_value);
     };
+#elif defined(Q_OS_WIN)
+    m_accessibility_manager->on_live_region_changed = [this](auto text, auto live_value) {
+        if (text.is_empty() || !isVisible())
+            return;
+        QAccessibleAnnouncementEvent event(this, qstring_from_ak_string(text));
+        event.setPoliteness(live_value == "assertive"sv ? QAccessible::AnnouncementPoliteness::Assertive : QAccessible::AnnouncementPoliteness::Polite);
+        QAccessible::updateAccessibility(&event);
+    };
 #endif
 
     on_ready_to_paint = [this]() {
