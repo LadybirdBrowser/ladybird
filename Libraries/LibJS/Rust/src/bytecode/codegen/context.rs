@@ -11,8 +11,6 @@ use std::cell::Cell;
 use std::mem::ManuallyDrop;
 use std::sync::Arc;
 
-use ak::Utf16FlyString;
-
 use crate::ast::FunctionKind;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
@@ -21,8 +19,6 @@ use crate::bytecode::constant::WellKnownSymbolKind;
 use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::executable_data::ExecutableCacheCounts;
 use crate::bytecode::executable_data::PendingClassBlueprint;
-use crate::bytecode::instruction::Instruction;
-use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
@@ -44,8 +40,6 @@ const MAXIMUM_SPARE_BYTECODE_SIZE: usize = 64 * 1024;
 /// Feedback slot indices are encoded as u16. Sites beyond the last index share
 /// it, which only merges their feedback.
 const MAX_FEEDBACK_SLOT_COUNT: u32 = u16::MAX as u32 + 1;
-
-const ENVIRONMENT_MODE_LEXICAL: u8 = libjs_abi::EnvironmentMode::Lexical as u8;
 
 /// Everything of a compile that has memory of its own, which stays around for the next compile on the thread. It resets
 /// by clearing and by moving on to a new generation, never by allocating anew.
@@ -311,35 +305,6 @@ impl<'t> Generator<'t> {
 
     // --- Instruction emission ---
 
-    /// Keep coordinate scopes in lockstep with the actual declarative environment shape. Most bindings are created
-    /// explicitly, while CreateArguments can implicitly create an `arguments` binding.
-    #[cold]
-    pub(super) fn note_environment_change(&mut self, instruction: &Instruction) {
-        match instruction {
-            Instruction::CreateVariable { identifier, mode, .. } => {
-                let name = self.context.names.identifier_fly_string(self.tree, *identifier);
-                if *mode == ENVIRONMENT_MODE_LEXICAL {
-                    self.record_environment_binding(name);
-                } else {
-                    self.record_variable_environment_binding(name);
-                }
-            }
-            Instruction::CreateMutableBinding { identifier, .. }
-            | Instruction::CreateImmutableBinding { identifier, .. } => {
-                let name = self.context.names.identifier_fly_string(self.tree, *identifier);
-                self.record_environment_binding(name);
-            }
-            Instruction::CreateArguments { dst: None, .. } => {
-                self.record_environment_binding(Utf16FlyString::from_utf8("arguments"));
-            }
-            Instruction::CreateArguments { .. } | Instruction::GetLexicalEnvironment { .. } => {}
-            _ => assert!(
-                self.creates_environment,
-                "scope analysis missed an environment of this code"
-            ),
-        }
-    }
-
     /// Emit a Mov instruction (optimized away if src == dst).
     #[inline(always)]
     pub(super) fn emit_mov(&mut self, dst: Operand, src: Operand) {
@@ -387,21 +352,4 @@ impl<'t> Generator<'t> {
         }
         self.context.initialized_locals[index] = true;
     }
-}
-
-/// Whether an instruction changes which environments there are, or which bindings they have.
-#[inline(always)]
-pub(super) const fn changes_environment_state(opcode: OpCode) -> bool {
-    matches!(
-        opcode,
-        OpCode::CreateVariable
-            | OpCode::CreateMutableBinding
-            | OpCode::CreateImmutableBinding
-            | OpCode::CreateArguments
-            | OpCode::CreateLexicalEnvironment
-            | OpCode::CreateVariableEnvironment
-            | OpCode::EnterObjectEnvironment
-            | OpCode::SetLexicalEnvironment
-            | OpCode::GetLexicalEnvironment
-    )
 }
