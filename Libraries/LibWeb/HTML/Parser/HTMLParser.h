@@ -20,7 +20,6 @@
 #include <LibWeb/HTML/DocumentReadyState.h>
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 enum class RustFfiHtmlNamespace;
@@ -50,7 +49,7 @@ void web_html_parser_did_run(HTMLParser&);
 void web_html_parser_defer_resume_check(HTMLParser&);
 void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool parsing_fragment, bool has_disabled_attribute);
 void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
-HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, Parser::HtmlParser const*& rust_parser);
 }
 
 class WEB_API HTMLParser final : public GC::Cell {
@@ -88,7 +87,7 @@ public:
     };
 
     static WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View markup,
-        AllowDeclarativeShadowRoots = AllowDeclarativeShadowRoots::No, ParserScriptingMode = ParserScriptingMode::Inert, FragmentFastPath = FragmentFastPath::Allow, SanitizerConfiguration const* = nullptr);
+        AllowDeclarativeShadowRoots = AllowDeclarativeShadowRoots::No, ParserScriptingMode = ParserScriptingMode::Inert, FragmentFastPath = FragmentFastPath::Allow);
 
     // Parses a restricted subset of in-body markup in context. On success, appends the parsed top-level nodes to
     // top_level_nodes. Their subtrees are linked without running the insertion steps, which inserting each top-level
@@ -115,8 +114,7 @@ public:
     void set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots);
 
     // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
-    SanitizerConfiguration const* sanitizer_configuration() const { return m_sanitizer_configuration.has_value() ? &*m_sanitizer_configuration : nullptr; }
-    void set_sanitizer_configuration(SanitizerConfiguration const&);
+    void set_sanitizer_configuration(void* configuration);
 
     enum class UpdateReadiness {
         No,
@@ -145,7 +143,7 @@ private:
     friend void web_html_parser_defer_resume_check(HTMLParser&);
     friend void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
     friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
-    friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, SanitizerConfiguration const*, Parser::HtmlParser const*&, bool&);
+    friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, Parser::HtmlParser const*&);
 
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
     static Badge<HTMLParser> badge() { return {}; }
@@ -173,9 +171,6 @@ private:
     Utf16String m_source;
     // The state of the parser, its tokenizer and its tree construction stage, see Rust/src/html/parser.rs.
     Parser::HtmlParser* m_rust_parser { nullptr };
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
-    Optional<SanitizerConfiguration> m_sanitizer_configuration;
 
     GC::Ptr<DOM::Document> m_document;
 };

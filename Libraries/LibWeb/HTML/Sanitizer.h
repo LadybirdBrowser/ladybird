@@ -9,7 +9,6 @@
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Sanitizer.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 
 namespace Web::HTML {
 

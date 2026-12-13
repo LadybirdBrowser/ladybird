@@ -9,7 +9,6 @@
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/TagNames.h>
 #include <LibWeb/Namespace.h>
 #include <LibWeb/XML/XMLParser.h>
@@ -18,17 +17,12 @@ namespace Web::HTML {
 
 extern "C" {
 // Called by Bindings/Rust/src/html/html_insertion.rs.
-DOM::DocumentFragment* web_html_insertion_parse_html_fragment(DOM::Node* target, size_t markup, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path, void const* configuration);
 bool web_html_insertion_parse_xml_fragment(DOM::RustFFI::HookException*, DOM::Node* target, FlatPtr markup, DOM::DocumentFragment** result);
 bool web_html_insertion_node_document_is_xml_document(DOM::Node*);
 bool web_html_insertion_create_body_element(DOM::RustFFI::HookException*, DOM::Node* node, DOM::Element** result);
 void web_html_insertion_insert(DOM::Node* parent, DOM::Node* node, DOM::Node* child);
 bool web_html_insertion_replace_all_with_fast_parsed_html(DOM::Element*, FlatPtr markup);
 }
-
-// NB: ParserScriptingMode in Bindings/Rust/src/html/html_insertion.rs has the values of these modes.
-static_assert(to_underlying(ParserScriptingMode::Inert) == 2);
-static_assert(to_underlying(ParserScriptingMode::Fragment) == 3);
 
 using HTMLInsertionTarget = Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>>;
 
@@ -43,17 +37,6 @@ static HTMLInsertionTarget insertion_target(DOM::Node& target)
 bool web_html_insertion_node_document_is_xml_document(DOM::Node* node)
 {
     return node->document().is_xml_document();
-}
-
-// NB: configuration is a reference to a Rust sanitizer configuration that this takes, or null.
-DOM::DocumentFragment* web_html_insertion_parse_html_fragment(DOM::Node* target, size_t markup, bool allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, bool allow_fast_path, void const* configuration)
-{
-    Optional<SanitizerConfiguration> sanitizer_config;
-    if (configuration)
-        sanitizer_config = SanitizerConfiguration { configuration };
-    auto html = Utf16String::from_raw(markup);
-    auto fragment = MUST(HTMLParser::parse_html_fragment(insertion_target(*target), html.utf16_view(), allow_declarative_shadow_roots ? HTMLParser::AllowDeclarativeShadowRoots::Yes : HTMLParser::AllowDeclarativeShadowRoots::No, scripting_mode, allow_fast_path ? FragmentFastPath::Allow : FragmentFastPath::Skip, sanitizer_config.has_value() ? &*sanitizer_config : nullptr));
-    return fragment.ptr();
 }
 
 // https://html.spec.whatwg.org/multipage/xhtml.html#xml-fragment-parsing-algorithm

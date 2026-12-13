@@ -54,7 +54,6 @@
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
 #include <LibWeb/HTML/PreloadEntry.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Window.h>
@@ -118,8 +117,8 @@ bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document con
 HtmlParser* rust_html_parser_create(HTMLParser*, RustFfiHtmlUtf16View input, ParserScriptingMode, bool parsing_fragment, bool script_created, bool input_stream_is_open, EncodingConfidence);
 void rust_html_parser_destroy(HtmlParser*);
 void rust_html_parser_visit_edges(HtmlParser const*, GC::Cell::Visitor*);
-DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path, SanitizerConfiguration const*);
-void rust_html_parser_set_sanitizer(HtmlParser const*, bool allows_comments);
+DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
+void rust_html_parser_set_sanitizer_configuration(HtmlParser const*, void* configuration);
 void rust_html_parser_run(HtmlParser const*, bool stop_at_insertion_point);
 void rust_html_parser_run_until_completion(HtmlParser const*, bool stop_at_insertion_point);
 void rust_html_parser_schedule_resume_check(HtmlParser const*);
@@ -263,10 +262,9 @@ void HTMLParser::schedule_resume_check()
     Parser::rust_html_parser_schedule_resume_check(m_rust_parser);
 }
 
-void HTMLParser::set_sanitizer_configuration(SanitizerConfiguration const& configuration)
+void HTMLParser::set_sanitizer_configuration(void* configuration)
 {
-    m_sanitizer_configuration = configuration;
-    Parser::rust_html_parser_set_sanitizer(m_rust_parser, sanitizer_config_allows_comments(configuration));
+    Parser::rust_html_parser_set_sanitizer_configuration(m_rust_parser, configuration);
 }
 
 // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
@@ -575,32 +573,6 @@ void web_html_the_end_stop_timeout(Platform::Timer& timer)
     timer.stop();
 }
 
-// The steps of "create an element for the token" and of the "in body" insertion mode in Rust/src/html/parser.rs reach
-// the parser sanitizer configuration and the C++ state of elements through these, and those that HTMLParser.h declares.
-extern "C" {
-SanitizerAction web_html_parser_sanitizer_action_for_element_name(HTMLParser&, size_t local_name, size_t namespace_);
-bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser&, size_t local_name, size_t namespace_, size_t value, size_t element_local_name, size_t element_namespace);
-}
-
-static Optional<Utf16FlyString> optional_fly_string_from_raw(size_t raw)
-{
-    if (!raw)
-        return {};
-    return Utf16FlyString::from_raw(raw);
-}
-
-SanitizerAction web_html_parser_sanitizer_action_for_element_name(HTMLParser& parser, size_t local_name, size_t namespace_)
-{
-    return sanitizer_action_for_element_name(Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(namespace_), *parser.sanitizer_configuration());
-}
-
-bool web_html_parser_sanitizer_config_allows_attribute(HTMLParser& parser, size_t local_name, size_t namespace_, size_t value, size_t element_local_name, size_t element_namespace)
-{
-    auto value_string = Utf16String::from_raw(value);
-    return sanitizer_config_allows_attribute(Utf16FlyString::from_raw(local_name), optional_fly_string_from_raw(namespace_), value_string.utf16_view(),
-        Utf16FlyString::from_raw(element_local_name), optional_fly_string_from_raw(element_namespace), *parser.sanitizer_configuration());
-}
-
 void web_html_parser_did_create_element(DOM::Element& element, DOM::Document& document, bool parsing_fragment, bool has_disabled_attribute)
 {
     // AD-HOC: Let <link> elements know which document they were originally parsed for.
@@ -758,10 +730,10 @@ bool HTMLParser::try_parse_document_fast(DOM::Document& document, Utf16View inpu
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
 // NB: Rust/src/html/parser.rs runs the algorithm.
-WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path, SanitizerConfiguration const* configuration)
+WebIDL::ExceptionOr<GC::Ref<DOM::DocumentFragment>> HTMLParser::parse_html_fragment(Variant<GC::Ref<DOM::Element>, GC::Ref<DOM::DocumentFragment>> target, Utf16View input, AllowDeclarativeShadowRoots allow_declarative_shadow_roots, ParserScriptingMode scripting_mode, FragmentFastPath fast_path)
 {
     auto target_node = target.visit([](auto node) -> GC::Ref<DOM::Node> { return node; });
-    return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow, configuration) };
+    return GC::Ref { *Parser::rust_html_parse_html_fragment(target_node, utf16_view_to_ffi(input), allow_declarative_shadow_roots == AllowDeclarativeShadowRoots::Yes, scripting_mode, fast_path == FragmentFastPath::Allow) };
 }
 
 // The steps of the HTML fragment parsing algorithm in Rust/src/html/parser.rs make the objects C++ defines through these.
@@ -769,7 +741,7 @@ extern "C" {
 DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input);
 DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Document& context_document);
 DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document&, bool& scripting_is_disabled);
-HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, SanitizerConfiguration const*, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments);
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, Parser::HtmlParser const*& rust_parser);
 }
 
 DOM::DocumentFragment* web_html_parser_try_parse_html_fragment_fast(DOM::Element& context, RustFfiHtmlUtf16View input)
@@ -801,13 +773,9 @@ DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document
     return document.mode();
 }
 
-HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document& document, ParserScriptingMode scripting_mode, RustFfiHtmlUtf16View input, SanitizerConfiguration const* configuration, Parser::HtmlParser const*& rust_parser, bool& sanitizer_allows_comments)
+HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document& document, ParserScriptingMode scripting_mode, RustFfiHtmlUtf16View input, Parser::HtmlParser const*& rust_parser)
 {
     auto parser = GC::Heap::the().allocate<HTMLParser>(document, scripting_mode, HTMLParser::Kind::Fragment, Utf16String::from_utf16(utf16_view_from_ffi(input)), EncodingConfidence::Irrelevant);
-    if (configuration) {
-        parser->m_sanitizer_configuration = *configuration;
-        sanitizer_allows_comments = sanitizer_config_allows_comments(*configuration);
-    }
     rust_parser = parser->m_rust_parser;
     return parser.ptr();
 }

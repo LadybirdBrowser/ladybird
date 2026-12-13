@@ -9,14 +9,14 @@
 //! This keeps the state of a parser, its tokenizer and its tree construction stage, and runs the steps that decide
 //! when tree construction runs: those around the scripts it reaches, the ones that change the encoding and the ones
 //! that abort it. The C++ HTMLParser cell that owns a parser lends it the parser's document, the callbacks its owner
-//! set, its speculative HTML parser and its parser sanitizer configuration, which it reaches through the functions
-//! below.
+//! set, which it reaches through the functions below.
 //!
 //! Running a script can run the parser again, through document.write() or document.close(), or abort it. So every
 //! field of the state is a `Cell`, the tokenizer and the tree construction stage are only borrowed for as long as no
 //! call into C++ is made, and the functions here take `&self`.
 
 use core::cell::Cell;
+use core::cell::OnceCell;
 use core::cell::UnsafeCell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
@@ -91,6 +91,11 @@ use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::equals_ignoring_case;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::sanitizer_configuration::SanitizerAction;
+use crate::html::sanitizer_configuration::SanitizerConfiguration;
+use crate::html::sanitizer_configuration::sanitizer_action_for_element_name;
+use crate::html::sanitizer_configuration::sanitizer_config_allows_attribute;
+use crate::html::sanitizer_configuration::sanitizer_config_allows_comments;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::speculative_html_parser::SpeculativeHtmlParser;
@@ -140,8 +145,7 @@ unsafe extern "C" {
     fn web_html_parser_defer_resume_check(host: Host);
     /// Sets `*out_encoding` to the name of the encoding the document has.
     fn web_html_parser_document_encoding(host: Host, out_encoding: &mut ak::Span<'static, u8>);
-    /// Changes the converter of the input stream to the encoding named `encoding_name` on the fly, and the document's
-    /// character encoding with it, if the owner of the parser can. Returns whether it did.
+
     // The DOM operations of tree construction, see DOCUMENT_TREE_HOST.
     fn ladybird_html_parser_document_node(parser: Host) -> usize;
     fn ladybird_html_parser_set_document_quirks_mode(document: &NodeCell, mode: RustFfiHtmlQuirksMode);
@@ -159,27 +163,8 @@ unsafe extern "C" {
         keep_custom_element_registry_null: bool,
     ) -> usize;
 
-    // The steps of "create an element for the token" and of the "in body" insertion mode that need what C++ keeps: the
-    // parser sanitizer configuration of the parser, custom element registries and definitions, and the C++ state of
-    // elements.
-    /// Gets the sanitizer action for an element name given `local_name`, `namespace_` (the raw words of interned
-    /// strings, 0 for a null namespace) and the parser sanitizer configuration of `host`, which must not be null.
-    fn web_html_parser_sanitizer_action_for_element_name(
-        host: Host,
-        local_name: usize,
-        namespace_: usize,
-    ) -> SanitizerAction;
-    /// Checks if the parser sanitizer configuration of `host`, which must not be null, allows an attribute given
-    /// `local_name`, `namespace_`, `value`, `element_local_name` and `element_namespace` (the raw words of strings, 0 for a
-    /// null namespace).
-    fn web_html_parser_sanitizer_config_allows_attribute(
-        host: Host,
-        local_name: usize,
-        namespace_: usize,
-        value: usize,
-        element_local_name: usize,
-        element_namespace: usize,
-    ) -> bool;
+    // The steps of "create an element for the token" and of the "in body" insertion mode that need the C++ state
+    // of elements.
     /// Sets up the C++ state of `element`, a link, style or media element that the parser just created in `document`.
     fn web_html_parser_did_create_element(
         element: &NodeCell,
@@ -211,17 +196,6 @@ fn token_attribute_value<'a>(
         // SAFETY: Tree construction passes attributes whose local names are live strings.
         .find(|attribute| units_equal_ascii(unsafe { ak::utf16_string_units(&attribute.local_name) }, name))
         .map(|attribute| &attribute.value)
-}
-
-/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-action
-/// NB: Laid out as C++'s SanitizerAction.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-#[allow(dead_code, reason = "C++ returns them")]
-enum SanitizerAction {
-    Keep,
-    Remove,
-    ReplaceWithChildren,
 }
 
 /// The namespace that tree construction gives as `namespace_`, with the code units `namespace_uri` for any other.
@@ -318,18 +292,15 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 4. Let localName be token's tag name.
 
     // 5. Let sanitizerConfig be the parser's parser sanitizer configuration.
-    // NB: C++ keeps the configuration, which the functions below take from the parser's host.
-    let has_sanitizer_config = parser.has_sanitizer_config.get();
+    let sanitizer_config = parser.sanitizer_configuration.get();
     let namespace = namespace_from_tree_construction(namespace_, namespace_uri);
 
     // 6. Let sanitizerAction be "Keep".
     // 7. If sanitizerConfig is not null, then set sanitizerAction to the result of getting the sanitizer action for an
     //    element name given localName, namespace, and sanitizerConfig.
-    let sanitizer_action = if has_sanitizer_config {
-        parser.sanitizer_action_for_element_name(local_name_raw, raw_of(namespace.as_ref()))
-    } else {
-        SanitizerAction::Keep
-    };
+    let sanitizer_action = sanitizer_config.map_or(SanitizerAction::Keep, |sanitizer_config| {
+        sanitizer_action_for_element_name(&local_name, namespace.as_ref(), sanitizer_config)
+    });
 
     // 8. Let is be the value of the "is" attribute in token, if such an attribute exists; otherwise null.
     // SAFETY: Tree construction lends the attributes for the call.
@@ -338,13 +309,14 @@ unsafe extern "C" fn create_an_element_for_the_token(
     // 9. If is is non-null, sanitizerConfig is non-null, and the result of checking if a sanitizer config allows an
     //    attribute given "is", null, is, localName, namespace, and sanitizerConfig is false, then set is to null.
     if let Some(is_value) = &is
-        && has_sanitizer_config
-        && !parser.sanitizer_config_allows_attribute(
+        && let Some(sanitizer_config) = sanitizer_config
+        && !sanitizer_config_allows_attribute(
             &ak::Utf16FlyString::from_utf8("is"),
             None,
             &ak::Utf16String::from(is_value),
-            local_name_raw,
-            raw_of(namespace.as_ref()),
+            &local_name,
+            namespace.as_ref(),
+            sanitizer_config,
         )
     {
         is = None;
@@ -356,15 +328,17 @@ unsafe extern "C" fn create_an_element_for_the_token(
     //     Its attributes are those of the token that the sanitizer keeps.
     let keep_registry_null = namespace_ == RustFfiHtmlNamespace::Html
         && token_attribute_value(token_attributes, "customelementregistry").is_some_and(|value| {
-            !has_sanitizer_config
-                || parser.sanitizer_config_allows_attribute(
+            sanitizer_config.is_none_or(|sanitizer_config| {
+                sanitizer_config_allows_attribute(
                     &ak::Utf16FlyString::from_utf8("customelementregistry"),
                     None,
                     // SAFETY: Tree construction lends the attributes for the call.
                     &unsafe { string_from_ffi(*value) },
-                    local_name_raw,
-                    raw_of(namespace.as_ref()),
+                    &local_name,
+                    namespace.as_ref(),
+                    sanitizer_config,
                 )
+            })
         });
 
     // 10. Let registry be the result of looking up a custom element registry given intendedParent.
@@ -497,13 +471,14 @@ unsafe extern "C" fn create_an_element_for_the_token(
         //    2. Let attrNamespace be attribute's namespace if attribute is a namespaced attribute; otherwise null.
         //    3. If the result of checking if a sanitizer config allows an attribute given attrLocalName,
         //       attrNamespace, attribute's value, localName, namespace, and sanitizerConfig is false, then continue.
-        if has_sanitizer_config
-            && !parser.sanitizer_config_allows_attribute(
+        if let Some(sanitizer_config) = sanitizer_config
+            && !sanitizer_config_allows_attribute(
                 &attribute_local_name,
                 attribute_namespace.as_ref(),
                 &value,
-                local_name_raw,
-                raw_of(namespace.as_ref()),
+                &local_name,
+                namespace.as_ref(),
+                sanitizer_config,
             )
         {
             continue;
@@ -1033,8 +1008,8 @@ unsafe extern "C" fn add_missing_attribute(
             .as_element()
             .expect("an html or body element");
         (
-            element.local_name().raw_identity(),
-            element.namespace().map_or(0, FlyStringField::raw_identity),
+            element.local_name().to_fly_string(),
+            element.namespace().map(FlyStringField::to_fly_string),
             // NB: Names are interned, so equal names are the same string.
             element
                 .attributes()
@@ -1046,8 +1021,15 @@ unsafe extern "C" fn add_missing_attribute(
     // 1. If the parser's parser sanitizer configuration is not null and the result of checking if a sanitizer config
     //    allows an attribute given attribute's name, null, attribute's value, element's local name, element's
     //    namespace, and the parser's parser sanitizer configuration is false, then continue.
-    if parser.has_sanitizer_config.get()
-        && !parser.sanitizer_config_allows_attribute(&local_name, None, &value, element_local_name, element_namespace)
+    if let Some(sanitizer_config) = parser.sanitizer_configuration.get()
+        && !sanitizer_config_allows_attribute(
+            &local_name,
+            None,
+            &value,
+            &element_local_name,
+            element_namespace.as_ref(),
+            sanitizer_config,
+        )
     {
         return;
     }
@@ -1070,11 +1052,15 @@ unsafe extern "C" fn sanitizer_action(parser: *mut c_void, element: usize) -> u8
     let (local_name, namespace) = {
         let element = element.read(&main_thread).as_element().expect("an element");
         (
-            element.local_name().raw_identity(),
-            element.namespace().map_or(0, FlyStringField::raw_identity),
+            element.local_name().to_fly_string(),
+            element.namespace().map(FlyStringField::to_fly_string),
         )
     };
-    parser.sanitizer_action_for_element_name(local_name, namespace) as u8
+    let sanitizer_config = parser
+        .sanitizer_configuration
+        .get()
+        .expect("a parser sanitizer configuration");
+    sanitizer_action_for_element_name(&local_name, namespace.as_ref(), sanitizer_config) as u8
 }
 
 unsafe extern "C" fn set_script_source_line(_parser: *mut c_void, element: usize, source_line_number: usize) {
@@ -1157,8 +1143,8 @@ pub struct HtmlParser {
     script_created: bool,
     /// https://html.spec.whatwg.org/multipage/parsing.html#allow-declarative-shadow-roots
     allow_declarative_shadow_roots: Cell<bool>,
-    /// Whether the parser's parser sanitizer configuration, which the host keeps, is non-null.
-    has_sanitizer_config: Cell<bool>,
+    /// https://html.spec.whatwg.org/multipage/parsing.html#parser-sanitizer-configuration
+    sanitizer_configuration: OnceCell<Box<SanitizerConfiguration>>,
     /// https://html.spec.whatwg.org/multipage/parsing.html#active-speculative-html-parser
     /// NB: Whether the speculative HTML parser below is the active one.
     has_active_speculative_html_parser: Cell<bool>,
@@ -1266,34 +1252,14 @@ impl HtmlParser {
         unsafe { &*(ladybird_html_parser_document_node(self.host) as *const NodeCell) }
     }
 
-    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
-    /// NB: The parser's parser sanitizer configuration must not be null.
-    fn sanitizer_action_for_element_name(&self, local_name: usize, namespace: usize) -> SanitizerAction {
-        // SAFETY: The host is live, and the strings are live interned strings.
-        unsafe { web_html_parser_sanitizer_action_for_element_name(self.host, local_name, namespace) }
-    }
-
-    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-an-attribute
-    /// NB: The parser's parser sanitizer configuration must not be null.
-    fn sanitizer_config_allows_attribute(
-        &self,
-        local_name: &ak::Utf16FlyString,
-        namespace: Option<&ak::Utf16FlyString>,
-        value: &ak::Utf16String,
-        element_local_name: usize,
-        element_namespace: usize,
-    ) -> bool {
-        // SAFETY: The host is live, and the strings are live.
-        unsafe {
-            web_html_parser_sanitizer_config_allows_attribute(
-                self.host,
-                local_name.raw_identity(),
-                raw_of(namespace),
-                value.raw_identity(),
-                element_local_name,
-                element_namespace,
-            )
-        }
+    /// NB: For a fragment parser, this must come after begin_fragment(), which resets tree construction.
+    fn set_sanitizer_configuration(&self, configuration: Box<SanitizerConfiguration>) {
+        let allows_comments = sanitizer_config_allows_comments(&configuration);
+        assert!(
+            self.sanitizer_configuration.set(configuration).is_ok(),
+            "the parser has no parser sanitizer configuration"
+        );
+        self.with_tree_construction(|tree_construction| tree_construction.set_sanitizer(true, allows_comments));
     }
 
     /// Whether the parser runs the HTML fragment parsing algorithm.
@@ -2024,7 +1990,7 @@ pub unsafe extern "C" fn rust_html_parser_create(
         parsing_fragment,
         script_created,
         allow_declarative_shadow_roots: Cell::new(false),
-        has_sanitizer_config: Cell::new(false),
+        sanitizer_configuration: OnceCell::new(),
         has_active_speculative_html_parser: Cell::new(false),
         speculative_html_parser: Cell::new(None),
         aborted: Cell::new(false),
@@ -2189,12 +2155,12 @@ unsafe fn begin_fragment(
     });
 }
 
-/// Records that the parser's parser sanitizer configuration is non-null, and whether it allows comments. For a
-/// fragment parser, this must come after begin_fragment(), which resets the state.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_set_sanitizer(parser: &HtmlParser, allows_comments: bool) {
-    parser.has_sanitizer_config.set(true);
-    parser.with_tree_construction(|tree_construction| tree_construction.set_sanitizer(true, allows_comments));
+pub extern "C" fn rust_html_parser_set_sanitizer_configuration(
+    parser: &HtmlParser,
+    configuration: Box<SanitizerConfiguration>,
+) {
+    parser.set_sanitizer_configuration(configuration);
 }
 
 unsafe extern "C" {
@@ -2209,38 +2175,29 @@ unsafe extern "C" {
         scripting_is_disabled: &mut bool,
     ) -> RustFfiHtmlQuirksMode;
     /// Creates a C++ HTMLParser for the HTML fragment parsing algorithm, associated with `document`, whose input stream
-    /// holds `input`, with the scripting mode `scripting_mode` and the parser sanitizer configuration `configuration`
-    /// (null for none). Gives the parser, sets `rust_parser` to its state, and `sanitizer_allows_comments` to whether a
-    /// non-null configuration allows comments.
+    /// holds `input`, with the scripting mode `scripting_mode`. Gives the parser, and sets `rust_parser` to its state.
     fn web_html_parser_create_for_fragment_parsing(
         document: &NodeCell,
         scripting_mode: ParserScriptingMode,
         input: RustFfiHtmlUtf16View,
-        configuration: *const c_void,
         rust_parser: &mut *const c_void,
-        sanitizer_allows_comments: &mut bool,
     ) -> NonNull<c_void>;
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
-/// NB: `target` is an Element or a DocumentFragment, `configuration` the C++ SanitizerConfiguration or null, and
-///     `allow_fast_path` whether the fragment fast path may make the nodes.
-///
-/// # Safety
-///
-/// `target` must be live, `input` must name as many live code units as its length says, and the call must be made on
-/// the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_parse_html_fragment(
-    target: &NodeCell,
-    input: RustFfiHtmlUtf16View,
+/// NB: `target` is an Element or a DocumentFragment, and `allow_fast_path` whether the fragment fast path may make the
+///     nodes.
+pub(crate) fn parse_html_fragment(
+    main_thread: &mut MainThread<'_>,
+    target: NodeRef,
+    input: Utf16View<'_>,
     allow_declarative_shadow_roots: bool,
     mut scripting_mode: ParserScriptingMode,
     allow_fast_path: bool,
-    configuration: *const c_void,
-) -> NonNull<NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+    configuration: Option<Box<SanitizerConfiguration>>,
+) -> NodeRef {
+    let input = RustFfiHtmlUtf16View::from(input);
+    let has_configuration = configuration.is_some();
 
     // 1. Assert: scriptingMode is either Inert or Fragment.
     assert!(matches!(
@@ -2257,12 +2214,13 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
 
     // OPTIMIZATION: A validated subset of in-body fragments can be constructed directly from input spans.
     // NB: The fast path does not sanitize, so it is never used with a sanitizer configuration.
-    if allow_fast_path && configuration.is_null() && target.is_element() {
+    if allow_fast_path && !has_configuration && target.is_element() {
         // SAFETY: The context is live, and the input lives for the call.
         if let Some(fragment) =
             NonNull::new(unsafe { web_html_parser_try_parse_html_fragment_fast(context.cell(), input) })
         {
-            return fragment;
+            // SAFETY: C++ gives a live fragment.
+            return unsafe { NodeRef::from_cell(fragment.as_ref(), main_thread) };
         }
     }
 
@@ -2275,13 +2233,13 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     //               removes are never created in the context document, where their creation could have side effects.
     // 6. If contextDocument is in quirks mode, then set document's mode to "quirks".
     // 7. Otherwise, if contextDocument is in limited-quirks mode, then set document's mode to "limited-quirks".
-    let document = match configuration.is_null() {
-        true => context_document,
+    let document = match has_configuration {
+        false => context_document,
         // SAFETY: The context document is live, and C++ gives a live document.
-        false => unsafe {
+        true => unsafe {
             NodeRef::from_cell(
                 web_html_parser_create_document_for_fragment_parsing(context_document.cell()).as_ref(),
-                &main_thread,
+                main_thread,
             )
         },
     };
@@ -2305,18 +2263,9 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     //               initializing a complete Document for every fragment.
     // NB: The parser takes its fragment context element as it begins the fragment, below.
     let mut parser: *const c_void = core::ptr::null();
-    let mut sanitizer_allows_comments = false;
-    // SAFETY: The document is live, and the input and the configuration live for the call.
-    let host = unsafe {
-        web_html_parser_create_for_fragment_parsing(
-            document.cell(),
-            scripting_mode,
-            input,
-            configuration,
-            &mut parser,
-            &mut sanitizer_allows_comments,
-        )
-    };
+    // SAFETY: The document is live, and the input lives for the call.
+    let host =
+        unsafe { web_html_parser_create_for_fragment_parsing(document.cell(), scripting_mode, input, &mut parser) };
     // NB: Nothing else keeps the C++ parser alive, which keeps its state, while the algorithm runs.
     // SAFETY: The parser is a live cell of the heap of the main thread, and the root is dropped before this returns.
     let _parser_root = unsafe { libgc_api::ForeignCellRoot::new(host) };
@@ -2333,7 +2282,7 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     //     and the result of looking up a custom element registry given target.
     let registry = ElementRegistry::look_up(document, target);
     let root = with_qualified_name(
-        &mut main_thread,
+        main_thread,
         &ak::Utf16FlyString::from_utf8("html"),
         None,
         Some(&namespace::HTML),
@@ -2347,11 +2296,11 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     // 13. Set up the HTML parser's stack of open elements so that it contains just the single element root.
     // 14. Let fragment be the result of creating a document fragment given document if configuration is non-null;
     //     otherwise target's node document.
-    let fragment_document = match configuration.is_null() {
-        true => target.document(),
-        false => document,
+    let fragment_document = match has_configuration {
+        true => document,
+        false => target.document(),
     };
-    let fragment = create_document_fragment(&mut main_thread, fragment_document);
+    let fragment = create_document_fragment(main_thread, fragment_document);
 
     // 15. Set the parser's insertion target redirection map[root] to (fragment, null).
     // 16. If context is a template element, then push "in template" onto the stack of template insertion modes so that
@@ -2377,8 +2326,8 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     }
 
     // NB: The parser takes its parser sanitizer configuration once its state has been initialized for the fragment.
-    if !configuration.is_null() {
-        rust_html_parser_set_sanitizer(parser, sanitizer_allows_comments);
+    if let Some(configuration) = configuration {
+        parser.set_sanitizer_configuration(configuration);
     }
 
     // 20. Place the input into the input stream for the HTML parser just created. The encoding confidence is irrelevant.
@@ -2389,11 +2338,40 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
 
     // 22. Adopt fragment into target's node document.
     // NB: Without a sanitizer configuration, the fragment is already in the target's node document.
-    if !configuration.is_null() {
-        adopt(&mut main_thread, fragment, target.document());
+    if has_configuration {
+        adopt(main_thread, fragment, target.document());
     }
 
     // 23. Return fragment.
+    fragment
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+///
+/// # Safety
+///
+/// `target` must be live, `input` must name as many live code units as its length says, and the call must be made on
+/// the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_parse_html_fragment(
+    target: &NodeCell,
+    input: RustFfiHtmlUtf16View,
+    allow_declarative_shadow_roots: bool,
+    scripting_mode: ParserScriptingMode,
+    allow_fast_path: bool,
+) -> NonNull<NodeCell> {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, target) = unsafe { main_thread_and_node(target) };
+    let fragment = parse_html_fragment(
+        &mut main_thread,
+        target,
+        // SAFETY: Guaranteed by the caller.
+        unsafe { utf16_view_from_ffi(input) },
+        allow_declarative_shadow_roots,
+        scripting_mode,
+        allow_fast_path,
+        None,
+    );
     NonNull::from(fragment.cell())
 }
 

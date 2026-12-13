@@ -8,7 +8,6 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
-use std::sync::Arc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 use libjs_rust::api::{MarkedVec, Trace, Value, Vm};
@@ -95,8 +94,12 @@ unsafe extern "C" {
     fn web_dom_document_create_for_constructor(window: *mut c_void) -> *mut c_void;
     fn web_dom_document_create_for_parse_html(settings_object: *mut c_void) -> NonNull<NodeCell>;
     fn web_dom_document_set_origin_for_parse_html(document: &NodeCell, settings_object: *mut c_void);
-    /// `configuration` is a reference to a sanitizer configuration that C++ takes, or null.
-    fn web_dom_document_parse_html_from_a_string(document: &NodeCell, html: usize, configuration: *const c_void);
+    #[expect(improper_ctypes, reason = "C++ holds the configuration opaque, by pointer")]
+    fn web_dom_document_parse_html_from_a_string(
+        document: &NodeCell,
+        html: usize,
+        configuration: Option<Box<SanitizerConfiguration>>,
+    );
     fn web_bindings_is_a_registrable_domain_suffix_of_or_is_equal_to(
         host_suffix_string: usize,
         original_host: *const FfiUrlHost,
@@ -2119,11 +2122,8 @@ fn set_origin_for_parse_html(document: &DomNode, settings_object: &CppEnvironmen
 
 // https://html.spec.whatwg.org/multipage/parsing.html#parse-html-from-a-string
 fn parse_html_from_a_string(document: &DomNode, html: &Utf16String, sanitizer_config: Option<SanitizerConfiguration>) {
-    let configuration = sanitizer_config.map_or(core::ptr::null(), |configuration| {
-        Arc::into_raw(Arc::new(configuration)).cast()
-    });
-    // SAFETY: The document is live, C++ takes the reference to the configuration, and the bindings run on the main
-    //         thread.
+    let configuration = sanitizer_config.map(Box::new);
+    // SAFETY: The document is live, and the bindings run on the main thread.
     unsafe { web_dom_document_parse_html_from_a_string(document.cell(), html.raw_identity(), configuration) }
 }
 

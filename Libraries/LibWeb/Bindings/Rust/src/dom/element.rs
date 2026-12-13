@@ -1524,6 +1524,7 @@ fn set_outer_html_to_compliant_input(
     //    compliantOptions, and Legacy.
     let fragment = fragment_parsing_algorithm_steps(
         &parent,
+        cx,
         compliant_string,
         InsertionOptions::legacy(trusted_options, false),
         FragmentParserMode::Legacy,
@@ -1620,6 +1621,7 @@ pub(crate) fn insert_adjacent_html(
     //    compliantOptions, and Legacy.
     let fragment = fragment_parsing_algorithm_steps(
         &context,
+        cx,
         &compliant_string,
         InsertionOptions::legacy(trusted_options, false),
         FragmentParserMode::Legacy,
