@@ -8,6 +8,8 @@
 //! the engine and comparing every record against a cold pass over the same document, and what that pass
 //! matched against the reference matcher.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::super::bridge::element_adjustment_fact;
 use super::super::*;
 use super::counters::StyleCounter;
@@ -33,6 +35,25 @@ fn seeds() -> u64 {
         .unwrap_or(SEEDS)
 }
 const STEPS: usize = 48;
+
+/// Run `run` for each seed below `seeds`, spread over as many threads as there are cores.
+fn for_each_seed(seeds: u64, run: impl Fn(u64) + Sync) {
+    let next_seed = AtomicU64::new(0);
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get() as u64);
+    std::thread::scope(|scope| {
+        for _ in 0..threads.min(seeds) {
+            scope.spawn(|| {
+                loop {
+                    let seed_index = next_seed.fetch_add(1, Ordering::Relaxed);
+                    if seed_index >= seeds {
+                        break;
+                    }
+                    run(seed_index);
+                }
+            });
+        }
+    });
+}
 
 struct Lcg(u64);
 
@@ -550,51 +571,41 @@ fn run_seed(seed_index: u64, rule_source: fn(usize) -> String) {
 
 #[test]
 fn seeded_transactions_restyle_live_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, rule_source));
 }
 
 #[test]
 fn seeded_transactions_restyle_rules_that_lose_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, losing_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, losing_rule_source));
 }
 
 #[test]
 fn seeded_transactions_restyle_what_matched_declarations_read_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, matched_declarations_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| {
+        run_seed(seed_index, matched_declarations_rule_source)
+    });
 }
 
 #[test]
 fn seeded_transactions_restyle_what_matched_declarations_read_alike_on_one_thread_and_on_several() {
-    for seed_index in 0..seeds() {
-        run_seed_on_one_thread_and_on_several(seed_index, matched_declarations_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| {
+        run_seed_on_one_thread_and_on_several(seed_index, matched_declarations_rule_source)
+    });
 }
 
 #[test]
 fn seeded_transactions_restyle_has_anchors_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, has_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, has_rule_source));
 }
 
 #[test]
 fn seeded_transactions_restyle_compounds_testing_attributes_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, attribute_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, attribute_rule_source));
 }
 
 #[test]
 fn seeded_transactions_restyle_nested_combinators_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, nested_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, nested_rule_source));
 }
 
 // A document wide enough that each pass on several threads hands most of its elements to the pool.
@@ -672,30 +683,28 @@ fn run_seed_on_one_thread_and_on_several(seed_index: u64, rule_source: fn(usize)
 
 #[test]
 fn seeded_transactions_restyle_alike_on_one_thread_and_on_several() {
-    for seed_index in 0..THREAD_SEEDS {
-        run_seed_on_one_thread_and_on_several(seed_index, rule_source);
-    }
+    for_each_seed(THREAD_SEEDS, |seed_index| {
+        run_seed_on_one_thread_and_on_several(seed_index, rule_source)
+    });
 }
 
 #[test]
 fn seeded_transactions_restyle_has_anchors_alike_on_one_thread_and_on_several() {
-    for seed_index in 0..THREAD_SEEDS {
-        run_seed_on_one_thread_and_on_several(seed_index, has_rule_source);
-    }
+    for_each_seed(THREAD_SEEDS, |seed_index| {
+        run_seed_on_one_thread_and_on_several(seed_index, has_rule_source)
+    });
 }
 
 #[test]
 fn seeded_transactions_restyle_compounds_with_no_key_as_a_cold_pass_does() {
-    for seed_index in 0..seeds() {
-        run_seed(seed_index, keyless_rule_source);
-    }
+    for_each_seed(seeds(), |seed_index| run_seed(seed_index, keyless_rule_source));
 }
 
 #[test]
 fn seeded_transactions_restyle_nested_combinators_alike_on_one_thread_and_on_several() {
-    for seed_index in 0..THREAD_SEEDS {
-        run_seed_on_one_thread_and_on_several(seed_index, nested_rule_source);
-    }
+    for_each_seed(THREAD_SEEDS, |seed_index| {
+        run_seed_on_one_thread_and_on_several(seed_index, nested_rule_source)
+    });
 }
 
 #[test]
