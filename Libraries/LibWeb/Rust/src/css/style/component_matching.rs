@@ -1191,8 +1191,7 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
         if operator == AttributeMatchType::HasAttribute {
             return Ok(features.attributes_named(name, any_namespace).next().is_some());
         }
-        let found: smallvec::SmallVec<[S::Attribute; 2]> = features.attributes_named(name, any_namespace).collect();
-        Ok(found.into_iter().any(|found| {
+        Ok(features.attributes_named(name, any_namespace).any(|found| {
             if operator == AttributeMatchType::ExactValue && !insensitive && !attribute.value_identity.is_none() {
                 let value = self.subject.attribute_value_atom(found);
                 if !value.is_none() {
