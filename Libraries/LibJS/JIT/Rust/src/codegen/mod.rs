@@ -1986,6 +1986,21 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     exit,
                 );
             }
+            Op::CheckObjectOrNull => {
+                let exit = self.exit_site(node_id);
+                let scratch = self.pinned.scratch;
+                let object = self.masm.new_label();
+                self.branch_on_tag(
+                    Condition::Equal,
+                    self.input(node_id, 0),
+                    value::OBJECT_TAG,
+                    scratch,
+                    object,
+                );
+                self.masm
+                    .branch32_imm(Condition::NotEqual, scratch, i32::from(value::NULL_TAG), exit);
+                self.masm.bind(object);
+            }
             Op::CheckShape { shapes } => self.emit_check_shape(node_id, shapes),
             Op::CheckPrototypeChainValid { validity } => {
                 let exit = self.exit_site(node_id);

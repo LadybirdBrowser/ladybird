@@ -928,6 +928,94 @@ fn simplification_removes_integer_double_round_trips() {
 }
 
 #[test]
+fn truthiness_of_a_wrapper_link_checks_the_osr_input_once() {
+    use crate::code::Dependency;
+
+    // A link and an interpreter value enter b2, which branches on their phi.
+    let mut graph = Graph::default();
+    for predecessors in [
+        vec![],
+        vec![],
+        vec![BlockId(0), BlockId(1)],
+        vec![BlockId(2)],
+        vec![BlockId(2)],
+        vec![BlockId(2)],
+    ] {
+        graph.add_block(Block {
+            predecessors: graph.list(&predecessors),
+            ..Block::default()
+        });
+    }
+    let state = graph.add_frame_state(crate::ir::FrameState {
+        executable: 0,
+        pc: 0,
+        mode: crate::code::ResumeMode::ResumeAt,
+        values: ak::ZoneVec::new_in(crate::test_zone()),
+        in_frame: ak::ZoneVec::new_in(crate::test_zone()),
+        parent: None,
+        passed_argument_count: None,
+        legacy_arguments: 0..0,
+    });
+    let object = node(&mut graph, Op::LoadSlot { slot: 0 }, vec![], Some(Repr::Tagged));
+    let address = node(&mut graph, Op::CellAddress, vec![object], Some(Repr::Pointer));
+    let link = node(
+        &mut graph,
+        Op::LoadDirectGetter {
+            getter: crate::snapshot::CellId::from_address(8),
+            fields: crate::snapshot::List::empty(),
+            immutable: false,
+            offset: 16,
+        },
+        vec![address],
+        Some(Repr::Tagged),
+    );
+    graph.nodes[link.index()].frame_state = Some(state);
+    graph.blocks[0].body.extend([object, address, link]);
+    let slot = node(&mut graph, Op::LoadSlot { slot: 1 }, vec![], Some(Repr::Tagged));
+    graph.blocks[1].body.push(slot);
+    graph.osr_entries.push((0, BlockId(1)));
+    for block in 0..2 {
+        let jump = node(&mut graph, Op::Jump { target: BlockId(2) }, vec![], None);
+        graph.blocks[block].control = Some(jump);
+    }
+    let phi = node(&mut graph, Op::Phi, vec![link, slot], Some(Repr::Tagged));
+    let branch = node(
+        &mut graph,
+        Op::BranchTruthy {
+            if_true: BlockId(3),
+            if_false: BlockId(4),
+            fallback: BlockId(5),
+        },
+        vec![phi],
+        None,
+    );
+    graph.blocks[2].start_frame_state = Some(state);
+    graph.blocks[2].phis.push(phi);
+    graph.blocks[2].control = Some(branch);
+    for block in 3..6 {
+        let ret = node(&mut graph, Op::Return, vec![phi], None);
+        graph.blocks[block].control = Some(ret);
+    }
+    verify(&graph).unwrap();
+    super::simplify::run(&mut graph, crate::test_zone());
+    assert!(matches!(graph.node(branch).op, Op::BranchTruthy { .. }));
+    graph.dependencies.push(Dependency::NoHtmlDdaObjects);
+    super::simplify::run(&mut graph, crate::test_zone());
+    verify(&graph).unwrap();
+    assert!(matches!(
+        graph.node(branch).op,
+        Op::Branch {
+            condition: BranchCondition::Object,
+            ..
+        }
+    ));
+    let check = graph.node(phi).inputs[1];
+    assert_eq!(graph.node(check).op, Op::CheckObjectOrNull);
+    assert_eq!(graph.node(check).inputs[0], slot);
+    assert!(graph.blocks[1].body.contains(&check));
+}
+
+#[test]
 fn simplification_tests_the_truthiness_of_boxed_int32_values_unboxed() {
     // b0 branches on the truthiness of a boxed int32 to b1 and b2, with b3
     // as the fallback for other values.

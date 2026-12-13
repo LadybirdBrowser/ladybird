@@ -449,6 +449,7 @@ impl Op<'_> {
                 .never_empty(),
             Op::CheckIdentityComparable => OpInfo::check(ExitKind::BadType, I::TAGGED_2),
             Op::CheckObject => OpInfo::check(ExitKind::NotObject, I::TAGGED),
+            Op::CheckObjectOrNull => OpInfo::check(ExitKind::BadType, I::TAGGED),
             Op::CheckClosure { .. } => OpInfo::check(ExitKind::BadCallTarget, I::TAGGED),
             Op::LoadFunctionEnvironment { .. } => OpInfo::pure(I::POINTER),
             Op::CheckValue { kind, .. } => OpInfo::check(*kind, I::TAGGED),

@@ -10,3 +10,4 @@ removed nextSibling is null: true
 remaining previousSibling is null: true
 links change across DOM calls: true
 invalid receivers throw every time: true
+traversal across nextSibling overrides: 2, 2, 1, 1, 1, 2
