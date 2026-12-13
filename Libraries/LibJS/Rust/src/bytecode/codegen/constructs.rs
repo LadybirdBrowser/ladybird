@@ -72,8 +72,8 @@ enum LoopTarget {
         target: NodeId,
         first_row: usize,
         kind: DeclarationKind,
-        /// Whether the value is a resource that gets disposed of, and if so whether that is asynchronous.
-        resource: Option<bool>,
+        /// The disposal hint for a `using` or `await using` binding.
+        resource: Option<DisposableResourceKind>,
     },
     Assignment {
         target: NodeId,
@@ -976,9 +976,9 @@ impl Generator<'_> {
                 kind,
                 resource,
             } => {
-                if let Some(is_async) = resource {
-                    self.begin_disposal(is_async);
-                    self.add_disposable_resource(value, is_async);
+                if let Some(hint) = resource {
+                    self.begin_disposal(hint);
+                    self.add_disposable_resource(value, hint);
                 }
                 let mode = if matches!(self.tree.node_tag(target), tag::ARRAY_PATTERN | tag::OBJECT_PATTERN) {
                     self.mode_of_declared_pattern(kind)

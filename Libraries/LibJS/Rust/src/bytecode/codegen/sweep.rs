@@ -22,6 +22,7 @@ use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
 use crate::ast::UpdateOp;
 use crate::bytecode::instruction::typed as op;
+use crate::bytecode::operand::DisposableResourceKind;
 use crate::bytecode::operand::IdentifierTableIndex;
 use crate::bytecode::operand::Operand;
 use crate::bytecode::source_map::SourceOffset;
@@ -171,8 +172,8 @@ impl Generator<'_> {
                 tag::IDENT_DECLARATION => {
                     declaration_kind = declaration_kind_of_mark(b);
                     declared_resource = resource_of_mark(b);
-                    if let Some(is_async) = declared_resource {
-                        self.begin_disposal(is_async);
+                    if let Some(hint) = declared_resource {
+                        self.begin_disposal(hint);
                     }
                     let ident = self.declare_binding(Name(a), declaration_kind);
                     // NB: A `var` without an initializer does nothing, not even resolve its name.
@@ -716,11 +717,11 @@ pub(super) fn declaration_kind_of_mark(kind: u32) -> DeclarationKind {
     }
 }
 
-/// Whether what a declaration of the kind of a mark declares is a resource, and if so whether it goes asynchronously.
-pub(super) fn resource_of_mark(kind: u32) -> Option<bool> {
+/// The disposal hint of a resource declaration, if this mark declares one.
+pub(super) fn resource_of_mark(kind: u32) -> Option<DisposableResourceKind> {
     match kind as u8 {
-        tag::USING => Some(false),
-        tag::AWAIT_USING => Some(true),
+        tag::USING => Some(DisposableResourceKind::SyncDispose),
+        tag::AWAIT_USING => Some(DisposableResourceKind::AsyncDispose),
         _ => None,
     }
 }

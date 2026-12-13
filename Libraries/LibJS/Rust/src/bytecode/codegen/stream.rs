@@ -630,12 +630,15 @@ impl Segment {
 #[derive(Clone, Copy)]
 pub(super) enum FinalizerKind {
     Finally,
-    /// The resources of `using` and `await using` declarations in this scope.
-    Disposal {
-        stack: Operand,
-        held: HeldRegisters,
-        is_async: bool,
-    },
+    Disposal(Disposal),
+}
+
+/// The resources of `using` and `await using` declarations in this scope.
+#[derive(Clone, Copy)]
+pub(super) struct Disposal {
+    stack: Operand,
+    held: HeldRegisters,
+    kind: DisposalKind,
 }
 
 /// What is going on around the code being emitted, innermost last.
@@ -1281,65 +1284,54 @@ impl Generator<'_> {
         }
     }
 
-    /// A `using` or `await using` declaration comes up, whose resource goes when control leaves the code it is directly
-    /// in. Nothing can be there to dispose of before the first of them, so that is where that starts.
-    pub(super) fn begin_disposal(&mut self, resource_is_async: bool) {
-        if let Some(Control::Finalizer(FinalizerKind::Disposal { is_async, .. })) =
-            self.context.stream.controls.last_mut()
-        {
-            *is_async |= resource_is_async;
+    fn current_disposal(&mut self) -> Option<&mut Disposal> {
+        match self.context.stream.controls.last_mut()? {
+            Control::Finalizer(FinalizerKind::Disposal(disposal)) => Some(disposal),
+            _ => None,
+        }
+    }
+
+    /// Start a disposal scope at its first resource. Any `await using` makes the whole scope asynchronous.
+    pub(super) fn begin_disposal(&mut self, hint: DisposableResourceKind) {
+        let kind = match hint {
+            DisposableResourceKind::SyncDispose => DisposalKind::Sync,
+            DisposableResourceKind::AsyncDispose => DisposalKind::Async,
+        };
+        if let Some(disposal) = self.current_disposal() {
+            if kind == DisposalKind::Async {
+                disposal.kind = DisposalKind::Async;
+            }
             return;
         }
         let held = self.hold_registers();
         let stack = self.held_register();
         self.put(op::NewDisposableResourceStack { dst: stack });
-        let handler = self.begin_finally(FinalizerKind::Disposal {
-            stack,
-            held,
-            is_async: resource_is_async,
-        });
+        let handler = self.begin_finally(FinalizerKind::Disposal(Disposal { stack, held, kind }));
         self.set_handler(Some(handler));
     }
 
     /// Adds `value` to the resources of the code around.
-    pub(super) fn add_disposable_resource(&mut self, value: Operand, is_async: bool) {
-        let Some(&Control::Finalizer(FinalizerKind::Disposal { stack, .. })) = self.context.stream.controls.last()
-        else {
-            unreachable!("a resource comes after begin_disposal()")
-        };
-        let kind = if is_async {
-            DisposableResourceKind::AsyncDispose
-        } else {
-            DisposableResourceKind::SyncDispose
-        };
+    pub(super) fn add_disposable_resource(&mut self, value: Operand, hint: DisposableResourceKind) {
+        let stack = self
+            .current_disposal()
+            .expect("a resource comes after begin_disposal()")
+            .stack;
         self.put(op::AddDisposableResource {
             stack,
             value,
-            hint: kind as u32,
+            hint: hint as u32,
         });
     }
 
     /// The code that a declaration is directly in ended, which disposes of its resources if it has any.
     pub(super) fn end_disposal(&mut self) {
-        let Some(&Control::Finalizer(FinalizerKind::Disposal { stack, held, is_async })) =
-            self.context.stream.controls.last()
-        else {
+        let Some(Disposal { stack, held, kind }) = self.current_disposal().copied() else {
             return;
         };
         let finally = self.begin_finally_body();
         // NB: What disposing takes is dead by the time the pending exit runs, which can need registers of its own.
         let disposal_registers = self.hold_registers();
-        emit_dispose_resources(
-            self,
-            if is_async {
-                DisposalKind::Async
-            } else {
-                DisposalKind::Sync
-            },
-            stack,
-            finally.completion_type,
-            finally.completion_value,
-        );
+        emit_dispose_resources(self, kind, stack, finally.completion_type, finally.completion_value);
         self.release_held_registers(disposal_registers);
         let end_label = self.new_label();
         // NB: Disposing of the resources throws a pending throw itself, and only goes on once it is done.
@@ -3679,12 +3671,12 @@ impl Generator<'_> {
         target_ident: Identifier,
         has_initializer: bool,
         kind: DeclarationKind,
-        resource: Option<bool>,
+        resource: Option<DisposableResourceKind>,
     ) {
         if has_initializer {
             let (value, _) = self.pop_operand();
-            if let Some(is_async) = resource {
-                self.add_disposable_resource(value, is_async);
+            if let Some(hint) = resource {
+                self.add_disposable_resource(value, hint);
             }
             let target = self.pop_value();
             self.store_to_target(target, value, kind != DeclarationKind::Var);
