@@ -2,7 +2,8 @@
 // the element counts, bounds checks against them, the load or store, and
 // for holey elements a check for a hole. Sites that speculation does not
 // cover branch on the elements kinds and keys their feedback saw, and take
-// the slow path, in cold blocks, for anything else.
+// the slow path for anything else. Reads that have seen missing elements
+// on ordinary arrays exit on unexpected receivers until the first exit.
 
 function sum(a) {
     let s = 0;
@@ -28,7 +29,8 @@ jit.compile(sum);
 // CHECK-NEXT: BranchIndexInBounds
 // CHECK: LoadElementAt Packed
 // CHECK: cold:
-// CHECK: CallSlowPath
+// CHECK: Exit SlowPath
+// CHECK-NOT: CallSlowPath GetByValue
 
 function get(o, k) {
     return o[k];
