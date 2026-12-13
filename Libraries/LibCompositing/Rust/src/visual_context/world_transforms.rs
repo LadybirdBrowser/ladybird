@@ -63,6 +63,9 @@ pub fn translation_on_whole_device_pixels(offset: FloatPoint, sticky_box_origin:
 pub struct EntryOfSpatialNode {
     local: FloatMatrix4x4,
     to_root: FloatMatrix4x4,
+    /// The to-root matrix the node would have if no raster root mapped its subtree, which back faces are tested with:
+    /// a raster of a subtree in its own coordinates culls what the frame culls.
+    to_root_outside_raster_root: FloatMatrix4x4,
     draw_space: SpatialNodeIndex,
     flattens_inherited_transform: bool,
     backface_culled: bool,
@@ -76,6 +79,7 @@ impl EntryOfSpatialNode {
         Self {
             local: FloatMatrix4x4::identity(),
             to_root: FloatMatrix4x4::identity(),
+            to_root_outside_raster_root: FloatMatrix4x4::identity(),
             draw_space: node,
             flattens_inherited_transform: false,
             backface_culled: false,
@@ -120,6 +124,7 @@ fn entry_of_spatial_node(
         entry_worked_out_before(tree.spatial_nodes[node.0 as usize].parent)
     };
     let raster_root_here = raster_root.filter(|raster_root| raster_root.anchor == node);
+    let local_outside_raster_root = raster_root_here.map(|_| local);
     if let Some(raster_root) = raster_root_here {
         let scale = scale_matrix(raster_root.raster_scale, raster_root.raster_scale, 1.0);
         local.matrix = scale;
@@ -145,6 +150,11 @@ fn entry_of_spatial_node(
         _ if raster_root_here.is_some() => local.applied_to(root_parent_matrix.unwrap_or(FloatMatrix4x4::identity())),
         _ => local.applied_to(parent.to_root),
     };
+    let to_root_outside_raster_root = match local_outside_raster_root {
+        Some(local_outside_raster_root) => local_outside_raster_root.applied_to(parent.to_root_outside_raster_root),
+        None if is_visual_viewport_node => to_root,
+        None => local.applied_to(parent.to_root_outside_raster_root),
+    };
     let mut draw_space = node;
     let mut backface_culled = !is_visual_viewport_node && parent.backface_culled;
     // https://drafts.csswg.org/css-transforms-2/#3d-rendering-contexts
@@ -160,12 +170,16 @@ fn entry_of_spatial_node(
     }
     if let Some(plane_root) = local.backface_plane_root {
         draw_space = parent.draw_space;
-        backface_culled =
-            backface_culled || should_cull_back_face(to_root, entry_worked_out_before(plane_root).to_root);
+        backface_culled = backface_culled
+            || should_cull_back_face(
+                to_root_outside_raster_root,
+                entry_worked_out_before(plane_root).to_root_outside_raster_root,
+            );
     }
     EntryOfSpatialNode {
         local: local.matrix,
         to_root,
+        to_root_outside_raster_root,
         draw_space,
         flattens_inherited_transform: local.flattens_inherited_transform,
         backface_culled,
@@ -664,5 +678,37 @@ impl RectMapping {
             Self::Affine(affine) => affine.map_rect(rect),
             Self::Projective(matrix) => map_rect_through_matrix(*matrix, rect, MINIMUM_PROJECTION_W),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::test_nodes::{backface_visibility, transform};
+    use super::*;
+
+    #[test]
+    fn a_raster_of_a_subtree_in_its_own_coordinates_culls_the_back_faces_the_frame_culls() {
+        let mut tree = VisualContextTree::create(transform(FloatMatrix4x4::identity()));
+        let flipped = tree.append_spatial(
+            SpatialData::Transform(transform(scale_matrix(-1.0, 1.0, -1.0))),
+            VISUAL_VIEWPORT_NODE_INDEX,
+        );
+        let marker = tree.append_spatial(backface_visibility(VISUAL_VIEWPORT_NODE_INDEX), flipped);
+        let world_with_raster_root = |raster_root| {
+            WorldTransformsWorkedOutAsRead::new(
+                &tree,
+                &[] as &[FloatPoint],
+                Some(FloatMatrix4x4::identity()),
+                raster_root,
+                EntriesWorkedOutAsRead::default(),
+            )
+        };
+        assert!(world_with_raster_root(None).is_backface_culled(marker));
+        let raster = world_with_raster_root(Some(RasterRoot {
+            anchor: flipped,
+            raster_scale: 2.0,
+        }));
+        assert!(raster.draw_matrix(marker) == scale_matrix(2.0, 2.0, 1.0));
+        assert!(raster.is_backface_culled(marker));
     }
 }
