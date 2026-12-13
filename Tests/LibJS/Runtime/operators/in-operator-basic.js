@@ -32,3 +32,31 @@ test("error when used with primitives", () => {
         }).toThrowWithMessage(TypeError, "'in' operator must be used on an object");
     });
 });
+
+test("indexed membership observes holes, inherited properties and traps", () => {
+    const array = [undefined, 1, 2];
+    expect(0 in array).toBeTrue();
+    delete array[1];
+    expect(1 in array).toBeFalse();
+    expect(2 in array).toBeTrue();
+
+    Object.setPrototypeOf(array, {
+        get 1() {
+            throw new Error("membership must not read the property");
+        },
+        3: true,
+        "-1": true,
+    });
+    expect(1 in array).toBeTrue();
+    expect(3 in array).toBeTrue();
+    expect((-1) in array).toBeTrue();
+    expect(0 in new Proxy(array, { has: () => false })).toBeFalse();
+
+    const key = {
+        toString() {
+            delete array[0];
+            return "0";
+        },
+    };
+    expect(key in array).toBeFalse();
+});
