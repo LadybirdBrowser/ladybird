@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0; width: 200px }
+    #comment { height: 80px }
+    #empty { height: 90px }
+    #none { height: 70px; user-select: none }
+</style>
+<div id="comment">A comment with some text.</div>
+<div id="empty"></div>
+<div id="none">Unselectable</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [x, y] of [[400, 40], [120, 120], [400, 340], [100, 200]]) {
+            internals.mouseDown(2, 8);
+            internals.mouseMove(80, 8);
+            internals.mouseUp(80, 8);
+            if (!getSelection().toString())
+                println("Nothing selected");
+            internals.click(x, y);
+            println(`click at ${x},${y}: ${getSelection().isCollapsed}`);
+        }
+    });
+</script>
