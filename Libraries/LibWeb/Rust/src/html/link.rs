@@ -133,7 +133,7 @@ enum LinkAttribute {
 ///
 /// NB: Laid out as RequestDestination in LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestination.h.
 #[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RequestDestination {
     Audio,
     AudioWorklet,

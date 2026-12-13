@@ -7,124 +7,340 @@
 
 //! Preloaded resources, https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
 
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use std::collections::HashMap;
 
 use ak::Utf16String;
-use libjs_rust::api::Trace;
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, Trace, Vm};
+use liburl_rust::Url;
 
-use crate::bindings::cpp_cell::CppCell;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::dom::document::CppDocument;
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
 use crate::fetch::infrastructure::http::requests::{CppRequest, Destination};
 use crate::fetch::infrastructure::http::responses::CppResponse;
 
 unsafe extern "C" {
-    fn web_html_preload_key_create(request: *mut c_void) -> *mut c_void;
-    fn web_html_preload_key_free(key: *mut c_void);
-    fn web_html_preload_entry_create(integrity_metadata: usize) -> *mut c_void;
-    fn web_html_preload_entry_controller(entry: *mut c_void) -> *mut c_void;
-    fn web_html_preload_entry_set_controller(entry: *mut c_void, controller: *mut c_void);
-    fn web_html_preload_entry_has_response(entry: *mut c_void) -> bool;
-    fn web_html_preload_entry_set_response(entry: *mut c_void, response: *mut c_void);
-    fn web_html_preload_entry_has_on_response_available(entry: *mut c_void) -> bool;
-    fn web_html_preload_entry_take_and_call_on_response_available(entry: *mut c_void, response: *mut c_void);
-    fn web_html_preload_entry_cancelled(entry: *mut c_void) -> bool;
-    fn web_html_preload_entry_cancel(entry: *mut c_void);
-    fn web_html_preload_entry_set_is_speculative(entry: *mut c_void);
-    fn web_html_has_preloaded_resource(document: *mut c_void, key: *mut c_void) -> bool;
-    fn web_html_set_preloaded_resource(document: *mut c_void, key: *mut c_void, entry: *mut c_void);
+    /// The map of preloaded resources that the document holds, a cell of the class below, or null.
+    fn web_dom_document_map_of_preloaded_resources(document: *mut c_void) -> *mut c_void;
+    fn web_dom_document_set_map_of_preloaded_resources(document: *mut c_void, preloads: *mut c_void);
+    /// Calls a GC::Function<void(RefPtr<Fetch::Infrastructure::Response>)> with the response, or null.
+    fn web_fetch_call_on_preloaded_response_available(on_response_available: *mut c_void, response: *mut c_void);
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#preload-key
-pub(crate) struct CppPreloadKey(NonNull<c_void>);
+#[derive(Clone, PartialEq, Eq, Hash, Trace)]
+pub(crate) struct PreloadKey {
+    /// URL
+    ///     A URL
+    #[gc(untraced)]
+    url: Url,
 
-impl CppPreloadKey {
+    /// destination
+    ///     A preload destination
+    #[gc(untraced)]
+    destination: Option<Destination>,
+
+    /// mode
+    ///     A request mode, either "same-origin", "cors", or "no-cors"
+    #[gc(untraced)]
+    mode: u8,
+
+    /// credentials mode
+    ///     A credentials mode
+    #[gc(untraced)]
+    credentials_mode: u8,
+}
+
+impl PreloadKey {
     /// https://html.spec.whatwg.org/multipage/links.html#create-a-preload-key
     pub(crate) fn create(request: &CppRequest) -> Self {
-        // SAFETY: The request is live, and LibWeb hands over the key.
-        let key = unsafe { web_html_preload_key_create(request.as_ptr()) };
-        Self(NonNull::new(key).expect("LibWeb hands over a preload key"))
+        // To create a preload key for a request request, return a new preload key whose URL is request's URL,
+        // destination is request's destination, mode is request's mode, and credentials mode is request's credentials
+        // mode.
+        Self {
+            url: request.parsed_url(),
+            destination: request.concept_destination(),
+            mode: request.mode(),
+            credentials_mode: request.credentials_mode(),
+        }
     }
 }
 
-impl Drop for CppPreloadKey {
-    fn drop(&mut self) {
-        // SAFETY: This owns the key.
-        unsafe { web_html_preload_key_free(self.0.as_ptr()) };
+/// An algorithm accepting a response or null, a GC::Function of LibWeb.
+#[derive(Trace)]
+pub(crate) struct OnResponseAvailable(CppCell);
+
+impl OnResponseAvailable {
+    pub(crate) fn call(&self, response: Option<&CppResponse>) {
+        let response = response.map_or(core::ptr::null_mut(), CppResponse::as_ptr);
+        // SAFETY: The function is live, and the response is lent for the call.
+        unsafe { web_fetch_call_on_preloaded_response_available(self.0.as_ptr(), response) };
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#preload-entry
-#[derive(Clone, Trace)]
-pub(crate) struct CppPreloadEntry(CppCell);
+#[derive(Trace)]
+pub(crate) struct PreloadEntry {
+    /// integrity metadata
+    ///     A string
+    #[gc(untraced)]
+    #[allow(dead_code, reason = "FIXME: Consuming a preloaded resource does not match it yet")]
+    integrity_metadata: Utf16String,
 
-impl CppPreloadEntry {
+    /// response
+    ///     Null or a response
+    #[gc(untraced)]
+    response: RefCell<Option<CppResponse>>,
+
+    /// on response available
+    ///     Null, or an algorithm accepting a response or null
+    /// AD-HOC: It is called with null only for a cancelled entry.
+    on_response_available: GcRefCell<Option<OnResponseAvailable>>,
+
+    /// AD-HOC: Whether the preload's fetch was stopped before the entry had a response. A cancelled entry takes no
+    ///         response, and a consumer fetches on its own instead.
+    cancelled: Cell<bool>,
+
+    /// AD-HOC: The controller of the fetch loading this entry. A sync XHR consumer, whose event loop is paused while it's
+    ///         blocked, re-targets that fetch thru this, so it delivers its response without the event loop as well; see
+    ///         consume_a_preloaded_resource().
+    controller: GcRefCell<Option<CppFetchController>>,
+
+    /// AD-HOC: Whether this entry offers a speculative fetch's response to the normal parser's fetch.
+    is_speculative: bool,
+}
+
+pub(crate) type PreloadEntryRef = Gc<EmbedderCell<PreloadEntry>>;
+
+static PRELOAD_ENTRY_CLASS: EmbedderClass<PreloadEntry> = EmbedderClass::new("PreloadEntry");
+
+impl EmbedderValue for PreloadEntry {
+    const CLASS: &'static EmbedderClass<Self> = &PRELOAD_ENTRY_CLASS;
+}
+
+impl PreloadEntry {
     /// A new preload entry whose integrity metadata is `integrity_metadata`.
-    pub(crate) fn create(integrity_metadata: &Utf16String) -> Self {
-        // SAFETY: The string is lent for the call, and LibWeb returns a new, live entry.
-        Self(unsafe { CppCell::from_raw(web_html_preload_entry_create(integrity_metadata.raw_identity())) })
+    pub(crate) fn create(vm: &Vm, integrity_metadata: Utf16String) -> PreloadEntryRef {
+        Self::allocate(vm, integrity_metadata, None, false)
     }
 
-    /// The controller of the fetch that loads this entry, once it is set.
-    pub(crate) fn controller(&self) -> CppFetchController {
-        // SAFETY: The entry is live, and so is its controller.
-        unsafe { CppFetchController::from_raw(web_html_preload_entry_controller(self.0.as_ptr())) }
+    /// A new preload entry that offers `response`, a speculative fetch's response, to the normal parser's fetch.
+    pub(crate) fn create_speculative(vm: &Vm, response: CppResponse) -> PreloadEntryRef {
+        Self::allocate(vm, Utf16String::default(), Some(response), true)
     }
 
-    pub(crate) fn set_controller(&self, controller: &CppFetchController) {
-        // SAFETY: The entry and the controller are live.
-        unsafe { web_html_preload_entry_set_controller(self.0.as_ptr(), controller.as_ptr()) };
+    fn allocate(
+        vm: &Vm,
+        integrity_metadata: Utf16String,
+        response: Option<CppResponse>,
+        is_speculative: bool,
+    ) -> PreloadEntryRef {
+        PRELOAD_ENTRY_CLASS.allocate(vm, |_| Self {
+            integrity_metadata,
+            response: RefCell::new(response),
+            on_response_available: GcRefCell::default(),
+            cancelled: Cell::new(false),
+            controller: GcRefCell::default(),
+            is_speculative,
+        })
+    }
+
+    pub(crate) fn controller(&self) -> Option<CppFetchController> {
+        self.controller.borrow().clone()
+    }
+
+    pub(crate) fn set_controller(&self, controller: CppFetchController) {
+        self.controller.replace(Some(controller));
     }
 
     pub(crate) fn has_response(&self) -> bool {
-        // SAFETY: The entry is live.
-        unsafe { web_html_preload_entry_has_response(self.0.as_ptr()) }
+        self.response.borrow().is_some()
     }
 
-    pub(crate) fn set_response(&self, response: &CppResponse) {
-        // SAFETY: The entry and the response are live.
-        unsafe { web_html_preload_entry_set_response(self.0.as_ptr(), response.as_ptr()) };
+    pub(crate) fn set_response(&self, response: CppResponse) {
+        self.response.replace(Some(response));
     }
 
-    pub(crate) fn has_on_response_available(&self) -> bool {
-        // SAFETY: The entry is live.
-        unsafe { web_html_preload_entry_has_on_response_available(self.0.as_ptr()) }
-    }
-
-    /// Sets the entry's on response available to null, and calls what it was with the response.
-    pub(crate) fn take_and_call_on_response_available(&self, response: &CppResponse) {
-        // SAFETY: The entry and the response are live.
-        unsafe { web_html_preload_entry_take_and_call_on_response_available(self.0.as_ptr(), response.as_ptr()) };
+    /// Sets the entry's on response available to null, and returns what it was.
+    pub(crate) fn take_on_response_available(&self) -> Option<OnResponseAvailable> {
+        self.on_response_available.replace(None)
     }
 
     pub(crate) fn cancelled(&self) -> bool {
-        // SAFETY: The entry is live.
-        unsafe { web_html_preload_entry_cancelled(self.0.as_ptr()) }
+        self.cancelled.get()
     }
 
     pub(crate) fn cancel(&self) {
-        // SAFETY: The entry is live.
-        unsafe { web_html_preload_entry_cancel(self.0.as_ptr()) };
-    }
-
-    /// Marks this entry as one that offers a speculative fetch's response to the normal parser's fetch.
-    pub(crate) fn set_is_speculative(&self) {
-        // SAFETY: The entry is live.
-        unsafe { web_html_preload_entry_set_is_speculative(self.0.as_ptr()) };
+        if self.has_response() || self.cancelled() {
+            return;
+        }
+        self.cancelled.set(true);
+        if let Some(on_response_available) = self.take_on_response_available() {
+            on_response_available.call(None);
+        }
     }
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &CppPreloadKey) -> bool {
-    // SAFETY: The document is live, and the key is lent for the call.
-    unsafe { web_html_has_preloaded_resource(document.as_ptr(), key.0.as_ptr()) }
+// FIXME: Entries leak until document destruction if a <link rel=preload> is never consumed.
+#[derive(Default, Trace)]
+struct MapOfPreloadedResources(GcRefCell<HashMap<PreloadKey, PreloadEntryRef>>);
+
+static MAP_OF_PRELOADED_RESOURCES_CLASS: EmbedderClass<MapOfPreloadedResources> =
+    EmbedderClass::new("MapOfPreloadedResources");
+
+impl EmbedderValue for MapOfPreloadedResources {
+    const CLASS: &'static EmbedderClass<Self> = &MAP_OF_PRELOADED_RESOURCES_CLASS;
 }
 
-/// https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-pub(crate) fn set_preloaded_resource(document: &CppDocument, key: &CppPreloadKey, entry: &CppPreloadEntry) {
-    // SAFETY: The document and the entry are live, and the key is lent for the call.
-    unsafe { web_html_set_preloaded_resource(document.as_ptr(), key.0.as_ptr(), entry.0.as_ptr()) };
+/// The document's map of preloaded resources, or None if nothing was added to it yet.
+fn map_of_preloaded_resources(document: &CppDocument) -> Option<Gc<EmbedderCell<MapOfPreloadedResources>>> {
+    // SAFETY: The document is live.
+    let preloads = unsafe { web_dom_document_map_of_preloaded_resources(document.as_ptr()) };
+    // SAFETY: The document holds a live cell of the class, or none.
+    NonNull::new(preloads.cast()).map(|preloads| unsafe { Gc::from_non_null(preloads) })
+}
+
+pub(crate) fn has_preloaded_resource(document: &CppDocument, key: &PreloadKey) -> bool {
+    map_of_preloaded_resources(document).is_some_and(|preloads| preloads.0.borrow().contains_key(key))
+}
+
+pub(crate) fn set_preloaded_resource(vm: &Vm, document: &CppDocument, key: PreloadKey, entry: PreloadEntryRef) {
+    let preloads = map_of_preloaded_resources(document).unwrap_or_else(|| {
+        let preloads = MAP_OF_PRELOADED_RESOURCES_CLASS.allocate(vm, |_| MapOfPreloadedResources::default());
+        // SAFETY: The document and the map are live.
+        unsafe { web_dom_document_set_map_of_preloaded_resources(document.as_ptr(), preloads.as_ptr().cast()) };
+        preloads
+    });
+    preloads.0.borrow_mut(vm).insert(key, entry);
+}
+
+/// AD-HOC: Speculative fetches' responses that the normal parser didn't use must not be handed to a later fetch.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_discard_speculative_preloads(document: &LentCppCell<cpp_class::Document>) {
+    if let Some(preloads) = map_of_preloaded_resources(&CppDocument::from_lent(document)) {
+        preloads
+            .0
+            .borrow_mut(document.vm())
+            .retain(|_, entry| !entry.is_speculative);
+    }
+}
+
+/// https://html.spec.whatwg.org/multipage/links.html#consume-a-preloaded-resource
+#[expect(clippy::too_many_arguments, reason = "the algorithm has these arguments")]
+fn consume_a_preloaded_resource(
+    vm: &Vm,
+    document: &CppDocument,
+    url: Url,
+    destination: Option<Destination>,
+    mode: u8,
+    credentials_mode: u8,
+    _integrity_metadata: &Utf16String,
+    on_response_available: OnResponseAvailable,
+    consumer_is_sync_xhr: bool,
+    preload_reports_timing: &mut bool,
+) -> bool {
+    // 1. Let key be a preload key whose URL is url, destination is destination, mode is mode, and credentials mode is
+    //    credentialsMode.
+    let key = PreloadKey {
+        url,
+        destination,
+        mode,
+        credentials_mode,
+    };
+
+    // 2. Let preloads be window's associated Document's map of preloaded resources.
+    let Some(preloads) = map_of_preloaded_resources(document) else {
+        return false;
+    };
+
+    // 3. If key does not exist in preloads, then return false.
+    // 4. Let entry be preloads[key].
+    let Some(entry) = preloads.0.borrow().get(&key).copied() else {
+        return false;
+    };
+
+    // FIXME: 5. If the result of running match integrity metadata given integrityMetadata and entry's integrity metadata
+    //           is false, then return false.
+
+    // AD-HOC: A sync XHR consumer, whose event loop is paused while it's blocked, can't park on an in-flight entry whose
+    //         fetch's response has already arrived: Its processing may already be queued against the event loop,
+    //         beyond the reach of step 7's re-targeting, so it could not hand the response over. Return false, so
+    //         the consumer fetches on its own (as Blink/WebKit have every sync request do; see step 7), and leave the
+    //         entry in the map: The preload completes once the loop resumes.
+    if !entry.has_response()
+        && consumer_is_sync_xhr
+        && entry
+            .controller()
+            .is_some_and(|controller| controller.response_arrived())
+    {
+        return false;
+    }
+
+    // 6. Remove preloads[key].
+    preloads.0.borrow_mut(vm).remove(&key);
+
+    // AD-HOC: A cancelled entry has no response to give. Return false, so the consumer fetches on its own.
+    if entry.cancelled() {
+        return false;
+    }
+
+    // AD-HOC: A preload reports its own timing to Resource Timing, but a speculative fetch does not. Let the consumer
+    //         know, so that it only reports timing when the preload does not.
+    *preload_reports_timing = !entry.is_speculative;
+
+    // 7. If entry's response is null, then set entry's on response available to onResponseAvailable.
+    if !entry.has_response() {
+        entry.on_response_available.replace(Some(on_response_available));
+
+        // AD-HOC: A sync XHR consumer has its event loop paused while it waits, so the preload's fetch, whose response
+        //         is otherwise handed over thru event-loop tasks, could never deliver. Move it onto a parallel queue of
+        //         its own, with the consumer's body intent: fetch response handover then reads its body and runs its
+        //         algorithms without the event loop, as it does for the consumer. Gecko too lets a sync XHR consume an
+        //         in-flight preload (XMLHttpRequestMainThread::FindPreload, FetchPreloader::AsyncConsume); Blink never
+        //         reuses a resource for a sync request (Resource::CanReuse), and WebKit's sync load bypasses its cache
+        //         and preloads (DocumentThreadableLoader::loadRequest).
+        if consumer_is_sync_xhr && let Some(controller) = entry.controller() {
+            controller.retarget_for_sync_xhr();
+        }
+    }
+    // 8. Otherwise, call onResponseAvailable with entry's response.
+    else {
+        on_response_available.call(entry.response.borrow().as_ref());
+    }
+
+    // 9. Return true.
+    true
+}
+
+/// # Safety
+///
+/// `request` must be a request that LibWeb hands over a reference to.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_consume_a_preloaded_resource(
+    document: &LentCppCell<cpp_class::Document>,
+    request: *mut c_void,
+    on_response_available: &LentCppCell<cpp_class::Cell>,
+    consumer_is_sync_xhr: bool,
+    preload_reports_timing: &mut bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let request = unsafe { CppRequest::adopt(request) };
+    consume_a_preloaded_resource(
+        document.vm(),
+        &CppDocument::from_lent(document),
+        request.parsed_url(),
+        request.concept_destination(),
+        request.mode(),
+        request.credentials_mode(),
+        &request.integrity_metadata(),
+        OnResponseAvailable(CppCell::from_lent(on_response_available)),
+        consumer_is_sync_xhr,
+        preload_reports_timing,
+    )
 }
 
 /// Null, or the translated destination, which is none for the empty string.

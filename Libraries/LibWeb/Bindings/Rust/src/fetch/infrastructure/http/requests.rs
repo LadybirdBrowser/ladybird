@@ -105,6 +105,7 @@ unsafe extern "C" {
         on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
     );
     fn web_fetch_request_destination(request: *mut c_void) -> u8;
+    fn web_fetch_request_concept_destination(request: *mut c_void, destination: &mut Destination) -> bool;
     fn web_fetch_request_referrer(request: *mut c_void) -> usize;
     fn web_fetch_request_referrer_policy(request: *mut c_void) -> u8;
     fn web_fetch_request_set_referrer_policy(request: *mut c_void, referrer_policy: u8);
@@ -283,6 +284,14 @@ impl CppRequest {
         unsafe { Utf16String::from_raw_owned(web_fetch_request_url(self.as_ptr())) }
     }
 
+    /// https://fetch.spec.whatwg.org/#concept-request-destination
+    pub(crate) fn concept_destination(&self) -> Option<Destination> {
+        let mut destination = Destination::Audio;
+        // SAFETY: The request is live.
+        unsafe { web_fetch_request_concept_destination(self.as_ptr(), &mut destination) }.then_some(destination)
+    }
+
+    /// The value of the destination getter of a Request object with this request, https://fetch.spec.whatwg.org/#dom-request-destination
     pub(crate) fn destination(&self) -> u8 {
         // SAFETY: The request is live.
         unsafe { web_fetch_request_destination(self.as_ptr()) }

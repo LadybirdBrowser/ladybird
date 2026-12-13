@@ -679,8 +679,6 @@ class NavigationObserver;
 class Navigator;
 class OffscreenCanvas;
 class PluginArray;
-class PreloadEntry;
-struct PreloadKey;
 class RadioNodeList;
 class RemoteNavigable;
 class RemoteWindow;

@@ -29,6 +29,8 @@ unsafe extern "C" {
         steps: unsafe extern "C" fn(*mut c_void),
     );
     fn web_fetch_controller_report_timing(controller: *mut c_void, global_settings_object: *mut c_void);
+    fn web_fetch_controller_response_arrived(controller: *mut c_void) -> bool;
+    fn web_fetch_controller_retarget_for_sync_xhr(controller: *mut c_void);
 }
 
 /// https://fetch.spec.whatwg.org/#fetch-controller
@@ -134,6 +136,18 @@ impl CppFetchController {
     pub(crate) fn report_timing(&self, global_settings_object: &CppEnvironmentSettingsObject) {
         // SAFETY: The fetch controller and the settings object are live.
         unsafe { web_fetch_controller_report_timing(self.as_ptr(), global_settings_object.as_ptr()) };
+    }
+
+    /// Whether the response of the fetch has arrived, which may not have been processed yet.
+    pub(crate) fn response_arrived(&self) -> bool {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_response_arrived(self.as_ptr()) }
+    }
+
+    /// Moves the fetch onto a parallel queue of its own, with the body intent of a sync XHR.
+    pub(crate) fn retarget_for_sync_xhr(&self) {
+        // SAFETY: The fetch controller is live.
+        unsafe { web_fetch_controller_retarget_for_sync_xhr(self.as_ptr()) };
     }
 }
 

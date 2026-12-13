@@ -65,7 +65,7 @@ use crate::html::fetching::{
 use crate::html::html_or_svg_or_math_ml_element::nonce_of_element;
 use crate::html::policy_container::CppPolicyContainer;
 use crate::html::preload_entry::{
-    CppPreloadEntry, CppPreloadKey, set_preloaded_resource, translate_a_preload_destination,
+    PreloadEntry, PreloadEntryRef, PreloadKey, set_preloaded_resource, translate_a_preload_destination,
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::window::device_pixel_ratio_of;
@@ -771,7 +771,7 @@ fn preconnect(options: &LinkProcessingOptions) {
 struct PreloadFetch {
     document: Option<CppDocument>,
     process_response: Option<LinkFetch>,
-    entry: CppPreloadEntry,
+    entry: PreloadEntryRef,
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#preload
@@ -815,10 +815,10 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
     // FIXME: 5. Let unsafeEndTime be 0.
 
     // 6. Let entry be a new preload entry whose integrity metadata is options's integrity.
-    let entry = CppPreloadEntry::create(&options.integrity);
+    let entry = PreloadEntry::create(vm, options.integrity.clone());
 
     // 7. Let key be the result of creating a preload key given request.
-    let key = CppPreloadKey::create(&request);
+    let key = PreloadKey::create(&request);
 
     // 8. If options's document is null, then set request's initiator type to "early hint".
     if options.document.is_none() {
@@ -844,7 +844,7 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
     let steps = PreloadFetch {
         document: options.document.clone(),
         process_response,
-        entry: entry.clone(),
+        entry,
     };
     let controller = fetch(
         &options.environment,
@@ -855,10 +855,10 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
         },
         UseParallelQueue::No,
     );
-    entry.set_controller(&controller);
+    entry.set_controller(controller.clone());
 
     // AD-HOC: A stopped preload cancels its entry, so no consumer waits for a response that may never come.
-    controller.set_stop_steps(vm, entry.clone(), |_, entry| entry.cancel());
+    controller.set_stop_steps(vm, entry, |_, entry| entry.cancel());
 
     // 12. Let commit be the following steps given a Document document:
     let commit = |document: &CppDocument| {
@@ -868,7 +868,7 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
         }
 
         // 2. Set document's map of preloaded resources[key] to entry.
-        set_preloaded_resource(document, &key, &entry);
+        set_preloaded_resource(vm, document, key, entry);
     };
 
     // 13. If options's document is null, then set options's on document ready to commit. Otherwise, call commit with
@@ -880,8 +880,11 @@ fn preload(vm: &Vm, options: &mut LinkProcessingOptions, process_response: Optio
 }
 
 /// Step 10 of https://html.spec.whatwg.org/multipage/links.html#preload
-fn report_timing(entry: &CppPreloadEntry, document: &CppDocument) {
-    entry.controller().report_timing(&document.relevant_settings_object());
+fn report_timing(entry: &PreloadEntry, document: &CppDocument) {
+    entry
+        .controller()
+        .expect("the preload has started")
+        .report_timing(&document.relevant_settings_object());
 }
 
 impl ProcessResponseConsumeBody for PreloadFetch {
@@ -918,12 +921,10 @@ impl ProcessResponseConsumeBody for PreloadFetch {
         // 5. If entry's on response available is null, then set entry's response to response; otherwise call entry's
         //    on response available given response.
         // AD-HOC: A cancelled entry takes no response, and an entry gives its response once.
-        if !self.entry.has_on_response_available() {
-            if !self.entry.cancelled() {
-                self.entry.set_response(&response);
-            }
-        } else {
-            self.entry.take_and_call_on_response_available(&response);
+        if let Some(on_response_available) = self.entry.take_on_response_available() {
+            on_response_available.call(Some(&response));
+        } else if !self.entry.cancelled() {
+            self.entry.set_response(response.clone());
         }
 
         // 6. If processResponse is given, then call processResponse with response.

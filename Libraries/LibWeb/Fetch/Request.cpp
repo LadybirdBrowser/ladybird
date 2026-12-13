@@ -56,6 +56,7 @@ void web_fetch_request_set_method(InfrastructureRequest*, ReadonlyBytes);
 FlatPtr web_fetch_request_url(InfrastructureRequest const*);
 void web_fetch_request_parsed_url(InfrastructureRequest const*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 u8 web_fetch_request_destination(InfrastructureRequest const*);
+bool web_fetch_request_concept_destination(InfrastructureRequest const*, u8* destination);
 FlatPtr web_fetch_request_referrer(InfrastructureRequest const*);
 u8 web_fetch_request_referrer_policy(InfrastructureRequest const*);
 void web_fetch_request_set_referrer_policy(InfrastructureRequest*, u8);
@@ -366,6 +367,14 @@ void web_fetch_request_parsed_url(InfrastructureRequest const* request, void* ur
     auto const& request_url = request->url();
     auto rust_url = request_url.to_rust();
     on_url(url, &rust_url);
+}
+
+bool web_fetch_request_concept_destination(InfrastructureRequest const* request, u8* destination)
+{
+    if (!request->destination().has_value())
+        return false;
+    *destination = static_cast<u8>(*request->destination());
+    return true;
 }
 
 u8 web_fetch_request_destination(InfrastructureRequest const* request)

@@ -50,7 +50,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
-#include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/SimilarOriginWindowAgent.h>
 #include <LibWeb/HTML/Window.h>
@@ -266,6 +265,9 @@ void web_html_the_end_queue_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void web_html_the_end_defer_progress_check(DOM::Document&, Platform::Timer&);
 Platform::Timer* web_html_the_end_start_timeout(DOM::Document&);
 void web_html_the_end_stop_timeout(Platform::Timer&);
+
+// Defined in Bindings/Rust/src/html/preload_entry.rs.
+void web_html_discard_speculative_preloads(DOM::Document&);
 }
 
 HTMLParser::ParserlessCompletionToken HTMLParser::parserless_completion_token(DOM::Document const& document)
@@ -357,7 +359,7 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         document.notify_of_readiness();
         return;
     case TheEndOperation::DiscardSpeculativePreloads:
-        discard_speculative_preloads(document);
+        web_html_discard_speculative_preloads(document);
         return;
     case TheEndOperation::UpdateLayoutIfContainerIsRendered:
         if (auto navigable = document.navigable(); navigable && navigable->container()) {
