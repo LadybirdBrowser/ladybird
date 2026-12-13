@@ -89,6 +89,36 @@ fn straight_line_code() {
 }
 
 #[test]
+fn helpers_save_only_values_live_across_the_call() {
+    let program = assemble(|_| {
+        vec![
+            Instruction::NewArray {
+                dst: r(7),
+                element_count: 1,
+                elements: crate::test_zone().alloc_slice_copy(&[a(0)]),
+            },
+            Instruction::Return { value: r(7) },
+        ]
+    });
+    let mut snapshot = crate::builder::tests::snapshot_for(&program, test_layout());
+    snapshot.runtime.array_allocation.slow_path = 1;
+    let graph = crate::builder::tests::optimized_graph(&snapshot);
+    let mut allocation = allocate_and_verify(&graph);
+    let argument = find_node(&graph, |node| node.op == Op::LoadSlot { slot: a(0).raw() });
+    let call = find_node(&graph, |node| matches!(node.op, Op::AllocateArray { .. }));
+    let Some(Location::Register(register)) = allocation.node(argument).output else {
+        panic!("expected the argument in a register");
+    };
+    let saved = allocation.node(call).live_gprs;
+    assert_eq!(saved.len(), 1);
+    assert!(saved.contains(Gpr(register)));
+
+    allocation.nodes[call.index()].live_gprs = GprSet::EMPTY;
+    let registers = RegisterSet::test_configuration();
+    assert!(verify(&graph, &registers, &allocation, crate::test_zone()).is_err());
+}
+
+#[test]
 fn values_live_across_calls_are_spilled_at_their_definition() {
     // NB: The argument is written later, so its frame slot is no home for the value loaded from it.
     let program = assemble(|_| {

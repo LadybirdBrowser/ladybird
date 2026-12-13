@@ -9,8 +9,6 @@
 //! like `%ArrayIteratorPrototype%.next` does.
 
 use super::Codegen;
-use super::RegisterList;
-use super::slow_path_calls::slow_path_saved_registers;
 use crate::asm::Address;
 use crate::asm::Condition;
 use crate::asm::Gpr;
@@ -23,10 +21,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// Call the array or property iteration helper, preserving the caller's registers.
     pub(in crate::codegen) fn emit_open_iteration(&mut self, node: NodeId, helper: u64) {
         let (iterable, output) = (self.input(node, 0), self.output(node));
-        let saved = slow_path_saved_registers::<M>()
-            .without(output)
-            .iter()
-            .collect::<RegisterList<_>>();
+        let saved = self.registers_live_across_call(node);
         self.emit_save_registers(&saved);
         self.masm.move64(M::ARGUMENT_GPRS[1], iterable);
         self.masm.move64(M::ARGUMENT_GPRS[0], self.pinned.vm);
