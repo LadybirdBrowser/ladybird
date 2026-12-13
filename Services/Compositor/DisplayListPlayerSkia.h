@@ -124,15 +124,25 @@ private:
     void begin_isolated_group_mask(Gfx::MaskKind);
     void end_isolated_group_mask();
     void end_isolated_group();
-    bool begin_tile_raster(Compositing::RustFFI::TileRaster const&);
-    void end_tile_raster();
+    // Has the Rust replay paint a raster, through the painter that is made for the raster.
+    struct RasterContent {
+        void (*paint)(void* context, Compositing::RustFFI::FfiRasterPainter*);
+        void* context;
+    };
+    void paint_raster(Gfx::PaintingSurface&, RasterContent);
+    void play_command_with_tile(Compositing::DisplayListCommandType, ReadonlyBytes payload, Compositing::RustFFI::TileRaster const&, RasterContent);
+    // The raster the cache holds of the tile, or one that is painted now. Null where no surface can hold the tile.
+    sk_sp<SkImage> raster_of_tile(Compositing::RustFFI::TileRaster const&, RasterContent);
+    void draw_repeated_tile(Compositing::DrawRepeatedTile const&, sk_sp<SkImage> tile_raster);
+    void fill_path(Compositing::FillPath const&, sk_sp<SkImage> pattern_tile_raster);
+    void stroke_path(Compositing::StrokePath const&, sk_sp<SkImage> pattern_tile_raster);
     Compositing::RustFFI::VectorImageReplay begin_vector_image(Compositing::RustFFI::VectorImagePlacement const&, bool requires_direct_replay);
     void end_vector_image();
     void draw_surface(Compositing::RustFFI::SurfaceDraw const&);
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);
 
-    SkPaint paint_style_to_skia_paint(Compositing::DisplayListPaintStyle const&, Gfx::FloatRect const& bounding_rect);
+    SkPaint paint_style_to_skia_paint(Compositing::DisplayListPaintStyle const&, Gfx::FloatRect const& bounding_rect, sk_sp<SkImage> pattern_tile_raster);
     sk_sp<SkImageFilter> layer_image_filter(Compositing::ReplayLayer const&);
     sk_sp<SkImageFilter> backdrop_image_filter(Compositing::ReplayLayer const&, bool limited_to_region);
     sk_sp<SkImageFilter> image_filter_from_bytes(ReadonlyBytes, Optional<Gfx::FloatRect> blur_edge = {});

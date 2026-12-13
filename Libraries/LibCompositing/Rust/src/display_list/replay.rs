@@ -43,6 +43,9 @@ use libgfx_rust::{
 use std::cell::{OnceCell, RefCell};
 use std::hash::Hasher;
 
+/// Paints what a raster holds through the painter of the raster, from the canvas that the raster starts with.
+pub type PaintRaster<'a, Painter> = &'a mut dyn FnMut(&mut Painter, CanvasAtStart);
+
 /// The raster primitives a replay draws through. Everything a painter is handed is resolved for the frame: it never
 /// sees the visual context tree, the scroll offsets or the scrollbars of the frame. The replay asks it nothing of its
 /// canvas, see `ReplayCanvas`.
@@ -70,10 +73,16 @@ pub trait ReplayPainter {
     fn begin_isolated_group_mask(&mut self, kind: MaskKind);
     fn end_isolated_group_mask(&mut self);
     fn end_isolated_group(&mut self);
-    /// Answers whether the tile records are to be replayed into the raster, which `end_tile_raster` then finishes. They
-    /// go into a canvas of the size of the raster, scaled by its raster scale.
-    fn begin_tile_raster(&mut self, tile: &TileRaster) -> bool;
-    fn end_tile_raster(&mut self);
+    /// Plays a command that draws with a raster of `tile`: one that repeats the tile, or one that paints a path with a
+    /// pattern. A painter that holds no raster of the tile makes one, of the size of the tile scaled by its raster
+    /// scale, and has `paint_tile` paint the tile through a painter of that raster.
+    fn play_command_with_tile(
+        &mut self,
+        command_type: DisplayListCommandType,
+        payload: &[u8],
+        tile: &TileRaster,
+        paint_tile: PaintRaster<'_, Self>,
+    );
     /// Unless the painter skips the image, the replay of its records is followed by `end_vector_image`. Records replayed
     /// in place have the matrix and the clip of `ReplayCanvas::place_vector_image()`.
     fn begin_vector_image(
@@ -331,21 +340,6 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
     fn end_isolated_group(&mut self) {
         self.restore();
         self.painter.end_isolated_group();
-    }
-
-    /// Where the painter takes the records, they go into a canvas of the size of the raster, scaled by its raster
-    /// scale, until `end_tile_raster`.
-    fn begin_tile_raster(&mut self, tile: &TileRaster) -> bool {
-        if !self.painter.begin_tile_raster(tile) {
-            return false;
-        }
-        self.begin_raster(tile.size, tile.raster_scale);
-        true
-    }
-
-    fn end_tile_raster(&mut self) {
-        self.restore();
-        self.painter.end_tile_raster();
     }
 
     /// The canvas of a raster of content of `size` at `raster_scale`, for content that the painter replays into it.
@@ -653,23 +647,47 @@ fn raster_scale_of_repeated_tile(
     scale
 }
 
-fn rasterize_tile_if_pattern<'t, Painter: ReplayPainter + ?Sized>(
+/// Plays a command that draws with a raster of `tile`, whose records are replayed where the painter has to make the
+/// raster.
+fn play_command_with_tile<'t, Painter: ReplayPainter + ?Sized>(
+    header: &DisplayListCommandHeader,
+    payload: &'t [u8],
+    tile: &TileRaster,
+    tile_records: &'t [u8],
+    context: &RecordsContext<'_, 't>,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) {
+    let tile_frame = context.frame.without_scroll_offsets();
+    let tile_context = RecordsContext {
+        tree: context.tree,
+        frame: &tile_frame,
+    };
+    canvas
+        .painter
+        .play_command_with_tile(header.command_type, payload, tile, &mut |tile_painter, start| {
+            replay_records(tile_records, &tile_context, &mut ReplayCanvas::new(tile_painter, start));
+        });
+}
+
+/// Plays a command that fills or strokes a path, with a raster of the tile of its pattern where it paints with one.
+fn play_path_command<'t, Painter: ReplayPainter + ?Sized>(
     paint_kind: PathPaintKind,
     paint_style: &crate::display_list::commands::DisplayListPaintStyle,
+    header: &DisplayListCommandHeader,
     payload: &'t [u8],
     context: &RecordsContext<'_, 't>,
     canvas: &mut ReplayCanvas<'_, Painter>,
 ) {
-    if paint_kind != PathPaintKind::PaintStyle || paint_style.paint_style_type != DisplayListPaintStyleType::Pattern {
-        return;
-    }
+    let paints_with_pattern =
+        paint_kind == PathPaintKind::PaintStyle && paint_style.paint_style_type == DisplayListPaintStyleType::Pattern;
     let tile_rect = paint_style.pattern_tile_rect;
     let content_scale = paint_style.pattern_content_scale;
     let tile_size = IntSize {
         width: (tile_rect.width * content_scale.width).ceil() as i32,
         height: (tile_rect.height * content_scale.height).ceil() as i32,
     };
-    if tile_size.is_empty() {
+    if !paints_with_pattern || tile_size.is_empty() {
+        canvas.painter.play_command(header.command_type, payload);
         return;
     }
     // NB: The paint style maps the pattern's raster by its tile size.
@@ -679,18 +697,8 @@ fn rasterize_tile_if_pattern<'t, Painter: ReplayPainter + ?Sized>(
         raster_scale: 1,
         cacheable: false,
     };
-    if canvas.begin_tile_raster(&tile) {
-        let tile_frame = context.frame.without_scroll_offsets();
-        replay_records(
-            span_bytes(payload, paint_style.pattern_tile),
-            &RecordsContext {
-                tree: context.tree,
-                frame: &tile_frame,
-            },
-            canvas,
-        );
-        canvas.end_tile_raster();
-    }
+    let tile_records = span_bytes(payload, paint_style.pattern_tile);
+    play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
 }
 
 fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
@@ -854,29 +862,29 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 raster_scale,
                 cacheable: true,
             };
-            if canvas.begin_tile_raster(&tile) {
-                let tile_frame = context.frame.without_scroll_offsets();
-                replay_records(
-                    tile_records,
-                    &RecordsContext {
-                        tree: context.tree,
-                        frame: &tile_frame,
-                    },
-                    canvas,
-                );
-                canvas.end_tile_raster();
-            }
-            canvas.painter.play_command(header.command_type, payload);
+            play_command_with_tile(header, payload, &tile, tile_records, context, canvas);
         }
         DisplayListCommandType::FillPath => {
             let command = read_command::<FillPath>(payload);
-            rasterize_tile_if_pattern(command.paint_kind, &command.paint_style, payload, context, canvas);
-            canvas.painter.play_command(header.command_type, payload);
+            play_path_command(
+                command.paint_kind,
+                &command.paint_style,
+                header,
+                payload,
+                context,
+                canvas,
+            );
         }
         DisplayListCommandType::StrokePath => {
             let command = read_command::<StrokePath>(payload);
-            rasterize_tile_if_pattern(command.paint_kind, &command.paint_style, payload, context, canvas);
-            canvas.painter.play_command(header.command_type, payload);
+            play_path_command(
+                command.paint_kind,
+                &command.paint_style,
+                header,
+                payload,
+                context,
+                canvas,
+            );
         }
         DisplayListCommandType::PaintVectorImage => {
             let command = read_command::<PaintVectorImage>(payload);
@@ -2388,10 +2396,14 @@ mod tests {
         fn begin_isolated_group_mask(&mut self, _kind: MaskKind) {}
         fn end_isolated_group_mask(&mut self) {}
         fn end_isolated_group(&mut self) {}
-        fn begin_tile_raster(&mut self, _tile: &TileRaster) -> bool {
-            false
+        fn play_command_with_tile(
+            &mut self,
+            _command_type: DisplayListCommandType,
+            _payload: &[u8],
+            _tile: &TileRaster,
+            _paint_tile: PaintRaster<'_, Self>,
+        ) {
         }
-        fn end_tile_raster(&mut self) {}
         fn begin_vector_image(
             &mut self,
             _placement: &VectorImagePlacement,

@@ -5,7 +5,7 @@
  */
 
 use crate::display_list::commands::{ClipMode, DisplayListCommandType, ReplayClip, ReplayLayer, ReplayMask};
-use crate::display_list::replay::ReplayPainter;
+use crate::display_list::replay::{PaintRaster, ReplayPainter};
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
 use libgfx_rust::{
@@ -143,7 +143,7 @@ pub struct CanvasAtStart {
 
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
 /// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws. It answers nothing but
-/// how it takes a tile raster or a vector image.
+/// how it takes a vector image.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiRasterPainter {
@@ -174,15 +174,40 @@ pub struct FfiRasterPainter {
     pub begin_isolated_group_mask: unsafe extern "C" fn(*mut c_void, MaskKind),
     pub end_isolated_group_mask: unsafe extern "C" fn(*mut c_void),
     pub end_isolated_group: unsafe extern "C" fn(*mut c_void),
-    /// Answers whether the tile records are to be replayed into the raster, which `end_tile_raster` then finishes.
-    /// The command that draws the tiles comes next.
-    pub begin_tile_raster: unsafe extern "C" fn(*mut c_void, *const TileRaster) -> bool,
-    pub end_tile_raster: unsafe extern "C" fn(*mut c_void),
+    /// Plays a command that draws with a raster of a tile. Arguments: the command type, the payload with its size, the
+    /// tile, and what paints the tile with the context that it takes. A painter that holds no raster of the tile makes
+    /// one, and calls that with a painter of the raster, which it made for the call.
+    pub play_command_with_tile: unsafe extern "C" fn(
+        *mut c_void,
+        DisplayListCommandType,
+        *const u8,
+        usize,
+        *const TileRaster,
+        unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
+        *mut c_void,
+    ),
     /// Arguments: the placement, and whether a raster of the image's records can differ from replaying them. Unless
     /// the image is skipped, the replay of its records is followed by `end_vector_image`.
     pub begin_vector_image: unsafe extern "C" fn(*mut c_void, *const VectorImagePlacement, bool) -> VectorImageReplay,
     pub end_vector_image: unsafe extern "C" fn(*mut c_void),
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),
+}
+
+/// What a C++ painter calls to have a raster painted, with the painter that it made for the raster.
+///
+/// # Safety
+/// `paint_raster` points to the `PaintRaster` that the C++ painter was handed this function with, and `painter` to a
+/// painter. Both live through the call, and nothing else uses them during it.
+unsafe extern "C" fn paint_raster_through_its_painter(paint_raster: *mut c_void, painter: *mut FfiRasterPainter) {
+    // SAFETY: See above.
+    let (paint_raster, painter) = unsafe {
+        (
+            &mut *paint_raster.cast::<PaintRaster<'_, FfiRasterPainter>>(),
+            &mut *painter,
+        )
+    };
+    let start = painter.start;
+    paint_raster(painter, start);
 }
 
 impl ReplayPainter for FfiRasterPainter {
@@ -289,14 +314,25 @@ impl ReplayPainter for FfiRasterPainter {
         unsafe { (self.end_isolated_group)(self.context) };
     }
 
-    fn begin_tile_raster(&mut self, tile: &TileRaster) -> bool {
-        // SAFETY: The C++ painter answers synchronously.
-        unsafe { (self.begin_tile_raster)(self.context, tile) }
-    }
-
-    fn end_tile_raster(&mut self) {
-        // SAFETY: The C++ painter finishes the raster synchronously.
-        unsafe { (self.end_tile_raster)(self.context) };
+    fn play_command_with_tile(
+        &mut self,
+        command_type: DisplayListCommandType,
+        payload: &[u8],
+        tile: &TileRaster,
+        mut paint_tile: PaintRaster<'_, Self>,
+    ) {
+        // SAFETY: The C++ painter reads the payload and the tile, and has the tile painted, before it returns.
+        unsafe {
+            (self.play_command_with_tile)(
+                self.context,
+                command_type,
+                payload.as_ptr(),
+                payload.len(),
+                tile,
+                paint_raster_through_its_painter,
+                (&raw mut paint_tile).cast(),
+            );
+        };
     }
 
     fn begin_vector_image(
