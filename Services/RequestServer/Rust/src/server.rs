@@ -220,7 +220,7 @@ pub struct Server {
     private_resolver: RefCell<Weak<Resolver>>,
 
     /// The names that the UI process is resolving for the service.
-    system_resolutions: RefCell<HashMap<u64, oneshot::Sender<Option<Vec<IpAddr>>>>>,
+    system_resolutions: RefCell<HashMap<u64, oneshot::Sender<Option<SystemResolution>>>>,
     /// Lookups that were canceled, whose answers will still arrive.
     cancelled_system_resolutions: RefCell<HashSet<u64>>,
     next_system_resolution_id: Cell<u64>,
@@ -756,8 +756,13 @@ impl Server {
                         })
                         .collect()
                 });
+                // NB: A host name is at most 253 characters long.
+                let canonical_name = resolved
+                    .canonical_name
+                    .and_then(|name| String::from_utf8(name.0).ok())
+                    .filter(|name| !name.is_empty() && name.len() <= 253);
                 // NB: The receiver is gone if the resolver was dropped in the meantime.
-                let _ = resolution.send(addresses);
+                let _ = resolution.send(addresses.map(|addresses| (addresses, canonical_name)));
             }
             Message::LookedUpKnownHstsHost(looked_up) => {
                 let Some(client) = self.clients.borrow().get(&looked_up.client_id).cloned() else {
@@ -994,13 +999,17 @@ impl Server {
                     let host = String::from_utf8(request.host.0)
                         .ok()
                         .filter(|host| !is_proxied && !host.is_empty() && host.len() <= 253);
-                    let addresses = match host {
-                        Some(host) => resolver
-                            .lookup(&host, options)
-                            .await
-                            .map(|result| result.addresses())
-                            .unwrap_or_default(),
-                        None => Vec::new(),
+                    // NB: The canonical name is the one that the aliases of the host lead to, or the host itself.
+                    let (addresses, canonical_name) = match host {
+                        Some(host) => match resolver.lookup(&host, options).await {
+                            Ok(result) => {
+                                let name = result.canonical_name().to_string();
+                                let name = name.strip_suffix('.').unwrap_or(&name).to_owned();
+                                (result.addresses(), name)
+                            }
+                            Err(_) => (Vec::new(), host),
+                        },
+                        None => (Vec::new(), String::new()),
                     };
                     let Some(client) = client.upgrade() else {
                         return;
@@ -1011,6 +1020,7 @@ impl Server {
                             .into_iter()
                             .map(|address| ByteString(address.to_string().into_bytes()))
                             .collect(),
+                        canonical_name: ByteString(canonical_name.into_bytes()),
                     });
                 });
             }
@@ -1570,12 +1580,12 @@ impl Server {
     }
 
     /// Asks the UI process to look a name up with the system resolver. Returns the ID of the lookup and a receiver for
-    /// its addresses (`None` if the lookup failed), or `None` if the UI process is gone.
+    /// its addresses and canonical name (`None` if the lookup failed), or `None` if the UI process is gone.
     pub fn resolve_with_system_resolver(
         &self,
         host: &str,
         ipv6: bool,
-    ) -> Option<(u64, oneshot::Receiver<Option<Vec<IpAddr>>>)> {
+    ) -> Option<(u64, oneshot::Receiver<Option<SystemResolution>>)> {
         let resolution_id = self
             .next_system_resolution_id
             .replace(self.next_system_resolution_id.get() + 1);
@@ -1600,6 +1610,10 @@ impl Server {
         }
     }
 }
+
+/// The addresses that the system resolver found for a name, and the canonical name that the aliases of the name lead
+/// to, if it told it.
+pub type SystemResolution = (Vec<IpAddr>, Option<String>);
 
 /// Waits until the system asks the process to quit.
 #[cfg(unix)]

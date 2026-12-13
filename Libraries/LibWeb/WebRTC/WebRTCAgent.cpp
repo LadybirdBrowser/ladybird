@@ -104,7 +104,7 @@ void WebRTCAgent::ensure_client()
             client->async_resolved_host(request_id, {});
             return;
         }
-        request_client->resolve_host(host.to_byte_string(), [client = NonnullRefPtr { *client }, request_id](Vector<ByteString> addresses) {
+        request_client->resolve_host(host.to_byte_string(), [client = NonnullRefPtr { *client }, request_id](Vector<ByteString> addresses, ByteString) {
             if (!client->is_open())
                 return;
             Vector<String> resolved;

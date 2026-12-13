@@ -420,6 +420,7 @@ fn names_within_exceptions_are_looked_up_with_the_system_resolver() {
                     service.post(request_server_control::messages::ResolvedHostWithSystemResolver {
                         resolution_id: resolve.resolution_id,
                         addresses: Some(addresses),
+                        canonical_name: None,
                     });
                     looked_up_names.push(String::from_utf8_lossy(&resolve.host.0).into_owned());
                 },

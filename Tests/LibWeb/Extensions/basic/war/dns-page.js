@@ -11,6 +11,7 @@
     await resolve("127.0.0.1", ["disable_ipv4"]);
     await resolve("name.dns.localhost", ["disable_ipv6"]);
     await resolve("name.dns.localhost", ["disable_ipv4"]);
+    await resolve("Name.DNS.localhost", ["canonical_name", "disable_ipv6"]);
     await resolve("name.dns.localhost", ["disable_ipv4", "disable_ipv6"]);
     await resolve("name.dns.localhost", ["offline"]);
     await resolve("name.dns.localhost", ["nothing"]);

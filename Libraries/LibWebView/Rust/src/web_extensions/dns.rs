@@ -78,8 +78,10 @@ impl Request {
         self.flags.iter().any(|name| name == flag)
     }
 
-    /// The record of the addresses that the flags let through, without those that repeat.
-    fn record(&self, addresses: impl Iterator<Item = IpAddr>) -> Result<String, String> {
+    /// The record of the addresses that the flags let through, without those that repeat, and with the canonical name
+    /// of the host if the flags ask for it. A host that has no other name, or whose name is not one that a host may
+    /// have, is its own canonical name.
+    fn record(&self, addresses: impl Iterator<Item = IpAddr>, canonical_name: &str) -> Result<String, String> {
         let mut texts: Vec<String> = Vec::new();
         for address in addresses {
             let is_disabled = match address {
@@ -94,9 +96,22 @@ impl Request {
         if texts.is_empty() {
             return Err(UNKNOWN_HOST_ERROR.to_owned());
         }
-        // NB: The browser has no trusted recursive resolver, and does not learn the canonical name of a host, which a
-        //     record need not have.
-        Ok(json!({ "addresses": texts, "isTRR": false }).to_string())
+        // NB: The browser has no trusted recursive resolver.
+        let mut record = json!({ "addresses": texts, "isTRR": false });
+        if self.has_flag("canonical_name") {
+            let is_host_name = !canonical_name.is_empty()
+                && canonical_name.len() <= MAX_HOSTNAME_LENGTH
+                && canonical_name
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_'));
+            let name = if is_host_name {
+                canonical_name
+            } else {
+                self.hostname.as_str()
+            };
+            record["canonicalName"] = json!(name.to_ascii_lowercase());
+        }
+        Ok(record.to_string())
     }
 }
 
@@ -104,7 +119,7 @@ impl Request {
 pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
     let request = Request::parse(arguments)?;
     if let Ok(address) = request.hostname.parse::<IpAddr>() {
-        return request.record([address].into_iter()).map(Resolution::Record);
+        return request.record([address].into_iter(), "").map(Resolution::Record);
     }
     // NB: The text is a hostname if the URL parser reads it as the host of a URL, and as nothing more. What is looked up
     //     is the host as the parser writes it.
@@ -118,7 +133,7 @@ pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
         return Err(UNKNOWN_HOST_ERROR.to_owned());
     };
     if let Ok(address) = host.trim_matches(['[', ']']).parse::<IpAddr>() {
-        return request.record([address].into_iter()).map(Resolution::Record);
+        return request.record([address].into_iter(), "").map(Resolution::Record);
     }
     if host.len() > MAX_HOSTNAME_LENGTH {
         return Err(UNKNOWN_HOST_ERROR.to_owned());
@@ -135,10 +150,11 @@ pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
 }
 
 /// The record that dns.resolve() with the arguments, as JSON, answers with for the addresses that the lookup found, one
-/// on each line. What is no address is left out, as another process found them.
-pub fn record(arguments_json: &str, addresses: &str) -> Result<String, String> {
+/// on each line, and the canonical name it found, if any. What is no address is left out, as another process found
+/// them.
+pub fn record(arguments_json: &str, addresses: &str, canonical_name: &str) -> Result<String, String> {
     let arguments: Vec<Value> = serde_json::from_str(arguments_json).map_err(|error| error.to_string())?;
-    Request::parse(&arguments)?.record(addresses.lines().filter_map(|line| line.parse().ok()))
+    Request::parse(&arguments)?.record(addresses.lines().filter_map(|line| line.parse().ok()), canonical_name)
 }
 
 #[cfg(test)]
@@ -219,21 +235,52 @@ mod tests {
     fn records_hold_the_addresses_that_the_flags_let_through() {
         let found = "127.0.0.1\n::1\n127.0.0.1\nnot an address\n";
         assert_eq!(
-            record(r#"["localhost",[]]"#, found),
+            record(r#"["localhost",[]]"#, found, ""),
             Ok(r#"{"addresses":["127.0.0.1","::1"],"isTRR":false}"#.to_owned())
         );
         assert_eq!(
-            record(r#"["localhost",["disable_ipv6"]]"#, found),
+            record(r#"["localhost",["disable_ipv6"]]"#, found, ""),
             Ok(r#"{"addresses":["127.0.0.1"],"isTRR":false}"#.to_owned())
         );
         assert_eq!(
-            record(r#"["localhost",["disable_ipv4"]]"#, "127.0.0.1"),
+            record(r#"["localhost",["disable_ipv4"]]"#, "127.0.0.1", ""),
             Err(UNKNOWN_HOST_ERROR.to_owned())
         );
-        assert_eq!(record(r#"["localhost",[]]"#, ""), Err(UNKNOWN_HOST_ERROR.to_owned()));
-        assert!(record("{", found).is_err());
+        assert_eq!(
+            record(r#"["localhost",[]]"#, "", ""),
+            Err(UNKNOWN_HOST_ERROR.to_owned())
+        );
+        assert!(record("{", found, "").is_err());
         let many: String = (0..200).map(|index| format!("10.0.0.{index}\n")).collect();
-        let answer: Value = serde_json::from_str(&record(r#"["localhost",[]]"#, &many).unwrap()).unwrap();
+        let answer: Value = serde_json::from_str(&record(r#"["localhost",[]]"#, &many, "").unwrap()).unwrap();
         assert_eq!(answer["addresses"].as_array().unwrap().len(), MAX_ADDRESSES);
+    }
+
+    #[test]
+    fn records_hold_the_canonical_name_if_asked() {
+        assert_eq!(
+            record(
+                r#"["www.a.example",["canonical_name"]]"#,
+                "10.0.0.1",
+                "Tracker.B.example"
+            ),
+            Ok(r#"{"addresses":["10.0.0.1"],"isTRR":false,"canonicalName":"tracker.b.example"}"#.to_owned())
+        );
+        assert_eq!(
+            record(r#"["www.a.example",[]]"#, "10.0.0.1", "tracker.b.example"),
+            Ok(r#"{"addresses":["10.0.0.1"],"isTRR":false}"#.to_owned())
+        );
+        for name in ["", "not a name", &"a".repeat(MAX_HOSTNAME_LENGTH + 1)] {
+            let answer: Value =
+                serde_json::from_str(&record(r#"["www.a.example",["canonical_name"]]"#, "10.0.0.1", name).unwrap())
+                    .unwrap();
+            assert_eq!(answer["canonicalName"], "www.a.example");
+        }
+        assert_eq!(
+            resolve_json(json!(["127.0.0.1", ["canonical_name"]])),
+            Ok(Resolution::Record(
+                r#"{"addresses":["127.0.0.1"],"isTRR":false,"canonicalName":"127.0.0.1"}"#.to_owned()
+            ))
+        );
     }
 }

@@ -114,6 +114,7 @@ fn proxy_given_by_name_is_pinned_to_the_addresses_found() {
                     service.post(request_server_control::messages::ResolvedHostWithSystemResolver {
                         resolution_id: resolve.resolution_id,
                         addresses: Some(addresses),
+                        canonical_name: None,
                     });
                     looked_up_names.push(String::from_utf8_lossy(&resolve.host.0).into_owned());
                 })
