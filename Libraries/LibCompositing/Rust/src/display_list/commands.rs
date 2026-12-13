@@ -174,6 +174,18 @@ pub struct ReplayClip {
     pub rect: FloatRect,
     pub corner_radii: CornerRadii,
     pub mode: ClipMode,
+    /// Whether a pixel that the edge crosses is covered in part. Otherwise the edge follows whole pixels.
+    pub anti_aliased: bool,
+}
+
+/// What a layer does to the colors of all that was drawn into it, before it is composited.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u8)]
+pub enum LayerColorFilter {
+    #[default]
+    None,
+    /// Inverts the lightness as force dark does for an image, which the layer holds the whole of.
+    ForceDarkImage,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -197,6 +209,7 @@ pub struct ReplayLayer {
     pub filter_cache_key: u64,
     /// Bounds of everything replay draws into the layer, in the effect's space, when known.
     pub content_bounds: OptionalFloatRect,
+    pub color_filter: LayerColorFilter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

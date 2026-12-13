@@ -129,7 +129,7 @@ pub enum VectorImageReplay {
     Skipped,
     /// The records are replayed into a raster the painter keeps, which it draws once the replay ends.
     IntoRaster,
-    /// The records are replayed in place.
+    /// The replay paints the records in place, with nothing more asked of the painter.
     Directly,
 }
 
@@ -186,8 +186,8 @@ pub struct FfiRasterPainter {
         unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
         *mut c_void,
     ),
-    /// Arguments: the placement, and whether a raster of the image's records can differ from replaying them. Unless
-    /// the image is skipped, the replay of its records is followed by `end_vector_image`.
+    /// Arguments: the placement, and whether a raster of the image's records can differ from replaying them. The
+    /// replay of records into a raster is followed by `end_vector_image`.
     pub begin_vector_image: unsafe extern "C" fn(*mut c_void, *const VectorImagePlacement, bool) -> VectorImageReplay,
     pub end_vector_image: unsafe extern "C" fn(*mut c_void),
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),

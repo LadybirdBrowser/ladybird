@@ -10,8 +10,8 @@ use crate::display_list::builder::{
 use crate::display_list::commands::{
     ClipMode, ClipNodeIndex, DisplayListCommandHeader, DisplayListCommandRun, DisplayListCommandType,
     DisplayListPaintStyleType, DrawCompositedContext, DrawIsolatedGroup, DrawRepeatedTile, EffectNodeIndex, FillPath,
-    FillRect, FillRectWithRoundedCorners, InlineClipKind, OptionalFloatRect, PaintCaret, PaintScrollBar,
-    PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
+    FillRect, FillRectWithRoundedCorners, InlineClipKind, LayerColorFilter, OptionalFloatRect, PaintCaret,
+    PaintScrollBar, PaintVectorImage, PathPaintKind, ReplayClip, ReplayLayer, ReplayMask, SpatialNodeIndex, StrokePath,
 };
 use crate::display_list::depth_sorted_plan::{
     DepthSortedReplayPlan, DepthSortedReplayStep, build_depth_sorted_replay_plan,
@@ -83,8 +83,9 @@ pub trait ReplayPainter {
         tile: &TileRaster,
         paint_tile: PaintRaster<'_, Self>,
     );
-    /// Unless the painter skips the image, the replay of its records is followed by `end_vector_image`. Records replayed
-    /// in place have the matrix and the clip of `ReplayCanvas::place_vector_image()`.
+    /// Answers how the records of the image are replayed. Those of an image replayed into a raster go into a canvas of
+    /// the recorded size scaled by the raster scale, and are followed by `end_vector_image`. Those of an image replayed
+    /// directly are placed by the replay, with nothing more asked of the painter.
     fn begin_vector_image(
         &mut self,
         placement: &VectorImagePlacement,
@@ -364,68 +365,18 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         requires_direct_replay: bool,
     ) -> VectorImageReplay {
         let replay = self.painter.begin_vector_image(placement, requires_direct_replay);
-        match replay {
-            VectorImageReplay::Skipped => {}
-            // NB: The raster can hold only a part of the image. The matrix and the clip leave out where that part
-            //     starts in the raster, so the clip still holds the part.
-            VectorImageReplay::IntoRaster => self.begin_raster(placement.recorded_size, placement.raster_scale),
-            VectorImageReplay::Directly => {
-                self.save();
-                self.place_vector_image(placement);
-            }
+        // NB: The raster can hold only a part of the image. The matrix and the clip leave out where that part starts
+        //     in the raster, so the clip still holds the part.
+        if replay == VectorImageReplay::IntoRaster {
+            self.begin_raster(placement.recorded_size, placement.raster_scale);
         }
         replay
     }
 
+    /// Ends the replay of an image into a raster.
     fn end_vector_image(&mut self) {
         self.restore();
         self.painter.end_vector_image();
-    }
-
-    /// As a painter replays the records of a vector image in place: clipped to its rect, under a matrix that maps its
-    /// recorded size into the rect. Where the matrix only scales by positive factors and translates, the rect is first
-    /// rounded to whole pixels, and the matrix maps into the rounded rect.
-    fn place_vector_image(&mut self, placement: &VectorImagePlacement) {
-        let rect = placement.rect;
-        let (recorded_width, recorded_height) = (
-            placement.recorded_size.width as f32,
-            placement.recorded_size.height as f32,
-        );
-        let has_size = recorded_width > 0.0 && recorded_height > 0.0;
-        self.level.draw_space = None;
-        let m = &self.level.matrix.elements;
-        let scales_by_positive_factors_and_translates = m[3][0] == 0.0
-            && m[3][1] == 0.0
-            && m[3][3] == 1.0
-            && m[0][1] == 0.0
-            && m[1][0] == 0.0
-            && m[0][0] > 0.0
-            && m[1][1] > 0.0;
-        if scales_by_positive_factors_and_translates && has_size {
-            let [left, right] = [rect.x, rect.x + rect.width].map(|x| (x * m[0][0] + m[0][3]).round());
-            let [top, bottom] = [rect.y, rect.y + rect.height].map(|y| (y * m[1][1] + m[1][3]).round());
-            if right > left && bottom > top {
-                self.level.matrix = FloatMatrix4x4 {
-                    elements: [
-                        [(right - left) / recorded_width, 0.0, 0.0, left],
-                        [0.0, (bottom - top) / recorded_height, 0.0, top],
-                        [0.0, 0.0, 1.0, 0.0],
-                        [0.0, 0.0, 0.0, 1.0],
-                    ],
-                };
-                self.clip_to(FloatRect::new(0.0, 0.0, recorded_width, recorded_height));
-                return;
-            }
-        }
-        self.clip_to(rect);
-        let (scale_x, scale_y) = if has_size && !rect.is_empty() {
-            (rect.width / recorded_width, rect.height / recorded_height)
-        } else {
-            (1.0, 1.0)
-        };
-        self.level.matrix = self.level.matrix.multiplied(affine_to_matrix(AffineTransform {
-            values: [scale_x, 0.0, 0.0, scale_y, rect.x, rect.y],
-        }));
     }
 }
 
@@ -645,6 +596,110 @@ fn raster_scale_of_repeated_tile(
         scale /= 2;
     }
     scale
+}
+
+/// A clip to a rect whose edges follow whole pixels.
+fn aliased_clip_to(rect: FloatRect) -> ReplayClip {
+    ReplayClip {
+        rect,
+        corner_radii: CornerRadii::default(),
+        mode: ClipMode::Intersect,
+        anti_aliased: false,
+    }
+}
+
+/// Replays the records of a vector image where the image is: clipped to its rect, under a matrix that maps its
+/// recorded size into the rect.
+///
+/// Where the matrix of the canvas only scales by positive factors and translates, the rect is first rounded to whole
+/// pixels, and a matrix that maps into the rounded rect replaces that of the canvas. Edges of the content that follow
+/// the axes then land on the pixel grid, as rects of whole pixels drawn outside of an image do, where rounding along a
+/// chain of transforms would leave slivers of antialiasing.
+fn replay_vector_image_in_place<'t, Painter: ReplayPainter + ?Sized>(
+    placement: &VectorImagePlacement,
+    records: &'t [u8],
+    context: &RecordsContext<'_, 't>,
+    canvas: &mut ReplayCanvas<'_, Painter>,
+) {
+    let rect = placement.rect;
+    let (recorded_width, recorded_height) = (
+        placement.recorded_size.width as f32,
+        placement.recorded_size.height as f32,
+    );
+    let has_size = recorded_width > 0.0 && recorded_height > 0.0;
+    let canvas_matrix = canvas.matrix();
+    let m = &canvas_matrix.elements;
+    let has_no_perspective = m[3][0] == 0.0 && m[3][1] == 0.0 && m[3][3] == 1.0;
+
+    if placement.apply_force_dark {
+        // NB: Without bounds the layer would span the whole clip. A pixel of margin holds the rounded rect.
+        let bounds_with_a_pixel_of_margin =
+            has_no_perspective
+                .then(|| canvas_matrix.extract_2d_affine())
+                .and_then(|canvas_to_pixels| {
+                    let rect_in_pixels = canvas_to_pixels.map_rect(rect).inflated(2.0, 2.0);
+                    Some(canvas_to_pixels.inverse()?.map_rect(rect_in_pixels))
+                });
+        canvas.push_layer(&ReplayLayer {
+            color_filter: LayerColorFilter::ForceDarkImage,
+            ..plain_layer_of_bounds(bounds_with_a_pixel_of_margin)
+        });
+    }
+
+    let scales_by_positive_factors_and_translates =
+        has_no_perspective && m[0][1] == 0.0 && m[1][0] == 0.0 && m[0][0] > 0.0 && m[1][1] > 0.0;
+    let rect_rounded_to_whole_pixels = (scales_by_positive_factors_and_translates && has_size)
+        .then(|| {
+            let [left, right] = [rect.x, rect.x + rect.width].map(|x| (x * m[0][0] + m[0][3]).round());
+            let [top, bottom] = [rect.y, rect.y + rect.height].map(|y| (y * m[1][1] + m[1][3]).round());
+            (left, top, right, bottom)
+        })
+        .filter(|(left, top, right, bottom)| right > left && bottom > top);
+    let pushed_transform = match rect_rounded_to_whole_pixels {
+        Some((left, top, right, bottom)) => {
+            // NB: The clip goes in before the matrix does, so that popping it brings the matrix of the canvas back.
+            canvas.push_clip(&aliased_clip_to(FloatRect::new(
+                (left - m[0][3]) / m[0][0],
+                (top - m[1][3]) / m[1][1],
+                (right - left) / m[0][0],
+                (bottom - top) / m[1][1],
+            )));
+            canvas.set_matrix(
+                &FloatMatrix4x4 {
+                    elements: [
+                        [(right - left) / recorded_width, 0.0, 0.0, left],
+                        [0.0, (bottom - top) / recorded_height, 0.0, top],
+                        [0.0, 0.0, 1.0, 0.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ],
+                },
+                None,
+            );
+            false
+        }
+        None => {
+            canvas.push_clip(&aliased_clip_to(rect));
+            let (scale_x, scale_y) = if has_size && !rect.is_empty() {
+                (rect.width / recorded_width, rect.height / recorded_height)
+            } else {
+                (1.0, 1.0)
+            };
+            canvas.push_transform(&AffineTransform {
+                values: [scale_x, 0.0, 0.0, scale_y, rect.x, rect.y],
+            });
+            true
+        }
+    };
+
+    replay_records(records, context, canvas);
+
+    if pushed_transform {
+        canvas.pop();
+    }
+    canvas.pop();
+    if placement.apply_force_dark {
+        canvas.pop();
+    }
 }
 
 /// Plays a command that draws with a raster of `tile`, whose records are replayed where the painter has to make the
@@ -900,19 +955,23 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ),
                 apply_force_dark: command.apply_force_dark,
             };
-            if canvas.begin_vector_image(&placement, command.requires_direct_replay) == VectorImageReplay::Skipped {
-                return;
-            }
+            let replay = canvas.begin_vector_image(&placement, command.requires_direct_replay);
+            let records = span_bytes(payload, command.records);
             let vector_image_frame = context.frame.without_scroll_offsets_or_scrollbars();
-            replay_records(
-                span_bytes(payload, command.records),
-                &RecordsContext {
-                    tree: context.tree,
-                    frame: &vector_image_frame,
-                },
-                canvas,
-            );
-            canvas.end_vector_image();
+            let vector_image_context = RecordsContext {
+                tree: context.tree,
+                frame: &vector_image_frame,
+            };
+            match replay {
+                VectorImageReplay::Skipped => {}
+                VectorImageReplay::IntoRaster => {
+                    replay_records(records, &vector_image_context, canvas);
+                    canvas.end_vector_image();
+                }
+                VectorImageReplay::Directly => {
+                    replay_vector_image_in_place(&placement, records, &vector_image_context, canvas);
+                }
+            }
         }
         _ => canvas.painter.play_command(header.command_type, payload),
     }
@@ -951,6 +1010,7 @@ pub fn replay_records<'t, Painter: ReplayPainter + ?Sized>(
                     rect: clip.clip_rect_or_path_device_bounds,
                     corner_radii: clip.corner_radii,
                     mode: clip.mode,
+                    anti_aliased: true,
                 }),
             }
         }
@@ -1107,6 +1167,7 @@ fn replay_clip_of(clip: &crate::visual_context::ClipData) -> ReplayClip {
         rect: clip.rect,
         corner_radii: clip.corner_radii,
         mode: clip.mode,
+        anti_aliased: true,
     }
 }
 
@@ -1151,6 +1212,7 @@ fn replay_layer_of(
         backdrop_blur_edge: OptionalFloatRect::none(),
         filter_cache_key,
         content_bounds: OptionalFloatRect::from(content_bounds),
+        color_filter: LayerColorFilter::None,
     }
 }
 
@@ -1169,6 +1231,7 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
         backdrop_blur_edge: OptionalFloatRect::none(),
         filter_cache_key: 0,
         content_bounds: OptionalFloatRect::from(content_bounds),
+        color_filter: LayerColorFilter::None,
     }
 }
 
@@ -2042,6 +2105,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
                 rect: rect.to_float(),
                 corner_radii,
                 mode: ClipMode::Intersect,
+                anti_aliased: true,
             });
             pushed_clip_count += 1;
         }
