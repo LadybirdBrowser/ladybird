@@ -13,6 +13,7 @@
 
 use crate::ast::AssignmentOp;
 use crate::ast::BinaryOp;
+use crate::ast::BinaryOrLogical;
 use crate::ast::DeclarationKind;
 use crate::ast::LocalType;
 use crate::ast::LogicalOp;
@@ -493,7 +494,7 @@ impl Generator<'_> {
                     }
                 }
                 other if (tag::BINARY_BASE..tag::MARK_CALLEE).contains(&other) => {
-                    match crate::ast::SyntaxTree::binary_operator(other) {
+                    match BinaryOrLogical::from_tag(other) {
                         BinaryOrLogical::Binary(BinaryOp::In) if tree.node_tag(NodeId(a)) == tag::PRIVATE_NAME => {
                             self.private_name_in(Name(tree.node_a(NodeId(a))));
                         }
@@ -752,7 +753,7 @@ pub(super) fn resource_of_mark(kind: u32) -> Option<bool> {
 }
 
 fn logical_operator_of_mark(operator_tag: u32) -> LogicalOp {
-    match crate::ast::SyntaxTree::binary_operator(operator_tag as u8) {
+    match BinaryOrLogical::from_tag(operator_tag as u8) {
         BinaryOrLogical::Logical(operator) => operator,
         BinaryOrLogical::Binary(_) => unreachable!("the parser marks logical operators"),
     }

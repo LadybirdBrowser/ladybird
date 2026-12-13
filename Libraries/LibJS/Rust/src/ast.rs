@@ -2284,33 +2284,46 @@ pub enum ExpressionKind<'a> {
     Await(Expression<'a>),
 }
 
-pub(crate) const BINARY_OPERATORS: [Option<BinaryOp>; 25] = [
-    None,
-    None,
-    None,
-    Some(BinaryOp::BitwiseOr),
-    Some(BinaryOp::BitwiseXor),
-    Some(BinaryOp::BitwiseAnd),
-    Some(BinaryOp::LooselyEquals),
-    Some(BinaryOp::LooselyInequals),
-    Some(BinaryOp::StrictlyEquals),
-    Some(BinaryOp::StrictlyInequals),
-    Some(BinaryOp::LessThan),
-    Some(BinaryOp::GreaterThan),
-    Some(BinaryOp::LessThanEquals),
-    Some(BinaryOp::GreaterThanEquals),
-    Some(BinaryOp::LeftShift),
-    Some(BinaryOp::RightShift),
-    Some(BinaryOp::UnsignedRightShift),
-    Some(BinaryOp::Addition),
-    Some(BinaryOp::Subtraction),
-    Some(BinaryOp::Multiplication),
-    Some(BinaryOp::Division),
-    Some(BinaryOp::Modulo),
-    Some(BinaryOp::Exponentiation),
-    Some(BinaryOp::In),
-    Some(BinaryOp::InstanceOf),
-];
+#[derive(Clone, Copy)]
+pub(crate) enum BinaryOrLogical {
+    Binary(BinaryOp),
+    Logical(LogicalOp),
+}
+
+impl BinaryOrLogical {
+    pub(crate) fn from_tag(node_tag: u8) -> Self {
+        use BinaryOrLogical::{Binary, Logical};
+
+        const OPERATORS: [BinaryOrLogical; 25] = [
+            Logical(LogicalOp::NullishCoalescing),
+            Logical(LogicalOp::Or),
+            Logical(LogicalOp::And),
+            Binary(BinaryOp::BitwiseOr),
+            Binary(BinaryOp::BitwiseXor),
+            Binary(BinaryOp::BitwiseAnd),
+            Binary(BinaryOp::LooselyEquals),
+            Binary(BinaryOp::LooselyInequals),
+            Binary(BinaryOp::StrictlyEquals),
+            Binary(BinaryOp::StrictlyInequals),
+            Binary(BinaryOp::LessThan),
+            Binary(BinaryOp::GreaterThan),
+            Binary(BinaryOp::LessThanEquals),
+            Binary(BinaryOp::GreaterThanEquals),
+            Binary(BinaryOp::LeftShift),
+            Binary(BinaryOp::RightShift),
+            Binary(BinaryOp::UnsignedRightShift),
+            Binary(BinaryOp::Addition),
+            Binary(BinaryOp::Subtraction),
+            Binary(BinaryOp::Multiplication),
+            Binary(BinaryOp::Division),
+            Binary(BinaryOp::Modulo),
+            Binary(BinaryOp::Exponentiation),
+            Binary(BinaryOp::In),
+            Binary(BinaryOp::InstanceOf),
+        ];
+        OPERATORS[(node_tag - tag::BINARY_BASE) as usize]
+    }
+}
 
 pub(crate) const ASSIGNMENT_OPERATORS: [AssignmentOp; 16] = [
     AssignmentOp::Assignment,
@@ -2543,25 +2556,18 @@ impl<'a> Expression<'a> {
             tag::TEMPLATE => ExpressionKind::TemplateLiteral(self.template(false)),
             tag::CLASS => ExpressionKind::Class(tree.class(node)),
             tag::ASSIGN_PATTERN => self.assignment(0, a, b),
-            _ if node_tag >= tag::BINARY_BASE => self.binary(node_tag - tag::BINARY_BASE, a, b),
+            _ if node_tag >= tag::BINARY_BASE => self.binary(node_tag, a, b),
             _ if node_tag >= tag::ASSIGN_BASE => self.assignment(node_tag - tag::ASSIGN_BASE, a, b),
             other => unreachable!("tag {other} is no expression"),
         }
     }
 
-    fn binary(&self, operator: u8, a: u32, b: u32) -> ExpressionKind<'a> {
+    fn binary(&self, node_tag: u8, a: u32, b: u32) -> ExpressionKind<'a> {
         let lhs = Expression::new(self.tree, a);
         let rhs = Expression::new(self.tree, b);
-        match BINARY_OPERATORS[operator as usize] {
-            Some(op) => ExpressionKind::Binary(BinaryExpressionData { op, lhs, rhs }),
-            None => {
-                let op = match operator {
-                    0 => LogicalOp::NullishCoalescing,
-                    1 => LogicalOp::Or,
-                    _ => LogicalOp::And,
-                };
-                ExpressionKind::Logical(LogicalExpressionData { op, lhs, rhs })
-            }
+        match BinaryOrLogical::from_tag(node_tag) {
+            BinaryOrLogical::Binary(op) => ExpressionKind::Binary(BinaryExpressionData { op, lhs, rhs }),
+            BinaryOrLogical::Logical(op) => ExpressionKind::Logical(LogicalExpressionData { op, lhs, rhs }),
         }
     }
 
