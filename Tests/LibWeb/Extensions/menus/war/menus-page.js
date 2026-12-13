@@ -81,6 +81,9 @@ const commands = {
             browser.menus.create({ id: "c2", title: "C2 again", contexts: ["audio"] }, resolve)
         );
     },
+    async takeOnclick() {
+        report(`take onclick: ${await describe(browser.menus.update("callback", { onclick: onclick("taken") }))}`);
+    },
     async removeAll() {
         report(`removeAll: ${await describe(browser.contextMenus.removeAll())}`);
     },

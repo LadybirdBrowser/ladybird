@@ -9,7 +9,7 @@
 
 use std::ffi::c_void;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
@@ -1120,8 +1120,9 @@ pub unsafe extern "C" fn web_extensions_extension_menu_items(
 }
 
 /// The user clicked the item with the ID, as JSON, in a context menu, see web_extensions_extension_menu_items(). Calls
-/// `on_info` with the JSON of the OnClickData of menus.onClicked, if the item is still there for the menu. The tab shows
-/// the page with `tab_url` now.
+/// `on_info` with the JSON of a list of the OnClickData of menus.onClicked and the document whose onclick of the item
+/// runs, as the two parts of its ID or null, if the item is still there for the menu. The tab shows the page with
+/// `tab_url` now.
 ///
 /// # Safety
 /// `extension` must be live, the bytes must be lent for the call, and `on_info` must be safe to call with `ctx`.
@@ -1173,14 +1174,14 @@ pub unsafe extern "C" fn web_extensions_extension_menu_click(
             extension.tabs.grant_active_tab(tab_id, context.page_url);
         }
         let access = access_to_menu(extension, &json, &context);
-        let Some(info) = extension
-            .menus
-            .as_mut()
-            .and_then(|menus| menus.click(&item_id, &context, access))
-        else {
+        let Some(menus) = extension.menus.as_mut() else {
             return;
         };
-        report(ctx, on_info, &Value::Object(info).to_string());
+        let Some(info) = menus.click(&item_id, &context, access) else {
+            return;
+        };
+        let onclick_document = menus.onclick_document(&item_id);
+        report(ctx, on_info, &json!([info, onclick_document]).to_string());
     });
 }
 

@@ -814,8 +814,11 @@
             return;
         }
         if (text === "menus.onClicked") {
-            const args = JSONParse(json);
-            const onclick = call(MapPrototypeGet, menuItemOnclicks, args[0].menuItemId);
+            const parsed = JSONParse(json);
+            const args = [parsed[0], parsed[1]];
+            // NB: The Hub tells which page gave the onclick that stays, as each page keeps the onclicks it gave.
+            const onclick =
+                parsed[2] === true ? call(MapPrototypeGet, menuItemOnclicks, parsed[0].menuItemId) : undefined;
             if (onclick !== undefined) callListeners(new MapConstructor([[onclick, true]]), args);
             dispatchEvent(onMenuClicked, args);
             return;
@@ -1399,6 +1402,8 @@
                     );
             }
             onclickOf(onclick);
+            // NB: The Hub notes which page gave the onclick, or cleared it with null.
+            if (onclick !== undefined) copy.onclick = typeof onclick === "function";
             return copy;
         };
         // NB: As in other browsers, the pages of an extension whose background page is not persistent give every item an

@@ -16,6 +16,7 @@ use serde_json::{Map, Value, json};
 
 use super::parse_url;
 use super::tabs::{optional_bool, optional_string};
+use super::web_request::DocumentKey;
 
 /// The most items that an extension may have.
 pub const MAX_ITEMS: usize = 1000;
@@ -99,6 +100,9 @@ struct Item {
     enabled: bool,
     visible: bool,
     checked: bool,
+    /// The document whose onclick of the item runs on a click. The pages of the extension each keep the onclick that
+    /// they gave, so only the last one to give or clear it may run its own.
+    onclick_document: Option<DocumentKey>,
 }
 
 /// What a context menu is for, as the Hub knows it.
@@ -382,9 +386,10 @@ impl ExtensionMenus {
         }
     }
 
-    /// Runs the function of the menus API that a page of the extension called, with its arguments. remove() answers
-    /// with the IDs of the items that it removed, the item and those under it.
-    pub fn handle(&mut self, function: &str, arguments: &[Value]) -> Result<Value, String> {
+    /// Runs the function of the menus API that the document of the extension called, with its arguments. remove()
+    /// answers with the IDs of the items that it removed, the item and those under it. The properties of create() and
+    /// update() have "onclick" only where the page gave one: true for a function, and false for null.
+    pub fn handle(&mut self, document: DocumentKey, function: &str, arguments: &[Value]) -> Result<Value, String> {
         let properties_of = |value: &Value| -> Result<Map<String, Value>, String> {
             value
                 .as_object()
@@ -416,8 +421,12 @@ impl ExtensionMenus {
                     enabled: true,
                     visible: true,
                     checked: false,
+                    onclick_document: None,
                 };
                 self.apply(&mut item, &properties, true)?;
+                if let Some(onclick) = optional_bool(&properties, "onclick")? {
+                    item.onclick_document = onclick.then_some(document);
+                }
                 self.items.push(item);
                 // NB: The new item is the last of the items under its parent, so it is checked if it says so.
                 self.check_one_of_each_radio_group(None);
@@ -430,6 +439,9 @@ impl ExtensionMenus {
                     .ok_or_else(|| format!("Cannot find menu item with id {}", id_text(id)))?;
                 let mut item = self.items[index].clone();
                 self.apply(&mut item, &properties, false)?;
+                if let Some(onclick) = optional_bool(&properties, "onclick")? {
+                    item.onclick_document = onclick.then_some(document);
+                }
                 // NB: As in other browsers, an item that moves comes after the items that are under its new parent.
                 if properties.contains_key("parentId") {
                     self.items.remove(index);
@@ -537,6 +549,11 @@ impl ExtensionMenus {
         Value::Array(items)
     }
 
+    /// The document whose onclick runs when the user clicks the item with the ID, see Item::onclick_document.
+    pub fn onclick_document(&self, id: &Value) -> Option<DocumentKey> {
+        self.items[self.find(id)?].onclick_document
+    }
+
     /// The user clicked the item with the ID in a context menu for the context. A checkbox changes its state, and a
     /// radio item becomes the checked one of its group. Returns the OnClickData of menus.onClicked without the
     /// modifiers and the button, or none if the item is gone, or no longer shown for the context. The URL of the page
@@ -613,8 +630,10 @@ fn id_text(id: &Value) -> String {
 mod tests {
     use super::*;
 
+    const DOCUMENT: DocumentKey = (1, 1);
+
     fn create(menus: &mut ExtensionMenus, properties: Value) -> Result<Value, String> {
-        menus.handle("create", &[properties])
+        menus.handle(DOCUMENT, "create", &[properties])
     }
 
     const PAGE: MenuContext = MenuContext {
@@ -663,11 +682,15 @@ mod tests {
         assert!(create(&mut menus, json!({ "id": "e", "title": "E", "contexts": ["bogus"] })).is_err());
         assert!(create(&mut menus, json!({ "id": "f", "title": "F", "parentId": "a" })).is_ok());
         assert_eq!(
-            menus.handle("update", &[json!("a"), json!({ "parentId": "f" })]),
+            menus.handle(DOCUMENT, "update", &[json!("a"), json!({ "parentId": "f" })]),
             Err("MenuItem cannot be an ancestor (or self) of its new parent.".to_owned())
         );
-        assert!(menus.handle("remove", &[json!("a")]).is_ok());
-        assert!(menus.handle("update", &[json!("f"), json!({ "title": "F" })]).is_err());
+        assert!(menus.handle(DOCUMENT, "remove", &[json!("a")]).is_ok());
+        assert!(
+            menus
+                .handle(DOCUMENT, "update", &[json!("f"), json!({ "title": "F" })])
+                .is_err()
+        );
         let mut parent = json!("a");
         assert!(create(&mut menus, json!({ "id": "a", "title": "A" })).is_ok());
         for depth in 0..MAX_DEPTH {
@@ -751,6 +774,36 @@ mod tests {
     }
 
     #[test]
+    fn only_the_last_document_to_give_an_onclick_runs_it() {
+        let mut menus = ExtensionMenus::default();
+        let other = (1, 2);
+        create(&mut menus, json!({ "id": "a", "title": "A", "onclick": true })).unwrap();
+        assert_eq!(menus.onclick_document(&json!("a")), Some(DOCUMENT));
+        menus
+            .handle(other, "update", &[json!("a"), json!({ "onclick": true })])
+            .unwrap();
+        assert_eq!(menus.onclick_document(&json!("a")), Some(other));
+        assert!(
+            menus
+                .handle(
+                    DOCUMENT,
+                    "update",
+                    &[json!("a"), json!({ "type": "x", "onclick": false })]
+                )
+                .is_err()
+        );
+        assert_eq!(menus.onclick_document(&json!("a")), Some(other));
+        menus
+            .handle(DOCUMENT, "update", &[json!("a"), json!({ "title": "B" })])
+            .unwrap();
+        assert_eq!(menus.onclick_document(&json!("a")), Some(other));
+        menus
+            .handle(DOCUMENT, "update", &[json!("a"), json!({ "onclick": false })])
+            .unwrap();
+        assert_eq!(menus.onclick_document(&json!("a")), None);
+    }
+
+    #[test]
     fn clicks_change_checkboxes_and_radio_groups() {
         let mut menus = ExtensionMenus::default();
         create(&mut menus, json!({ "id": "box", "title": "Box", "type": "checkbox" })).unwrap();
@@ -822,10 +875,15 @@ mod tests {
     fn failed_updates_change_nothing() {
         let mut menus = ExtensionMenus::default();
         create(&mut menus, json!({ "id": "a", "title": "A" })).unwrap();
-        assert!(menus.handle("update", &[json!("a"), json!({ "title": "" })]).is_err());
+        assert!(
+            menus
+                .handle(DOCUMENT, "update", &[json!("a"), json!({ "title": "" })])
+                .is_err()
+        );
         assert!(
             menus
                 .handle(
+                    DOCUMENT,
                     "update",
                     &[
                         json!("a"),
@@ -853,23 +911,23 @@ mod tests {
             }
         }
         assert_eq!(
-            menus.handle("update", &[json!("b0"), json!({ "parentId": "a7" })]),
+            menus.handle(DOCUMENT, "update", &[json!("b0"), json!({ "parentId": "a7" })]),
             Err(format!("A menu goes at most {MAX_DEPTH} levels deep"))
         );
         // NB: The deepest item that moves would have MAX_DEPTH items above it.
         assert!(
             menus
-                .handle("update", &[json!("b6"), json!({ "parentId": "a6" })])
+                .handle(DOCUMENT, "update", &[json!("b6"), json!({ "parentId": "a6" })])
                 .is_ok()
         );
         assert!(
             menus
-                .handle("update", &[json!("b4"), json!({ "parentId": "a7" })])
+                .handle(DOCUMENT, "update", &[json!("b4"), json!({ "parentId": "a7" })])
                 .is_err()
         );
         assert!(
             menus
-                .handle("update", &[json!("b5"), json!({ "parentId": "a7" })])
+                .handle(DOCUMENT, "update", &[json!("b5"), json!({ "parentId": "a7" })])
                 .is_ok()
         );
     }
@@ -883,14 +941,17 @@ mod tests {
         create(&mut menus, json!({ "id": "a1", "title": "A1", "parentId": "a" })).unwrap();
         create(&mut menus, json!({ "id": "c1", "title": "C1", "parentId": "c" })).unwrap();
         menus
-            .handle("update", &[json!("a"), json!({ "parentId": "c" })])
+            .handle(DOCUMENT, "update", &[json!("a"), json!({ "parentId": "c" })])
             .unwrap();
         // NB: An item that moves goes after the items under its new parent, and the other items keep their order.
         assert_eq!(
             ids(&menus.shown_items(&PAGE)),
             [json!("b"), json!("c"), json!("c1"), json!("a"), json!("a1")]
         );
-        assert_eq!(menus.handle("remove", &[json!("c")]), Ok(json!(["c", "c1", "a", "a1"])));
+        assert_eq!(
+            menus.handle(DOCUMENT, "remove", &[json!("c")]),
+            Ok(json!(["c", "c1", "a", "a1"]))
+        );
         assert_eq!(ids(&menus.shown_items(&PAGE)), [json!("b")]);
     }
 
@@ -900,12 +961,12 @@ mod tests {
         create(&mut menus, json!({ "id": "p", "title": "P" })).unwrap();
         create(&mut menus, json!({ "id": "c", "title": "C", "parentId": "p" })).unwrap();
         assert_eq!(
-            menus.handle("update", &[json!("p"), json!({ "type": "separator" })]),
+            menus.handle(DOCUMENT, "update", &[json!("p"), json!({ "type": "separator" })]),
             Err("A separator cannot have menu items".to_owned())
         );
         assert!(
             menus
-                .handle("update", &[json!("c"), json!({ "type": "separator" })])
+                .handle(DOCUMENT, "update", &[json!("c"), json!({ "type": "separator" })])
                 .is_ok()
         );
     }
@@ -938,11 +999,11 @@ mod tests {
         .unwrap();
         assert_eq!(checked(&menus), [json!("r1")]);
         menus
-            .handle("update", &[json!("r2"), json!({ "checked": true })])
+            .handle(DOCUMENT, "update", &[json!("r2"), json!({ "checked": true })])
             .unwrap();
         assert_eq!(checked(&menus), [json!("r2")]);
         menus
-            .handle("update", &[json!("r2"), json!({ "checked": false })])
+            .handle(DOCUMENT, "update", &[json!("r2"), json!({ "checked": false })])
             .unwrap();
         assert_eq!(checked(&menus), [json!("r2")]);
         create(
@@ -955,10 +1016,10 @@ mod tests {
         assert_eq!(checked(&menus), [json!("r1")]);
         // NB: An item of another type between them makes two groups.
         menus
-            .handle("update", &[json!("r2"), json!({ "type": "normal" })])
+            .handle(DOCUMENT, "update", &[json!("r2"), json!({ "type": "normal" })])
             .unwrap();
         assert_eq!(checked(&menus), [json!("r1"), json!("r3")]);
-        menus.handle("remove", &[json!("r1")]).unwrap();
+        menus.handle(DOCUMENT, "remove", &[json!("r1")]).unwrap();
         assert_eq!(checked(&menus), [json!("r3")]);
     }
 }

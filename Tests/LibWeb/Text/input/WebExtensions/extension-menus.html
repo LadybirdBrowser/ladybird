@@ -102,6 +102,22 @@
             await click(audioItems.find(item => item.title === "Callback"));
             await click(audioItems.find(item => item.title === "C2 again"));
 
+            // NB: The onclick that another frame of the extension gives replaces that of the first frame there too.
+            const taker = frame(`moz-extension://${uuid}/war/menus-page.html`);
+            await nextMessage(message => message.ready);
+            await run("takeOnclick", taker);
+            const callback = (await items("audio after another frame took the onclick", audio)).own.find(
+                item => item.title === "Callback"
+            );
+            println(`click Callback: "${await internals.extensionMenuItemClickForTesting(callback.id)}"`);
+            // NB: A frame posts what its onclick does before what its listener hears.
+            await nextMessage(message => message.clicked !== undefined);
+            await nextMessage(message => message.clicked !== undefined);
+            const onclicks = messages.filter(message => message.onclick !== undefined).map(message => message.onclick);
+            messages.splice(0, messages.length, ...messages.filter(message => message.onclick === undefined));
+            println(`onclicks: ${onclicks.join(", ")}`);
+            taker.remove();
+
             // NB: A link of this page tells its URL, but one of a frame of another site does not.
             const link = document.createElement("a");
             link.href = "https://a.example/link";

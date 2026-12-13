@@ -204,18 +204,27 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id)
     auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json, view.url());
     if (!info_json.has_value())
         return "The item is gone"_string;
-    auto info = JsonValue::from_string(*info_json);
-    if (info.is_error() || !info.value().is_object())
+    auto answer = JsonValue::from_string(*info_json);
+    if (answer.is_error() || !answer.value().is_array() || answer.value().as_array().size() != 2 || !answer.value().as_array().at(0).is_object())
         return "The item is gone"_string;
+    Optional<Web::HTML::CrossProcessId> onclick_document;
+    if (auto const& owner = answer.value().as_array().at(1); owner.is_array() && owner.as_array().size() == 2) {
+        auto namespace_id = owner.as_array().at(0).get_u64();
+        auto local_id = owner.as_array().at(1).get_u64();
+        if (namespace_id.has_value() && local_id.has_value())
+            onclick_document = Web::HTML::CrossProcessId { .namespace_id = *namespace_id, .local_id = *local_id };
+    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/onClicked
     // NB: The click is a left click with no modifier keys, as the UI tells of no other.
-    auto& object = info.value().as_object();
+    auto object = answer.value().as_array().at(0).as_object();
     object.set("modifiers"sv, JsonArray {});
     object.set("button"sv, 0);
     auto tab_json = ExtensionTabs::tab_json(*extension, view);
-    auto arguments = MUST(String::formatted("[{},{}]", object.serialized(), tab_json.value_or("null"_string)));
+    // NB: The third argument tells the document whose onclick of the item runs, as the pages keep their own.
+    auto arguments = MUST(String::formatted("[{},{},false]", object.serialized(), tab_json.value_or("null"_string)));
+    auto owner_arguments = MUST(String::formatted("[{},{},true]", object.serialized(), tab_json.value_or("null"_string)));
     auto event_name = "menus.onClicked"_string;
-    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
+    WebContentPage::for_each_extension_document(*extension, IsPrivate::No, [&](WebContentPage& page, Web::HTML::CrossProcessId document_id) { page.async_deliver_extension_event(document_id, {}, 0, event_name, document_id == onclick_document ? owner_arguments : arguments); }, WebContentPage::IncludeDocumentsToCommit::Yes);
     return {};
 }
 
