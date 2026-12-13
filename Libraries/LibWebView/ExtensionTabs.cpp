@@ -223,6 +223,7 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
         .loading = state.loading,
         .zoom = view.zoom_level(),
+        .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
         .url = move(state.url),
         .title = move(state.title),
         .favicon_url = move(state.favicon_url),
@@ -833,7 +834,7 @@ void view_did_change(ViewImplementation const& view)
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onZoomChange
     if (old_zoom != new_zoom) {
-        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\"}}}}]", view.view_id(), old_zoom, new_zoom));
+        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\",\"defaultZoomFactor\":{}}}}}]", view.view_id(), old_zoom, new_zoom, Application::settings().zoom_for_host({}, IsPrivate::No)));
         fire(Event::ZoomChange, "tabs.onZoomChange"_string, [&](Extension const&) -> Optional<String> {
             return arguments;
         });
