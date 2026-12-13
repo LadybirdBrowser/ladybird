@@ -34,10 +34,9 @@ class StyleComputer;
 namespace Web::CSS {
 
 // What the host computes an element's style update in on the main thread, as an animation or
-// transition update or the document's own style does: the style record whose longhands it reads,
-// what it settles beside them, plus the genuinely-C++ residue no record can carry - the sparse
-// wrapper mint cache, the computed font list cache, and the AnimatedProperties overlay
-// association.
+// transition update does: the style record whose longhands it reads, what it settles beside
+// them, plus the genuinely-C++ residue no record can carry - the sparse wrapper mint cache and
+// the AnimatedProperties overlay association.
 class ComputedStyleWorkingSet final : public RefCounted<ComputedStyleWorkingSet> {
 public:
     enum class WithAnimationsApplied {
@@ -80,22 +79,7 @@ public:
     StyleValueFFI::StyleValueData const* effective_property_data(PropertyID, WithAnimationsApplied = WithAnimationsApplied::Yes) const;
 
     PreferredColorScheme color_scheme(PreferredColorScheme, Optional<Vector<Utf16FlyString> const&> document_supported_schemes) const;
-    FontVariantEmoji font_variant_emoji() const;
     Display display_before_box_type_transformation() const;
-
-    // The font list for text in the given tree scope, whose @font-feature-values font-variant-alternates reads.
-    ValueComparingNonnullRefPtr<Gfx::FontCascadeList const> computed_font_list(FontComputer const&, TreeScopeID) const;
-    // The platform font and font facts the font group is built from. The font list it names stays cached here.
-    ComputedValuesFFI::FfiFontGroupBuildInputs font_group_build_inputs(DOM::Document const&, TreeScopeID) const;
-    ValueComparingNonnullRefPtr<Gfx::Font const> first_available_computed_font(FontComputer const&) const;
-
-    [[nodiscard]] CSSPixels line_height(FontComputer const&) const;
-    [[nodiscard]] CSSPixels font_size() const;
-    // The computed font size, unrounded, which em and rem lengths scale.
-    [[nodiscard]] double font_size_for_lengths() const;
-    [[nodiscard]] Optional<FontSizeAdjust> font_size_adjust() const;
-    Vector<ComputedFontFamily> computed_font_families() const;
-    FontOpticalSizing font_optical_sizing() const;
 
     // The style record whose longhands this working set reads.
     StyleEngineFFI::Record const* record() const { return m_record.get(); }
@@ -106,20 +90,8 @@ private:
     AnimatedProperties const& animated_properties() const;
     AnimatedProperties& mutable_animated_properties();
 
-    FontResolutionFeatureValues font_resolution_feature_values() const;
-    int math_depth() const;
-    double font_weight() const;
-    Percentage font_width() const;
-    int font_slope() const;
-    double font_oblique_angle() const;
-    u8 font_synthesis() const;
     ComputedValuesFFI::FfiComputedStyleMetadata& metadata() { return m_metadata; }
     ComputedValuesFFI::FfiComputedStyleMetadata const& metadata() const { return m_metadata; }
-    void clear_computed_font_list_cache()
-    {
-        m_cached_computed_font_list = nullptr;
-        m_cached_first_available_computed_font = nullptr;
-    }
 
     // The source of truth for computed longhand values and their importance and inheritance
     // flags, with the recorded inheritance-dependent specified values.
@@ -135,10 +107,6 @@ private:
     bool m_had_animated_post_compute_adjustment_property { false };
     OrderedHashMap<Utf16FlyString, NonnullRefPtr<StyleValue const>> m_animated_custom_properties;
     bool m_animated_custom_properties_trigger_restyle { true };
-
-    mutable RefPtr<Gfx::FontCascadeList const> m_cached_computed_font_list;
-    mutable TreeScopeID m_cached_computed_font_list_scope;
-    mutable RefPtr<Gfx::Font const> m_cached_first_available_computed_font;
 };
 
 class AnimatedProperties final : public RefCounted<AnimatedProperties> {

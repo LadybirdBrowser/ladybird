@@ -7,23 +7,10 @@
 
 #include <AK/Atomic.h>
 #include <AK/NeverDestroyed.h>
-#include <AK/TypeCasts.h>
-#include <LibGC/WeakInlines.h>
-#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
-#include <LibWeb/CSS/FontComputer.h>
-#include <LibWeb/CSS/FontResolution.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
-#include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/StyleValueList.h>
-#include <LibWeb/DOM/Document.h>
 #include <LibWeb/StyleEngineRustFFI.h>
-#include <LibWebCommon/CSS/SystemColor.h>
 
 namespace Web::CSS {
 
@@ -193,7 +180,6 @@ ComputedValuesFFI::AnimatedOverlay* ComputedStyleWorkingSet::prepare_animated_ov
 {
     auto& animated_properties = mutable_animated_properties();
     animated_properties.clear_wrapper_cache();
-    clear_computed_font_list_cache();
     return const_cast<ComputedValuesFFI::AnimatedOverlay*>(animated_properties.overlay());
 }
 
@@ -236,7 +222,6 @@ void ComputedStyleWorkingSet::set_animated_custom_property(Badge<StyleComputer>,
 void ComputedStyleWorkingSet::install_animated_overlay(Badge<StyleComputer>, ComputedValuesFFI::AnimatedOverlay const* overlay)
 {
     m_animated_properties = adopt_ref(*new AnimatedProperties(overlay));
-    clear_computed_font_list_cache();
 }
 
 void ComputedStyleWorkingSet::clear_animated_properties(Badge<StyleComputer>)
@@ -250,7 +235,6 @@ void ComputedStyleWorkingSet::clear_animated_properties(Badge<StyleComputer>)
     m_animated_properties = adopt_ref(*new AnimatedProperties(m_animated_properties->overlay(), AnimatedProperties::InheritedOnly {}));
     if (m_animated_properties->is_empty())
         m_animated_properties = nullptr;
-    clear_computed_font_list_cache();
 }
 
 NonnullRefPtr<StyleValue const> wrap_computed_longhand_slot(void const* value_data)
@@ -327,229 +311,6 @@ PreferredColorScheme ComputedStyleWorkingSet::color_scheme(PreferredColorScheme 
 CSSPixels normal_line_height(Gfx::FontPixelMetrics const& font_metrics)
 {
     return CSSPixels { static_cast<i64>(round_to<i32>(font_metrics.ascent)) + round_to<i32>(font_metrics.descent) + round_to<i32>(font_metrics.line_gap) };
-}
-
-CSSPixels ComputedStyleWorkingSet::line_height(FontComputer const& font_computer) const
-{
-    // https://drafts.csswg.org/css-inline-3/#line-height-property
-    auto const& line_height = property(PropertyID::LineHeight);
-
-    // normal
-    // Determine the preferred line height automatically based on font metrics.
-    if (line_height.is_keyword() && line_height.to_keyword() == Keyword::Normal)
-        return normal_line_height(first_available_computed_font(font_computer)->pixel_metrics());
-
-    // <length [0,∞]>
-    // The specified length is used as the preferred line height. Negative values are illegal.
-    if (line_height.is_length())
-        return line_height.as_length().length().absolute_length_to_px();
-
-    // <number [0,∞]>
-    // The preferred line height is this number multiplied by the element’s computed font-size.
-    if (line_height.is_number())
-        return CSSPixels { font_size() * line_height.as_number().number() };
-
-    VERIFY_NOT_REACHED();
-}
-
-FontVariantEmoji ComputedStyleWorkingSet::font_variant_emoji() const
-{
-    auto const& value = property(PropertyID::FontVariantEmoji);
-    return keyword_to_font_variant_emoji(value.to_keyword()).release_value();
-}
-
-// What a font resolution reads beside the family, as a style engine request names it: the values whose property does
-// not have its initial value.
-FontResolutionFeatureValues ComputedStyleWorkingSet::font_resolution_feature_values() const
-{
-    FontResolutionFeatureValues values;
-    auto set = [&](FontResolutionFeatureInput input, PropertyID property_id, Keyword initial) {
-        auto const& value = property(property_id);
-        if (!value.is_keyword() || value.to_keyword() != initial)
-            values[to_underlying(input)] = &value;
-    };
-    set(FontResolutionFeatureInput::FontFeatureSettings, PropertyID::FontFeatureSettings, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariationSettings, PropertyID::FontVariationSettings, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantCaps, PropertyID::FontVariantCaps, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantEastAsian, PropertyID::FontVariantEastAsian, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantEmoji, PropertyID::FontVariantEmoji, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantLigatures, PropertyID::FontVariantLigatures, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantNumeric, PropertyID::FontVariantNumeric, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantPosition, PropertyID::FontVariantPosition, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontVariantAlternates, PropertyID::FontVariantAlternates, Keyword::Normal);
-    set(FontResolutionFeatureInput::FontKerning, PropertyID::FontKerning, Keyword::Auto);
-    set(FontResolutionFeatureInput::TextRendering, PropertyID::TextRendering, Keyword::Auto);
-    set(FontResolutionFeatureInput::FontPalette, PropertyID::FontPalette, Keyword::Normal);
-    return values;
-}
-
-ComputedValuesFFI::FfiFontGroupBuildInputs ComputedStyleWorkingSet::font_group_build_inputs(DOM::Document const& document, TreeScopeID tree_scope) const
-{
-    // FIXME: A tree-scoped name is resolved in the tree of the declaration that named it, and inherits with that
-    //        tree (css-scoping). This resolves feature value names in the element's own tree scope instead.
-    auto font_list = computed_font_list(document.font_computer(), tree_scope);
-    auto const& first_available_font = font_list->first_available_font();
-    auto const metrics = first_available_font.pixel_metrics();
-    auto math_shift = keyword_to_math_shift(property(PropertyID::MathShift).to_keyword()).release_value();
-    auto math_style = keyword_to_math_style(property(PropertyID::MathStyle).to_keyword()).release_value();
-    return {
-        .font_size_raw = font_size().raw_value(),
-        .font_size = font_size_for_lengths(),
-        .line_height_used_raw = line_height(document.font_computer()).raw_value(),
-        .font_variant_emoji = to_underlying(font_variant_emoji()),
-        .font_ascent = metrics.ascent,
-        .font_descent = metrics.descent,
-        .font_x_height = metrics.x_height,
-        .font_cap_height = metrics.cap_height,
-        .font_zero_advance = metrics.advance_of_ascii_zero,
-        .first_available_font = &first_available_font,
-        .font_cascade_list = font_list.ptr(),
-        .font_weight = font_weight(),
-        .font_width = font_width().value(),
-        .math_shift = to_underlying(math_shift),
-        .math_style = to_underlying(math_style),
-        .math_depth = math_depth(),
-    };
-}
-
-ValueComparingNonnullRefPtr<Gfx::FontCascadeList const> ComputedStyleWorkingSet::computed_font_list(FontComputer const& font_computer, TreeScopeID tree_scope) const
-{
-    if (!m_cached_computed_font_list || m_cached_computed_font_list_scope != tree_scope) {
-        m_cached_computed_font_list = resolve_font_for_style_values(font_computer,
-            {
-                .font_families = computed_font_families(),
-                .font_optical_sizing = font_optical_sizing(),
-                .font_size = font_size(),
-                .font_size_adjust = font_size_adjust(),
-                .font_slope = font_slope(),
-                .font_weight = font_weight(),
-                .font_width = font_width(),
-                .feature_values = font_resolution_feature_values(),
-                .font_feature_values_scope = tree_scope,
-                .font_oblique_angle = font_oblique_angle(),
-                .font_synthesis = font_synthesis(),
-            });
-        m_cached_computed_font_list_scope = tree_scope;
-    }
-
-    return *m_cached_computed_font_list;
-}
-
-ValueComparingNonnullRefPtr<Gfx::Font const> ComputedStyleWorkingSet::first_available_computed_font(FontComputer const& font_computer) const
-{
-    // NB: Feature values only change how a font shapes text, not which font is first available, so the list
-    //     resolved for any tree scope answers.
-    if (!m_cached_first_available_computed_font)
-        m_cached_first_available_computed_font = computed_font_list(font_computer, m_cached_computed_font_list_scope)->first_available_font();
-    return *m_cached_first_available_computed_font;
-}
-
-int ComputedStyleWorkingSet::math_depth() const
-{
-    return property(PropertyID::MathDepth).rust_style_value_data()->integer.value;
-}
-
-Optional<FontSizeAdjust> ComputedStyleWorkingSet::font_size_adjust() const
-{
-    u8 metric = 0;
-    double value = 0;
-    if (!StyleValueFFI::rust_style_value_computed_font_size_adjust_number(effective_property_data(PropertyID::FontSizeAdjust), &metric, &value))
-        return {};
-    return FontSizeAdjust { static_cast<FontSizeAdjustMetric>(metric), value };
-}
-
-CSSPixels ComputedStyleWorkingSet::font_size() const
-{
-    return CSSPixels { font_size_for_lengths() };
-}
-
-double ComputedStyleWorkingSet::font_size_for_lengths() const
-{
-    auto const* font_size = effective_property_data(PropertyID::FontSize);
-    VERIFY(font_size->tag == StyleValueFFI::StyleValueData::Tag::Length);
-    return font_size->length.value;
-}
-
-Vector<ComputedFontFamily> ComputedStyleWorkingSet::computed_font_families() const
-{
-    auto const* data = effective_property_data(PropertyID::FontFamily);
-    auto count = StyleValueFFI::rust_style_value_copy_computed_font_families(data, nullptr, 0);
-    Vector<StyleValueFFI::FfiComputedFontFamilyEntry> entries;
-    entries.resize(count);
-    VERIFY(StyleValueFFI::rust_style_value_copy_computed_font_families(data, entries.data(), entries.size()) == count);
-
-    Vector<ComputedFontFamily> families;
-    families.ensure_capacity(count);
-    for (auto const& entry : entries) {
-        if (entry.kind == StyleValueFFI::COMPUTED_FONT_FAMILY_GENERIC) {
-            auto family = keyword_to_generic_font_family(static_cast<Keyword>(entry.keyword));
-            VERIFY(family.has_value());
-            families.unchecked_append(family.release_value());
-            continue;
-        }
-        VERIFY(entry.kind == StyleValueFFI::COMPUTED_FONT_FAMILY_CUSTOM_IDENT || entry.kind == StyleValueFFI::COMPUTED_FONT_FAMILY_STRING);
-        families.unchecked_append(ComputedFontFamilyName {
-            .name = css_string_from_rust(entry.string),
-            .syntax = entry.kind == StyleValueFFI::COMPUTED_FONT_FAMILY_STRING
-                ? ComputedFontFamilySyntax::String
-                : ComputedFontFamilySyntax::CustomIdent,
-        });
-    }
-    return families;
-}
-
-double ComputedStyleWorkingSet::font_weight() const
-{
-    auto const* font_weight = effective_property_data(PropertyID::FontWeight);
-    VERIFY(font_weight->tag == StyleValueFFI::StyleValueData::Tag::Number);
-    return font_weight->number.value;
-}
-
-Percentage ComputedStyleWorkingSet::font_width() const
-{
-    auto const* font_width = effective_property_data(PropertyID::FontWidth);
-    VERIFY(font_width->tag == StyleValueFFI::StyleValueData::Tag::Percentage);
-    return Percentage { font_width->percentage.value };
-}
-
-// https://drafts.csswg.org/css-fonts-4/#valdef-font-style-oblique-angle
-// "The lack of an <angle> represents 14deg."
-double ComputedStyleWorkingSet::font_oblique_angle() const
-{
-    auto const& font_style = property(PropertyID::FontStyle).rust_style_value_data()->font_style;
-    if (static_cast<FontStyleKeyword>(font_style.font_style) != FontStyleKeyword::Oblique)
-        return 14;
-    auto const* angle = static_cast<StyleValueFFI::StyleValueData const*>(font_style.angle_value.pointer);
-    if (!angle || angle->tag != StyleValueFFI::StyleValueData::Tag::Angle)
-        return 14;
-    return Angle(angle->angle.value, static_cast<AngleUnit>(angle->angle.unit)).to_degrees();
-}
-
-// Which synthesis the font-synthesis longhands forbid, in the encoding of the style engine's font resolution requests.
-u8 ComputedStyleWorkingSet::font_synthesis() const
-{
-    u8 synthesis = 0;
-    if (property(PropertyID::FontSynthesisWeight).to_keyword() == Keyword::None)
-        synthesis |= StyleEngineFFI::FONT_SYNTHESIS_NO_WEIGHT;
-    auto style = property(PropertyID::FontSynthesisStyle).to_keyword();
-    if (style == Keyword::None)
-        synthesis |= StyleEngineFFI::FONT_SYNTHESIS_STYLE_NONE << StyleEngineFFI::FONT_SYNTHESIS_STYLE_SHIFT;
-    else if (style == Keyword::ObliqueOnly)
-        synthesis |= StyleEngineFFI::FONT_SYNTHESIS_STYLE_OBLIQUE_ONLY << StyleEngineFFI::FONT_SYNTHESIS_STYLE_SHIFT;
-    if (property(PropertyID::FontSynthesisSmallCaps).to_keyword() == Keyword::None)
-        synthesis |= StyleEngineFFI::FONT_SYNTHESIS_NO_SMALL_CAPS;
-    return synthesis;
-}
-
-int ComputedStyleWorkingSet::font_slope() const
-{
-    return StyleComputer::font_slope(property(PropertyID::FontStyle));
-}
-
-FontOpticalSizing ComputedStyleWorkingSet::font_optical_sizing() const
-{
-    auto const& value = property(PropertyID::FontOpticalSizing);
-    return keyword_to_font_optical_sizing(value.to_keyword()).release_value();
 }
 
 }

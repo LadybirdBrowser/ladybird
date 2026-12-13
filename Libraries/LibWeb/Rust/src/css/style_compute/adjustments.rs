@@ -103,32 +103,6 @@ pub(crate) fn rust_box_type_transformation_input(
     }
 }
 
-/// The box-type transformation input of a style target's animated composition, which the host
-/// samples over the record the engine holds for it: the same input the engine drives the record
-/// against, read from the element's published facts and its parent's record. A target the engine
-/// does not know is transformed with no facts and no parent display.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_box_type_transformation_input(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    node: u32,
-    pseudo_kind: u32,
-) -> FfiBoxTypeTransformationInput {
-    let pseudo_kind = pseudo_kind as u8;
-    match crate::css::style::tree::StyleNodeID::from_raw(node) {
-        Some(node) => crate::css::style::engine_calls::with_engine(read, host, |engine| {
-            engine.composition_box_type_transformation_input(node, pseudo_kind)
-        }),
-        None => rust_box_type_transformation_input(
-            0,
-            StyleAdjustmentTarget::Element,
-            false,
-            FfiDisplay::block(),
-            crate::css::css_enums::writing_mode::HORIZONTAL_TB,
-        ),
-    }
-}
-
 /// Result of the box type transformation: whether float must be reset to none,
 /// and the possibly replaced display.
 #[repr(C)]
@@ -700,20 +674,48 @@ pub(super) fn finalize_animated_box_type(
 
 /// Applies the box type transformation and element adjustments to the animated composition `animated_overlay` holds
 /// over the longhands of `record`, whose display before the box type transformation the host settled as
-/// `display_before_box_type_transformation`.
+/// `display_before_box_type_transformation`. The composition of a target sampled over the record the engine holds for it
+/// is transformed against the input the engine drives that record against, read from the element's published facts and
+/// its parent's record; a target the engine does not know is transformed with no facts and no parent display.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_finalize_animated_box_type(
-    box_type: FfiBoxTypeTransformationInput,
+    host: &crate::render_state::DocumentHost,
+    read: &crate::render_state::BegunRead,
+    node: u32,
+    pseudo_kind: u8,
     record: &crate::css::style::pipeline::Record,
     display_before_box_type_transformation: u32,
     animated_overlay: &mut AnimatedOverlay,
-    input_line_height_metrics: Option<&FfiInputLineHeightMetrics>,
 ) {
+    let longhands = crate::css::style::ViewLonghands::of_record(record);
+    let mut metrics = FfiInputLineHeightMetrics {
+        current_line_height: 0.0,
+        minimum_line_height: 0.0,
+    };
+    let box_type = match crate::css::style::tree::StyleNodeID::from_raw(node) {
+        Some(node) => crate::css::style::engine_calls::with_engine(read, host, |engine| {
+            let box_type = engine.composition_box_type_transformation_input(node, pseudo_kind);
+            if box_type.check_input_line_height
+                && let Some((current, minimum)) = engine.line_height_metrics(longhands, Some(animated_overlay), node)
+            {
+                metrics.current_line_height = current;
+                metrics.minimum_line_height = minimum;
+            }
+            box_type
+        }),
+        None => rust_box_type_transformation_input(
+            0,
+            StyleAdjustmentTarget::Element,
+            false,
+            FfiDisplay::block(),
+            crate::css::css_enums::writing_mode::HORIZONTAL_TB,
+        ),
+    };
     finalize_animated_box_type(
         box_type,
-        crate::css::style::ViewLonghands::of_record(record),
+        longhands,
         display_before_box_type_transformation,
         animated_overlay,
-        input_line_height_metrics,
+        Some(&metrics),
     );
 }

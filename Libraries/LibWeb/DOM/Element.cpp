@@ -1330,10 +1330,10 @@ RefPtr<CSS::CustomPropertyData const> Element::custom_property_environment_of_en
 }
 
 // What the container conditions the style engine decided for the record read of the containers.
-static void record_engine_container_query_effects(Layout::BegunRead const& read, Element& element)
+void Element::record_engine_container_query_effects(Layout::BegunRead const& read)
 {
-    auto& style_computer = element.document().style_computer();
-    auto taken = CSS::StyleEngineFFI::style_engine_take_container_effects(style_computer.style_engine().host(), &read, element.style_node_id().value(), &element, [](void* context, CSS::StyleEngineFFI::FfiContainerEffect effect) {
+    auto& style_computer = document().style_computer();
+    auto taken = CSS::StyleEngineFFI::style_engine_take_container_effects(style_computer.style_engine().host(), &read, style_node_id().value(), this, [](void* context, CSS::StyleEngineFFI::FfiContainerEffect effect) {
         auto& element = *static_cast<Element*>(context);
         auto& document = element.document();
         auto container = document.style_computer().element_for_style_node(CSS::StyleNodeID { effect.node });
@@ -1368,9 +1368,9 @@ static void record_engine_container_query_effects(Layout::BegunRead const& read,
         }
     });
     if (taken.depends_on_size)
-        element.set_style_depends_on_size_container_query();
+        set_style_depends_on_size_container_query();
     if (taken.depends_on_style)
-        element.set_style_depends_on_style_container_query();
+        set_style_depends_on_style_container_query();
 }
 
 // OPTIMIZATION: Only an element whose style generation something read keeps one, in its rare data, so that every element
@@ -1536,7 +1536,7 @@ void Element::apply_style_main_effects(Layout::BegunRead const& read, CSS::MainE
 {
     auto& style_computer = document().style_computer();
     if (has_flag(effects, CSS::MainEffects::ContainerEffects))
-        record_engine_container_query_effects(read, *this);
+        record_engine_container_query_effects(read);
 
     // A style change that needs a relayout can change which nodes render and what generated content they have, and so
     // the accessible names that come from them. Of the changes that need just a repaint, only one of visibility can:

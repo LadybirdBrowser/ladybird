@@ -6304,34 +6304,15 @@ pub(crate) fn display_of(value: &RetainedStyleValueData) -> FfiDisplay {
     FfiDisplay::from_raw(*raw)
 }
 
-/// Computes the document's own style into a record no element holds, which holds the default
-/// groups until `rust_intern_document_style` builds its own. Unlike a normal element drive, no
-/// cascade, inheritance, or element-specific adjustment participates. Answers one reference to the
-/// record, which the caller releases with `style_engine_record_release`.
+/// The document's own style, computed from `defaults`. Unlike a normal element drive, no cascade, inheritance, or
+/// element-specific adjustment participates.
 ///
 /// # Safety
-/// `host` must be a live document host, on its document's thread, and `input` must point at a valid
-/// input block for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_create_document_style_record(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    input: &FfiDocumentLonghandInput,
-) -> *const crate::css::style::pipeline::Record {
-    crate::css::style::engine_calls::with_engine(read, host, |engine| {
-        // SAFETY: Guaranteed by the caller.
-        unsafe { create_document_style_record(engine.default_groups(), input) }
-    })
-}
-
-/// The record `rust_create_document_style_record` answers, computed from `defaults`.
-///
-/// # Safety
-/// As for `rust_create_document_style_record`.
+/// `input` must point at a valid input block for the duration of this call.
 unsafe fn create_document_style_record(
     defaults: &crate::css::computed_values::DefaultGroups,
     input: &FfiDocumentLonghandInput,
-) -> *const crate::css::style::pipeline::Record {
+) -> crate::css::style::pipeline::Record {
     let store = CascadedPropertyStore::new();
     let environment = FfiStyleComputationEnvironment {
         box_type_input: FfiBoxTypeTransformationInput {
@@ -6442,25 +6423,26 @@ unsafe fn create_document_style_record(
     })
 }
 
-/// Builds the groups of the document's own style from the record `rust_create_document_style_record` made and
-/// interns the record holding them, which the caller pins. Answers the record.
+/// Computes the document's own style and interns the record holding its groups, which the caller pins, with the font
+/// the document's font resolver resolves for it, which a request it refills notes as `document_node`'s. Answers the
+/// record, or 0 where the document published no font resolver.
 ///
 /// # Safety
-/// `host` must be a live document host, on its document's thread. `record` must be a record
-/// `rust_create_document_style_record` made, which the caller holds, `font` the platform font inputs of its font
-/// group and `length` the context its lengths resolve against, each live for the call.
+/// `host` must be a live document host, on its document's thread, and `input` must point at a valid input block for
+/// the duration of this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_intern_document_style(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
-    record: *const c_void,
-    font: *const crate::css::table_group_builder::FfiFontGroupBuildInputs,
-    length: *const FfiLengthResolutionContext,
+    input: &FfiDocumentLonghandInput,
+    document_node: u32,
 ) -> u64 {
-    // SAFETY: Guaranteed by the caller.
-    let (font, length) = unsafe { (&*font, &*length) };
-    crate::css::style::engine_calls::with_engine(read, host, |engine| unsafe {
-        crate::css::style::bridge::intern_document_style(engine, record, font, length)
+    crate::css::style::engine_calls::with_engine(read, host, |engine| {
+        // SAFETY: Guaranteed by the caller.
+        let record = unsafe { create_document_style_record(engine.default_groups(), input) };
+        let node = crate::css::style::tree::StyleNodeID::from_raw(document_node)
+            .expect("a document whose layout is updated has a style node");
+        crate::css::style::bridge::intern_document_style(engine, &record, node, &input.length_resolution_context)
     })
 }
 
@@ -6704,8 +6686,8 @@ pub struct FfiHostAnimationSample {
     pub record: *const c_void,
     /// The working set's overlay before this sample, or null.
     pub animated_overlay: *const c_void,
-    /// The record the host holds for the element where the working set was reconstructed from it,
-    /// which the engine builds the length contexts over, or null where the host builds them.
+    /// The record the host holds for the element, which the working set was reconstructed from and
+    /// the engine builds the length contexts over.
     pub style_record: *const c_void,
     /// The custom-property store the element holds now, which keyframes substitute against.
     pub custom_property_store: *const c_void,
@@ -6730,8 +6712,6 @@ pub struct FfiHostAnimationSample {
     pub callback_context: *mut c_void,
     /// Makes the working set's overlay writable and hands it over, the moment a value is written.
     pub prepare_overlay_for_mutation: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    /// The element's length-resolution contexts, with the container bases the unit mask asks for.
-    pub length_contexts: unsafe extern "C" fn(*mut c_void, u8, *mut FfiAnimationLengthContexts),
 }
 
 /// What sampling did to the working set's overlay.
@@ -6763,6 +6743,9 @@ pub struct FfiHostAnimationSampleResult {
     pub depends_on_viewport_metrics: bool,
     pub font_metrics_depend_on_viewport_metrics: bool,
     pub uses_tree_counting_function: bool,
+    /// Whether the keyframes read a container base, which the engine kept for the host as what the element's style
+    /// read of its query containers.
+    pub reads_container_units: bool,
     /// The `SUBSTITUTION_MARK_*` bits of what the values and easings substituted against the
     /// element held.
     pub substitution_marks: u8,
@@ -6781,6 +6764,7 @@ impl FfiHostAnimationSampleResult {
             depends_on_viewport_metrics: false,
             font_metrics_depend_on_viewport_metrics: false,
             uses_tree_counting_function: false,
+            reads_container_units: false,
             substitution_marks: 0,
             animated_custom_properties: std::ptr::null(),
             animated_custom_property_count: 0,
@@ -6844,8 +6828,7 @@ pub(crate) struct AnimationSampleInput<'a> {
     pub(crate) has_animated_overlay: bool,
     /// The working set's color before this sample, which `currentcolor` interpolates as.
     pub(crate) current_color: RetainedStyleValueData,
-    /// The record the host holds for the element where the working set was reconstructed from it,
-    /// which the engine builds the length contexts over, or none where the host builds them.
+    /// The record the host holds for the element, which the engine builds the length contexts over.
     pub(crate) style_record: Option<std::sync::Arc<crate::css::style::pipeline::Record>>,
     pub(crate) stores: crate::css::animation::KeyframeStores,
     /// The identities of the element's custom-property environment and the one it inherits, under
@@ -6906,16 +6889,12 @@ impl AnimationSampleInput<'_> {
 pub(crate) trait AnimationSampleHost {
     /// Makes the working set's overlay writable and hands it over, the moment a value is written.
     fn overlay_for_mutation(&mut self) -> &mut AnimatedOverlay;
-
-    /// The element's length-resolution contexts, with the container bases `unit_mask` asks for.
-    fn length_contexts(&mut self, unit_mask: u8) -> FfiAnimationLengthContexts;
 }
 
 /// The host's side of a sample, through the callbacks its input names.
 struct HostSampleCallbacks {
     context: *mut c_void,
     prepare_overlay_for_mutation: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    length_contexts: unsafe extern "C" fn(*mut c_void, u8, *mut FfiAnimationLengthContexts),
 }
 
 impl AnimationSampleHost for HostSampleCallbacks {
@@ -6923,15 +6902,6 @@ impl AnimationSampleHost for HostSampleCallbacks {
         // SAFETY: The callbacks come from a host's input, whose callback hands over the working set's overlay,
         //         uniquely owned for the sample. The overlay is borrowed for as long as this is.
         unsafe { &mut *(self.prepare_overlay_for_mutation)(self.context).cast::<AnimatedOverlay>() }
-    }
-
-    fn length_contexts(&mut self, unit_mask: u8) -> FfiAnimationLengthContexts {
-        let mut length_contexts = std::mem::MaybeUninit::<FfiAnimationLengthContexts>::uninit();
-        // SAFETY: The callbacks come from a host's input, whose callback writes every context.
-        unsafe {
-            (self.length_contexts)(self.context, unit_mask, length_contexts.as_mut_ptr());
-            length_contexts.assume_init()
-        }
     }
 }
 
@@ -7011,7 +6981,6 @@ impl FfiHostAnimationSample {
         let callbacks = HostSampleCallbacks {
             context: self.callback_context,
             prepare_overlay_for_mutation: self.prepare_overlay_for_mutation,
-            length_contexts: self.length_contexts,
         };
         (input, callbacks)
     }
@@ -7047,7 +7016,7 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
     use crate::css::style::engine_calls::{document_host, with_engine};
 
     // SAFETY: Guaranteed by the caller.
-    let (host, (sample, mut callbacks), properties) = unsafe {
+    let (host, (sample, _), properties) = unsafe {
         (
             document_host(input.host),
             input.adopt(HostSampledEffects::new()),
@@ -7103,8 +7072,8 @@ pub unsafe extern "C" fn rust_compute_css_keyframe_values(
         )
         .resolved
     });
-    let length_contexts = callbacks.length_contexts(resolved.container_relative_length_unit_mask);
     let values = with_engine(read, host, |engine| {
+        let length_contexts = host_length_contexts(&sample, engine, node, resolved.container_relative_length_unit_mask);
         let sibling_position = resolved
             .uses_tree_counting_function
             .then(|| engine.element_sibling_position(node))
@@ -7210,10 +7179,9 @@ pub unsafe extern "C" fn rust_sample_animation_effects(
     if let Some(result) = host.answer_fresh_transition_sample(&sample, &mut callbacks) {
         return result;
     }
-    let step = with_engine_and_arena(read, host, |engine, arena| {
+    with_engine_and_arena(read, host, |engine, arena| {
         sample_in_engine(&sample, &mut callbacks, engine, arena)
-    });
-    finish_sample_with_host(&sample, &mut callbacks, host, read, step)
+    })
 }
 
 /// https://drafts.csswg.org/web-animations-1/#commit-computed-styles
@@ -7263,7 +7231,7 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
     // SAFETY: Guaranteed by the caller.
     let (mut sample, mut callbacks) = unsafe { input.adopt(described.sampled) };
     sample.record_dependencies = false;
-    let step = with_engine_and_arena(read, host, |engine, arena| {
+    with_engine_and_arena(read, host, |engine, arena| {
         let element_box = crate::layout::node_data::NodeSlotId {
             index: sample.element_box_slot,
         };
@@ -7279,8 +7247,7 @@ pub unsafe extern "C" fn rust_sample_animation_effects_for_commit_styles(
             Default::default(),
         );
         finish_sample_in_engine(&sample, &mut callbacks, engine, reference_box, step)
-    });
-    finish_sample_with_host(&sample, &mut callbacks, host, read, step)
+    })
 }
 
 /// Sample each of `count` elements' animation effects onto its working set's overlay, as
@@ -7315,27 +7282,21 @@ pub unsafe extern "C" fn rust_sample_animation_effects_each(
         .iter()
         .map(|input| unsafe { input.adopt(input.publish_effect_descriptions(host)) })
         .collect();
-    let steps: Vec<_> = with_engine_and_arena(read, host, |engine, arena| {
-        samples
-            .iter_mut()
-            .map(|(sample, callbacks)| sample_in_engine(sample, callbacks, engine, arena))
-            .collect()
+    with_engine_and_arena(read, host, |engine, arena| {
+        for (index, (sample, callbacks)) in samples.iter_mut().enumerate() {
+            let result = sample_in_engine(sample, callbacks, engine, arena);
+            // SAFETY: As above.
+            unsafe { results.add(index).write(result) };
+        }
     });
-    for (index, ((sample, callbacks), step)) in samples.iter_mut().zip(steps).enumerate() {
-        let result = finish_sample_with_host(sample, callbacks, host, read, step);
-        // SAFETY: As above.
-        unsafe { results.add(index).write(result) };
-    }
 }
 
-/// Take the sample `input` asks for as far as one call of the engine goes: to its end, or to the
-/// length contexts the host builds.
 fn sample_in_engine(
     input: &AnimationSampleInput,
     host: &mut dyn AnimationSampleHost,
     engine: &mut crate::css::style::StyleEngine,
     arena: &crate::layout::LayoutNodeArena,
-) -> AnimationSampleStep {
+) -> FfiHostAnimationSampleResult {
     // Transforms interpolate against the transform reference box of the element's box, which the render owner reads.
     let element_box = crate::layout::node_data::NodeSlotId {
         index: input.element_box_slot,
@@ -7360,45 +7321,17 @@ fn finish_sample_in_engine(
     engine: &mut crate::css::style::StyleEngine,
     reference_box: Option<CssPixelRect>,
     step: AnimationSampleStep,
-) -> AnimationSampleStep {
-    match step {
-        AnimationSampleStep::Resolved(sample) => match engine_length_contexts(input, engine, &sample) {
-            Some(length_contexts) => AnimationSampleStep::Sampled(finish_animation_sample(
-                input,
-                host,
-                engine,
-                sample,
-                &length_contexts,
-                reference_box,
-            )),
-            None => AnimationSampleStep::Resolved(sample),
-        },
-        sampled => sampled,
-    }
-}
-
-/// Finish a sample one call of the engine took to `step`: building the length contexts may read
-/// the engine, so the host builds them between two calls of it, over what the first one resolved.
-fn finish_sample_with_host(
-    input: &AnimationSampleInput,
-    host: &mut dyn AnimationSampleHost,
-    document_host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-    step: AnimationSampleStep,
 ) -> FfiHostAnimationSampleResult {
-    let sample = match step {
-        AnimationSampleStep::Sampled(result) => return result,
-        AnimationSampleStep::Resolved(sample) => sample,
-    };
-    let length_contexts = host.length_contexts(sample.resolved.container_relative_length_unit_mask);
-    let element_box = crate::layout::node_data::NodeSlotId {
-        index: input.element_box_slot,
-    };
-    crate::css::style::engine_calls::with_engine_and_arena(read, document_host, |engine, arena| {
-        let reference_box =
-            crate::painting::ffi::committed_transform_reference_box(&arena.paintable_rows(), element_box);
-        finish_animation_sample(input, host, engine, sample, &length_contexts, reference_box)
-    })
+    match step {
+        AnimationSampleStep::Resolved(sample) => {
+            let unit_mask = sample.resolved.container_relative_length_unit_mask;
+            let length_contexts = host_length_contexts(input, engine, sample.node, unit_mask);
+            let mut result = finish_animation_sample(input, host, engine, sample, &length_contexts, reference_box);
+            result.reads_container_units = unit_mask != 0;
+            result
+        }
+        AnimationSampleStep::Sampled(result) => result,
+    }
 }
 
 /// How far one call of the style engine took a sample. It lives for one call, so the resolved
@@ -7410,10 +7343,7 @@ enum AnimationSampleStep {
     Resolved(ResolvedAnimationSample),
 }
 
-/// The length contexts a resolved sample's keyframes compute over, where the engine builds them: over
-/// a record the host holds. The host builds them over a working set it is computing, and wherever they
-/// need a container base: resolving one marks the container asked about and, before layout, has it
-/// evaluated again after.
+/// The length contexts a sample without the host computes its keyframes over, which need no container base.
 fn engine_length_contexts(
     input: &AnimationSampleInput,
     engine: &crate::css::style::StyleEngine,
@@ -7424,6 +7354,21 @@ fn engine_length_contexts(
         return None;
     }
     Some(engine.animation_sample_length_contexts(sample.node, input.pseudo(), record))
+}
+
+/// The length contexts a sample the host asked for computes its keyframes over, with the container bases `unit_mask`
+/// asks for.
+fn host_length_contexts(
+    input: &AnimationSampleInput,
+    engine: &mut crate::css::style::StyleEngine,
+    node: crate::css::style::tree::StyleNodeID,
+    unit_mask: u8,
+) -> FfiAnimationLengthContexts {
+    let record = input
+        .style_record
+        .as_ref()
+        .expect("the host holds a record for an element it samples");
+    engine.animation_sample_length_contexts_with_container_bases(node, input.pseudo(), record, unit_mask)
 }
 
 /// A sample whose declarations are resolved, which computes its keyframe values over the element's
@@ -7944,10 +7889,6 @@ struct EngineSampleHost<'a>(&'a mut AnimatedOverlay);
 impl AnimationSampleHost for EngineSampleHost<'_> {
     fn overlay_for_mutation(&mut self) -> &mut AnimatedOverlay {
         self.0
-    }
-
-    fn length_contexts(&mut self, _: u8) -> FfiAnimationLengthContexts {
-        unreachable!("a sample without the host builds its length contexts itself");
     }
 }
 

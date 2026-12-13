@@ -83,8 +83,7 @@ impl RetainedState {
     /// values in over `record`, the record the host holds for it: the font context, which
     /// reads the record its inheritance parent holds; the line-height context, the element's own
     /// font with the line height it inherits; and the one everything else resolves against, the
-    /// element's own font. A mirror of the host's `make_length_resolution_context` over the working
-    /// set it reconstructs from that record, without the container bases only the host resolves.
+    /// element's own font.
     pub(crate) fn animation_sample_length_contexts(
         &self,
         node: StyleNodeID,
@@ -160,6 +159,27 @@ impl RetainedState {
             line_height,
             remaining,
         }
+    }
+
+    /// The contexts of [`Self::animation_sample_length_contexts`], with the container bases `unit_mask` asks for, which
+    /// the engine keeps for the host as what the sample read of the element's query containers.
+    pub(crate) fn animation_sample_length_contexts_with_container_bases(
+        &mut self,
+        node: StyleNodeID,
+        pseudo_kind: Option<u8>,
+        record: &std::sync::Arc<super::pipeline::Record>,
+        unit_mask: u8,
+    ) -> FfiAnimationLengthContexts {
+        let mut contexts = self.animation_sample_length_contexts(node, pseudo_kind, record);
+        if unit_mask != 0 {
+            let bases = self.container_unit_bases(node, pseudo_kind.is_some());
+            for context in [&mut contexts.font, &mut contexts.line_height, &mut contexts.remaining] {
+                bases.apply_to(context);
+            }
+            let inline_axis_is_horizontal = contexts.remaining.subject_inline_axis_is_horizontal;
+            self.note_container_unit_reads_for_host(node, unit_mask, inline_axis_is_horizontal, pseudo_kind.is_some());
+        }
+        contexts
     }
 
     /// What a transition on an element resolves its lengths against: the font of `record`, the
@@ -1024,29 +1044,67 @@ impl super::StyleEngine {
     /// What the font group of `node`'s record is built from over `overlay`, with the font the document's font resolver
     /// resolves for it, which the engine asks the resolver for where it has not yet. None where the document published
     /// no resolver.
-    fn animated_font_group_inputs(
+    pub(crate) fn animated_font_group_inputs(
         &mut self,
         node: StyleNodeID,
         longhands: ViewLonghands<'_>,
         overlay: &AnimatedOverlay,
     ) -> Option<FfiFontGroupBuildInputs> {
-        let values = |property| Some(longhands.effective_value(Some(overlay), property));
-        let request = font_resolution_request(values, &self.document_style_computation_inputs, || {
-            self.font_feature_values_scope(node)
-        });
-        let lookup = |engine: &Self| engine.font_resolution.as_ref()?.lookup(request);
-        let resolved = match lookup(self) {
-            Some(resolved) => resolved,
-            None => {
-                if self.host.font_resolver.is_none() || self.font_resolution.is_none() {
-                    return None;
-                }
-                self.refill_font_request(node, super::font_resolution::FontRequest::new(request));
-                lookup(self)?
-            }
-        };
+        let scope = self.font_feature_values_scope(node);
+        self.font_group_inputs(longhands, Some(overlay), node, scope)
+    }
+
+    /// What the font group of a style of `longhands` over `overlay` is built from, with the font the document's font
+    /// resolver resolves for it in `scope`, which the engine asks the resolver for as `node`'s where it has not yet. None
+    /// where the document published no resolver.
+    pub(crate) fn font_group_inputs(
+        &mut self,
+        longhands: ViewLonghands<'_>,
+        overlay: Option<&AnimatedOverlay>,
+        node: StyleNodeID,
+        scope: TreeScopeID,
+    ) -> Option<FfiFontGroupBuildInputs> {
+        let values = |property| Some(longhands.effective_value(overlay, property));
+        let (request, resolved) = self.resolve_font(longhands, overlay, node, scope)?;
         let line_height_used = used_line_height(values, &request, &resolved);
         Some(font_group_build_inputs(values, &request, line_height_used, &resolved))
+    }
+
+    /// The used line height of a style of `longhands` over `overlay`, and the normal line height of its first available
+    /// font, which the engine resolves as [`Self::font_group_inputs`] does.
+    pub(crate) fn line_height_metrics(
+        &mut self,
+        longhands: ViewLonghands<'_>,
+        overlay: Option<&AnimatedOverlay>,
+        node: StyleNodeID,
+    ) -> Option<(f64, f64)> {
+        let values = |property| Some(longhands.effective_value(overlay, property));
+        let scope = self.font_feature_values_scope(node);
+        let (request, resolved) = self.resolve_font(longhands, overlay, node, scope)?;
+        Some((
+            used_line_height(values, &request, &resolved),
+            normal_line_height(&resolved),
+        ))
+    }
+
+    fn resolve_font(
+        &mut self,
+        longhands: ViewLonghands<'_>,
+        overlay: Option<&AnimatedOverlay>,
+        node: StyleNodeID,
+        scope: TreeScopeID,
+    ) -> Option<(bridge::FfiFontResolutionRequest, bridge::FfiResolvedFont)> {
+        let values = |property| Some(longhands.effective_value(overlay, property));
+        let request = font_resolution_request(values, &self.document_style_computation_inputs, || scope);
+        let lookup = |engine: &Self| engine.font_resolution.as_ref()?.lookup(request);
+        if let Some(resolved) = lookup(self) {
+            return Some((request, resolved));
+        }
+        if self.host.font_resolver.is_none() || self.font_resolution.is_none() {
+            return None;
+        }
+        self.refill_font_request(node, super::font_resolution::FontRequest::new(request));
+        Some((request, lookup(self)?))
     }
 }
 

@@ -79,10 +79,6 @@ pub struct FfiAnimationOverlayPublicationInput {
     /// base: the custom-property environment the target holds, with its store.
     pub custom_property_environment: u64,
     pub custom_property_store: *const c_void,
-    pub callback_context: *mut c_void,
-    /// Writes the animated style's platform font, a `ComputedValuesFFI::FfiFontGroupBuildInputs`;
-    /// asked only where the font group is rebuilt.
-    pub font_group_inputs: unsafe extern "C" fn(*mut c_void, *mut c_void),
 }
 
 /// What publishing an element's sampled animation overlay answers: what replacing the installed record with it damages,
@@ -148,8 +144,6 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
     count: usize,
     out: *mut FfiAnimationOverlayPublication,
 ) {
-    use crate::css::table_group_builder::FfiFontGroupBuildInputs;
-
     // SAFETY: Guaranteed by the caller.
     let (inputs, out) = unsafe {
         (
@@ -168,16 +162,17 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
     for (input, out) in inputs.iter().zip(out.iter_mut()) {
         if out.record.is_null() {
             // A publication the first call could not make, for want of the font or of a record, is tried again with
-            // the font.
-            let mut font = std::mem::MaybeUninit::<FfiFontGroupBuildInputs>::uninit();
-            // SAFETY: Guaranteed by the caller. The host writes the whole font.
-            let font = unsafe {
-                (input.font_group_inputs)(input.callback_context, font.as_mut_ptr().cast());
-                font.assume_init()
-            };
+            // the font the document's font resolver resolves for the animated style.
             // SAFETY: Guaranteed by the caller.
             *out = with_engine(read, host, |engine| unsafe {
-                publish_sampled_animation_overlay(engine, input, Some(&font))
+                let font = StyleNodeID::from_raw(input.style_node).and_then(|node| {
+                    engine.animated_font_group_inputs(
+                        node,
+                        crate::css::style::ViewLonghands::of_raw_record(input.record),
+                        input.animated_overlay.cast::<AnimatedOverlay>().as_ref()?,
+                    )
+                });
+                publish_sampled_animation_overlay(engine, input, font.as_ref())
             })
             .unwrap_or_else(|crate::css::style::engine_sample::NeedsHostFont| {
                 FfiAnimationOverlayPublication::missing()

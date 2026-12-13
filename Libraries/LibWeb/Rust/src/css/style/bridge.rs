@@ -1544,35 +1544,38 @@ pub unsafe extern "C" fn style_engine_install_host_style_record(
 
 /// The record of the document's own style, whose computed values are `values`, with the flags
 /// and dependency flags its computation settled, which no element holds and which holds the
-/// default groups until [`intern_document_style`] builds its own. Answers one reference to it.
+/// default groups until [`intern_document_style`] builds its own.
 pub(crate) fn document_style_record(
     values: crate::css::computed_values::GroupValues<'_>,
     flags: crate::css::computed_longhand_table::LonghandTableFlags,
     dependency_flags: u8,
     defaults: &crate::css::computed_values::DefaultGroups,
-) -> *const super::pipeline::Record {
-    let record = super::pipeline::Record::from_values(values, flags, dependency_flags, defaults);
-    std::sync::Arc::into_raw(std::sync::Arc::new(record))
+) -> super::pipeline::Record {
+    super::pipeline::Record::from_values(values, flags, dependency_flags, defaults)
 }
 
 /// Builds every style group of the document's own style from the longhands of `record`, which
 /// [`document_style_record`] made, against the used color-scheme and `color` they computed, and
-/// installs the record no element holds. Answers the record.
-///
-/// # Safety
-/// `record` must be a record `document_style_record` made, which the caller holds. `font` must
-/// borrow platform font resources that stay live across the call.
-pub(crate) unsafe fn intern_document_style(
+/// installs the record no element holds, with the font the document's font resolver resolves for it, which a request
+/// it refills notes as `node`'s. Answers the record, or 0 where the document published no font resolver.
+pub(crate) fn intern_document_style(
     engine: &mut StyleEngine,
-    record: *const c_void,
-    font: &crate::css::table_group_builder::FfiFontGroupBuildInputs,
+    record: &super::pipeline::Record,
+    node: StyleNodeID,
     length: &crate::css::style_compute::FfiLengthResolutionContext,
 ) -> u64 {
     use crate::css::table_group_builder::{
         LonghandSource, assemble_group_from_source, assembly_color_inputs_from_source,
     };
-    // SAFETY: Guaranteed by the caller.
-    let record = unsafe { &*record.cast::<super::pipeline::Record>() };
+    let Some(font) = engine.font_group_inputs(
+        super::ViewLonghands::of_record(record),
+        None,
+        node,
+        TreeScopeID::DOCUMENT,
+    ) else {
+        return 0;
+    };
+    let font = &font;
     let source = LonghandSource::Longhands {
         longhands: super::ViewLonghands::of_record(record),
         animated_overlay: None,
