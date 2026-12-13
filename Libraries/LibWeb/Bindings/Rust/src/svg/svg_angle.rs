@@ -9,16 +9,13 @@
 use ak::{Utf16FlyString, Utf16String};
 use core::cell::Cell;
 use libjs_rust::api::{Trace, Vm};
+use libweb_rust::parse_svg_angle;
 use libweb_rust::typed_om::serialize_a_number;
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::dom::element::CppElement;
-
-unsafe extern "C" {
-    fn web_svg_angle_parse(input: usize, out_factor: *mut f32, out_unit: *mut u8) -> bool;
-}
 
 const SVG_ANGLETYPE_UNKNOWN: u16 = 0;
 const SVG_ANGLETYPE_UNSPECIFIED: u16 = 1;
@@ -82,16 +79,10 @@ struct AngleValue {
 
 /// Parses a value using the CSS syntax [ <number> | <angle> ].
 fn parse(input: &Utf16String) -> Option<AngleValue> {
-    let mut factor = 0.0;
-    let mut unit = 0;
-    // SAFETY: The input is lent for the call, and the factor and the unit outlive it.
-    if !unsafe { web_svg_angle_parse(input.raw_identity(), &raw mut factor, &raw mut unit) } {
-        return None;
-    }
-    // NB: LibWeb gives 0 for a <number>, or 1 more than the CSS::AngleUnit of an <angle>.
+    let (factor, unit) = parse_svg_angle(input.as_units())?;
     Some(AngleValue {
         factor,
-        unit: (unit != 0).then(|| AngleUnit::from_index(unit - 1)),
+        unit: unit.map(AngleUnit::from_index),
     })
 }
 

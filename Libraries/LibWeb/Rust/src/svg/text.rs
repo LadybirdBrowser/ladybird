@@ -12,7 +12,7 @@ use crate::css::parser::value_parser::{parse_attribute_as_css_type, parse_svg_pr
 use crate::css::style::host_atoms;
 use crate::css::style_value::StyleValueData;
 use crate::css::style_value_arc::StyleValueArc;
-use crate::css::value_codes::{VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
+use crate::css::value_codes::{VALUE_TYPE_ANGLE, VALUE_TYPE_LENGTH_PERCENTAGE, VALUE_TYPE_NUMBER};
 use crate::dom::element::Element;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
@@ -110,6 +110,21 @@ pub fn parse_svg_length_list(input: ak::Utf16StringUnits<'_>) -> Vec<(u8, u8, f6
         .into_iter()
         .map(|length| (length.kind - SVG_LENGTH_KIND_NUMBER, length.unit, length.value))
         .collect()
+}
+
+/// `input` parsed using the CSS syntax [ <number> | <angle> ], as its value and, for an <angle>, its `CSS::AngleUnit`.
+pub fn parse_svg_angle(input: ak::Utf16StringUnits<'_>) -> Option<(f32, Option<u8>)> {
+    let input = code_units(input);
+    if let Some(StyleValueData::Number { value }) =
+        parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_NUMBER, &input).as_deref()
+    {
+        return Some((*value as f32, None));
+    }
+    // FIXME: Support math functions, which do not parse to a literal number or angle.
+    match parse_svg_presentation_attribute_as_css_type(VALUE_TYPE_ANGLE, &input).as_deref() {
+        Some(StyleValueData::Angle { value, unit }) => Some((*value as f32, Some(*unit))),
+        _ => None,
+    }
 }
 
 fn length_list_attribute(element: Element<'_>, name: &str) -> Vec<FfiSvgLengthValue> {
