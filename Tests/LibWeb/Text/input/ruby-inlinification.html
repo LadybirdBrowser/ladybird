@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    .block { display: block; }
+    .contents { display: contents; }
+    .atomic { display: inline-block; }
+    .flex { display: flex; }
+    .float { float: left; }
+</style>
+<div id="container"><span><span class="contents"><span class="block"></span></span><span class="flex"></span></span><span class="atomic"><span class="block"></span></span><span class="float"></span></div>
+<script>
+    test(() => {
+        const container = document.getElementById("container");
+        for (const display of ["inline", "ruby", "inline"]) {
+            container.style.display = display;
+            const children = container.querySelectorAll(".block, .flex, .float");
+            println([...children].map(child => getComputedStyle(child).display).join(" "));
+        }
+    });
+</script>
