@@ -23,7 +23,7 @@ Program (script) @1:1
          │  ├─ PrivateIdentifier "#y" @6:9
          │  └─ FunctionExpression "" [strict] [uses-this] @6:5
          │     ├─ parameters
-         │     │  └─ Identifier "v" [argument:0] @6:12
+         │     │  └─ Identifier "v" @6:12
          │     └─ body
          │        └─ FunctionBody @7:9
          │           └─ ExpressionStatement @7:9
@@ -31,7 +31,7 @@ Program (script) @1:1
          │                 ├─ MemberExpression @7:13
          │                 │  ├─ ThisExpression @7:9
          │                 │  └─ PrivateIdentifier "#x" @7:14
-         │                 └─ Identifier "v" [argument:0] @7:19
+         │                 └─ Identifier "v" @7:19
          └─ ClassMethod @1:1
             ├─ StringLiteral "method" @9:5
             └─ FunctionExpression "" [strict] [uses-this] @9:5

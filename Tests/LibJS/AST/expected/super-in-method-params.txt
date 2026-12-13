@@ -16,7 +16,7 @@ Program (script) @1:1
 └─ ClassDeclaration @6:1
    └─ ClassExpression "Derived" @6:1
       ├─ super class
-      │  └─ Identifier "Base" [global] @6:23
+      │  └─ Identifier "Base" @6:23
       ├─ constructor
       │  └─ FunctionExpression "Derived" [strict] [uses-this] @6:1
       │     ├─ parameters
@@ -32,7 +32,7 @@ Program (script) @1:1
             ├─ StringLiteral "method" @7:5
             └─ FunctionExpression "" [strict] [uses-this] @7:5
                ├─ parameters
-               │  └─ Identifier "x" [argument:0] @7:12
+               │  └─ Identifier "x" @7:12
                │     └─ default
                │        └─ MemberExpression @7:21
                │           ├─ SuperExpression @7:16
@@ -40,4 +40,4 @@ Program (script) @1:1
                └─ body
                   └─ FunctionBody @8:9
                      └─ ReturnStatement @8:9
-                        └─ Identifier "x" [argument:0] @8:16
+                        └─ Identifier "x" @8:16

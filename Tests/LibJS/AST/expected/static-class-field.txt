@@ -1,7 +1,7 @@
 Program (script) @2:1
 ├─ VariableDeclaration (var) @2:1
 │  └─ VariableDeclarator @2:1
-│     ├─ Identifier "C" [global] (var) @2:5
+│     ├─ Identifier "C" @2:5
 │     └─ ClassExpression "" @2:9
 │        ├─ constructor
 │        │  └─ FunctionExpression "" [strict] [uses-this] @2:9
@@ -18,7 +18,7 @@ Program (script) @2:1
 │                 └─ NumericLiteral 2 @4:16
 └─ VariableDeclaration (var) @8:1
    └─ VariableDeclarator @8:1
-      ├─ Identifier "D" [global] (var) @8:5
+      ├─ Identifier "D" @8:5
       └─ ClassExpression "" @8:9
          ├─ constructor
          │  └─ FunctionExpression "" [strict] [uses-this] @8:9
@@ -29,5 +29,5 @@ Program (script) @2:1
                └─ FunctionBody @8:9
                   └─ VariableDeclaration (var) @10:9
                      └─ VariableDeclarator @10:9
-                        ├─ Identifier "x" [variable:0] (var) @10:13
+                        ├─ Identifier "x" @10:13
                         └─ NumericLiteral 1 @10:17

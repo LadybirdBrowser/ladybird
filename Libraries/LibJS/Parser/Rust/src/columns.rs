@@ -55,16 +55,16 @@ pub mod tag {
     pub const LABELED: u8 = 81; pub const WITH: u8 = 82; pub const FUNCTION_DECL: u8 = 83; pub const CLASS_DECL: u8 = 84;
     pub const IMPORT: u8 = 85; pub const EXPORT_NAMED: u8 = 86; pub const EXPORT_DEFAULT: u8 = 87;
     pub const EXPORT_ALL: u8 = 88; pub const PROGRAM: u8 = 89; pub const SPECIFIER: u8 = 90;
-    // A statement with the scope that was open around it. a = statement, b = scope row.
+    // A statement with the scope that was open around it. a = statement.
     pub const SCOPED: u8 = 91;
     // A class element marked `static`. a = element.
     pub const STATIC_ELEMENT: u8 = 92;
     pub const COMPUTED_CLASS_FIELD: u8 = 93;
-    // The block that Annex B.3.4 wraps around the function of an `if`. a = function declaration, b = scope row.
+    // The block that Annex B.3.4 wraps around the function of an `if`. a = function declaration.
     pub const IF_FUNCTION_BLOCK: u8 = 94;
     // A template's text. pos = its end, a = its start, b = whether it has an escape only a tagged template may contain.
     pub const TEMPLATE_CHUNK: u8 = 95;
-    // The initializer of a class field. pos = where its expression ends, a = the expression, b = scope row.
+    // The initializer of a class field. pos = where its expression ends, a = the expression, b = function row.
     pub const FIELD_INITIALIZER: u8 = 96;
     // Operators: the tag base plus the token's offset in its group.
     pub const ASSIGN_BASE: u8 = 100; // 15 of them
@@ -127,12 +127,6 @@ pub struct Ast<'z> {
     pub a: ZoneVec<'z, u32>,
     pub b: ZoneVec<'z, u32>,
     pub extra: ZoneVec<'z, u32>,
-    /// One row per binding of every scope.
-    pub binding_name: ZoneVec<'z, u32>,
-    pub binding_flags: ZoneVec<'z, u32>,
-    /// One row per scope that has bindings: where its bindings start, and its flags.
-    pub scope_first_binding: ZoneVec<'z, u32>,
-    pub scope_flags: ZoneVec<'z, u32>,
     /// The most nodes that the tree is likely to have, which the columns make room for at once if they outgrow what
     /// they started with (see `grow()`).
     pub likely_most_nodes: usize,
@@ -150,10 +144,6 @@ impl<'z> Ast<'z> {
             a: ZoneVec::with_capacity_in(nodes, zone),
             b: ZoneVec::with_capacity_in(nodes, zone),
             extra: ZoneVec::with_capacity_in(extra, zone),
-            binding_name: ZoneVec::new_in(zone),
-            binding_flags: ZoneVec::new_in(zone),
-            scope_first_binding: ZoneVec::new_in(zone),
-            scope_flags: ZoneVec::new_in(zone),
             likely_most_nodes: 0,
         };
         // Node zero stands for "no node" and for what failed to parse, and so does offset zero for "no list".
@@ -208,18 +198,12 @@ impl<'z> Ast<'z> {
         self.a.truncate(marks.nodes as usize);
         self.b.truncate(marks.nodes as usize);
         self.extra.truncate(marks.extra as usize);
-        self.binding_name.truncate(marks.bindings as usize);
-        self.binding_flags.truncate(marks.bindings as usize);
-        self.scope_first_binding.truncate(marks.scopes as usize);
-        self.scope_flags.truncate(marks.scopes as usize);
     }
 
     pub fn marks(&self) -> AstMarks {
         AstMarks {
             nodes: self.tag.len() as u32,
             extra: self.extra.len() as u32,
-            bindings: self.binding_name.len() as u32,
-            scopes: self.scope_flags.len() as u32,
         }
     }
 
@@ -232,10 +216,6 @@ impl<'z> Ast<'z> {
             a: self.a.into_slice(),
             b: self.b.into_slice(),
             extra: self.extra.into_slice(),
-            binding_name: self.binding_name.into_slice(),
-            binding_flags: self.binding_flags.into_slice(),
-            scope_first_binding: self.scope_first_binding.into_slice(),
-            scope_flags: self.scope_flags.into_slice(),
         }
     }
 }
@@ -248,18 +228,12 @@ pub struct AstColumns<'t> {
     pub a: &'t [u32],
     pub b: &'t [u32],
     pub extra: &'t [u32],
-    pub binding_name: &'t [u32],
-    pub binding_flags: &'t [u32],
-    pub scope_first_binding: &'t [u32],
-    pub scope_flags: &'t [u32],
 }
 
 #[derive(Clone, Copy)]
 pub struct AstMarks {
     pub nodes: u32,
     pub extra: u32,
-    pub bindings: u32,
-    pub scopes: u32,
 }
 
 /// What a function leaves behind once its tree is gone, one row per function, as columns, which is how parses read it.
@@ -289,7 +263,7 @@ pub struct FunctionIndexView<'t> {
     /// The rows by `params_start`, unless that is the order they are in. It often is not, as an arrow function only gets
     /// its row after its parameters, and so after the functions in them.
     pub rows_by_params_start: &'t [u32],
-    /// What is left of the bindings of each function for code that goes without a resolver, as a pool of bytes: the
+    /// What is left of the bindings of each function for generating its code, as a pool of bytes: the
     /// number of bindings of the function itself that come up before their declaration and those, the number of scopes
     /// inside the function with bindings that have to exist when the scope starts and those scopes, then a bitmap of
     /// which of the other bindings of the function itself are captured, in the order of their declarations. A scope is

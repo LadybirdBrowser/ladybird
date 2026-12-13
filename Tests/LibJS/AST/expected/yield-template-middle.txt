@@ -4,7 +4,7 @@ Program (script) @1:1
       └─ FunctionBody @2:5
          └─ VariableDeclaration (var) @2:5
             └─ VariableDeclarator @2:5
-               ├─ Identifier "str" [variable:0] (var) @2:9
+               ├─ Identifier "str" @2:9
                └─ TemplateLiteral @2:15
                   ├─ StringLiteral "1" @2:17
                   ├─ YieldExpression @2:19

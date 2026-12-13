@@ -1,7 +1,7 @@
 Program (script) @2:1
 ├─ VariableDeclaration (var) @2:1
 │  └─ VariableDeclarator @2:1
-│     ├─ Identifier "C" [global] (var) @2:5
+│     ├─ Identifier "C" @2:5
 │     └─ ClassExpression "MyClass" @2:9
 │        ├─ constructor
 │        │  └─ FunctionExpression "MyClass" [strict] [uses-this] @2:9
@@ -35,13 +35,13 @@ Program (script) @2:1
 │        │                          └─ Identifier "Foo" @12:24
 │        └─ ReturnStatement @15:5
 │           └─ NewExpression @15:12
-│              └─ Identifier "Foo" [variable:0] @15:16
+│              └─ Identifier "Foo" @15:16
 ├─ FunctionDeclaration "computed_key" @19:1
 │  └─ body
 │     └─ FunctionBody @20:5
 │        ├─ VariableDeclaration (let) @20:5
 │        │  └─ VariableDeclarator @20:5
-│        │     ├─ Identifier "key" [variable:0] (let) @20:9
+│        │     ├─ Identifier "key" @20:9
 │        │     └─ StringLiteral "hello" @20:22
 │        ├─ ClassDeclaration @21:5
 │        │  └─ ClassExpression "Bar" @21:5
@@ -51,7 +51,7 @@ Program (script) @2:1
 │        │     │        └─ BlockStatement @21:5
 │        │     └─ elements
 │        │        └─ ClassMethod @21:5
-│        │           ├─ Identifier "key" [variable:0] (let) @22:10
+│        │           ├─ Identifier "key" @22:10
 │        │           └─ FunctionExpression "" [strict] @22:9
 │        │              └─ body
 │        │                 └─ FunctionBody @23:13
@@ -59,7 +59,7 @@ Program (script) @2:1
 │        │                       └─ NumericLiteral 1 @23:20
 │        └─ ReturnStatement @26:5
 │           └─ NewExpression @26:12
-│              └─ Identifier "Bar" [variable:1] @26:16
+│              └─ Identifier "Bar" @26:16
 └─ FunctionDeclaration "static_members" @30:1
    └─ body
       └─ FunctionBody @31:5
@@ -86,5 +86,5 @@ Program (script) @2:1
          └─ ReturnStatement @37:5
             └─ CallExpression @37:22
                └─ MemberExpression @37:15
-                  ├─ Identifier "Baz" [variable:0] @37:12
+                  ├─ Identifier "Baz" @37:12
                   └─ Identifier "method" @37:16

@@ -1,7 +1,7 @@
 Program (script) @1:1
 ├─ VariableDeclaration (let) @1:1
 │  └─ VariableDeclarator @1:1
-│     ├─ Identifier "obj" [global] (let) @1:5
+│     ├─ Identifier "obj" @1:5
 │     └─ ObjectExpression @1:11
 │        └─ ObjectProperty (method) @1:11
 │           ├─ StringLiteral "foo" @2:12

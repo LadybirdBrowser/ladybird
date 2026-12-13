@@ -4,7 +4,7 @@ Program (script) @2:1
 │     └─ FunctionBody @3:5
 │        ├─ ExpressionStatement @3:5
 │        │  └─ CallExpression @3:12
-│        │     └─ Identifier "hoisted" [variable:0] @3:5
+│        │     └─ Identifier "hoisted" @3:5
 │        └─ FunctionDeclaration "hoisted" @4:5
 │           └─ body
 │              └─ FunctionBody @5:9
@@ -37,16 +37,16 @@ Program (script) @2:1
 │        │           └─ NumericLiteral 2 @25:16
 │        └─ ReturnStatement @27:5
 │           └─ CallExpression @27:15
-│              └─ Identifier "dup" [variable:0] @27:12
+│              └─ Identifier "dup" @27:12
 └─ FunctionDeclaration "func_vs_var" @31:1
    └─ body
       └─ FunctionBody @32:5
          ├─ VariableDeclaration (var) @32:5
          │  └─ VariableDeclarator @32:5
-         │     ├─ Identifier "x" [variable:0] (var) @32:9
+         │     ├─ Identifier "x" @32:9
          │     └─ NumericLiteral 1 @32:13
          ├─ FunctionDeclaration "x" @33:5
          │  └─ body
          │     └─ FunctionBody @33:19
          └─ ReturnStatement @34:5
-            └─ Identifier "x" [variable:0] (var) @34:12
+            └─ Identifier "x" @34:12

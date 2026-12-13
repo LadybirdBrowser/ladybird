@@ -282,7 +282,7 @@ impl SyntaxTree<'_> {
     #[inline(always)]
     pub(super) fn switch_data(&self, node: NodeId) -> SwitchData<'_> {
         SwitchData {
-            cases: self.node_list(self.extra_at(self.node_b(node))),
+            cases: self.node_list(self.node_b(node)),
         }
     }
 
@@ -292,7 +292,7 @@ impl SyntaxTree<'_> {
         let extra = self.node_b(class);
         let super_class = self.extra_at(extra);
         let elements = self.node_list(self.extra_at(extra + 1));
-        let constructor_index = self.extra_at(extra + 3);
+        let constructor_index = self.extra_at(extra + 2);
         let constructor_index = (constructor_index != NONE).then_some(constructor_index as usize);
         ClassData {
             name: (name != NONE).then_some(Name(name)),
@@ -301,7 +301,7 @@ impl SyntaxTree<'_> {
             elements,
             constructor_index,
             source_text_start: self.node_pos(class),
-            source_text_end: self.extra_at(extra + 4),
+            source_text_end: self.extra_at(extra + 3),
         }
     }
 

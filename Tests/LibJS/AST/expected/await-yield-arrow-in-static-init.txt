@@ -14,7 +14,7 @@ Program (script) @1:1
                         └─ ExpressionStatement @4:13
                            └─ FunctionExpression "" [strict] [arrow] @4:13
                               ├─ parameters
-                              │  └─ Identifier "await" [argument:0] @4:13
+                              │  └─ Identifier "await" @4:13
                               └─ body
                                  └─ FunctionBody @4:13
                                     └─ ReturnStatement @4:13

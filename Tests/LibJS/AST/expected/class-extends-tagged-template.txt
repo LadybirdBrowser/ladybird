@@ -4,7 +4,7 @@ Program (script) @1:1
       ├─ super class
       │  └─ TaggedTemplateLiteral @1:19
       │     ├─ tag
-      │     │  └─ Identifier "Bar" [global] @1:19
+      │     │  └─ Identifier "Bar" @1:19
       │     └─ template
       │        └─ TemplateLiteral @1:22
       │           └─ StringLiteral "hello" @1:28
