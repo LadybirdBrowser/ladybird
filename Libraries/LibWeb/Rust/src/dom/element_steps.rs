@@ -87,6 +87,7 @@ use crate::html::text_area;
 use crate::html::title;
 use crate::mathml::presentational_hints as mathml;
 use crate::stage::MainThread;
+use crate::svg;
 use crate::svg::conditional_processing::conditional_processing_attributes_evaluate_to_true;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -760,16 +761,30 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::SVGSwitchElement,
         ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
     ),
-    (NodeClassId::SVGSymbolElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGSymbolElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::symbol)),
+    ),
     (
         NodeClassId::SVGTextPathElement,
         ElementSteps::box_kind(ElementBoxKind::SvgTextPath),
     ),
-    (NodeClassId::SVGTSpanElement, ElementSteps::NONE),
-    (NodeClassId::SVGTextElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGTSpanElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::tspan)),
+    ),
+    (
+        NodeClassId::SVGTextElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::text)),
+    ),
     (
         NodeClassId::SVGUseElement,
         ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
+    ),
+    (
+        NodeClassId::SVGTitleElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_children_changed_steps(title::svg_title_children_changed_steps),
     ),
 ];
 

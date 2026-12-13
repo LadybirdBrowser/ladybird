@@ -106,14 +106,39 @@ pub(crate) fn text(main_thread: &MainThread<'_>, element: NodeRef) -> ak::Utf16S
 /// https://html.spec.whatwg.org/multipage/semantics.html#dom-title-text
 pub(crate) fn set_text(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString) {
     // The text attribute's setter must string replace all with the given value within this title element.
-    // NB: Replacing the children removes the old text before it inserts the new one. The page hears the title once,
-    //     after both steps, rather than an empty title in between.
+    replace_text_reporting_once(main_thread, element, value);
+    report_title_change_to_page(main_thread, element);
+}
+
+// NB: Replacing the children removes the old text before it inserts the new one. The page hears the title once, after
+//     both steps, rather than an empty title in between.
+fn replace_text_reporting_once(main_thread: &mut MainThread<'_>, element: NodeRef, value: BorrowedString) {
     let replacement = title_text_replacement(main_thread);
     set_title_text_replacement(main_thread, Some(element));
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, element, value, list)) };
     set_title_text_replacement(main_thread, replacement);
-    report_title_change_to_page(main_thread, element);
+}
+
+fn report_svg_title_change_to_page(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let document_element = document_element(element.document());
+    if document_element.is_some_and(|document_element| {
+        element.parent() == Some(document_element) && document_element.class_id().is_a(NodeClassId::SVGElement)
+    }) {
+        report_title_change_to_page(main_thread, element);
+    }
+}
+
+/// The children changed steps of an SVG title element.
+pub(crate) fn svg_title_children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    _: ChildrenChangeKind,
+    _: Option<NodeRef>,
+) {
+    if title_text_replacement(main_thread) != Some(element) {
+        report_svg_title_change_to_page(main_thread, element);
+    }
 }
 
 /// The first child of `node` for which `predicate` holds, if any.
@@ -209,7 +234,8 @@ pub(crate) fn set_document_title(
         };
 
         // 3. String replace all with the given value within element.
-        hooks::svg_title_element_set_text(main_thread, element, value);
+        replace_text_reporting_once(main_thread, element, value);
+        report_svg_title_change_to_page(main_thread, element);
         return Ok(());
     }
 

@@ -87,8 +87,10 @@ static bool is_never_rendered_element(SVGElement const& element)
     // following elements: ‘clipPath’, ‘defs’, ‘desc’, ‘linearGradient’, ‘marker’, ‘mask’, ‘metadata’, ‘pattern’,
     // ‘radialGradient’, ‘script’, ‘style’ and ‘title’; it also includes a ‘symbol’ element that is not the instance root
     // of a use-element shadow tree.
-    if (is<SVGSymbolElement>(element))
-        return !as<SVGSymbolElement>(element).is_direct_child_of_use_shadow_tree();
+    if (is<SVGSymbolElement>(element)) {
+        auto const* shadow_root = as_if<DOM::ShadowRoot>(element.parent());
+        return !shadow_root || !is<SVGUseElement>(shadow_root->host());
+    }
 
     // https://drafts.csswg.org/filter-effects-1/#FilterElement
     // filter elements are never rendered directly; their only usage is as something that can be referenced using the
