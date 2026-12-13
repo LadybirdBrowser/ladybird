@@ -559,6 +559,32 @@ fn compares_and_branches() {
 }
 
 #[test]
+fn byte_tests_in_memory() {
+    type Test = extern "sysv64" fn(*const u8) -> u64;
+    for condition in [Condition::Zero, Condition::NonZero] {
+        let code = assemble(|masm| {
+            let taken = masm.new_label();
+            masm.branch_test8_memory(condition, &Address::new(RDI, 1), taken);
+            masm.move_imm32(RAX, 0);
+            masm.ret();
+            masm.bind(taken);
+            masm.move_imm32(RAX, 1);
+            masm.ret();
+        });
+        // SAFETY: The code implements `Test` and reads the second byte of the array.
+        let test: Test = unsafe { code.function() };
+        for byte in [0, 1, 0x80, 0xff] {
+            let mut bytes = [0xff; 9];
+            bytes[1] = byte;
+            assert_eq!(
+                test(bytes.as_ptr()),
+                u64::from((byte == 0) == (condition == Condition::Zero))
+            );
+        }
+    }
+}
+
+#[test]
 fn memory_compares() {
     type Memory = extern "sysv64" fn(*const u64, u64) -> u64;
     for condition in [

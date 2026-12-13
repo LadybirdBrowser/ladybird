@@ -2610,10 +2610,8 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     fn branch_if_frame_initialized(&mut self, target: Label) {
-        let scratch = self.pinned.scratch;
         let flag = self.frame_field(self.runtime.offsets.execution_context_frame_initialized);
-        self.masm.load8(scratch, &flag);
-        self.masm.branch_test32(Condition::NonZero, scratch, 0xFF, target);
+        self.masm.branch_test8_memory(Condition::NonZero, &flag, target);
     }
 
     /// `PublishFrame`: makes the frame the running execution context, which

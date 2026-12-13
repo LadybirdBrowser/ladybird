@@ -1036,6 +1036,12 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         self.assembler.b_cond(condition_code(condition), target);
     }
 
+    fn branch_test8_memory(&mut self, condition: Condition, address: &Address, target: Label) {
+        debug_assert!(matches!(condition, Condition::Zero | Condition::NonZero));
+        self.load8(ADDRESS_SCRATCH, address);
+        self.branch32_imm(condition, ADDRESS_SCRATCH, 0, target);
+    }
+
     fn branch16_memory_imm(&mut self, condition: Condition, address: &Address, imm: u16, target: Label) {
         self.load_store(MemOp::Ldrh, ADDRESS_SCRATCH.0, address);
         self.compare_imm(W32, ADDRESS_SCRATCH, i64::from(imm));

@@ -303,11 +303,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         } else {
             self.masm
                 .load64(shape, &Address::new(shape, layout.class_object_methods as i32));
-            self.masm.load8(
-                scratch,
+            self.masm.branch_test8_memory(
+                Condition::Zero,
                 &Address::new(shape, layout.object_methods_is_cacheable_for_property_absence as i32),
+                miss,
             );
-            self.masm.branch_test32(Condition::Zero, scratch, 0xff, miss);
         }
         self.masm.bind(cacheable);
     }
@@ -578,7 +578,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         cache_index: u32,
         name_index: u32,
     ) -> Result<(), CompileFailure> {
-        let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (base, source, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let registers = self.cache_registers(node);
@@ -623,11 +622,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             0,
             probe,
         );
-        self.masm.load8(
-            scratch,
+        self.masm.branch_test8_memory(
+            Condition::Zero,
             &Address::new(entry, layout.property_lookup_cache_entry_writes_data_property as i32),
+            no_data_write,
         );
-        self.masm.branch_test32(Condition::Zero, scratch, 0xFF, no_data_write);
         // NB: The address uses the scratch register, so the tag check must not.
         let property = self.cached_property_address(&registers, object);
         self.masm.load64(entry, &property);
