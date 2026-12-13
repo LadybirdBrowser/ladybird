@@ -19,6 +19,7 @@ use libwebcommon_rust::infra::strings::normalize_newlines;
 use crate::dom::character_data;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
+use crate::dom::cssom_view;
 use crate::dom::element::as_element;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
@@ -37,6 +38,7 @@ use crate::dom::queries::child_text_content;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
+use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
@@ -63,6 +65,8 @@ use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
+use crate::layout::query::inline_cursor::InlineCursor;
+use crate::render_state::ScriptForcedRead;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -203,6 +207,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
 }
 
 const CR: u16 = b'\r' as u16;
+const LF: u16 = b'\n' as u16;
 
 /// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
 pub(crate) fn api_value(text_area: NodeRef) -> ak::Utf16String {
@@ -215,6 +220,79 @@ pub(crate) fn api_value(text_area: NodeRef) -> ak::Utf16String {
         return text_area_core(&text_area).api_value.to_utf16_string();
     }
     core.value()
+}
+
+/// Mints the forced read of the value of a textarea element, which reads where its rendering wraps its text.
+pub(crate) struct FormValueEntry {
+    _private: (),
+}
+
+/// The value of `text_area`, which every textarea element has.
+#[expect(
+    clippy::unnecessary_wraps,
+    reason = "the element steps table takes the optional value"
+)]
+pub(crate) fn form_value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> Option<ak::Utf16String> {
+    Some(value(main_thread, text_area))
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-value
+fn value(main_thread: &mut MainThread<'_>, text_area: NodeRef) -> ak::Utf16String {
+    // The element's value is defined to be the element's API value with the textarea wrapping transformation applied.
+    // The textarea wrapping transformation is the following algorithm, as applied to a string:
+
+    // 1. If the element's wrap attribute is in the Hard state, insert U+000A LINE FEED (LF) characters into the string
+    //    using an implementation-defined algorithm so that each line has no more than character width characters. For
+    //    the purposes of this requirement, lines are delimited by the start of the string, the end of the string, and
+    //    U+000A LINE FEED (LF) characters.
+    let wraps_hard = attribute(as_element(main_thread, text_area), "wrap")
+        .is_some_and(|wrap| equals_ignoring_ascii_case(wrap.units(), Utf16StringUnits::Ascii(b"hard")));
+    let Some(text_node) = text_node(&text_area).filter(|_| wraps_hard) else {
+        return api_value(text_area);
+    };
+
+    // AD-HOC: The line feeds go where the rendering wraps the text, rather than after every character width
+    //         characters. So, a CSS width decides where they go, and a textarea whose rendering doesn't wrap its text,
+    //         or that isn't rendered at all, gets none.
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::UpdateLayoutForHardWrap);
+    let Some(host) = cssom_view::host_of(main_thread, text_node) else {
+        return api_value(text_area);
+    };
+    let Some(row) = cssom_view::layout_node(main_thread, host, text_node) else {
+        return api_value(text_area);
+    };
+    let forced_read = ScriptForcedRead::at_script_entry(&FormValueEntry { _private: () });
+    let lines = host.read_rows(forced_read, false, |rows| InlineCursor::new(rows).lines_of_text(row));
+    let lines: Vec<_> = lines.into_iter().filter(|line| line.has_fragments).collect();
+
+    // NB: The text node holds the raw value. A line starts a line of the value itself when a CR or an LF comes between
+    //     the end of the line before it and its start, even when the rendering collapsed white space around that line
+    //     break. Only the other lines start where the rendering wrapped the text, and the first line follows no wrap.
+    let raw_value = text_node.read(main_thread).data().to_utf16_string();
+    let raw_value = raw_value.to_utf16();
+    let value_length = raw_value.len();
+    let follows_line_break = |previous_line_end: usize, line_start: usize| {
+        raw_value[previous_line_end.min(line_start - 1)..line_start]
+            .iter()
+            .any(|&code_unit| code_unit == CR || code_unit == LF)
+    };
+
+    let mut wrapped = Vec::with_capacity(value_length + lines.len());
+    let mut copied_up_to = 0;
+    for (index, line) in lines.iter().enumerate().skip(1) {
+        let line_start = line.start_offset;
+        if line_start <= copied_up_to
+            || line_start > value_length
+            || follows_line_break(lines[index - 1].end_offset, line_start)
+        {
+            continue;
+        }
+        wrapped.extend_from_slice(&raw_value[copied_up_to..line_start]);
+        wrapped.push(LF);
+        copied_up_to = line_start;
+    }
+    wrapped.extend_from_slice(&raw_value[copied_up_to..]);
+    normalize_newlines(&wrapped)
 }
 
 /// The length of the API value of `text_area`.
