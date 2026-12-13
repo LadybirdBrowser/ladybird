@@ -321,7 +321,7 @@ fn asm_dynamic_get_binding(
     if let Some(value) = asm_try!(
         vm,
         pc,
-        cached_dynamic_global_variable_value(vm, current_environment, identifier_index, strict, cache)
+        cached_dynamic_global_variable_value(vm, current_environment, identifier_index, cache)
     ) {
         *dst = value;
         return continue_after_instruction(pc);
@@ -363,7 +363,7 @@ fn asm_dynamic_get_callee_and_this_from_environment(
     if let Some(callee) = asm_try!(
         vm,
         pc,
-        cached_dynamic_global_variable_value(vm, current_environment, identifier_index, strict, cache)
+        cached_dynamic_global_variable_value(vm, current_environment, identifier_index, cache)
     ) {
         *callee_dst = callee;
         *this_value_dst = Value::UNDEFINED;
@@ -439,7 +439,6 @@ fn cached_dynamic_global_variable_value(
     vm: &Vm,
     current_environment: Gc<Environment>,
     identifier_index: &IdentifierTableIndex,
-    strict: Strict,
     cache: &EnvironmentCoordinateCacheSlot,
 ) -> ThrowCompletionOr<Option<Value>> {
     let Some(hops) = global_environment_hops(cache.get().get()) else {
@@ -448,7 +447,7 @@ fn cached_dynamic_global_variable_value(
     let identifier = cache.executable.get_identifier(identifier_index);
     if is_global_environment_at_hops(vm, current_environment, hops, identifier) {
         let global_variable_cache = cache.executable.dynamic_global_variable_cache(cache.index);
-        if let Some(value) = global_variable_value(vm, identifier_index, global_variable_cache, cache.index, strict)? {
+        if let Some(value) = global_variable_value(vm, identifier_index, global_variable_cache, cache.index)? {
             return Ok(Some(value));
         }
     }
@@ -752,7 +751,6 @@ pub fn get_new_target(
 }
 
 pub fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op::GetGlobalValues) -> SlowPathControl {
-    let strict = strict_at(vm, pc);
     match asm_try!(
         vm,
         pc,
@@ -761,7 +759,6 @@ pub fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op
             &instruction.identifier,
             vm.current_executable().global_variable_cache(instruction.cache.into()),
             instruction.cache.into(),
-            strict
         )
     ) {
         Some(value) => {
@@ -785,7 +782,6 @@ pub fn typeof_global(
     instruction: &op::TypeofGlobal,
     values: &mut op::TypeofGlobalValues,
 ) -> SlowPathControl {
-    let strict = strict_at(vm, pc);
     let value = asm_try!(
         vm,
         pc,
@@ -794,7 +790,6 @@ pub fn typeof_global(
             &instruction.identifier,
             vm.current_executable().global_variable_cache(instruction.cache.into()),
             instruction.cache.into(),
-            strict
         )
     );
     values.dst = Value::from_string(value.unwrap_or(Value::UNDEFINED).typeof_(vm));
@@ -809,7 +804,6 @@ fn global_variable_value(
     identifier: &IdentifierTableIndex,
     cache: &GlobalVariableCache,
     cache_index: u32,
-    strict: Strict,
 ) -> ThrowCompletionOr<Option<Value>> {
     // NB: Sites past the last slot share it, and what one of them remembers means nothing for the others.
     let _forget = (cache_index == UNCACHED_SITE).then(|| ScopeGuard::new(|| cache.reset()));
@@ -846,9 +840,7 @@ fn global_variable_value(
         let offset = offset.expect("the global declarative record reports the index of its bindings");
         cache.environment_binding_index.set(offset as u32);
         cache.has_environment_binding_index.set(true);
-        return declarative_record
-            .get_binding_value(vm, &identifier, strict == Strict::Yes)
-            .map(Some);
+        return declarative_record.get_binding_value_direct(vm, offset).map(Some);
     }
 
     let identifier_key = PropertyKey::from(identifier);
@@ -950,7 +942,7 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
         asm_try!(
             vm,
             pc,
-            declarative_record.set_mutable_binding(vm, &identifier, src, strict == Strict::Yes)
+            declarative_record.set_mutable_binding_direct(vm, offset, src, strict == Strict::Yes)
         );
         return SlowPathControl::continue_at(pc + op::SetGlobal::LENGTH);
     }
