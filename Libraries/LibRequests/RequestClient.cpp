@@ -37,9 +37,7 @@ void RequestClient::die()
 
     m_websockets.clear();
 
-    auto host_lookups = move(m_host_lookups);
-    for (auto& [id, on_resolved] : host_lookups)
-        on_resolved({});
+    fail_host_lookups();
 
     for (auto& [id, websocket] : websockets) {
         auto ready_state = websocket->ready_state();
@@ -153,6 +151,13 @@ void RequestClient::resolve_host(ByteString const& host, Function<void(Vector<By
     auto lookup_id = m_next_host_lookup_id++;
     m_host_lookups.set(lookup_id, move(on_resolved));
     async_resolve_host(lookup_id, host);
+}
+
+void RequestClient::fail_host_lookups()
+{
+    auto host_lookups = move(m_host_lookups);
+    for (auto& [id, on_resolved] : host_lookups)
+        on_resolved({});
 }
 
 void RequestClient::host_resolved(u64 lookup_id, Vector<ByteString> addresses)
