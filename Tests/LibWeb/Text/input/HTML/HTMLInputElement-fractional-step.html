@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const [type, min, step] of [
+            ["date", "2026-01-01", "1.5"],
+            ["date", "2026-01-01", "1.49"],
+            ["date", "2026-01-01", "0.1"],
+            ["week", "2026-W01", "2.5"],
+            ["month", "2026-01", "0.75"],
+            ["time", "00:00", "1.5"],
+            ["datetime-local", "2026-01-01T00:00", "0.75"],
+        ]) {
+            const input = Object.assign(document.createElement("input"), { type, min, step, value: min });
+            input.stepUp();
+            println(`${type} step=${step}: ${input.value}, stepMismatch=${input.validity.stepMismatch}`);
+            input.stepDown();
+            println(`back to ${input.value}`);
+        }
+    });
+</script>

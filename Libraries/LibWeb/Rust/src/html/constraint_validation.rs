@@ -41,6 +41,8 @@ use crate::html::form_controls::is_submit_button;
 use crate::html::form_owner::is_form_associated_custom_element;
 use crate::html::input;
 use crate::html::input_state;
+use crate::html::microsyntaxes::code_units;
+use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
 use crate::html::select;
@@ -396,7 +398,12 @@ pub(crate) fn validation_message(main_thread: &mut MainThread<'_>, element: Node
         _ => None,
     };
     if let Some(limit) = limit {
-        let limit = input::display_value(main_thread, element, limit);
+        let mut limit = input::display_value(main_thread, element, limit);
+        if limit.is_empty()
+            && let Some(bound) = attribute(as_element(main_thread, element), if underflow { "min" } else { "max" })
+        {
+            limit = String::from_utf16_lossy(&code_units(bound.units()));
+        }
         let message = if matches!(input_type, Some(INPUT_TYPE_STATE_NUMBER | INPUT_TYPE_STATE_RANGE)) {
             let bound = if underflow { "at least" } else { "at most" };
             format!("Enter a value of {bound} {limit}.")

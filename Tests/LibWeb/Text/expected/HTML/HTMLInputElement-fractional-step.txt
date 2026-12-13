@@ -1,0 +1,14 @@
+date step=1.5: 2026-01-03, stepMismatch=false
+back to 2026-01-01
+date step=1.49: 2026-01-02, stepMismatch=false
+back to 2026-01-01
+date step=0.1: 2026-01-02, stepMismatch=false
+back to 2026-01-01
+week step=2.5: 2026-W04, stepMismatch=false
+back to 2026-W01
+month step=0.75: 2026-02, stepMismatch=false
+back to 2026-01
+time step=1.5: 00:00:01.500, stepMismatch=false
+back to 00:00
+datetime-local step=0.75: 2026-01-01T00:00:00.75, stepMismatch=false
+back to 2026-01-01T00:00
