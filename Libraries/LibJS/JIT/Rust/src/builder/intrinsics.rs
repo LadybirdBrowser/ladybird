@@ -507,6 +507,11 @@ impl<'a> GraphBuilder<'a, '_> {
             .and_then(|feedback| feedback.monomorphic_builtin(builtin))
             .is_some_and(|target| self.graph.constant_value(callee) == Some(self.boxed_object(target)));
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        // A successful charCodeAt on a flat string returns an int32 without running user code.
+        // Keep that knowledge through character scans until this call site needs the fallback.
+        if is_builtin && character == StringCharacter::CodeUnit {
+            self.exit_instead_of_slow_path(&mut slow_paths);
+        }
         if !is_builtin {
             self.branch_to_slow_path(&mut slow_paths, BranchCondition::Builtin(builtin), &[callee], true);
         }
