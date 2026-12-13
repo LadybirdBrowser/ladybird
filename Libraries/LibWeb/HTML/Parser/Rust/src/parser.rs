@@ -5071,7 +5071,7 @@ impl TreeBuilder {
             let node = &self.stack_of_open_elements[index];
             // 1. Initialize node to be the current node (the bottommost node of the stack).
             // 2. If node is an HTML element with the same tag name as the token, then:
-            if tag_name.matches(&node.local_name) {
+            if node.namespace_ == RustFfiHtmlNamespace::Html && tag_name.matches(&node.local_name) {
                 let node_handle = node.handle;
                 // 1. Generate implied end tags, except for HTML elements with the same tag name as the token.
                 self.generate_implied_end_tags_except(tag_name);
