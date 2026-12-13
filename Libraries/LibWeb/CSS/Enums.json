@@ -1061,6 +1061,16 @@
     "to-zero",
     "up"
   ],
+  "ruby-align": [
+    "start",
+    "center",
+    "space-between",
+    "space-around"
+  ],
+  "ruby-position": [
+    "over",
+    "under"
+  ],
   "rule-break": [
     "none",
     "normal",

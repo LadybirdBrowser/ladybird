@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 3 tests
+
+2 Pass
+1 Fail
+Pass	e.style['ruby-position'] = "over" should set the property value
+Pass	e.style['ruby-position'] = "under" should set the property value
+Fail	e.style['ruby-position'] = "inter-character" should set the property value

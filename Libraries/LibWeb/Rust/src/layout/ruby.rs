@@ -14,6 +14,7 @@ pub(super) struct Column {
     pub base: Vec<Item>,
     pub annotation: Vec<Item>,
     pub annotation_box: Node,
+    pub base_box: Node,
     pub container: Node,
 }
 
@@ -241,6 +242,7 @@ fn append_segment(output: &mut Vec<Item>, runs: &mut [Run]) {
             continue;
         };
         let level = annotation.level;
+        let base_box = base.as_ref().map_or(level.container, |base| base.level.box_);
         let mut items = Vec::new();
         if let Some(base) = base {
             if !base_space {
@@ -268,6 +270,7 @@ fn append_segment(output: &mut Vec<Item>, runs: &mut [Run]) {
         output.push(Item::ruby(Column {
             container: level.container,
             annotation_box: level.box_,
+            base_box,
             base: items,
             annotation: std::mem::take(&mut annotation.items),
         }));
@@ -485,6 +488,7 @@ pub(super) fn group_items(
 pub(super) struct LineColumn {
     pub container: Node,
     pub annotation_box: Node,
+    pub base_box: Node,
     pub base: Range<usize>,
     pub annotation: Range<usize>,
     pub width: CssPixels,
@@ -563,14 +567,14 @@ impl LineColumn {
                 .min()
                 .unwrap_or(origin)
         };
-        let base_shift = origin - offset(self.base.clone()) + (self.width - self.base_width) / 2;
-        let annotation_shift = origin - offset(self.annotation.clone()) + (self.width - self.annotation_width) / 2;
+        let base_shift = origin - offset(self.base.clone());
+        let annotation_shift = origin - offset(self.annotation.clone());
         let base_baseline = baselines.boxes.get(&self.container).map_or(baseline, |entry| entry.0);
         let annotation_baseline = baselines
             .boxes
             .get(&self.annotation_box)
             .map_or(base_baseline, |entry| entry.0);
-        let (base_top, _) = bounds(
+        let (base_top, base_bottom) = bounds(
             &line.fragments[self.base.clone()],
             base_baseline,
             context.style(self.container),
@@ -583,12 +587,33 @@ impl LineColumn {
         let sides = context.sides_of_entered_inline_box(self.annotation_box);
         let before = sides.margin_top + sides.border_box_top(false);
         let after = sides.margin_bottom + sides.border_box_bottom(false);
-        let shift = base_top - bottom - after;
-        for fragment in &mut line.fragments[self.base.clone()] {
-            fragment.inline_offset += base_shift;
-        }
+        let annotation_style = context.style(self.annotation_box);
+        // https://drafts.csswg.org/css-ruby-1/#rubypos
+        // AD-HOC: Use over for the initial position until alternating sides can be resolved for multiple levels.
+        let container = if annotation_style.display().internal == display_internal::RUBY_TEXT_CONTAINER {
+            self.annotation_box
+        } else {
+            context.parent_node(self.annotation_box)
+        };
+        let position = context.style(container).ruby_position();
+        let shift = if position == ruby_position::UNDER {
+            base_bottom - top + before
+        } else {
+            base_top - bottom - after
+        };
+        align(
+            &mut line.fragments[self.base.clone()],
+            base_shift,
+            self.width - self.base_width,
+            context.style(self.base_box),
+        );
+        align(
+            &mut line.fragments[self.annotation.clone()],
+            annotation_shift,
+            self.width - self.annotation_width,
+            annotation_style,
+        );
         for fragment in &mut line.fragments[self.annotation.clone()] {
-            fragment.inline_offset += annotation_shift;
             fragment.block_offset += shift;
             fragment.accumulated_vertical_shift += shift;
         }
@@ -598,5 +623,89 @@ impl LineColumn {
             entry.1 = shift;
         }
         Some((top + shift - before, bottom + shift + after))
+    }
+}
+
+// https://drafts.csswg.org/css-ruby-1/#ruby-align-property
+fn align(
+    fragments: &mut [line_box_fragment::LineBoxFragmentData],
+    origin: CssPixels,
+    excess: CssPixels,
+    style: StyleValues<'_>,
+) {
+    let mode = style.ruby_align();
+    let mut gaps = Vec::new();
+    if excess > CssPixels::default() && matches!(mode, ruby_align::SPACE_AROUND | ruby_align::SPACE_BETWEEN) {
+        let mut previous_cjk = false;
+        let mut after_space = None;
+        for (index, fragment) in fragments.iter().enumerate() {
+            let Some(run) = &fragment.glyphs else {
+                if let Some(gap) = after_space.take() {
+                    gaps.push(gap);
+                }
+                previous_cjk = false;
+                continue;
+            };
+            let text = fragment.text();
+            let cjk = text_chunker::cjk_script_runs(text);
+            let mut previous_cluster = None;
+            for (glyph_index, placed) in run.glyphs.placed().enumerate() {
+                let cluster = placed.cluster_start as usize;
+                if previous_cluster.replace(cluster) == Some(cluster) {
+                    continue;
+                }
+                let space = text.get(cluster) == Some(&u16::from(b' '));
+                let is_cjk = !space && cjk.get(cluster).copied().unwrap_or(false);
+                if previous_cjk && is_cjk {
+                    gaps.push((index, glyph_index));
+                }
+                if space {
+                    after_space = Some((index, glyph_index + 1));
+                } else if let Some(gap) = after_space.take() {
+                    gaps.push(gap);
+                }
+                previous_cjk = is_cjk;
+            }
+        }
+    }
+    let gap = if gaps.is_empty() {
+        CssPixels::default()
+    } else {
+        excess / (gaps.len() + usize::from(mode == ruby_align::SPACE_AROUND))
+    };
+    let mut offset = origin
+        + match mode {
+            ruby_align::START if style.direction() == direction::RTL => excess,
+            ruby_align::START => CssPixels::default(),
+            ruby_align::SPACE_BETWEEN if !gaps.is_empty() => CssPixels::default(),
+            ruby_align::SPACE_AROUND if !gaps.is_empty() => gap / 2,
+            _ => excess / 2,
+        };
+    let mut gaps = gaps.into_iter().peekable();
+    for (index, fragment) in fragments.iter_mut().enumerate() {
+        fragment.inline_offset += offset;
+        if gaps.peek().is_none_or(|&(i, _)| i != index) {
+            continue;
+        }
+        let Some(run) = &mut fragment.glyphs else { continue };
+        let mut glyphs = libgfx_rust::text_layout::GlyphBuffer::default();
+        let mut added = CssPixels::default();
+        for (i, mut placed) in run.glyphs.placed().enumerate() {
+            if gaps.next_if_eq(&(index, i)).is_some() {
+                added += gap;
+            }
+            placed.x += added.to_double() as f32;
+            if gaps.peek() == Some(&(index, i + 1)) {
+                placed.glyph.advance += gap.to_double() as f32;
+            }
+            glyphs.push_placed(placed);
+        }
+        if gaps.next_if(|&(i, _)| i == index).is_some() {
+            added += gap;
+        }
+        run.glyphs = glyphs;
+        run.width += added.to_double() as f32;
+        fragment.inline_length += added;
+        offset += added;
     }
 }

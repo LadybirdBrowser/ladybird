@@ -737,6 +737,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
         self.ruby_columns.push(ruby::LineColumn {
             container: column.container,
             annotation_box: column.annotation_box,
+            base_box: column.base_box,
             base,
             annotation,
             width: item.inline_size,
@@ -2161,9 +2162,14 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                     .fold(previous.block_length, |space, fragment| {
                         space.min(self.current_block_offset - fragment.block_offset - fragment.block_length)
                     })
-                    .max(CssPixels::default())
             };
             let mut line = self.line_mut(line_index);
+            let available_after = if line.has_break {
+                let style = self.containing_style();
+                ((style.line_height() - content_area_block_size(style)) / 2).max(CssPixels::default())
+            } else {
+                CssPixels::default()
+            };
             let mut baselines = ruby::Baselines::new(&line);
             for column in &self.ruby_columns {
                 if let Some((start, end)) = column.place(
@@ -2177,7 +2183,7 @@ impl<'builder, 'context> LineBuilder<'builder, 'context> {
                         continue;
                     }
                     alignment.earliest = alignment.earliest.min(start + available_before);
-                    alignment.latest = alignment.latest.max(end);
+                    alignment.latest = alignment.latest.max(end - available_after);
                 }
             }
             baselines.apply(self.context(), &mut line);
