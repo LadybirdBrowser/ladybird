@@ -4568,7 +4568,7 @@ void Document::scroll_to_the_fragment(IndicatedPart const& indicated_part, bool 
             Layout::ForcedReadScope read { *this };
             (void)scroll_a_target_into_view(
                 read,
-                ScrollIntoViewTarget { scroll_target.get<GC::Ptr<Range>>().ptr() },
+                ScrollIntoViewTarget { static_cast<AbstractRange*>(scroll_target.get<GC::Ptr<Range>>().ptr()) },
                 Bindings::ScrollBehavior::Auto,
                 block_position,
                 Bindings::ScrollLogicalPosition::Nearest);
@@ -4620,7 +4620,7 @@ void Document::try_to_scroll_to_the_fragment([[maybe_unused]] bool allow_text_di
             Layout::ForcedReadScope read { *this };
             (void)scroll_a_target_into_view(
                 read,
-                ScrollIntoViewTarget { m_text_fragment_ranges.first().ptr() },
+                ScrollIntoViewTarget { static_cast<AbstractRange*>(m_text_fragment_ranges.first().ptr()) },
                 Bindings::ScrollBehavior::Auto,
                 Bindings::ScrollLogicalPosition::Center,
                 Bindings::ScrollLogicalPosition::Nearest);

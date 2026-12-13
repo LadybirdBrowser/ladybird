@@ -3259,7 +3259,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     auto target_document = [](ScrollIntoViewTarget current_target) -> Document& {
         return current_target.visit(
             [](Element* element) -> Document& { return element->document(); },
-            [](Range* range) -> Document& { return range->start_container()->document(); });
+            [](AbstractRange* range) -> Document& { return range->start_container()->document(); });
     };
 
     // AD-HOC: This algorithm is also invoked by internal navigation and parser tasks, which do
@@ -3298,7 +3298,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
                 }
                 return false;
             },
-            [&](Range* range) {
+            [&](AbstractRange* range) {
                 for (auto* node = range->start_container().ptr(); node; node = node->flat_tree_parent()) {
                     if (is_fixed_to_the_viewport(*node))
                         return true;
@@ -3314,7 +3314,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
                 RustFFI::rust_dom_element_bounding_client_rect(element, &rect);
                 return rect;
             },
-            [](Range* range) {
+            [](AbstractRange* range) {
                 // AD-HOC: A range is scrolled to by its beginning, as text-fragment and find-in-page scrolling show a
                 //         match. Using the union of every client rect can put the beginning of a long passage outside
                 //         the viewport.
@@ -3399,7 +3399,7 @@ void scroll_a_target_into_view(Layout::BegunRead const& read, ScrollIntoViewTarg
     for (;;) {
         auto* ancestor = current_target.visit(
             [](Element* element) -> Node* { return element->flat_tree_parent(); },
-            [](Range* range) -> Node* { return range->common_ancestor_container().ptr(); });
+            [](AbstractRange* range) -> Node* { return range->common_ancestor_container().ptr(); });
 
         auto const target_is_fixed = target_is_fixed_to_the_viewport(current_target);
         for (; ancestor && !ancestor->is_document(); ancestor = ancestor->flat_tree_parent()) {

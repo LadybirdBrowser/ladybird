@@ -262,13 +262,6 @@ Range* web_dom_range_create(Node* start_container, u32 start_offset, Node* end_c
     return Range::create(*start_container, start_offset, *end_container, end_offset).ptr();
 }
 
-// https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer
-GC::Ref<Node> Range::common_ancestor_container() const
-{
-    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
-    return const_cast<Node&>(*RustFFI::rust_dom_range_common_ancestor(this));
-}
-
 // https://dom.spec.whatwg.org/#dom-range-intersectsnode
 bool Range::intersects_node(GC::Ref<Node> node) const
 {
