@@ -374,13 +374,6 @@ void AnimationRef::visit_edges(GC::Cell::Visitor& visitor) const
     RustFFI::animations_animation_visit_host_cells(&record(), &visitor, visit_host_cell);
 }
 
-i32 compare_elements_in_tree_order_for_composite_order(void* first, void* second)
-{
-    auto& first_element = *static_cast<DOM::Element*>(first);
-    auto& second_element = *static_cast<DOM::Element*>(second);
-    return first_element.document().compare_elements_in_tree_order_for_composite_order(first_element, second_element);
-}
-
 HTML::EnvironmentSettingsObject& relevant_settings_object_of(AnimationRef const& animation)
 {
     if (auto* settings_object = web_animation_object_settings_object(&animation.record()))
@@ -764,7 +757,7 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
         for (auto other_animation : target->associated_animations_in_composite_order()) {
             auto other_effect = other_animation.effect();
             if (other_effect.has_value() && !other_effect->pseudo_element_type().has_value()
-                && RustFFI::animations_animation_composite_order(&other_animation.record(), animation_cell, compare_elements_in_tree_order_for_composite_order) < 0)
+                && RustFFI::animations_animation_composite_order(&other_animation.record(), animation_cell) < 0)
                 effects.append(other_effect.release_value());
         }
         effects.append(*effect);

@@ -1244,7 +1244,7 @@ pub struct PendingAnimationEventHost {
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
 /// Steps 4 to 7 for the host's `DOM::Document` `document`, whose animations the host's `DocumentAnimations`
-/// `animations` are, comparing elements in tree order with `tree_order`.
+/// `animations` are.
 ///
 /// # Safety
 ///
@@ -1254,7 +1254,6 @@ pub struct PendingAnimationEventHost {
 pub unsafe extern "C" fn web_animation_dispatch_pending_animation_events(
     document: NonNull<c_void>,
     animations: NonNull<c_void>,
-    tree_order: unsafe extern "C" fn(first: *mut c_void, second: *mut c_void) -> i32,
     host: &PendingAnimationEventHost,
 ) {
     let vm = Vm::of_this_thread();
@@ -1263,7 +1262,7 @@ pub unsafe extern "C" fn web_animation_dispatch_pending_animation_events(
     // 5. Clear doc’s pending animation event queue.
     // 6. Perform a stable sort of the animation events in events to dispatch as follows:
     // SAFETY: Guaranteed by the caller; nothing else reaches the queue until the events are taken.
-    let events_to_dispatch = unsafe { take_pending_animation_events_to_dispatch(animations, tree_order) };
+    let events_to_dispatch = unsafe { take_pending_animation_events_to_dispatch(animations) };
     // NB: Dispatching an event runs script, which can run the GC, which must not collect the animation of an event yet to
     //     be dispatched.
     for (animation, _) in &events_to_dispatch {

@@ -12,7 +12,7 @@ use super::animation::{AnimationCell, AnimationHandle};
 use super::composite_order::composite_order;
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{AnimationEffectCell, AnimationEffectId, CompositorAnimationStateAccess, EffectFlag, EffectHandle};
-use super::ffi::{FfiKeepAlive, FfiTreeOrder, host_tree_order};
+use super::ffi::{FfiKeepAlive, element_tree_order};
 use super::host_timing::{FfiAnimationKind, FfiAnimationTimingState, FfiCompositorAnchorKind};
 use super::keyframes::{KeyframeSet, KeyframeValue};
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
@@ -142,7 +142,6 @@ pub struct FfiCompositorUpdateHost {
     pub has_last_animation_frame_timestamp: bool,
     pub last_animation_frame_timestamp: f64,
     pub keep_alive: FfiKeepAlive,
-    pub tree_order: FfiTreeOrder,
     pub layout_node: unsafe extern "C" fn(context: *mut c_void, target: FfiCompositorTarget) -> NodeSlotId,
     /// Has the box retain content that its compositor animations may show, or stop retaining it.
     pub set_retains_animated_content:
@@ -497,7 +496,7 @@ impl Pass<'_> {
         if std::ptr::eq(a, b) {
             return false;
         }
-        composite_order(&a.borrow(), &b.borrow(), &mut host_tree_order(self.host.tree_order)).is_lt()
+        composite_order(&a.borrow(), &b.borrow(), &mut element_tree_order()).is_lt()
     }
 
     /// Prepares the request for a compositor animation of `kind` of the effect for the box `layout_node`, answering it

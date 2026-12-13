@@ -14,6 +14,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::write_barrier;
 
+use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
 use super::node_ref::NodeRef;
@@ -539,8 +540,8 @@ pub struct DocumentCore {
     /// The stamps the last changes to the attributes of the elements whose node document is the document that the
     /// filters of collections read took, one for each HTMLCollection::AttributeInvalidationType but None.
     collection_attribute_versions: [Cell<u64>; COLLECTION_ATTRIBUTE_TYPE_COUNT],
-    /// The DOM tree version of the document that the tree positions of its elements, which C++ keeps to sort its
-    /// animations, were taken at. An attribute change moves no element, so it keeps them, see attributes.rs.
+    /// The DOM tree version of the document that the tree positions of its elements, which sorting its animations
+    /// reads, were taken at. An attribute change moves no element, so it keeps them, see attributes.rs.
     element_tree_positions_dom_tree_version: Cell<u64>,
     /// The version counters of the trees whose root is an element whose node document is the document, see
     /// tree_version.rs.
@@ -560,6 +561,9 @@ pub struct DocumentCore {
     /// changes after, see selection/core.rs.
     /// https://w3c.github.io/selection-api/#dfn-selection
     selection: SelectionMember,
+    /// The tree positions of the document's elements, see element_tree_positions.rs.
+    #[gc(untraced = "the positions hold no cells")]
+    element_tree_positions: ElementTreePositionsField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -600,6 +604,7 @@ impl DocumentCore {
             heap: heap.expose_provenance(),
             editing: DocumentEditingField::null(),
             selection: SelectionMember(WrappableMember::null()),
+            element_tree_positions: ElementTreePositionsField::empty(),
         }
     }
 
@@ -618,6 +623,7 @@ impl DocumentCore {
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
         self.ids.release(main_thread);
         self.node_iterators.release();
+        self.element_tree_positions.release();
         // SAFETY: Nothing reads the editing state of a document that is being destroyed.
         unsafe { self.editing.release() };
     }
@@ -856,6 +862,11 @@ impl DocumentCore {
     #[inline(always)]
     pub(super) fn element_tree_positions_dom_tree_version(&self) -> &Cell<u64> {
         &self.element_tree_positions_dom_tree_version
+    }
+
+    #[inline(always)]
+    pub(super) fn element_tree_positions(&self) -> &ElementTreePositionsField {
+        &self.element_tree_positions
     }
 }
 

@@ -21,7 +21,6 @@ extern "C" {
 
 // Called from Bindings/Rust/src/animations/animatable.rs.
 void web_animation_for_each_associated_animation(DOM::Node* node, bool subtree, void* context, void (*on_animation)(void* context, RustFFI::AnimationCell const*));
-i32 web_animation_compare_elements_in_tree_order(void* first, void* second);
 }
 
 // The associated animations of `element`, and of its descendants where `subtree` is set.
@@ -55,11 +54,6 @@ void web_animation_for_each_associated_animation(DOM::Node* node_pointer, bool s
         for_each_associated_animation(child, true, push);
         return IterationDecision::Continue;
     });
-}
-
-i32 web_animation_compare_elements_in_tree_order(void* first, void* second)
-{
-    return compare_elements_in_tree_order_for_composite_order(first, second);
 }
 
 Optional<RustFFI::AnimationOwnerSlot> Animatable::owner_slot(Optional<CSS::PseudoElement> pseudo_element)
@@ -100,7 +94,7 @@ void Animatable::forget_published_effect_descriptions()
 ElementAnimationList Animatable::associated_animations_in_composite_order()
 {
     if (m_animations)
-        RustFFI::animations_element_animations_sort_in_composite_order(m_animations, compare_elements_in_tree_order_for_composite_order);
+        RustFFI::animations_element_animations_sort_in_composite_order(m_animations);
     return associated_animations_unordered();
 }
 

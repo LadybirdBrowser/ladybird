@@ -41,6 +41,7 @@ use crate::css::style::animations::AppliedAnimationDefinition;
 use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::css::transition::{FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind};
+use crate::dom::element_tree_positions::compare_elements_in_tree_order_for_composite_order;
 use crate::render_state::DocumentHost;
 use smallvec::SmallVec;
 use std::cmp::Ordering;
@@ -535,14 +536,12 @@ fn keep_alive_for_host_effects(effects: &HostEffects, keep_alive: FfiKeepAlive, 
 }
 
 /// https://www.w3.org/TR/web-animations-1/#remove-replaced-animations
-/// For the host's `DOM::Document` `document`, whose animations are `animations`, comparing elements in tree order with
-/// `tree_order`, and has the host keep each animation it removes alive through `keep_alive` with `context` and perform
-/// what that asks of it through `perform`.
+/// For the host's `DOM::Document` `document`, whose animations are `animations`, and has the host keep each animation
+/// it removes alive through `keep_alive` with `context` and perform what that asks of it through `perform`.
 #[unsafe(no_mangle)]
 pub extern "C" fn animations_remove_replaced_animations(
     animations: &DocumentAnimations,
     document: NonNull<c_void>,
-    tree_order: FfiTreeOrder,
     keep_alive: FfiKeepAlive,
     context: *mut c_void,
     perform: HostEffectPerformer,
@@ -551,7 +550,7 @@ pub extern "C" fn animations_remove_replaced_animations(
     let effects = procedures::remove_replaced_animations(
         timelines.iter().map(|timeline| &**timeline),
         |element| element_node_document(element) == document,
-        &mut host_tree_order(tree_order),
+        &mut element_tree_order(),
     );
     keep_alive_for_host_effects(&effects, keep_alive, context);
     perform_host_effects(effects, perform);
@@ -1606,7 +1605,6 @@ pub struct FfiTransitionStep {
     pub target_node: u32,
     pub target_pseudo_kind: u8,
     pub element_box_slot: u32,
-    pub tree_order: FfiTreeOrder,
 }
 
 /// What a transition step did: whether it changed the effects that compose over the target's style, and whether it
@@ -1835,7 +1833,7 @@ pub unsafe extern "C" fn animations_document_animations_run_transition_step(
         .cloned()
         .collect();
     remaining.extend(started);
-    let mut tree_order = host_tree_order(step.tree_order);
+    let mut tree_order = element_tree_order();
     remaining.sort_by(|a, b| composite_order(&a.borrow(), &b.borrow(), &mut tree_order));
     for animation in &remaining {
         // SAFETY: The host keeps alive an animation it is handed.
@@ -2133,32 +2131,23 @@ pub(crate) fn smil_animation_element(animation: &AnimationCell) -> NonNull<c_voi
     }
 }
 
-/// Compares two of the host's `DOM::Element`s in tree order, answering a negative number where the first comes first,
-/// a positive one where it comes last, and zero where neither does.
-pub type FfiTreeOrder = unsafe extern "C" fn(first: *mut c_void, second: *mut c_void) -> i32;
-
-/// The tree order `compare` gives.
-pub(crate) fn host_tree_order(compare: FfiTreeOrder) -> impl FnMut(NonNull<c_void>, NonNull<c_void>) -> Ordering {
-    move |first, second| {
-        // SAFETY: The host compares live elements of its own.
-        unsafe { compare(first.as_ptr(), second.as_ptr()) }.cmp(&0)
+/// The tree order of the host's `DOM::Element`s as composite order compares them.
+pub(crate) fn element_tree_order() -> impl FnMut(NonNull<c_void>, NonNull<c_void>) -> Ordering {
+    |first, second| {
+        // SAFETY: Animations compare live elements of the host on the main thread.
+        unsafe { compare_elements_in_tree_order_for_composite_order(first, second) }
     }
 }
 
 /// https://www.w3.org/TR/web-animations-1/#animation-composite-order
 /// The relative composite order of the animations `first` and `second`: less than zero where `first` comes first, zero
-/// for the same animation, and greater than zero otherwise, with the host's elements in the tree order `tree_order`
-/// gives.
+/// for the same animation, and greater than zero otherwise.
 #[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_composite_order(
-    first: &AnimationCell,
-    second: &AnimationCell,
-    tree_order: FfiTreeOrder,
-) -> i32 {
+pub extern "C" fn animations_animation_composite_order(first: &AnimationCell, second: &AnimationCell) -> i32 {
     if std::ptr::eq(first, second) {
         return 0;
     }
-    match super::composite_order::composite_order(&first.borrow(), &second.borrow(), &mut host_tree_order(tree_order)) {
+    match super::composite_order::composite_order(&first.borrow(), &second.borrow(), &mut element_tree_order()) {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,
@@ -2523,14 +2512,10 @@ pub extern "C" fn animations_element_animations_invalidate_composite_order(anima
     animations.invalidate_composite_order();
 }
 
-/// Sorts the animations associated with the element in composite order, with `tree_order` comparing elements in tree
-/// order.
+/// Sorts the animations associated with the element in composite order.
 #[unsafe(no_mangle)]
-pub extern "C" fn animations_element_animations_sort_in_composite_order(
-    animations: &mut ElementAnimations,
-    tree_order: FfiTreeOrder,
-) {
-    animations.sort_in_composite_order(&mut host_tree_order(tree_order));
+pub extern "C" fn animations_element_animations_sort_in_composite_order(animations: &mut ElementAnimations) {
+    animations.sort_in_composite_order(&mut element_tree_order());
 }
 
 /// One of the lists of the animations of an element.
@@ -2833,8 +2818,6 @@ pub(crate) unsafe fn describe_sampled_effects(effects: &[FfiSampledEffect]) -> S
 unsafe extern "C" {
     fn ladybird_animations_document_is_active(document: NonNull<c_void>) -> bool;
     fn ladybird_animations_element_node_document(element: NonNull<c_void>) -> NonNull<c_void>;
-    /// Compares the host's `DOM::Element`s `first` and `second` in tree order, as composite order does.
-    pub fn web_animation_compare_elements_in_tree_order(first: *mut c_void, second: *mut c_void) -> i32;
 }
 
 /// The host's `DOM::Document` that is the node document of the host's `DOM::Element` `element`, which something the

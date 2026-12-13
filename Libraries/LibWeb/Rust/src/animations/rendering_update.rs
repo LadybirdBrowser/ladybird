@@ -15,9 +15,7 @@ use super::compositor_update::{
 use super::document_animations::{DocumentAnimationSetKind, DocumentAnimations};
 use super::effect::{AnimationEffectCell, EffectFlag, EffectHandle, ObservationSampleRequest};
 use super::element_animations::ElementAnimations;
-use super::ffi::{
-    FfiKeepAlive, HostEffectPerformer, host_tree_order, run_procedure, web_animation_compare_elements_in_tree_order,
-};
+use super::ffi::{FfiKeepAlive, HostEffectPerformer, element_tree_order, run_procedure};
 use super::host_timing::FfiAnimationKind;
 use super::throttling::{can_skip_per_frame_animation_tick, can_skip_per_frame_style_update};
 use super::timing::{AnimationPlayState, OptionalNumber, TimeValueType};
@@ -136,7 +134,7 @@ unsafe fn sample_effects_in_composite_order(
     has_throttled: bool,
     host: &FfiAnimatedStyleSampleHost,
 ) -> bool {
-    let mut tree_order = host_tree_order(web_animation_compare_elements_in_tree_order);
+    let mut tree_order = element_tree_order();
     effects.sort_by(|(a, _), (b, _)| {
         if a.ptr_eq(b) {
             return std::cmp::Ordering::Equal;
@@ -443,15 +441,4 @@ pub extern "C" fn animations_document_timelines_hold_rendering_update_tasks(
                     .is_some_and(|effect| effect.borrow().has_flag(EffectFlag::CompositorDriven))
         })
     })
-}
-
-#[cfg(test)]
-mod ffi_test_stubs {
-    #[unsafe(no_mangle)]
-    extern "C" fn web_animation_compare_elements_in_tree_order(
-        _first: *mut std::ffi::c_void,
-        _second: *mut std::ffi::c_void,
-    ) -> i32 {
-        unreachable!("the tests sample no animated style")
-    }
 }

@@ -264,7 +264,7 @@ struct PendingAnimationEventHost {
 extern "C" {
 
 // Defined in Bindings/Rust/src/animations/animation.rs.
-void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, Animations::RustFFI::FfiTreeOrder, PendingAnimationEventHost const*);
+void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
 // Defined in Bindings/Rust/src/css/image_resources.rs.
 void* web_rust_css_image_resources_create(Document&);
@@ -8014,62 +8014,6 @@ Vector<Animations::TimelineView> Document::associated_animation_timelines() cons
     }
 }
 
-int Document::compare_elements_in_tree_order_for_composite_order(Element& first, Element& second)
-{
-    // NB: Comparisons cost less than a walk of the document until enough of them have gone by at one version of the
-    //     tree, which is more of them the more elements the last walk found.
-    static constexpr u32 minimum_compares_before_tree_positions = 256;
-    auto compares_before_tree_positions = max(minimum_compares_before_tree_positions, m_element_count_at_last_tree_positions_walk / 8);
-
-    auto compare_in_tree = [&] {
-        HTML::note_rendering_trace_event("composite order compared by tree position"sv);
-        // NB: compare_document_position() orders elements of different trees by their addresses, which can disagree
-        //     with the order of elements within a tree. Elements of other trees than the document's, as of shadow trees
-        //     and removed subtrees, sort after the document's instead, by their trees, so that the order is total.
-        //     Elements of different documents sort by their documents, whichever document compares them.
-        auto& first_root = first.root();
-        auto& second_root = second.root();
-        if (&first_root != &second_root) {
-            if (&first.document() != &second.document())
-                return &first.document() < &second.document() ? -1 : 1;
-            if (&first_root == this)
-                return -1;
-            if (&second_root == this)
-                return 1;
-            return &first_root < &second_root ? -1 : 1;
-        }
-        auto position = first.compare_document_position(second);
-        if (position & Node::DOCUMENT_POSITION_FOLLOWING)
-            return -1;
-        if (position & Node::DOCUMENT_POSITION_PRECEDING)
-            return 1;
-        return 0;
-    };
-
-    if (m_document_core.element_tree_positions_dom_tree_version != dom_tree_version()) {
-        m_document_core.element_tree_positions_dom_tree_version = dom_tree_version();
-        m_element_tree_positions.clear();
-        m_tree_order_compares_at_dom_tree_version = 0;
-    }
-    if (m_element_tree_positions.is_empty()) {
-        if (++m_tree_order_compares_at_dom_tree_version <= compares_before_tree_positions)
-            return compare_in_tree();
-        u32 position = 0;
-        for_each_in_subtree_of_type<Element>([&](Element const& element) {
-            m_element_tree_positions.set(element.unique_id(), position++);
-            return TraversalDecision::Continue;
-        });
-        m_element_count_at_last_tree_positions_walk = position;
-    }
-
-    // NB: An element of another tree, as of a shadow tree, has no position here.
-    auto first_position = m_element_tree_positions.get(first.unique_id());
-    auto second_position = m_element_tree_positions.get(second.unique_id());
-    if (!first_position.has_value() || !second_position.has_value())
-        return compare_in_tree();
-    return *first_position < *second_position ? -1 : 1;
-}
-
 bool Document::has_associated_animations() const
 {
     return Animations::RustFFI::animations_document_animations_query(m_animations, Animations::RustFFI::DocumentAnimationsQuery::AssociatedCount) != 0;
@@ -8473,7 +8417,6 @@ void Document::update_compositor_animations(Layout::BegunRead const& read)
         .has_last_animation_frame_timestamp = last_animation_frame_timestamp.has_value(),
         .last_animation_frame_timestamp = last_animation_frame_timestamp.value_or(0),
         .keep_alive = CompositorAnimationUpdatePass::keep_alive,
-        .tree_order = Animations::compare_elements_in_tree_order_for_composite_order,
         .layout_node = CompositorAnimationUpdatePass::layout_node,
         .set_retains_animated_content = CompositorAnimationUpdatePass::set_retains_animated_content,
         .visibility_is_observed = CompositorAnimationUpdatePass::visibility_is_observed,
@@ -8613,7 +8556,7 @@ void Document::update_animations_and_send_events(double timestamp)
         .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::keep_animation_alive_in(context, animation); },
         .dispatch_at_element = [](void*, void* element, void* event) { static_cast<Element*>(element)->dispatch_event(*static_cast<Event*>(event)); },
     };
-    web_animation_dispatch_pending_animation_events(this, m_animations, Animations::compare_elements_in_tree_order_for_composite_order, &host);
+    web_animation_dispatch_pending_animation_events(this, m_animations, &host);
 
     // AD-HOC: Nothing else re-requests a rendering update while time-driven animations are running, since
     //         Document::set_needs_animated_style_update() only requests a frame when its flag flips from
@@ -8637,8 +8580,7 @@ void Document::remove_replaced_animations()
     // NB: What the procedure performs for an animation it removes can run the GC, which must not collect the animation.
     GC::RootVector<Animations::AnimationRef> removed_animations;
     Animations::RustFFI::animations_remove_replaced_animations(
-        m_animations, this, Animations::compare_elements_in_tree_order_for_composite_order,
-        Animations::keep_animation_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
+        m_animations, this, Animations::keep_animation_alive_in, &removed_animations, Animations::web_animation_perform_host_effect);
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#dom-document-nameditem-filter

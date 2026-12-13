@@ -1454,10 +1454,6 @@ public:
     // What the document knows of the animations associated with its elements.
     Animations::RustFFI::DocumentAnimations& document_animations() const { return *m_animations; }
     bool has_associated_animations() const;
-    // Negative where `first` comes before `second` in tree order and positive where it comes after, for sorting
-    // animations by composite order. Two distinct elements of this document take no walk of their siblings once a tree
-    // has been asked about often enough, so that sorting many sibling elements is not quadratic in them per comparison.
-    int compare_elements_in_tree_order_for_composite_order(Element& first, Element& second);
     // https://www.w3.org/TR/web-animations-1/#pending-animation-event-queue
     // Appends an event of `animation` to the document's pending animation event queue, which holds what the event is
     // and creates it only as the document dispatches it.
@@ -2427,11 +2423,6 @@ private:
     // NB: The associated animations include those associated with elements in shadow trees, so they differ from
     //     getAnimations().
     Animations::RustFFI::DocumentAnimations* m_animations { nullptr };
-    // The tree position of every element of the document by its unique ID, valid for one DOM tree version. Sorting
-    // animations fills it once it asked the tree enough at that version.
-    HashMap<UniqueNodeID, u32> m_element_tree_positions;
-    u32 m_tree_order_compares_at_dom_tree_version { 0 };
-    u32 m_element_count_at_last_tree_positions_walk { 0 };
 
     u64 m_timeline_declarations_generation { 0 };
     Optional<double> m_last_animation_frame_timestamp;

@@ -3261,6 +3261,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/slots.rs"),
             manifest_dir.join("src/dom/top_layer.rs"),
             manifest_dir.join("src/dom/id_map.rs"),
+            manifest_dir.join("src/dom/element_tree_positions.rs"),
             manifest_dir.join("src/dom/adopt.rs"),
             manifest_dir.join("src/dom/collection.rs"),
             manifest_dir.join("src/dom/trace.rs"),
