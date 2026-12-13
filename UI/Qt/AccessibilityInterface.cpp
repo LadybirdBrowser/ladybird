@@ -80,6 +80,27 @@ QAccessible::Role WebContentViewAccessible::role() const
     return QAccessible::Grouping;
 }
 
+#if defined(Q_OS_WIN)
+QAccessibleInterface* WebContentViewAccessible::childAt(int x, int y) const
+{
+    auto* view = static_cast<WebContentView*>(widget());
+    if (!view || !view->m_accessibility_manager || view->m_accessibility_manager->is_empty())
+        return nullptr;
+
+    auto const& manager = *view->m_accessibility_manager;
+    auto position = view->mapFromGlobal(QPoint(x, y));
+    auto zoom = view->zoom_level();
+    auto const* node = manager.hit_test({ qRound(position.x() / zoom), qRound(position.y() / zoom) });
+    while (node && node->parent_id != -1 && !AccessibilityInterface::is_exposed(node))
+        node = manager.node(node->parent_id);
+    if (!node)
+        node = manager.root();
+    if (!node)
+        return nullptr;
+    return view->accessibility_interface_for_node(node->id);
+}
+#endif
+
 static bool is_ignored_role(Utf16View role, String const& name)
 {
     // Generic containers without a name (div, span, etc.) add no meaning — and cluttering Orca's tree with them hurts
