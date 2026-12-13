@@ -57,10 +57,8 @@ public:
     size_t external_memory_size() const;
 
     bool set_expanding_shorthands(PropertyID, StyleValue const&, Important);
-    void append_expanding_shorthands(PropertyID, StyleValue const&, Important);
     void set_custom(Utf16FlyString const&, StyleProperty const&);
     bool remove_expanding_shorthands(PropertyID);
-    bool remove_custom(Utf16FlyString const&);
 
     Parser::ValueParserFFI::DeclarationBlock const* handle() const { return m_block; }
     // Hands the block to the caller, who destroys it with rust_declaration_block_destroy(). The views are dropped.

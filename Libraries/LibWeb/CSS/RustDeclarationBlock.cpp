@@ -203,12 +203,6 @@ bool RustDeclarationBlock::set_expanding_shorthands(PropertyID property_id, Styl
     return rust_declaration_block_set_expanding_shorthands(m_block, &property);
 }
 
-void RustDeclarationBlock::append_expanding_shorthands(PropertyID property_id, StyleValue const& value, Important important)
-{
-    auto property = property_view(property_id, value, important);
-    rust_declaration_block_append_expanding_shorthands(m_block, &property);
-}
-
 void RustDeclarationBlock::set_custom(Utf16FlyString const& name, StyleProperty const& property)
 {
     auto view = property_view(property.property_id, *property.value, property.important, name);
@@ -218,11 +212,6 @@ void RustDeclarationBlock::set_custom(Utf16FlyString const& name, StyleProperty 
 bool RustDeclarationBlock::remove_expanding_shorthands(PropertyID property_id)
 {
     return rust_declaration_block_remove_expanding_shorthands(m_block, to_underlying(property_id));
-}
-
-bool RustDeclarationBlock::remove_custom(Utf16FlyString const& name)
-{
-    return rust_declaration_block_remove_custom(m_block, Parser::ffi_utf16_view(name));
 }
 
 }

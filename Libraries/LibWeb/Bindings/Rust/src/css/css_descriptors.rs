@@ -55,9 +55,12 @@ macro_rules! descriptors_interface {
         ///
         /// # Safety
         ///
-        /// `descriptors` must be the live cell of a Web::CSS::CSSStyleDeclaration.
+        /// `descriptors` must be the live cell of a Web::CSS::CSSStyleProperties, and `block` its declarations.
         #[unsafe(no_mangle)]
-        pub unsafe extern "C" fn $create(descriptors: *mut core::ffi::c_void) {
+        pub unsafe extern "C" fn $create(
+            descriptors: *mut core::ffi::c_void,
+            block: *const libweb_rust::NativeDeclarationBlock,
+        ) {
             // SAFETY: The caller passes a live cell.
             let (vm, descriptors) = unsafe {
                 (
@@ -66,7 +69,7 @@ macro_rules! descriptors_interface {
                 )
             };
             let object = $crate::bindings::interface::allocate(vm, |_| $interface {
-                declaration: $crate::css::css_style_declaration::CSSStyleDeclaration::new(descriptors),
+                declaration: $crate::css::css_style_declaration::CSSStyleDeclaration::new(descriptors, block),
             });
             object.declaration.set_owner(object);
         }

@@ -249,7 +249,6 @@ class CSSGroupingRule;
 class CSSImportRule;
 class CSSKeyframesRule;
 class CSSNestedDeclarations;
-class CSSPositionTryDescriptors;
 class CSSRule;
 class CSSRuleList;
 class CSSStyleDeclaration;

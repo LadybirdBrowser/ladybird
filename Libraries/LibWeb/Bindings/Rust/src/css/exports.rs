@@ -50,9 +50,9 @@ use super::style_property_map::StylePropertyMap;
 use super::style_property_map_read_only::StylePropertyMapReadOnly;
 use super::style_sheet_list::StyleSheetList;
 use super::visual_viewport::VisualViewport;
-use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class, vm_of_cell};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
-use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_into_abi};
+use crate::bindings::interface::{InterfaceCell, Ref, allocate, cell_from_abi, cell_into_abi};
 
 /// A new MediaList that shares the media queries of `media`.
 #[unsafe(no_mangle)]
@@ -255,11 +255,9 @@ pub unsafe extern "C" fn web_highlight_registry_for_each_highlight_in_stacking_o
 
 /// A new StylePropertyMap of the declaration.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_style_property_map_create(
-    declaration: &LentCppCell<cpp_class::CSSStyleDeclaration>,
-) -> *mut c_void {
-    let vm = declaration.vm();
-    let declaration = CppCell::from_lent(declaration);
+pub unsafe extern "C" fn web_style_property_map_create(declaration: *mut c_void) -> *mut c_void {
+    // SAFETY: LibWeb passes the live cell of the object that owns a CSSStyleProperties.
+    let (vm, declaration) = unsafe { (vm_of_cell(declaration), cell_from_abi(declaration)) };
     cell_into_abi(StylePropertyMap::create(vm, declaration))
 }
 

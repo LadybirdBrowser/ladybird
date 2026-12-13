@@ -1228,7 +1228,7 @@ fn at_rule_name(name: &[u16]) -> ParserString {
 }
 
 // https://drafts.csswg.org/css-anchor-position-1/#accepted-position-try-properties
-fn is_accepted_position_try_property(property: u16) -> bool {
+pub fn is_accepted_position_try_property(property: u16) -> bool {
     matches!(
         property,
         // inset properties
