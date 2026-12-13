@@ -17,6 +17,7 @@
 #include <LibWeb/DOM/FragmentSerializationMode.h>
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
+#include <LibWeb/HTML/DocumentReadyState.h>
 #include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/ParserScriptingMode.h>
 #include <LibWeb/HTML/SanitizerConfiguration.h>
@@ -38,6 +39,8 @@ extern "C" {
 // Defined in Rust/src/html/the_end.rs.
 void rust_html_the_end_schedule_progress_check(DOM::Document&);
 void rust_html_the_end_cancel(DOM::Document&);
+// NB: Can run script.
+void rust_html_update_the_current_document_readiness(DOM::Document&, DocumentReadyState);
 }
 
 }

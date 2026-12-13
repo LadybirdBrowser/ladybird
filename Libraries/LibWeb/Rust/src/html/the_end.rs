@@ -75,13 +75,20 @@ crate::stage::main_thread_ffi_entries!(without_host);
 static DOM_CONTENT_LOADED: LazyLock<ak::Utf16FlyString> =
     LazyLock::new(|| ak::Utf16FlyString::from_utf8("DOMContentLoaded"));
 
+/// The interned string "readystatechange", which is too long to be a short string. Only the main thread reads it.
+static READY_STATE_CHANGE: LazyLock<ak::Utf16FlyString> =
+    LazyLock::new(|| ak::Utf16FlyString::from_utf8("readystatechange"));
+
 /// The operations C++ runs on the Document, see web_html_the_end_run().
 /// NB: Laid out as C++'s TheEndOperation.
 #[repr(u8)]
 #[derive(Clone, Copy)]
 enum Operation {
-    UpdateReadinessToInteractive,
-    UpdateReadinessToComplete,
+    UpdateRenderingForReadiness,
+    SetDOMInteractiveTimeIfZero,
+    SetDOMCompleteTimeIfZero,
+    ReportFinishedLoading,
+    NotifyOfReadiness,
     DiscardSpeculativePreloads,
     UpdateLayoutIfContainerIsRendered,
     ScrollToTheFragment,
@@ -244,14 +251,50 @@ fn has_browsing_context(document: &NodeCell) -> bool {
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
 /// NB: Can run script.
 pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readiness: DocumentReadyState) {
-    run(
-        document,
+    // SAFETY: The document is live, and its readiness is only updated on the main thread.
+    let (mut main_thread, document_ref) = unsafe { main_thread_and_node(document) };
+
+    // 1. If document's current document readiness equals readinessValue, then return.
+    if document_ref.document_core().readiness() == readiness {
+        return;
+    }
+
+    // 2. Set document's current document readiness to readinessValue.
+    document_ref.document_core().set_readiness(readiness);
+
+    run(document, Operation::UpdateRenderingForReadiness);
+
+    // 3. If document is associated with an HTML parser:
+    if has_parser(document) {
+        // 1. Let now be the current high resolution time given document's relevant global object.
+        // NB: The operations below take the time.
         match readiness {
-            DocumentReadyState::Loading => unreachable!("only document.open() makes a document load again"),
-            DocumentReadyState::Interactive => Operation::UpdateReadinessToInteractive,
-            DocumentReadyState::Complete => Operation::UpdateReadinessToComplete,
-        },
-    );
+            // 2. If readinessValue is "complete", and document's load timing info's DOM complete time is 0, then set
+            //    document's load timing info's DOM complete time to now.
+            DocumentReadyState::Complete => run(document, Operation::SetDOMCompleteTimeIfZero),
+            // 3. Otherwise, if readinessValue is "interactive", and document's load timing info's DOM interactive time
+            //    is 0, then set document's load timing info's DOM interactive time to now.
+            DocumentReadyState::Interactive => run(document, Operation::SetDOMInteractiveTimeIfZero),
+            DocumentReadyState::Loading => {}
+        }
+    }
+
+    // 4. Fire an event named readystatechange at document.
+    dispatch::fire_an_event(&mut main_thread, document_ref, READY_STATE_CHANGE.raw_identity(), 0);
+
+    if readiness == DocumentReadyState::Complete {
+        run(document, Operation::ReportFinishedLoading);
+    }
+
+    // NB: A readystatechange listener can have updated the readiness again, and this tells of the current one.
+    run(document, Operation::NotifyOfReadiness);
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
+/// NB: Can run script.
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_update_the_current_document_readiness(document: &NodeCell, readiness: DocumentReadyState) {
+    update_the_current_document_readiness(document, readiness);
 }
 
 /// Discards the fetches the speculative HTML parser of the Document's parser started.
@@ -316,6 +359,11 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
             }
         });
     }
+}
+
+fn has_parser(document: &NodeCell) -> bool {
+    // SAFETY: The document is live.
+    !unsafe { web_html_the_end_document_parser(document, &mut 0) }.is_null()
 }
 
 fn parser_generation(document: &NodeCell) -> u64 {
