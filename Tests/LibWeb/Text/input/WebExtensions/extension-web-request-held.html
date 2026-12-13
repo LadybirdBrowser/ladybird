@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A request waits for as long as a blocking listener takes to answer, and goes on once the document of the listener
+    // goes away, even while its page stays.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/held-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: "body",
+            })
+        );
+        url.hostname = "a.webrequest.localhost";
+        const messages = [];
+        let wake;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            wake?.();
+        });
+        const until = async message => {
+            while (!messages.includes(message)) await new Promise(resolve => (wake = resolve));
+        };
+        const page = window.open(
+            `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/hold-page.html#${encodeURIComponent(url.href)}`
+        );
+        await until("ready");
+        const request = fetch(url.href, { mode: "no-cors" }).then(() => "went on");
+        await until("held");
+        page.postMessage("leave", "*");
+        println(`request: ${await request}`);
+        page.close();
+    });
+</script>
