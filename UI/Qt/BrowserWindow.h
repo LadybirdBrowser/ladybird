@@ -9,6 +9,7 @@
 
 #include <AK/Array.h>
 #include <AK/Optional.h>
+#include <AK/ScopeGuard.h>
 #include <AK/kmalloc.h>
 #include <LibURL/URL.h>
 #include <LibWebCommon/HTML/ActivateTab.h>
@@ -330,6 +331,21 @@ private:
     void update_window_title(QString const&);
     void register_window_with_session_store();
     void sync_session_tab_order();
+    // Sends the Hub a complete report of the window, as each change of its tabs, its state or its focus does, with the
+    // view of the tab that the user moved, if a move made the report.
+    void report_window_to_hub(Optional<u64> moved_view_id = {});
+    // Holds the reports of the window back while one action makes several changes to its tabs, such as an insertion and
+    // a selection, and sends one report of all of them as the guard goes, so that the Hub never sees the steps between.
+    [[nodiscard]] auto batch_reports_to_hub()
+    {
+        ++m_hub_report_batch_depth;
+        return ScopeGuard([this] {
+            if (--m_hub_report_batch_depth == 0 && m_hub_report_is_held_back) {
+                m_hub_report_is_held_back = false;
+                report_window_to_hub(exchange(m_held_back_moved_view_id, {}));
+            }
+        });
+    }
     void begin_window_close_preflight(Function<void(bool approved)> on_complete = {});
 
     void set_current_tab(Tab* tab);
@@ -419,6 +435,13 @@ private:
     IsPopupWindow m_is_popup_window { IsPopupWindow::No };
 
     Optional<SessionWindowId> m_session_window_id;
+    // The window's name in its reports to the Hub, and whether the window closes, which its last report tells.
+    u64 m_hub_window_key { 0 };
+    bool m_closing_for_hub { false };
+    bool m_reported_closing_to_hub { false };
+    u32 m_hub_report_batch_depth { 0 };
+    bool m_hub_report_is_held_back { false };
+    Optional<u64> m_held_back_moved_view_id;
     size_t m_failed_download_count { 0 };
     size_t m_acknowledged_failed_download_count { 0 };
     Optional<i64> m_window_close_active_tab_index;
