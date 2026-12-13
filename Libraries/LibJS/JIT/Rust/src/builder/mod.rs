@@ -1161,8 +1161,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         Ok(())
     }
 
-    /// Ends the current block with a branch to two bytecode blocks, through
-    /// a fresh block for each successor.
+    /// Split edges into potential merges so phi inputs can be moved on the edge.
+    /// A single bytecode predecessor can still emit several edges, as in a truthiness
+    /// test. Only branch directly from the bytecode block itself (OSR entries are
+    /// built before it starts) and where no earlier edge reached the target.
     fn end_with_branch(
         &mut self,
         make_op: impl FnOnce(BlockId, BlockId) -> Op<'z>,
@@ -1171,22 +1173,31 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if_false: BlockIndex,
     ) -> Result<(), CompileFailure> {
         let source = self.block;
-        let frame = self.frame.clone();
-        let true_edge = self.graph.add_block(Block {
-            predecessors: self.graph.list(&[source]),
-            ..self.graph.new_block()
+        let [true_edge, false_edge] = [if_true, if_false].map(|target| {
+            let block = &self.function.cfg.blocks[target];
+            if if_true != if_false
+                && let [predecessor] = block.predecessors.as_slice()
+                && self.function.started[*predecessor]
+                && !block.is_loop_header()
+                && !self.function.started[target]
+                && self.function.incoming[target].is_empty()
+            {
+                self.function.incoming[target].push((source, self.frame.clone()));
+                return (self.ir_block(target), None);
+            }
+            let edge = self.graph.add_block(Block {
+                predecessors: self.graph.list(&[source]),
+                ..self.graph.new_block()
+            });
+            self.order.push(edge);
+            (edge, Some(target))
         });
-        let false_edge = self.graph.add_block(Block {
-            predecessors: self.graph.list(&[source]),
-            ..self.graph.new_block()
-        });
-        self.order.push(true_edge);
-        self.order.push(false_edge);
-        self.set_control(make_op(true_edge, false_edge), inputs);
-        for (edge, target) in [(true_edge, if_true), (false_edge, if_false)] {
-            self.block = edge;
-            self.frame.clone_from(&frame);
-            self.end_with_jump(target)?;
+        self.set_control(make_op(true_edge.0, false_edge.0), inputs);
+        for (edge, target) in [true_edge, false_edge] {
+            if let Some(target) = target {
+                self.block = edge;
+                self.end_with_jump(target)?;
+            }
         }
         Ok(())
     }

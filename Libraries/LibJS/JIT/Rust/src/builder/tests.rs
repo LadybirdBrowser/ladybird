@@ -496,27 +496,19 @@ fn nested_loops_get_phis_for_slots_slow_paths_assign() {
           [[V6]] = Phi (#0, [[V20]])
           EnsureFrameInitialized
           [[V8]]:int32 = CallSlowPath JumpLessThan @4 ([[V6]], [[V7]]) [[[FS0]]]
-          BranchOnPc @17 ([[V8]]) -> [[B3]], [[B4]]
-        [[B3]] <- [[B2]]:
-          Jump [[B6]]
-        [[B4]] <- [[B2]]:
-          Jump [[B5]]
-        [[B5]] (pc 55) <- [[B4]]:
+          BranchOnPc @17 ([[V8]]) -> [[B6]], [[B5]]
+        [[B5]] (pc 55) <- [[B2]]:
           Return ([[V6]])
-        [[B6]] (pc 17) <- [[B3]]:
+        [[B6]] (pc 17) <- [[B2]]:
           Jump [[B7]]
         [[B7]] (pc 20) <- [[B6]], [[B11]] loop:
           [[V14]] = Phi (#0, [[V22]])
           [[V15]]:int32 = CallSlowPath JumpLessThan @20 ([[V14]], [[V7]]) [[[FS1]]]
-          BranchOnPc @33 ([[V15]]) -> [[B8]], [[B9]]
-        [[B8]] <- [[B7]]:
-          Jump [[B11]]
-        [[B9]] <- [[B7]]:
-          Jump [[B10]]
-        [[B10]] (pc 44) <- [[B9]]:
+          BranchOnPc @33 ([[V15]]) -> [[B11]], [[B10]]
+        [[B10]] (pc 44) <- [[B7]]:
           [[V20]] = CallSlowPath Exp @44 ([[V6]], #10) [[[FS2]]]
           Jump [[B2]]
-        [[B11]] (pc 33) <- [[B8]]:
+        [[B11]] (pc 33) <- [[B7]]:
           [[V22]] = CallSlowPath Exp @33 ([[V14]], #10) [[[FS3]]]
           Jump [[B7]]
         frame states:
@@ -563,14 +555,10 @@ fn truthiness_values_and_tag_branches() {
           Jump [[B7]]
         [[B7]] <- [[B2]], [[B3]], [[B5]], [[B6]]:
           [[V11]] = Phi (#false, #true, #false, #true)
-          BranchNullish ([[V11]]) -> [[B8]], [[B9]]
-        [[B8]] <- [[B7]]:
-          Jump [[B11]]
-        [[B9]] <- [[B7]]:
-          Jump [[B10]]
-        [[B10]] (pc 15) <- [[B9]]:
+          BranchNullish ([[V11]]) -> [[B11]], [[B10]]
+        [[B10]] (pc 15) <- [[B7]]:
           Return ([[V1]])
-        [[B11]] (pc 13) <- [[B8]]:
+        [[B11]] (pc 13) <- [[B7]]:
           Return ([[V11]])
         ",
     );
