@@ -13,7 +13,6 @@
 #include <AK/Utf16FlyString.h>
 #include <LibCore/Promise.h>
 #include <LibCore/Resource.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
@@ -48,6 +47,7 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
 #include <LibWeb/XML/XMLParser.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 

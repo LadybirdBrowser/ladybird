@@ -8,9 +8,9 @@
 #include <AK/GenericLexer.h>
 #include <AK/StringBuilder.h>
 #include <LibFetch/Fetch/Engine/NetworkConfiguration.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/WebDriver/BiDiNetwork.h>
 #include <LibHTTP/HeaderList.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HighResolutionTime/Clocks.h>
 #include <LibWebCommon/WebDriver/Network.h>

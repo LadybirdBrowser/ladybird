@@ -5,7 +5,6 @@
  */
 
 #include <LibFetch/Fetch/Fetching/Checks.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/PropertyID.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
@@ -26,6 +25,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>

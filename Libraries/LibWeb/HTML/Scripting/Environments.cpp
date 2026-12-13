@@ -53,7 +53,6 @@ void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
 Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
-bool web_html_module_type_allowed(EnvironmentSettingsObject&, FlatPtr module_type);
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
 bool web_html_is_scripting_disabled(EnvironmentSettingsObject&);
@@ -93,8 +92,6 @@ EnvironmentSettingsObject::EnvironmentSettingsObject(GC::Ref<GC::Cell> realm_exe
     , m_address(allocate_an_address())
     , m_keepalive_quota_accountant(Fetch::Infrastructure::KeepaliveQuotaAccountant::create())
 {
-    m_module_map = GC::Heap::the().allocate<ModuleMap>();
-
     // Register with the responsible event loop so we can perform step 4 of "perform a microtask checkpoint".
     responsible_event_loop().register_environment_settings_object({}, *this);
 }
@@ -109,7 +106,6 @@ void EnvironmentSettingsObject::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     visitor.visit(m_responsible_event_loop);
-    visitor.visit(m_module_map);
     visitor.visit(m_realm_execution_context);
     visitor.visit(m_storage_manager);
     visitor.visit(m_lock_manager);
@@ -154,11 +150,6 @@ void EnvironmentSettingsObject::release_owned_worker_agents()
     GC::RootVector owned_worker_agents { move(m_owned_worker_agents) };
     for (auto& worker_agent : owned_worker_agents)
         worker_agent->terminate();
-}
-
-ModuleMap& EnvironmentSettingsObject::module_map()
-{
-    return *m_module_map;
 }
 
 Bindings::PrincipalHostDefined& EnvironmentSettingsObject::principal_host_defined()
@@ -306,12 +297,6 @@ bool is_scripting_disabled(EnvironmentSettingsObject const& settings)
 bool web_html_is_scripting_disabled(EnvironmentSettingsObject& settings)
 {
     return is_scripting_disabled(settings);
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#module-type-allowed
-bool module_type_allowed(EnvironmentSettingsObject& settings, Utf16String const& module_type)
-{
-    return web_html_module_type_allowed(settings, module_type.raw_identity());
 }
 
 GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress address)

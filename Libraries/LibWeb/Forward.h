@@ -673,7 +673,6 @@ class MediaError;
 class MediaStreamPlayback;
 class MessagePort;
 class MimeTypeArray;
-class ModuleMap;
 class Navigable;
 class NavigableContainer;
 class Navigation;

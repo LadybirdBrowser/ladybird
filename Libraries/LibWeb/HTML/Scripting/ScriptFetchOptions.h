@@ -8,14 +8,27 @@
 
 #include <AK/Utf16String.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
-#include <LibGC/Forward.h>
 #include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
 
 namespace Web::HTML {
 
+// Script fetch options as they cross to and from the Rust bindings, each way by value, with strings that the receiver
+// owns.
+// NB: Laid out as ScriptFetchOptions in Libraries/LibWeb/Bindings/Rust/src/html/script_fetch_options.rs.
+struct RawScriptFetchOptions {
+    FlatPtr cryptographic_nonce;
+    FlatPtr integrity_metadata;
+    u8 parser_metadata;
+    u8 credentials_mode;
+    u8 referrer_policy;
+    bool render_blocking;
+    u8 fetch_priority;
+};
+
 // https://html.spec.whatwg.org/multipage/webappapis.html#script-fetch-options
 struct ScriptFetchOptions {
-    AK_ALLOC_WITH_KMALLOC;
+    static ScriptFetchOptions from_raw(RawScriptFetchOptions const&);
+    RawScriptFetchOptions into_raw() &&;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-fetch-options-nonce
     Utf16String cryptographic_nonce {};
@@ -43,5 +56,3 @@ struct ScriptFetchOptions {
 ScriptFetchOptions default_script_fetch_options();
 
 }
-
-GC_UNTRACED_CAPTURE(Web::HTML::ScriptFetchOptions);

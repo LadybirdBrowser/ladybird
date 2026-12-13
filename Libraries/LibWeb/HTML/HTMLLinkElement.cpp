@@ -11,7 +11,6 @@
 #include <AK/Debug.h>
 #include <AK/ScopeGuard.h>
 #include <LibCore/ImmutableBytes.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
@@ -51,6 +50,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::HTML {
 

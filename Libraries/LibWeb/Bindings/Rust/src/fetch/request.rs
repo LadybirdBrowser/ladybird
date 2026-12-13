@@ -43,7 +43,7 @@ macro_rules! request_enumeration {
         impl $name {
             const VALUES: &[Self] = &[$(Self::$variant),+];
 
-            fn from_index(index: u8) -> Self {
+            pub(crate) fn from_index(index: u8) -> Self {
                 Self::VALUES.get(usize::from(index)).copied().unwrap_or(Self::VALUES[0])
             }
         }

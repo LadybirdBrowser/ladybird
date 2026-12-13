@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibTextCodec/Decoder.h>
@@ -15,6 +14,7 @@
 #include <LibWeb/HTML/HTMLLinkElement.h>
 #include <LibWeb/HTML/Parser/IncrementalDocumentParser.h>
 #include <LibWeb/HTML/Parser/RustUtf16View.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::HTML {
 

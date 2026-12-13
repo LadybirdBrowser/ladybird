@@ -38,7 +38,7 @@ pub(crate) enum ResponseType {
 }
 
 impl ResponseType {
-    fn from_index(index: u8) -> Self {
+    pub(crate) fn from_index(index: u8) -> Self {
         match index {
             0 => Self::Basic,
             1 => Self::Cors,

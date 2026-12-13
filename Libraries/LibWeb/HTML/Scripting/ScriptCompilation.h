@@ -7,7 +7,6 @@
 #pragma once
 
 #include <AK/Noncopyable.h>
-#include <AK/Optional.h>
 #include <AK/Utf16String.h>
 #include <LibWeb/Export.h>
 
@@ -16,9 +15,8 @@ namespace Web::HTML {
 struct ScriptCompilationState;
 
 // The compilation of the source text of a fetched classic script or JavaScript module into the program that its record
-// is created from. The Rust bindings parse and compile the source text, and keep the cache of compiled scripts of this
-// agent, which a script that loads again links from instead of being parsed and compiled again, in
-// Libraries/LibWeb/Bindings/Rust/src/html/script_compilation.rs. C++ only decides where the steps run.
+// is created from. The Rust bindings start and finish it, and keep the cache of compiled scripts of this agent, in
+// Libraries/LibWeb/Bindings/Rust/src/html/script_compilation.rs.
 class WEB_API ScriptCompilation {
     AK_MAKE_NONCOPYABLE(ScriptCompilation);
 
@@ -34,20 +32,15 @@ public:
         Utf16String url_without_fragment;
     };
 
-    // With a cache key, a program that the cache has for the source text finishes the compilation right away, and
-    // otherwise the compiled program goes there before anything runs it. Only the main thread may start a compilation.
-    static ScriptCompilation start(Utf16String source_filename, Utf16String source_text, Type, size_t line_number_offset, Optional<CacheKey>);
+    // Takes a compilation that the Rust bindings give up.
+    explicit ScriptCompilation(ScriptCompilationState*);
 
     ScriptCompilation(ScriptCompilation&&);
     ScriptCompilation& operator=(ScriptCompilation&&);
     ~ScriptCompilation();
 
-    // Whether the source text still has to be parsed and compiled, which compile() does on any thread.
-    bool needs_compiling() const;
+    // Parses and compiles the source text. Any thread may call this.
     void compile();
-
-    // Stores the compiled program in the cache. Only the main thread may finish a compilation.
-    void finish();
 
     // Gives up the compilation to the Rust bindings, which create a script's record from it.
     ScriptCompilationState* release_to_rust() && { return exchange(m_state, nullptr); }
@@ -56,8 +49,6 @@ public:
     static void clear_cache();
 
 private:
-    explicit ScriptCompilation(ScriptCompilationState*);
-
     ScriptCompilationState* m_state { nullptr };
 };
 

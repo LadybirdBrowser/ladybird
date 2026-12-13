@@ -25,11 +25,10 @@ use liburl_rust::Url;
 
 use crate::bindings::cpp_cell::{LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::{
-    CppEnvironmentSettingsObject, current_settings_object, settings_object_argument, settings_object_of_realm,
+    CppEnvironmentSettingsObject, current_settings_object, settings_object_of_realm,
 };
 use crate::bindings::global_object::global_object_is_window;
 use crate::bindings::intrinsics::css_style_sheet_is_exposed;
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::realm_data::realm_data;
 use crate::bindings::world_realms::register_realm_of_world;
 use crate::bindings::wrapper::{create_wrapper, remember_global_object_wrapper};
@@ -408,16 +407,6 @@ pub(crate) fn module_type_allowed(module_type: &Utf16String, realm: Gc<Realm>) -
 
     // 3. Return true.
     true
-}
-
-/// module_type_allowed(), for C++.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_module_type_allowed(
-    settings: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    module_type: LentUtf16String<'_>,
-) -> bool {
-    let (_, realm) = settings_object_argument(settings);
-    module_type_allowed(&module_type.to_utf16_string(), realm)
 }
 
 /// prepare_to_run_script(), for C++.

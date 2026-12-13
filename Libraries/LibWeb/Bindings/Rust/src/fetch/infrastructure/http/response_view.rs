@@ -8,14 +8,17 @@ use core::ffi::c_void;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Value, Vm};
+use liburl_rust::{RustUrl, Url};
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
-use crate::bindings::environment_settings_object::settings_object_of_realm;
+use crate::bindings::environment_settings_object::{on_url, settings_object_of_realm};
 use crate::fetch::body_init::{XMLHttpRequestBodyInit, safely_extract_body};
 use crate::fetch::infrastructure::http::bodies::CppBody;
 use crate::fetch::infrastructure::http::header_list::CppHeaderList;
+use crate::fetch::request::ReferrerPolicy;
+use crate::fetch::response::ResponseType;
 use crate::infra::json::serialize_a_javascript_value_to_json_bytes;
 
 unsafe extern "C" {
@@ -57,6 +60,13 @@ unsafe extern "C" {
     fn web_fetch_response_is_cors_same_origin(response: *mut c_void) -> bool;
     fn web_fetch_response_extract_mime_type(response: *mut c_void) -> usize;
     fn web_fetch_response_url(response: *mut c_void, exclude_fragment: bool) -> usize;
+    fn web_fetch_response_parsed_url(
+        response: *mut c_void,
+        url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+    );
+    fn web_fetch_response_unsafe_response(response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_parse_referrer_policy(response: *mut c_void) -> u8;
     fn web_fetch_response_has_body(response: *mut c_void) -> bool;
     fn web_fetch_response_network_error_message(response: *mut c_void) -> usize;
 }
@@ -253,6 +263,15 @@ impl CppResponseView {
         unsafe { web_fetch_response_is_cors_same_origin(self.as_ptr()) }
     }
 
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#cors-cross-origin
+    pub(crate) fn is_cors_cross_origin(&self) -> bool {
+        // A response whose type is "opaque" or "opaqueredirect" is CORS-cross-origin.
+        matches!(
+            ResponseType::from_index(self.response_type()),
+            ResponseType::Opaque | ResponseType::Opaqueredirect
+        )
+    }
+
     /// https://fetch.spec.whatwg.org/#concept-header-extract-mime-type
     pub(crate) fn extract_mime_type(&self) -> Option<MimeType> {
         // SAFETY: The response is live, and LibWeb hands over 0 or the serialization of the MIME type.
@@ -263,6 +282,26 @@ impl CppResponseView {
     pub(crate) fn url(&self, exclude_fragment: bool) -> Option<Utf16String> {
         // SAFETY: The response is live, and LibWeb hands over 0 or the serialization of the URL.
         unsafe { string_if_not_null(web_fetch_response_url(self.as_ptr(), exclude_fragment)) }
+    }
+
+    /// https://fetch.spec.whatwg.org/#concept-response-url
+    pub(crate) fn parsed_url(&self) -> Option<Url> {
+        let mut url: Option<Url> = None;
+        // SAFETY: The response is live, and the URL outlives the call.
+        unsafe { web_fetch_response_parsed_url(self.as_ptr(), (&raw mut url).cast(), on_url) };
+        url
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#unsafe-response
+    pub(crate) fn unsafe_response(&self) -> Self {
+        // SAFETY: The response is live, and LibWeb returns a live response.
+        unsafe { Self::from_raw(web_fetch_response_unsafe_response(self.as_ptr())) }
+    }
+
+    /// https://w3c.github.io/webappsec-referrer-policy/#parse-referrer-policy-from-header
+    pub(crate) fn parse_referrer_policy(&self) -> ReferrerPolicy {
+        // SAFETY: The response is live.
+        ReferrerPolicy::from_index(unsafe { web_fetch_response_parse_referrer_policy(self.as_ptr()) })
     }
 
     /// https://fetch.spec.whatwg.org/#concept-response-body

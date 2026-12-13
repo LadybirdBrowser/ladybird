@@ -61,7 +61,7 @@ pub struct Essence<'a> {
 }
 
 impl Essence<'_> {
-    fn is(self, essence: &str) -> bool {
+    pub fn is(self, essence: &str) -> bool {
         essence.split_once('/') == Some((self.type_, self.subtype))
     }
 
