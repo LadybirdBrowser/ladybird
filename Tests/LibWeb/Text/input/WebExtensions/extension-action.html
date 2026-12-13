@@ -1,24 +1,13 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
 <script>
     // The toolbar button of an extension shows what the extension sets, for each tab or for all of them, and a click
     // on it opens the popup that is in effect for the tab, or else tells the extension with onClicked.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("action"));
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push(event.data);
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
+        const { nextMessage } = messageQueue();
         const iframe = document.createElement("iframe");
         iframe.src = `moz-extension://${uuid}/war/action-page.html`;
         document.body.appendChild(iframe);

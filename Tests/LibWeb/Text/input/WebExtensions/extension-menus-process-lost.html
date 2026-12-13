@@ -1,23 +1,12 @@
 <!doctype html>
 <script src="../include.js"></script>
+<script src="message-queue.js"></script>
 <script>
     // The menu items of an extension without a background page go with the process of its pages, whose replacement
     // makes the same IDs for items without one again.
     promiseTest(async () => {
         const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
-        const messages = [];
-        let waiter = null;
-        addEventListener("message", event => {
-            messages.push(event.data);
-            waiter?.();
-        });
-        const nextMessage = async predicate => {
-            for (;;) {
-                const index = messages.findIndex(predicate);
-                if (index !== -1) return messages.splice(index, 1)[0];
-                await new Promise(resolve => (waiter = resolve));
-            }
-        };
+        const { nextMessage } = messageQueue();
         const frame = async () => {
             const iframe = document.createElement("iframe");
             iframe.src = `moz-extension://${uuid}/war/menus-page.html`;
