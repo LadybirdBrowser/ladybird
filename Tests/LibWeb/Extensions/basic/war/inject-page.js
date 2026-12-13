@@ -3,13 +3,6 @@
 addEventListener("message", async event => {
     const { id, topPattern } = event.data;
     const lines = [];
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
     const [tab] = await browser.tabs.query({ url: topPattern });
     const run = (details, tabId = tab.id) => describe(browser.tabs.executeScript(tabId, details));
 

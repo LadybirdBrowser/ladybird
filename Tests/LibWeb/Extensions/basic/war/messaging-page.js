@@ -2,14 +2,6 @@
 (async () => {
     const lines = [];
     const report = line => lines.push(line);
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
-
     // NB: The page that sends a message does not get it. The other pages of the extension that run tests at the same
     //     time do, so the page answers only its own messages. It leaves those to hold to the receiver below.
     const page = crypto.randomUUID();

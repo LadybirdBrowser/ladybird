@@ -2,14 +2,6 @@
 (async () => {
     const lines = [];
     const report = line => lines.push(line);
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
-
     // NB: Other copies of this page may use the storage at the same time, and it outlives them, so each copy uses only
     //     keys that start with an ID of its own, and reports only those, without the ID.
     const page = crypto.randomUUID();

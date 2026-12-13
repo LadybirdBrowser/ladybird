@@ -3,13 +3,6 @@
 (async () => {
     const lines = [];
     const report = line => lines.push(line);
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
     // NB: The pages of the extension that run tests at the same time get the messages of this one, so each names its
     //     own with an ID.
     const page = crypto.randomUUID();

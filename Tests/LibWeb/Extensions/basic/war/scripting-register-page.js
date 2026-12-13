@@ -3,13 +3,6 @@
 addEventListener("message", async event => {
     const { id, url } = event.data;
     const lines = [];
-    const describe = async promise => {
-        try {
-            return JSON.stringify(await promise);
-        } catch (error) {
-            return `error: ${error.message}`;
-        }
-    };
     const scriptId = `registered-${id}`;
     const script = {
         id: scriptId,
