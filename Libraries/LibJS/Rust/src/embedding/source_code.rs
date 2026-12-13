@@ -34,19 +34,6 @@ pub unsafe fn source_code_from_abi<'a>(source_code: *const JSSourceCode) -> &'a 
     unsafe { &*source_code.cast::<SourceCode>() }
 }
 
-/// # Safety
-///
-/// As for source_code_from_abi(). The returned Rc is one more owner of the source code.
-pub unsafe fn shared_source_code_from_abi(source_code: *const JSSourceCode) -> Rc<SourceCode> {
-    let source_code = source_code.cast::<SourceCode>();
-    assert!(!source_code.is_null(), "the embedder passes source code");
-    // SAFETY: The caller guarantees that the pointer is that of a live Rc, which then has one more owner.
-    unsafe {
-        Rc::increment_strong_count(source_code);
-        Rc::from_raw(source_code)
-    }
-}
-
 /// SourceCode::create(filename, code): new source code whose one reference the caller owns and gives up with
 /// js_source_code_release(). Adopts both strings, which the caller gives up with AK::Utf16String::into_raw(). Only the
 /// VM's thread may call this.

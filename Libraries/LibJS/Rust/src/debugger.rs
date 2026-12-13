@@ -20,7 +20,6 @@ use libgc_api::Trace;
 use crate::breakpoint::{Breakpoint, BreakpointID};
 use crate::bytecode::executable::{Executable, LocalVariableScopeRange};
 use crate::bytecode::source_map::SourceMapEntry;
-use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::root::MarkedVec;
 use crate::gc::sweep::Sweep;
 use crate::gc::visitor::Visitor;
@@ -124,8 +123,6 @@ struct StepState {
 
 pub struct Debugger {
     pause_callback: RefCell<Option<PauseCallback>>,
-    /// The embedder's cell that its pause callback passes back to it, which the debugger keeps alive.
-    pause_callback_context: ForeignCellSlot,
     /// GC::WeakHashSet<Executable>, by the identity of each executable, which moves do not change. The VM forgets the
     /// ones that die after each collection, and a collection that moves an executable rewrites its entry.
     executables: RefCell<ExecutableSet>,
@@ -176,7 +173,6 @@ impl Debugger {
     pub fn new() -> Self {
         Self {
             pause_callback: RefCell::new(None),
-            pause_callback_context: ForeignCellSlot::empty(),
             executables: RefCell::new(ExecutableSet::default()),
             breakpoints: RefCell::new(Vec::new()),
             next_breakpoint_id: Cell::new(1),
@@ -193,15 +189,6 @@ impl Debugger {
 
     pub fn set_pause_callback(&self, callback: impl Fn(&Vm, &PauseInfo<'_>) + 'static) {
         *self.pause_callback.borrow_mut() = Some(Rc::new(callback));
-    }
-
-    /// Leaves pauses unreported, as the debugger does before a callback is set.
-    pub fn clear_pause_callback(&self) {
-        *self.pause_callback.borrow_mut() = None;
-    }
-
-    pub fn pause_callback_context(&self) -> &ForeignCellSlot {
-        &self.pause_callback_context
     }
 
     pub fn pause_execution(
@@ -790,11 +777,10 @@ impl Drop for Debugger {
     }
 }
 
-// SAFETY: The last exception the debugger paused at and the embedder's context are the only cells it keeps alive.
+// SAFETY: The debugger only keeps the last exception it paused at alive.
 unsafe impl Trace for Debugger {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         self.last_paused_exception.trace(visitor);
-        self.pause_callback_context.trace(visitor);
     }
 }
 

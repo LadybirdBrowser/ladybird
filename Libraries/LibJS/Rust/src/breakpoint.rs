@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Libraries/LibJS/Breakpoint.h: a place in the source code where the debugger pauses.
+//! A place in the source code where the debugger pauses.
 
 use std::rc::Rc;
 

@@ -133,7 +133,6 @@ class Console;
 class ConsoleClient;
 class ConsoleObject;
 class CyclicModule;
-class Debugger;
 class DeclarativeEnvironment;
 class EngineCell;
 class Environment;

@@ -65,11 +65,6 @@ static JSExecutionContext* execution_context_to_abi(ExecutionContext& execution_
     return reinterpret_cast<JSExecutionContext*>(&execution_context);
 }
 
-static ExecutionContext* execution_context_from_abi(JSExecutionContext* execution_context)
-{
-    return reinterpret_cast<ExecutionContext*>(execution_context);
-}
-
 static Realm* realm_from_abi(JSRealm* realm)
 {
     return cell_from_abi<Realm>(realm);
@@ -80,20 +75,6 @@ static ReadonlySpan<Value> values_from_abi(JSValue const* values, size_t count)
     if (count == 0)
         return {};
     return { reinterpret_cast<Value const*>(values), count };
-}
-
-// The runtime lends the source code of a frame for the call, and the SourceRange takes its own reference to it.
-static Optional<SourceRange> source_range_from_abi(JSDebuggerSourceRange const& source_range)
-{
-    if (!source_range.source_code)
-        return {};
-    auto const& source_code = *reinterpret_cast<SourceCode const*>(source_range.source_code);
-    return SourceRange { source_code, Position { source_range.line, source_range.column } };
-}
-
-static StackTraceElement stack_trace_element_from_abi(JSDebuggerStackFrame const& stack_frame)
-{
-    return { execution_context_from_abi(stack_frame.execution_context), source_range_from_abi(stack_frame.source_range) };
 }
 
 // The runtime calls the VM's host hooks through these, each with the facade's VM as its data.
@@ -261,21 +242,6 @@ ThrowCompletionOr<Value> VM::run(Script& script, GC::Ptr<Environment> lexical_en
     return completion_from_abi<Value>(js_script_run(vm_abi(*this), cell_to_abi<JSScript>(script), abi_lexical_environment_override));
 }
 
-void VM::enable_debugging()
-{
-    js_debugger_enable(vm_abi(*this));
-}
-
-void VM::disable_debugging()
-{
-    js_debugger_disable(vm_abi(*this));
-}
-
-bool VM::debugging_enabled() const
-{
-    return js_debugger_is_enabled(vm_abi(*this));
-}
-
 void VM::request_interrupt()
 {
     js_vm_request_interrupt(vm_abi(*this));
@@ -289,20 +255,6 @@ bool VM::interrupt_requested() const
 bool VM::is_waiting_on_shared_memory() const
 {
     return js_vm_is_waiting_on_shared_memory(vm_abi(*this));
-}
-
-Debugger* VM::debugger()
-{
-    if (!debugging_enabled())
-        return nullptr;
-    return reinterpret_cast<Debugger*>(this);
-}
-
-Debugger const* VM::debugger() const
-{
-    if (!debugging_enabled())
-        return nullptr;
-    return reinterpret_cast<Debugger const*>(this);
 }
 
 GC::Ref<Symbol> VM::well_known_symbol(WellKnownSymbol symbol) const
@@ -340,24 +292,6 @@ Utf16String const& VM::error_message(ErrorMessage type) const
 void VM::push_execution_context_growing_the_stack(ExecutionContext& execution_context)
 {
     js_execution_context_push(vm_abi(*this), execution_context_to_abi(execution_context));
-}
-
-Vector<StackTraceElement> VM::stack_trace() const
-{
-    Vector<StackTraceElement> stack_trace;
-    JSStackTraceSink stack_trace_sink {
-        .context = &stack_trace,
-        .append = [](void* context, JSDebuggerStackFrame const* stack_frame) {
-            static_cast<Vector<StackTraceElement>*>(context)->append(stack_trace_element_from_abi(*stack_frame));
-        },
-    };
-    js_vm_stack_trace(vm_abi(*this), &stack_trace_sink);
-    return stack_trace;
-}
-
-Optional<SourceRange> VM::innermost_source_range() const
-{
-    return source_range_from_abi(js_vm_innermost_source_range(vm_abi(*this)));
 }
 
 ThrowCompletionOr<GC::Ptr<Environment>> VM::resolve_binding(Utf16FlyString const& name, Strict strict, GC::Ptr<Environment> environment)
