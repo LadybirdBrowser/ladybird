@@ -8,6 +8,7 @@
 
 use ak::{Utf16FlyString, Utf16String};
 
+use super::throw_error;
 use crate::bytecode::codegen::DisposableResourceKind;
 use crate::bytecode::codegen::stream::Finally;
 use crate::bytecode::executable::StaticPropertyLookupCacheSite;
@@ -47,21 +48,7 @@ use crate::runtime::realm_watchpoints;
 use crate::runtime::regexp_object::RegExpObject;
 use crate::runtime::set::Set;
 use crate::runtime::set_iterator::set_iteration_is_unobservable;
-use crate::utf16::{Utf16Display, Utf16View};
-
-/// Throws a new error and hands it to the interpreter.
-fn throw_error(
-    vm: &Vm,
-    pc: u32,
-    kind: ErrorKind,
-    error_type: ErrorType,
-    arguments: &[&dyn Utf16Display],
-) -> SlowPathControl {
-    match vm.throw_completion::<()>(kind, error_type, arguments) {
-        Err(throw) => handle_asm_exception(vm, pc, throw.value()),
-        Ok(()) => unreachable!("throw_completion always throws"),
-    }
-}
+use crate::utf16::Utf16View;
 
 fn current_realm(vm: &Vm) -> Gc<Realm> {
     vm.current_realm().expect("slow paths run with a current realm")
