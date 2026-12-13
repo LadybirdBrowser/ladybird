@@ -507,7 +507,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         if !same_accessor || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
             return None;
         }
-        // NB: Like the interpreter, read a getter's value without calling it only for shapes it ran on.
+        // NB: Without a class guard, every shape must have been validated by the interpreter.
         let validated = |entry: &CacheEntry| {
             entry
                 .accessor_function
@@ -605,7 +605,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             && self.may_speculate(ExitKind::SlowPath)
         {
             let receiver = self.cell_address(object);
-            self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(Repr::Tagged))
+            let value = self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(fields.value.repr()));
+            self.tagged(value)
         } else {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };

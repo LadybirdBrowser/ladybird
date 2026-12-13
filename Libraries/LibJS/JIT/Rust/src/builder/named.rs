@@ -134,12 +134,26 @@ impl<'a> GraphBuilder<'a, '_> {
         for prototype in prototypes.into_iter().flatten() {
             self.embed(prototype);
         }
+        // OPTIMIZATION: The cache may see many shapes that all use one getter. The probe checks the
+        //               getter itself, so it can also handle new shapes if the getter checks its receiver.
+        let caches = &self.snapshot[self.function.executable.property_caches];
+        let direct_getter = caches.get(cache as usize).and_then(|cache| {
+            self.snapshot[cache.entries].iter().find_map(|entry| {
+                let target = entry.accessor_function?.native?;
+                let fields = target.direct_getter?;
+                fields.class.map(|_| (target.function, fields))
+            })
+        });
+        if let Some((function, _)) = direct_getter {
+            self.embed(function);
+        }
         let executable = self.function.index;
         let property = self.emit(
             Op::ProbePropertyCache {
                 executable,
                 cache,
                 property,
+                direct_getter,
             },
             &[object],
             Some(Repr::Tagged),

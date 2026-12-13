@@ -514,7 +514,12 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     field!(w, "DIRECT_GETTER_FUNCTION_IMPLEMENTATION_VALUE_OFFSET", "DirectGetterFunction.implementation_value_offset", "u32", DirectGetterFunction, implementation_value_offset, 4, "nullable", "scalar");
     field!(w, "DIRECT_GETTER_FUNCTION_MAIN_WORLD_WRAPPER_WORD_OFFSET", "DirectGetterFunction.main_world_wrapper_word_offset", "u32", DirectGetterFunction, main_world_wrapper_word_offset, 4, "nullable", "scalar");
     field!(w, "DIRECT_GETTER_FUNCTION_WEAK_IMPL_VALUE_WORD_OFFSET", "DirectGetterFunction.weak_impl_value_word_offset", "u32", DirectGetterFunction, weak_impl_value_word_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_IMPLEMENTATION_VALUE_IS_COMPRESSED", "DirectGetterFunction.implementation_value_is_compressed", "u32", DirectGetterFunction, implementation_value_is_compressed, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_KIND", "DirectGetterFunction.kind", "u32", DirectGetterFunction, kind, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_CLASS_ID_OFFSET", "DirectGetterFunction.class_id_offset", "u32", DirectGetterFunction, class_id_offset, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_FIRST_CLASS_ID", "DirectGetterFunction.first_class_id", "u16", DirectGetterFunction, first_class_id, 2, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FUNCTION_LAST_CLASS_ID", "DirectGetterFunction.last_class_id", "u16", DirectGetterFunction, last_class_id, 2, "nullable", "scalar");
+    w.constant("DIRECT_GETTER_COMPRESSED_POINTER", DirectGetterKind::CompressedPointer as u32);
+    w.constant("DIRECT_GETTER_IMMUTABLE_UINT16", DirectGetterKind::ImmutableUint16 as u32);
 
     w.section("ECMAScriptFunctionObject layout");
     w.constant("ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA_OFFSET);

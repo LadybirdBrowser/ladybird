@@ -17,6 +17,7 @@ pub mod child_index;
 pub mod clone;
 pub mod collection;
 pub mod cssom_view;
+pub mod direct_getters;
 pub mod dispatch;
 pub mod document;
 #[cfg(not(test))]

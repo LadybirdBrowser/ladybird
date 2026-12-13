@@ -1,0 +1,9 @@
+mixed traversal: true
+after removing a node: true
+own data property: true
+intervening getter: true
+after deleting the getter: true
+document, doctype, fragment, attribute: 9, 10, 11, 2
+ordinary object rejected: true
+other platform object rejected: true
+replacing and restoring the getter: 42, 1

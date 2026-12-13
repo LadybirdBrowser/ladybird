@@ -3250,6 +3250,107 @@ fn get_by_id_reads_direct_getter_wrappers_of_compressed_fields_inline() {
     get_by_id_reads_direct_getter_wrappers_inline_from(true);
 }
 
+#[test]
+fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
+    use crate::builder::tests::property_access::{add_caches, cache, own};
+    use crate::snapshot::{
+        AccessorFunctionSnapshot, CellId, DirectGetterClass, DirectGetterFields, DirectGetterValue, NativeCallTarget,
+        PropertyCacheEntryType, PropertyCacheKind,
+    };
+
+    let function = low_cell(&[0; 4]);
+    let mut accessor = [0, compressed(function)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    let mut implementation = [0_u16, 0xffff, 0, 0];
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[10] = implementation.as_ptr() as u64;
+    let function = CellId::from_address(function.as_ptr() as u64);
+    let target = NativeCallTarget {
+        function,
+        realm: CellId::from_address(crate::builder::tests::inlining::REALM),
+        entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
+        direct_getter: Some(DirectGetterFields {
+            wrapper_implementation: 80,
+            implementation_value: 2,
+            class: Some(DirectGetterClass {
+                offset: 0,
+                first: 3,
+                last: 5,
+            }),
+            value: DirectGetterValue::ImmutableUint16,
+        }),
+    };
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            Instruction::GetById {
+                dst: r(5),
+                base: argument(0),
+                property: crate::bytecode::PropertyKeyTableIndex(0),
+                cache: 1,
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let get = |fake: &FakeCachedObject, kind| {
+        let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);
+        entry.holds_accessor = true;
+        entry.accessor_function = Some(AccessorFunctionSnapshot {
+            function,
+            intrinsic: None,
+            inline_executable: None,
+            cached_value_offset: None,
+            native: Some(target),
+        });
+        let mut lookup = cache(vec![entry]);
+        lookup.kind = kind;
+        let result = run_program_with_snapshot(
+            &program,
+            &[fake.value()],
+            |snapshot| {
+                snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
+                snapshot.executables[0].property_caches = add_caches(snapshot, &[cache(Vec::new()), lookup]);
+            },
+            |_| {},
+        );
+        instruction_result(result).0
+    };
+    // The megamorphic cache has one recent entry and two hash tables of 16 entries each.
+    let mut megamorphic = vec![0_u64; 8 * (1 + 2 * 16)];
+    let (primary, _) = megamorphic_indices(fake.shape.as_ptr() as u64, 0);
+    let offset = 8 * (1 + primary);
+    megamorphic[offset..offset + fake.entry.len()].copy_from_slice(&fake.entry);
+    for (kind, fallback) in [
+        (PropertyCacheKind::Monomorphic, EXITED),
+        (PropertyCacheKind::Megamorphic, MARKER),
+    ] {
+        if kind == PropertyCacheKind::Megamorphic {
+            fake.caches[1] = megamorphic.as_ptr() as u64 | 2;
+        }
+        for id in 2..=6 {
+            implementation[0] = id;
+            assert_eq!(
+                get(&fake, kind),
+                if (3..=5).contains(&id) {
+                    value::int32(65535)
+                } else {
+                    fallback
+                }
+            );
+        }
+        implementation[0] = 4;
+        let getter = accessor[1];
+        accessor[1] = 0;
+        assert_eq!(get(&fake, kind), fallback);
+        accessor[1] = getter;
+        fake.object[1] = 0;
+        assert_eq!(get(&fake, kind), fallback);
+        fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    }
+    std::hint::black_box((&accessor, &implementation, &megamorphic));
+}
+
 fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
     use crate::builder::tests::property_access::{add_caches, cache, own};
     use crate::snapshot::{
@@ -3284,9 +3385,12 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
         direct_getter: Some(DirectGetterFields {
             wrapper_implementation: 80,
             implementation_value: if compressed_field { 20 } else { 16 },
-            implementation_value_is_compressed: compressed_field,
-            main_world_wrapper: 8,
-            weak_impl_value: 8,
+            class: None,
+            value: crate::snapshot::DirectGetterValue::Wrapper {
+                compressed: compressed_field,
+                main_world_wrapper: 8,
+                weak_impl_value: 8,
+            },
         }),
     };
     let mut entry = own(PropertyCacheEntryType::GetOwnProperty, fake.shape.as_ptr() as u64, 1);

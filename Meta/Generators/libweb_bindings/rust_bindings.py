@@ -3537,9 +3537,7 @@ pub(crate) mod {rust_module_name(interface)} {{
             write_rust_attribute_functions(out, interface, attribute)
             continue
         if "DirectGetter" in attribute.attribute.extended_attributes:
-            # NB: The engine follows the compressed pointer at the offset from the node or range itself, and returns the
-            #     main world wrapper of the node it names, without calling the getter. libweb_rust::dom::bindings has the
-            #     offset.
+            # NB: The implementation supplies the field layout, which cannot be inferred from the IDL type.
             if (node_class is None and range_interface is None and interface.name != "Event") or (
                 not attribute.attribute.readonly
             ):
@@ -3548,10 +3546,13 @@ pub(crate) mod {rust_module_name(interface)} {{
                     "handle on a read only attribute of a node or range interface or of Event"
                 )
             field = attribute.attribute.extended_attributes.get("DirectGetter") or title_case_to_snake_case(name)
-            offset = (
-                f"libweb_rust::dom::bindings::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}_OFFSET"
+            descriptor = (
+                f"libweb_rust::dom::direct_getters::{title_case_to_snake_case(interface.name).upper()}_{field.upper()}"
             )
-            definition = f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {offset});'
+            receiver = f"Some(NodeClassId::{node_class})" if node_class is not None else "None"
+            definition = (
+                f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {descriptor}, {receiver});'
+            )
         elif attribute.is_cached:
             definition = f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
         else:

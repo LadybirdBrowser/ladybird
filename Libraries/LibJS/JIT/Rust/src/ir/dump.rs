@@ -502,6 +502,18 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::ProbeGlobalCache { cache } | Op::ProbeGlobalStore { cache } => {
             inputs.after(f, format_args!("{name} cache {cache}"))
         }
+        Op::ProbePropertyCache {
+            executable,
+            cache,
+            direct_getter: Some((getter, fields)),
+            ..
+        } => inputs.after(
+            f,
+            format_args!(
+                "{name} cache e{executable}:{cache} direct {getter:#x} +{}",
+                fields.implementation_value
+            ),
+        ),
         Op::ProbePropertyCache { executable, cache, .. }
         | Op::ProbeKeyedCache { executable, cache }
         | Op::ProbeKeyedStore { executable, cache }

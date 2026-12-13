@@ -16,7 +16,6 @@ use core::ptr::NonNull;
 use ak::Utf16FlyString;
 
 use super::adopt::adopt;
-use super::attr::AttrCore;
 use super::attr::GetOrRemove;
 use super::attr::NAMED_NODE_MAP_CORE_OFFSET;
 use super::attr::NamedNodeMapCore;
@@ -77,10 +76,8 @@ use super::node::NodeCell;
 use super::node::decompress;
 use super::node_class::NodeClassId;
 use super::node_core::DOCUMENT_IS_HTML_DOCUMENT;
-use super::node_core::DocumentCore;
 use super::node_core::DocumentLoadingFlag;
 use super::node_core::DocumentReadyState;
-use super::node_core::NodeCore;
 use super::node_core::NodeType;
 use super::node_interface::node_value as node_interface_node_value;
 use super::node_interface::set_node_value as node_interface_set_node_value;
@@ -102,11 +99,8 @@ use super::node_objects::create_text;
 use super::node_ref::NodeRef;
 pub use super::pre_insert::PreInsertValidity;
 use super::pre_insert::pre_insert as pre_insert_nodes;
-use super::prefix::AttrPrefix;
 use super::prefix::CUSTOM_ELEMENT_STATE_CUSTOM;
-use super::prefix::DocumentPrefix;
 use super::prefix::ElementPrefix;
-use super::prefix::NodePrefix;
 use super::prefix::ShadowRootPrefix;
 use super::prefix::WrappablePrefix;
 use super::prefix::prefix_of;
@@ -127,10 +121,8 @@ use super::queries::locate_a_namespace;
 use super::queries::lookup_prefix as queries_lookup_prefix;
 use super::queries::shadow_including_root;
 pub use super::range::BoundaryPointBesideNode;
-use super::range::RANGE_CORE_OFFSET;
 pub use super::range::RangeCell;
 pub use super::range::RangeComparison;
-use super::range::RangeCore;
 pub use super::range::RangeException;
 pub use super::range::RangeInterface;
 pub use super::range::RelativeBoundaryPointPosition;
@@ -260,31 +252,6 @@ use crate::stage::MainThread;
 pub use crate::stage::OnMainThread;
 use crate::svg::reflected_objects;
 pub use crate::svg::reflected_objects::SynchronizeSteps as SvgSynchronizeSteps;
-
-// The offsets that the engine follows from a node to the node a direct getter returns, and on to that node's wrapper
-// in the main world, which it returns without calling the getter. See JS::DirectGetterConfiguration.
-
-/// The offset of Bindings::Wrappable::m_main_world_wrapper, a GC::Weak, in a node.
-pub const MAIN_WORLD_WRAPPER_OFFSET: usize = WrappablePrefix::MAIN_WORLD_WRAPPER_OFFSET;
-/// The offset of the GC::Member that names the parent of a node.
-pub const NODE_PARENT_NODE_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::PARENT_OFFSET;
-/// The offset of the GC::Member that names the first child of a node.
-pub const NODE_FIRST_CHILD_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::FIRST_CHILD_OFFSET;
-/// The offset of the GC::Member that names the last child of a node.
-pub const NODE_LAST_CHILD_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::LAST_CHILD_OFFSET;
-/// The offset of the GC::Member that names the previous sibling of a node.
-pub const NODE_PREVIOUS_SIBLING_OFFSET: usize =
-    core::mem::offset_of!(NodePrefix, core) + NodeCore::PREVIOUS_SIBLING_OFFSET;
-/// The offset of the GC::Member that names the next sibling of a node.
-pub const NODE_NEXT_SIBLING_OFFSET: usize = core::mem::offset_of!(NodePrefix, core) + NodeCore::NEXT_SIBLING_OFFSET;
-/// The offset of the GC::Member that names the script element that a document's currentScript returns.
-pub const DOCUMENT_CURRENT_SCRIPT_OFFSET: usize =
-    core::mem::offset_of!(DocumentPrefix, core) + DocumentCore::CURRENT_SCRIPT_OFFSET;
-/// The offset of the GC::Member that names the element of an Attr node.
-pub const ATTR_OWNER_ELEMENT_OFFSET: usize = core::mem::offset_of!(AttrPrefix, core) + AttrCore::OWNER_ELEMENT_OFFSET;
-
-/// The offset of the GC::Member that names the target of an event.
-pub const EVENT_TARGET_OFFSET: usize = crate::dom::event::EVENT_TARGET_MEMBER_OFFSET;
 
 /// The booleans of an event that its cancelBubble, bubbles, cancelable, returnValue, defaultPrevented and composed
 /// attributes return.
@@ -551,11 +518,6 @@ pub fn event_current_target(cx: impl OnMainThread, this: &EventCell) -> Option<N
     let current_target = unsafe { event.core().current_target() }?;
     NonNull::new(current_target.as_ptr().cast_mut())
 }
-
-/// The offset of the GC::Member that names the start node of a range.
-pub const ABSTRACT_RANGE_START_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::START_CONTAINER_OFFSET;
-/// The offset of the GC::Member that names the end node of a range.
-pub const ABSTRACT_RANGE_END_CONTAINER_OFFSET: usize = RANGE_CORE_OFFSET + RangeCore::END_CONTAINER_OFFSET;
 
 /// The class of the C++ object that a wrapper wraps, which is NodeClassId::NotANode for one that is no node.
 ///
@@ -917,7 +879,7 @@ pub fn is_shadow_including_inclusive_ancestor_of(cx: impl OnMainThread, this: &N
 }
 
 /// The behavior of the direct getter of a tree link of the node, which the engine calls only when it does not follow
-/// the link itself, see NODE_PARENT_NODE_OFFSET and the others.
+/// the link itself, see direct_getters::NODE_PARENT_NODE and the other tree links.
 ///
 /// # Safety
 ///

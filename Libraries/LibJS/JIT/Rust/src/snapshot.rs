@@ -733,27 +733,47 @@ pub struct NativeCallTarget {
     /// where native functions do not return their completion in two
     /// registers, and JIT code leaves calls of them to the runtime.
     pub entry: Option<core::num::NonZeroU64>,
-    /// Where the function, a getter of a platform object attribute backed by
-    /// a field, finds the wrapper it would return, if it is one and the
-    /// interpreter validated the cache entry for it (see
-    /// `PropertyLookupCacheEntry::getter`).
+    /// Where a direct getter finds its result, if the interpreter validated
+    /// the cache entry or the getter supplies a receiver class check.
     pub direct_getter: Option<DirectGetterFields>,
 }
 
-/// The byte offsets a `DirectGetterFunction` reads: the implementation of a
-/// wrapper, the field of the implementation the attribute returns, the weak
-/// reference of an implementation to its main world wrapper, and the cell of
-/// that weak reference. The getter returns the main world wrapper of the
-/// field's implementation, or null for a null field. The field holds a
-/// compressed cell pointer if `implementation_value_is_compressed`, and a
-/// full one otherwise.
+/// The byte offsets a `DirectGetterFunction` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DirectGetterFields {
     pub wrapper_implementation: u32,
     pub implementation_value: u32,
-    pub implementation_value_is_compressed: bool,
-    pub main_world_wrapper: u32,
-    pub weak_impl_value: u32,
+    pub class: Option<DirectGetterClass>,
+    pub value: DirectGetterValue,
+}
+
+/// The implementation has a 16-bit class id at `offset` in the inclusive
+/// range `first..=last` if it is a valid receiver.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DirectGetterClass {
+    pub offset: u32,
+    pub first: u16,
+    pub last: u16,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DirectGetterValue {
+    /// The main world wrapper of a cell pointer, or null for a null field.
+    Wrapper {
+        compressed: bool,
+        main_world_wrapper: u32,
+        weak_impl_value: u32,
+    },
+    ImmutableUint16,
+}
+
+impl DirectGetterValue {
+    pub fn repr(self) -> crate::code::Repr {
+        match self {
+            Self::Wrapper { .. } => crate::code::Repr::Tagged,
+            Self::ImmutableUint16 => crate::code::Repr::Int32,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
