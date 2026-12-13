@@ -144,9 +144,6 @@ impl Generator<'_> {
 
     pub(super) fn capture_saved_lexical_environment_with_coordinates(&mut self, has_function_environment: bool) {
         let env_reg = Operand::register(Register::SAVED_LEXICAL_ENVIRONMENT);
-        if self.creates_environment {
-            self.put(op::GetLexicalEnvironment { dst: env_reg });
-        }
         if !has_function_environment {
             self.push_untracked_lexical_environment(env_reg);
             return;

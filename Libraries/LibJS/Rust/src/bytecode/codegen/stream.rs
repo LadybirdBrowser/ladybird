@@ -1991,7 +1991,7 @@ impl Generator<'_> {
     }
 
     /// What `typeof ident` gives, which unlike a reference does not throw for a name that nothing binds.
-    /// `typeof` of an identifier, of which the keyword is at `position`.
+    /// The keyword is at `position`.
     pub(super) fn value_of_typeof_identifier(&mut self, ident: Identifier, position: SourceOffset) {
         let first_temporary = self.next_temporary();
         let dst = self.temporary();
@@ -2481,7 +2481,6 @@ impl Generator<'_> {
         self.push_value(dst, first_temporary);
     }
 
-    /// A call of what is below the array of arguments on top of the stack.
     /// A call of the name `eval`, which is a direct eval if that is what the name means by then.
     pub(super) fn direct_eval(&mut self, argument_count: usize) {
         if argument_count > MAX_OPERAND_LIST_LENGTH {
@@ -2530,6 +2529,7 @@ impl Generator<'_> {
         self.push_value(dst, callee.first_temporary);
     }
 
+    /// A call of what is below the array of arguments on top of the stack.
     pub(super) fn call_with_array(&mut self) {
         let (arguments, _) = self.pop_operand();
         let callee = self.pop_value();

@@ -85,7 +85,6 @@ struct ScriptNames {
     fly_strings: Vec<Option<Utf16FlyString>>,
     /// Texts that are no names, which code that was minified repeats a lot: `a.b` for the error of a call, for example.
     texts: Vec<Utf16FlyString>,
-    text_hashes: Vec<u64>,
     text_index: IndexTable,
 }
 
@@ -101,7 +100,6 @@ impl ScriptNames {
 
     fn forget_texts(&mut self) {
         self.texts.clear();
-        self.text_hashes.clear();
         self.text_index.clear();
     }
 
@@ -120,7 +118,6 @@ impl ScriptNames {
             Err(slot) => {
                 let index = u32_from_usize(self.texts.len());
                 self.texts.push(text.to_utf16_fly_string());
-                self.text_hashes.push(hash);
                 self.text_index.insert_at(slot, hash, index);
                 index
             }

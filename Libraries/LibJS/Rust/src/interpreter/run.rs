@@ -247,7 +247,6 @@ impl Vm {
         }
     }
 
-    /// Resumes the running generator frame at its suspended yield, with the generator in the accumulator.
     /// Resumes the code of `generator`, whose context is running, with `completion`, which the code reads from
     /// `pending_completion`. Returns what the code yields or returns, or what it throws.
     pub fn resume_generator(

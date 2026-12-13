@@ -191,15 +191,15 @@ impl Generator<'_> {
                     self.value_of_delete_identifier(ident);
                 }
                 tag::IDENT_KEY | tag::STR_KEY | tag::NUM_KEY => {}
-                tag::MEMBER => self.value_of_member(Name(b)),
-                tag::MEMBER_CALLEE => self.callee_of_member(Name(b)),
+                tag::MEMBER | tag::OPT_MEMBER => self.value_of_member(Name(b)),
+                tag::MEMBER_CALLEE | tag::OPT_MEMBER_CALLEE => self.callee_of_member(Name(b)),
                 tag::MEMBER_TARGET | tag::MEMBER_DELETE => self.target_of_member(Name(b)),
                 tag::MEMBER_READ_TARGET => {
                     self.target_of_member(Name(b));
                     self.read_target(None);
                 }
-                tag::INDEX => self.value_of_index(),
-                tag::INDEX_CALLEE => self.callee_of_index(),
+                tag::INDEX | tag::OPT_INDEX => self.value_of_index(),
+                tag::INDEX_CALLEE | tag::OPT_INDEX_CALLEE => self.callee_of_index(),
                 tag::INDEX_TARGET | tag::INDEX_DELETE => self.target_of_index(),
                 tag::INDEX_READ_TARGET => {
                     self.target_of_index();
@@ -326,10 +326,6 @@ impl Generator<'_> {
                 tag::MARK_LOGICAL_ASSIGNMENT => {
                     self.logical_assignment_after_read(logical_operator_of_assignment(a as u8));
                 }
-                tag::OPT_MEMBER => self.value_of_member(Name(b)),
-                tag::OPT_MEMBER_CALLEE => self.callee_of_member(Name(b)),
-                tag::OPT_INDEX => self.value_of_index(),
-                tag::OPT_INDEX_CALLEE => self.callee_of_index(),
                 tag::UNARY => {
                     let operator = tree.unary_operator(node);
                     match operator {
@@ -573,12 +569,8 @@ impl Generator<'_> {
         if matches!(
             method_tag,
             tag::COMPUTED_METHOD | tag::COMPUTED_GETTER | tag::COMPUTED_SETTER
-        ) {
-            let object = self.object_below(1);
-            self.value_of_function_with_text_name(function_row, None, Some(object));
-            return;
-        }
-        if tree.node_tag(key) == tag::BIGINT {
+        ) || tree.node_tag(key) == tag::BIGINT
+        {
             let object = self.object_below(1);
             self.value_of_function_with_text_name(function_row, None, Some(object));
             return;

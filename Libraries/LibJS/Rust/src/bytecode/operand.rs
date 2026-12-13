@@ -201,15 +201,9 @@ pub enum OperandType {
     Argument,
 }
 
-/// A bytecode label.
-///
-/// During compilation, holds a basic block index. After linking,
-/// holds the final byte offset in the flat bytecode stream.
-/// Stored as a single `u32`.
+/// The number of a label during compilation, and the byte offset that it is bound to after linking.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Label(pub u32);
-
-impl Label {}
 
 /// Index into the string table.
 #[derive(Debug, Clone, Copy)]
