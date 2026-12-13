@@ -6,6 +6,15 @@
 
 //! The encoding sniffing algorithm, https://html.spec.whatwg.org/multipage/parsing.html#determining-the-character-encoding
 
+#[cfg(not(test))]
+use core::ffi::c_void;
+
+#[cfg(not(test))]
+use crate::dom::hooks;
+#[cfg(not(test))]
+use crate::dom::node::NodeCell;
+#[cfg(not(test))]
+use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
 use crate::encoding_declaration_prescan::EncodingDeclarationScanResult;
 use crate::encoding_detection::detect_encoding;
@@ -13,7 +22,8 @@ use crate::encoding_detection::get_an_xml_encoding;
 use crate::encoding_detection::prescan_for_utf16_xml_declaration;
 use crate::encoding_detection::run_bom_sniff;
 use crate::encoding_detection::standardized_encoding;
-use crate::encoding_detection::write_encoding_name;
+#[cfg(not(test))]
+use crate::stage::MainThread;
 
 // https://html.spec.whatwg.org/multipage/parsing.html#concept-encoding-confidence
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -163,41 +173,77 @@ pub fn run_encoding_sniffing_algorithm(
     sniff_encoding_after_prescan(input, document)
 }
 
-/// A document's facts for the encoding sniffing algorithm, as C++ passes them. An empty span stands for an absent
-/// value.
+/// The facts of a document that C++ knows, as it lends them. An empty span stands for an absent value.
+#[cfg(not(test))]
 #[repr(C)]
-pub struct RustFfiEncodingSniffingInput<'a> {
-    pub input: ak::Span<'a, u8>,
-    pub transport_layer_charset: ak::Span<'a, u8>,
-    pub scripting_enabled: bool,
-    pub same_origin_container_document_encoding: ak::Span<'a, u8>,
-    pub domain: ak::Span<'a, u8>,
-    pub is_file_url: bool,
+struct FfiDocumentFacts<'a> {
+    same_origin_container_document_encoding: ak::Span<'a, u8>,
+    domain: ak::Span<'a, u8>,
+    is_file_url: bool,
 }
 
-pub(crate) fn non_empty(span: ak::Span<'_, u8>) -> Option<&[u8]> {
-    Some(span.as_slice()).filter(|bytes| !bytes.is_empty())
-}
-
-/// Runs the encoding sniffing algorithm. Sets `*out_encoding_name` to a pointer into a static ASCII string naming the
-/// encoding, and `*out_encoding_name_len` to its byte length, and returns whether the confidence is certain.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_run_encoding_sniffing_algorithm(
-    input: &RustFfiEncodingSniffingInput<'_>,
-    out_encoding_name: &mut *const u8,
-    out_encoding_name_len: &mut usize,
-) -> bool {
-    let document = DocumentFacts {
-        same_origin_container_document_encoding: non_empty(input.same_origin_container_document_encoding),
-        domain: non_empty(input.domain),
-        is_file_url: input.is_file_url,
-    };
-    let result = run_encoding_sniffing_algorithm(
-        input.input.as_slice(),
-        non_empty(input.transport_layer_charset),
-        input.scripting_enabled,
-        &document,
+#[cfg(not(test))]
+unsafe extern "C" {
+    /// Calls `on_facts` once with `context` and the facts, which it lends for the call.
+    fn web_html_encoding_sniffing_document_facts(
+        document: &NodeCell,
+        loading_container_document: Option<&NodeCell>,
+        context: *mut c_void,
+        on_facts: unsafe extern "C" fn(context: *mut c_void, facts: &FfiDocumentFacts<'_>),
     );
-    write_encoding_name(Some(result.encoding), out_encoding_name, out_encoding_name_len);
-    result.confidence == EncodingConfidence::Certain
+}
+
+/// Runs `read` with what the encoding sniffing algorithm needs to know of `document`.
+/// NB: A document that is being loaded by a navigation has no node navigable until it is activated, which can happen
+///     after its parser starts. `loading_container_document` is the container document of the navigable that the
+///     document is being loaded into in that case.
+#[cfg(not(test))]
+pub(crate) fn with_document_facts<R>(
+    document: NodeRef,
+    loading_container_document: Option<NodeRef>,
+    read: impl Fn(&DocumentFacts<'_>) -> R,
+) -> R {
+    type OnFacts<'a> = &'a mut dyn FnMut(&DocumentFacts<'_>);
+
+    unsafe extern "C" fn on_facts(context: *mut c_void, facts: &FfiDocumentFacts<'_>) {
+        fn non_empty<'a>(span: &ak::Span<'a, u8>) -> Option<&'a [u8]> {
+            Some(span.as_slice()).filter(|bytes| !bytes.is_empty())
+        }
+
+        // SAFETY: C++ passes the callback below.
+        let callback = unsafe { &mut *context.cast::<OnFacts<'_>>() };
+        callback(&DocumentFacts {
+            same_origin_container_document_encoding: non_empty(&facts.same_origin_container_document_encoding),
+            domain: non_empty(&facts.domain),
+            is_file_url: facts.is_file_url,
+        });
+    }
+
+    let mut result = None;
+    let mut callback: OnFacts<'_> = &mut |facts| result = Some(read(facts));
+    // SAFETY: The documents are live, as is the callback for the call.
+    unsafe {
+        web_html_encoding_sniffing_document_facts(
+            document.cell(),
+            loading_container_document.as_ref().map(NodeRef::cell),
+            (&raw mut callback).cast(),
+            on_facts,
+        );
+    }
+    result.expect("C++ calls back with the facts")
+}
+
+/// The encoding sniffing algorithm, for the resource `input` that `document` is loaded from, see with_document_facts().
+#[cfg(not(test))]
+pub(crate) fn sniff_encoding_of_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    input: &[u8],
+    transport_layer_charset: Option<&[u8]>,
+    loading_container_document: Option<NodeRef>,
+) -> SniffedEncoding {
+    let scripting_enabled = !hooks::scripting_is_disabled(main_thread, document);
+    with_document_facts(document, loading_container_document, |facts| {
+        run_encoding_sniffing_algorithm(input, transport_layer_charset, scripting_enabled, facts)
+    })
 }

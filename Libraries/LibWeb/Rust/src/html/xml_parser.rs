@@ -12,6 +12,7 @@
 
 use core::ptr::NonNull;
 
+use encoding_rs::UTF_8;
 use libweb_html_tokenizer::code_units::RustFfiHtmlUtf16View;
 use libweb_html_tokenizer::entities::named_character_reference_code_points;
 use libxml_rust::tape::kind;
@@ -24,6 +25,7 @@ use crate::dom::element_factory::create_an_element;
 use crate::dom::insert::insert;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects;
 use crate::dom::node_ref::NodeRef;
@@ -43,11 +45,13 @@ use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reaction
 use crate::html::custom_element_reactions::push_element_queue;
 use crate::html::custom_element_registry::look_up_a_custom_element_definition;
 use crate::html::custom_element_registry::set_keep_custom_element_registry_null;
+use crate::html::parser::set_document_source;
 use crate::html::parser::utf16_view_from_ffi;
 use crate::html::script;
 use crate::html::script::with_parser_changing_children;
 use crate::html::template::template_contents;
 use crate::html::the_end::run_the_end_without_an_html_parser;
+use crate::html::the_end::update_the_current_document_readiness;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -689,6 +693,27 @@ fn parse_xml_document(
     Ok(())
 }
 
+/// Parses `source`, which is UTF-8, into `document` with an XML parser, and records it as the source of the document.
+/// On failure, returns a description of the error.
+pub(crate) fn parse_document(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    source: &[u8],
+    scripting_support: XmlScriptingSupport,
+    preserve_comments: bool,
+) -> Result<(), String> {
+    update_the_current_document_readiness(document.cell(), DocumentReadyState::Loading);
+    let (recorded_source, _) = UTF_8.decode_with_bom_removal(source);
+    set_document_source(document, &ak::Utf16String::from_utf8(&recorded_source));
+
+    parse_xml_document(main_thread, document, source, scripting_support, preserve_comments).map_err(|failure| {
+        match failure {
+            XmlParseFailure::ParseError(message) => message,
+            XmlParseFailure::NotNamespaceWellFormed => String::from("not namespace-well-formed"),
+        }
+    })
+}
+
 /// Parses the `source` that C++ lends, which is UTF-8, into `document` with an XML parser, keeping comments if
 /// `preserve_comments` says so. On failure, returns false and passes C++ a reference to a description of the error in
 /// `error`.
@@ -706,19 +731,19 @@ pub unsafe extern "C" fn rust_xml_parse_document(
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    let failure = match parse_xml_document(
+    match parse_document(
         &mut main_thread,
         document,
         source.as_slice(),
         scripting_support,
         preserve_comments,
     ) {
-        Ok(()) => return true,
-        Err(XmlParseFailure::ParseError(message)) => message,
-        Err(XmlParseFailure::NotNamespaceWellFormed) => String::from("not namespace-well-formed"),
-    };
-    *error = ak::Utf16String::from_utf8(&failure).into_raw();
-    false
+        Ok(()) => true,
+        Err(message) => {
+            *error = ak::Utf16String::from_utf8(&message).into_raw();
+            false
+        }
+    }
 }
 
 /// Appends the code units `units` to `feed` as UTF-8.

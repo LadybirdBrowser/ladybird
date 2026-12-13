@@ -2138,6 +2138,36 @@ impl DocumentParser {
         self.parser().run(stop_at_insertion_point);
     }
 
+    pub fn is_aborted(self) -> bool {
+        self.parser().is_aborted()
+    }
+
+    pub fn set_allow_declarative_shadow_roots(self, allow: bool) {
+        self.parser().set_allow_declarative_shadow_roots(allow);
+    }
+
+    pub fn switch_the_tokenizer_to_the_plaintext_state(self) {
+        self.parser().switch_the_tokenizer_to_the_plaintext_state();
+    }
+
+    /// Records the input the parser was created with as the source of its document, and runs the parser on it.
+    /// NB: Can run script.
+    pub fn run_and_record_source(self) {
+        self.parser().run_and_record_source();
+    }
+
+    /// The cell of the parser.
+    pub fn as_ptr(self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+
+    /// # Safety
+    ///
+    /// `parser` must be a cell that as_ptr() returned, which is live for as long as the result is used.
+    pub unsafe fn from_raw(parser: *mut c_void) -> Self {
+        Self(NonNull::new(parser.cast()).expect("as_ptr() returns a parser"))
+    }
+
     pub fn run_the_end_when_parsing_stops(self) {
         self.parser().run_the_end_when_parsing_stops();
     }
@@ -2189,6 +2219,50 @@ pub fn document_parser_generation(cx: impl OnMainThread, this: &NodeCell) -> u64
 pub unsafe fn document_create_script_created_parser(cx: impl OnMainThread, this: &NodeCell) -> DocumentParser {
     let (mut main_thread, document) = main_thread_and_node(cx, this);
     DocumentParser(parser::create_script_created_parser(&mut main_thread, document))
+}
+
+/// Creates a parser of `this`, a document, whose input stream is open, and empty.
+#[cfg(not(test))]
+pub fn document_create_parser_with_open_input_stream(cx: impl OnMainThread, this: &NodeCell) -> DocumentParser {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    DocumentParser(parser::create_parser_with_open_input_stream(
+        &mut main_thread,
+        document,
+        parser::EncodingConfidence::Irrelevant,
+    ))
+}
+
+/// Creates a parser of `this`, a document, whose input is `input`, the bytes of a resource.
+#[cfg(not(test))]
+pub fn document_create_parser_with_uncertain_encoding(
+    cx: impl OnMainThread,
+    this: &NodeCell,
+    input: &[u8],
+    transport_layer_charset: Option<&str>,
+) -> DocumentParser {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    DocumentParser(parser::create_parser_with_uncertain_encoding(
+        &mut main_thread,
+        document,
+        input,
+        transport_layer_charset,
+    ))
+}
+
+/// Runs "the end" for `this`, a document that no HTML parser parses.
+/// https://html.spec.whatwg.org/multipage/parsing.html#the-end
+pub fn document_run_the_end_without_an_html_parser(_cx: impl OnMainThread, this: &NodeCell) {
+    the_end::run_the_end_without_an_html_parser(this);
+}
+
+#[inline(always)]
+pub fn document_has_loading_flag(cx: impl OnMainThread, this: &NodeCell, flag: DocumentLoadingFlag) -> bool {
+    node(cx, this).document_core().has_loading_flag(flag)
+}
+
+#[inline(always)]
+pub fn document_set_loading_flag(cx: impl OnMainThread, this: &NodeCell, flag: DocumentLoadingFlag, value: bool) {
+    node(cx, this).document_core().set_loading_flag(flag, value);
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness

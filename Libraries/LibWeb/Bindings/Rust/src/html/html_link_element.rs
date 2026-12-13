@@ -1047,7 +1047,7 @@ pub unsafe extern "C" fn web_html_process_link_headers(
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#process-link-headers
-fn process_link_headers(
+pub(crate) fn process_link_headers(
     vm: &Vm,
     document: &CppDocument,
     response_header_list: &CppHeaderList,

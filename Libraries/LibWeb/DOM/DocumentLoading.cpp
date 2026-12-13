@@ -7,7 +7,6 @@
  */
 
 #include <AK/ByteBuffer.h>
-#include <AK/Debug.h>
 #include <AK/LexicalPath.h>
 #include <AK/NeverDestroyed.h>
 #include <AK/Utf16FlyString.h>
@@ -16,7 +15,6 @@
 #include <LibFetch/Loader/GeneratedPagesLoader.h>
 #include <LibGC/Heap.h>
 #include <LibGfx/ImageFormats/ImageDecoder.h>
-#include <LibTextCodec/Decoder.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
@@ -33,12 +31,9 @@
 #include <LibWeb/HTML/HTMLHeadElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWeb/HTML/HTMLPreElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigationParams.h>
-#include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/Parser/IncrementalDocumentParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
 #include <LibWeb/HTML/Window.h>
@@ -46,12 +41,32 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/WebIDL/CallbackType.h>
-#include <LibWeb/XML/XMLParser.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/HTML/DocumentLoading.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
 
 namespace Web {
+
+extern "C" {
+
+// Defined in Rust/src/dom/document_loading.rs.
+void rust_dom_determine_xml_encoding(ReadonlyBytes data, ReadonlyBytes& out_encoding);
+bool rust_dom_build_xml_document(DOM::Document&, ReadonlyBytes data, ReadonlyBytes content_encoding, XMLScriptingSupport);
+
+// Defined in Bindings/Rust/src/dom/document_loading.rs.
+void web_dom_load_html_document(DOM::Document&, HTML::NavigationParams const&);
+void web_dom_load_xml_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
+void web_dom_load_text_document(DOM::Document&, HTML::NavigationParams const&, FlatPtr type);
+
+// Called by Rust/src/dom/document_loading.rs.
+void web_dom_document_finish_loading_xml_error_document(DOM::Document&);
+
+// Called by Bindings/Rust/src/dom/document_loading.rs.
+bool web_dom_document_navigation_parser_was_aborted(DOM::Document const&);
+void web_dom_document_set_deferred_parser_start(DOM::Document&, GC::Cell&, void (*steps)(GC::Cell*));
+void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document&, bool);
+void web_dom_document_support_light_and_dark_color_schemes(DOM::Document&);
+void web_dom_element_set_inline_style_declarations(DOM::Element&, FlatPtr declarations);
+}
 
 static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch::Infrastructure::ResponseView> response)
 {
@@ -64,16 +79,20 @@ static void add_pdf_viewer_ready_listener(DOM::Document& document, GC::Ref<Fetch
     document.add_event_listener("ladybirdviewerready"_utf16_fly_string, DOM::IDLEventListener::create(*callback), {});
 }
 
-// Replaces a document's content with a simple error message.
-static void convert_to_xml_error_document(DOM::Document& document, Utf16String error_string)
+StringView determine_xml_encoding(ReadonlyBytes data)
 {
-    auto html_element = MUST(DOM::create_element(document, HTML::TagNames::html, Namespace::HTML));
-    auto body_element = MUST(DOM::create_element(document, HTML::TagNames::body, Namespace::HTML));
-    MUST(html_element->append_child(body_element));
-    MUST(body_element->append_child(DOM::Text::create(document, move(error_string))));
-    document.remove_all_children();
-    MUST(document.append_child(html_element));
+    ReadonlyBytes encoding;
+    rust_dom_determine_xml_encoding(data, encoding);
+    return encoding;
+}
 
+bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding, XMLScriptingSupport scripting_support)
+{
+    return rust_dom_build_xml_document(document, data, content_encoding.value_or({}).bytes(), scripting_support);
+}
+
+void web_dom_document_finish_loading_xml_error_document(DOM::Document& document)
+{
     if (document.ready_for_post_load_tasks())
         return;
 
@@ -89,269 +108,38 @@ static void convert_to_xml_error_document(DOM::Document& document, Utf16String e
     document.set_ready_for_post_load_tasks(true);
 }
 
-// https://www.rfc-editor.org/rfc/rfc7303#section-3.2
-StringView determine_xml_encoding(ReadonlyBytes data, Optional<StringView> content_encoding)
+bool web_dom_document_navigation_parser_was_aborted(DOM::Document const& document)
 {
-    // NB: A BOM takes precedence over the transport charset, followed by the XML declaration. Return canonical
-    //     encoding labels, which outlive this call.
-    if (auto bom_encoding = HTML::run_bom_sniff(data); bom_encoding.has_value())
-        return *bom_encoding;
-    if (content_encoding.has_value()) {
-        if (auto encoding = TextCodec::get_standardized_encoding(*content_encoding); encoding.has_value())
-            return *encoding;
-    }
-    if (auto xml_encoding = HTML::get_an_xml_encoding(data); xml_encoding.has_value())
-        return *xml_encoding;
-
-    // https://www.w3.org/TR/xml/#charencoding
-    // [...] it is a fatal error [...] for an entity which begins with neither a Byte Order Mark nor an encoding
-    // declaration to use an encoding other than UTF-8.
-    return "UTF-8"sv;
+    return document.navigation_parser_was_aborted();
 }
 
-bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optional<StringView> content_encoding, XMLScriptingSupport scripting_support)
+void web_dom_document_set_deferred_parser_start(DOM::Document& document, GC::Cell& cell, void (*steps)(GC::Cell*))
 {
-    auto decoder = TextCodec::decoder_for(determine_xml_encoding(data, content_encoding));
-    VERIFY(decoder.has_value());
-    // Well-formed XML documents contain only properly encoded characters
-    auto source_or_error = TextCodec::decode_to_utf8(data, *decoder, TextCodec::ErrorMode::Fatal);
-    if (source_or_error.is_error()) {
-        convert_to_xml_error_document(document, "XML Document contains improperly-encoded characters"_utf16);
-        return false;
-    }
-    auto source = source_or_error.release_value();
-    return !XMLParser::parse_document(document, source, scripting_support, PreserveXMLComments::Yes).has_value();
+    document.set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { cell }, steps), [](auto& cell, auto& steps) {
+        steps(cell.ptr());
+    }));
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-html
-static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params)
+void web_dom_document_set_parser_cannot_change_the_mode(DOM::Document& document, bool parser_cannot_change_the_mode)
 {
-    // To load an HTML document, given navigation params navigationParams:
-
-    // 1. Let document be the result of creating and initializing a Document object given "html", "text/html", and navigationParams.
-
-    // 2. If document's URL is about:blank, then populate with html/head/body given document.
-    // FIXME: The additional check for a non-empty body fixes issues with loading javascript urls in iframes, which
-    //        default to an "about:blank" url. Is this a spec bug?
-    if (document->url().to_string() == "about:blank"_string
-        && navigation_params.response->body_length().value_or(0) == 0) {
-        TRY(document->populate_with_html_head_and_body());
-        if (navigation_params.navigable && navigation_params.navigable->is_top_level_traversable())
-            document->set_supported_color_schemes({ "light"_utf16_fly_string, "dark"_utf16_fly_string });
-        HTML::HTMLParser::the_end(document, HTML::HTMLParser::parserless_completion_token(document));
-    }
-
-    // AD-HOC: For about:srcdoc, the body bytes are always immediately available in the response source (the srcdoc
-    //         string was inlined when the navigation params were created). Bypass the async body-reading pipeline
-    //         and set up a deferred parser directly, so the document is parsed as soon as scripts may run for it.
-    else if (auto source = navigation_params.response->body_source();
-        source.has_value() && document->url() == URL::about_srcdoc()) {
-        auto mime_type = Fetch::Infrastructure::extract_mime_type(navigation_params.response->header_list());
-        auto parser = HTML::HTMLParser::create_with_uncertain_encoding(document, source->bytes(), mime_type);
-        parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-        document->set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](auto& parser) {
-            if (!parser->aborted())
-                parser->run_and_record_source();
-        }));
-    }
-
-    // 3. Otherwise, create an HTML parser whose allow declarative shadow roots is true and associate it with document.
-    //
-    //    Each task that the networking task source places on the task queue while fetching runs must then fill the
-    //    parser's input byte stream with the fetched bytes and cause the HTML parser to perform the appropriate
-    //    processing of the input stream.
-    //    The first task that the networking task source places on the task queue while fetching runs must process link
-    //    headers given document, navigationParams's response, and "media", after the task has been processed by the
-    //    HTML parser.
-    //    Before any script execution occurs, the user agent must wait for scripts may run for the newly-created
-    //    document to be true for document.
-    //    When no more bytes are available, the user agent must queue a global task on the networking task source given
-    //    document's relevant global object to have the parser to process the implied EOF character, which eventually
-    //    causes a load event to be fired.
-    else {
-        document->set_navigation_parser_is_pending(true);
-        auto container_document = navigation_params.navigable ? navigation_params.navigable->container_document() : nullptr;
-        HTML::IncrementalDocumentParser::start(document, *navigation_params.response, container_document);
-    }
-
-    // 4. Return document.
-    return {};
+    document.set_parser_cannot_change_the_mode(parser_cannot_change_the_mode);
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#read-xml
-static WebIDL::ExceptionOr<void> load_xml_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
+void web_dom_document_support_light_and_dark_color_schemes(DOM::Document& document)
 {
-    // When faced with displaying an XML file inline, provided navigation params navigationParams and a string type, user agents
-    // must follow the requirements defined in XML and Namespaces in XML, XML Media Types, DOM, and other relevant specifications
-    // to create and initialize a Document object document, given "xml", type, and navigationParams, and return that Document.
-    // They must also create a corresponding XML parser. [XML] [XMLNS] [RFC7303] [DOM]
-    //
-    // Note: At the time of writing, the XML specification community had not actually yet specified how XML and the DOM interact.
-    //
-    // The first task that the networking task source places on the task queue while fetching runs must process link headers
-    // given document, navigationParams's response, and "media", after the task has been processed by the XML parser.
-    //
-    // The actual HTTP headers and other metadata, not the headers as mutated or implied by the algorithms given in this
-    // specification, are the ones that must be used when determining the character encoding according to the rules given in the
-    // above specifications. Once the character encoding is established, the document's character encoding must be set to that
-    // character encoding.
-    //
-    // Before any script execution occurs, the user agent must wait for scripts may run for the newly-created document to be
-    // true for the newly-created Document.
-    //
-    // Once parsing is complete, the user agent must set document's during-loading navigation ID for WebDriver BiDi to null.
-    //
-    // Note: For HTML documents this is reset when parsing is complete, after firing the load event.
-    //
-    // Error messages from the parse process (e.g., XML namespace well-formedness errors) may be reported inline by mutating
-    // the Document.
-
-    // FIXME: Actually follow the spec! This is just the ad-hoc code we had before, modified somewhat.
-
-    document->set_navigation_parser_is_pending(true);
-
-    Optional<String> content_encoding;
-    if (auto maybe_encoding = type.parameters().get("charset"sv); maybe_encoding.has_value())
-        content_encoding = *maybe_encoding;
-
-    auto process_body = GC::create_function(GC::Heap::the(), GC::captures(document, navigation_params.response->url().value(), navigation_params.response->header_list(), move(content_encoding)), [](auto& document, auto& url, auto& response_header_list, auto& content_encoding, ByteBuffer data) {
-        auto encoding = determine_xml_encoding(data, content_encoding.has_value() ? Optional<StringView> { content_encoding->bytes_as_string_view() } : OptionalNone {});
-
-        // Once the character encoding is established, the document's character encoding must be set to that character encoding.
-        document->set_encoding(Utf16String::from_utf8(encoding));
-
-        // Well-formed XML documents contain only properly encoded characters
-        auto source = TextCodec::decode_to_utf8(data, *TextCodec::decoder_for(encoding), TextCodec::ErrorMode::Fatal);
-        if (source.is_error()) {
-            // FIXME: Insert error message into the document.
-            dbgln("Failed to decode XML document: {}", source.error());
-            document->set_navigation_parser_is_pending(false);
-            convert_to_xml_error_document(document, Utf16String::formatted("Failed to decode XML document: {}", source.error()));
-            return;
-        }
-        auto run_xml_parser = GC::create_function(GC::Heap::the(), GC::captures(document, url, response_header_list, source.release_value()), [](auto& document, auto& url, auto& response_header_list, auto& source_string) {
-            if (document->navigation_parser_was_aborted())
-                return;
-            document->set_navigation_parser_is_pending(false);
-            if (auto error = XMLParser::parse_document(*document, source_string, XMLScriptingSupport::Enabled, PreserveXMLComments::Yes); error.has_value()) {
-                // FIXME: Insert error message into the document.
-                dbgln("Failed to parse XML document: {}", *error);
-                convert_to_xml_error_document(document, Utf16String::formatted("Failed to parse XML document: {}", *error));
-            }
-            HTML::HTMLLinkElement::process_link_headers(document, response_header_list, url, HTML::HTMLLinkElement::LinkHeaderPhase::Media);
-        });
-        if (document->ready_to_run_scripts()) {
-            run_xml_parser->function()();
-        } else {
-            document->set_deferred_parser_start(run_xml_parser);
-        }
-    });
-
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
-        dbgln("FIXME: Load html page with an error if read of body failed.");
-    });
-
-    navigation_params.response->body()->fully_read(document->relevant_settings_object(), process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
-
-    return {};
+    document.set_supported_color_schemes({ "light"_utf16_fly_string, "dark"_utf16_fly_string });
 }
 
-// https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-text
-static WebIDL::ExceptionOr<void> load_text_document(GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params, MimeSniff::MimeType type)
+static void set_inline_style_declarations(DOM::Element& element, Utf16View declarations)
 {
-    // To load a text document, given a navigation params navigationParams and a string type:
+    auto style = CSS::CSSStyleProperties::create_element_inline_style({ element });
+    style->set_declarations_from_text(declarations);
+    element.set_inline_style(style);
+}
 
-    // 1. Let document be the result of creating and initializing a Document object given "html", type, and navigationParams.
-
-    // 2. Set document's parser cannot change the mode flag to true.
-    document->set_parser_cannot_change_the_mode(true);
-    document->set_navigation_parser_is_pending(true);
-
-    // 3. Set document's mode to "no-quirks".
-    document->set_quirks_mode(DOM::QuirksMode::No);
-
-    // 4. Create an HTML parser and associate it with the document. Act as if the tokenizer had emitted a start tag token
-    //    with the tag name "pre" followed by a single U+000A LINE FEED (LF) character, and switch the HTML parser's tokenizer
-    //    to the PLAINTEXT state. Each task that the networking task source places on the task queue while fetching runs must
-    //    then fill the parser's input byte stream with the fetched bytes and cause the HTML parser to perform the appropriate
-    //    processing of the input stream.
-    //    document's encoding must be set to the character encoding used to decode the document during parsing.
-    //    The first task that the networking task source places on the task queue while fetching runs must process link
-    //    headers given document, navigationParams's response, and "media", after the task has been processed by the HTML parser.
-    //    Before any script execution occurs, the user agent must wait for scripts may run for the newly-created document to be
-    //    true for document.
-    //    When no more bytes are available, the user agent must queue a global task on the networking task source given
-    //    document's relevant global object to have the parser to process the implied EOF character, which eventually causes a
-    //    load event to be fired.
-    // FIXME: Parse as we receive the document data, instead of waiting for the whole document to be fetched first.
-    auto container_document = navigation_params.navigable ? navigation_params.navigable->container_document() : nullptr;
-    auto process_body = GC::create_function(GC::Heap::the(), GC::captures(document, container_document, navigation_params.response->url().value(), navigation_params.response->header_list(), type), [](auto& document, auto& container_document, auto& url, auto& response_header_list, auto& mime, ByteBuffer data) {
-        // The rules for how to convert the bytes of the plain text document into actual characters, and the rules for
-        // actually rendering the text to the user, are defined by the specifications for the computed MIME type of the
-        // resource (i.e., type).
-        // NB: JSON text is UTF-8 [RFC8259], whatever a BOM or the charset parameter say.
-        ByteString encoding;
-        Utf16String decoded;
-        if (mime.is_json()) {
-            encoding = "UTF-8"sv;
-            decoded = TextCodec::utf8_decode_to_utf16(data).release_value_but_fixme_should_propagate_errors();
-        } else {
-            encoding = HTML::run_encoding_sniffing_algorithm(document, data, mime, container_document).encoding;
-            dbgln_if(HTML_PARSER_DEBUG, "The encoding sniffing algorithm returned encoding '{}'", encoding);
-            auto decoder = TextCodec::decoder_for(encoding);
-            VERIFY(decoder.has_value());
-            decoded = TextCodec::decode_to_utf16(data, *decoder).release_value_but_fixme_should_propagate_errors();
-        }
-
-        auto run_text_parser = GC::create_function(GC::Heap::the(), GC::captures(document, move(decoded), url, response_header_list, move(encoding)), [](auto& document, auto& decoded, auto& url, auto& response_header_list, auto& encoding) {
-            if (document->navigation_parser_was_aborted())
-                return;
-            auto parser = HTML::HTMLParser::create_with_open_input_stream(document);
-            parser->update_insertion_point();
-
-            // NB: The meta element goes to the head, which step 5 below allows, so the text follows the user's color
-            //     scheme.
-            parser->insert_input_at_insertion_point(u"<meta name=\"color-scheme\" content=\"light dark\"><pre>\n"sv);
-            parser->run();
-
-            // AD-HOC: The spec acts as if the tokenizer had emitted a bare "pre" start tag. We give the pre element a
-            //         style that wraps long lines, so a line of text never runs off the side of the page. The
-            //         Content-Security-Policy of the response must not block that style, so set it directly rather than
-            //         through a style attribute.
-            if (auto* pre = document->body() ? document->body()->template first_child_of_type<HTML::HTMLPreElement>() : nullptr) {
-                auto style = CSS::CSSStyleProperties::create_element_inline_style({ *pre });
-                style->set_declarations_from_text(u"word-wrap: break-word; white-space: pre-wrap;"sv);
-                pre->set_inline_style(style);
-            }
-
-            parser->switch_the_tokenizer_to_the_plaintext_state();
-            parser->insert_input_at_insertion_point(decoded);
-            parser->insert_eof();
-            parser->run_and_record_source();
-
-            document->set_encoding(Utf16String::from_ascii_without_validation(encoding.bytes()));
-            HTML::HTMLLinkElement::process_link_headers(document, response_header_list, url, HTML::HTMLLinkElement::LinkHeaderPhase::Media);
-
-            // 5. User agents may add content to the head element of document, e.g., linking to a style sheet, providing
-            //    script, or giving the document a title.
-            // NB: The head holds only the color-scheme meta element added above, so the document text consists only of
-            //     the response body.
-        });
-        if (document->ready_to_run_scripts()) {
-            run_text_parser->function()();
-        } else {
-            document->set_deferred_parser_start(run_text_parser);
-        }
-    });
-
-    auto process_body_error = GC::create_function(GC::Heap::the(), [](Streams::StreamError) {
-        dbgln("FIXME: Load html page with an error if read of body failed.");
-    });
-
-    navigation_params.response->body()->fully_read(document->relevant_settings_object(), process_body, process_body_error, GC::Ref { document->relevant_settings_object() });
-
-    // 6. Return document.
-    return {};
+void web_dom_element_set_inline_style_declarations(DOM::Element& element, FlatPtr declarations)
+{
+    set_inline_style_declarations(element, Utf16String::from_raw(declarations));
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#navigate-media
@@ -365,7 +153,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
     document->set_quirks_mode(DOM::QuirksMode::No);
 
     // 3. Populate with html/head/body given document.
-    TRY(document->populate_with_html_head_and_body());
+    document->populate_with_html_head_and_body();
 
     // 4. Append an element host element for the media, as described below, to the body element.
     // 5. Set the appropriate attribute of the element host element, as described below, to the address of the image,
@@ -386,12 +174,7 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
 
     // NB: The Content-Security-Policy of the response applies to document, but must not block the user agent's own
     //     styles. So set these declarations directly, not through a style element or attribute.
-    auto set_host_element_style = [](DOM::Element& element, Utf16View declarations) {
-        auto style = CSS::CSSStyleProperties::create_element_inline_style({ element });
-        style->set_declarations_from_text(declarations);
-        element.set_inline_style(style);
-    };
-    set_host_element_style(*document->document_element(), u"background-color: #222;"sv);
+    set_inline_style_declarations(*document->document_element(), u"background-color: #222;"sv);
 
     auto url_string = document->url().to_string();
     auto url_utf16 = utf16_string_from_url_ascii(url_string);
@@ -400,8 +183,8 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         auto img_element = TRY(DOM::create_element(document, HTML::TagNames::img, Namespace::HTML));
         image_element = as<HTML::HTMLImageElement>(*img_element);
         // Auto margins center an image that fits and keep overflow reachable from the top-left corner.
-        set_host_element_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-        set_host_element_style(img_element, u"flex: none; max-width: 100vw; max-height: 100vh; margin: auto; background-color: hsl(0, 0%, 90%);"sv);
+        set_inline_style_declarations(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
+        set_inline_style_declarations(img_element, u"flex: none; max-width: 100vw; max-height: 100vh; margin: auto; background-color: hsl(0, 0%, 90%);"sv);
         img_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
         TRY(document->body()->append_child(img_element));
         TRY(insert_title(document, url_string));
@@ -413,10 +196,10 @@ static WebIDL::ExceptionOr<void> load_media_document(GC::Ref<DOM::Document> docu
         auto media_element = TRY(DOM::create_element(document, is_audio ? HTML::TagNames::audio : HTML::TagNames::video, Namespace::HTML));
         if (is_audio) {
             // NB: An audio element has no natural height, so insets would stretch it to the height of the viewport.
-            set_host_element_style(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
-            set_host_element_style(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
+            set_inline_style_declarations(*document->body(), u"display: flex; min-height: 100vh; margin: 0;"sv);
+            set_inline_style_declarations(media_element, u"flex: none; max-width: 100vw; margin: auto;"sv);
         } else {
-            set_host_element_style(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
+            set_inline_style_declarations(media_element, u"position: absolute; inset: 0; max-width: 100vw; max-height: 100vh; margin: auto;"sv);
         }
         media_element->set_attribute_value(HTML::AttributeNames::src, url_utf16);
         media_element->set_attribute_value(HTML::AttributeNames::autoplay, Utf16String {});
@@ -548,14 +331,14 @@ GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> nav
     case HTML::DocumentLoadingAlgorithm::HTML:
         // Return the result of loading an HTML document, given navigationParams.
         return HTML::PendingDocument::create(navigation_params, algorithm, "text/html"_utf16_fly_string, GC::create_function(GC::Heap::the(), [](GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            load_html_document(document, navigation_params).release_value_but_fixme_should_propagate_errors();
+            web_dom_load_html_document(document, navigation_params);
         }));
 
     // -> an XML MIME type that is not an explicitly supported XML MIME type
     case HTML::DocumentLoadingAlgorithm::XML:
         // Return the result of loading an XML document given navigationParams and type.
         return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            load_xml_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            web_dom_load_xml_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
         }));
 
     // -> a JavaScript MIME type
@@ -566,7 +349,7 @@ GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> nav
     case HTML::DocumentLoadingAlgorithm::Text:
         // Return the result of loading a text document given navigationParams and type.
         return HTML::PendingDocument::create(navigation_params, algorithm, Utf16FlyString::from_utf8(type.essence()), GC::create_function(GC::Heap::the(), GC::captures(type), [](auto& type, GC::Ref<DOM::Document> document, HTML::NavigationParams const& navigation_params) {
-            load_text_document(document, navigation_params, type).release_value_but_fixme_should_propagate_errors();
+            web_dom_load_text_document(document, navigation_params, Utf16String::from_utf8(type.serialized()).into_raw());
         }));
 
     // -> a supported image, video, or audio type

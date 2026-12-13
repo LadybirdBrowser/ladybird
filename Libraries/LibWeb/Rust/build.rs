@@ -3897,22 +3897,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     // Encoding-detection header - namespace Web::HTML::Parser.
     let mut html_config = base_config.clone();
     html_config.namespaces = Some(vec!["Web".to_string(), "HTML".to_string(), "Parser".to_string()]);
-    html_config.export.include = [
-        "RustFfiEncodingSniffingInput",
-        "rust_html_run_encoding_sniffing_algorithm",
-        "rust_html_get_an_xml_encoding",
-        "rust_html_run_prescan_byte_stream_algorithm",
-        "rust_html_run_bom_sniff",
-    ]
-    .map(String::from)
-    .to_vec();
+    html_config.export.include = ["rust_html_run_prescan_byte_stream_algorithm"]
+        .map(String::from)
+        .to_vec();
 
     generate_ffi_header(
         html_config,
-        &[
-            manifest_dir.join("src/encoding_detection.rs"),
-            manifest_dir.join("src/encoding_sniffing.rs"),
-        ],
+        &[manifest_dir.join("src/encoding_detection.rs")],
         &out_dir,
         Path::new("HTML/Parser/RustFFI.h"),
     );

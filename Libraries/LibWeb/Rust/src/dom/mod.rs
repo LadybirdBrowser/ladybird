@@ -19,6 +19,8 @@ pub mod collection;
 pub mod cssom_view;
 pub mod dispatch;
 pub mod document;
+#[cfg(not(test))]
+pub mod document_loading;
 pub mod editability;
 pub mod element;
 pub mod element_core;

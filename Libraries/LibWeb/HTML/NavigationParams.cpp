@@ -17,6 +17,16 @@
 
 namespace Web::HTML {
 
+extern "C" {
+// Called by Bindings/Rust/src/html/navigation_params.rs.
+LocalNavigable* web_html_navigation_params_navigable(NavigationParams const&);
+Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(NavigationParams const&);
+
+// Called by Bindings/Rust/src/html/navigable.rs.
+DOM::Document* web_html_navigable_container_document(LocalNavigable const&);
+bool web_html_navigable_is_top_level_traversable(LocalNavigable const&);
+}
+
 GC_DEFINE_ALLOCATOR(NavigationParams);
 
 void NavigationParams::visit_edges(Visitor& visitor)
@@ -35,6 +45,26 @@ RefPtr<Fetch::Engine::NetworkTransportHandle> NavigationParams::body_delivery() 
     if (auto const& network_transport = response->network_transport(); network_transport.has_value())
         return network_transport->handle;
     return nullptr;
+}
+
+LocalNavigable* web_html_navigation_params_navigable(NavigationParams const& navigation_params)
+{
+    return navigation_params.navigable.ptr();
+}
+
+Fetch::Infrastructure::ResponseView* web_html_navigation_params_response(NavigationParams const& navigation_params)
+{
+    return navigation_params.response.ptr();
+}
+
+DOM::Document* web_html_navigable_container_document(LocalNavigable const& navigable)
+{
+    return navigable.container_document().ptr();
+}
+
+bool web_html_navigable_is_top_level_traversable(LocalNavigable const& navigable)
+{
+    return navigable.is_top_level_traversable();
 }
 
 bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const& network_transport)

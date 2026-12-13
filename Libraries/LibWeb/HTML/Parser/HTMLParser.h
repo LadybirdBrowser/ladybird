@@ -53,8 +53,7 @@ void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 // An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
 class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
-    static GC::Ref<HTMLParser> create_with_open_input_stream(DOM::Document&, EncodingConfidence = EncodingConfidence::Irrelevant);
-    static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type = {});
+    static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
     static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
     static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16View input, ParserScriptingMode, Utf16View encoding);
 
@@ -80,15 +79,6 @@ public:
     // without a parser, then runs "the end". Returns false without changing anything when the markup is not in that
     // subset.
     static bool try_parse_document_fast(DOM::Document&, Utf16View);
-
-    // https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
-    void update_insertion_point();
-    void insert_input_at_insertion_point(Utf16View);
-
-    // Inserts an explicit "EOF" character at the end of the input stream.
-    void insert_eof();
-
-    void switch_the_tokenizer_to_the_plaintext_state();
 
     bool streaming_body_is_exhausted() const;
 

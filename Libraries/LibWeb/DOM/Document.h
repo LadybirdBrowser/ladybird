@@ -396,7 +396,7 @@ public:
         return identity;
     }
 
-    WebIDL::ExceptionOr<void> populate_with_html_head_and_body();
+    void populate_with_html_head_and_body();
 
     GC::Ptr<Selection::Selection> get_selection() const;
     // NB: The selection associated with the document, whatever its browsing context.

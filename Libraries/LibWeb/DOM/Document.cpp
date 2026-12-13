@@ -262,6 +262,9 @@ extern "C" {
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
+// Defined in Rust/src/dom/document_loading.rs.
+void rust_dom_document_populate_with_html_head_and_body(Document&);
+
 // Called by Bindings/Rust/src/html/preload_entry.rs.
 GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const&);
 void web_dom_document_set_map_of_preloaded_resources(Document&, GC::ForeignCell& preloads);
@@ -1069,27 +1072,10 @@ void Document::initialize_document()
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#populate-with-html/head/body
-WebIDL::ExceptionOr<void> Document::populate_with_html_head_and_body()
+// NB: libweb_rust runs the algorithm, see Rust/src/dom/document_loading.rs.
+void Document::populate_with_html_head_and_body()
 {
-    // 1. Let html be the result of creating an element given document, "html", and the HTML namespace.
-    auto html = TRY(DOM::create_element(*this, HTML::TagNames::html, Namespace::HTML));
-
-    // 2. Let head be the result of creating an element given document, "head", and the HTML namespace.
-    auto head = TRY(DOM::create_element(*this, HTML::TagNames::head, Namespace::HTML));
-
-    // 3. Let body be the result of creating an element given document, "body", and the HTML namespace.
-    auto body = TRY(DOM::create_element(*this, HTML::TagNames::body, Namespace::HTML));
-
-    // 4. Append html to document.
-    TRY(append_child(html));
-
-    // 5. Append head to html.
-    TRY(html->append_child(head));
-
-    // 6. Append body to html.
-    TRY(html->append_child(body));
-
-    return {};
+    rust_dom_document_populate_with_html_head_and_body(*this);
 }
 
 void Document::visit_edges(Cell::Visitor& visitor)

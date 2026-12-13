@@ -60,6 +60,8 @@ pub(crate) mod cpp_class {
     pub(crate) enum FetchController {}
     /// A WebIDL::NativeCallbackSteps, a GC::Function<void(DOM::Event*)>.
     pub(crate) enum NativeCallbackSteps {}
+    /// An HTML::NavigationParams.
+    pub(crate) enum NavigationParams {}
     /// A DOM::Node.
     pub(crate) enum Node {}
     /// A GC::Function<GC::Ref<WebIDL::Promise>()>, a Streams::PullAlgorithm.
