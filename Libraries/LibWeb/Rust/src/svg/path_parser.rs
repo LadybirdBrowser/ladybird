@@ -7,7 +7,7 @@
 use super::parser::Input;
 use super::path_data::{self, PathInstruction};
 use crate::css::css_tokenizer::TokenizerInput;
-use crate::css::ffi_support::{FfiUtf16View, OwnedBox};
+use crate::css::ffi_support::FfiUtf16View;
 use libgfx_rust::path::Path;
 use libgfx_rust::{FloatPoint, FloatSize};
 use std::ffi::c_void;
@@ -844,6 +844,7 @@ impl ParsedPath {
         matches!(self.instructions.last(), Some(PathInstruction::ClosePath))
     }
 
+    #[cfg(test)]
     pub(crate) fn serialize(&self) -> String {
         let mut output = String::new();
         self.serialize_into(&mut output);
@@ -1032,46 +1033,6 @@ pub extern "C" fn rust_parse_svg_path_presentation_attribute(input: FfiUtf16View
     value.map_or(std::ptr::null(), |value| {
         StyleValueArc::into_raw(StyleValueArc::new(value)).cast()
     })
-}
-
-/// The path `input` describes, as a new path C++ owns, or null where it describes none.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_path_data(input: FfiUtf16View<'_>) -> *mut ParsedPath {
-    let Some(input) = svg_input(input) else {
-        return std::ptr::null_mut();
-    };
-    let Some(instructions) = parse_instructions(input, true) else {
-        return std::ptr::null_mut();
-    };
-    Box::into_raw(Box::new(ParsedPath { instructions }))
-}
-
-/// A copy of `path`, as a new path C++ owns.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_path_clone(path: &ParsedPath) -> *mut ParsedPath {
-    Box::into_raw(Box::new(path.clone()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_path_destroy(path: OwnedBox<ParsedPath>) {
-    drop(path);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_svg_path_equals(a: &ParsedPath, b: &ParsedPath) -> bool {
-    a == b
-}
-
-/// # Safety
-/// `context` must be valid for `append` for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_svg_path_serialize(
-    path: &ParsedPath,
-    context: *mut c_void,
-    append: unsafe extern "C" fn(*mut c_void, *const u8, usize),
-) {
-    let serialized = path.serialize();
-    unsafe { append(context, serialized.as_ptr(), serialized.len()) };
 }
 
 #[cfg(test)]

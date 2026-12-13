@@ -77,6 +77,7 @@ pub use css::image_resource_key;
 pub use css::serialize::TextSink;
 pub use css::typed_om;
 pub use painting::svg_filter::build_canvas_filter;
+pub use svg::animation as svg_animation;
 pub use svg::{
     TRANSFORM_MATRIX, TRANSFORM_ROTATE, TRANSFORM_SCALE, TRANSFORM_SKEW_X, TRANSFORM_SKEW_Y, TRANSFORM_TRANSLATE,
     gfx_path_from_path_data, parse_svg_angle, parse_svg_integer, parse_svg_length_list, parse_svg_number,

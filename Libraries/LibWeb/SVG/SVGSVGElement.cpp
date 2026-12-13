@@ -18,7 +18,6 @@
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/FragmentIdentifier.h>
 #include <LibWeb/SVG/ParserRustFFI.h>
-#include <LibWeb/SVG/SMILTimeContainer.h>
 #include <LibWeb/SVG/SVGSVGElement.h>
 #include <LibWeb/SVG/SVGViewElement.h>
 
@@ -34,38 +33,24 @@ void SVGSVGElement::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_current_translate);
     visitor.visit(m_active_view_element);
-    visitor.visit(m_time_container);
 }
 
 void SVGSVGElement::inserted()
 {
     Base::inserted();
-    create_time_container_if_outermost();
+    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
 }
 
 void SVGSVGElement::adopted_from(DOM::Document& old_document)
 {
     Base::adopted_from(old_document);
-
-    // A time container follows the document timeline of the document it was created for, so an adopted svg element
-    // creates a new one once it is inserted.
-    m_time_container = nullptr;
+    DOM::RustFFI::rust_dom_run_class_adopting_steps(this, &old_document);
 }
 
 void SVGSVGElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
 {
     Base::moved_from(is_subtree_root, old_ancestor);
-    create_time_container_if_outermost();
-}
-
-void SVGSVGElement::create_time_container_if_outermost()
-{
-    // The outermost svg element of an SVG document fragment defines its timeline, which it keeps when it is removed or
-    // moved and inserted again. The animations inside it update after it, as it comes first in tree order.
-    if (m_time_container || !is_connected() || owner_svg_element())
-        return;
-    m_time_container = SMILTimeContainer::create(document());
-    document().begin_smil_time_container_once_loaded(*m_time_container);
+    DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());
 }
 
 Optional<CSS::Length> SVGSVGElement::width_attribute_length() const
@@ -247,78 +232,6 @@ GC::Ref<DOM::NodeList> SVGSVGElement::get_enclosure_list() const
     return DOM::StaticNodeList::create(ReadonlySpan<GC::Ref<DOM::Node>> {});
 }
 
-// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
-void SVGSVGElement::pause_animations()
-{
-    // When pauseAnimations() is called, the following steps are run:
-    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
-    if (owner_svg_element())
-        return;
-
-    // 2. Pause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
-    // NB: An svg element that has never been connected has no timeline.
-    if (m_time_container)
-        m_time_container->pause();
-}
-
-// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
-void SVGSVGElement::unpause_animations()
-{
-    // When unpauseAnimations() is called, the following steps are run:
-    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
-    if (owner_svg_element())
-        return;
-
-    // 2. Unpause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
-    if (m_time_container)
-        m_time_container->unpause();
-}
-
-// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__animationsPaused
-bool SVGSVGElement::animations_paused()
-{
-    // When animationsPaused() is called, true is returned if the timeline that controls SVG animations for the SVG
-    // document fragment that the ‘svg’ element in has been paused by pauseAnimations; otherwise, false is returned.
-    auto time_container = outermost_svg_element()->time_container();
-    return time_container && time_container->is_paused();
-}
-
-// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
-float SVGSVGElement::get_current_time()
-{
-    // When getCurrentTime() is called, the following steps are run:
-    // 1. If the timeline for the current SVG document fragment has not yet begun, then return 0.
-    auto time_container = outermost_svg_element()->time_container();
-    if (!time_container || !time_container->has_begun())
-        return 0;
-
-    // 2. Otherwise, the timeline for the current SVG document fragment has begun. Return the current time in seconds
-    //    relative to the start time of the timeline.
-    return static_cast<float>(time_container->current_time_in_milliseconds() / 1000.);
-}
-
-// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
-void SVGSVGElement::set_current_time(float seconds)
-{
-    // When setCurrentTime(seconds) is called, the following steps are run:
-    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
-    if (owner_svg_element() || !m_time_container)
-        return;
-
-    // 2. If the timeline for the current SVG document fragment has begun, then the timeline's current time (in seconds,
-    //    relative to the start time of the timeline) is set to seconds.
-    auto milliseconds = static_cast<double>(seconds) * 1000.;
-    if (m_time_container->has_begun()) {
-        m_time_container->seek_to_time_in_milliseconds(milliseconds);
-        return;
-    }
-
-    // 3. Otherwise, the timeline has not begun. seconds is recorded on the current SVG document fragment as the time to
-    //    be seeked to once the timeline has begun. If multiple calls to setCurrentTime are made before the timeline has
-    //    begun, the most recent call's time will be used to seek the timeline once it begins.
-    m_time_container->record_time_to_seek_to_once_begun_in_milliseconds(milliseconds);
-}
-
 // https://www.w3.org/TR/SVG2/coords.html#SizingSVGInCSS
 Optional<CSSPixelFraction> SVGSVGElement::view_box_natural_aspect_ratio(SVGSVGElement const& svg_root)
 {
@@ -363,17 +276,8 @@ enum class SVGSVGElementNodeList : u8 {
     Enclosure,
 };
 
-enum class SVGSVGElementSteps : u8 {
-    PauseAnimations,
-    UnpauseAnimations,
-    SetCurrentTime,
-};
-
 extern "C" {
 DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement*, SVGSVGElementNodeList);
-bool web_svg_svg_element_animations_paused(SVGSVGElement*);
-float web_svg_svg_element_current_time(SVGSVGElement*);
-void web_svg_svg_element_steps(SVGSVGElement*, SVGSVGElementSteps, float value);
 }
 
 DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement* element, SVGSVGElementNodeList which)
@@ -383,32 +287,6 @@ DOM::NodeList* web_svg_svg_element_node_list(SVGSVGElement* element, SVGSVGEleme
         return element->get_intersection_list().ptr();
     case SVGSVGElementNodeList::Enclosure:
         return element->get_enclosure_list().ptr();
-    }
-    VERIFY_NOT_REACHED();
-}
-
-bool web_svg_svg_element_animations_paused(SVGSVGElement* element)
-{
-    return element->animations_paused();
-}
-
-float web_svg_svg_element_current_time(SVGSVGElement* element)
-{
-    return element->get_current_time();
-}
-
-void web_svg_svg_element_steps(SVGSVGElement* element, SVGSVGElementSteps which, float value)
-{
-    switch (which) {
-    case SVGSVGElementSteps::PauseAnimations:
-        element->pause_animations();
-        return;
-    case SVGSVGElementSteps::UnpauseAnimations:
-        element->unpause_animations();
-        return;
-    case SVGSVGElementSteps::SetCurrentTime:
-        element->set_current_time(value);
-        return;
     }
     VERIFY_NOT_REACHED();
 }

@@ -277,9 +277,12 @@ fn font_presentational_hints(element: Element<'_>, hints: &mut PresentationalHin
         } else if units_equal_ascii(name, "face") {
             // When a font element has a face attribute, the user agent is expected to treat the attribute as a
             // presentational hint setting the element's 'font-family' property to the attribute's value.
-            if let Some(font_family) =
-                parse_attribute_as_css_value(in_quirks_mode(element), property_id::FONT_FAMILY, &code_units(value))
-            {
+            if let Some(font_family) = parse_attribute_as_css_value(
+                in_quirks_mode(element),
+                false,
+                property_id::FONT_FAMILY,
+                &code_units(value),
+            ) {
                 hints.set(property_id::FONT_FAMILY, font_family);
             }
         }
@@ -691,7 +694,7 @@ fn text_area_presentational_hints(element: Element<'_>, hints: &mut Presentation
     // the element's 'white-space' property to 'pre'.
     if attribute(element, "wrap").is_some_and(|wrap| equals_ignoring_case(wrap.units(), "off")) {
         let pre = b"pre".map(u16::from);
-        let value = parse_attribute_as_css_value(in_quirks_mode(element), property_id::WHITE_SPACE, &pre)
+        let value = parse_attribute_as_css_value(in_quirks_mode(element), false, property_id::WHITE_SPACE, &pre)
             .expect("pre is a valid white-space value");
         hints.set(property_id::WHITE_SPACE, value);
     }
@@ -814,7 +817,7 @@ fn legacy_color_hint(hints: &mut PresentationalHints, value: Utf16StringUnits<'_
 
 /// Sets `property` to the value of the property that `value` parses as, if it parses as one.
 fn css_value_hint(element: Element<'_>, hints: &mut PresentationalHints, value: Utf16StringUnits<'_>, property: u16) {
-    if let Some(parsed) = parse_attribute_as_css_value(in_quirks_mode(element), property, &code_units(value)) {
+    if let Some(parsed) = parse_attribute_as_css_value(in_quirks_mode(element), false, property, &code_units(value)) {
         hints.set(property, parsed);
     }
 }

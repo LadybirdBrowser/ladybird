@@ -736,6 +736,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::MathMLMiElement, mathml::MI),
     (NodeClassId::MathMLMspaceElement, mathml::MSPACE),
     (NodeClassId::SVGElement, ElementSteps::box_kind(ElementBoxKind::NoBox)),
+    (NodeClassId::SVGAnimateElement, SVG_ANIMATION_ELEMENT),
+    (NodeClassId::SVGAnimateMotionElement, SVG_ANIMATION_ELEMENT),
+    (NodeClassId::SVGSetElement, SVG_ANIMATION_ELEMENT),
     (
         NodeClassId::SVGAElement,
         ElementSteps::NONE.with_activation_behavior(hyperlink::activation_behavior),
@@ -755,7 +758,10 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     ),
     (
         NodeClassId::SVGSVGElement,
-        ElementSteps::box_kind(ElementBoxKind::SvgSvg),
+        ElementSteps::box_kind(ElementBoxKind::SvgSvg)
+            .with_insertion_steps(svg::animation::svg_insertion_steps)
+            .with_moving_steps(svg::animation::svg_moving_steps)
+            .with_adopting_steps(svg::animation::svg_adopting_steps),
     ),
     (
         NodeClassId::SVGSwitchElement,
@@ -782,11 +788,25 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         ElementSteps::box_kind(ElementBoxKind::SvgGraphics),
     ),
     (
+        NodeClassId::SVGMPathElement,
+        ElementSteps::box_kind(ElementBoxKind::NoBox)
+            .with_insertion_steps(svg::animation::mpath_insertion_steps)
+            .with_removing_steps(svg::animation::mpath_removing_steps)
+            .with_moving_steps(svg::animation::mpath_moving_steps)
+            .with_attribute_change_steps(svg::animation::mpath_attribute_change_steps),
+    ),
+    (
         NodeClassId::SVGTitleElement,
         ElementSteps::box_kind(ElementBoxKind::NoBox)
             .with_children_changed_steps(title::svg_title_children_changed_steps),
     ),
 ];
+
+const SVG_ANIMATION_ELEMENT: ElementSteps = ElementSteps::box_kind(ElementBoxKind::NoBox)
+    .with_insertion_steps(svg::animation::animation_insertion_steps)
+    .with_removing_steps(svg::animation::animation_removing_steps)
+    .with_moving_steps(svg::animation::animation_moving_steps)
+    .with_attribute_change_steps(svg::animation::animation_attribute_change_steps);
 
 static ELEMENT_STEPS: [ElementSteps; NODE_CLASS_ID_COUNT] = ELEMENT_STEPS_BY_CLASS;
 
@@ -893,9 +913,17 @@ fn element_steps(class: NodeClassId) -> &'static ElementSteps {
 /// run, and that the C++ class of each class with forwarded steps in Rust forwards to them, and to no others.
 pub(super) fn verify_class_steps() {
     for index in 0..NODE_CLASS_ID_COUNT {
-        let cxx_steps = NodeClassId::from_index(index).cxx_steps();
+        let class = NodeClassId::from_index(index);
+        // NB: Every SVG element has the attribute change steps of SVG::SVGElement in C++, which run before those that
+        //     Rust has for its class.
+        let shared_cxx_steps = if class.is_a(NodeClassId::SVGElement) {
+            NODE_CLASS_HAS_ATTRIBUTE_CHANGE_STEPS
+        } else {
+            0
+        };
+        let cxx_steps = class.cxx_steps();
         assert!(
-            cxx_steps & RUST_CLASS_STEPS[index] == 0,
+            cxx_steps & RUST_CLASS_STEPS[index] & !shared_cxx_steps == 0,
             "a class has a step both in Rust and in C++"
         );
         assert!(

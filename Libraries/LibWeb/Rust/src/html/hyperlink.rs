@@ -248,7 +248,7 @@ fn as_element<'a>(main_thread: &'a MainThread<'_>, element: NodeRef) -> Element<
 }
 
 /// The value of the xlink:href attribute of `element`, its href attribute in the XLink namespace.
-fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
+pub(crate) fn xlink_href_value(element: Element<'_>) -> Option<&StringField> {
     element
         .attributes()
         .iter()

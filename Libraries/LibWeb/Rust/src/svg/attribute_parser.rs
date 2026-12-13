@@ -6,7 +6,6 @@
 
 use super::parser::{Input, Parser};
 use crate::css::ffi_support::FfiUtf16View;
-use core::ffi::c_void;
 use libgfx_rust::{AffineTransform, multiply_affine};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -436,29 +435,6 @@ pub fn parse_svg_integer(input: &[u16]) -> Option<i32> {
     parse_integer(Input::Utf16(input))
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_number(input: FfiUtf16View<'_>, value: &mut f32) -> bool {
-    let Some(parsed_value) = with_input(input, parse_number).flatten() else {
-        return false;
-    };
-    *value = parsed_value;
-    true
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_number_percentage(
-    input: FfiUtf16View<'_>,
-    value: &mut f32,
-    is_percentage: &mut bool,
-) -> bool {
-    let Some(parsed_value) = with_input(input, parse_number_percentage).flatten() else {
-        return false;
-    };
-    *value = parsed_value.value;
-    *is_percentage = parsed_value.is_percentage;
-    true
-}
-
 /// Writes the matrix that the transform list of a ‘transform’ value gives into `matrix`, and returns whether the value
 /// is a valid transform list.
 #[unsafe(no_mangle)]
@@ -532,18 +508,6 @@ pub fn parse_svg_transform(input: ak::Utf16StringUnits<'_>) -> Option<Vec<(u8, [
             .map(|transform| (transform.kind, transform.values))
             .collect()
     })
-}
-
-/// # Safety
-/// `context` must be valid for `set_values`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_parse_svg_table_values(
-    input: FfiUtf16View<'_>,
-    context: *mut c_void,
-    set_values: unsafe extern "C" fn(*mut c_void, *const f32, usize),
-) {
-    let values = with_input(input, parse_table_values).unwrap_or_default();
-    unsafe { set_values(context, values.as_ptr(), values.len()) };
 }
 
 fn trim_ascii_whitespace(mut units: &[u16]) -> &[u16] {
@@ -640,13 +604,9 @@ pub extern "C" fn rust_parse_svg_view_specification(
     true
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_parse_svg_clock_value_in_milliseconds(input: FfiUtf16View<'_>, value: &mut f64) -> bool {
-    let Some(parsed_value) = with_input(input, parse_clock_value_in_milliseconds).flatten() else {
-        return false;
-    };
-    *value = parsed_value;
-    true
+/// The length of a <clock-value> in milliseconds, as SVG parses it.
+pub(crate) fn parse_svg_clock_value_in_milliseconds(input: ak::Utf16StringUnits<'_>) -> Option<f64> {
+    parse_clock_value_in_milliseconds(units_input(input))
 }
 
 #[cfg(test)]

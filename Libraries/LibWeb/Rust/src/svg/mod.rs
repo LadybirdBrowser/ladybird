@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+pub mod animation;
 mod attribute_parser;
 pub(crate) mod box_kinds;
 pub(crate) mod conditional_processing;

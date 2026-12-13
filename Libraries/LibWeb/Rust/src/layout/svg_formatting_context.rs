@@ -1762,17 +1762,9 @@ pub struct FfiPathVertex {
     pub direction: FfiFloatPoint,
 }
 
-/// Calls `push` once with the vertices of polylines through `path`, as close to its curves as its length is measured.
-///
-/// # Safety
-/// `context` must be valid for `push` for the duration of this call.
-unsafe fn push_path_vertices(
-    path: &libgfx_rust::path::Path,
-    context: *mut c_void,
-    push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
-) {
-    let vertices: Vec<FfiPathVertex> = path
-        .vertices()
+/// The vertices of polylines through `path`, as close to its curves as its length is measured.
+pub(crate) fn path_vertices(path: &libgfx_rust::path::Path) -> Vec<FfiPathVertex> {
+    path.vertices()
         .into_iter()
         .map(|vertex| FfiPathVertex {
             point: FfiFloatPoint {
@@ -1785,9 +1777,7 @@ unsafe fn push_path_vertices(
                 y: vertex.direction.y,
             },
         })
-        .collect();
-    // SAFETY: Guaranteed by the caller.
-    unsafe { push(context, vertices.as_ptr(), vertices.len()) };
+        .collect()
 }
 
 /// Whether the point is inside the geometry of a shape element, as the winding rule its `fill-rule` names counts it.
@@ -1843,8 +1833,7 @@ pub unsafe extern "C" fn svg_geometry_element_point_at_length(
     true
 }
 
-/// Calls `push` once with the vertices of polylines through the geometry of a shape element (see
-/// [`push_path_vertices`]).
+/// Calls `push` once with the vertices of polylines through the geometry of a shape element (see [`path_vertices`]).
 ///
 /// # Safety
 /// As for [`FfiSvgGeometryElementShape::measure`]. `context` must be valid for `push` for the duration of this call.
@@ -1855,21 +1844,12 @@ pub unsafe extern "C" fn svg_geometry_element_vertices(
     push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
 ) {
     // SAFETY: Guaranteed by the caller.
-    unsafe { shape.measure(|path, _, _| push_path_vertices(path, context, push)) }
-}
-
-/// Calls `push` once with the vertices of polylines through the path that `path` draws (see [`push_path_vertices`]).
-///
-/// # Safety
-/// `context` must be valid for `push` for the duration of this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn svg_path_data_vertices(
-    path: &crate::svg::ParsedPath,
-    context: *mut c_void,
-    push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { push_path_vertices(&path.to_gfx_path(), context, push) }
+    unsafe {
+        shape.measure(|path, _, _| {
+            let vertices = path_vertices(path);
+            push(context, vertices.as_ptr(), vertices.len());
+        });
+    }
 }
 
 /// Whether the point is inside the area that stroking the geometry of a shape element covers, with the stroke drawn

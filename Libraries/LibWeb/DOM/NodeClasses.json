@@ -102,9 +102,9 @@
                 },
                 "SVG::SVGElement": {
                     "SVG::SVGAnimationElement": {
-                        "SVG::SVGAnimateElement": {},
-                        "SVG::SVGAnimateMotionElement": {},
-                        "SVG::SVGSetElement": {}
+                        "SVG::SVGAnimateElement": ["shell", "insertion steps", "removing steps", "moving steps"],
+                        "SVG::SVGAnimateMotionElement": ["shell", "insertion steps", "removing steps", "moving steps"],
+                        "SVG::SVGSetElement": ["shell", "insertion steps", "removing steps", "moving steps"]
                     },
                     "SVG::SVGComponentTransferFunctionElement": {
                         "SVG::SVGFEFuncAElement": "shell",
@@ -168,7 +168,7 @@
                         "SVG::SVGUseElement": {},
                         "SVG::SVGViewElement": {}
                     },
-                    "SVG::SVGMPathElement": {},
+                    "SVG::SVGMPathElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                     "SVG::SVGMarkerElement": "shell",
                     "SVG::SVGMetadataElement": "shell",
                     "SVG::SVGPatternElement": {},

@@ -3016,12 +3016,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut svg_config = base_config.clone();
     svg_config.namespaces = Some(vec!["Web".to_string(), "SVG".to_string(), "RustFFI".to_string()]);
     svg_config.export.include = vec!["FfiUtf16View".to_string(), "FfiSvgTransformMatrix".to_string()];
-    // A parsed path is opaque to C++, which holds it by pointer.
-    svg_config
-        .export
-        .rename
-        .insert("ParsedPath".to_string(), "void".to_string());
-    svg_config.export.exclude.push("ParsedPath".to_string());
 
     generate_ffi_header_strict(
         svg_config,
@@ -4158,6 +4152,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "rust_calc_root_from_calculated".to_string(),
         "rust_calc_external_resolutions".to_string(),
         "rust_calc_external_resolutions_release".to_string(),
+        "web_animation_effect_set_target".to_string(),
     ];
     expose_css_pixel_types_as_web_types(&mut layout_config);
     expose_shared_abi_types_as_cpp_types(&mut layout_config);
@@ -4197,13 +4192,9 @@ fn main() -> Result<(), Box<dyn Error>> {
         "TimelineCell".to_string(),
         "Web::Animations::RustFFI::TimelineCell".to_string(),
     );
-    // A compositor animation effect state is opaque to C++, which holds it by pointer, and so are the paint server an
-    // SVG paint resource callback fills and a parsed SVG path.
-    for name in [
-        "CompositorAnimationEffectState",
-        "PublishedSvgPaintServer",
-        "ParsedPath",
-    ] {
+    // A compositor animation effect state is opaque to C++, which holds it by pointer, and so is the paint server an
+    // SVG paint resource callback fills.
+    for name in ["CompositorAnimationEffectState", "PublishedSvgPaintServer"] {
         layout_config.export.rename.insert(name.to_string(), "void".to_string());
         layout_config.export.exclude.push(name.to_string());
     }
@@ -4304,6 +4295,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/painting/rasterize.rs"),
             manifest_dir.join("src/svg/filter.rs"),
             manifest_dir.join("src/svg/geometry.rs"),
+            manifest_dir.join("src/svg/animation.rs"),
             manifest_dir.join("src/dom/svg_graphics_element.rs"),
             manifest_dir.join("src/svg/paint_servers.rs"),
             manifest_dir.join("src/svg/resources.rs"),

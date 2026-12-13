@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg>
+    <rect width="10" height="10">
+        <animate id="first" attributeName="x" from="0" to="10" begin="0s" dur="100s" />
+        <animate id="second" attributeName="y" from="0" to="10" begin="0s" dur="100s" />
+    </rect>
+</svg>
+<script>
+    asyncTest(done => {
+        const first = document.getElementById("first");
+        const second = document.getElementById("second");
+        const otherDocument = document.implementation.createHTMLDocument();
+        first.addEventListener("beginEvent", () => {
+            otherDocument.body.appendChild(second);
+            requestAnimationFrame(() => requestAnimationFrame(done));
+        });
+        second.addEventListener("beginEvent", event => {
+            println(`second's beginEvent view is null: ${event.view === null}`);
+        });
+    });
+</script>

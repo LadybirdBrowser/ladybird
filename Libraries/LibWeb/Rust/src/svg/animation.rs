@@ -1,0 +1,1766 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The animation elements of SVG, the timelines of SVG document fragments, and the time events of the animations.
+//! https://svgwg.org/specs/animations/
+
+use core::cell::{Cell, OnceCell, RefCell};
+use core::ffi::c_void;
+use core::ptr::NonNull;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use ak::Utf16StringUnits;
+use libcompositing_rust::easing::Easing;
+use libgc_api::Trace;
+use libwebcommon_rust::infra::strings::strip_leading_and_trailing_ascii_whitespace;
+
+use super::attribute_parser::{
+    parse_svg_clock_value_in_milliseconds, parse_svg_number, parse_svg_number_percentage, parse_svg_table_values,
+    parse_svg_transform_matrix,
+};
+use super::path_parser::parse_utf16_path;
+use super::style_references::decode_fragment_identifier;
+use crate::animations::animation::{AnimationHandle, AnimationKind, SmilHolder};
+use crate::animations::bindings_api::parse_easing_function;
+use crate::animations::easing::CompactEasing;
+use crate::animations::effect::{AnimationEffectCell, EffectHandle};
+use crate::animations::ffi::{FfiHostEffect, run_procedure};
+use crate::animations::keyframes::{
+    CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, is_animatable_property, key_of_offset,
+};
+use crate::animations::pending_animation_events::TimeEventType;
+use crate::animations::procedures::Invalidate;
+use crate::animations::timeline_host::default_document_timeline;
+use crate::animations::timing::{FillMode, PlaybackDirection, SpecifiedEffectTiming, SpecifiedIterationDuration};
+use crate::css::calc::ANGLE_UNIT_NAMES;
+use crate::css::parser::positions_shapes_parser::path_value;
+use crate::css::parser::value_parser::parse_attribute_as_css_value;
+use crate::css::property_metadata::{property_id, property_id_from_name};
+use crate::css::retained_fly_string::RetainedUtf16FlyString;
+use crate::css::style_compute::{LENGTH_UNIT_CANONICAL_PX_RATIOS, px_length_unit};
+use crate::css::style_value::{
+    RetainedStyleValueData, RetainedStyleValueDataList, StyleValueBox, StyleValueData, TransformationPayload,
+};
+use crate::css::style_value_arc::StyleValueArc;
+use crate::css::transform_functions::transform_function;
+use crate::dom::bindings::{cell_of, main_thread_and_node as bindings_main_thread_and_node, node};
+use crate::dom::element::as_element;
+use crate::dom::hooks::{self, FormStep, IsSubtreeRoot};
+use crate::dom::id_map::get_an_element_by_id;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodePointer;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
+use crate::dom::rare_extras::{ensure_rare_extras, rare_extras};
+use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::strings::{BorrowedString, units_equal_ascii};
+use crate::dom::svg_graphics_element::{outermost_svg_element, owner_svg_element};
+use crate::html::hyperlink::xlink_href_value;
+use crate::html::microsyntaxes::code_units;
+use crate::html::presentational_hints::{attribute, attribute_in_no_namespace, in_quirks_mode};
+use crate::layout::svg_formatting_context::{FfiPathVertex, path_vertices};
+use crate::stage::{MainThread, OnMainThread};
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
+    safe fn web_animation_perform_host_effect(effect: &FfiHostEffect);
+    #[expect(improper_ctypes, reason = "C++ holds the cells of the records opaque, by pointer")]
+    fn web_animation_effect_set_target(effect: &AnimationEffectCell, element: &NodeCell, update: bool);
+    fn web_svg_geometry_element_equivalent_path_vertices(
+        element: NonNull<NodeCell>,
+        context: *mut c_void,
+        push: unsafe extern "C" fn(*mut c_void, *const FfiPathVertex, usize),
+    );
+}
+
+/// The field of the rarer extras of a node that holds the state of an animation element, the timeline of an outermost
+/// svg element, or what a document does for them.
+#[derive(Default)]
+pub(crate) struct SmilField(OnceCell<Box<Smil>>);
+
+enum Smil {
+    AnimationElement(AnimationElementState),
+    Svg(RefCell<Option<Rc<TimeContainer>>>),
+    Document(DocumentState),
+}
+
+#[derive(Default)]
+struct AnimationElementState {
+    // NB: The animation of the element, which the element holds until it lets go of it, and the time container of the
+    //     timeline it plays on.
+    animation: RefCell<Option<(AnimationHandle, Rc<TimeContainer>)>>,
+    // NB: The latest instance times that the DOM methods created, in milliseconds on the timeline of the SVG document
+    //     fragment.
+    begin_instance_time_from_dom: Cell<Option<f64>>,
+    end_instance_time_from_dom: Cell<Option<f64>>,
+    // NB: What the time events that were last queued said about the interval, and when they were queued.
+    time_events_reported_active: Cell<bool>,
+    time_events_begin_time: Cell<Option<f64>>,
+    time_events_iteration: Cell<f64>,
+    time_events_last_checked_time: Cell<Option<f64>>,
+    referenced_motion_path_vertices: RefCell<Option<Vec<FfiPathVertex>>>,
+}
+
+impl Drop for AnimationElementState {
+    fn drop(&mut self) {
+        if let Some((animation, time_container)) = self.animation.get_mut().take() {
+            time_container.remove_animation(&animation);
+            animation.note_smil_holder(SmilHolder::AnimationElement, false);
+        }
+    }
+}
+
+#[derive(Default)]
+struct DocumentState {
+    time_containers_to_begin: RefCell<Vec<Rc<TimeContainer>>>,
+    animate_motion_elements_to_update: RefCell<Vec<NodePointer>>,
+}
+
+// SAFETY: Visits the cells of the animation in place, and the nodes by value, in memory that the node owns, which
+//         nothing frees or moves but the destruction of its rare data.
+unsafe impl Trace for SmilField {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        match self.0.get().map(|smil| &**smil) {
+            Some(Smil::AnimationElement(state)) => {
+                if let Some((animation, _)) = &*state.animation.borrow() {
+                    // SAFETY: The host cells of the animation of an animation element are elements.
+                    animation.for_each_host_cell(|cell, _| {
+                        visitor.visit(unsafe { NodeRef::from_cell_unchecked(cell.cast()) });
+                    });
+                }
+            }
+            Some(Smil::Document(state)) => {
+                for &element in state.animate_motion_elements_to_update.borrow().iter() {
+                    // SAFETY: The list keeps the element alive.
+                    visitor.visit(unsafe { NodeRef::from_pointer(element) });
+                }
+            }
+            Some(Smil::Svg(_)) | None => {}
+        }
+    }
+}
+
+fn smil<'a>(node: NodeRef) -> Option<&'a Smil> {
+    rare_extras(node)?.rarer()?.smil.0.get().map(|smil| &**smil)
+}
+
+fn ensure_smil<'a>(main_thread: &mut MainThread<'_>, node: NodeRef, create: impl FnOnce() -> Smil) -> &'a Smil {
+    ensure_rare_extras(main_thread, node)
+        .ensure_rarer()
+        .smil
+        .0
+        .get_or_init(|| Box::new(create()))
+}
+
+fn element_state<'a>(element: NodeRef) -> Option<&'a AnimationElementState> {
+    match smil(element)? {
+        Smil::AnimationElement(state) => Some(state),
+        _ => None,
+    }
+}
+
+fn ensure_element_state<'a>(main_thread: &mut MainThread<'_>, element: NodeRef) -> &'a AnimationElementState {
+    let Smil::AnimationElement(state) = ensure_smil(main_thread, element, || {
+        Smil::AnimationElement(AnimationElementState::default())
+    }) else {
+        unreachable!("an animation element keeps the state of one");
+    };
+    state
+}
+
+fn ensure_document_state<'a>(main_thread: &mut MainThread<'_>, document: NodeRef) -> &'a DocumentState {
+    let Smil::Document(state) = ensure_smil(main_thread, document, || Smil::Document(DocumentState::default())) else {
+        unreachable!("a document keeps the state of one");
+    };
+    state
+}
+
+fn svg_time_container(svg: NodeRef) -> Option<Rc<TimeContainer>> {
+    match smil(svg)? {
+        Smil::Svg(time_container) => time_container.borrow().clone(),
+        _ => None,
+    }
+}
+
+fn host_document(node: NodeRef) -> NonNull<c_void> {
+    NonNull::from(node.document().cell()).cast()
+}
+
+// https://svgwg.org/specs/animations/#SVGElementTimelinebeginAttribute
+// The outermost svg element of an SVG document fragment defines a timeline. Absolute times used by animation elements
+// in an SVG document fragment are relative to the document fragment's timeline.
+// NB: The animations of the timeline play on the document timeline, with their current time kept equal to the
+//     timeline's: while the timeline runs, they start at the time on the document timeline at which its current time
+//     is zero, and while it is paused, they are held at the time it was paused at. Until the timeline begins, they
+//     stay idle.
+#[derive(Default)]
+struct TimeContainer {
+    animations: RefCell<Vec<AnimationHandle>>,
+    has_begun: Cell<bool>,
+    is_paused: Cell<bool>,
+    time_to_seek_to_once_begun: Cell<Option<f64>>,
+    paused_time: Cell<f64>,
+    zero_time: Cell<f64>,
+}
+
+impl TimeContainer {
+    fn document_timeline_time(node: NodeRef) -> f64 {
+        default_document_timeline(host_document(node))
+            .current_time()
+            .map_or(0.0, |time| time.value)
+    }
+
+    // https://svgwg.org/specs/animations/#SVGElementTimelinebeginAttribute
+    fn begin(&self, document: NodeRef) {
+        // 'loadend'
+        //     The document fragment's timeline starts the moment the load event for the outermost svg element is
+        //     triggered.
+        // NB: The caller decides when that moment is.
+        assert!(!self.has_begun.replace(true), "a timeline begins once");
+
+        // NB: Seek to the time that setCurrentTime() recorded before the timeline began, if any.
+        let time = self.time_to_seek_to_once_begun.take().unwrap_or(0.0);
+        if self.is_paused.get() {
+            self.paused_time.set(time);
+        } else {
+            self.zero_time.set(Self::document_timeline_time(document) - time);
+        }
+        self.synchronize_animations();
+    }
+
+    // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
+    fn pause(&self, node: NodeRef) {
+        // The pauseAnimations and unpauseAnimations methods are used to pause and unpause all of the animations within
+        // the SVG document fragment.
+        if self.is_paused.get() {
+            return;
+        }
+        if self.has_begun.get() {
+            self.paused_time.set(self.current_time_in_milliseconds(node));
+        }
+        self.is_paused.set(true);
+        self.synchronize_animations();
+    }
+
+    // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
+    fn unpause(&self, node: NodeRef) {
+        // The pauseAnimations and unpauseAnimations methods are used to pause and unpause all of the animations within
+        // the SVG document fragment.
+        if !self.is_paused.replace(false) {
+            return;
+        }
+        if self.has_begun.get() {
+            self.zero_time
+                .set(Self::document_timeline_time(node) - self.paused_time.get());
+        }
+        self.synchronize_animations();
+    }
+
+    // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
+    fn current_time_in_milliseconds(&self, node: NodeRef) -> f64 {
+        // Return the current time in seconds relative to the start time of the timeline.
+        // NB: This returns it in milliseconds, the unit of the document timeline.
+        debug_assert!(self.has_begun.get());
+        if self.is_paused.get() {
+            return self.paused_time.get();
+        }
+        Self::document_timeline_time(node) - self.zero_time.get()
+    }
+
+    // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
+    fn seek_to_time_in_milliseconds(&self, node: NodeRef, time: f64) {
+        // If the timeline for the current SVG document fragment has begun, then the timeline's current time (in seconds,
+        // relative to the start time of the timeline) is set to seconds.
+        // NB: Like other engines, clamp a negative time to the start of the timeline, as SVG Tiny 1.2 does.
+        let time = time.max(0.0);
+        if self.is_paused.get() {
+            self.paused_time.set(time);
+        } else {
+            self.zero_time.set(Self::document_timeline_time(node) - time);
+        }
+        self.synchronize_animations();
+    }
+
+    fn add_animation(&self, animation: AnimationHandle) {
+        self.animations.borrow_mut().push(animation.clone());
+        self.synchronize_animation(&animation);
+    }
+
+    fn remove_animation(&self, animation: &AnimationHandle) {
+        let mut animations = self.animations.borrow_mut();
+        if let Some(index) = animations.iter().position(|entry| entry.ptr_eq(animation)) {
+            animations.remove(index);
+        }
+    }
+
+    fn synchronize_animations(&self) {
+        let animations = self.animations.borrow().clone();
+        for animation in &animations {
+            self.synchronize_animation(animation);
+        }
+    }
+
+    fn synchronize_animation(&self, animation: &AnimationHandle) {
+        if !self.has_begun.get() {
+            return;
+        }
+        run_procedure(animation, web_animation_perform_host_effect, |procedures| {
+            procedures.synchronize_with_smil_time_container(
+                self.zero_time.get(),
+                self.is_paused.get().then_some(self.paused_time.get()),
+            );
+        });
+    }
+}
+
+fn begin_time_container_once_loaded(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    time_container: Rc<TimeContainer>,
+) {
+    // AD-HOC: The timeline of an SVG document fragment should begin when the load event for its outermost svg element
+    //         is triggered. Begin it once the document has completely loaded instead, which comes after that event,
+    //         or right away for a fragment that is inserted after that.
+    if hooks::form_step(main_thread, document, FormStep::IsCompletelyLoaded, None, false) {
+        time_container.begin(document);
+        return;
+    }
+    ensure_document_state(main_thread, document)
+        .time_containers_to_begin
+        .borrow_mut()
+        .push(time_container);
+}
+
+fn create_time_container_if_outermost(main_thread: &mut MainThread<'_>, svg: NodeRef) {
+    // The outermost svg element of an SVG document fragment defines its timeline, which it keeps when it is removed or
+    // moved and inserted again. The animations inside it update after it, as it comes first in tree order.
+    if svg_time_container(svg).is_some() || !svg.is_connected() || owner_svg_element(svg).is_some() {
+        return;
+    }
+    let time_container = Rc::new(TimeContainer::default());
+    let Smil::Svg(slot) = ensure_smil(main_thread, svg, || Smil::Svg(RefCell::default())) else {
+        unreachable!("an svg element keeps the timeline of one");
+    };
+    *slot.borrow_mut() = Some(time_container.clone());
+    begin_time_container_once_loaded(main_thread, svg.document(), time_container);
+}
+
+/// The insertion and moving steps of an svg element.
+pub(crate) fn svg_insertion_steps(main_thread: &mut MainThread<'_>, svg: NodeRef) {
+    create_time_container_if_outermost(main_thread, svg);
+}
+
+pub(crate) fn svg_moving_steps(main_thread: &mut MainThread<'_>, svg: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+    create_time_container_if_outermost(main_thread, svg);
+}
+
+/// The adopting steps of an svg element.
+pub(crate) fn svg_adopting_steps(_: &mut MainThread<'_>, svg: NodeRef, _: NodeRef) {
+    // A time container follows the document timeline of the document it was created for, so an adopted svg element
+    // creates a new one once it is inserted.
+    if let Some(Smil::Svg(time_container)) = smil(svg) {
+        time_container.take();
+    }
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
+pub fn pause_animations(cx: impl OnMainThread, svg: &NodeCell) {
+    let svg = node(cx, svg);
+    // When pauseAnimations() is called, the following steps are run:
+    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
+    if owner_svg_element(svg).is_some() {
+        return;
+    }
+
+    // 2. Pause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
+    // NB: An svg element that has never been connected has no timeline.
+    if let Some(time_container) = svg_time_container(svg) {
+        time_container.pause(svg);
+    }
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
+pub fn unpause_animations(cx: impl OnMainThread, svg: &NodeCell) {
+    let svg = node(cx, svg);
+    // When unpauseAnimations() is called, the following steps are run:
+    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
+    if owner_svg_element(svg).is_some() {
+        return;
+    }
+
+    // 2. Unpause the timeline that controls SVG animations for the SVG document fragment that the ‘svg’ element is in.
+    if let Some(time_container) = svg_time_container(svg) {
+        time_container.unpause(svg);
+    }
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__animationsPaused
+pub fn animations_paused(cx: impl OnMainThread, svg: &NodeCell) -> bool {
+    let svg = node(cx, svg);
+    // When animationsPaused() is called, true is returned if the timeline that controls SVG animations for the SVG
+    // document fragment that the ‘svg’ element in has been paused by pauseAnimations; otherwise, false is returned.
+    time_container(svg).is_some_and(|time_container| time_container.is_paused.get())
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
+pub fn svg_current_time(cx: impl OnMainThread, svg: &NodeCell) -> f32 {
+    let svg = node(cx, svg);
+    // When getCurrentTime() is called, the following steps are run:
+    // 1. If the timeline for the current SVG document fragment has not yet begun, then return 0.
+    // 2. Otherwise, the timeline for the current SVG document fragment has begun. Return the current time in seconds
+    //    relative to the start time of the timeline.
+    seconds_since_begin(svg)
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
+pub fn set_current_time(cx: impl OnMainThread, svg: &NodeCell, seconds: f32) {
+    let svg = node(cx, svg);
+    // When setCurrentTime(seconds) is called, the following steps are run:
+    // 1. If the current ‘svg’ element is not the outermost svg element, then return.
+    let Some(time_container) = owner_svg_element(svg)
+        .is_none()
+        .then(|| svg_time_container(svg))
+        .flatten()
+    else {
+        return;
+    };
+
+    // 2. If the timeline for the current SVG document fragment has begun, then the timeline's current time (in seconds,
+    //    relative to the start time of the timeline) is set to seconds.
+    let milliseconds = f64::from(seconds) * 1000.0;
+    if time_container.has_begun.get() {
+        time_container.seek_to_time_in_milliseconds(svg, milliseconds);
+        return;
+    }
+
+    // 3. Otherwise, the timeline has not begun. seconds is recorded on the current SVG document fragment as the time to
+    //    be seeked to once the timeline has begun. If multiple calls to setCurrentTime are made before the timeline has
+    //    begun, the most recent call's time will be used to seek the timeline once it begins.
+    time_container
+        .time_to_seek_to_once_begun
+        .set(Some(milliseconds.max(0.0)));
+}
+
+/// The time container of the timeline of the SVG document fragment that `element` is in, if it has one.
+fn time_container(element: NodeRef) -> Option<Rc<TimeContainer>> {
+    svg_time_container(outermost_svg_element(element)?)
+}
+
+/// The current time of the timeline of the SVG document fragment that `element` is in, in seconds, or 0 until it has
+/// begun.
+fn seconds_since_begin(element: NodeRef) -> f32 {
+    (current_presentation_time(element) / 1000.0) as f32
+}
+
+fn current_presentation_time(element: NodeRef) -> f64 {
+    // NB: Like SVGSVGElement.getCurrentTime(), the time is 0 until the timeline has begun.
+    time_container(element)
+        .filter(|time_container| time_container.has_begun.get())
+        .map_or(0.0, |time_container| {
+            time_container.current_time_in_milliseconds(element)
+        })
+}
+
+fn attribute_value<'a>(main_thread: &'a MainThread<'_>, element: NodeRef, name: &str) -> Option<Utf16StringUnits<'a>> {
+    attribute(as_element(main_thread, element), name).map(|value| value.units())
+}
+
+fn attribute_is(main_thread: &MainThread<'_>, element: NodeRef, name: &str, value: &str) -> bool {
+    attribute_value(main_thread, element, name).is_some_and(|units| units_equal_ascii(units, value))
+}
+
+/// The insertion, removing and moving steps of an animation element.
+pub(crate) fn animation_insertion_steps(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    update_animation(main_thread, element);
+}
+
+pub(crate) fn animation_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    _: IsSubtreeRoot,
+    _: NodeRef,
+    _: NodeRef,
+) {
+    update_animation(main_thread, element);
+}
+
+pub(crate) fn animation_moving_steps(main_thread: &mut MainThread<'_>, element: NodeRef, _: IsSubtreeRoot, _: NodeRef) {
+    update_animation(main_thread, element);
+}
+
+/// The attribute change steps of an animation element.
+pub(crate) fn animation_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _: Option<BorrowedString>,
+    _: bool,
+) {
+    if name.namespace().is_some() {
+        return;
+    }
+    let class_names: &[&str] = match element.class_id() {
+        NodeClassId::SVGAnimateElement => &["calcMode", "from", "keySplines", "keyTimes", "to", "values"],
+        NodeClassId::SVGAnimateMotionElement => &["from", "path", "rotate", "to"],
+        NodeClassId::SVGSetElement => &["to"],
+        _ => &[],
+    };
+    let local_name = name.local_name().units();
+    if ["attributeName", "begin", "dur", "fill", "repeatCount"]
+        .iter()
+        .chain(class_names)
+        .any(|name| units_equal_ascii(local_name, name))
+    {
+        update_animation(main_thread, element);
+    }
+}
+
+// https://svgwg.org/specs/animations/#HrefAttribute
+fn target_element(element: NodeRef) -> Option<NodeRef> {
+    // FIXME: A URL reference to the element which is the target of this animation element and which therefore will be
+    //        modified over time.
+    // If the ‘href’ attribute or the deprecated ‘xlink:href’ attribute is not provided, then the target element will
+    // be the immediate parent element of the current animation element.
+    element
+        .parent()
+        .filter(|parent| parent.class_id().is_a(NodeClassId::SVGElement))
+}
+
+/// The targetElement attribute of an animation element.
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, so the caller must root it,
+/// as wrapping it does, before then.
+pub unsafe fn animation_target_element(cx: impl OnMainThread, element: &NodeCell) -> Option<&NodeCell> {
+    target_element(node(cx, element)).map(|target| cell_of(element, target))
+}
+
+// https://svgwg.org/specs/animations/#AttributeNameAttribute
+fn target_property(main_thread: &MainThread<'_>, element: NodeRef) -> Option<u16> {
+    if element.class_id() == NodeClassId::SVGAnimateMotionElement {
+        // https://svgwg.org/specs/animations/#AnimateMotionElementPathAttribute
+        // The effect of a motion path animation is to add a supplemental transformation matrix onto the CTM for the
+        // referenced object which causes a translation along the x- and y-axes of the current user coordinate system by
+        // the computed X and Y values computed over time.
+        // AD-HOC: Animate the translate property instead, which translates the target in the coordinate system of its
+        //         parent, outside of its own transform, like the supplemental transformation matrix does. Unlike that
+        //         matrix, it replaces any translate property of the target.
+        return Some(property_id::TRANSLATE);
+    }
+    let attribute_name = code_units(attribute_value(main_thread, element, "attributeName")?);
+
+    // That is, when determining if ‘attributeName’ corresponds to an attribute name or a CSS property name, the
+    // implementation must first search through the list of CSS properties for a matching property name.
+    // NB: Neither custom properties nor properties that cannot be animated have an animation.
+    let property_id = property_id_from_name(&attribute_name)?;
+    // FIXME: If no matching property is found, the implementation must search for a matching attribute on the target
+    //        element.
+    (property_id != property_id::CUSTOM && is_animatable_property(property_id)).then_some(property_id)
+}
+
+// https://svgwg.org/specs/animations/#DurAttribute
+fn simple_duration(main_thread: &MainThread<'_>, element: NodeRef) -> f64 {
+    // If the animation does not have a ‘dur’ attribute, the simple duration is indefinite.
+    // Clock-value
+    //     Specifies the length of the simple duration in presentation time. Value must be greater than 0.
+    // NB: An "indefinite" value specifies an indefinite simple duration, SVG ignores a "media" value, and SMIL
+    //     Animation ignores a value with any error in its syntax. Each leaves the simple duration indefinite.
+    attribute_value(main_thread, element, "dur")
+        .and_then(parse_svg_clock_value_in_milliseconds)
+        .filter(|duration| *duration > 0.0)
+        .unwrap_or(f64::INFINITY)
+}
+
+// https://svgwg.org/specs/animations/#RepeatCountAttribute
+fn repeat_count(main_thread: &MainThread<'_>, element: NodeRef) -> f64 {
+    // Specifies the number of iterations of the animation function. It can have the following attribute values:
+    let Some(repeat_count) = attribute_value(main_thread, element, "repeatCount") else {
+        return 1.0;
+    };
+
+    // <number>
+    //     This is a (base 10) "floating point" numeric value that specifies the number of iterations. It can include
+    //     partial iterations expressed as fraction values. A fractional value describes a portion of the simple
+    //     duration. Values must be greater than 0.
+    if let Some((count, false)) = parse_svg_number_percentage(repeat_count)
+        && count > 0.0
+        && count.is_finite()
+    {
+        return f64::from(count);
+    }
+
+    // indefinite
+    //     The animation is defined to repeat indefinitely (i.e. until the document ends).
+    if units_equal_ascii(repeat_count, "indefinite") {
+        return f64::INFINITY;
+    }
+
+    // NB: SMIL Animation ignores a value with any error in its syntax, which leaves a single iteration.
+    1.0
+}
+
+// https://svgwg.org/specs/animations/#FillAttribute
+fn fill_mode(main_thread: &MainThread<'_>, element: NodeRef) -> FillMode {
+    // freeze
+    //     The animation effect F(t) is defined to freeze the effect value at the last value of the active duration.
+    if attribute_is(main_thread, element, "fill", "freeze") {
+        return FillMode::Forwards;
+    }
+
+    // remove
+    //     The animation effect is removed (no longer applied) when the active duration of the animation is over.
+    FillMode::None
+}
+
+#[derive(PartialEq)]
+enum Restart {
+    Always,
+    WhenNotActive,
+    Never,
+}
+
+// https://svgwg.org/specs/animations/#RestartAttribute
+fn restart(main_thread: &MainThread<'_>, element: NodeRef) -> Restart {
+    // NB: SMIL Animation ignores a value with any error in its syntax, which leaves the default value of always.
+    if attribute_is(main_thread, element, "restart", "whenNotActive") {
+        return Restart::WhenNotActive;
+    }
+    if attribute_is(main_thread, element, "restart", "never") {
+        return Restart::Never;
+    }
+    Restart::Always
+}
+
+// https://svgwg.org/specs/animations/#BeginValueListSyntax
+fn parse_offset_value_in_milliseconds(value: &[u16]) -> Option<f64> {
+    // offset-value ::= ( S? "+" | "-" S? )? ( Clock-value )
+    let (sign, clock_value) = match value.first() {
+        Some(&sign) if sign == u16::from(b'-') => (-1.0, &value[1..]),
+        Some(&sign) if sign == u16::from(b'+') => (1.0, &value[1..]),
+        _ => (1.0, value),
+    };
+    parse_svg_clock_value_in_milliseconds(Utf16StringUnits::Utf16(clock_value)).map(|clock_value| sign * clock_value)
+}
+
+// https://svgwg.org/specs/animations/#BeginAttribute
+fn begin_time_from_begin_attribute(main_thread: &MainThread<'_>, element: NodeRef) -> Option<f64> {
+    // NB: The initial value is 0s.
+    let Some(begin) = attribute_value(main_thread, element, "begin") else {
+        return Some(0.0);
+    };
+
+    // The attribute value is a semicolon separated list of values.
+    // The interpretation of a list of begin times is detailed in SMIL Animation's section on "Evaluation of begin and
+    // end time lists".
+    // offset-value
+    //     For SVG, the implicit syncbase begin is defined to be relative to the document begin.
+    // "indefinite"
+    //     The begin of the animation will be determined by a "beginElement()" method call or a hyperlink targeted to
+    //     the element.
+    // NB: The current interval begins at the earliest of the offset values, and without any, it has no begin time.
+    // FIXME: Begin a new interval at each of the later offset values.
+    // FIXME: Support the syncbase, event, repeat, accessKey and wallclock-sync values.
+    code_units(begin)
+        .split(|&unit| unit == u16::from(b';'))
+        .filter_map(|item| parse_offset_value_in_milliseconds(strip_leading_and_trailing_ascii_whitespace(item)))
+        .reduce(f64::min)
+}
+
+// https://www.w3.org/TR/smil-animation/#Timing-EvaluationOfBeginEndTimeLists
+fn interval_begin_time(main_thread: &MainThread<'_>, element: NodeRef) -> Option<f64> {
+    // NB: An instance time that a DOM method created replaces the begin times of the begin attribute, as it was only
+    //     kept if it begins the current interval.
+    element_state(element)
+        .and_then(|state| state.begin_instance_time_from_dom.get())
+        .or_else(|| begin_time_from_begin_attribute(main_thread, element))
+}
+
+// https://www.w3.org/TR/smil-animation/#Timing-EvaluationOfBeginEndTimeLists
+fn interval_end_time(main_thread: &MainThread<'_>, element: NodeRef) -> Option<f64> {
+    // NB: An end time before the begin time of the interval does not end it.
+    // FIXME: Support the end attribute.
+    let begin_time = interval_begin_time(main_thread, element)?;
+    let end_time = element_state(element)?.end_instance_time_from_dom.get()?;
+    (end_time >= begin_time).then_some(end_time)
+}
+
+fn is_active_at(main_thread: &MainThread<'_>, element: NodeRef, time: f64) -> bool {
+    let Some(begin_time) = interval_begin_time(main_thread, element).filter(|begin_time| time >= *begin_time) else {
+        return false;
+    };
+    let mut active_end = begin_time + simple_duration(main_thread, element) * repeat_count(main_thread, element);
+    if let Some(end_time) = interval_end_time(main_thread, element) {
+        active_end = active_end.min(end_time);
+    }
+    time < active_end
+}
+
+fn keyframe(offset: f64, declarations: impl IntoIterator<Item = (u16, StyleValueArc)>) -> ProcessedKeyframe {
+    ProcessedKeyframe {
+        key: key_of_offset(offset),
+        composite: CompositeOperationOrAuto::Auto,
+        easing: None,
+        declarations: declarations
+            .into_iter()
+            .map(|(property_id, value)| {
+                (
+                    KeyframeProperty::Id(property_id),
+                    RetainedStyleValueData::from_arc(value),
+                )
+            })
+            .collect(),
+    }
+}
+
+fn easing(text: &str) -> Easing {
+    parse_easing_function(&ak::Utf16String::from_utf8(text))
+        .expect("the easing function parses")
+        .into_parts()
+        .0
+}
+
+fn update_animation(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    let state = ensure_element_state(main_thread, element);
+    let previous = state.animation.borrow_mut().take();
+    if let Some((animation, time_container)) = previous {
+        time_container.remove_animation(&animation);
+        run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+            procedures.cancel(Invalidate::Yes);
+        });
+        animation.note_smil_holder(SmilHolder::AnimationElement, false);
+    }
+
+    if !element.is_connected() {
+        return;
+    }
+    let Some(time_container) = time_container(element) else {
+        return;
+    };
+    let Some(target) = target_element(element) else {
+        return;
+    };
+    let Some(property_id) = target_property(main_thread, element) else {
+        return;
+    };
+    let keyframes = match element.class_id() {
+        NodeClassId::SVGAnimateElement => animate_keyframes(main_thread, element, target, property_id),
+        NodeClassId::SVGAnimateMotionElement => motion_keyframes(main_thread, element, target),
+        NodeClassId::SVGSetElement => set_keyframes(main_thread, element, target, property_id),
+        _ => Vec::new(),
+    };
+    if keyframes.is_empty() {
+        return;
+    }
+    let Some(begin_time) = interval_begin_time(main_thread, element) else {
+        return;
+    };
+
+    // NB: The animation's current time is kept equal to the time of the timeline of the SVG document fragment, so the
+    //     interval begins after a delay of its begin time.
+    // FIXME: Resolve the interval from the other timing attributes.
+    // FIXME: A running animation requests a rendering update on every frame, even when its output cannot change, as
+    //        with an indefinite one. This keeps the rendering loop running for as long as such an animation is active.
+    let mut timing = SpecifiedEffectTiming {
+        start_delay: begin_time,
+        end_delay: 0.0,
+        iteration_duration: SpecifiedIterationDuration {
+            is_auto: false,
+            milliseconds: simple_duration(main_thread, element),
+        },
+        iteration_start: 0.0,
+        iteration_count: repeat_count(main_thread, element),
+        fill_mode: fill_mode(main_thread, element),
+        playback_direction: PlaybackDirection::Normal,
+    };
+    let mut timing_function = None;
+
+    // NB: An end time cuts the active duration short. With an indefinite simple duration, the animation holds the
+    //     value at its start for the active duration that remains.
+    if let Some(end_time) = interval_end_time(main_thread, element) {
+        let active_duration = end_time - begin_time;
+        if timing.iteration_duration.milliseconds.is_infinite() {
+            timing.iteration_duration.milliseconds = active_duration;
+            timing.iteration_count = 1.0;
+            timing_function = parse_easing_function(&ak::Utf16String::from_utf8("linear(0, 0)"));
+        } else {
+            timing.iteration_count = timing
+                .iteration_count
+                .min(active_duration / timing.iteration_duration.milliseconds);
+        }
+    }
+
+    let effect = EffectHandle::new();
+    {
+        let mut record = effect.borrow_mut();
+        record.set_specified_timing(timing);
+        if let Some((easing, serialization)) = timing_function.map(|timing_function| timing_function.into_parts()) {
+            record.set_timing_function(
+                CompactEasing::of(easing),
+                RetainedUtf16FlyString::from_utf16(&serialization.to_utf16()),
+            );
+        }
+        record.normalize_specified_timing(None);
+        record.set_keyframes(Some(Arc::new(KeyframeSet::from_processed_keyframes(keyframes, None))));
+    }
+    // SAFETY: The effect and its target are live.
+    unsafe { web_animation_effect_set_target(&effect, target.cell(), true) };
+    let animation = AnimationHandle::new(AnimationKind::Smil {
+        begin_time,
+        animation_element: NonNull::from(element.cell()).cast(),
+        holders: SmilHolder::AnimationElement as u8,
+    });
+    let timeline = default_document_timeline(host_document(element));
+    run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+        procedures.set_timeline(Some(timeline));
+    });
+    run_procedure(&animation, web_animation_perform_host_effect, |procedures| {
+        procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
+    });
+    *state.animation.borrow_mut() = Some((animation.clone(), time_container.clone()));
+    time_container.add_animation(animation);
+
+    // NB: Time events are raised for intervals that begin from now on.
+    if state.time_events_last_checked_time.get().is_none() {
+        state
+            .time_events_last_checked_time
+            .set(Some(current_presentation_time(element)));
+    }
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getStartTime
+pub fn start_time(cx: impl OnMainThread, element: &NodeCell) -> Option<f32> {
+    let (main_thread, element) = bindings_main_thread_and_node(cx, element);
+    let main_thread = &main_thread;
+    // Returns the begin time, in seconds, for this animation element's current interval, if it exists, regardless of
+    // whether the interval has begun yet. If there is no current interval, then a DOMException with code
+    // INVALID_STATE_ERR is thrown.
+    if !element.is_connected() || time_container(element).is_none() {
+        return None;
+    }
+    interval_begin_time(main_thread, element).map(|begin_time| (begin_time / 1000.0) as f32)
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getCurrentTime
+pub fn current_time(cx: impl OnMainThread, element: &NodeCell) -> f32 {
+    let element = node(cx, element);
+    // Returns the current time in seconds relative to time zero for the given time container.
+    // NB: Like SVGSVGElement.getCurrentTime(), return 0 until the timeline has begun, and for an animation element
+    //     outside of an SVG document fragment.
+    if !element.is_connected() {
+        return 0.0;
+    }
+    seconds_since_begin(element)
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__getSimpleDuration
+pub fn simple_duration_in_seconds(cx: impl OnMainThread, element: &NodeCell) -> Option<f32> {
+    let (main_thread, element) = bindings_main_thread_and_node(cx, element);
+    let main_thread = &main_thread;
+    // Returns the number of seconds for the simple duration for this animation. If the simple duration is undefined
+    // (e.g., the end time is indefinite), then an exception is raised.
+    // NB: The exception is a DOMException with code NOT_SUPPORTED_ERR.
+    let duration = simple_duration(main_thread, element);
+    (!duration.is_infinite()).then_some((duration / 1000.0) as f32)
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__beginElementAt
+pub fn begin_element_at(cx: impl OnMainThread, element: &NodeCell, offset: f32) {
+    let (mut main_thread, element) = bindings_main_thread_and_node(cx, element);
+    let main_thread = &mut main_thread;
+    // NB: An animation element outside of an SVG document fragment has no timeline to create an instance time on.
+    if !element.is_connected() || time_container(element).is_none() {
+        return;
+    }
+
+    // Creates a begin instance time for the current time plus the specified offset. The new instance time is added to
+    // the begin instance times list.
+    // The instance time associated with a beginElementAt() or endElementAt() call is the current presentation time at
+    // the time of the DOM method call, plus or minus the specified offset.
+    let current_time = current_presentation_time(element);
+    let instance_time = current_time + f64::from(offset) * 1000.0;
+
+    // Note that beginElement() is subject to the ‘restart’ attribute in the same manner that event-based begin timing
+    // is.
+    match restart(main_thread, element) {
+        // The animation can be restarted at any time.
+        Restart::Always => {}
+        // The animation can only be restarted when it is not active (i.e. after the active end). Attempts to restart
+        // the animation during its active duration are ignored.
+        Restart::WhenNotActive if is_active_at(main_thread, element, current_time) => return,
+        Restart::WhenNotActive => {}
+        // The element cannot be restarted for the remainder of the current simple duration of the parent time
+        // container.
+        Restart::Never => {
+            if interval_begin_time(main_thread, element).is_some_and(|begin_time| begin_time <= current_time) {
+                return;
+            }
+        }
+    }
+
+    // NB: An instance time that is still to come does not replace the begin of a current interval that begins
+    //     before it, and that has not ended.
+    // FIXME: Begin a new interval at such an instance time once it is reached.
+    if instance_time > current_time
+        && interval_begin_time(main_thread, element).is_some_and(|begin_time| {
+            begin_time <= instance_time
+                && (current_time < begin_time || is_active_at(main_thread, element, current_time))
+        })
+    {
+        return;
+    }
+
+    // NB: The new interval ends only at an end instance time after its begin, so that one created at the same time
+    //     by an earlier endElement() call does not end it at once.
+    let state = ensure_element_state(main_thread, element);
+    state.begin_instance_time_from_dom.set(Some(instance_time));
+    if state
+        .end_instance_time_from_dom
+        .get()
+        .is_some_and(|end_time| end_time <= instance_time)
+    {
+        state.end_instance_time_from_dom.set(None);
+    }
+    update_animation(main_thread, element);
+}
+
+// https://svgwg.org/specs/animations/#__svg__SVGAnimationElement__endElementAt
+pub fn end_element_at(cx: impl OnMainThread, element: &NodeCell, offset: f32) {
+    let (mut main_thread, element) = bindings_main_thread_and_node(cx, element);
+    let main_thread = &mut main_thread;
+    // NB: An animation element outside of an SVG document fragment has no timeline to create an instance time on.
+    if !element.is_connected() || time_container(element).is_none() {
+        return;
+    }
+
+    // Creates a end instance time for the current time plus the specified offset. The new instance time is added to
+    // the end instance times list.
+    // The instance time associated with a beginElementAt() or endElementAt() call is the current presentation time at
+    // the time of the DOM method call, plus or minus the specified offset.
+    let end_time = current_presentation_time(element) + f64::from(offset) * 1000.0;
+    ensure_element_state(main_thread, element)
+        .end_instance_time_from_dom
+        .set(Some(end_time));
+    update_animation(main_thread, element);
+}
+
+/// Calls `queue` with the type and the detail of each time event of the animation element `animation_element`, whose
+/// animation the animation frame moved.
+/// https://svgwg.org/specs/animations/#InterfaceTimeEvent
+///
+/// # Safety
+///
+/// The call must be made from an FFI entry point on the main thread, and the element must be live.
+pub(crate) unsafe fn queue_time_events_if_necessary(
+    animation_element: NonNull<c_void>,
+    mut queue: impl FnMut(&AnimationHandle, TimeEventType, i32),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(animation_element.cast().as_ref()) };
+    let main_thread = &main_thread;
+    // FIXME: Raise time events for an animation element without a target or animated property too.
+    let Some(state) = element_state(element) else {
+        return;
+    };
+    // NB: The events go with the element's current animation, which a restart replaced the visited one with.
+    let Some(animation) = state
+        .animation
+        .borrow()
+        .as_ref()
+        .map(|(animation, _)| animation.clone())
+    else {
+        return;
+    };
+    let mut queue = |time_event_type, detail| queue(&animation, time_event_type, detail);
+    let Some(time_container) =
+        time_container(element).filter(|time_container| element.is_connected() && time_container.has_begun.get())
+    else {
+        return;
+    };
+
+    let current_time = time_container.current_time_in_milliseconds(element);
+    let last_checked_time = state.time_events_last_checked_time.replace(Some(current_time));
+    let begin_time = interval_begin_time(main_thread, element);
+    let is_active = is_active_at(main_thread, element, current_time);
+    let simple_duration = simple_duration(main_thread, element);
+
+    // endEvent
+    //     This event is raised at the active end of the element. Note that this event is not raised at the simple end
+    //     of each repeat.
+    //     Note that if an element is restarted while it is currently playing, the element will raise an end event and
+    //     another begin event, as the element restarts.
+    if state.time_events_reported_active.get() && (!is_active || begin_time != state.time_events_begin_time.get()) {
+        state.time_events_reported_active.set(false);
+        queue(TimeEventType::End, 0);
+    }
+
+    // beginEvent
+    //     This event is raised when the element local timeline begins to play. It will be raised each time the element
+    //     begins the active duration (i.e. when it restarts, but not when it repeats).
+    let iteration = |begin_time: f64| ((current_time - begin_time) / simple_duration).floor();
+    if is_active && !state.time_events_reported_active.get() {
+        state.time_events_reported_active.set(true);
+        state.time_events_begin_time.set(begin_time);
+        state.time_events_iteration.set(if simple_duration.is_infinite() {
+            0.0
+        } else {
+            iteration(begin_time.unwrap_or_default())
+        });
+        queue(TimeEventType::Begin, 0);
+        return;
+    }
+
+    // NB: An interval that began and ended since the time events were last checked raises both events.
+    if !is_active
+        && begin_time != state.time_events_begin_time.get()
+        && let (Some(begin), Some(last_checked_time)) = (begin_time, last_checked_time)
+        && begin >= last_checked_time
+        && begin <= current_time
+    {
+        state.time_events_begin_time.set(begin_time);
+        queue(TimeEventType::Begin, 0);
+        queue(TimeEventType::End, 0);
+        return;
+    }
+
+    // repeatEvent
+    //     This event is raised when an element local timeline repeats. It will be raised each time the element
+    //     repeats, after the first iteration. The event provides a numerical indication of which repeat iteration is
+    //     beginning. The value is a 0-based integer, but the repeat event is not raised for the first iteration and
+    //     so the observed values of the detail attribute will be >= 1.
+    if is_active && !simple_duration.is_infinite() {
+        let iteration = iteration(begin_time.unwrap_or_default());
+        if iteration > state.time_events_iteration.replace(iteration) {
+            queue(TimeEventType::Repeat, iteration.min(f64::from(i32::MAX)) as i32);
+        }
+    }
+}
+
+// https://svgwg.org/specs/animations/#SetElementToAttribute
+fn set_keyframes(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    target: NodeRef,
+    property_id: u16,
+) -> Vec<ProcessedKeyframe> {
+    // Specifies the value for the attribute during the duration of the ‘set’ element. The argument value must match the
+    // attribute type.
+    let Some(value) = attribute_value(main_thread, element, "to")
+        .and_then(|to| parse_presentation_attribute(main_thread, target, property_id, &code_units(to)))
+    else {
+        return Vec::new();
+    };
+
+    // NB: The value holds for the entire duration, so the effect starts and ends on it.
+    vec![
+        keyframe(0.0, [(property_id, value.clone())]),
+        keyframe(1.0, [(property_id, value)]),
+    ]
+}
+
+// NB: The parsing of a presentation attribute that SVG::SVGElement does for its presentation attribute style.
+fn parse_presentation_attribute(
+    main_thread: &MainThread<'_>,
+    target: NodeRef,
+    property_id: u16,
+    value: &[u16],
+) -> Option<StyleValueArc> {
+    if property_id == property_id::D {
+        return parse_utf16_path(value, true)
+            .and_then(|path| path_value(path, 0))
+            .map(StyleValueArc::new);
+    }
+    if property_id == property_id::TRANSFORM {
+        let matrix = parse_svg_transform_matrix(Utf16StringUnits::Utf16(value))?;
+        let parameters = matrix.values.map(|value| StyleValueData::Number {
+            value: f64::from(value),
+        });
+        return Some(StyleValueArc::new(StyleValueData::ValueList {
+            separator: 0,
+            collapsible: true,
+            values: RetainedStyleValueDataList::from_retained_values(vec![RetainedStyleValueData::from_arc(
+                transformation(property_id::TRANSFORM, transform_function::MATRIX, parameters),
+            )]),
+        }));
+    }
+    parse_attribute_as_css_value(
+        in_quirks_mode(as_element(main_thread, target)),
+        true,
+        property_id,
+        value,
+    )
+}
+
+fn transformation(
+    property: u16,
+    transform_function: u8,
+    values: impl IntoIterator<Item = StyleValueData>,
+) -> StyleValueArc {
+    StyleValueArc::new(StyleValueData::Transformation(StyleValueBox::new(
+        TransformationPayload {
+            property,
+            transform_function,
+            values: RetainedStyleValueDataList::from_retained_values(
+                values.into_iter().map(RetainedStyleValueData::from_owned).collect(),
+            ),
+            matrix_values: RetainedStyleValueDataList::from_retained_values(Vec::new()),
+        },
+    )))
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum CalcMode {
+    Discrete,
+    Linear,
+    Paced,
+    Spline,
+}
+
+// https://svgwg.org/specs/animations/#CalcModeAttribute
+fn calc_mode(main_thread: &MainThread<'_>, element: NodeRef) -> CalcMode {
+    // The default mode is 'linear', however if the attribute does not support linear interpolation (e.g. for strings),
+    // the ‘calcMode’ attribute is ignored and discrete interpolation is used.
+    // NB: SMIL Animation ignores a value with any error in its syntax, which leaves the default mode.
+    let Some(calc_mode) = attribute_value(main_thread, element, "calcMode") else {
+        return CalcMode::Linear;
+    };
+    [
+        ("discrete", CalcMode::Discrete),
+        ("paced", CalcMode::Paced),
+        ("spline", CalcMode::Spline),
+    ]
+    .into_iter()
+    .find_map(|(name, mode)| units_equal_ascii(calc_mode, name).then_some(mode))
+    .unwrap_or(CalcMode::Linear)
+}
+
+// NB: The values, keyTimes and keySplines attributes are lists separated by semicolons, which may end in one.
+fn split_semicolon_separated_list(list: &[u16]) -> Vec<&[u16]> {
+    // Let values be a list of strings formed by splitting attribute at each U+003B SEMICOLON character.
+    // Strip any leading and trailing white space characters from each value of values.
+    let mut items: Vec<&[u16]> = list
+        .split(|&unit| unit == u16::from(b';'))
+        .map(strip_leading_and_trailing_ascii_whitespace)
+        .collect();
+
+    // Remove the final value in values if it is the empty string.
+    if items.last().is_some_and(|item| item.is_empty()) {
+        items.pop();
+    }
+    items
+}
+
+// https://svgwg.org/specs/animations/#KeyTimesAttribute
+fn parse_key_times(attribute: &[u16], value_count: usize, calc_mode: CalcMode) -> Option<Vec<f64>> {
+    // For animations specified with a ‘values’ list, the ‘keyTimes’ attribute if specified must have exactly as many
+    // values as there are in the ‘values’ attribute. For from/to/by animations, the ‘keyTimes’ attribute if specified
+    // must have two values.
+    let items = split_semicolon_separated_list(attribute);
+    if items.len() != value_count {
+        return None;
+    }
+
+    let mut key_times: Vec<f64> = Vec::with_capacity(items.len());
+    for item in items {
+        // Each time value in the ‘keyTimes’ list is specified as a floating point value between 0 and 1 (inclusive),
+        // representing a proportional offset into the simple duration of the animation element.
+        let key_time = f64::from(
+            parse_svg_number(Utf16StringUnits::Utf16(item)).filter(|key_time| (0.0..=1.0).contains(key_time))?,
+        );
+
+        // Each successive time value must be greater than or equal to the preceding time value.
+        if key_times.last().is_some_and(|&last| key_time < last) {
+            return None;
+        }
+        key_times.push(key_time);
+    }
+
+    // For linear and spline animation, the first time value in the list must be 0, and the last time value in the
+    // list must be 1.
+    // For discrete animation, the first time value in the list must be 0.
+    if key_times.first() != Some(&0.0) || (calc_mode != CalcMode::Discrete && key_times.last() != Some(&1.0)) {
+        return None;
+    }
+    Some(key_times)
+}
+
+// https://svgwg.org/specs/animations/#KeySplinesAttribute
+fn parse_key_splines(attribute: &[u16], interval_count: usize) -> Option<Vec<Easing>> {
+    // Thus, there must be one fewer sets of control points than there are ‘keyTimes’.
+    let items = split_semicolon_separated_list(attribute);
+    if items.len() != interval_count {
+        return None;
+    }
+
+    items
+        .into_iter()
+        .map(|item| {
+            // Each control point description is a set of four values: x1 y1 x2 y2, describing the Bézier control points
+            // for one time segment.
+            // The values must all be in the range 0 to 1.
+            let control_points = parse_svg_table_values(Utf16StringUnits::Utf16(item));
+            let [x1, y1, x2, y2] = control_points[..] else {
+                return None;
+            };
+            if control_points.iter().any(|value| !(0.0..=1.0).contains(value)) {
+                return None;
+            }
+
+            // NB: The keyTimes values are the anchor points of a segment, so its control points describe a
+            //     cubic-bezier() easing function across it.
+            Some(easing(&format!("cubic-bezier({x1}, {y1}, {x2}, {y2})")))
+        })
+        .collect()
+}
+
+// https://svgwg.org/specs/animations/#AnimateElement
+fn animate_keyframes(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    target: NodeRef,
+    property_id: u16,
+) -> Vec<ProcessedKeyframe> {
+    let parse = |value: &[u16]| parse_presentation_attribute(main_thread, target, property_id, value);
+
+    // NB: A missing value stands for the underlying value of the attribute or property, which the keyframe effect
+    //     takes as its missing start keyframe.
+    // If a list of ‘values’ is specified, any ‘from’, ‘to’ and ‘by’ attribute values are ignored.
+    let values: Vec<Option<StyleValueArc>> = if let Some(values) = attribute_value(main_thread, element, "values") {
+        // Parse each value in values using the rules for parsing the attribute identified by the ‘href’, and
+        // ‘attributeName’ attributes.
+        // NB: If any values are not legal, the document fragment is in error, so the animation does not apply.
+        let values = code_units(values);
+        let Some(values) = split_semicolon_separated_list(&values)
+            .into_iter()
+            .map(|item| parse(item).map(Some))
+            .collect()
+        else {
+            return Vec::new();
+        };
+        values
+    } else {
+        // FIXME: Support by animations.
+        let Some(to_value) = attribute_value(main_thread, element, "to").and_then(|to| parse(&code_units(to))) else {
+            return Vec::new();
+        };
+
+        // NB: Without a from value, this is a to animation, which animates from the underlying value.
+        let from_value = match attribute_value(main_thread, element, "from") {
+            Some(from) => match parse(&code_units(from)) {
+                Some(from_value) => Some(from_value),
+                None => return Vec::new(),
+            },
+            None => None,
+        };
+        vec![from_value, Some(to_value)]
+    };
+    let Some(Some(last_value)) = values.last().cloned() else {
+        return Vec::new();
+    };
+
+    // NB: A single value holds for the entire duration, as with a set element.
+    if values.len() == 1 {
+        return vec![
+            keyframe(0.0, [(property_id, last_value.clone())]),
+            keyframe(1.0, [(property_id, last_value)]),
+        ];
+    }
+
+    let calc_mode = calc_mode(main_thread, element);
+
+    // If the interpolation mode is 'paced', the ‘keyTimes’ attribute is ignored.
+    // If the simple duration is indefinite, any ‘keyTimes’ specification will be ignored.
+    // FIXME: Pace paced animations evenly rather than interpolating them linearly.
+    let mut key_times = None;
+    if let Some(key_times_attribute) = attribute_value(main_thread, element, "keyTimes")
+        && calc_mode != CalcMode::Paced
+        && !simple_duration(main_thread, element).is_infinite()
+    {
+        // If there are any errors in the ‘keyTimes’ specification (bad values, too many or too few values), the
+        // document fragment is in error (see error processing).
+        key_times = parse_key_times(&code_units(key_times_attribute), values.len(), calc_mode);
+        if key_times.is_none() {
+            return Vec::new();
+        }
+    }
+
+    // spline
+    //     Interpolates from one value in the ‘values’ list to the next according to a time function defined by a cubic
+    //     Bézier spline. The points of the spline are defined in the ‘keyTimes’ attribute, and the control points for
+    //     each interval are defined in the ‘keySplines’ attribute.
+    let mut key_splines = None;
+    if calc_mode == CalcMode::Spline {
+        // If there are any errors in the ‘keySplines’ specification (bad values, too many or too few values), the
+        // document fragment is in error (see error processing).
+        // NB: A missing keySplines attribute is an error too, since there must be one set of control points for each
+        //     interval.
+        key_splines = attribute_value(main_thread, element, "keySplines")
+            .and_then(|key_splines| parse_key_splines(&code_units(key_splines), values.len() - 1));
+        if key_splines.is_none() {
+            return Vec::new();
+        }
+    }
+
+    // discrete
+    //     This specifies that the animation function will jump from one value to the next without any interpolation.
+    // NB: Without keyTimes, the values of a discrete animation divide the simple duration evenly, each holding for its
+    //     part of it. Each keyframe steps to the next one only at its end, and a closing keyframe holds the last value
+    //     until the end of the simple duration.
+    // FIXME: Hold the underlying value of a discrete to animation for the first half of the simple duration.
+    let offset_of_value = |index: usize| match &key_times {
+        Some(key_times) => key_times[index],
+        None if calc_mode == CalcMode::Discrete => index as f64 / values.len() as f64,
+        None => index as f64 / (values.len() - 1) as f64,
+    };
+
+    let mut keyframes: Vec<ProcessedKeyframe> = Vec::with_capacity(values.len() + 1);
+    for (index, value) in values.iter().enumerate() {
+        let Some(value) = value else {
+            continue;
+        };
+        let mut value_keyframe = keyframe(offset_of_value(index), [(property_id, value.clone())]);
+        value_keyframe.easing = Some(match &key_splines {
+            _ if calc_mode == CalcMode::Discrete => easing("step-end"),
+            Some(key_splines) if index < key_splines.len() => key_splines[index].clone(),
+            _ => Easing::default(),
+        });
+        keyframes.push(value_keyframe);
+    }
+    if calc_mode == CalcMode::Discrete && keyframes.last().is_some_and(|last| last.key != key_of_offset(1.0)) {
+        keyframes.push(keyframe(1.0, [(property_id, last_value)]));
+    }
+    keyframes
+}
+
+// https://svgwg.org/specs/animations/#AnimateMotionElement
+fn parse_coordinate_pair_as_translation(
+    main_thread: &MainThread<'_>,
+    target: NodeRef,
+    coordinate_pair: &[u16],
+) -> Option<StyleValueArc> {
+    // For ‘animateMotion’, the specified values for ‘from’, ‘by’, ‘to’ and ‘values’ consists of x, y coordinate pairs,
+    // with a single comma and/or white space separating the x coordinate from the y coordinate.
+    let is_space = |unit: u16| matches!(unit, 0x09 | 0x0A | 0x0C | 0x0D | 0x20);
+    let is_separator = |unit: u16| unit == u16::from(b',') || is_space(unit);
+    let coordinate_pair = strip_leading_and_trailing_ascii_whitespace(coordinate_pair);
+    let x_length = coordinate_pair
+        .iter()
+        .position(|&unit| is_separator(unit))
+        .unwrap_or(coordinate_pair.len());
+    let (x, mut y) = coordinate_pair.split_at(x_length);
+    y = &y[y.iter().position(|&unit| !is_space(unit)).unwrap_or(y.len())..];
+    if y.first() == Some(&u16::from(b',')) {
+        y = &y[1..];
+        y = &y[y.iter().position(|&unit| !is_space(unit)).unwrap_or(y.len())..];
+    }
+    if x.is_empty() || y.is_empty() || y.iter().any(|&unit| is_separator(unit)) {
+        return None;
+    }
+
+    // Each coordinate represents a <length>.
+    // NB: Parse the coordinates as a translate value the way a presentation attribute is parsed, which takes a number
+    //     as a length in user units.
+    let translation = [x, &[u16::from(b' ')], y].concat();
+    parse_presentation_attribute(main_thread, target, property_id::TRANSLATE, &translation)
+}
+
+fn translation(x: f32, y: f32) -> StyleValueArc {
+    let px = |value: f32| StyleValueData::Length {
+        unit: px_length_unit(),
+        value: f64::from(value),
+    };
+    transformation(property_id::TRANSLATE, transform_function::TRANSLATE, [px(x), px(y)])
+}
+
+fn translation_in_pixels(translation: &StyleValueArc) -> Option<(f32, f32)> {
+    let StyleValueData::Transformation(translation) = &**translation else {
+        return None;
+    };
+    let pixels = |value: &RetainedStyleValueData| match *value.data() {
+        StyleValueData::Length { unit, value } => {
+            let ratio = LENGTH_UNIT_CANONICAL_PX_RATIOS[usize::from(unit)];
+            ratio.is_finite().then_some((ratio * value) as f32)
+        }
+        _ => None,
+    };
+    let [x, y] = translation.values.as_slice() else {
+        return None;
+    };
+    Some((pixels(x)?, pixels(y)?))
+}
+
+#[derive(Clone, Copy, Default)]
+struct MotionRotation {
+    follows_direction: bool,
+    degrees: f64,
+}
+
+impl MotionRotation {
+    fn is_none(self) -> bool {
+        !self.follows_direction && self.degrees == 0.0
+    }
+}
+
+// Rotations along the motion path, each within half a turn of the previous one so that the target turns the short way
+// between them.
+struct MotionRotations {
+    rotation: MotionRotation,
+    previous_degrees: Option<f64>,
+}
+
+impl MotionRotations {
+    fn rotation_for(&mut self, (x, y): (f32, f32)) -> StyleValueArc {
+        let mut degrees = self.rotation.degrees;
+        if self.rotation.follows_direction {
+            degrees += ak::math::atan2(f64::from(y), f64::from(x)).to_degrees();
+        }
+        if let Some(previous_degrees) = self.previous_degrees {
+            degrees -= 360.0 * ((degrees - previous_degrees) / 360.0).round();
+        }
+        self.previous_degrees = Some(degrees);
+        let angle = StyleValueData::Angle {
+            unit: ANGLE_UNIT_NAMES
+                .iter()
+                .position(|&unit| unit == "deg")
+                .expect("deg is an angle unit") as u8,
+            value: degrees,
+        };
+        transformation(property_id::ROTATE, transform_function::ROTATE, [angle])
+    }
+}
+
+// https://svgwg.org/specs/animations/#RotateAttribute
+fn motion_rotation(main_thread: &MainThread<'_>, element: NodeRef) -> MotionRotation {
+    // The ‘rotate’ attribute post-multiplies a supplemental transformation matrix onto the CTM of the target element to
+    // apply a rotation transformation about the origin of the current user coordinate system. The rotation
+    // transformation is applied after the supplemental translation transformation that is computed due to the ‘path’
+    // attribute.
+    // AD-HOC: Animate the rotate property for this, which applies after the translate property. Unlike the supplemental
+    //         transformation matrix, it rotates about the transform origin of the target, which is the origin of its
+    //         user coordinate system unless the transform-origin property says otherwise, and it replaces any rotate
+    //         property of the target.
+    let Some(rotate) = attribute_value(main_thread, element, "rotate") else {
+        return MotionRotation::default();
+    };
+
+    // auto
+    //     Indicates that the object is rotated over time by the angle of the direction (i.e., directional tangent
+    //     vector) of the motion path.
+    if units_equal_ascii(rotate, "auto") {
+        return MotionRotation {
+            follows_direction: true,
+            degrees: 0.0,
+        };
+    }
+
+    // auto-reverse
+    //     Indicates that the object is rotated over time by the angle of the direction (i.e., directional tangent
+    //     vector) of the motion path plus 180 degrees.
+    if units_equal_ascii(rotate, "auto-reverse") {
+        return MotionRotation {
+            follows_direction: true,
+            degrees: 180.0,
+        };
+    }
+
+    // <number>
+    //     Indicates that the target element has a constant rotation transformation applied to it, where the rotation
+    //     angle is the specified number of degrees.
+    if let Some((degrees, false)) = parse_svg_number_percentage(rotate)
+        && degrees.is_finite()
+    {
+        return MotionRotation {
+            follows_direction: false,
+            degrees: f64::from(degrees),
+        };
+    }
+
+    // NB: SMIL Animation ignores a value with any error in its syntax, which leaves the initial value of 0.
+    MotionRotation::default()
+}
+
+// https://svgwg.org/specs/animations/#AnimateMotionElement
+fn keyframes_along_motion_path(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    vertices: &[FfiPathVertex],
+) -> Vec<ProcessedKeyframe> {
+    // NB: Follow polylines through the motion path, with enough points along its curves to stay as close to them as the
+    //     length of the motion path is measured.
+    // FIXME: Animate a position along the motion path rather than points along it, so that the target follows its curves
+    //        exactly, as other engines do.
+    let (Some(first), Some(last)) = (vertices.first(), vertices.last()) else {
+        return Vec::new();
+    };
+
+    // At any time t within a motion path animation of duration dur, the computed coordinate (x,y) along the motion path
+    // is determined by finding the point (x,y) which is t/dur distance along the motion path using the user agent's
+    // distance along the path algorithm.
+    // NB: Each vertex gets the fraction of the length of the motion path it is along as its offset, between which the
+    //     target moves in straight lines. A motion path without length keeps the target at its initial point.
+    let rotation = motion_rotation(main_thread, element);
+    let mut rotations = MotionRotations {
+        rotation,
+        previous_degrees: None,
+    };
+    let mut keyframe_at = |offset: f64, vertex: &FfiPathVertex| {
+        let mut declarations = vec![(property_id::TRANSLATE, translation(vertex.point.x, vertex.point.y))];
+        if !rotation.is_none() {
+            declarations.push((
+                property_id::ROTATE,
+                rotations.rotation_for((vertex.direction.x, vertex.direction.y)),
+            ));
+        }
+        keyframe(offset, declarations)
+    };
+    let length = last.distance;
+    if length == 0.0 {
+        return vec![keyframe_at(0.0, first), keyframe_at(1.0, first)];
+    }
+
+    // When a path is combined with a "paced" ‘calcMode’ setting, all "move to" commands are considered to have 0 length
+    // (i.e. they always happen instantaneously), and is not considered in computing the pacing.
+    // NB: The vertices where a subpath ends and where the next one starts are at the same distance, so the target jumps
+    //     between them.
+    // FIXME: Divide the duration between the points of the path for the other calcMode values.
+    // NB: Where the motion path changes direction at once, its vertex appears twice, so the target turns at once.
+    vertices
+        .iter()
+        .map(|vertex| keyframe_at(f64::from(vertex.distance / length), vertex))
+        .collect()
+}
+
+// https://svgwg.org/specs/animations/#AnimateMotionElement
+fn motion_keyframes(main_thread: &MainThread<'_>, element: NodeRef, target: NodeRef) -> Vec<ProcessedKeyframe> {
+    // Regarding the definition of the motion path, the ‘mpath’ element overrides the ‘path’ attribute, which overrides
+    // ‘values’, which overrides ‘from’, ‘by’ and ‘to’.
+    // FIXME: Take the motion path from the values and by attributes.
+    // FIXME: Apply the keyPoints attribute.
+    if let Some(vertices) =
+        element_state(element).and_then(|state| state.referenced_motion_path_vertices.borrow().clone())
+    {
+        return keyframes_along_motion_path(main_thread, element, &vertices);
+    }
+    if let Some(path) = attribute_value(main_thread, element, "path") {
+        let vertices = parse_utf16_path(&code_units(path), true)
+            .map(|path| path_vertices(&path.to_gfx_path()))
+            .unwrap_or_default();
+        return keyframes_along_motion_path(main_thread, element, &vertices);
+    }
+
+    let translation_of = |name| {
+        attribute_value(main_thread, element, name)
+            .map(|value| parse_coordinate_pair_as_translation(main_thread, target, &code_units(value)))
+    };
+    let Some(Some(to_translation)) = translation_of("to") else {
+        return Vec::new();
+    };
+    let from_translation = match translation_of("from") {
+        Some(None) => return Vec::new(),
+        from_translation => from_translation.flatten(),
+    };
+
+    // NB: Without a from value, this is a to animation, which animates from the underlying value. The keyframe effect
+    //     takes its missing start keyframe from that value.
+    let mut keyframes = Vec::new();
+    if let Some(from_translation) = &from_translation {
+        keyframes.push(keyframe(0.0, [(property_id::TRANSLATE, from_translation.clone())]));
+    }
+    keyframes.push(keyframe(1.0, [(property_id::TRANSLATE, to_translation.clone())]));
+
+    let rotation = motion_rotation(main_thread, element);
+    if rotation.is_none() {
+        return keyframes;
+    }
+
+    // NB: The underlying value of a motion is no translation at all, so a to animation moves from the origin. Only
+    //     coordinates in absolute lengths give the motion a known direction. Rotations do not come from the underlying
+    //     value, so a to animation gets a start keyframe for its rotation alone.
+    let from_point = from_translation
+        .as_ref()
+        .map_or(Some((0.0, 0.0)), translation_in_pixels);
+    let direction = match (from_point, translation_in_pixels(&to_translation)) {
+        (Some(from_point), Some(to_point)) => (to_point.0 - from_point.0, to_point.1 - from_point.1),
+        _ => (0.0, 0.0),
+    };
+    if from_translation.is_none() {
+        keyframes.insert(0, keyframe(0.0, []));
+    }
+    let mut rotations = MotionRotations {
+        rotation,
+        previous_degrees: None,
+    };
+    for keyframe in &mut keyframes {
+        keyframe.declarations.push((
+            KeyframeProperty::Id(property_id::ROTATE),
+            RetainedStyleValueData::from_arc(rotations.rotation_for(direction)),
+        ));
+    }
+    keyframes
+}
+
+fn schedule_referenced_motion_path_update(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // The motion path that an animateMotion element takes from the element its mpath child references is the geometry
+    // of that element, which depends on its style. Instead of updating style and layout when the reference changes,
+    // take the motion path the next time the animations are updated.
+    let mut elements = ensure_document_state(main_thread, element.document())
+        .animate_motion_elements_to_update
+        .borrow_mut();
+    if !elements.contains(&element.pointer()) {
+        elements.push(element.pointer());
+    }
+}
+
+fn equivalent_path_vertices(element: NodeRef) -> Vec<FfiPathVertex> {
+    unsafe extern "C" fn push(context: *mut c_void, vertices: *const FfiPathVertex, count: usize) {
+        // SAFETY: The context is the vertices below, and C++ lends `count` live vertices for the call.
+        unsafe { *context.cast::<Vec<FfiPathVertex>>() = ak::slice_from_raw_parts(vertices, count).to_vec() };
+    }
+    let mut vertices = Vec::new();
+    // SAFETY: The element is a live SVG geometry element, and the callback writes the vertices it is lent.
+    unsafe {
+        web_svg_geometry_element_equivalent_path_vertices(
+            NonNull::from(element.cell()),
+            (&raw mut vertices).cast(),
+            push,
+        );
+    }
+    vertices
+}
+
+// https://svgwg.org/specs/animations/#AnimateMotionElement
+fn update_referenced_motion_path(main_thread: &mut MainThread<'_>, element: NodeRef) {
+    // If the ‘mpath’ sub-element refers to a shape element, the motion path is defined by the equivalent path of the
+    // shape element.
+    // NB: Only the first mpath child counts, as the content model allows one. Without a shape element that it refers to,
+    //     the attributes of this element define the motion path.
+    // FIXME: Follow changes to the geometry of the referenced element.
+    let vertices = element
+        .children()
+        .find(|child| element.is_connected() && child.class_id() == NodeClassId::SVGMPathElement)
+        .and_then(|mpath| referenced_element(main_thread, mpath))
+        .filter(|referenced| referenced.class_id().is_a(NodeClassId::SVGGeometryElement))
+        .map(equivalent_path_vertices);
+    *ensure_element_state(main_thread, element)
+        .referenced_motion_path_vertices
+        .borrow_mut() = vertices;
+    update_animation(main_thread, element);
+}
+
+// https://svgwg.org/specs/animations/#MPathElementHrefAttribute
+fn referenced_element(main_thread: &mut MainThread<'_>, mpath: NodeRef) -> Option<NodeRef> {
+    // A URL reference to the ‘path’ element or shape element which defines the motion path.
+    // Refer to the common handling defined for URL reference attributes and deprecated XLink attributes.
+    // FIXME: Resolve references to elements in other documents.
+    let href = {
+        let view = as_element(main_thread, mpath);
+        attribute_in_no_namespace(view, "href")
+            .or_else(|| xlink_href_value(view))?
+            .to_utf16_string()
+    };
+    let url = hooks::encoding_parse_url(main_thread, mpath.document(), &href)?;
+    let fragment: Vec<u16> = url.fragment()?.encode_utf16().collect();
+    get_an_element_by_id(
+        mpath.root(),
+        Utf16StringUnits::Utf16(&decode_fragment_identifier(&fragment)),
+    )
+}
+
+fn motion_path_changed(main_thread: &mut MainThread<'_>, parent: Option<NodeRef>) {
+    if let Some(parent) = parent.filter(|parent| parent.class_id() == NodeClassId::SVGAnimateMotionElement) {
+        schedule_referenced_motion_path_update(main_thread, parent);
+    }
+}
+
+/// The insertion, removing, moving and attribute change steps of an mpath element.
+pub(crate) fn mpath_insertion_steps(main_thread: &mut MainThread<'_>, mpath: NodeRef) {
+    motion_path_changed(main_thread, mpath.parent());
+}
+
+pub(crate) fn mpath_removing_steps(
+    main_thread: &mut MainThread<'_>,
+    _: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+    _: NodeRef,
+) {
+    if is_subtree_root == IsSubtreeRoot::Yes {
+        motion_path_changed(main_thread, Some(old_ancestor));
+    }
+}
+
+pub(crate) fn mpath_moving_steps(
+    main_thread: &mut MainThread<'_>,
+    mpath: NodeRef,
+    is_subtree_root: IsSubtreeRoot,
+    old_ancestor: NodeRef,
+) {
+    if is_subtree_root == IsSubtreeRoot::Yes {
+        motion_path_changed(main_thread, Some(old_ancestor));
+    }
+    motion_path_changed(main_thread, mpath.parent());
+}
+
+pub(crate) fn mpath_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    mpath: NodeRef,
+    name: &QualifiedNameImpl,
+    _: Option<BorrowedString>,
+    _: bool,
+) {
+    if units_equal_ascii(name.local_name().units(), "href")
+        && name
+            .namespace()
+            .is_none_or(|namespace| units_equal_ascii(namespace.units(), "http://www.w3.org/1999/xlink"))
+    {
+        motion_path_changed(main_thread, mpath.parent());
+    }
+}
+
+/// Begins the timelines of the SVG document fragments of `document` that waited for it to completely load, as it has.
+///
+/// # Safety
+///
+/// `document` must be a live document, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_begin_timelines_once_loaded(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    if let Some(Smil::Document(state)) = smil(document) {
+        for time_container in state.time_containers_to_begin.take() {
+            time_container.begin(document);
+        }
+    }
+}
+
+/// Takes the motion paths of the animateMotion elements of `document` from the elements their mpath children refer to,
+/// as their references changed since the animations were last updated.
+///
+/// # Safety
+///
+/// `document` must be a live document, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_svg_update_referenced_motion_paths(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
+    let Some(Smil::Document(state)) = smil(document) else {
+        return;
+    };
+    with_rooted_nodes(&mut main_thread, |main_thread, elements| {
+        for element in state.animate_motion_elements_to_update.take() {
+            // SAFETY: The list kept the element alive.
+            elements.push(unsafe { NodeRef::from_pointer(element) });
+        }
+        for index in 0..elements.len() {
+            update_referenced_motion_path(main_thread, elements.get(index));
+        }
+    });
+}

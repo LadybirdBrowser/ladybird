@@ -42,7 +42,7 @@ fn parent_or_shadow_host_element(node: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://svgwg.org/svg2-draft/types.html#__svg__SVGElement__ownerSVGElement
-fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
+pub(crate) fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
     // The ownerSVGElement IDL attribute represents the nearest ancestor ‘svg’ element.
     // On getting ownerSVGElement, the nearest ancestor ‘svg’ element is returned;
     // if the current element is the outermost svg element, then null is returned.
@@ -71,7 +71,7 @@ fn owner_svg_element(element: NodeRef) -> Option<NodeRef> {
 }
 
 /// https://svgwg.org/svg2-draft/struct.html#TermOutermostSVGElement
-fn outermost_svg_element(element: NodeRef) -> Option<NodeRef> {
+pub(crate) fn outermost_svg_element(element: NodeRef) -> Option<NodeRef> {
     // The furthest ‘svg’ ancestor element that remains in the current SVG document fragment.
     let this = element.class_id().is_a(NodeClassId::SVGSVGElement).then_some(element);
     core::iter::successors(owner_svg_element(element), |&ancestor| owner_svg_element(ancestor))
