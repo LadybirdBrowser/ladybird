@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>CSS Test (Transforms): scale(-1) on Root Element With Background</title>
+    <link rel="author" title="Aryeh Gregor" href="mailto:ayg@aryeh.name">
+    <link rel="help" href="http://www.w3.org/TR/css-transforms-1/#transform-rendering">
+    <meta name="assert" content="The background here extends to the whole
+    canvas, and a transform on the root element should not transform the
+    canvas background. Thus the entire tiled background of left-pointing triangles
+    should not be rotated. An implementation that doesn't draw the background
+    correctly may rotate the background, or incorrectly clip it.">
+    <link rel="match" href="../../../../expected/wpt-import/css/css-transforms/transform-root-bg-001-ref.html">
+    <style>
+      html {
+        background: url(support/transform-triangle-left.svg);
+        transform: scale(-1);
+      }
+      body {
+        /* The default 8px margin makes the background not line up exactly */
+        margin: 0;
+      }
+    </style>
+  </head>
+  <body>
+  </body>
+</html>

@@ -122,10 +122,31 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
     let arena = env.layout_arena;
     let source = env.root_background_source;
     let converter = DevicePixelConverter::new(env.pixel_ratio);
-    let Some(style) = background_layers_style(arena, source, slot).filter(|style| has_attached_background(*style))
-    else {
+    let Some(style) = background_layers_style(arena, source, slot) else {
         return Vec::new();
     };
+    // https://drafts.csswg.org/css-transforms-1/#transform-rendering
+    // NB: The root element's transform moves the root element, but not the canvas background that it paints, as in
+    //     other engines. So the background is painted in the space outside the root element's own transform.
+    let canvas_space = (slot == source.root_layout_node
+        && arena
+            .node_style_if_live(slot)
+            .is_some_and(|style| style_queries::has_css_transform(arena, slot, style)))
+    .then(|| {
+        let mut spatial = own.spatial;
+        while spatial != VISUAL_VIEWPORT_NODE_INDEX {
+            let node = sink.spatial_node_at(spatial);
+            if node.data.is_scroll_like() {
+                break;
+            }
+            spatial = node.parent;
+        }
+        spatial
+    })
+    .filter(|&spatial| spatial != own.spatial);
+    if canvas_space.is_none() && !has_attached_background(style) {
+        return Vec::new();
+    }
     let mut fixed_space = own.spatial;
     if background_has_fixed_attachment(arena, source, slot) {
         let mut spatial = own.spatial;
@@ -137,13 +158,13 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
             spatial = node.parent;
         }
     }
-    let mut layers = attachment_boxes(style, slot);
+    let mut layers = attachment_boxes(style, slot, canvas_space.is_some());
     layers.retain(|(attachment, _)| match *attachment {
         background_attachment::FIXED => fixed_space != own.spatial,
         background_attachment::LOCAL => {
             scroll != VISUAL_VIEWPORT_NODE_INDEX && geometry::scrollable_overflow_rect(arena, slot).is_some()
         }
-        _ => false,
+        _ => canvas_space.is_some(),
     });
     let mut contexts = Vec::new();
     if layers.is_empty() {
@@ -154,6 +175,18 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
         let contour = background_contour(arena, slot, converter, border_box, root);
         for &(attachment, clip_box) in &layers {
             let local = attachment == background_attachment::LOCAL;
+            let spatial = match attachment {
+                background_attachment::LOCAL => scroll,
+                background_attachment::FIXED => fixed_space,
+                _ => canvas_space.unwrap_or(own.spatial),
+            };
+            if attachment == background_attachment::SCROLL {
+                // https://drafts.csswg.org/css-backgrounds-3/#root-background
+                // NB: Only the root has such a context, and its background painting area covers the whole canvas,
+                //     whatever its background-clip.
+                contexts.push(((part, attachment, clip_box), ContextRef { spatial, ..own }));
+                continue;
+            }
             let mut clip = if local { descendants.clip } else { own.clip };
             let mut append = |data| clip = sink.append_clip_node(data, clip, own.spatial);
             let painting_box = background_box_for(clip_box, border_box, padding, border);
@@ -190,11 +223,7 @@ pub(crate) fn build_background_contexts<Arena: crate::painting::paintable_rows::
                 radii = Default::default();
             }
             append(rect_clip(bounds, radii));
-            let context = ContextRef {
-                spatial: if local { scroll } else { fixed_space },
-                clip,
-                ..own
-            };
+            let context = ContextRef { spatial, clip, ..own };
             contexts.push(((part, attachment, clip_box), context));
         }
     });
