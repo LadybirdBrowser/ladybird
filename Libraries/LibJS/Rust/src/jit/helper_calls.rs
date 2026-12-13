@@ -39,6 +39,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
+        Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
@@ -57,6 +58,12 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMin
         | Intrinsic::MathImul => 0,
     }
+}
+
+/// Object.is compares even NaN to itself. Identical bits always suffice, including for signed zero.
+#[jit_abi]
+extern "C" fn object_is(_vm: &Vm, _receiver: u64, lhs: u64, rhs: u64) -> u64 {
+    u64::from(lhs == rhs || crate::runtime::value::same_value(Value::from_bits(lhs), Value::from_bits(rhs)))
 }
 
 /// The string of a value JIT code checked to be a string.

@@ -916,6 +916,8 @@ pub enum Intrinsic {
     ArrayPrototypeSlice,
     /// `Array.prototype.splice`.
     ArrayPrototypeSplice,
+    /// `Object.is`.
+    ObjectIs,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `String.fromCharCode`.
@@ -1072,6 +1074,13 @@ impl Intrinsic {
         const START: HelperOperand = Int32 { absent: Some(0) };
         const END: HelperOperand = Int32 { absent: Some(i32::MAX) };
         match self {
+            Intrinsic::ObjectIs => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value, HelperOperand::Value],
+                result: HelperResult::Bool,
+                reads: Locations::NONE,
+                writes: Locations::NONE,
+            }),
             Intrinsic::StringPrototypeIndexOf => call(&[String, START], HelperResult::Int32),
             Intrinsic::StringPrototypeLastIndexOf => call(&[String, END], HelperResult::Int32),
             Intrinsic::StringPrototypeIncludes | Intrinsic::StringPrototypeStartsWith => {
