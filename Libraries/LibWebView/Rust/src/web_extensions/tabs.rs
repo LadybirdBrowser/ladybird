@@ -269,6 +269,15 @@ pub(super) fn web_origin(url: &str) -> Option<String> {
         .map(|url| url.origin().serialize())
 }
 
+/// The details of a call that takes one object.
+pub(super) fn details(arguments: &[Value]) -> Result<&Map<String, Value>, String> {
+    match arguments {
+        [Value::Object(details)] => Ok(details),
+        [_] => Err("The details are not an object".to_owned()),
+        _ => Err("Wrong number of arguments".to_owned()),
+    }
+}
+
 pub(super) fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
     match object.get(key) {
         None | Some(Value::Null) => Ok(None),
