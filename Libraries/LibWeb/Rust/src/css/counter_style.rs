@@ -536,16 +536,18 @@ pub extern "C" fn rust_counter_style_rules_add_rules_from_sheet(
     origin: u8,
 ) {
     let preorder = FfiRuleTraversalOrder::Preorder;
-    sheet.visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, _| {
-        if rule.rule_type() == NativeRuleType::CounterStyle {
-            rules.0.push(CounterStyleRule {
-                name: rule.definition_name().expect("the rule has a name").units().into(),
-                descriptors: rule.descriptors().expect("the rule has descriptors"),
-                origin,
-                qualified_layer_name: layer_prefix.into(),
-            });
-        }
-    });
+    sheet
+        .rule_sheet()
+        .visit_effective_rule_data(preorder, &[], &mut |rule, layer_prefix, _| {
+            if rule.rule_type() == NativeRuleType::CounterStyle {
+                rules.0.push(CounterStyleRule {
+                    name: rule.definition_name().expect("the rule has a name").units().into(),
+                    descriptors: rule.descriptors().expect("the rule has descriptors"),
+                    origin,
+                    qualified_layer_name: layer_prefix.into(),
+                });
+            }
+        });
 }
 
 /// Resolves the counter styles the tree scope `tree_scope` registers from `rules`, the

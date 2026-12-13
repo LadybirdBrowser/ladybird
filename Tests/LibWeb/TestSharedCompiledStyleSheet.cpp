@@ -7,6 +7,8 @@
 #include <LibTest/TestCase.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/CSS/StyleComputer.h>
+#include <LibWeb/CSS/StyleScope.h>
+#include <LibWeb/CSS/StyleSheetState.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/HTML/HTMLDocument.h>
@@ -41,68 +43,78 @@ static GC::Ref<Web::DOM::Element> append_style(Web::DOM::Document& document, Utf
     return style;
 }
 
+// How many shared compiled sheets a document keeps after no tree scope holds them.
+static constexpr size_t max_detached_shared_compiled_style_sheets = 8;
+
 // Detaches enough other sheets that every sheet detached before them is released.
 static void push_out_detached_sheets(Web::DOM::Document& document)
 {
-    for (size_t index = 0; index < Web::CSS::StyleComputer::max_detached_shared_compiled_style_sheets; ++index)
+    for (size_t index = 0; index < max_detached_shared_compiled_style_sheets; ++index)
         append_style(document, Utf16String::formatted("/* filler {} */", index))->remove();
+}
+
+static Web::CSS::StyleSheetState& last_sheet(Web::CSS::StyleScope& scope)
+{
+    return *scope.style_sheets().last();
+}
+
+// The sheet number a style element with the text takes, attached and removed again.
+static Web::CSS::SheetID sheet_id_of_text(Web::DOM::Document& document, Utf16String text)
+{
+    auto style = append_style(document, move(text));
+    auto sheet_id = last_sheet(document.style_scope()).style_engine_sheet_id();
+    style->remove();
+    return sheet_id;
 }
 
 TEST_CASE(unique_style_text_is_retained_only_up_to_the_detached_sheet_limit)
 {
     auto document = create_document();
-    for (size_t index = 0; index < 128; ++index) {
-        auto style = append_style(document, Utf16String::formatted("/* {} */", index));
-        style->remove();
-    }
-    EXPECT_EQ(document->style_computer().shared_compiled_style_sheets().size(), Web::CSS::StyleComputer::max_detached_shared_compiled_style_sheets);
-    EXPECT_EQ(document->style_computer().detached_shared_compiled_style_sheets().size(), Web::CSS::StyleComputer::max_detached_shared_compiled_style_sheets);
+    Vector<Web::CSS::SheetID> sheet_ids;
+    for (size_t index = 0; index < 128; ++index)
+        sheet_ids.append(sheet_id_of_text(document, Utf16String::formatted("/* {} */", index)));
+    // The most recently detached sheets are kept, so their text attaches them again.
+    for (size_t index = 128 - max_detached_shared_compiled_style_sheets; index < 128; ++index)
+        EXPECT_EQ(sheet_id_of_text(document, Utf16String::formatted("/* {} */", index)), sheet_ids[index]);
+    // An older one was released, so its text compiles anew.
+    EXPECT_NE(sheet_id_of_text(document, "/* 0 */"_utf16), sheet_ids[0]);
 }
 
 TEST_CASE(shared_sheet_contents_are_released_after_the_last_detachment)
 {
     auto document = create_document();
     auto second = append_style(document, "div { color: red; }"_utf16);
+    auto sheet_id = last_sheet(document->style_scope()).style_engine_sheet_id();
     auto host = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->document_element()->append_child(host));
     auto shadow = MUST(host->attach_shadow({ .mode = Web::Bindings::ShadowRootMode::Open }));
     auto third = append_style(document, "div { color: red; }"_utf16, shadow.ptr());
-    auto& cache = document->style_computer().shared_compiled_style_sheets();
-    EXPECT_EQ(cache.size(), 1u);
-    auto contents = cache.begin()->value->contents().make_weak_ptr();
+    EXPECT(last_sheet(shadow->style_scope()).shares_compiled_style_sheet());
+    EXPECT_EQ(last_sheet(shadow->style_scope()).style_engine_sheet_id(), sheet_id);
     second->remove();
-    EXPECT_EQ(cache.size(), 1u);
-    EXPECT(contents);
-    auto sheet_id = cache.begin()->value->sheet_id();
     third->remove();
     // The detached sheet is kept, so the same text arriving again attaches it instead of compiling it anew.
-    EXPECT_EQ(cache.size(), 1u);
-    EXPECT(contents);
     auto replacement = append_style(document, "div { color: red; }"_utf16);
-    EXPECT_EQ(cache.size(), 1u);
-    EXPECT(contents);
-    EXPECT_EQ(document->style_scope().style_sheets().last()->style_engine_sheet_id(), sheet_id);
-    EXPECT(document->style_computer().detached_shared_compiled_style_sheets().is_empty());
+    EXPECT_EQ(last_sheet(document->style_scope()).style_engine_sheet_id(), sheet_id);
     replacement->remove();
-    EXPECT(contents);
     push_out_detached_sheets(document);
-    EXPECT(!contents);
+    EXPECT_NE(sheet_id_of_text(document, "div { color: red; }"_utf16), sheet_id);
 }
 
 TEST_CASE(shared_sheet_contents_are_released_after_copy_on_write)
 {
     auto document = create_document();
     auto second = append_style(document, "div { color: blue; }"_utf16);
-    auto& cache = document->style_computer().shared_compiled_style_sheets();
-    EXPECT_EQ(cache.size(), 1u);
-    auto contents = cache.begin()->value->contents().make_weak_ptr();
-    MUST(document->style_scope().style_sheets().last()->insert_rule("span { color: red; }"_utf16, 0));
+    auto& sheet = last_sheet(document->style_scope());
+    auto sheet_id = sheet.style_engine_sheet_id();
+    MUST(sheet.insert_rule("span { color: red; }"_utf16, 0));
     // The edited sheet no longer shares, and the shared sheet of the original text is kept like any detached one.
-    EXPECT(!document->style_scope().style_sheets().last()->shared_compiled_style_sheet());
-    EXPECT_EQ(document->style_computer().detached_shared_compiled_style_sheets().size(), 1u);
+    EXPECT(!sheet.shares_compiled_style_sheet());
+    EXPECT_NE(sheet.style_engine_sheet_id(), sheet_id);
+    EXPECT_EQ(sheet_id_of_text(document, "div { color: blue; }"_utf16), sheet_id);
     second->remove();
     push_out_detached_sheets(document);
-    EXPECT(!contents);
+    EXPECT_NE(sheet_id_of_text(document, "div { color: blue; }"_utf16), sheet_id);
 }
 
 TEST_CASE(first_instance_uses_shared_compiled_contents)
@@ -110,27 +122,22 @@ TEST_CASE(first_instance_uses_shared_compiled_contents)
     auto document = create_document();
     auto first = append_style(document, "div { color: green; }"_utf16);
     auto& first_sheet = *document->style_scope().style_sheets().first();
-    auto* shared = first_sheet.shared_compiled_style_sheet();
-    EXPECT(shared);
-    EXPECT_EQ(first_sheet.style_engine_sheet_id(), shared->sheet_id());
-    EXPECT_EQ(shared->contents().style_engine_sheet_id(), shared->sheet_id());
-    EXPECT_NE(&shared->contents(), &first_sheet);
+    EXPECT(first_sheet.shares_compiled_style_sheet());
+    auto sheet_id = first_sheet.style_engine_sheet_id();
 
     auto host = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->document_element()->append_child(host));
     auto shadow = MUST(host->attach_shadow({ .mode = Web::Bindings::ShadowRootMode::Open }));
     auto second = append_style(document, "div { color: green; }"_utf16, shadow.ptr());
     auto& second_sheet = *shadow->style_scope().style_sheets().first();
-    EXPECT_EQ(second_sheet.shared_compiled_style_sheet(), shared);
-    EXPECT_EQ(second_sheet.style_engine_sheet_id(), first_sheet.style_engine_sheet_id());
-    auto contents = shared->contents().make_weak_ptr();
+    EXPECT(second_sheet.shares_compiled_style_sheet());
+    EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     first->remove();
-    EXPECT(contents);
-    EXPECT_EQ(second_sheet.shared_compiled_style_sheet(), shared);
+    EXPECT(second_sheet.shares_compiled_style_sheet());
+    EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     second->remove();
-    EXPECT(contents);
     push_out_detached_sheets(document);
-    EXPECT(!contents);
+    EXPECT_NE(sheet_id_of_text(document, "div { color: green; }"_utf16), sheet_id);
 }
 
 TEST_CASE(occurrences_share_across_media_and_disabled_changes)
@@ -140,15 +147,14 @@ TEST_CASE(occurrences_share_across_media_and_disabled_changes)
     auto second = append_style(document, "div { color: purple; }"_utf16);
     auto& first_sheet = *document->style_scope().style_sheets()[0];
     auto& second_sheet = *document->style_scope().style_sheets()[1];
-    auto* shared = first_sheet.shared_compiled_style_sheet();
-    EXPECT(shared);
-    EXPECT_EQ(second_sheet.shared_compiled_style_sheet(), shared);
+    EXPECT(first_sheet.shares_compiled_style_sheet());
+    EXPECT(second_sheet.shares_compiled_style_sheet());
     auto sheet_id = first_sheet.style_engine_sheet_id();
-    auto contents = shared->contents().make_weak_ptr();
+    EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     first_sheet.set_disabled(true);
     second_sheet.set_media("print"_utf16);
-    EXPECT_EQ(first_sheet.shared_compiled_style_sheet(), shared);
-    EXPECT_EQ(second_sheet.shared_compiled_style_sheet(), shared);
+    EXPECT(first_sheet.shares_compiled_style_sheet());
+    EXPECT(second_sheet.shares_compiled_style_sheet());
     EXPECT_EQ(first_sheet.style_engine_sheet_id(), sheet_id);
     EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     first_sheet.set_disabled(false);
@@ -156,29 +162,23 @@ TEST_CASE(occurrences_share_across_media_and_disabled_changes)
     EXPECT_EQ(first_sheet.style_engine_sheet_id(), sheet_id);
     EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     MUST(first_sheet.insert_rule("span { color: red; }"_utf16, 0));
-    EXPECT(!first_sheet.shared_compiled_style_sheet());
-    EXPECT_EQ(second_sheet.shared_compiled_style_sheet(), shared);
+    EXPECT(!first_sheet.shares_compiled_style_sheet());
+    EXPECT(second_sheet.shares_compiled_style_sheet());
+    EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     first->remove();
-    EXPECT_EQ(document->style_computer().shared_compiled_style_sheets().size(), 1u);
     second->remove();
-    EXPECT(contents);
     push_out_detached_sheets(document);
-    EXPECT(!contents);
+    EXPECT_NE(sheet_id_of_text(document, "div { color: purple; }"_utf16), sheet_id);
 }
 
 TEST_CASE(anonymous_layers_keep_distinct_identities_in_the_same_scope)
 {
     auto document = create_document();
-    auto first = append_style(document, "@layer { div { color: green; } }"_utf16);
-    auto second = append_style(document, "@layer { div { color: green; } }"_utf16);
+    (void)append_style(document, "@layer { div { color: green; } }"_utf16);
+    (void)append_style(document, "@layer { div { color: green; } }"_utf16);
     auto& first_sheet = *document->style_scope().style_sheets()[0];
     auto& second_sheet = *document->style_scope().style_sheets()[1];
-    EXPECT(first_sheet.shared_compiled_style_sheet());
-    EXPECT(!second_sheet.shared_compiled_style_sheet());
+    EXPECT(first_sheet.shares_compiled_style_sheet());
+    EXPECT(!second_sheet.shares_compiled_style_sheet());
     EXPECT_NE(first_sheet.style_engine_sheet_id(), second_sheet.style_engine_sheet_id());
-    auto contents = first_sheet.shared_compiled_style_sheet()->contents().make_weak_ptr();
-    first->remove();
-    second->remove();
-    push_out_detached_sheets(document);
-    EXPECT(!contents);
 }

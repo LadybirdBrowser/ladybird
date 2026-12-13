@@ -860,83 +860,47 @@ static bool sheet_can_share_compiled_style_sheet(StyleSheetState const& sheet)
     return !sheet.native_rules().has_implicit_scope();
 }
 
-static RefPtr<SharedCompiledStyleSheet> shared_compiled_style_sheet_for(StyleSheetState& sheet, TreeScopeID tree_scope, DOM::Document& document)
+static SheetID share_compiled_style_sheet(StyleSheetState& sheet, TreeScopeID tree_scope, DOM::Document& document)
 {
     if (!sheet_can_share_compiled_style_sheet(sheet))
-        return nullptr;
-    auto& style_computer = document.style_computer();
-    auto& style_engine = style_computer.style_engine();
-    SharedCompiledStyleSheetKey key { sheet.native_rules().shared_contents_identity(), sheet.style_resource_base_url().value_or(document.base_url()).serialize() };
-    auto& shared_compiled_style_sheets = style_computer.shared_compiled_style_sheets();
-    if (auto existing = shared_compiled_style_sheets.get(key); existing.has_value()) {
-        // Each anonymous layer occurrence creates a distinct layer, even for identical contents.
-        // Keep a separate program when another occurrence already occupies this scope.
-        if ((*existing)->is_attached_to(tree_scope) && sheet.native_rules().has_anonymous_layer())
-            return nullptr;
-        if (!(*existing)->has_attachments())
-            style_computer.detached_shared_compiled_style_sheets().remove_first_matching([&](auto const& detached) { return detached == key; });
-        return *existing;
-    }
-    auto contents = StyleSheetState::create(sheet.native_rules().clone_shared_contents(), &document, RustMediaList {}, {});
-    contents->set_base_url(sheet.style_resource_base_url().value_or(document.base_url()));
-    auto sheet_id = style_engine.add_sheet(StyleEngineFFI::FfiCascadeOrigin::Author);
-    contents->set_style_engine_sheet_id(sheet_id);
-    RuleCompilationContext context { style_engine, sheet_id, 0, document, style_computer };
-    compile_rules_into(context, *contents);
-    contents->evaluate_media_queries(document);
-    auto shared_compiled_style_sheet = make_ref_counted<SharedCompiledStyleSheet>(move(key), move(contents), sheet_id);
-    shared_compiled_style_sheets.set(shared_compiled_style_sheet->key(), shared_compiled_style_sheet);
-    return shared_compiled_style_sheet;
+        return 0;
+    auto& style_engine = document.style_computer().style_engine();
+    auto base_url = sheet.style_resource_base_url().value_or(document.base_url()).serialize();
+    bool declares_transitions = false;
+    SheetID sheet_id { Parser::ValueParserFFI::rust_style_sheet_share_compiled(
+        style_engine.host(), sheet.native_sheet().handle(), tree_scope.value(), base_url.bytes(), &document,
+        [](void* document, void* compile, void (*call)(void*, Parser::ValueParserFFI::FfiMediaEnvironment)) {
+            MediaEnvironmentSnapshot environment { *static_cast<DOM::Document*>(document) };
+            call(compile, environment.ffi_environment());
+        },
+        &declares_transitions) };
+    if (declares_transitions)
+        style_engine.note_css_transitions_may_observe_style_changes();
+    return sheet_id;
 }
 
-static void release_shared_compiled_style_sheet(SharedCompiledStyleSheetKey const& key, StyleComputer& style_computer)
+static void forget_shared_compiled_style_sheet(StyleSheetState& sheet)
 {
-    auto& shared_compiled_style_sheets = style_computer.shared_compiled_style_sheets();
-    auto sheet_id = shared_compiled_style_sheets.get(key).value()->sheet_id();
-    auto& style_engine = style_computer.style_engine();
-    StyleEngineFFI::style_engine_begin_sheet_rules_replacement(style_engine.host(), sheet_id.value());
-    style_engine.finish_sheet_rules_replacement(sheet_id);
-    shared_compiled_style_sheets.remove(key);
-    if (shared_compiled_style_sheets.is_empty())
-        shared_compiled_style_sheets.clear();
-}
-
-static void detach_shared_compiled_style_sheet(SharedCompiledStyleSheet& sheet, u64 occurrence, TreeScopeID tree_scope, StyleComputer& style_computer)
-{
-    auto& style_engine = style_computer.style_engine();
-    StyleEngineFFI::style_engine_detach_sheet_occurrence(style_engine.host(), tree_scope, occurrence);
-    sheet.remove_attachment(tree_scope);
-    if (sheet.has_attachments())
-        return;
-
-    // Pages commonly insert a sheet they removed a moment ago (or a framework re-creates one with the same text).
-    // Keeping the compiled sheet for a while lets that arrival attach it again instead of compiling every rule anew,
-    // and since it holds the parsed contents, the parse cache answers the arriving text without parsing it again.
-    auto& detached = style_computer.detached_shared_compiled_style_sheets();
-    detached.append(sheet.key());
-    if (detached.size() > StyleComputer::max_detached_shared_compiled_style_sheets)
-        release_shared_compiled_style_sheet(detached.take_first(), style_computer);
+    Parser::ValueParserFFI::rust_style_sheet_unshare_compiled(sheet.native_sheet().handle());
+    sheet.set_shares_compiled_style_sheet(false);
+    sheet.set_style_engine_sheet_id(0);
 }
 
 bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
 {
-    if (!sheet.shared_compiled_style_sheet())
+    if (!sheet.shares_compiled_style_sheet())
         return false;
     flush_deferred_style_change_events_for_sheet(sheet);
-    RefPtr shared_compiled_style_sheet = sheet.shared_compiled_style_sheet();
     // The flush stopped sharing the sheet already.
-    if (!shared_compiled_style_sheet)
+    if (!sheet.shares_compiled_style_sheet())
         return true;
     sheet.mark_compiled_style_sheet_unshareable();
     GC::RootVector<GC::Ref<DOM::Node>> owners;
     for (auto const& owner : sheet.owning_documents_or_shadow_roots())
         owners.append(*owner);
-    for (auto const& owner : owners) {
-        auto tree_scope = tree_scope_of(owner);
-        detach_shared_compiled_style_sheet(*shared_compiled_style_sheet, sheet.style_engine_occurrence_id(), tree_scope, owner->document().style_computer());
-    }
-    sheet.set_shared_compiled_style_sheet(nullptr);
-    sheet.set_style_engine_sheet_id(0);
+    for (auto const& owner : owners)
+        Parser::ValueParserFFI::rust_style_sheet_detach_shared_compiled(owner->document().style_computer().style_engine().host(), sheet.native_sheet().handle(), tree_scope_of(owner).value(), sheet.style_engine_occurrence_id());
+    forget_shared_compiled_style_sheet(sheet);
     for (auto const& owner : owners) {
         auto& style_scope = owner->is_shadow_root() ? as<DOM::ShadowRoot>(*owner).style_scope() : owner->document().style_scope();
         style_scope.attach_sheet_to_style_engine(sheet);
@@ -1128,12 +1092,11 @@ void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_s
     auto first_attachment = sheet_id == 0;
     auto tree_scope = tree_scope_of(document_or_shadow_root);
     if (first_attachment) {
-        if (auto shared_compiled_style_sheet = shared_compiled_style_sheet_for(sheet, tree_scope, document_or_shadow_root.document())) {
-            sheet_id = shared_compiled_style_sheet->sheet_id();
-            sheet.set_shared_compiled_style_sheet(move(shared_compiled_style_sheet));
-        } else {
+        sheet_id = share_compiled_style_sheet(sheet, tree_scope, document_or_shadow_root.document());
+        if (sheet_id != 0)
+            sheet.set_shares_compiled_style_sheet(true);
+        else
             sheet_id = style_engine.add_sheet(StyleEngineFFI::FfiCascadeOrigin::Author);
-        }
         style_computer.set_style_engine_sheet_id_for(sheet, sheet_id);
     }
     // A sheet attached to a shadow root is bounded by the tree it decides in, and what bounds it is
@@ -1148,10 +1111,6 @@ void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_s
     StyleEngineFFI::style_engine_attach_sheet_occurrence(style_engine.host(),
         sheet_id, tree_scope, sheet.style_engine_occurrence_id(), before ? before->style_engine_occurrence_id() : 0,
         !sheet.disabled() && sheet.native_media_list().matches());
-    if (first_attachment) {
-        if (auto* shared_compiled_style_sheet = sheet.shared_compiled_style_sheet())
-            shared_compiled_style_sheet->add_attachment(tree_scope);
-    }
 
     // A constructed sheet can be configured before anything adopts it, so attachment is its first
     // opportunity to publish the condition state.
@@ -1176,7 +1135,7 @@ void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_s
     // A sheet's rules belong to the sheet, not to an attachment. Compiling them again when the same
     // sheet is adopted into a second scope, or moved from one to another, would give it two copies
     // of every rule.
-    if (!first_attachment || sheet.shared_compiled_style_sheet())
+    if (!first_attachment || sheet.shares_compiled_style_sheet())
         return;
     RuleCompilationContext context { style_engine, sheet_id, 0, document_or_shadow_root.document(), style_computer };
     compile_rules_into(context, sheet);
@@ -1404,16 +1363,13 @@ void record_stylesheet_detached(StyleSheetState& sheet, DOM::Node& document_or_s
     if (sheet_id == 0)
         return;
     auto tree_scope = tree_scope_of(document_or_shadow_root);
-    auto* shared_compiled_style_sheet = sheet.shared_compiled_style_sheet();
-    if (!shared_compiled_style_sheet) {
+    if (!sheet.shares_compiled_style_sheet()) {
         StyleEngineFFI::style_engine_detach_sheet_occurrence(style_computer.style_engine().host(), tree_scope, sheet.style_engine_occurrence_id());
         return;
     }
-    detach_shared_compiled_style_sheet(*shared_compiled_style_sheet, sheet.style_engine_occurrence_id(), tree_scope, style_computer);
-    if (sheet.owning_documents_or_shadow_roots().is_empty()) {
-        sheet.set_shared_compiled_style_sheet(nullptr);
-        sheet.set_style_engine_sheet_id(0);
-    }
+    Parser::ValueParserFFI::rust_style_sheet_detach_shared_compiled(style_computer.style_engine().host(), sheet.native_sheet().handle(), tree_scope.value(), sheet.style_engine_occurrence_id());
+    if (sheet.owning_documents_or_shadow_roots().is_empty())
+        forget_shared_compiled_style_sheet(sheet);
 }
 
 // Every boolean pseudo-class the parser can produce has a fact, so the switch is exhaustive over

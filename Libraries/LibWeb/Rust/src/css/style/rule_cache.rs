@@ -188,7 +188,7 @@ pub extern "C" fn style_engine_rule_cache_add_rules_from_sheet(
         base_url: base_url.as_slice().into(),
         origin_clean,
     };
-    cache.add_rules_from_sheet(sheet, origin, &resource_context);
+    cache.add_rules_from_sheet(&sheet.rule_sheet(), origin, &resource_context);
 }
 
 #[unsafe(no_mangle)]
