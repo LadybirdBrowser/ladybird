@@ -4,6 +4,9 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use std::ops::RangeInclusive;
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::*;
 use crate::artifact::Artifact;
 use crate::artifact::Tail;
@@ -1278,6 +1281,25 @@ fn cold_blocks_cost_the_code_around_them_no_spills() {
     );
 }
 
+/// Run `check` for each seed in `seeds`, spread over as many threads as there are cores.
+fn for_each_seed(seeds: RangeInclusive<u64>, check: impl Fn(u64) + Sync) {
+    let next_seed = AtomicU64::new(*seeds.start());
+    let threads = std::thread::available_parallelism().map_or(1, |count| count.get());
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                loop {
+                    let seed = next_seed.fetch_add(1, Ordering::Relaxed);
+                    if seed > *seeds.end() {
+                        break;
+                    }
+                    check(seed);
+                }
+            });
+        }
+    });
+}
+
 #[test]
 fn random_structured_programs_with_cold_blocks_allocate_correctly() {
     let layout = FrameLayout {
@@ -1286,7 +1308,7 @@ fn random_structured_programs_with_cold_blocks_allocate_correctly() {
         number_of_constants: 2,
         number_of_arguments: 2,
     };
-    for seed in 1..=1000u64 {
+    for_each_seed(1..=1000, |seed| {
         let program = ProgramGenerator::generate(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), layout);
         let mut graph = build_with_layout(&program, layout, &[]);
         let mut random = Random(seed);
@@ -1312,7 +1334,7 @@ fn random_structured_programs_with_cold_blocks_allocate_correctly() {
                 dump_allocation(&graph, &allocation)
             );
         }
-    }
+    });
 }
 
 #[test]
@@ -1323,7 +1345,7 @@ fn random_structured_programs_allocate_correctly() {
         number_of_constants: 2,
         number_of_arguments: 2,
     };
-    for seed in 1..=2000u64 {
+    for_each_seed(1..=2000, |seed| {
         let program = ProgramGenerator::generate(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15), layout);
         let mut random = Random(seed);
         let never_ran = (0..program.offsets.len())
@@ -1340,7 +1362,7 @@ fn random_structured_programs_allocate_correctly() {
                 dump_allocation(&graph, &allocation)
             );
         }
-    }
+    });
 }
 
 #[test]
