@@ -1,0 +1,54 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // The menu items of an extension without a background page go with the process of its pages, whose replacement
+    // makes the same IDs for items without one again.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const frame = async () => {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/menus-page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+            return iframe;
+        };
+        const generated = async iframe => {
+            iframe.contentWindow.postMessage({ command: "generated" }, "*");
+            const answer = await nextMessage(message => message.command === "generated");
+            for (const line of answer.lines) println(line);
+        };
+        const titles = async () =>
+            JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify({ srcUrl: "https://a.example/a.webm", mediaType: "video" })))
+                .filter(item => item.extension === id)
+                .map(item => item.title)
+                .join(", ");
+        try {
+            const first = await frame();
+            await generated(first);
+            println(`before the crash: ${await titles()}`);
+            internals.crashRemoteFrameProcesses();
+            // NB: The Hub learns of the crash on its own time, and drops the items then.
+            while ((await titles()) !== "") await new Promise(resolve => setTimeout(resolve, 10));
+            first.remove();
+            const second = await frame();
+            println("the items went with the process");
+            await generated(second);
+            println(`after a new item: ${await titles()}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
