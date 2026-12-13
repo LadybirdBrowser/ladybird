@@ -479,18 +479,6 @@ unsafe fn realm_of_new_module_script(new_script: &NewScript, world_realm: *mut c
     new_script.realm()
 }
 
-/// The realm of the wrapper world other than the main one that the HTML::Script is of, or null if it is of none.
-///
-/// # Safety
-///
-/// The script must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_world_realm_of_script(script: NonNull<c_void>) -> *mut c_void {
-    javascript_state_of(script)
-        .world_realm()
-        .map_or(core::ptr::null_mut(), |realm| realm.as_ptr().cast())
-}
-
 /// Steps 7 to 10 of creating a JavaScript module script, for C++, as web_html_create_javascript_module_script_record()
 /// runs them, but with the program of a finished compilation of the source instead of ParseModule. Gives up the
 /// compilation. A script of `world_realm`, a realm of a wrapper world other than the main one whose settings object is

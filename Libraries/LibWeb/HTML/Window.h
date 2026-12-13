@@ -56,25 +56,6 @@ class IdleCallback;
 using AnimationFrameCallbackHandler = GC::Ref<GC::Function<void(double)>>;
 using IdleCallbackHandler = GC::Ref<GC::Function<void(GC::Ref<RequestIdleCallback::IdleDeadline>)>>;
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#specifier-resolution-record
-// A specifier resolution record is a struct. It has the following items:
-struct SpecifierResolution {
-    // A serialized base URL
-    //    A string-or-null that represents the base URL of the specifier, when one exists.
-    Optional<Utf16String> serialized_base_url;
-
-    // A specifier
-    //     A string representing the specifier.
-    Utf16String specifier;
-
-    // A specifier as a URL
-    //     A URL-or-null that represents the URL in case of a URL-like module specifier.
-    //
-    // NOTE: Implementations can replace specifier as a URL with a boolean that indicates that the specifier is either
-    //       bare or URL-like that is special.
-    bool specifier_is_null_or_url_like_that_is_special { false };
-};
-
 // The kind of a named item of a Window or a Document that C++ hands the Rust bindings, see
 // Bindings/Rust/src/html/named_items.rs.
 enum class NamedItemKind : u8 {
@@ -122,9 +103,6 @@ public:
     GC::Ptr<BrowsingContext> browsing_context();
 
     GC::Ptr<LocalNavigable> navigable() const;
-
-    void append_resolved_module(SpecifierResolution resolution) { m_resolved_module_set.append(move(resolution)); }
-    Vector<SpecifierResolution> const& resolved_module_set() const { return m_resolved_module_set; }
 
     WebIDL::ExceptionOr<GC::Ptr<WindowProxy>> window_open_steps(Utf16View url, Utf16View target, Utf16View features);
 
@@ -316,15 +294,6 @@ private:
     // AD-HOC: The current event of each world other than the main one, as script of a world sees an event only while a
     //         listener of its own world runs. At least one other browser keeps the current event for each world too.
     HashMap<GC::Ref<Bindings::WrapperWorld>, GC::Ref<DOM::Event>> m_current_event_of_other_worlds;
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#resolved-module-set
-    // A global object has a resolved module set, a set of specifier resolution records, initially empty.
-    //
-    // NOTE: The resolved module set ensures that module specifier resolution returns the same result when called
-    //       multiple times with the same (referrer, specifier) pair. It does that by ensuring that import map rules
-    //       that impact the specifier in its referrer's scope cannot be defined after its initial resolution. For now,
-    //       only Window global objects have their module set data structures modified from the initial empty one.
-    Vector<SpecifierResolution> m_resolved_module_set;
 
     GC::Ptr<CSS::Screen> m_screen;
     GC::Ptr<Navigator> m_navigator;

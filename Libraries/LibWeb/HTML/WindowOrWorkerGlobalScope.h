@@ -19,7 +19,6 @@
 #include <LibWeb/Export.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/ImageBitmap.h>
-#include <LibWeb/HTML/Scripting/ImportMap.h>
 #include <LibWeb/HTML/Timer.h>
 #include <LibWeb/PerformanceTimeline/PerformanceEntry.h>
 
@@ -101,10 +100,6 @@ public:
     bool is_in_error_reporting_mode() const { return m_in_error_reporting_mode; }
     void set_in_error_reporting_mode(bool value) { m_in_error_reporting_mode = value; }
 
-    ImportMap& import_map() { return m_import_map; }
-    ImportMap const& import_map() const { return m_import_map; }
-    void set_import_map(ImportMap const& import_map) { m_import_map = import_map; }
-
     static void set_experimental_interfaces_exposed(bool);
     static bool expose_experimental_interfaces();
     static bool expose_experimental_interface(EnvironmentSettingsObject const&, StringView name);
@@ -173,10 +168,6 @@ private:
     // Objects with pending activity, such as a WebSocket with a listener for events still to come, which this global
     // keeps alive. They're held here rather than rooted, so they can't keep their global alive.
     HashTable<GC::Ref<DOM::EventTarget>> m_objects_with_pending_activity;
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-global-import-map
-    // A global object has an import map, initially an empty import map.
-    ImportMap m_import_map;
 };
 
 }

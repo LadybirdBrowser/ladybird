@@ -228,7 +228,7 @@ pub(crate) struct ScriptCore {
     steps_to_run_when_the_result_is_ready: Cell<StepsToRunWhenTheResultIsReady>,
     /// https://html.spec.whatwg.org/multipage/scripting.html#concept-script-result
     result_kind: Cell<ScriptResultKind>,
-    /// The C++ HTML::Script or HTML::ImportMapParseResult that is the result, or null.
+    /// The cell of the HTML::Script or the import map parse result that is the result, or null.
     result_cell: WrappableMember,
     /// https://html.spec.whatwg.org/multipage/scripting.html#parser-document
     parser_document: NodeMember,

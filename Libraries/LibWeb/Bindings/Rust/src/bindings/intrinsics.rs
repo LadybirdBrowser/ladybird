@@ -34,6 +34,8 @@ use crate::bindings::interface::{
 use crate::bindings::realm_data::{RealmData, realm_data, wrapper_world_of};
 use crate::bindings::world_boundary::verify_value_is_of_world_of_realm;
 use crate::html::location_internal_methods::initialize_location_object;
+#[cfg(web_idl_bindings)]
+use crate::html::structured_serialize::cpp::is_exposed;
 
 type IntrinsicMap<K> = HashMap<K, Gc<Object>, BuildHasherDefault<FastHasher>>;
 
@@ -391,6 +393,20 @@ pub(crate) fn initialize_window_global_object(vm: &Vm, realm: Gc<Realm>) {
         realm,
         crate::bindings::generated::interface_objects::WINDOW_INTERFACE_NAME,
     );
+}
+
+/// Whether the CSSStyleSheet interface is exposed in the realm.
+#[cfg(web_idl_bindings)]
+pub(crate) fn css_style_sheet_is_exposed(realm: Gc<Realm>) -> bool {
+    is_exposed(
+        crate::bindings::generated::interface_objects::CSS_STYLE_SHEET_INTERFACE_NAME,
+        realm,
+    )
+}
+
+#[cfg(not(web_idl_bindings))]
+pub(crate) fn css_style_sheet_is_exposed(_: Gc<Realm>) -> bool {
+    unreachable!("an interface is not exposed without its bindings")
 }
 
 #[cfg(not(web_idl_bindings))]

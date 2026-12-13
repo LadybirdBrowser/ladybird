@@ -10,9 +10,9 @@ use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
-use libjs_rust::api::{Gc, Module};
+use libjs_rust::api::{Gc, Module, Utf16View, Vm};
 
-use crate::html::import_meta::web_html_resolve_module_specifier;
+use crate::html::fetching::resolve_a_module_specifier;
 use crate::html::module_loading::module_type_from_module_request;
 use crate::html::scripts::javascript_state_of;
 
@@ -50,21 +50,14 @@ fn is_async_module(record: Gc<Module>, module_script: NonNull<c_void>, seen: &mu
         //    with these same two arguments.
         // AD-HOC: The specifier is resolved against the module script that requests it instead of base, as it was when
         //         the module was fetched.
-        let mut url = 0;
-        // SAFETY: The script is live, the specifier is lent for the call, and the out parameter outlives it.
-        let resolved = unsafe {
-            web_html_resolve_module_specifier(
-                module_script.as_ptr(),
-                requested.module_specifier.raw_identity(),
-                &raw mut url,
-            )
-        };
-        // SAFETY: LibWeb writes a string that it gives up.
-        let url = unsafe { Utf16String::from_raw_owned(url) };
-        assert!(
-            resolved,
-            "resolving the module specifier succeeded when the module was fetched"
-        );
+        let url = resolve_a_module_specifier(
+            Vm::of_this_thread(),
+            Some(module_script),
+            Utf16View::of_fly_string(&requested.module_specifier),
+            javascript_state_of(module_script).world_realm(),
+        )
+        .expect("resolving the module specifier succeeded when the module was fetched");
+        let url = Utf16String::from_utf8(url.as_str());
 
         // 3. If seen does not contain url, then:
         if seen.contains(&url) {
