@@ -91,7 +91,7 @@ QAccessibleInterface* WebContentViewAccessible::childAt(int x, int y) const
     auto position = view->mapFromGlobal(QPoint(x, y));
     auto zoom = view->zoom_level();
     auto const* node = manager.hit_test({ qRound(position.x() / zoom), qRound(position.y() / zoom) });
-    while (node && node->parent_id != -1 && !AccessibilityInterface::is_exposed(node))
+    while (node && node->parent_id != -1 && !AccessibilityInterface::is_exposed(node) && !AccessibilityInterface::is_exposed_text_leaf(manager, *node))
         node = manager.node(node->parent_id);
     if (!node)
         node = manager.root();
@@ -226,8 +226,13 @@ void AccessibilityInterface::collect_exposed_children(i64 node_id, QList<i64>& o
         auto const* child_data = m_manager->node(child_id);
         if (!child_data)
             continue;
-        if (child_data->role.view() == "text leaf"sv)
+        if (child_data->role.view() == "text leaf"sv) {
+#if defined(Q_OS_WIN)
+            if (is_exposed_text_leaf(*m_manager, *child_data))
+                out.append(child_id);
+#endif
             continue;
+        }
         out.append(child_id);
     }
 }
@@ -270,6 +275,20 @@ bool AccessibilityInterface::is_unnamed_container(WebView::AccessibilityNodeData
 {
     return is_ignored_role(data.role.view(), data.name);
 }
+
+#if defined(Q_OS_WIN)
+bool AccessibilityInterface::is_exposed_text_leaf(WebView::AccessibilityTreeManager const& manager, WebView::AccessibilityNodeData const& data)
+{
+    if (data.role.view() != "text leaf"sv || data.name.bytes_as_string_view().is_whitespace())
+        return false;
+    auto const* container = manager.node(data.parent_id);
+    while (container && is_unnamed_container(*container))
+        container = manager.node(container->parent_id);
+    if (!container || is_text_control(*container))
+        return false;
+    return !is_leaf_like_container_role(container->role.view()) || container->name.is_empty();
+}
+#endif
 
 // QAccessibleInterface
 
