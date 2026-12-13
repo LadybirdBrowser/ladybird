@@ -19,7 +19,6 @@
 
 namespace WebView {
 
-// The state of a browser window.
 enum class WindowState : u8 {
     Normal,
     Minimized,
@@ -33,7 +32,6 @@ struct WindowReport {
     // The most tabs that a report holds. The UI reports those that come first, and the Hub keeps no more.
     static constexpr size_t max_view_count = 10'000;
 
-    // The UI's own name for the window.
     u64 window_key { 0 };
     bool is_popup { false };
     WindowState state { WindowState::Normal };
@@ -61,11 +59,8 @@ struct TabMove {
 // window for OpenWindow.
 struct WindowRequest {
     enum class Kind : u8 {
-        // Moves the tabs in turn.
         MoveTabs,
-        // Shows the tab in its window.
         ActivateTab,
-        // Pins the tab, or unpins it.
         SetTabPinned,
         // Opens a window: with tabs for the URLs, or with the tab moved to it, or with a new tab.
         OpenWindow,
@@ -107,7 +102,6 @@ namespace WebView::ExtensionTabs {
 // Whether extensions see the view as a tab.
 bool is_tab(ViewImplementation const&);
 
-// The IDs of the tabs, in their order.
 Vector<u64> tab_ids();
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a
