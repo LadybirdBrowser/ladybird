@@ -599,8 +599,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         let (object, getter) = self.check_accessor_call(base, entries, AccessorPart::Getter)?;
         debug_assert!(getter.is_none(), "all entries have the same checked getter");
-        let value =
-            self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes);
+        // OPTIMIZATION: A field read that exits where the getter needs to run is a load the optimizer can move
+        //               out of loops. After such an exit, keep the inline read with a call as its fallback.
+        let value = if let Some(fields) = target.direct_getter
+            && self.may_speculate(ExitKind::SlowPath)
+        {
+            let receiver = self.cell_address(object);
+            self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(Repr::Tagged))
+        } else {
+            self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
+        };
         self.write(dst, value)?;
         Ok(true)
     }

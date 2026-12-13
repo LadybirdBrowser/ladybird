@@ -3310,40 +3310,53 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
             Instruction::Return { value: r(5) },
         ]
     });
-    let get = |fake: &FakeCachedObject| {
-        let (result, _) = run_program_with_snapshot(
+    let get = |fake: &FakeCachedObject, exit_sites: &[(u32, crate::code::ExitKind)]| {
+        let result = run_program_with_snapshot(
             &program,
             &[fake.value()],
             |snapshot| {
+                snapshot.executables[0].exit_sites = snapshot.add(exit_sites);
                 snapshot.executables[0].property_caches_address = fake.caches.as_ptr() as u64;
                 snapshot.executables[0].property_caches =
                     add_caches(snapshot, &[cache(Vec::new()), cache(vec![entry])]);
             },
             |_| {},
         );
-        assert_eq!(result.status, RETURNED);
-        result.value
+        instruction_result(result).0
     };
-    assert_eq!(get(&fake), object_value(&result));
+    let after_exit = [(program.offsets[1], crate::code::ExitKind::SlowPath)];
+    let check = |fake: &FakeCachedObject, expected| {
+        assert_eq!(get(fake, &[]), expected);
+        assert_eq!(
+            get(fake, &after_exit),
+            if expected == EXITED {
+                NATIVE_GETTER_RESULT
+            } else {
+                expected
+            }
+        );
+    };
+    check(&fake, object_value(&result));
     implementation[2] = 0;
-    assert_eq!(get(&fake), value::NULL);
+    check(&fake, value::NULL);
     implementation[2] = result_implementation_field;
 
-    // The getter runs for a global object (which it returns as its window
+    // The load exits (and the recompiled code calls the getter) for a
+    // global object (which the getter returns as its window
     // proxy), an implementation without a main world wrapper, a receiver
     // that is not its implementation's main world wrapper, and an object
     // that is no platform object.
     result[1] = u64::from(FLAG_IS_GLOBAL_OBJECT);
-    assert_eq!(get(&fake), NATIVE_GETTER_RESULT);
+    check(&fake, EXITED);
     result[1] = 0;
     result_weak[1] = 0;
-    assert_eq!(get(&fake), NATIVE_GETTER_RESULT);
+    check(&fake, EXITED);
     result_weak[1] = result.as_ptr() as u64;
     weak[1] = 0x8000;
-    assert_eq!(get(&fake), NATIVE_GETTER_RESULT);
+    check(&fake, EXITED);
     weak[1] = fake.object.as_ptr() as u64;
     fake.object[1] = 0;
-    assert_eq!(get(&fake), NATIVE_GETTER_RESULT);
+    check(&fake, EXITED);
     std::hint::black_box((&function, &accessor, &result, &result_weak, &weak, &implementation));
 }
 

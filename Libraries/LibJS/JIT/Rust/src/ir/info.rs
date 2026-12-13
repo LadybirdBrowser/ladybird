@@ -487,6 +487,10 @@ impl Op<'_> {
             Op::LoadAccessorFunction { .. } => OpInfo::pure(I::OBJECT)
                 .with_properties(P::reading(Locations::NAMED_SLOTS))
                 .exiting(ExitKind::BadCallTarget),
+            Op::LoadDirectGetter { .. } => OpInfo::pure(I::POINTER)
+                .with_properties(P::reading(Locations::HOST_FIELDS))
+                .exiting(ExitKind::SlowPath)
+                .never_empty(),
             Op::LoadNamed { holds_data, .. } => {
                 let info = OpInfo::pure(I::OBJECT).with_properties(P::reading(Locations::NAMED_SLOTS));
                 if *holds_data {

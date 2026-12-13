@@ -21,6 +21,18 @@
         return typeErrors;
     }
 
+    function checkLinksAcrossMutation(parent, first, second) {
+        for (let i = 0; i < 1000; ++i) {
+            if (parent.firstChild !== second || first.nextSibling !== null)
+                return false;
+            parent.prepend(first);
+            if (parent.firstChild !== first || first.nextSibling !== second)
+                return false;
+            first.remove();
+        }
+        return true;
+    }
+
     test(() => {
         const parent = document.createElement("div");
         const first = document.createElement("span");
@@ -40,6 +52,7 @@
         println(`removed parentNode is null: ${readRepeatedly(() => first.parentNode) === null}`);
         println(`removed nextSibling is null: ${readRepeatedly(() => first.nextSibling) === null}`);
         println(`remaining previousSibling is null: ${readRepeatedly(() => second.previousSibling) === null}`);
+        println(`links change across DOM calls: ${checkLinksAcrossMutation(parent, first, second)}`);
 
         const invalidReceiver = Object.create(Node.prototype);
         const typeErrors = countTypeErrors(() => invalidReceiver.parentNode)

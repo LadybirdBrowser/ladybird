@@ -1247,11 +1247,20 @@ pub(crate) mod property_access {
             entry
         };
         let text = dump_with_caches(&program, vec![cache(vec![entry(0x100, true)])], Vec::new());
+        assert!(text.contains("CheckAccessorFunction +1 Getter 0x9000"), "{text}");
+        assert!(text.contains("LoadDirectGetter +16"), "{text}");
+        assert!(!text.contains("CallNativeAccessor"), "{text}");
+        let text = dump_with_caches(
+            &program,
+            vec![cache(vec![entry(0x100, true)])],
+            vec![(0, ExitKind::SlowPath)],
+        );
         assert!(text.contains("CallNativeAccessor @0 Getter 0x9000 direct"), "{text}");
         // The interpreter validates only the first entry of a cache.
         for entries in [vec![entry(0x100, false)], vec![entry(0x100, true), entry(0x200, false)]] {
             let text = dump_with_caches(&program, vec![cache(entries)], Vec::new());
             assert!(text.contains("CallNativeAccessor @0 Getter 0x9000"), "{text}");
+            assert!(!text.contains("LoadDirectGetter"), "{text}");
             assert!(!text.contains("0x9000 direct"), "{text}");
         }
 
@@ -1267,7 +1276,7 @@ pub(crate) mod property_access {
                 Instruction::Return { value: r(5) },
             ]
         });
-        for (feedback, calls_getter) in [
+        for (feedback, reads_getter) in [
             (None, true),
             (Some(crate::snapshot::keyed_feedback_bits::MAGICAL_LENGTH), false),
         ] {
@@ -1277,7 +1286,8 @@ pub(crate) mod property_access {
             snapshot.executables[0].feedback.keyed = snapshot.add(keyed.as_slice());
             snapshot.runtime.heap_region_offset_mask = (1 << 48) - 1;
             let text = dump(&optimized_graph(&snapshot), &test_layout());
-            assert_eq!(text.contains("CallNativeAccessor"), calls_getter, "{text}");
+            assert_eq!(text.contains("LoadDirectGetter"), reads_getter, "{text}");
+            assert!(!text.contains("CallNativeAccessor"), "{text}");
         }
 
         // Entries that validated the getter differently still share its cached value.
