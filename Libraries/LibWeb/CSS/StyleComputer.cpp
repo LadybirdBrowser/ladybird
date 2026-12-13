@@ -495,6 +495,13 @@ void StyleComputer::refresh_animations_into_each(Layout::BegunRead const& read, 
 {
     if (requests.is_empty())
         return;
+    // Installing a style record refreshes one element at a time. Sample it directly
+    // without building a batch on both sides of the style engine boundary.
+    if (requests.size() == 1) {
+        auto const& request = requests.first();
+        collect_animations_into(read, request.abstract_element, request.effects, *request.working_set);
+        return;
+    }
     // The samples are taken in one call of the style engine, each over the record its element holds.
     Vector<NonnullOwnPtr<AnimationSample>> samples;
     Vector<ComputedValuesFFI::FfiHostAnimationSample> inputs;
