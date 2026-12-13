@@ -286,29 +286,6 @@ pub fn base_object_for_get_impl(vm: &Vm, base_value: Value) -> Option<Gc<Object>
     None
 }
 
-#[cold]
-fn throw_null_or_undefined_property_get<T>(
-    vm: &Vm,
-    base_value: Value,
-    get_base_identifier: impl FnOnce() -> Option<Utf16FlyString>,
-    property_name: &dyn Utf16Display,
-) -> ThrowCompletionOr<T> {
-    assert!(base_value.is_nullish());
-
-    if let Some(base_identifier) = get_base_identifier() {
-        return vm.throw_completion(
-            ErrorKind::TypeError,
-            ErrorType::ToObjectNullOrUndefinedWithPropertyAndName,
-            &[property_name, &base_value, &base_identifier],
-        );
-    }
-    vm.throw_completion(
-        ErrorKind::TypeError,
-        ErrorType::ToObjectNullOrUndefinedWithProperty,
-        &[property_name, &base_value],
-    )
-}
-
 /// The object a property get on `base_value` looks the property up in. `property_name` is the property as the error
 /// for a null or undefined base names it: a key, or the value a key has yet to be computed from.
 pub fn base_object_for_get(
@@ -322,7 +299,7 @@ pub fn base_object_for_get(
     }
 
     // NOTE: At this point this is guaranteed to throw (null or undefined).
-    throw_null_or_undefined_property_get(vm, base_value, get_base_identifier, property_name)
+    throw_null_or_undefined_property_access(vm, base_value, get_base_identifier(), property_name)
 }
 
 pub fn get_by_id(
