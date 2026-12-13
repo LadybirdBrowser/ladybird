@@ -226,6 +226,32 @@ impl GraphBuilder<'_, '_> {
         Ok((storage, index))
     }
 
+    /// For `if (index in object) ... object[index]`, use the load's feedback to speculate that
+    /// the element is present. The same kind and bounds checks guard both operations, and a
+    /// failed check resumes at `in`, before looking up the property or converting the key.
+    pub(super) fn try_build_element_presence(
+        &mut self,
+        dst: Operand,
+        index: Operand,
+        object: Operand,
+    ) -> Result<bool, CompileFailure> {
+        let [branch, load, ..] = &self.function.instructions[self.function.instruction_index + 1..] else {
+            return Ok(false);
+        };
+        if !matches!(branch.instruction, Instruction::JumpFalse { condition, .. }
+            if condition == dst)
+            || !matches!(load.instruction, Instruction::GetByValue { base, property, .. }
+                if base == object && property == index)
+            || self.speculated_elements_kind(&load.instruction) != Some(ElementsKind::Packed)
+        {
+            return Ok(false);
+        }
+        self.element_access(ElementsKind::Packed, object, index)?;
+        let present = self.constant(crate::ir::value::TRUE);
+        self.write(dst, present)?;
+        Ok(true)
+    }
+
     /// Builds `dst = base[property]` as an element load, if the keyed
     /// feedback speculates on one elements kind. Returns false, having built
     /// nothing, otherwise.

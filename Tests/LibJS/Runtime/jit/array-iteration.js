@@ -191,3 +191,32 @@ test("array-likes iterate up to their length property", () => {
     })(1, 2, 3);
     expect(collect(argumentsWithLength)).toEqual([1]);
 });
+
+test("a guarded element load still checks for holes and inherited elements after warmup", () => {
+    function lookup(array, index) {
+        if (index in array) return array[index];
+        return "absent";
+    }
+    compileIteration(lookup, [1, 2, 3], 1);
+    expect(lookup([1, undefined], 1)).toBeUndefined();
+    expect(lookup([1], 1)).toBe("absent");
+    expect(lookup([1, , 3], 1)).toBe("absent");
+    const array = [1, , 3];
+    Object.setPrototypeOf(array, { 1: "inherited" });
+    expect(lookup(array, 1)).toBe("inherited");
+
+    const log = [];
+    const proxy = new Proxy([1, 2], {
+        has(target, key) {
+            log.push("has " + key);
+            return key === "1";
+        },
+        get(target, key) {
+            log.push("get " + key);
+            return target[key];
+        },
+    });
+    expect(lookup(proxy, 0)).toBe("absent");
+    expect(lookup(proxy, 1)).toBe(2);
+    expect(log).toEqual(["has 0", "has 1", "get 1"]);
+});
