@@ -480,13 +480,13 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
     return answer;
 }
 
-ExtensionAPIAnswer Extension::dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses) const
+ExtensionAPIAnswer Extension::dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses, StringView canonical_name) const
 {
     if (!m_extension)
         return { ExtensionAPIAnswer::Kind::Error, "The extension is not loaded"_string };
     ExtensionAPIAnswer answer { ExtensionAPIAnswer::Kind::Error, {} };
     auto lines = ByteString::join('\n', addresses);
-    FFI::web_extensions_extension_dns_record(m_extension, bytes_of(arguments_json), bytes_of(lines), &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_dns_record(m_extension, bytes_of(arguments_json), bytes_of(lines), bytes_of(canonical_name), &answer, [](void* context, bool is_error, FFI::FfiBytes string) {
         auto& answer = *static_cast<ExtensionAPIAnswer*>(context);
         answer.kind = is_error ? ExtensionAPIAnswer::Kind::Error : ExtensionAPIAnswer::Kind::Result;
         answer.value = string_of(string);

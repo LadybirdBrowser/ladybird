@@ -146,7 +146,7 @@ void RequestClient::ensure_connection(URL::URL const& url, RequestServer::CacheL
     async_ensure_connection(request_id, url, cache_level);
 }
 
-void RequestClient::resolve_host(ByteString const& host, Function<void(Vector<ByteString>)> on_resolved)
+void RequestClient::resolve_host(ByteString const& host, Function<void(Vector<ByteString>, ByteString)> on_resolved)
 {
     auto lookup_id = m_next_host_lookup_id++;
     m_host_lookups.set(lookup_id, move(on_resolved));
@@ -157,13 +157,13 @@ void RequestClient::fail_host_lookups()
 {
     auto host_lookups = move(m_host_lookups);
     for (auto& [id, on_resolved] : host_lookups)
-        on_resolved({});
+        on_resolved({}, {});
 }
 
-void RequestClient::host_resolved(u64 lookup_id, Vector<ByteString> addresses)
+void RequestClient::host_resolved(u64 lookup_id, Vector<ByteString> addresses, ByteString canonical_name)
 {
     if (auto on_resolved = m_host_lookups.take(lookup_id); on_resolved.has_value())
-        (*on_resolved)(move(addresses));
+        (*on_resolved)(move(addresses), move(canonical_name));
 }
 
 void RequestClient::look_up_known_hsts_host(String const& host, Function<void(bool is_known)> on_answer)

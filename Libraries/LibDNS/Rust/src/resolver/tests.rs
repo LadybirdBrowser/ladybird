@@ -708,6 +708,38 @@ fn system_resolver_waits_briefly_for_ipv6_after_ipv4() {
 }
 
 #[test]
+fn system_resolver_tells_the_canonical_name_that_the_aliases_lead_to() {
+    let mut harness = Harness::new(None);
+    let lookup = harness.lookup("tracker.example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.resolver.on_system_resolved_with_canonical_name(
+        a,
+        Ok(vec![IpAddr::V4(A_ADDRESS)]),
+        Some("Tracker.Cdn.Example.NET"),
+        harness.now,
+    );
+    harness.drain();
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    let result = harness.result(lookup).as_ref().expect("lookup succeeded");
+    assert_eq!(result.canonical_name().to_string(), "Tracker.Cdn.Example.NET.");
+    assert_eq!(result.addresses(), vec![IpAddr::V4(A_ADDRESS)]);
+
+    // NB: A name that is its own canonical name has no alias.
+    let lookup = harness.lookup("plain.example.com");
+    let (a, aaaa) = system_requests(&mut harness);
+    harness.resolver.on_system_resolved_with_canonical_name(
+        a,
+        Ok(vec![IpAddr::V4(A_ADDRESS)]),
+        Some("PLAIN.example.com"),
+        harness.now,
+    );
+    harness.drain();
+    harness.system_resolved(aaaa.unwrap(), Ok(vec![]));
+    let result = harness.result(lookup).as_ref().expect("lookup succeeded");
+    assert_eq!(result.canonical_name().to_string(), "plain.example.com.");
+}
+
+#[test]
 fn system_resolver_goes_ahead_with_ipv4_when_ipv6_takes_too_long() {
     let mut harness = Harness::new(None);
     let lookup = harness.lookup("example.com");
@@ -1273,6 +1305,10 @@ fn negative_answers_behind_an_alias_last_no_longer_than_the_alias() {
     });
     harness.receive(connection, &response);
     assert!(harness.result(lookup).as_ref().unwrap().addresses().is_empty());
+    assert_eq!(
+        harness.result(lookup).as_ref().unwrap().canonical_name(),
+        DomainName::from_string("cdn.example.com")
+    );
 
     harness.now += Duration::from_secs(5);
     harness.lookup_with("www.example.com", &[ResourceType::AAAA], LookupOptions::default());

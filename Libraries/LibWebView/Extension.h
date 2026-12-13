@@ -375,7 +375,7 @@ public:
     ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, APIRequester, StringView namespace_name, StringView function_name, StringView arguments_json) const;
     // Ends the lookup of a call of dns.resolve() with the arguments, and gives its result for the addresses that were
     // found, or its error. Each ResolveHost answer is followed by one call of this.
-    ExtensionAPIAnswer dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses) const;
+    ExtensionAPIAnswer dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses, StringView canonical_name) const;
 
     // The cookies API, on the cookies of the jar that the call may find, as JSON, see ExtensionCookies.cpp. The answer
     // to a set() comes with the cookie that the jar kept, as JSON, or the empty string if it refused it.

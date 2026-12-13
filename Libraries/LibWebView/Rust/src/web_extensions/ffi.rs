@@ -1512,14 +1512,21 @@ pub unsafe extern "C" fn web_extensions_extension_dns_record(
     extension: &mut FfiExtension,
     arguments_json: FfiBytes,
     addresses: FfiBytes,
+    canonical_name: FfiBytes,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
 ) {
     abort_on_panic(|| {
         extension.pending_dns_lookups = extension.pending_dns_lookups.saturating_sub(1);
         // SAFETY: The caller lends the bytes.
-        let (arguments_json, addresses) = unsafe { (arguments_json.to_string_lossy(), addresses.to_string_lossy()) };
-        let answer = dns::record(&arguments_json, &addresses);
+        let (arguments_json, addresses, canonical_name) = unsafe {
+            (
+                arguments_json.to_string_lossy(),
+                addresses.to_string_lossy(),
+                canonical_name.to_string_lossy(),
+            )
+        };
+        let answer = dns::record(&arguments_json, &addresses, &canonical_name);
         let (Ok(string) | Err(string)) = &answer;
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, answer.is_err(), FfiBytes::from_slice(string.as_bytes())) };

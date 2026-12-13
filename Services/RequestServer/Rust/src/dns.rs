@@ -30,7 +30,7 @@ use tokio::task::JoinHandle;
 
 use crate::curl::{self, Easy, Multi, StringList};
 use crate::curl_sys::*;
-use crate::server::Server;
+use crate::server::{Server, SystemResolution};
 use crate::socket::{self, Socket, WatchedSocket};
 use crate::tls;
 
@@ -272,6 +272,7 @@ mod system_resolver {
     pub const AF_INET: i32 = libc::AF_INET;
     pub const AF_INET6: i32 = libc::AF_INET6;
     pub const SOCK_STREAM: i32 = libc::SOCK_STREAM;
+    pub const AI_CANONNAME: i32 = libc::AI_CANONNAME;
 
     pub fn error_string(status: i32) -> String {
         // SAFETY: The system returns a string that lives as long as the process for any status.
@@ -310,6 +311,7 @@ mod system_resolver {
     pub const AF_INET: i32 = WinSock::AF_INET as i32;
     pub const AF_INET6: i32 = WinSock::AF_INET6 as i32;
     pub const SOCK_STREAM: i32 = WinSock::SOCK_STREAM;
+    pub const AI_CANONNAME: i32 = WinSock::AI_CANONNAME as i32;
 
     pub fn error_string(status: i32) -> String {
         std::io::Error::from_raw_os_error(status).to_string()
@@ -335,9 +337,12 @@ mod system_resolver {
     }
 }
 
-/// Looks a name up with the system resolver, which blocks.
-fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec<IpAddr>, String> {
-    use system_resolver::{AF_INET, AF_INET6, SOCK_STREAM, address_of, addrinfo, freeaddrinfo, getaddrinfo};
+/// Looks a name up with the system resolver, which blocks. Gives the addresses, and the canonical name that the aliases
+/// of the name lead to, if the system resolver told it.
+fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<(Vec<IpAddr>, Option<String>), String> {
+    use system_resolver::{
+        AF_INET, AF_INET6, AI_CANONNAME, SOCK_STREAM, address_of, addrinfo, freeaddrinfo, getaddrinfo,
+    };
 
     let name = CString::new(name).map_err(|_| "The name has a NUL byte".to_owned())?;
 
@@ -348,6 +353,7 @@ fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec
         AddressFamily::V6 => AF_INET6,
     };
     hints.ai_socktype = SOCK_STREAM;
+    hints.ai_flags = AI_CANONNAME;
 
     let mut results: *mut addrinfo = std::ptr::null_mut();
     // SAFETY: The name and the hints are valid for the call, which writes a list to `results` if it succeeds.
@@ -363,6 +369,19 @@ fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec
         return Err(system_resolver::error_string(status));
     }
 
+    // NB: The first entry of the list has the canonical name.
+    // SAFETY: The list is alive until it is freed below, and its canonical name, if any, is a NUL-terminated string.
+    let canonical_name = unsafe {
+        let canonical_name = (*results).ai_canonname;
+        (!canonical_name.is_null())
+            .then(|| {
+                std::ffi::CStr::from_ptr(canonical_name.cast())
+                    .to_str()
+                    .ok()
+                    .map(str::to_owned)
+            })
+            .flatten()
+    };
     let mut addresses = Vec::new();
     let mut result = results;
     while !result.is_null() {
@@ -375,7 +394,7 @@ fn resolve_with_system_resolver(name: &str, family: AddressFamily) -> Result<Vec
     // SAFETY: The system allocated the list, and nothing uses it after this.
     unsafe { freeaddrinfo(results) };
 
-    Ok(addresses)
+    Ok((addresses, canonical_name))
 }
 
 /// An IPv6 address goes in brackets, in a URL and in a CURLOPT_RESOLVE entry alike.
@@ -1156,7 +1175,7 @@ impl Resolver {
     fn resolve_with_system_resolver(&self, request: SystemRequestId, name: String, family: AddressFamily) {
         let is_abandoned = Arc::new(AtomicBool::new(false));
         let this = self.this.clone();
-        let answer = move |result: Result<Vec<IpAddr>, String>| {
+        let answer = move |result: Result<SystemResolution, String>| {
             let Some(this) = this.upgrade() else {
                 return;
             };
@@ -1164,7 +1183,15 @@ impl Resolver {
             if this.system_requests.borrow_mut().remove(&request).is_none() {
                 return;
             }
-            this.notify(|resolver, now| resolver.on_system_resolved(request, result, now));
+            this.notify(|resolver, now| match result {
+                Ok((addresses, canonical_name)) => resolver.on_system_resolved_with_canonical_name(
+                    request,
+                    Ok(addresses),
+                    canonical_name.as_deref(),
+                    now,
+                ),
+                Err(error) => resolver.on_system_resolved(request, Err(error), now),
+            });
         };
 
         // The Linux sandbox denies the service the files that the system resolver reads, like /etc/resolv.conf, so the
@@ -1182,7 +1209,7 @@ impl Resolver {
             tokio::task::spawn_local(async move {
                 let result = match receiver {
                     Some(receiver) => match receiver.await {
-                        Ok(Some(addresses)) => Ok(addresses),
+                        Ok(Some(resolution)) => Ok(resolution),
                         Ok(None) => Err("The system resolver could not resolve the name".to_owned()),
                         Err(_) => Err("The system resolver's process is gone".to_owned()),
                     },

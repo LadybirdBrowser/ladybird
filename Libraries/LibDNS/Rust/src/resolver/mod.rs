@@ -971,6 +971,18 @@ impl Resolver {
 
     /// The system resolver answered a `SystemResolve` action.
     pub fn on_system_resolved(&mut self, request: SystemRequestId, result: Result<Vec<IpAddr>, String>, now: Instant) {
+        self.on_system_resolved_with_canonical_name(request, result, None, now);
+    }
+
+    /// The system resolver answered a `SystemResolve` action, with the canonical name of the name, which the aliases of
+    /// the name lead to, if it told it.
+    pub fn on_system_resolved_with_canonical_name(
+        &mut self,
+        request: SystemRequestId,
+        result: Result<Vec<IpAddr>, String>,
+        canonical_name: Option<&str>,
+        now: Instant,
+    ) {
         let Some((key, id, family)) = self.system_requests.remove(&request) else {
             return;
         };
@@ -986,6 +998,20 @@ impl Resolver {
         match family {
             AddressFamily::V4 => state.a = outcome,
             AddressFamily::V6 => state.aaaa = outcome,
+        }
+
+        // NB: The system resolver tells only where the aliases lead, which a record of an alias of the name to it keeps.
+        if result.is_ok()
+            && let Some(canonical_name) = canonical_name.map(DomainName::from_string)
+            && !canonical_name.eq_ignore_case(state.entry.name())
+        {
+            let mut record = synthetic_record(
+                ResourceType::CNAME,
+                RecordData::Cname(canonical_name),
+                SYSTEM_RESOLVER_SYNTHETIC_TTL_SECONDS,
+            );
+            record.name = state.entry.name().clone();
+            state.entry.add_record(record, now);
         }
 
         // Late-arriving records still populate the cache for later lookups.

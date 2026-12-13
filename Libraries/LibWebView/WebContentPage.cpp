@@ -2124,8 +2124,8 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     case ExtensionAPIAnswer::Kind::ResolveHost: {
         // NB: The lookup goes through the resolver that the requests of the session use, so that the DNS settings of
         //     the browser apply to it. A lookup that cannot start is one that found nothing.
-        auto on_resolved = [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), document_id, request_id, arguments_json = move(arguments_json)](Vector<ByteString> addresses) {
-            auto record = extension->dns_record(arguments_json, addresses);
+        auto on_resolved = [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), document_id, request_id, arguments_json = move(arguments_json)](Vector<ByteString> addresses, ByteString canonical_name) {
+            auto record = extension->dns_record(arguments_json, addresses, canonical_name);
             if (!page->is_open())
                 return;
             if (record.kind == ExtensionAPIAnswer::Kind::Result)
@@ -2135,7 +2135,7 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         };
         auto instance = Application::request_server_manager().browser_instance(Application::default_session());
         if (instance.is_error() || !instance.value()->ui_client().is_open())
-            on_resolved({});
+            on_resolved({}, {});
         else
             instance.value()->ui_client().resolve_host(answer.value.to_byte_string(), move(on_resolved));
         break;

@@ -37,6 +37,23 @@ impl LookupResult {
             .collect()
     }
 
+    /// The name that the aliases of the lookup lead to from its name, or its name if it has none.
+    pub fn canonical_name(&self) -> DomainName {
+        let mut name = self.name.clone();
+        // NB: A chain of aliases is no longer than the records, which stops one that loops.
+        for _ in 0..self.records.len() {
+            let target = self.records.iter().find_map(|record| match &record.data {
+                RecordData::Cname(target) if record.name.eq_ignore_case(&name) => Some(target.clone()),
+                _ => None,
+            });
+            let Some(target) = target else {
+                break;
+            };
+            name = target;
+        }
+        name
+    }
+
     pub fn has_addresses(&self) -> bool {
         self.records
             .iter()
@@ -69,6 +86,10 @@ impl CacheEntry {
             records: Vec::new(),
             negative_answers: HashMap::new(),
         }
+    }
+
+    pub(crate) fn name(&self) -> &DomainName {
+        &self.name
     }
 
     pub(crate) fn add_record(&mut self, record: ResourceRecord, received_at: Instant) {
