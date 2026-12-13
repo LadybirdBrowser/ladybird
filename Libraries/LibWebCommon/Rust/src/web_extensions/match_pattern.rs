@@ -423,8 +423,9 @@ impl MatchPattern {
         !host_only
             && match &self.host {
                 HostPattern::Any => true,
+                // NB: The pattern keeps its host without trailing dots, so the cookie domain is compared without them.
                 HostPattern::Exact(host) | HostPattern::DomainAndSubdomains { domain: host, .. } => host
-                    .strip_suffix(domain)
+                    .strip_suffix(domain_name(domain))
                     .is_some_and(|subdomains| subdomains.ends_with('.')),
             }
     }
@@ -688,6 +689,10 @@ mod tests {
         assert!(set.grants_cookie_of("c.b.example.org", true, true, false));
         assert!(set.grants_cookie_of("example.org", false, true, false));
         assert!(!set.grants_cookie_of("xb.example.org", false, true, false));
+        assert!(set.grants_cookie_of("example.com.", false, false, false));
+        let dotted = MatchPatternSet::parse(["https://a.example.com./*"]).unwrap();
+        assert!(dotted.grants_cookie_of("example.com.", false, false, false));
+        assert!(!dotted.grants_cookie_of("xample.com.", false, false, false));
         let file = MatchPatternSet::parse(["file:///*"]).unwrap();
         assert!(!file.grants_cookie_of("example.com", false, false, false));
         assert!(
