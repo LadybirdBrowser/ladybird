@@ -1,0 +1,7 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/svg-image-fractional-viewport-ref.html">
+<style>
+    img { display: block; width: 100px; height: 20.5px; }
+</style>
+<img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 20' preserveAspectRatio='none'><path fill='green' d='M0 0H100V20H0Z'/></svg>">
+<img style="position: absolute; top: 40px; width: 20.5px; height: 100px" src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 41 200'><path fill='green' d='M0 0H41V200H0Z'/></svg>">

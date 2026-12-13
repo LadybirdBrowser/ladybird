@@ -4,11 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::css::css_pixels::CssPixels;
+use crate::css::css_pixels::{CssPixelSize, CssPixels};
 use crate::layout::node_data::NodeSlotId;
 use crate::painting::display_list::commands::DisplayListResourceId;
 use crate::painting::host::{FfiLayerImageList, FfiVectorImageRenderRequest};
-use libgfx_rust::{FloatRect, FloatSize, IntSize};
+use libgfx_rust::{AffineTransform, FloatRect, FloatSize, IntSize};
 
 pub(crate) const VECTOR_IMAGE_PLACEHOLDER_TAG: u64 = 1 << 63;
 
@@ -121,6 +121,24 @@ pub(crate) struct VectorImageRenderGeometry {
     pub list_size: IntSize,
 }
 
+impl VectorImageRenderGeometry {
+    pub(super) fn fit_view_box_to_object(&mut self, size: CssPixelSize) {
+        let width = size.width.to_float();
+        let height = size.height.to_float();
+        if size.is_empty() || width * self.list_size.height as f32 == height * self.list_size.width as f32 {
+            return;
+        }
+        let scale = self.list_size.width.max(self.list_size.height) as f32 / width.max(height);
+        let viewport_dimension = |length: f32| {
+            CssPixels::nearest_value_for_f32(length * scale / self.raster_scale).max(CssPixels::from_raw(1))
+        };
+        self.css_width = viewport_dimension(width);
+        self.css_height = viewport_dimension(height);
+        self.list_size.width = raster_dimension(self.css_width.to_float(), self.raster_scale);
+        self.list_size.height = raster_dimension(self.css_height.to_float(), self.raster_scale);
+    }
+}
+
 const MAXIMUM_RASTER_DIMENSION: i32 = 16384;
 
 fn positive_scale_or_one(scale: f32) -> f32 {
@@ -129,6 +147,18 @@ fn positive_scale_or_one(scale: f32) -> f32 {
 
 fn raster_dimension(local_size: f32, scale: f32) -> i32 {
     ((local_size * positive_scale_or_one(scale)).round() as i32).clamp(1, MAXIMUM_RASTER_DIMENSION)
+}
+
+pub(super) fn viewport_to_raster_transform(viewport: CssPixelSize, scale: f32) -> AffineTransform {
+    let ratio = |length: CssPixels| {
+        let extent = length.to_float() * scale;
+        if extent > 0.0 && extent.fract() != 0.0 {
+            raster_dimension(length.to_float(), scale) as f32 / extent
+        } else {
+            1.0
+        }
+    };
+    AffineTransform::identity().scaled(ratio(viewport.width), ratio(viewport.height))
 }
 
 /// The geometry to render a vector image with, for a destination in CSS pixels and the scale from those to the

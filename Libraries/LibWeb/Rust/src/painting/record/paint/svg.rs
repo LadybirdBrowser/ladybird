@@ -928,6 +928,7 @@ pub(crate) fn paint_image_element<O: Observer>(
             paintable,
             &image.content,
             draw_rect,
+            None,
             image_rendering,
         );
     });
