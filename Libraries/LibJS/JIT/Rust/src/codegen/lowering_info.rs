@@ -237,6 +237,16 @@ impl LoweringInfo {
         self
     }
 
+    /// When input `address_input` supplies the object's CellAddress, code generation reads
+    /// that address instead of decoding the tagged object in input 0 (see Codegen::cell_address_of()).
+    /// Keep the object live without loading it into another register.
+    fn with_object_address(mut self, address_input: usize) -> Self {
+        if self.inputs.len() > address_input {
+            self.inputs.set(0, InputConstraint::Anywhere);
+        }
+        self
+    }
+
     /// An element access of `kind`, whose last input is the typed array it accesses if it accesses one: no code reads
     /// it, so it stays wherever it is, where the garbage collector finds it up to the access (see `Op::LoadElementAt`).
     fn keeping_typed_array_alive(mut self, kind: ElementsKind) -> Self {
@@ -438,20 +448,21 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::CheckClosure { .. } => plain.with_temps(1),
         Op::LoadFunctionEnvironment { .. } | Op::CheckValue { .. } => plain,
         Op::EmptyToUndefined | Op::Typeof | Op::TypeofIs { .. } => plain,
-        Op::CheckShape { .. } | Op::CheckPrototypeChainValid { .. } => plain,
+        Op::CheckShape { .. } | Op::ShapeSwitch { .. } => plain.with_object_address(1),
+        Op::CheckPrototypeChainValid { .. } => plain,
         // The object whose prototype comes next.
         Op::HasInPrototypeChain => plain.with_temps(1),
         Op::AssumeValid | Op::CheckInterrupt | Op::LoadGlobalBinding { .. } => plain,
         // The environment's binding values.
         Op::StoreGlobalBinding { .. } => plain.with_temps(1),
         // The object's property storage, then the accessor.
-        Op::CheckAccessorFunction { .. } => plain.with_temps(1),
-        Op::LoadAccessorFunction { .. } | Op::LoadNamed { .. } => plain,
+        Op::CheckAccessorFunction { .. } => plain.with_object_address(1).with_temps(1),
+        Op::LoadAccessorFunction { .. } | Op::LoadNamed { .. } => plain.with_object_address(1),
         // The object's property storage.
-        Op::AddNamed { .. } | Op::StoreNamed { .. } => plain.with_temps(1),
+        Op::AddNamed { .. } | Op::StoreNamed { .. } => plain.with_object_address(2).with_temps(1),
         Op::Jump { .. } => plain,
         Op::Branch { condition, .. } => branch_lowering_info(*condition, plain),
-        Op::BranchTruthy { .. } | Op::BranchOnPc { .. } | Op::ShapeSwitch { .. } => plain,
+        Op::BranchTruthy { .. } | Op::BranchOnPc { .. } => plain,
         Op::Return => LoweringInfo {
             inputs: InputConstraints::all(InputConstraint::Fixed(FixedRegister::Return), 1),
             ..plain
