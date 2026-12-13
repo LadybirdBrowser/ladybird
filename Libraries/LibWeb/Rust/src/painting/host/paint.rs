@@ -65,7 +65,6 @@ pub struct FfiRecordingInputs {
     pub drag_image_rect: used_values::FfiCssPixelRect,
     // Per-document facts the host resolves once per recording.
     pub caret: FfiCaretPaint,
-    pub focused_area_outline: FfiFocusedAreaOutline,
     pub inspector_highlight_label: FfiInspectorHighlightLabel,
     pub grid_label_fonts: FfiOverlayLabelFonts,
     pub dims_page_for_find_in_page: bool,
@@ -134,8 +133,8 @@ impl FfiRecordingInputs {
     ) -> crate::painting::record::inputs::UnframedRecordingInputs {
         use crate::painting::force_dark::ForceDarkSettings;
         use crate::painting::record::inputs::{
-            CaretPaint, CaretTarget, DragImageOverlay, FocusedAreaOutline, GridOverlays, InspectorHighlight,
-            RecordingInputs, UnframedRecordingInputs,
+            CaretPaint, CaretTarget, DragImageOverlay, GridOverlays, InspectorHighlight, RecordingInputs,
+            UnframedRecordingInputs,
         };
 
         // SAFETY: The caller lends these arrays and buffers for this call.
@@ -251,10 +250,7 @@ impl FfiRecordingInputs {
                 should_blink: caret.should_blink,
             }),
             focused_text_control: document_facts.focused_text_control,
-            focused_area_outline: (self.focused_area_outline.area != 0).then_some(FocusedAreaOutline {
-                image: self.focused_area_outline.image,
-                area: self.focused_area_outline.area,
-            }),
+            focused_area_outline: document_facts.focused_area_outline,
             text_fragment_indications: document_facts.text_fragment_indications,
             dims_page_for_find_in_page: self.dims_page_for_find_in_page,
             find_in_page_dim_opacity: self.find_in_page_dim_opacity,
@@ -287,16 +283,6 @@ pub struct FfiCaretPaint {
     pub color: Color,
     pub blink_cycle_start_time_ns: i64,
     pub should_blink: bool,
-}
-
-/// The focus ring of a focused image-map area, painted by the image whose rendering makes the
-/// area's shape focusable, along the shape the image's map gives the area its style-tree identity
-/// names. An identity of zero means no focus ring.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct FfiFocusedAreaOutline {
-    pub image: crate::layout::node_data::NodeSlotId,
-    pub area: u32,
 }
 
 /// The platform default font at an overlay label's CSS size and at that size in device pixels.
