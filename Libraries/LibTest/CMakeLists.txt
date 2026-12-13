@@ -9,5 +9,5 @@ set(SOURCES
 
 add_library(LibTest ${SOURCES})
 ladybird_generate_export_header(LibTest test)
-target_link_libraries(LibTest PRIVATE AK LibCore LibFileSystem)
+target_link_libraries(LibTest PRIVATE AK LibCore LibFileSystem LibThreading)
 set_target_properties(LibTest PROPERTIES OUTPUT_NAME lagom-test)

@@ -5,15 +5,20 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/Array.h>
+#include <AK/Atomic.h>
 #include <AK/Function.h>
 #include <AK/LexicalPath.h>
 #include <AK/Time.h>
 #include <LibCore/ArgsParser.h>
+#include <LibCore/File.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
 #include <LibTest/Macros.h>
+#include <LibTest/TemporaryDirectory.h>
 #include <LibTest/TestResult.h>
 #include <LibTest/TestSuite.h>
+#include <LibThreading/Thread.h>
 
 namespace Test {
 
@@ -112,6 +117,109 @@ static ByteString test_result_to_string(TestResult result)
     }
 }
 
+// Each suite runs in a process of its own, and several run at once. Their output is printed in the order they started,
+// as it is written for the earliest that is still running, so that what a suite printed before it hung is seen.
+static int run_suites_in_processes(Vector<ByteString> const& sources, Span<StringView> arguments, unsigned jobs)
+{
+    auto executable = Core::System::current_executable_path();
+    if (executable.is_error()) {
+        warnln("Cannot find the test executable: {}", executable.error());
+        return 1;
+    }
+
+    struct SuiteRun {
+        AK_ALLOC_WITH_KMALLOC;
+
+        ByteString name;
+        ByteString output_path;
+        Atomic<bool> started { false };
+        Atomic<bool> finished { false };
+        ErrorOr<int> status { 0 };
+    };
+
+    TemporaryDirectory output_directory { "LibTest-suites"sv };
+    IGNORE_USE_IN_ESCAPING_LAMBDA Vector<NonnullOwnPtr<SuiteRun>> runs;
+    for (auto const& source : sources) {
+        LexicalPath source_path { source };
+        ByteString name = source_path.title();
+        auto output_path = output_directory.path().append(ByteString::formatted("{}.log", name)).string();
+        runs.append(make<SuiteRun>(move(name), move(output_path)));
+    }
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA auto run_suite = [&](SuiteRun& run) -> ErrorOr<int> {
+        Vector<ByteString> child_arguments;
+        for (auto argument : arguments.slice(1))
+            child_arguments.append(ByteString { argument });
+        child_arguments.append("--suite");
+        child_arguments.append(run.name);
+
+        auto output = TRY(Core::File::open(run.output_path, Core::File::OpenMode::Write));
+        run.started.store(true);
+        Core::ProcessSpawnOptions options { .executable = executable.value(), .arguments = child_arguments };
+        options.standard_output = Core::StandardStream::handle(output->handle());
+        options.standard_error = Core::StandardStream::handle(output->handle());
+        auto process = TRY(Core::Process::spawn(options));
+        return process.wait_for_termination();
+    };
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA Atomic<size_t> next_run { 0 };
+    Vector<NonnullRefPtr<Threading::Thread>> threads;
+    for (unsigned i = 0; i < max(jobs, 1u) && i < runs.size(); ++i) {
+        threads.append(Threading::Thread::construct("TestSuiteRunner"sv, [&] -> intptr_t {
+            for (auto index = next_run.fetch_add(1); index < runs.size(); index = next_run.fetch_add(1)) {
+                auto& run = *runs[index];
+                run.status = run_suite(run);
+                run.started.store(true);
+                run.finished.store(true);
+            }
+            return 0;
+        }));
+        threads.last()->start();
+    }
+
+    auto standard_error = MUST(Core::File::standard_error());
+    Array<u8, 64 * KiB> buffer;
+    int failures = 0;
+    for (auto& run : runs) {
+        warnln("Running suite '{}'.", run->name);
+        while (!run->started.load())
+            (void)Core::System::sleep_ms(10);
+
+        auto output = Core::File::open(run->output_path, Core::File::OpenMode::Read);
+        while (true) {
+            auto finished = run->finished.load();
+            if (output.is_error())
+                output = Core::File::open(run->output_path, Core::File::OpenMode::Read);
+            while (!output.is_error()) {
+                auto bytes = output.value()->read_some(buffer);
+                if (bytes.is_error() || bytes.value().is_empty())
+                    break;
+                (void)standard_error->write_until_depleted(bytes.value());
+            }
+            if (finished)
+                break;
+            (void)Core::System::sleep_ms(10);
+        }
+
+        if (output.is_error() && !run->status.is_error())
+            warnln("Cannot read the output of suite '{}': {}", run->name, output.error());
+
+        // A suite's process can die without printing anything, so say how it ended. An exit status above 128 is 128
+        // plus the number of the signal that ended it.
+        if (run->status.is_error()) {
+            warnln("Cannot run suite '{}': {}", run->name, run->status.error());
+            ++failures;
+        } else if (run->status.value() != 0) {
+            warnln("Suite '{}' exited with status {}.", run->name, run->status.value());
+            ++failures;
+        }
+    }
+
+    for (auto& thread : threads)
+        (void)thread->join();
+    return failures;
+}
+
 int TestSuite::main(ByteString const& suite_name, Span<StringView> arguments)
 {
     m_suite_name = suite_name;
@@ -121,10 +229,12 @@ int TestSuite::main(ByteString const& suite_name, Span<StringView> arguments)
     bool do_list_cases = false;
     StringView search_string = "*"sv;
     StringView selected_suite;
+    unsigned jobs = Core::System::hardware_concurrency();
 
     args_parser.add_option(m_randomized_runs, "Number of times to run each RANDOMIZED_TEST_CASE (default 100)", "randomized_runs", 0, "RUNS");
     args_parser.add_option(do_list_cases, "List available test cases.", "list");
     args_parser.add_option(selected_suite, "Only run cases from this suite.", "suite", 0, "SUITE");
+    args_parser.add_option(jobs, "Number of suites to run at once (default: number of cores)", "jobs", 'j', "JOBS");
     args_parser.add_positional_argument(search_string, "Only run matching cases.", "pattern", Core::ArgsParser::Required::No);
     args_parser.parse(arguments);
 
@@ -143,41 +253,8 @@ int TestSuite::main(ByteString const& suite_name, Span<StringView> arguments)
         if (!sources.contains_slow(test->source()))
             sources.append(test->source());
     }
-    if (selected_suite.is_empty() && sources.size() > 1) {
-        auto executable = Core::System::current_executable_path();
-        if (executable.is_error()) {
-            warnln("Cannot find the test executable: {}", executable.error());
-            return 1;
-        }
-        int failures = 0;
-        for (auto const& source : sources) {
-            LexicalPath source_path { source };
-            auto suite = source_path.title();
-            Vector<ByteString> child_arguments;
-            for (auto argument : arguments.slice(1))
-                child_arguments.append(ByteString { argument });
-            child_arguments.append("--suite");
-            child_arguments.append(suite);
-            warnln("Running suite '{}'.", suite);
-            auto process = Core::Process::spawn(executable.value(), child_arguments);
-            if (process.is_error()) {
-                warnln("Cannot start the suite: {}", process.error());
-                ++failures;
-                continue;
-            }
-            // A suite's process can die without printing anything, so say how it ended. An exit status above 128 is
-            // 128 plus the number of the signal that ended it.
-            auto status = process.value().wait_for_termination();
-            if (status.is_error()) {
-                warnln("Cannot wait for suite '{}': {}", suite, status.error());
-                ++failures;
-            } else if (status.value() != 0) {
-                warnln("Suite '{}' exited with status {}.", suite, status.value());
-                ++failures;
-            }
-        }
-        return failures;
-    }
+    if (selected_suite.is_empty() && sources.size() > 1)
+        return run_suites_in_processes(sources, arguments, jobs);
     if (!selected_suite.is_empty() && matching_tests.is_empty()) {
         warnln("No cases match suite '{}' and pattern '{}'.", selected_suite, search_string);
         return 1;
