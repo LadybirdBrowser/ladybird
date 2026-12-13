@@ -114,8 +114,8 @@ Vector<u64> tab_ids();
 // background page, the window that had the focus last, which it acts from.
 Optional<u64> window_id_of(ViewImplementation const&);
 
-// The UI reported one of its windows.
-WEBVIEW_API void window_did_report(WindowReport const&);
+// The UI reported one of its windows. Returns whether the Hub took the report.
+WEBVIEW_API bool window_did_report(WindowReport const&);
 
 // Sends the requests of extensions to the UI, which connected, or with no function, disconnected, which rejects the
 // requests that it did not answer.

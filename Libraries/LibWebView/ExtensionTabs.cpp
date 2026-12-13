@@ -428,7 +428,7 @@ static void schedule_tick()
 
 static_assert(WindowReport::max_view_count == FFI::WINDOW_REPORT_MAX_TABS);
 
-void window_did_report(WindowReport const& report)
+bool window_did_report(WindowReport const& report)
 {
     Vector<u64> view_ids;
     view_ids.ensure_capacity(report.view_ids.size());
@@ -450,8 +450,9 @@ void window_did_report(WindowReport const& report)
         .moved_view_id = report.moved_view_id.value_or(0),
     };
     Vector<FFI::FfiPlacementEvent> events;
-    FFI::web_extensions_window_model_report(&window_model(), &ffi_report, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
+    auto accepted = FFI::web_extensions_window_model_report(&window_model(), &ffi_report, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
     placement_did_change(move(events));
+    return accepted;
 }
 
 // Closes the tab as the UI does once its pages may close.
@@ -654,8 +655,30 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         report.state = WindowState::Maximized;
     else if (state == "fullscreen"sv)
         report.state = WindowState::Fullscreen;
+    // NB: The report is checked before it opens new tabs, so that a report that the browser would not take opens none.
+    auto tabs = object.get_array("tabs"sv);
+    auto tab_count = tabs.has_value() ? tabs->size() : 0;
+    HashTable<u64> named_tabs;
+    for (size_t i = 0; i < tab_count; ++i) {
+        auto const& tab = tabs->at(i);
+        if (tab.is_string() && tab.as_string() == "new"sv)
+            continue;
+        auto view_id = tab.is_string() && tab.as_string() == "this"sv ? Optional<u64> { view.view_id() } : tab.get_u64();
+        if (!tab.is_null() && !view_id.has_value()) {
+            answer("A tab of the report is not one"_string);
+            return;
+        }
+        if (view_id.has_value() && named_tabs.set(*view_id) != HashSetResult::InsertedNewEntry) {
+            answer("The report names a tab twice"_string);
+            return;
+        }
+    }
+    if (tab_count > WindowReport::max_view_count || (report.current_index.has_value() && *report.current_index >= tab_count)) {
+        answer("The report has too many tabs, or its current tab is not one of them"_string);
+        return;
+    }
     JsonArray tab_ids;
-    if (auto tabs = object.get_array("tabs"sv); tabs.has_value()) {
+    if (tabs.has_value()) {
         for (auto const& tab : tabs->values()) {
             Optional<u64> view_id;
             if (tab.is_string() && tab.as_string() == "this"sv) {
@@ -684,8 +707,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
     //     do, and the report comes after that.
     auto closes = object.get_array("close"sv);
     if (!closes.has_value()) {
-        window_did_report(report);
-        answer(reported.serialized());
+        answer(window_did_report(report) ? reported.serialized() : "The browser did not take the report"_string);
         return;
     }
     for (auto const& id : closes->values()) {
@@ -694,8 +716,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
             close_tab(*tab);
     }
     Core::deferred_invoke([report = move(report), reported = reported.serialized(), answer = move(answer)] {
-        window_did_report(report);
-        answer(reported);
+        answer(window_did_report(report) ? reported : "The browser did not take the report"_string);
     });
 }
 

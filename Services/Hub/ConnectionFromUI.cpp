@@ -194,7 +194,7 @@ void ConnectionFromUI::active_view_changed(Optional<u64> view_id)
 
 void ConnectionFromUI::window_did_report(WebView::WindowReport report)
 {
-    WebView::ExtensionTabs::window_did_report(report);
+    (void)WebView::ExtensionTabs::window_did_report(report);
 }
 
 void ConnectionFromUI::window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)

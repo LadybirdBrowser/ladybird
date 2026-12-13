@@ -219,15 +219,7 @@ impl WindowModel {
         if report.current.is_some_and(|index| index >= report.slots.len()) {
             report.current = None;
         }
-        // NB: A report that names a view twice cannot say where its tab is, so it changes nothing, and neither does a
-        //     report of a window that closes, which says nothing more after that.
-        let mut views = HashSet::new();
-        if !report.slots.iter().flatten().all(|id| views.insert(*id))
-            || self
-                .ui_windows
-                .iter()
-                .any(|window| window.report.key == report.key && window.report.closing)
-        {
+        if !self.accepts(&report) {
             return Vec::new();
         }
         let sequence = self.next_sequence;
@@ -250,6 +242,17 @@ impl WindowModel {
             self.ui_windows.push(UiWindow { id, report, sequence });
         }
         self.update(has_ui, now, &[], hint)
+    }
+
+    /// Whether the model takes the report. A report that names a view twice cannot say where its tab is, so it changes
+    /// nothing, and neither does a report of a window that closes, which says nothing more after that.
+    pub fn accepts(&self, report: &Report) -> bool {
+        let mut views = HashSet::new();
+        report.slots.iter().flatten().all(|id| views.insert(*id))
+            && !self
+                .ui_windows
+                .iter()
+                .any(|window| window.report.key == report.key && window.report.closing)
     }
 
     /// A view that extensions see as a tab opened.
