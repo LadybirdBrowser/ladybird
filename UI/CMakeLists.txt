@@ -6,7 +6,9 @@ if (APPLE)
             com.apple.security.device.camera
             com.apple.security.device.audio-input
             com.apple.security.device.bluetooth
-            com.apple.security.personal-information.location)
+            com.apple.security.personal-information.location
+        RELEASE_ENTITLEMENTS
+            com.apple.developer.web-browser.public-key-credential)
 
     # Icon Composer icons need the asset catalog compiler from Xcode 26 or later.
     execute_process(COMMAND xcrun actool --version OUTPUT_VARIABLE actool_version ERROR_QUIET)
