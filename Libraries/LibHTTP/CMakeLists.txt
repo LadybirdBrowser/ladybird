@@ -20,6 +20,7 @@ set(SOURCES
 include(hsts_preload)
 list(APPEND SOURCES ${HSTS_PRELOAD_SOURCES})
 
+compile_ipc(Cache/CacheMode.ipc Cache/CacheModeCodecs.h)
 compile_ipc(Cookie/Cookie.ipc Cookie/CookieCodecs.h)
 
 # LibHTTP's copy of the crate gives C++ an interface to it.

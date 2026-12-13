@@ -21,3 +21,5 @@ enum class RequestReferrer {
 using RequestReferrerType = Variant<RequestReferrer, URL::URL>;
 
 }
+
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestReferrerCodecs.h>

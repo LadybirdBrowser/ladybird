@@ -1,0 +1,30 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestination.h>
+
+[ExistingCpp]
+enum Web::Fetch::Infrastructure::RequestDestination : i32 {
+    Audio,
+    AudioWorklet,
+    Document,
+    Embed,
+    Font,
+    Frame,
+    IFrame,
+    Image,
+    JSON,
+    Manifest,
+    Object,
+    PaintWorklet,
+    Report,
+    Script,
+    ServiceWorker,
+    SharedWorker,
+    Style,
+    Text,
+    Track,
+    Video,
+    WebIdentity,
+    Worker,
+    XSLT,
+}

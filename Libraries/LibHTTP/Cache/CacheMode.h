@@ -31,3 +31,5 @@ enum class CacheMode : u8 {
 };
 
 }
+
+#include <LibHTTP/Cache/CacheModeCodecs.h>

@@ -9,33 +9,6 @@
 // must include FetchEventTypes.h for the value to be checked.
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::RequestDestination : u8 {
-    Audio,
-    AudioWorklet,
-    Document,
-    Embed,
-    Font,
-    Frame,
-    IFrame,
-    Image,
-    JSON,
-    Manifest,
-    Object,
-    PaintWorklet,
-    Report,
-    Script,
-    ServiceWorker,
-    SharedWorker,
-    Style,
-    Text,
-    Track,
-    Video,
-    WebIdentity,
-    Worker,
-    XSLT,
-}
-
-[ExistingCpp]
 enum Web::Fetch::Infrastructure::Request::Mode : u8 {
     SameOrigin,
     CORS,
@@ -59,35 +32,6 @@ enum Web::Fetch::Infrastructure::Request::RedirectMode : u8 {
 }
 
 [ExistingCpp]
-enum HTTP::CacheMode : u8 {
-    Default,
-    NoStore,
-    Reload,
-    NoCache,
-    ForceCache,
-    OnlyIfCached,
-}
-
-[ExistingCpp]
-enum Web::Fetch::Infrastructure::RequestReferrer : u8 {
-    NoReferrer,
-    Client,
-}
-
-[ExistingCpp]
-enum Web::ReferrerPolicy::ReferrerPolicy : u8 {
-    EmptyString,
-    NoReferrer,
-    NoReferrerWhenDowngrade,
-    SameOrigin,
-    Origin,
-    StrictOrigin,
-    OriginWhenCrossOrigin,
-    StrictOriginWhenCrossOrigin,
-    UnsafeURL,
-}
-
-[ExistingCpp]
 enum Web::Fetch::Infrastructure::Response::Type : u8 {
     Basic,
     CORS,
@@ -95,13 +39,6 @@ enum Web::Fetch::Infrastructure::Response::Type : u8 {
     Error,
     Opaque,
     OpaqueRedirect,
-}
-
-[ExistingCpp]
-enum Web::Fetch::Infrastructure::RedirectTaint : u8 {
-    SameOrigin,
-    SameSite,
-    CrossSite,
 }
 
 [ExistingCpp]

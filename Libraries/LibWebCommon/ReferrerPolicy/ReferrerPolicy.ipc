@@ -1,0 +1,16 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/ReferrerPolicy/ReferrerPolicy.h>
+
+[ExistingCpp]
+enum Web::ReferrerPolicy::ReferrerPolicy : i32 {
+    EmptyString,
+    NoReferrer,
+    NoReferrerWhenDowngrade,
+    SameOrigin,
+    Origin,
+    StrictOrigin,
+    OriginWhenCrossOrigin,
+    StrictOriginWhenCrossOrigin,
+    UnsafeURL,
+}
