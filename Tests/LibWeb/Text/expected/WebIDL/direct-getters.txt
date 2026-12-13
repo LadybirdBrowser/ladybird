@@ -1,0 +1,29 @@
+shadow host: true
+in a connected shadow tree: true
+element parent: true
+adopted node: true
+document: true
+saw every change: true
+initial controls: false, false, false
+accessors: get checked/0, set checked/1
+checked and selected: true, false, true
+after activation: false, false, false
+indeterminate: false, true, false
+unforgeable: true
+before dispatch: 0, true, true, true, false, false, false
+at target: 2, true, true, true, false, false, false, true
+canceled: 2, true, true, true, true, true, false
+after dispatch: 0, true, true, true, true, false, false, null
+reinitialized: 0, false, false, true, false, false, false
+mouse: 65535, true, false, true, false
+derived mouse: 1, false, true, false, true
+changed range: 1, 4
+after edit: 0, 2, static: 2, 5
+large offsets: 2147483648, 4294967295
+image: 2 x 3
+new image: 7 x 4
+wrong node class: true
+wrong event class: true
+wrong flag receiver: true
+wrong range class: true
+wrong image class: true

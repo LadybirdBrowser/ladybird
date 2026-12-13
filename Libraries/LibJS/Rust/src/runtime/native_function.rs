@@ -822,29 +822,9 @@ impl RawNativeFunction {
     }
 }
 
-/// An implementation belongs to the receiver class of a direct getter if its 16-bit id at `offset` is in the
-/// inclusive range `first..=last`. Every wrapped implementation must have the id, including those outside the class.
-#[derive(Clone, Copy, Debug)]
-pub struct DirectGetterClass {
-    pub offset: usize,
-    pub first: u16,
-    pub last: u16,
-}
-
-/// Where a DirectGetterFunction finds the value it returns in a platform object.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct DirectGetterConfiguration {
-    // These are byte offsets to fields read directly by the interpreter. The bindings generator obtains them from
-    // PlatformObject::wrapped_implementation_offset(), the implementation field's generated offset helper,
-    // Wrappable::main_world_wrapper_offset(), and GC::WeakImpl::value_offset(), respectively.
-    // DirectGetterFunction validates their alignment and converts all but the implementation value to word offsets.
-    pub wrapper_implementation_offset: usize,
-    pub implementation_value_offset: usize,
-    pub main_world_wrapper_offset: usize,
-    pub weak_impl_value_offset: usize,
-    pub kind: DirectGetterKind,
-    pub class: Option<DirectGetterClass>,
-}
+pub use libjs_abi::direct_getter::{
+    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperFilter,
+};
 
 define_cell!(
     DirectGetterFunction,
@@ -874,11 +854,11 @@ impl DirectGetterFunction {
         behaviour: RawNativeFunctionPointer,
         length: i32,
         name: &PropertyKey,
-        configuration: DirectGetterConfiguration,
+        fields: DirectGetterFields,
         prefix: Option<&str>,
     ) -> Gc<DirectGetterFunction> {
         let function = allocate_object(vm, |_| {
-            Self::new(vm, behaviour, realm.function_prototype(), realm, configuration)
+            Self::new(vm, behaviour, realm.function_prototype(), realm, fields)
         });
         function.unsafe_set_shape(realm.native_function_shape());
         function.initialize_direct(realm.native_function_length_offset(), Value::from_i32(length));
@@ -892,46 +872,80 @@ impl DirectGetterFunction {
         native_function: RawNativeFunctionPointer,
         prototype: Gc<Object>,
         realm: Gc<Realm>,
-        configuration: DirectGetterConfiguration,
+        fields: DirectGetterFields,
     ) -> DirectGetterFunction {
         let base = RawNativeFunction::new_with_realm(vm, Self::CLASS, native_function, Some(prototype), realm, None);
-        let word_size = size_of::<usize>();
-        let value_size = match configuration.kind {
-            DirectGetterKind::Pointer => word_size,
-            DirectGetterKind::CompressedPointer => size_of::<u32>(),
-            DirectGetterKind::ImmutableUint16 => size_of::<u16>(),
+        let word_size = size_of::<usize>() as u32;
+        let mut flag_mask = 0;
+        let (kind, main_world_wrapper, weak_impl_value) = match fields.value {
+            DirectGetterValue::Wrapper {
+                compressed,
+                main_world_wrapper,
+                weak_impl_value,
+                filter,
+            } => {
+                let kind = if compressed {
+                    DirectGetterKind::CompressedPointer
+                } else {
+                    DirectGetterKind::Pointer
+                };
+                assert!(
+                    fields
+                        .implementation_value
+                        .is_multiple_of(if compressed { 4 } else { word_size })
+                );
+                (
+                    (filter == WrapperFilter::None).then_some(kind),
+                    main_world_wrapper,
+                    weak_impl_value,
+                )
+            }
+            DirectGetterValue::ImmutableUint16 => (Some(DirectGetterKind::ImmutableUint16), 0, 0),
+            DirectGetterValue::Flag(mask) => {
+                assert!(mask.is_power_of_two());
+                flag_mask = u32::from(mask);
+                (Some(DirectGetterKind::Flag), 0, 0)
+            }
+            _ => (None, 0, 0),
         };
-        let (class_id_offset, first_class_id, last_class_id) = if let Some(class) = configuration.class {
-            assert!(class.offset.is_multiple_of(size_of::<u16>()));
+        let (class_id_offset, first_class_id, last_class_id) = if let Some(DirectGetterClass::Id(class)) = fields.class
+        {
+            assert!(class.offset.is_multiple_of(2));
             assert!(class.first != 0 && class.first <= class.last);
-            (
-                u32::try_from(class.offset).expect("the offset of a field fits in u32"),
-                class.first,
-                class.last,
-            )
+            (class.offset, class.first, class.last)
         } else {
             (0, 0, 0)
         };
-        assert!(configuration.wrapper_implementation_offset.is_multiple_of(word_size));
-        assert!(configuration.implementation_value_offset.is_multiple_of(value_size));
-        assert!(configuration.main_world_wrapper_offset.is_multiple_of(word_size));
-        assert!(configuration.weak_impl_value_offset.is_multiple_of(word_size));
-        let word_offset =
-            |offset: usize| u32::try_from(offset / word_size).expect("the word offset of a field fits in u32");
+        let host_class = match fields.class {
+            Some(DirectGetterClass::Host { address, .. }) => address,
+            _ => 0,
+        };
+        let word_offset = |offset: u32| {
+            assert!(offset.is_multiple_of(word_size));
+            Cell::new(offset / word_size)
+        };
         let function = DirectGetterFunction {
             base,
-            wrapper_implementation_word_offset: Cell::new(word_offset(configuration.wrapper_implementation_offset)),
-            implementation_value_offset: Cell::new(
-                u32::try_from(configuration.implementation_value_offset).expect("the offset of a field fits in u32"),
-            ),
-            main_world_wrapper_word_offset: Cell::new(word_offset(configuration.main_world_wrapper_offset)),
-            weak_impl_value_word_offset: Cell::new(word_offset(configuration.weak_impl_value_offset)),
-            kind: configuration.kind,
+            wrapper_implementation_word_offset: word_offset(fields.wrapper_implementation),
+            implementation_value_offset: Cell::new(fields.implementation_value),
+            main_world_wrapper_word_offset: word_offset(main_world_wrapper),
+            weak_impl_value_word_offset: word_offset(weak_impl_value),
+            kind: kind.unwrap_or_default(),
             class_id_offset,
             first_class_id,
             last_class_id,
+            flag_mask,
+            host_class,
+            fields,
         };
-        function.set_is_direct_getter_function();
+        // The interpreter only reads fields from a validated wrappable. Host data can depend on the exact
+        // wrapper class even when a derived class passes the ordinary getter's check.
+        if kind.is_some()
+            && !matches!(fields.class, Some(DirectGetterClass::Host { subclasses: false, .. }))
+            && fields.wrapper_implementation == crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32
+        {
+            function.set_is_direct_getter_function();
+        }
         function
     }
 }

@@ -109,6 +109,41 @@ realm mentions outside `Bindings/`,
 `HTML/Scripting/`, and `WebIDL/` should be treated as architecture changes and
 must be justified in the lint allowlist.
 
+## Direct getters
+
+Use `[DirectGetter]` when reading a field gives the exact result of a getter
+without running any observable steps. Keep the ordinary implementation. It
+handles exceptions, missing wrappers and values outside the JIT's fast path.
+Setters still run all their normal steps.
+
+For example, the IDL of `ImageData` declares
+
+```webidl
+[DirectGetter] readonly attribute unsigned long width;
+```
+
+and the Rust implementation declares the field in its `impl ImageData` block.
+
+```rust
+pub(crate) const WIDTH_GETTER: Field = Field::ImmutableUint32(offset_of!(Self, width));
+```
+
+For a Rust getter on a C++ interface, declare `Field::INTERFACE_ATTRIBUTE`
+in [direct_getters.rs](../Libraries/LibWeb/Rust/src/dom/direct_getters.rs)
+or next to the field, as in [event.rs](../Libraries/LibWeb/Rust/src/dom/event.rs).
+Use offsets from the start of the wrappable and match the actual storage
+width. Choose an immutable field only when its value stays constant for
+the lifetime of the implementation. A readonly attribute can change after
+a DOM operation.
+
+The bindings generator supplies the receiver check. Node classes use their
+class id range, other C++ interfaces use the host class chain, and Rust
+implementations in host data require an exact class match. The JIT checks
+the actual getter and the receiver before reading the field. This allows
+different node types to share one fast path while respecting JavaScript
+overrides. For a link, it reuses a live main-world wrapper only when the
+receiver is also its implementation's main-world wrapper.
+
 ## Preservation and wrapper state
 
 Any non-default JavaScript state on a platform wrapper preserves that exact

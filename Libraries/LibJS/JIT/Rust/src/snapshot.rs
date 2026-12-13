@@ -735,44 +735,24 @@ pub struct NativeCallTarget {
     pub entry: Option<core::num::NonZeroU64>,
     /// Where a direct getter finds its result, if the interpreter validated
     /// the cache entry or the getter supplies a receiver class check.
-    pub direct_getter: Option<DirectGetterFields>,
+    /// Store the descriptor out of line: it is rare, and a NativeCallTarget is part of every property and call snapshot.
+    pub direct_getter: List<DirectGetterFields>,
 }
 
-/// The byte offsets a `DirectGetterFunction` reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DirectGetterFields {
-    pub wrapper_implementation: u32,
-    pub implementation_value: u32,
-    pub class: Option<DirectGetterClass>,
-    pub value: DirectGetterValue,
-}
+pub use libjs_abi::direct_getter::{
+    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperFilter,
+};
 
-/// The implementation has a 16-bit class id at `offset` in the inclusive
-/// range `first..=last` if it is a valid receiver.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct DirectGetterClass {
-    pub offset: u32,
-    pub first: u16,
-    pub last: u16,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DirectGetterValue {
-    /// The main world wrapper of a cell pointer, or null for a null field.
-    Wrapper {
-        compressed: bool,
-        main_world_wrapper: u32,
-        weak_impl_value: u32,
-    },
-    ImmutableUint16,
-}
-
-impl DirectGetterValue {
-    pub fn repr(self) -> crate::code::Repr {
-        match self {
-            Self::Wrapper { .. } => crate::code::Repr::Tagged,
-            Self::ImmutableUint16 => crate::code::Repr::Int32,
-        }
+pub fn direct_getter_repr(value: DirectGetterValue) -> crate::code::Repr {
+    use crate::code::Repr;
+    match value {
+        DirectGetterValue::Wrapper { .. } => Repr::Tagged,
+        DirectGetterValue::Flag(_) => Repr::Bool,
+        DirectGetterValue::Uint8
+        | DirectGetterValue::Uint16
+        | DirectGetterValue::Uint32
+        | DirectGetterValue::ImmutableUint16
+        | DirectGetterValue::ImmutableUint32 => Repr::Int32,
     }
 }
 
@@ -2019,6 +1999,7 @@ rows! {
     builtin_exit_sites: (CellId, u32, ExitKind),
     property_caches: PropertyCacheSnapshot,
     property_cache_entries: PropertyCacheEntrySnapshot,
+    direct_getters: DirectGetterFields,
     call_feedback: CallFeedbackSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),
@@ -2276,6 +2257,8 @@ pub struct RuntimeLayout {
     pub object_flag_is_htmldda: u16,
     /// `Object::Flag::IsPlatformObject` and `Object::Flag::IsGlobalObject`.
     pub object_flag_is_platform_object: u16,
+    pub host_object_host_class: u32,
+    pub host_class_parent: u32,
     pub object_flag_is_global_object: u16,
     /// `Object::Flag::RequiresSlowAddOwnProperty`.
     pub object_flag_requires_slow_add_own_property: u16,

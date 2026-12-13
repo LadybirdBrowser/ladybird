@@ -140,8 +140,8 @@ impl<'a> GraphBuilder<'a, '_> {
         let direct_getter = caches.get(cache as usize).and_then(|cache| {
             self.snapshot[cache.entries].iter().find_map(|entry| {
                 let target = entry.accessor_function?.native?;
-                let fields = target.direct_getter?;
-                fields.class.map(|_| (target.function, fields))
+                let fields = self.snapshot[target.direct_getter].first()?;
+                fields.class.map(|_| (target.function, target.direct_getter))
             })
         });
         if let Some((function, _)) = direct_getter {

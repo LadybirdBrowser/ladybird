@@ -70,6 +70,11 @@ pub struct RangeCore {
     flags: Cell<u8>,
 }
 
+impl super::direct_getters::Field {
+    pub const ABSTRACT_RANGE_START_OFFSET: Self = Self::Uint32(RANGE_CORE_OFFSET + offset_of!(RangeCore, start_offset));
+    pub const ABSTRACT_RANGE_END_OFFSET: Self = Self::Uint32(RANGE_CORE_OFFSET + offset_of!(RangeCore, end_offset));
+}
+
 impl RangeCore {
     /// The offset of the start node in the core.
     pub(super) const START_CONTAINER_OFFSET: usize = offset_of!(RangeCore, start_container);

@@ -2097,6 +2097,7 @@ dependencies = [
  "flapc",
  "iced-x86",
  "libc",
+ "libjs_abi",
  "libjs_runtime_macros",
 ]
 

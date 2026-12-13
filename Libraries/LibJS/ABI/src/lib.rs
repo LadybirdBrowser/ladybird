@@ -9,6 +9,8 @@
 
 #![no_std]
 
+pub mod direct_getter;
+
 /// The NaN-boxed encoding of a JS::Value, from LibGC/NanBoxedValue.h and LibJS/Runtime/Value.h.
 pub mod value {
     pub const CANON_NAN_BITS: u64 = 0x7FF8_0000_0000_0000;

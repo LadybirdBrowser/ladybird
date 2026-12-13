@@ -1349,7 +1349,7 @@ define_ops! {
             executable: u32,
             cache: u32,
             property: u32,
-            direct_getter: Option<(CellId, DirectGetterFields)>,
+            direct_getter: Option<(CellId, crate::snapshot::List<DirectGetterFields>)>,
         },
         /// The value of the own data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in

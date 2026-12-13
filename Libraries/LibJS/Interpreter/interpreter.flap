@@ -91,6 +91,18 @@ inline fn load_direct_getter_value(
         let class_id = class_ids[0];
         guard class_id >= first else failure;
         guard class_id <= direct_getter.last_class_id else failure;
+    } else {
+        let expected = direct_getter.host_class;
+        if expected != 0 {
+            let mut class: u64;
+            let host_class: u64 = alias(receiver_object) + HOST_OBJECT_HOST_CLASS;
+            load64(class, [host_class]);
+            while class != expected {
+                let parent = class + HOST_CLASS_PARENT;
+                load64(class, [parent]);
+                guard class != 0 else failure;
+            }
+        }
     }
 
     let address: u64 = implementation + alias(direct_getter.implementation_value_offset);
@@ -101,8 +113,21 @@ inline fn load_direct_getter_value(
         let value: Value = box_i32(integer);
         value
     } else {
-        guard let value = load_direct_getter_wrapper(direct_getter, receiver_object, implementation, address, kind) else failure;
-        value
+        if kind == DIRECT_GETTER_FLAG {
+            let mut bits: u32;
+            load8(bits, [address]);
+            let bit = bits & direct_getter.flag_mask;
+            if bit == 0 {
+                let value: Value = Value<False>;
+                value
+            } else {
+                let value: Value = Value<True>;
+                value
+            }
+        } else {
+            guard let value = load_direct_getter_wrapper(direct_getter, receiver_object, implementation, address, kind) else failure;
+            value
+        }
     }
 }
 

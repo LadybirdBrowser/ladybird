@@ -15,7 +15,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect] attribute DOMString alt;
     [CEReactions, ImplementedIn=Rust] attribute DOMString autocomplete;
     [CEReactions, Reflect=checked] attribute boolean defaultChecked;
-    [ImplementedIn=Rust] attribute boolean checked;
+    [ImplementedIn=Rust, DirectGetter] attribute boolean checked;
     [CEReactions, Reflect=colorspace, Enumerated=ColorSpaceAttribute] attribute DOMString colorSpace;
     [CEReactions, Reflect=dirname] attribute DOMString dirName;
     [CEReactions, Reflect] attribute boolean disabled;
@@ -27,7 +27,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect=formnovalidate] attribute boolean formNoValidate;
     [CEReactions, Reflect=formtarget] attribute DOMString formTarget;
     [CEReactions, ImplementedIn=Rust] attribute unsigned long height;
-    [ImplementedIn=Rust] attribute boolean indeterminate;
+    [ImplementedIn=Rust, DirectGetter] attribute boolean indeterminate;
     [ImplementedIn=Rust] readonly attribute HTMLDataListElement? list;
     [CEReactions, Reflect] attribute DOMString max;
     [CEReactions, Reflect=maxlength, ReflectNonNegative] attribute long maxLength;

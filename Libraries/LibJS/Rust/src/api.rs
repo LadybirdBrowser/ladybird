@@ -74,7 +74,7 @@ pub use crate::layout::host_class::{
     JSHostObjectHooks, JSModule, JSObject, JSPromiseCapability, JSPropertyDescriptor, JSPropertyKey, JSResolvedBinding,
     JSSetCacheMetadata, JSStringSink, JSVM, JSValue, JSValueSink,
 };
-pub use crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET;
+pub use crate::layout::host_object::{JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET};
 pub use crate::layout::member::Member;
 pub use crate::layout::value::Value;
 pub use crate::layout_forward::{RawNativeFunctionPointer, RawNativeFunctionResult};
@@ -127,8 +127,8 @@ pub use crate::runtime::module_environment::ModuleEnvironment;
 pub use crate::runtime::module_loading::{ImportedModulePayload, ImportedModuleReferrer};
 pub use crate::runtime::module_request::ModuleRequest;
 pub use crate::runtime::native_function::{
-    DirectGetterClass, DirectGetterConfiguration, DirectGetterFunction, DirectGetterKind, NativeFunction,
-    RawNativeFunction,
+    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterFunction, DirectGetterValue, NativeFunction,
+    RawNativeFunction, WrapperFilter,
 };
 pub use crate::runtime::number_object::NumberObject;
 pub use crate::runtime::object::{

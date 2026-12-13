@@ -15,17 +15,17 @@ interface MouseEvent : UIEvent {
     readonly attribute double offsetX;
     readonly attribute double offsetY;
 
-    readonly attribute boolean ctrlKey;
-    readonly attribute boolean shiftKey;
-    readonly attribute boolean altKey;
-    readonly attribute boolean metaKey;
+    [DirectGetter] readonly attribute boolean ctrlKey;
+    [DirectGetter] readonly attribute boolean shiftKey;
+    [DirectGetter] readonly attribute boolean altKey;
+    [DirectGetter] readonly attribute boolean metaKey;
 
     // https://w3c.github.io/pointerlock/#extensions-to-the-mouseevent-interface
     readonly attribute double movementX;
     readonly attribute double movementY;
 
     readonly attribute short button;
-    readonly attribute unsigned short buttons;
+    [DirectGetter] readonly attribute unsigned short buttons;
 
     readonly attribute EventTarget? relatedTarget;
 

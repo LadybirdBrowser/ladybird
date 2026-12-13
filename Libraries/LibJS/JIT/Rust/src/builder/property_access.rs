@@ -512,10 +512,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             entry
                 .accessor_function
                 .and_then(|accessor| accessor.native)
-                .is_some_and(|native| native.direct_getter.is_some())
+                .is_some_and(|native| !native.direct_getter.is_empty())
         };
         if !entries.iter().all(validated) {
-            target.direct_getter = None;
+            target.direct_getter = crate::snapshot::List::empty();
         }
         Some((entries, target))
     }
@@ -601,12 +601,17 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         debug_assert!(getter.is_none(), "all entries have the same checked getter");
         // OPTIMIZATION: A field read that exits where the getter needs to run is a load the optimizer can move
         //               out of loops. After such an exit, keep the inline read with a call as its fallback.
-        let value = if let Some(fields) = target.direct_getter
+        let value = if let Some(&fields) = self.snapshot[target.direct_getter].first()
             && self.may_speculate(ExitKind::SlowPath)
         {
             let receiver = self.cell_address(object);
-            let value = self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(fields.value.repr()));
-            self.tagged(value)
+            let repr = crate::snapshot::direct_getter_repr(fields.value);
+            let value = self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(repr));
+            if repr == Repr::Bool {
+                self.emit(Op::BoxBool, &[value], Some(Repr::Tagged))
+            } else {
+                self.tagged(value)
+            }
         } else {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };

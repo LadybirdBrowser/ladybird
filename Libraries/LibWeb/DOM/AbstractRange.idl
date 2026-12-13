@@ -2,8 +2,8 @@
 [Exposed=Window]
 interface AbstractRange {
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node startContainer;
-    [ImplementedIn=Rust] readonly attribute unsigned long startOffset;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute unsigned long startOffset;
     [ImplementedIn=Rust, DirectGetter] readonly attribute Node endContainer;
-    [ImplementedIn=Rust] readonly attribute unsigned long endOffset;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute unsigned long endOffset;
     [ImplementedIn=Rust] readonly attribute boolean collapsed;
 };
