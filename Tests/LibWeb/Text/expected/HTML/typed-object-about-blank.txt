@@ -1,0 +1,2 @@
+text/html: about:blank, true
+untyped: about:blank, true
