@@ -1,0 +1,184 @@
+// Asks the browser to move tabs and to open, change and close windows, while the page that embeds this one hands it each
+// request that the browser makes of the UI. This page then does what a UI would: it reports the windows that changed,
+// and then answers the request.
+const requests = [];
+const waiters = { request: [], reported: [], answered: [] };
+addEventListener("message", event => {
+    for (const type of ["request", "reported", "answered"]) {
+        if (!(type in event.data)) continue;
+        const waiter = waiters[type].shift();
+        if (waiter) waiter(event.data[type]);
+        else if (type === "request") requests.push(event.data.request);
+    }
+});
+const next = type =>
+    new Promise(resolve => {
+        if (type === "request" && requests.length) resolve(requests.shift());
+        else waiters[type].push(resolve);
+    });
+const sendReport = report => {
+    parent.postMessage({ report }, "*");
+    return next("reported");
+};
+const answer = answer => {
+    parent.postMessage({ answer }, "*");
+    return next("answered");
+};
+
+(async () => {
+    const lines = [];
+    const report = line => lines.push(line);
+    const describe = async promise => {
+        try {
+            return await promise;
+        } catch (error) {
+            return `error: ${error.message}`;
+        }
+    };
+
+    // The windows of this UI, by their keys, and the names that the output gives tabs and windows, as their IDs vary.
+    const windows = new Map();
+    const tabNames = new Map();
+    const windowNames = new Map();
+    const tabName = id => tabNames.get(id) ?? `${id}`;
+    const windowName = id => windowNames.get(id) ?? `${id}`;
+    const reportWindow = async (key, extra = {}) => {
+        const window = windows.get(key);
+        const reported = await sendReport({ window: key, ...window, ...extra });
+        return reported;
+    };
+    const openWindow = async (tabs, extra = {}) => {
+        const reported = await sendReport({ window: null, tabs, current: 0, ...extra });
+        windows.set(reported.window, { tabs: reported.tabs, current: 0, ...extra });
+        return reported;
+    };
+
+    const tab = await browser.tabs.getCurrent();
+    tabNames.set(tab.id, "this");
+    const first = await openWindow(["this", "new", "new"]);
+    const [, a, b] = first.tabs;
+    tabNames.set(a, "A").set(b, "B");
+    windowNames.set(first.window, "W1");
+    const second = await openWindow(["new"]);
+    const c = second.tabs[0];
+    tabNames.set(c, "C");
+    windowNames.set(second.window, "W2");
+    const firstId = (await browser.tabs.get(a)).windowId;
+    const secondId = (await browser.tabs.get(c)).windowId;
+
+    // Each call hands the UI one request, which `handle` does before it is answered.
+    const play = async (call, handle) => {
+        const settled = describe(call);
+        const request = await next("request");
+        const fields = [`${request.kind}`];
+        if (request.moves.length)
+            fields.push(
+                request.moves.map(move => `${tabName(move.tab)} to ${windowName(move.window)}:${move.index}`).join(", ")
+            );
+        if (request.tab !== undefined) fields.push(`tab ${tabName(request.tab)}`);
+        if (request.kind === "update" || request.kind === "close") fields.push(`window ${windowName(request.window)}`);
+        if (request.kind === "pin") fields.push(`pinned ${request.pinned}`);
+        if (request.urls.length) fields.push(`urls ${request.urls}`);
+        for (const key of ["state", "left", "top", "width", "height"])
+            if (request[key] !== undefined) fields.push(`${key} ${request[key]}`);
+        if (request.popup) fields.push("popup");
+        if (request.drawAttention) fields.push("drawAttention");
+        report(`request: ${fields.join(", ")}`);
+        const result = (await handle(request)) ?? {};
+        await answer({ id: request.id, ...result });
+        return await settled;
+    };
+    const describeTabs = tabs =>
+        Array.isArray(tabs)
+            ? tabs.map(each => `${tabName(each.id)} in ${windowName(each.windowId)}:${each.index}`).join(", ")
+            : tabs;
+
+    // NB: The extension names the windows by their IDs, and the UI by their keys.
+    windowNames.set(firstId, "W1").set(secondId, "W2");
+
+    // Moves within a window and to another window, which the UI makes and reports.
+    const doMoves = async request => {
+        const changed = new Set();
+        for (const move of request.moves) {
+            for (const [key, window] of windows) {
+                if (window.tabs.includes(move.tab)) {
+                    window.tabs.splice(window.tabs.indexOf(move.tab), 1);
+                    window.current = Math.min(window.current, window.tabs.length - 1);
+                    changed.add(key);
+                }
+            }
+            windows.get(move.window).tabs.splice(move.index, 0, move.tab);
+            changed.add(move.window);
+        }
+        for (const key of changed) await reportWindow(key, { moved: request.moves[0].tab });
+    };
+    report(`move within: ${describeTabs(await play(browser.tabs.move(b, { index: 0 }), doMoves))}`);
+    report(
+        `move to another window: ${describeTabs(await play(browser.tabs.move([a], { windowId: secondId, index: -1 }), doMoves))}`
+    );
+
+    // A tab is highlighted as the tab that its window shows.
+    const activate = async request => {
+        const window = windows.get(second.window);
+        window.current = window.tabs.indexOf(request.tab);
+        await reportWindow(second.window);
+    };
+    const highlighted = await play(browser.tabs.highlight({ windowId: secondId, tabs: [1], populate: true }), activate);
+    report(`highlight: active ${highlighted.tabs.filter(each => each.active).map(each => tabName(each.id))}`);
+    // NB: A UI that answers without a report of the change still settles the call, with the window as it is.
+    const unchanged = await play(browser.tabs.highlight({ windowId: secondId, tabs: 0 }), () => {});
+    report(`highlight without a report: settled with window ${windowName(unchanged.id)}`);
+    report(`highlight of two tabs: ${await describe(browser.tabs.highlight({ windowId: secondId, tabs: [0, 1] }))}`);
+
+    // The UI pins a tab, or refuses to.
+    const pinned = await play(browser.tabs.update(b, { pinned: true }), () => {});
+    report(`pin: pinned ${pinned.pinned}`);
+    report(`pin refused: ${await play(browser.tabs.update(c, { pinned: true }), () => ({ error: "No pin" }))}`);
+
+    // A window opens with a tab that moves to it, or with a new tab.
+    const created = await play(browser.windows.create({ tabId: b }), async request => {
+        const window = windows.get(first.window);
+        window.tabs.splice(window.tabs.indexOf(request.tab), 1);
+        await reportWindow(first.window);
+        const opened = await openWindow([request.tab]);
+        windowNames.set(opened.window, "W3");
+        return { window: opened.window };
+    });
+    windowNames.set(created.id, "W3");
+    report(
+        `create with a tab: ${windowName(created.id)}, tabs ${describeTabs(created.tabs)}, focused ${created.focused}`
+    );
+    const popup = await play(
+        browser.windows.create({ url: "https://a.example/", type: "panel", width: 50, top: 20 }),
+        async () => {
+            const opened = await openWindow(["new"], { popup: true });
+            tabNames.set(opened.tabs[0], "D");
+            windowNames.set(opened.window, "W4");
+            return { window: opened.window };
+        }
+    );
+    report(`create a popup: type ${popup.type}, tabs ${popup.tabs.length}`);
+    report(`create in private: ${await describe(browser.windows.create({ incognito: true }))}`);
+    report(`create too far: ${await describe(browser.windows.create({ left: 1 << 22 }))}`);
+
+    // A window changes and closes.
+    const updated = await play(
+        browser.windows.update(secondId, { state: "maximized", drawAttention: true }),
+        async () => {
+            windows.get(second.window).state = "maximized";
+            await reportWindow(second.window);
+        }
+    );
+    report(`update: state ${updated.state}`);
+    report(`update with nothing to do: ${windowName((await browser.windows.update(secondId, { focused: false })).id)}`);
+    const popupKey = [...windows.keys()].find(key => windows.get(key).popup);
+    report(`remove: ${await play(browser.windows.remove(popup.id), () => reportWindow(popupKey, { closing: true }))}`);
+    report(`removed window is closing: ${(await browser.tabs.get(popup.tabs[0].id)).windowId === popup.id}`);
+
+    // NB: The tabs and windows of this test go away, and the tab of this page goes back to a window of its own.
+    await browser.tabs.remove([a, b, c, popup.tabs[0].id]);
+    for (const key of windows.keys()) {
+        if (key !== popupKey) await reportWindow(key, { tabs: [], current: undefined, closing: true });
+    }
+    parent.postMessage(lines, "*");
+})();

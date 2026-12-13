@@ -65,7 +65,8 @@
     report(
         `windows.getAll(): has the tab's window ${(await browser.windows.getAll()).some(window => window.id === tab.windowId)}`
     );
-    report(`windows.create(): ${await settle(browser.windows.create({}))}`);
+    // NB: A window that no UI reported is a tab, which a popup window cannot be.
+    report(`windows.create() of a popup: ${await settle(browser.windows.create({ type: "popup" }))}`);
     report(
         `windows events: ${["onCreated", "onRemoved", "onFocusChanged", "onBoundsChanged"].every(name => isEvent(browser.windows[name]))}`
     );

@@ -671,6 +671,21 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::SetZoom:
             action.kind = ExtensionTabsAction::Kind::SetZoom;
             break;
+        case FFI::FfiTabsActionKind::MoveTabs:
+            action.kind = ExtensionTabsAction::Kind::MoveTabs;
+            break;
+        case FFI::FfiTabsActionKind::ActivateTab:
+            action.kind = ExtensionTabsAction::Kind::ActivateTab;
+            break;
+        case FFI::FfiTabsActionKind::OpenWindow:
+            action.kind = ExtensionTabsAction::Kind::OpenWindow;
+            break;
+        case FFI::FfiTabsActionKind::ChangeWindow:
+            action.kind = ExtensionTabsAction::Kind::ChangeWindow;
+            break;
+        case FFI::FfiTabsActionKind::RemoveWindow:
+            action.kind = ExtensionTabsAction::Kind::RemoveWindow;
+            break;
         }
         action.string = string_of(ffi_action->string);
         action.tab_id = ffi_action->tab_id;
@@ -706,6 +721,32 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         action.is_of_scripting_api = ffi_action->is_of_scripting_api;
         if (ffi_action->frame_id_count > 0)
             action.frame_ids.append(ffi_action->frame_ids, ffi_action->frame_id_count);
+        action.opens_window = ffi_action->opens_window;
+        if (ffi_action->pinned >= 0)
+            action.pinned = ffi_action->pinned > 0;
+        action.window_key = ffi_action->window_key;
+        action.window_id = ffi_action->window_id;
+        for (size_t index = 0; index < ffi_action->move_count; ++index) {
+            auto const& step = ffi_action->moves[index];
+            action.moves.append({ step.tab_id, step.from_key, step.to_key, step.index });
+        }
+        // NB: The FFI gives URLs that it parsed.
+        for (size_t index = 0; index < ffi_action->url_count; ++index) {
+            if (auto url = URL::Parser::basic_parse(string_view_of(ffi_action->urls[index])); url.has_value())
+                action.urls.append(url.release_value());
+        }
+        if (ffi_action->focused >= 0)
+            action.focused = ffi_action->focused > 0;
+        if (ffi_action->window_state >= 0)
+            action.window_state = static_cast<WindowState>(ffi_action->window_state);
+        action.is_popup = ffi_action->is_popup;
+        Array<Optional<i32>*, 4> bounds { &action.left, &action.top, &action.width, &action.height };
+        for (size_t index = 0; index < bounds.size(); ++index) {
+            if (ffi_action->bounds_given & (1 << index))
+                *bounds[index] = ffi_action->bounds[index];
+        }
+        action.draw_attention = ffi_action->draw_attention;
+        action.populate = ffi_action->populate;
         auto world = ffi_action->is_in_main_world ? Web::WebExtensions::ContentScriptWorld::Main : Web::WebExtensions::ContentScriptWorld::Isolated;
         for (size_t index = 0; index < ffi_action->file_count; ++index) {
             auto const& file = ffi_action->files[index];

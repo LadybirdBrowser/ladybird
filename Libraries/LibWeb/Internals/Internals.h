@@ -333,6 +333,8 @@ public:
     GC::Ref<WebIDL::Promise> extension_action_state(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_background_page_loaded(Utf16String const& id);
     GC::Ref<WebIDL::Promise> report_window_for_testing(Utf16String const& report);
+    GC::Ref<WebIDL::Promise> window_request_for_testing();
+    GC::Ref<WebIDL::Promise> answer_window_request_for_testing(Utf16String const& answer);
     GC::Ref<WebIDL::Promise> before_unload_prompt_requested(Utf16String const& origin);
     String virtual_authenticator_command_for_testing(Utf16String const& command, Utf16String const& parameters);
     void click_notification_for_testing(NotificationsAPI::Notification&);

@@ -1,0 +1,25 @@
+request: move, B to W1:0
+move within: B in W1:0
+request: move, A to W2:1
+move to another window: A in W2:1
+request: activate, tab A
+highlight: active A
+request: activate, tab C
+highlight without a report: settled with window W2
+highlight of two tabs: error: The browser highlights only one tab in a window
+request: pin, tab B, pinned true
+pin: pinned true
+request: pin, tab C, pinned true
+pin refused: error: No pin
+request: create, tab B
+create with a tab: W3, tabs B in W3:0, focused false
+request: create, urls https://a.example/, top 20, width 100, popup
+create a popup: type popup, tabs 1
+create in private: error: Extension does not have permission for incognito mode
+create too far: error: left is not a coordinate on the screens
+request: update, window W2, state maximized, drawAttention
+update: state maximized
+update with nothing to do: W2
+request: close, window W4
+remove: undefined
+removed window is closing: true

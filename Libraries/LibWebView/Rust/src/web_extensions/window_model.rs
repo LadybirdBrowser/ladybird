@@ -80,6 +80,8 @@ pub struct Placement {
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Window {
     pub id: u64,
+    /// The UI's name for the window, if the UI reported it, which the Hub names it by in its requests to the UI.
+    pub key: Option<u64>,
     pub state: WindowState,
     pub is_popup: bool,
     pub bounds: Bounds,
@@ -296,6 +298,38 @@ impl WindowModel {
         &self.derived.windows
     }
 
+    /// The window that extensions see that the UI names with the key.
+    /// Makes the index of each move, which counts the tabs that extensions see, a position in the tab strip of the UI,
+    /// which counts the tabs that show no page too, as the strips of the last reports are after the moves before it.
+    pub fn to_strip_positions(&self, moves: &mut [super::tabs::TabMove]) {
+        let mut strips: HashMap<u64, Vec<Option<u64>>> = HashMap::new();
+        for step in moves {
+            for key in [step.from_key, step.to_key] {
+                if let Some(window) = self.ui_windows.iter().find(|window| window.report.key == key) {
+                    strips.entry(key).or_insert_with(|| window.report.slots.clone());
+                }
+            }
+            if let Some(strip) = strips.get_mut(&step.from_key) {
+                strip.retain(|slot| *slot != Some(step.tab_id));
+            }
+            let Some(strip) = strips.get_mut(&step.to_key) else {
+                continue;
+            };
+            let position = strip
+                .iter()
+                .enumerate()
+                .filter(|(_, slot)| slot.is_some())
+                .nth(usize::try_from(step.index).unwrap_or(usize::MAX))
+                .map_or(strip.len(), |(position, _)| position);
+            strip.insert(position, Some(step.tab_id));
+            step.index = u32::try_from(position).unwrap_or(u32::MAX);
+        }
+    }
+
+    pub fn window_with_key(&self, key: u64) -> Option<&Window> {
+        self.derived.windows.iter().find(|window| window.key == Some(key))
+    }
+
     /// The UI's name for the window with the ID, if the UI reported it.
     pub fn key_of(&self, window_id: u64) -> Option<u64> {
         self.ui_windows
@@ -440,6 +474,7 @@ impl WindowModel {
             }
             derived.windows.push(Window {
                 id: window.id,
+                key: Some(window.report.key),
                 state: window.report.state,
                 is_popup: window.report.is_popup,
                 bounds: window.report.bounds,
@@ -621,6 +656,7 @@ fn longest_increasing(values: &[u32]) -> Vec<usize> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tabs::TabMove;
     use super::*;
 
     fn report(key: u64, slots: &[u64], current: Option<usize>, focused: bool) -> Report {
@@ -979,6 +1015,35 @@ mod tests {
             window_id: 1,
             is_window_closing: true
         }));
+    }
+
+    #[test]
+    fn moves_go_to_positions_in_the_strips_of_the_ui() {
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        model.tab_opened(4, true, 0);
+        // NB: Window 1 shows a tab without a page first, and window 2 one between its two tabs.
+        let first = Report {
+            slots: vec![None, Some(1), Some(2)],
+            ..report(10, &[], Some(1), true)
+        };
+        let second = Report {
+            slots: vec![Some(3), None, Some(4)],
+            ..report(20, &[], Some(0), false)
+        };
+        model.report(first, true, 0);
+        model.report(second, true, 0);
+        let step = |tab_id, from_key, to_key, index| TabMove {
+            tab_id,
+            from_key,
+            to_key,
+            index,
+        };
+        let mut moves = vec![step(1, 10, 10, 1), step(3, 20, 10, 0), step(4, 20, 10, 9)];
+        model.to_strip_positions(&mut moves);
+        let positions: Vec<u32> = moves.iter().map(|step| step.index).collect();
+        // NB: Tab 1 goes after tab 2, tab 3 before tab 2, and tab 4 to the end of the strip.
+        assert_eq!(positions, [2, 1, 4]);
     }
 
     #[test]

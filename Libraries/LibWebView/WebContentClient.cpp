@@ -1060,13 +1060,13 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
             answer(action == "click-action"sv ? ExtensionActions::click_for_testing(*view, argument) : ExtensionActions::state_for_testing(*view, argument));
             return;
         }
-        if (action == "window-report"sv) {
+        if (action.is_one_of("window-report"sv, "window-request"sv, "window-request-done"sv)) {
             auto view = view_id.has_value() ? ViewImplementation::find_view_by_id(*view_id) : Optional<ViewImplementation&> {};
             if (!view.has_value()) {
                 answer("The page has no view"_string);
                 return;
             }
-            ExtensionTabs::report_window_for_testing(*view, argument, move(answer));
+            ExtensionTabs::play_ui_for_testing(*view, action, argument, move(answer));
             return;
         }
         if (action == "unload"sv) {

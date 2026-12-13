@@ -1966,6 +1966,12 @@ pub extern "C" fn web_extensions_window_model_placement(
     })
 }
 
+/// The ID of the window that extensions see that the UI names with the key, or 0.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_window_with_key(model: &WindowModel, key: u64) -> u64 {
+    abort_on_panic(|| model.window_with_key(key).map_or(0, |window| window.id))
+}
+
 /// The window that has the focus, or 0.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel) -> u64 {
@@ -2001,6 +2007,20 @@ pub enum FfiTabsActionKind {
     GoBack,
     GoForward,
     SetZoom,
+    MoveTabs,
+    ActivateTab,
+    OpenWindow,
+    ChangeWindow,
+    RemoveWindow,
+}
+
+/// A move of a tab that the UI does, see tabs::TabMove.
+#[repr(C)]
+pub struct FfiTabMove {
+    pub tab_id: u64,
+    pub from_key: u64,
+    pub to_key: u64,
+    pub index: u32,
 }
 
 /// A request of the tabs API, as C++ does it.
@@ -2037,6 +2057,32 @@ pub struct FfiTabsAction {
     pub is_in_main_world: bool,
     pub is_user_style_sheet: bool,
     pub is_of_scripting_api: bool,
+    /// Whether Create resolves with the window of the tab, as windows.create() does from a window that no UI reported.
+    pub opens_window: bool,
+    /// Whether Update has the UI pin the tab, as for `active`.
+    pub pinned: i8,
+    /// The key of the window that the request is of: the window of the tab that Update pins, of the tab that
+    /// ActivateTab shows, the window that ChangeWindow and RemoveWindow change, and that OpenWindow is asked from.
+    pub window_key: u64,
+    /// The ID of the window that ActivateTab and ChangeWindow resolve with.
+    pub window_id: u64,
+    /// The moves of MoveTabs.
+    pub moves: *const FfiTabMove,
+    pub move_count: usize,
+    /// The URLs that OpenWindow opens.
+    pub urls: *const FfiBytes,
+    pub url_count: usize,
+    /// Whether OpenWindow and ChangeWindow focus the window, as for `active`.
+    pub focused: i8,
+    /// The window_model::WindowState that OpenWindow and ChangeWindow give the window, or -1 for none.
+    pub window_state: i8,
+    pub is_popup: bool,
+    /// The left, top, width and height of the window, of which those whose bits in `bounds_given` are set are given.
+    pub bounds: [i32; 4],
+    pub bounds_given: u8,
+    pub draw_attention: bool,
+    /// Whether ActivateTab resolves with the tabs of the window.
+    pub populate: bool,
 }
 
 /// A script or a style sheet of an injection: the URL of its file, or empty for code, and its text.
@@ -2139,6 +2185,9 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         let mut answer = extension
             .tabs
             .handle_request(&function, &arguments_json, &tabs, model.windows(), sender_tab);
+        if let Ok(tabs::Action::Ui(tabs::UiRequest::MoveTabs(moves))) = &mut answer {
+            model.to_strip_positions(moves);
+        }
         // NB: The files of an injection are read here, as the Hub does it.
         let mut file_contents = Vec::new();
         if let Ok(tabs::Action::Inject { injection, .. }) = &answer {
@@ -2200,8 +2249,50 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             is_in_main_world: false,
             is_user_style_sheet: false,
             is_of_scripting_api: false,
+            opens_window: false,
+            pinned: -1,
+            window_key: 0,
+            window_id: 0,
+            moves: std::ptr::null(),
+            move_count: 0,
+            urls: std::ptr::null(),
+            url_count: 0,
+            focused: -1,
+            window_state: -1,
+            is_popup: false,
+            bounds: [0; 4],
+            bounds_given: 0,
+            draw_attention: false,
+            populate: false,
         };
         let active_of = |active: Option<bool>| active.map_or(-1, i8::from);
+        let moves: Vec<FfiTabMove> = match &answer {
+            Ok(tabs::Action::Ui(tabs::UiRequest::MoveTabs(moves))) => moves
+                .iter()
+                .map(|step| FfiTabMove {
+                    tab_id: step.tab_id,
+                    from_key: step.from_key,
+                    to_key: step.to_key,
+                    index: step.index,
+                })
+                .collect(),
+            _ => Vec::new(),
+        };
+        let urls: Vec<FfiBytes> = match &answer {
+            Ok(tabs::Action::Ui(tabs::UiRequest::OpenWindow { urls, .. })) => {
+                urls.iter().map(|url| FfiBytes::from_slice(url.as_bytes())).collect()
+            }
+            _ => Vec::new(),
+        };
+        let set_window = |action: &mut FfiTabsAction, state: Option<WindowState>, bounds: &tabs::PartialBounds| {
+            action.window_state = state.map_or(-1, |state| state as i8);
+            for (index, bound) in bounds.iter().enumerate() {
+                if let Some(bound) = bound {
+                    action.bounds[index] = *bound;
+                    action.bounds_given |= 1 << index;
+                }
+            }
+        };
         match &answer {
             Ok(tabs::Action::Result(json)) => action.string = FfiBytes::from_slice(json.as_bytes()),
             Err(message) => {
@@ -2212,24 +2303,85 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 url,
                 active,
                 source_tab,
+                opens_window,
             }) => {
                 action.kind = FfiTabsActionKind::Create;
                 action.tab_id = source_tab.unwrap_or(0);
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
+                action.opens_window = *opens_window;
             }
             Ok(tabs::Action::Update {
                 tab_id,
                 url,
                 active,
                 muted,
+                pinned,
             }) => {
                 action.kind = FfiTabsActionKind::Update;
                 action.tab_id = *tab_id;
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);
                 action.muted = active_of(*muted);
+                if let Some((pinned, key)) = pinned {
+                    action.pinned = i8::from(*pinned);
+                    action.window_key = *key;
+                }
             }
+            Ok(tabs::Action::Ui(request)) => match request {
+                tabs::UiRequest::MoveTabs(_) => {
+                    action.kind = FfiTabsActionKind::MoveTabs;
+                    action.moves = moves.as_ptr();
+                    action.move_count = moves.len();
+                }
+                tabs::UiRequest::ActivateTab {
+                    tab_id,
+                    window_key,
+                    window_id,
+                    populate,
+                } => {
+                    action.kind = FfiTabsActionKind::ActivateTab;
+                    action.tab_id = *tab_id;
+                    action.window_key = *window_key;
+                    action.window_id = *window_id;
+                    action.populate = *populate;
+                }
+                tabs::UiRequest::OpenWindow {
+                    from_key,
+                    tab_id,
+                    state,
+                    is_popup,
+                    bounds,
+                    ..
+                } => {
+                    action.kind = FfiTabsActionKind::OpenWindow;
+                    action.window_key = *from_key;
+                    action.tab_id = tab_id.unwrap_or(0);
+                    action.urls = urls.as_ptr();
+                    action.url_count = urls.len();
+                    action.is_popup = *is_popup;
+                    set_window(&mut action, *state, bounds);
+                }
+                tabs::UiRequest::ChangeWindow {
+                    window_key,
+                    window_id,
+                    focused,
+                    state,
+                    bounds,
+                    draw_attention,
+                } => {
+                    action.kind = FfiTabsActionKind::ChangeWindow;
+                    action.window_key = *window_key;
+                    action.window_id = *window_id;
+                    action.focused = i8::from(*focused);
+                    action.draw_attention = *draw_attention;
+                    set_window(&mut action, *state, bounds);
+                }
+                tabs::UiRequest::RemoveWindow { window_key } => {
+                    action.kind = FfiTabsActionKind::RemoveWindow;
+                    action.window_key = *window_key;
+                }
+            },
             Ok(tabs::Action::Remove(tab_ids)) => {
                 action.kind = FfiTabsActionKind::Remove;
                 action.tab_ids = tab_ids.as_ptr();

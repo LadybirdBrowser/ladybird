@@ -27,7 +27,7 @@ windows.getCurrent(): the tab's window true, normal, normal, incognito false
 windows.get() of the tab's window: the tab's window true, normal, normal, incognito false, tabs 1
 windows.get(999999999): rejects Invalid window ID: 999999999
 windows.getAll(): has the tab's window true
-windows.create(): rejects windows.create() is not supported
+windows.create() of a popup: rejects The browser cannot open such a window
 windows events: true
 permissions.contains({"permissions":["storage"]}): resolves true
 permissions.contains({"permissions":["storage","cookies"]}): resolves false

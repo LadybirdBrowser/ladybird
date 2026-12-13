@@ -2911,6 +2911,20 @@ GC::Ref<WebIDL::Promise> Internals::report_window_for_testing(Utf16String const&
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::window_request_for_testing()
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("window-request"_string, {}, on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::answer_window_request_for_testing(Utf16String const& answer)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("window-request-done"_string, answer.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::before_unload_prompt_requested(Utf16String const& origin)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

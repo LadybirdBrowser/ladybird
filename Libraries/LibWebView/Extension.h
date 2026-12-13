@@ -23,6 +23,7 @@
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebCommon/WebExtensions/ContentScripts.h>
 #include <LibWebView/Export.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/Forward.h>
 
 namespace WebView::FFI {
@@ -233,6 +234,14 @@ struct ExtensionTabsAction {
         ExecuteScript,
         InsertCSS,
         RemoveCSS,
+        // Requests that the UI of the windows does, see WindowRequest in ExtensionTabs.h, and that resolve with what the
+        // Hub knows once the UI answered: the tabs that moved, the window of the tab that it shows, the new window with
+        // its tabs, the window that changed, or nothing for a window that closed.
+        MoveTabs,
+        ActivateTab,
+        OpenWindow,
+        ChangeWindow,
+        RemoveWindow,
     };
     Kind kind { Kind::Error };
     // The JSON of a Result, the message of an Error, or the JSON of the message of SendMessage.
@@ -257,6 +266,34 @@ struct ExtensionTabsAction {
     Web::WebExtensions::ContentInjectionTime run_at { Web::WebExtensions::ContentInjectionTime::DocumentIdle };
     bool is_user_style_sheet { false };
     bool is_of_scripting_api { false };
+    // Whether Create resolves with the window of the tab and its tabs, as windows.create() does from a window that no UI
+    // reported.
+    bool opens_window { false };
+    // Whether Update has the UI pin the tab or unpin it.
+    Optional<bool> pinned;
+    // The UI's name for the window that the request is of: of the tab that Update pins, of the tab that ActivateTab
+    // shows, of the window that ChangeWindow and RemoveWindow change, and that OpenWindow is asked from.
+    u64 window_key { 0 };
+    // The window that ActivateTab and ChangeWindow resolve with.
+    u64 window_id { 0 };
+    struct TabMove {
+        u64 tab_id { 0 };
+        u64 from_key { 0 };
+        u64 to_key { 0 };
+        u32 index { 0 };
+    };
+    Vector<TabMove> moves;
+    // For OpenWindow: the URLs that it opens, and for it and ChangeWindow, what they make of the window.
+    Vector<URL::URL> urls;
+    Optional<bool> focused;
+    Optional<WindowState> window_state;
+    bool is_popup { false };
+    Optional<i32> left;
+    Optional<i32> top;
+    Optional<i32> width;
+    Optional<i32> height;
+    bool draw_attention { false };
+    bool populate { false };
 };
 
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
