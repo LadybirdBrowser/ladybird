@@ -1197,6 +1197,297 @@
         return typeof value === "string" ? value : "";
     }
 
+    // The types with an enum of the namespaces, as the schemas of the other browser define them, each a list of its
+    // values. A namespace that the extension has gets an object per type, with each value under its name in upper case.
+    // A value that is an array holds only for that manifest version. Values the browser does not support are listed too,
+    // as the other browser lists them.
+    const schemaEnums = {
+        browserSettings: {
+            ImageAnimationBehavior: ["normal", "none", "once"],
+            ContextMenuMouseEvent: ["mouseup", "mousedown"],
+            ColorManagementMode: ["off", "full", "tagged_only"],
+        },
+        cookies: {
+            SameSiteStatus: ["unspecified", "no_restriction", "lax", "strict"],
+            OnChangedCause: ["evicted", "expired", "explicit", "expired_overwrite", "overwrite"],
+        },
+        declarativeNetRequest: {
+            ResourceType: [
+                "main_frame",
+                "sub_frame",
+                "stylesheet",
+                "script",
+                "image",
+                "object",
+                "object_subrequest",
+                "xmlhttprequest",
+                "xslt",
+                "ping",
+                "beacon",
+                "xml_dtd",
+                "font",
+                "media",
+                "websocket",
+                "csp_report",
+                "imageset",
+                "web_manifest",
+                "speculative",
+                "json",
+                "other",
+            ],
+            UnsupportedRegexReason: ["syntaxError", "memoryLimitExceeded"],
+        },
+        downloads: {
+            FilenameConflictAction: ["uniquify", "overwrite", "prompt"],
+            InterruptReason: [
+                "FILE_FAILED",
+                "FILE_ACCESS_DENIED",
+                "FILE_NO_SPACE",
+                "FILE_NAME_TOO_LONG",
+                "FILE_TOO_LARGE",
+                "FILE_VIRUS_INFECTED",
+                "FILE_TRANSIENT_ERROR",
+                "FILE_BLOCKED",
+                "FILE_SECURITY_CHECK_FAILED",
+                "FILE_TOO_SHORT",
+                "NETWORK_FAILED",
+                "NETWORK_TIMEOUT",
+                "NETWORK_DISCONNECTED",
+                "NETWORK_SERVER_DOWN",
+                "NETWORK_INVALID_REQUEST",
+                "SERVER_FAILED",
+                "SERVER_NO_RANGE",
+                "SERVER_BAD_CONTENT",
+                "SERVER_UNAUTHORIZED",
+                "SERVER_CERT_PROBLEM",
+                "SERVER_FORBIDDEN",
+                "USER_CANCELED",
+                "USER_SHUTDOWN",
+                "CRASH",
+            ],
+            DangerType: ["file", "url", "content", "uncommon", "host", "unwanted", "safe", "accepted"],
+            State: ["in_progress", "interrupted", "complete"],
+        },
+        extension: {
+            ViewType: ["tab", "popup", "sidebar"],
+        },
+        idle: {
+            IdleState: ["active", "idle"],
+        },
+        management: {
+            ExtensionDisabledReason: ["unknown", "permissions_increase"],
+            ExtensionType: ["extension", "theme"],
+            ExtensionInstallType: ["development", "normal", "sideload", "admin", "other"],
+        },
+        menus: {
+            ContextType: [
+                "all",
+                "page",
+                "frame",
+                "selection",
+                "link",
+                "editable",
+                "password",
+                "image",
+                "video",
+                "audio",
+                "launcher",
+                "bookmark",
+                "page_action",
+                "tab",
+                "tools_menu",
+                ["browser_action", 2],
+                ["action", 3],
+            ],
+            ItemType: ["normal", "checkbox", "radio", "separator"],
+        },
+        notifications: {
+            TemplateType: ["basic", "image", "list", "progress"],
+            PermissionLevel: ["granted", "denied"],
+        },
+        "privacy.network": {
+            IPHandlingPolicy: [
+                "default",
+                "default_public_and_private_interfaces",
+                "default_public_interface_only",
+                "disable_non_proxied_udp",
+                "proxy_only",
+            ],
+            HTTPSOnlyModeOption: ["always", "private_browsing", "never"],
+        },
+        "privacy.websites": {
+            TrackingProtectionModeOption: ["always", "never", "private_browsing"],
+        },
+        publicSuffix: {
+            DomainEncoding: ["punycode", "display"],
+        },
+        runtime: {
+            ContextType: ["BACKGROUND", "POPUP", "SIDE_PANEL", "TAB"],
+            PlatformOs: ["mac", "win", "android", "cros", "linux", "openbsd"],
+            PlatformArch: ["arm", "arm64", "ppc64", "riscv64", "s390x", "sparc64", "x86-32", "x86-64", "noarch"],
+            RequestUpdateCheckStatus: ["throttled", "no_update", "update_available"],
+            OnInstalledReason: ["install", "update", "browser_update"],
+            OnRestartRequiredReason: ["app_update", "os_update", "periodic"],
+            OnPerformanceWarningCategory: ["content_script"],
+            OnPerformanceWarningSeverity: ["low", "medium", "high"],
+        },
+        scripting: {
+            ExecutionWorld: ["ISOLATED", "MAIN"],
+        },
+        search: {
+            Disposition: ["CURRENT_TAB", "NEW_TAB", "NEW_WINDOW"],
+        },
+        tabGroups: {
+            Color: ["blue", "cyan", "grey", "green", "orange", "pink", "purple", "red", "yellow"],
+        },
+        tabs: {
+            MutedInfoReason: ["user", "capture", "extension"],
+            ZoomSettingsMode: ["automatic", "manual", "disabled"],
+            ZoomSettingsScope: ["per-origin", "per-tab"],
+            TabStatus: ["loading", "complete"],
+            WindowType: ["normal", "popup", "panel", "app", "devtools"],
+            UpdatePropertyName: [
+                "attention",
+                "audible",
+                "autoDiscardable",
+                "discarded",
+                "favIconUrl",
+                "groupId",
+                "hidden",
+                "isArticle",
+                "mutedInfo",
+                "pinned",
+                "sharingState",
+                "splitViewId",
+                "status",
+                "title",
+                "url",
+            ],
+        },
+        userScripts: {
+            ExecutionWorld: [
+                ["MAIN", 3],
+                ["USER_SCRIPT", 3],
+            ],
+        },
+        webNavigation: {
+            TransitionType: [
+                "link",
+                "typed",
+                "auto_bookmark",
+                "auto_subframe",
+                "manual_subframe",
+                "generated",
+                "start_page",
+                "form_submit",
+                "reload",
+                "keyword",
+                "keyword_generated",
+            ],
+            TransitionQualifier: ["client_redirect", "server_redirect", "forward_back", "from_address_bar"],
+        },
+        webRequest: {
+            ResourceType: [
+                "main_frame",
+                "sub_frame",
+                "stylesheet",
+                "script",
+                "image",
+                "object",
+                "xmlhttprequest",
+                "xslt",
+                "ping",
+                "beacon",
+                "xml_dtd",
+                "font",
+                "media",
+                "websocket",
+                "csp_report",
+                "imageset",
+                "web_manifest",
+                "speculative",
+                "json",
+                "other",
+            ],
+            OnBeforeRequestOptions: ["blocking", "requestBody"],
+            OnBeforeSendHeadersOptions: ["requestHeaders", "blocking"],
+            OnSendHeadersOptions: ["requestHeaders"],
+            OnHeadersReceivedOptions: ["blocking", "responseHeaders"],
+            OnAuthRequiredOptions: ["responseHeaders", "blocking", "asyncBlocking"],
+            OnResponseStartedOptions: ["responseHeaders"],
+            OnBeforeRedirectOptions: ["responseHeaders"],
+            OnCompletedOptions: ["responseHeaders"],
+            CertificateTransparencyStatus: [
+                "not_applicable",
+                "policy_compliant",
+                "policy_not_enough_scts",
+                "policy_not_diverse_scts",
+            ],
+            TransportWeaknessReasons: ["cipher"],
+            UrlClassificationFlags: [
+                "fingerprinting",
+                "fingerprinting_content",
+                "cryptomining",
+                "cryptomining_content",
+                "emailtracking",
+                "emailtracking_content",
+                "tracking",
+                "tracking_ad",
+                "tracking_analytics",
+                "tracking_social",
+                "tracking_content",
+                "any_basic_tracking",
+                "any_strict_tracking",
+                "any_social_tracking",
+                "consentmanager",
+                "antifraud",
+            ],
+        },
+        windows: {
+            WindowType: ["normal", "popup", "panel", "app", "devtools"],
+            WindowState: ["normal", "minimized", "maximized", "fullscreen", "docked"],
+            CreateType: ["normal", "popup", "panel", "detached_panel"],
+        },
+    };
+    schemaEnums.contextMenus = schemaEnums.menus;
+
+    // NB: The enums that the schemas give content scripts too.
+    const contentScriptEnumNames = {
+        __proto__: null,
+        runtime: [
+            "PlatformOs",
+            "PlatformArch",
+            "RequestUpdateCheckStatus",
+            "OnInstalledReason",
+            "OnRestartRequiredReason",
+        ],
+    };
+
+    function addSchemaEnums(api, isContentScript) {
+        const namespaces = ObjectKeys(schemaEnums);
+        for (let i = 0; i < namespaces.length; ++i) {
+            const path = call(StringPrototypeSplit, namespaces[i], ".");
+            let target = api;
+            for (let j = 0; j < path.length && target !== undefined; ++j) target = target[path[j]];
+            if (target === undefined) continue;
+            const types = schemaEnums[namespaces[i]];
+            const typeNames = isContentScript ? (contentScriptEnumNames[namespaces[i]] ?? []) : ObjectKeys(types);
+            for (let j = 0; j < typeNames.length; ++j) {
+                const object = {};
+                const values = types[typeNames[j]];
+                for (let k = 0; k < values.length; ++k) {
+                    let value = values[k];
+                    if (ArrayIsArray(value)) {
+                        if (value[1] !== bootstrap.manifest.manifest_version) continue;
+                        value = value[0];
+                    }
+                    object[call(StringPrototypeToUpperCase, value)] = value;
+                }
+                target[typeNames[j]] = ObjectFreeze(object);
+            }
+        }
+    }
+
     const windowIdCurrent = -2;
 
     // The namespaces of extension pages that the browser has no feature for yet. Their functions do nothing and settle
@@ -1673,7 +1964,10 @@
         const api = { runtime, i18n, extension };
         // NB: Only an extension with the storage permission has the storage API.
         if (bootstrap.storage !== null) api.storage = buildStorage(takesCallbacks);
-        if (isContentScript) return api;
+        if (isContentScript) {
+            addSchemaEnums(api, true);
+            return api;
+        }
         api.tabs = tabs;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
         const windowsEvent = name => call(MapPrototypeGet, tabsEvents, `windows.${name}`).event;
@@ -1741,17 +2035,13 @@
             api.webNavigation = webNavigation;
         }
         // NB: Only an extension with the webRequest permission has the webRequest API.
-        if (bootstrap.webRequest !== null) {
-            const resourceTypes = {};
-            const types = bootstrap.webRequest.resourceTypes;
-            for (let i = 0; i < types.length; ++i) resourceTypes[call(StringPrototypeToUpperCase, types[i])] = types[i];
+        if (bootstrap.webRequest === true) {
             const webRequest = {
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/handlerBehaviorChanged
                 // NB: No memory cache serves a response to a request that a listener may see, and no cache keeps what a
                 //     listener changed, so there is nothing to flush.
                 handlerBehaviorChanged: stubFunction(takesCallbacks, nothing),
                 MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
-                ResourceType: ObjectFreeze(resourceTypes),
             };
             for (let i = 0; i < webRequestEventNames.length; ++i)
                 webRequest[webRequestEventNames[i]] = webRequestEvents[webRequestEventNames[i]];
@@ -1761,6 +2051,7 @@
         if (bootstrap.action !== null) api[bootstrap.action] = buildAction(bootstrap.action, takesCallbacks);
         // NB: Only an extension with the publicSuffix permission has the publicSuffix API.
         if (bootstrap.publicSuffix === true) api.publicSuffix = publicSuffixAPI;
+        addSchemaEnums(api, false);
         return api;
     }
 

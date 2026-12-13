@@ -136,14 +136,19 @@
     const setting = browser.privacy.services.passwordSavingEnabled;
     report(`privacy.services.passwordSavingEnabled.get(): ${await settle(setting.get({}))}`);
     report(`privacy.services.passwordSavingEnabled.set(): ${await settle(setting.set({ value: true }))}`);
+    // NB: The namespaces also have the objects of their enum types, which are no settings.
+    const settingNames = namespace =>
+        Object.keys(namespace)
+            .filter(name => typeof namespace[name].get === "function")
+            .sort();
     for (const [group, names] of Object.entries(browser.privacy)) {
-        for (const name of Object.keys(names).sort())
+        for (const name of settingNames(names))
             report(`privacy.${group}.${name}: ${await settle(browser.privacy[group][name].get({}))}`);
     }
     report(
         `privacy.websites.hyperlinkAuditingEnabled.clear(): ${await settle(browser.privacy.websites.hyperlinkAuditingEnabled.clear({}))}`
     );
-    for (const name of Object.keys(browser.browserSettings).sort())
+    for (const name of settingNames(browser.browserSettings))
         report(`browserSettings.${name}: ${await settle(browser.browserSettings[name].get({}))}`);
     report(
         `browserSettings.verticalTabs.set(): ${await settle(chrome.browserSettings.verticalTabs.set({ value: true }))}`
