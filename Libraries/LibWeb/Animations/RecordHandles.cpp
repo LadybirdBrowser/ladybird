@@ -803,14 +803,8 @@ extern "C" WEB_API void web_animation_note_rendering_trace_event(u8 const* event
 }
 
 extern "C" WEB_API bool ladybird_animations_document_is_active(void* document);
-extern "C" WEB_API void* ladybird_animations_element_node_document(void* element);
 
 extern "C" WEB_API bool ladybird_animations_document_is_active(void* document)
 {
     return static_cast<Web::DOM::Document const*>(document)->is_active();
-}
-
-extern "C" WEB_API void* ladybird_animations_element_node_document(void* element)
-{
-    return &static_cast<Web::DOM::Element*>(element)->document();
 }
