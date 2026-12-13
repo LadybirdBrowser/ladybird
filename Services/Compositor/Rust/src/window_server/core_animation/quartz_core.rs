@@ -122,6 +122,22 @@ fn main_window_server_connection_id_function() -> Option<MainConnectionIdFunctio
     (address != 0).then(|| unsafe { std::mem::transmute::<usize, MainConnectionIdFunction>(address) })
 }
 
+/// The string that a framework exports as the constant `name`, where this system has the constant. Finding it searches
+/// every image loaded into the process, so `address_found_for_name` keeps what the first search found.
+fn string_constant_found_once(address_found_for_name: &OnceLock<usize>, name: &CStr) -> Option<CFStringRef> {
+    let address = *address_found_for_name.get_or_init(|| address_of_symbol(name) as usize) as *const CFStringRef;
+    // SAFETY: The symbol is the NSString constant of the name.
+    (!address.is_null()).then(|| unsafe { *address })
+}
+
+/// The string that a framework exports as the constant of a literal name, found once, where this system has it.
+macro_rules! string_constant {
+    ($name:literal) => {{
+        static ADDRESS_FOUND_FOR_NAME: OnceLock<usize> = OnceLock::new();
+        string_constant_found_once(&ADDRESS_FOUND_FOR_NAME, $name)
+    }};
+}
+
 /// Whether the layer trees that another process shows by the ID of their context can be made.
 pub fn contexts_are_available() -> bool {
     main_window_server_connection_id_function().is_some() && context_class().is_some()
@@ -338,15 +354,12 @@ impl Layer {
     /// The window server then tone maps the content to the headroom of the display it is on.
     pub fn let_show_high_dynamic_range(&self, shows_high_dynamic_range: bool) {
         if self.0.responds_to(sel!("setPreferredDynamicRange:")) {
-            let name = if shows_high_dynamic_range {
-                c"CADynamicRangeHigh"
+            let dynamic_range = if shows_high_dynamic_range {
+                string_constant!(c"CADynamicRangeHigh")
             } else {
-                c"CADynamicRangeStandard"
+                string_constant!(c"CADynamicRangeStandard")
             };
-            let dynamic_range = address_of_symbol(name).cast::<CFStringRef>();
-            if !dynamic_range.is_null() {
-                // SAFETY: The symbol is the NSString constant of the name.
-                let dynamic_range = unsafe { *dynamic_range };
+            if let Some(dynamic_range) = dynamic_range {
                 set!(self, "setPreferredDynamicRange:", dynamic_range);
                 return;
             }
@@ -366,15 +379,12 @@ impl Layer {
         if !self.0.responds_to(sel!("setToneMapMode:")) {
             return;
         }
-        let name = if may_tone_map {
-            c"CAToneMapModeAutomatic"
+        let tone_map_mode = if may_tone_map {
+            string_constant!(c"CAToneMapModeAutomatic")
         } else {
-            c"CAToneMapModeNever"
+            string_constant!(c"CAToneMapModeNever")
         };
-        let tone_map_mode = address_of_symbol(name).cast::<CFStringRef>();
-        if !tone_map_mode.is_null() {
-            // SAFETY: The symbol is the NSString constant of the name.
-            let tone_map_mode = unsafe { *tone_map_mode };
+        if let Some(tone_map_mode) = tone_map_mode {
             set!(self, "setToneMapMode:", tone_map_mode);
         }
     }
