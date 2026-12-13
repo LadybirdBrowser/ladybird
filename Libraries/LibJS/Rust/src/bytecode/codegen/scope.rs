@@ -1578,12 +1578,12 @@ impl Generator<'_> {
         let index = self.register_nested_function(row, None);
         self.in_head(|generator| {
             if ident.local_type == Some(LocalType::Variable) {
-                generator.put_new_function(Operand::local(ident.local_index), index);
+                generator.put_new_function(Operand::local(ident.local_index), index, None);
             } else if ident.local_type == Some(LocalType::Argument) {
-                generator.put_new_function(Operand::argument(ident.local_index), index);
+                generator.put_new_function(Operand::argument(ident.local_index), index, None);
             } else {
                 let function = generator.temporary();
-                generator.put_new_function(function, index);
+                generator.put_new_function(function, index, None);
                 let identifier = generator.intern_identifier(name);
                 emit_set_variable_binding(generator, identifier, function);
             }
@@ -1765,7 +1765,7 @@ impl Generator<'_> {
             is_strict: false,
         });
         let shared_function_data_index = self.register_nested_function(row, None);
-        self.put_new_function(dst, shared_function_data_index);
+        self.put_new_function(dst, shared_function_data_index, None);
         emit_initialize_lexical_binding(self, identifier, dst);
         self.leave_scope_environment(ScopeEnvironment { register, parent, held });
         self.push_value(dst, first_temporary);
@@ -1806,11 +1806,11 @@ impl Generator<'_> {
         let ident = self.identifier_of_binding(binding);
         let index = self.register_nested_function(row, None);
         if ident.is_local() {
-            self.put_new_function(Operand::local(ident.local_index), index);
+            self.put_new_function(Operand::local(ident.local_index), index, None);
             self.mark_local_initialized(ident.local_index);
         } else {
             let dst = self.temporary();
-            self.put_new_function(dst, index);
+            self.put_new_function(dst, index, None);
             let identifier = self.intern_identifier(name);
             if is_first_of_name {
                 emit_initialize_lexical_binding(self, identifier, dst);
