@@ -724,6 +724,7 @@ pub unsafe extern "C" fn web_html_start_drag_and_drop(
             Utf16FlyString::from_utf8(&mime_type),
             FileBytes::Native(file.contents),
             file.name.to_utf16_string(),
+            None,
         );
     }
 

@@ -130,7 +130,11 @@ pub(super) enum Mode {
 // https://html.spec.whatwg.org/multipage/dnd.html#the-drag-data-item-kind
 enum DragDataStoreItemData {
     Text(Utf16String),
-    File { data: FileBytes, name: Utf16String },
+    File {
+        data: FileBytes,
+        name: Utf16String,
+        last_modified: i64,
+    },
 }
 
 struct DragDataStoreItem {
@@ -243,10 +247,20 @@ impl DragDataStore {
         });
     }
 
-    pub(super) fn add_file_data(&self, type_string: Utf16FlyString, data: FileBytes, name: Utf16String) {
+    pub(super) fn add_file_data(
+        &self,
+        type_string: Utf16FlyString,
+        data: FileBytes,
+        name: Utf16String,
+        last_modified: Option<i64>,
+    ) {
         self.item_list.borrow_mut().push(DragDataStoreItem {
             type_string,
-            data: DragDataStoreItemData::File { data, name },
+            data: DragDataStoreItemData::File {
+                data,
+                name,
+                last_modified: last_modified.unwrap_or_else(File::default_last_modified),
+            },
         });
     }
 
@@ -257,6 +271,7 @@ impl DragDataStore {
             type_string,
             FileBytes::Rust(blob.raw_bytes().to_vec()),
             file.name_string().clone(),
+            Some(file.last_modified_value()),
         );
     }
 
@@ -268,7 +283,12 @@ impl DragDataStore {
         let file = {
             let items = self.item_list.borrow();
             let item = &items[index];
-            let DragDataStoreItemData::File { data, name } = &item.data else {
+            let DragDataStoreItemData::File {
+                data,
+                name,
+                last_modified,
+            } = &item.data
+            else {
                 unreachable!("the item is a file");
             };
             let options = FilePropertyBag {
@@ -276,8 +296,7 @@ impl DragDataStore {
                     endings: EndingType::Transparent,
                     r#type: Utf16String::from(&item.type_string),
                 },
-                // FIXME: Fill in other fields (e.g. last_modified).
-                last_modified: None,
+                last_modified: Some(*last_modified),
             };
             File::create(data.as_slice().to_vec(), name.clone(), &options)
         };
@@ -393,5 +412,6 @@ pub(super) extern "C" fn web_rust_drag_data_store_add_file(
         type_string.to_utf16_fly_string(),
         FileBytes::Native(data),
         name.to_utf16_string(),
+        None,
     );
 }

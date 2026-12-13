@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        const transfer = new DataTransfer();
+        const items = [123456, 0, -1, 1700000000123].map(lastModified => {
+            const file = new File(["test"], "foo.txt", { type: "text/plain", lastModified });
+            return transfer.items.add(file);
+        });
+        function read() {
+            println("files: " + Array.from(transfer.files, file => file.lastModified).join(", "));
+            println("items: " + items.map(item => item.getAsFile().lastModified).join(", "));
+        }
+        read();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        read();
+    });
+</script>
