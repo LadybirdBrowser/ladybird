@@ -178,7 +178,7 @@ class TreeChangeEventTests(AccessibilityBridgeTestCase):
         self.assertIsNotNone(box, "the named box has no object of its own")
         events = self._collect_while(
             lambda: self._press("Unname"),
-            lambda: self._parent_role_of_heading("Boxed") == "document web",
+            lambda: self._parent_role_of("heading", "Boxed") == "document web",
             "the Boxed heading to move up to the document",
         )
         # The box's object is gone by the time its removal arrives, so that event names no child.
@@ -280,25 +280,26 @@ class TreeChangeEventTests(AccessibilityBridgeTestCase):
         self.assertIn("Outer destination", adds, f"events: {collector.events}")
         self.assertNotIn("Inner keep", adds, f"events: {collector.events}")
 
-    def _parent_role_of(self, role: str, name: str) -> str | None:
+    def _parent_of(self, role: str, name: str):
         obj = next((o for o in find_all_by_role(self.doc, role) if o.get_name() == name), None)
-        parent = obj.get_parent() if obj is not None else None
-        return parent.get_role_name() if parent is not None else None
+        return obj.get_parent() if obj is not None else None
 
-    def _heading_parent(self, name: str):
-        heading = next((h for h in find_all_by_role(self.doc, "heading") if h.get_name() == name), None)
-        return heading.get_parent() if heading is not None else None
-
-    def _parent_role_of_heading(self, name: str) -> str | None:
-        parent = self._heading_parent(name)
-        return parent.get_role_name() if parent is not None else None
+    def _parent_role_of(self, role: str, name: str) -> str | None:
+        try:
+            parent = self._parent_of(role, name)
+            return parent.get_role_name() if parent is not None else None
+        except GLib.GError:
+            return None
 
     def _parent_name_of_heading(self, name: str) -> str:
-        parent = self._heading_parent(name)
-        if parent is None:
+        try:
+            parent = self._parent_of("heading", name)
+            if parent is None:
+                return ""
+            text = Atspi.Text.get_text(parent, 0, -1) if parent.get_text_iface() else ""
+            return parent.get_name() or text
+        except GLib.GError:
             return ""
-        text = Atspi.Text.get_text(parent, 0, -1) if parent.get_text_iface() else ""
-        return parent.get_name() or text
 
 
 class CachingClientTests(AccessibilityBridgeTestCase):
