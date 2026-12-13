@@ -2,7 +2,8 @@ Harness status: OK
 
 Found 65 tests
 
-65 Pass
+61 Pass
+4 Fail
 Pass	Function constructor with mixed plain and trusted strings, mask #0
 Pass	AsyncFunction constructor with mixed plain and trusted strings, mask #0
 Pass	GeneratorFunction constructor with mixed plain and trusted strings, mask #0
@@ -64,7 +65,7 @@ Pass	AsyncFunction constructor with mixed plain and trusted strings, mask #14
 Pass	GeneratorFunction constructor with mixed plain and trusted strings, mask #14
 Pass	AsyncGeneratorFunction constructor with mixed plain and trusted strings, mask #14
 Pass	Function constructor with mixed plain and trusted strings, mask #15
-Pass	Function constructor with trusted strings, and a forged toString() for the one at index 0
-Pass	Function constructor with trusted strings, and a forged toString() for the one at index 1
-Pass	Function constructor with trusted strings, and a forged toString() for the one at index 2
-Pass	Function constructor with trusted strings, and a forged toString() for the one at index 3
+Fail	Function constructor with trusted strings, and a forged toString() for the one at index 0
+Fail	Function constructor with trusted strings, and a forged toString() for the one at index 1
+Fail	Function constructor with trusted strings, and a forged toString() for the one at index 2
+Fail	Function constructor with trusted strings, and a forged toString() for the one at index 3
