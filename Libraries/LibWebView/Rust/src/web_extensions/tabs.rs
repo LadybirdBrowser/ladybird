@@ -525,12 +525,16 @@ impl TabAccess {
             || tab_id.is_some_and(|tab_id| self.has_active_tab(tab_id, url.as_str()))
     }
 
+    /// Whether the extension may see a page or document with the URL, in the tab with the ID if it is in one: a page of
+    /// the extension itself, or one that it has host access to.
+    pub fn sees_page(&self, url: &str, tab_id: Option<u64>) -> bool {
+        url.starts_with(&self.own_base_url) || parse_url(url).is_some_and(|url| self.has_host_access(&url, tab_id))
+    }
+
     /// Whether the extension sees the URL, the title and the favicon of a tab with the URL: with the tabs permission,
-    /// with host access to the URL, or if the tab shows a page of the extension itself.
+    /// or if it sees the page, see sees_page().
     fn sees_details_of(&self, url: &str, tab_id: u64) -> bool {
-        self.has_tabs_permission
-            || url.starts_with(&self.own_base_url)
-            || parse_url(url).is_some_and(|url| self.has_host_access(&url, Some(tab_id)))
+        self.has_tabs_permission || self.sees_page(url, Some(tab_id))
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab

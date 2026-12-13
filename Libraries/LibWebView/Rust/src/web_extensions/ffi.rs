@@ -1057,19 +1057,14 @@ fn offers_items_on(extension: &FfiExtension, page_url: &str) -> bool {
     })
 }
 
-/// Whether the extension has host access to the URL of a page, or of a document, of a context menu. As other browsers
-/// do, the items are on every page, but without host access a click tells only which item.
-// NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
-//     browsers tell.
-fn sees_page_of_menu(extension: &FfiExtension, url: &str, tab_id: Option<u64>) -> bool {
-    url.starts_with(&extension.base_url) || extension.tabs.may_inject_into(url, None, false, tab_id)
-}
-
 /// What the extension may learn of a context menu, from the JSON of the menu, see menu_context(): the URL of the page
 /// with host access to it, and what the documents of the menu hold, its link, media and selected text, with host access
 /// to each document that it may come from. The Hub found those from the processes that sent what the menu is for, so
 /// that a document of another site in a frame of the page tells nothing to an extension that may see only the page.
-/// As in other browsers, activeTab for the tab, which the click itself grants first, lets the click tell all of it.
+/// As in other browsers, activeTab for the tab, which the click itself grants first, lets the click tell all of it, and
+/// the items are on every page, but without host access a click tells only which item.
+// NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
+//     browsers tell.
 fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext) -> PageAccess {
     let tab_id = json.get("tabId").and_then(Value::as_u64);
     if tab_id.is_some_and(|tab_id| extension.tabs.has_active_tab(tab_id, context.page_url)) {
@@ -1080,12 +1075,12 @@ fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext)
     }
     let document_urls = json.get("documentUrls").and_then(Value::as_array);
     PageAccess {
-        page: sees_page_of_menu(extension, context.page_url, tab_id),
+        page: extension.tabs.sees_page(context.page_url, tab_id),
         documents: document_urls.is_some_and(|urls| {
             !urls.is_empty()
                 && urls
                     .iter()
-                    .all(|url| url.as_str().is_some_and(|url| sees_page_of_menu(extension, url, None)))
+                    .all(|url| url.as_str().is_some_and(|url| extension.tabs.sees_page(url, None)))
         }),
     }
 }
