@@ -116,7 +116,7 @@ pub(super) fn try_constant_fold_unary<G: ConstantPool>(
         }
         UnaryOp::BitwiseNot => {
             if let ConstantValue::BigInt(s) = constant {
-                let n = parse_bigint(&s.clone())?;
+                let n = parse_bigint(s)?;
                 return Some(generator.add_constant_bigint((-(n + BigInt::one())).to_string()));
             }
             let n = constant_to_number(constant)?;
@@ -205,11 +205,9 @@ pub(crate) fn ascii_code_units_to_string(text: Utf16View<'_>) -> Option<String> 
 fn try_constant_fold_bigint_binary<G: ConstantPool>(
     generator: &mut G,
     op: BinaryOp,
-    a_str: &str,
-    b_str: &str,
+    a: BigInt,
+    b: BigInt,
 ) -> Option<Operand> {
-    let a = parse_bigint(a_str)?;
-    let b = parse_bigint(b_str)?;
     match op {
         // Arithmetic operations: produce a BigInt result.
         BinaryOp::Addition => Some(generator.add_constant_bigint((&a + &b).to_string())),
@@ -346,11 +344,10 @@ pub(super) fn try_constant_fold_binary<G: ConstantPool>(
     let rhs_const = generator.get_constant(rhs)?;
 
     // BigInt constant folding: if both operands are BigInt, handle separately.
-    // Clone strings to release the immutable borrow on gen before the mutable call.
     if let (ConstantValue::BigInt(a), ConstantValue::BigInt(b)) = (lhs_const, rhs_const) {
-        let a = a.clone();
-        let b = b.clone();
-        return try_constant_fold_bigint_binary(generator, op, &a, &b);
+        let a = parse_bigint(a)?;
+        let b = parse_bigint(b)?;
+        return try_constant_fold_bigint_binary(generator, op, a, b);
     }
 
     match op {
