@@ -53,6 +53,9 @@ impl Locations {
     /// The length and cached storage offset of typed arrays. Detaching or
     /// resizing a buffer can change these. Growing ordinary arrays cannot.
     pub const TYPED_ARRAY_STORAGE: Self = Self(1 << 11);
+    /// Fields of wrapped host objects and their cached wrappers. Only code
+    /// outside the JIT can change them.
+    pub const HOST_FIELDS: Self = Self(1 << 12);
     /// Every location.
     pub const ALL: Self = Self(u16::MAX);
 

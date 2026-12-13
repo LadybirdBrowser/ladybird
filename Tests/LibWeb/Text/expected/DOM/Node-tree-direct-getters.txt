@@ -8,4 +8,5 @@ previousSibling is updated: true
 removed parentNode is null: true
 removed nextSibling is null: true
 remaining previousSibling is null: true
+links change across DOM calls: true
 invalid receivers throw every time: true

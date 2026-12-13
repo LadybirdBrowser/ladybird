@@ -400,6 +400,9 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::LoadAccessorFunction { offset, part } => {
             inputs.after(f, format_args!("LoadAccessorFunction +{offset} {part:?}"))
         }
+        Op::LoadDirectGetter { fields } => {
+            inputs.after(f, format_args!("LoadDirectGetter +{}", fields.implementation_value))
+        }
         Op::CheckAccessorFunction { offset, part, function } => inputs.after(
             f,
             format_args!("CheckAccessorFunction +{offset} {part:?} {function:#x}"),

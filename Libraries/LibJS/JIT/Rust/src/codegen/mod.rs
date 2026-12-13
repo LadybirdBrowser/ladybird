@@ -2030,6 +2030,17 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_load_compressed_cell_or_branch(output, &field, exit);
                 self.box_object(output);
             }
+            Op::LoadDirectGetter { fields } => {
+                let exit = self.exit_site(node_id);
+                let output = self.output(node_id);
+                self.emit_direct_getter_load(
+                    self.input(node_id, 0),
+                    *fields,
+                    [self.temp(node_id, 0), output],
+                    output,
+                    exit,
+                );
+            }
             Op::CheckAccessorFunction { offset, part, function } => {
                 let exit = self.exit_site(node_id);
                 let accessor = self.temp(node_id, 0);

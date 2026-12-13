@@ -1473,7 +1473,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let done = self.masm.new_label();
 
         if let (AccessorPart::Getter, Some(fields)) = (part, target.direct_getter) {
-            self.emit_direct_getter_load(self.input(node, 0), fields, temps, done);
+            let call = self.masm.new_label();
+            let [receiver, implementation, temp] = temps;
+            self.emit_unbox_cell(receiver, self.input(node, 0));
+            self.emit_direct_getter_load(receiver, fields, [implementation, temp], M::RETURN_GPRS[0], call);
+            self.masm.jump(done);
+            self.masm.bind(call);
         }
 
         let site = self.inlined_call_site(node);
@@ -1519,41 +1524,41 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
     /// The getter of a platform object attribute backed by a field, without
     /// calling it, as the interpreter reads it: the main world wrapper of the
-    /// field's implementation (or null), into the return register, jumping to
-    /// `done`. Falls through, with `object` intact, where the getter must run:
+    /// field's implementation (or null), into `output`. Branches to `slow`
+    /// where the getter must run:
     /// for a receiver that is not the main world wrapper of its implementation,
     /// a field whose implementation has no main world wrapper yet, or a global
     /// object (which the getter returns as its window proxy).
-    fn emit_direct_getter_load(
+    pub(super) fn emit_direct_getter_load(
         &mut self,
-        object: Gpr,
+        receiver: Gpr,
         fields: DirectGetterFields,
-        [receiver, implementation, temp]: [Gpr; 3],
-        done: Label,
+        [implementation, temp]: [Gpr; 2],
+        output: Gpr,
+        slow: Label,
     ) {
         let offsets = self.runtime.offsets;
         let layout = self.runtime.layout;
         let scratch = self.pinned.scratch;
-        let call = self.masm.new_label();
+        let done = self.masm.new_label();
         let field = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         // NB: An ordinary object made from a wrapper's prototype has the wrapper's shape, but no implementation.
-        self.emit_unbox_cell(receiver, object);
         self.masm.load16(scratch, &field(receiver, offsets.object_flags));
         self.masm.branch_test32(
             Condition::Zero,
             scratch,
             u32::from(layout.object_flag_is_platform_object),
-            call,
+            slow,
         );
         self.masm
             .load64(implementation, &field(receiver, fields.wrapper_implementation));
-        self.masm.branch64_imm(Condition::Equal, implementation, 0, call);
+        self.masm.branch64_imm(Condition::Equal, implementation, 0, slow);
         self.masm
             .load64(temp, &field(implementation, fields.main_world_wrapper));
-        self.masm.branch64_imm(Condition::Equal, temp, 0, call);
+        self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
         self.masm.load64(temp, &field(temp, fields.weak_impl_value));
-        self.masm.branch64(Condition::NotEqual, temp, receiver, call);
+        self.masm.branch64(Condition::NotEqual, temp, receiver, slow);
 
         let null = self.masm.new_label();
         let value = field(implementation, fields.implementation_value);
@@ -1565,23 +1570,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
         self.masm
             .load64(temp, &field(implementation, fields.main_world_wrapper));
-        self.masm.branch64_imm(Condition::Equal, temp, 0, call);
+        self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
         self.masm.load64(temp, &field(temp, fields.weak_impl_value));
-        self.masm.branch64_imm(Condition::Equal, temp, 0, call);
+        self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
         self.masm.load16(scratch, &field(temp, offsets.object_flags));
         self.masm.branch_test32(
             Condition::NonZero,
             scratch,
             u32::from(layout.object_flag_is_global_object),
-            call,
+            slow,
         );
-        self.box_cell_with_tag(M::RETURN_GPRS[0], temp, value::OBJECT_TAG);
+        self.box_cell_with_tag(output, temp, value::OBJECT_TAG);
         self.masm.jump(done);
 
         self.masm.bind(null);
-        self.masm.move_imm64(M::RETURN_GPRS[0], value::NULL);
-        self.masm.jump(done);
-        self.masm.bind(call);
+        self.masm.move_imm64(output, value::NULL);
+        self.masm.bind(done);
     }
 
     /// Calls a raw native function the way the interpreter's `Call` fast

@@ -37,6 +37,7 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::code::ResumeMode;
 use crate::snapshot::CellId;
+use crate::snapshot::DirectGetterFields;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::SampleSlot;
@@ -1018,6 +1019,12 @@ define_ops! {
         LoadAccessorFunction {
             offset: u32,
             part: AccessorPart,
+        },
+        /// The value of a direct getter validated for every checked shape
+        /// of the receiver. Input 0 is the checked receiver's CellAddress.
+        /// Exits before the access if the native getter needs to run.
+        LoadDirectGetter {
+            fields: DirectGetterFields,
         },
         /// Loads the named property at `offset` of the object in input 0. Exits
         /// if the property holds an accessor, unless checks before it ensure
