@@ -16,8 +16,8 @@ use super::zip_archive::{self, ArchiveError, ZipArchive};
 pub enum ExtensionFiles {
     /// The canonical path of an unpacked extension's directory.
     Directory(PathBuf),
-    // FIXME: Check the signature that META-INF has, once extensions can be installed. Until then, the files of
-    //        META-INF are files like any other.
+    // FIXME: Check the signature that META-INF has, once the browser knows whose signatures it trusts. Until then, the
+    //        files of META-INF are files like any other.
     Archive(Arc<ZipArchive>),
 }
 
