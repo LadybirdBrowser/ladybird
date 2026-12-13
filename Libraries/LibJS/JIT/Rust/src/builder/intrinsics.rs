@@ -1187,8 +1187,10 @@ impl<'a> GraphBuilder<'a, '_> {
         if builtin_realm != Some(realm) {
             return Ok(None);
         }
-        if intrinsic == Intrinsic::ObjectKeys {
-            return self.try_build_keys_length(instruction);
+        if intrinsic == Intrinsic::ObjectKeys
+            && let Some(flow) = self.try_build_keys_length(instruction)?
+        {
+            return Ok(Some(flow));
         }
         // NB: Calls without a required argument pass undefined, which the
         //     slow path converts.
@@ -1315,7 +1317,7 @@ impl<'a> GraphBuilder<'a, '_> {
         let argument = self.read(*object)?;
         let count = self.emit(
             Op::CallIntrinsic {
-                intrinsic: Intrinsic::ObjectKeys,
+                intrinsic: Intrinsic::ObjectKeysLength,
             },
             &[receiver, argument],
             Some(Repr::Int32),

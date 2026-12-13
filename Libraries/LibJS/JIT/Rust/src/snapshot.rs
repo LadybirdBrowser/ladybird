@@ -924,8 +924,10 @@ pub enum Intrinsic {
     ArrayPrototypeSplice,
     /// `Object.is`.
     ObjectIs,
-    /// `Object.keys`, whose helper only computes the length of the result.
+    /// `Object.keys`.
     ObjectKeys,
+    /// `Object.keys` when only the length of the result is needed.
+    ObjectKeysLength,
     /// `Object.prototype.hasOwnProperty`.
     ObjectPrototypeHasOwnProperty,
     /// `String.fromCharCode`.
@@ -1082,10 +1084,14 @@ impl Intrinsic {
         const START: HelperOperand = Int32 { absent: Some(0) };
         const END: HelperOperand = Int32 { absent: Some(i32::MAX) };
         match self {
-            Intrinsic::ObjectKeys => Some(HelperCall {
+            Intrinsic::ObjectKeys | Intrinsic::ObjectKeysLength => Some(HelperCall {
                 receiver: HelperOperand::Value,
                 arguments: &[HelperOperand::Value],
-                result: HelperResult::Int32,
+                result: if self == Intrinsic::ObjectKeysLength {
+                    HelperResult::Int32
+                } else {
+                    HelperResult::Value
+                },
                 reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
                 writes: Locations::NONE,
             }),
