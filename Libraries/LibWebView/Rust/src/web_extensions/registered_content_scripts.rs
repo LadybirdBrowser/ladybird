@@ -20,7 +20,7 @@ use serde_json::{Map, Value, json};
 use super::content_scripts::{ContentScriptInjection, ContentScripts, matcher_of};
 use super::manifest::{ContentScriptEntry, ContentScriptWorld, RunAt};
 use super::profile_files::{self, MissingDirectory};
-use super::registry::{ContentScript, ContentScriptFile};
+use super::registry::{ContentScript, ContentScriptFile, ProfileOwnership};
 use super::resource_path::{self, ResourcePathError};
 use super::tabs::{optional_bool, optional_is_user_style_sheet, optional_run_at, optional_string, optional_strings};
 use super::web_request::DocumentKey;
@@ -265,19 +265,31 @@ pub struct RegisteredContentScripts {
     matchers: ContentScripts,
     /// The file that keeps those that persist across sessions, if they are kept.
     file: Option<PathBuf>,
+    /// The version of the extension, which the file keeps with them.
+    version: String,
     /// The number of the next script of contentScripts.
     next_owned_id: u64,
 }
 
 impl RegisteredContentScripts {
-    /// The content scripts that the extension with the storage directory registered in an earlier session, and that
-    /// persist across sessions, if it may keep them. One whose files went away since is left out.
-    pub fn load(storage_directory: Option<PathBuf>, files: &dyn ExtensionFileSource) -> Self {
+    /// The content scripts that the extension with the storage directory, at the version, registered in an earlier
+    /// session, and that persist across sessions, if it may keep them. One whose files went away since is left out.
+    // INTEROP: An extension whose version changed starts without the content scripts that it registered before, as in
+    //          other browsers. One that was installed again starts without them too, as it gets a new storage directory.
+    //          The browser that owns the profile deletes those of another version, so that they do not come back as the
+    //          version changes back. Another browser leaves them to the owner.
+    pub fn load(
+        storage_directory: Option<PathBuf>,
+        version: &str,
+        ownership: ProfileOwnership,
+        files: &dyn ExtensionFileSource,
+    ) -> Self {
         let file = storage_directory.map(|directory| directory.join(FILE_NAME));
         let mut scripts = Self {
             entries: Vec::new(),
             matchers: ContentScripts::new([]),
             file,
+            version: version.to_owned(),
             next_owned_id: 1,
         };
         let Some(file) = &scripts.file else {
@@ -286,7 +298,16 @@ impl RegisteredContentScripts {
         let Ok(text) = resource_path::read_at_most(file, MAX_SAVED_LENGTH) else {
             return scripts;
         };
-        let Ok(Value::Array(saved)) = serde_json::from_slice::<Value>(&text) else {
+        let saved = match serde_json::from_slice::<Value>(&text) {
+            Ok(Value::Object(mut object)) if object.get("version") == Some(&json!(version)) => object.remove("scripts"),
+            _ => None,
+        };
+        let Some(Value::Array(saved)) = saved else {
+            if ownership == ProfileOwnership::Owner
+                && let Ok(_lock) = profile_files::lock(&file.with_extension("json.lock"), MissingDirectory::Fail)
+            {
+                let _ = std::fs::remove_file(file);
+            }
             return scripts;
         };
         let mut budget = MAX_FILES_LENGTH;
@@ -629,7 +650,11 @@ impl RegisteredContentScripts {
         if let Some(file) = &self.file
             && !persisting(&entries).eq(persisting(&self.entries))
         {
-            let saved = Value::Array(persisting(&entries).map(Registration::to_json).collect()).to_string();
+            let saved = json!({
+                "version": self.version,
+                "scripts": Value::Array(persisting(&entries).map(Registration::to_json).collect()),
+            })
+            .to_string();
             // NB: What is kept must load again, which a file longer than load() reads would not.
             if saved.len() as u64 > MAX_SAVED_LENGTH {
                 return Err("The registered content scripts are too long".to_owned());
@@ -712,7 +737,7 @@ mod tests {
     }
 
     fn scripts() -> RegisteredContentScripts {
-        RegisteredContentScripts::load(None, &Files)
+        RegisteredContentScripts::load(None, "1", ProfileOwnership::Owner, &Files)
     }
 
     fn call(scripts: &mut RegisteredContentScripts, function: &str, argument: Value) -> Result<String, String> {
@@ -1031,7 +1056,8 @@ mod tests {
             line!()
         ));
         std::fs::write(&file, "").unwrap();
-        let mut scripts = RegisteredContentScripts::load(Some(file.join("storage")), &Files);
+        let mut scripts =
+            RegisteredContentScripts::load(Some(file.join("storage")), "1", ProfileOwnership::Owner, &Files);
         assert!(
             call(
                 &mut scripts,
@@ -1067,18 +1093,45 @@ mod tests {
             line!()
         ));
         let _ = std::fs::remove_dir_all(&directory);
-        let mut scripts = RegisteredContentScripts::load(Some(directory.clone()), &Files);
-        call(
-            &mut scripts,
-            "registerContentScripts",
-            json!([{"id": "kept", "matches": ["https://a.example/*"], "js": ["a.js"]},
-                   {"id": "dropped", "matches": ["https://a.example/*"], "js": ["b.js"], "persistAcrossSessions": false}]),
-        )
-        .unwrap();
-        let loaded = RegisteredContentScripts::load(Some(directory.clone()), &Files);
+        let load = |version: &str, ownership: ProfileOwnership| {
+            RegisteredContentScripts::load(Some(directory.clone()), version, ownership, &Files)
+        };
+        let register = |scripts: &mut RegisteredContentScripts| {
+            call(
+                scripts,
+                "registerContentScripts",
+                json!([{"id": "kept", "matches": ["https://a.example/*"], "js": ["a.js"]},
+                       {"id": "dropped", "matches": ["https://a.example/*"], "js": ["b.js"], "persistAcrossSessions": false}]),
+            )
+            .unwrap();
+        };
+        let kept = || vec!["DocumentIdle Isolated a.js"];
+        register(&mut load("1", ProfileOwnership::Owner));
         assert_eq!(
-            files_of(&loaded, "https://a.example/"),
-            vec!["DocumentIdle Isolated a.js"]
+            files_of(&load("1", ProfileOwnership::Owner), "https://a.example/"),
+            kept()
+        );
+
+        // NB: A browser that does not own the profile ignores the scripts of another version, but leaves them.
+        assert!(files_of(&load("2", ProfileOwnership::NotOwner), "https://a.example/").is_empty());
+        assert_eq!(
+            files_of(&load("1", ProfileOwnership::Owner), "https://a.example/"),
+            kept()
+        );
+
+        // NB: The owner forgets them once the version changed, also as it changes back.
+        assert!(files_of(&load("2", ProfileOwnership::Owner), "https://a.example/").is_empty());
+        assert!(files_of(&load("1", ProfileOwnership::Owner), "https://a.example/").is_empty());
+
+        // NB: What the new version registers stays, however often it loads.
+        register(&mut load("2", ProfileOwnership::Owner));
+        assert_eq!(
+            files_of(&load("2", ProfileOwnership::Owner), "https://a.example/"),
+            kept()
+        );
+        assert_eq!(
+            files_of(&load("2", ProfileOwnership::Owner), "https://a.example/"),
+            kept()
         );
         std::fs::remove_dir_all(&directory).unwrap();
     }

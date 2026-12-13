@@ -249,6 +249,8 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
                 registry
                     .storage_directory(&extension.uuid)
                     .filter(|_| has_scripting_permission),
+                &extension.manifest.version,
+                registry.ownership(),
                 &FilesOfExtension {
                     extension: &extension,
                     tabs: &tabs,
