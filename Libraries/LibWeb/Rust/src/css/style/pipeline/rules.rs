@@ -515,14 +515,15 @@ impl BucketEntry {
         if sibling_key.is_some() {
             flags |= Self::HAS_SIBLING_KEY;
         }
+        // A transparent pseudo-element's originating element carries the keys we dispatch on.
+        // Use the same compound for its own required keys and those of its ancestors.
+        let subject = super::super::selector_analysis::subject_compound(selector);
         Self {
-            ancestor_hashes: AncestorHashes::required_left_of(super::super::selector_analysis::subject_compound(
-                selector,
-            )),
+            ancestor_hashes: AncestorHashes::required_left_of(subject),
             entry: entry | flags,
             selector: selector_ref,
             sibling_key: sibling_key.unwrap_or(0),
-            subject_bloom: selector.required_dispatch_bloom(),
+            subject_bloom: subject.required_dispatch_bloom(),
         }
     }
 }
