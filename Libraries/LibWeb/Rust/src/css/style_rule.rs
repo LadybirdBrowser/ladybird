@@ -159,7 +159,7 @@ mod tests {
         let identity = target.identity;
         let version = target.declaration_version;
 
-        let mut declarations = style.declarations.clone();
+        let declarations = style.declarations.clone();
         assert!(declarations.remove(property_id::WIDTH));
         let owner = rule
             .declaration_owner_identity()
@@ -217,7 +217,7 @@ mod tests {
         let retained_rule = Rc::clone(rule);
         let retained = retained_rule.style_rule();
         assert!(std::ptr::eq(style, retained));
-        let mut declarations = retained.declarations.clone();
+        let declarations = retained.declarations.clone();
         assert!(declarations.remove(property_id::WIDTH));
         assert!(
             !style

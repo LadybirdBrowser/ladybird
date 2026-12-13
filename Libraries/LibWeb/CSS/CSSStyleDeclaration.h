@@ -29,18 +29,6 @@ class CSSStyleDeclaration
 public:
     virtual ~CSSStyleDeclaration() = default;
 
-    virtual size_t length() const = 0;
-    virtual Utf16String item(size_t index) const = 0;
-
-    virtual WebIDL::ExceptionOr<void> set_property(Utf16FlyString const& property_name, Utf16View css_text, Utf16View priority) = 0;
-    virtual WebIDL::ExceptionOr<Utf16String> remove_property(Utf16FlyString const& property_name) = 0;
-
-    virtual Utf16String get_property_value(Utf16FlyString const& property_name) const = 0;
-    virtual Utf16String get_property_priority(Utf16FlyString const& property_name) const = 0;
-
-    Utf16String css_text() const;
-    virtual WebIDL::ExceptionOr<void> set_css_text(Utf16View) = 0;
-
     virtual Utf16String serialized() const = 0;
 
     // https://drafts.csswg.org/cssom/#cssstyledeclaration-computed-flag
@@ -68,13 +56,11 @@ public:
 
     virtual Utf16FlyString owner_highlight_name() const { return {}; }
 
-    virtual bool has_property(PropertyNameAndID const&) const { VERIFY_NOT_REACHED(); }
-    virtual RefPtr<StyleValue const> get_property_style_value(PropertyNameAndID const&) const { VERIFY_NOT_REACHED(); }
-    virtual WebIDL::ExceptionOr<void> set_property_style_value(PropertyNameAndID const&, NonnullRefPtr<StyleValue const>) { VERIFY_NOT_REACHED(); }
-
     // The object of an interface implemented in Rust that owns this declaration block, whose wrappers are this block's.
     void set_owner(Bindings::InterfaceName, Bindings::RustInterfaceCell&);
     Bindings::RustInterfaceCell& ensure_owner();
+
+    void prepare_to_update_style_attribute();
 
 protected:
     enum class Computed : u8 {
@@ -92,7 +78,6 @@ protected:
     // Creates the object that owns this block, for a block whose owner is created on first use.
     virtual void create_owner() { VERIFY_NOT_REACHED(); }
 
-    void prepare_to_update_style_attribute();
     void update_style_attribute();
 
 private:

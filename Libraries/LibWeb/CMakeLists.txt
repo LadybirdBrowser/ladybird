@@ -48,7 +48,6 @@ set(SOURCES
     CSS/CSSImportRule.cpp
     CSS/CSSKeyframesRule.cpp
     CSS/CSSNestedDeclarations.cpp
-    CSS/CSSPositionTryDescriptors.cpp
     CSS/CSSRule.cpp
     CSS/CSSRuleList.cpp
     CSS/CSSStyleDeclaration.cpp

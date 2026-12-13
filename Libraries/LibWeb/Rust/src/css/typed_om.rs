@@ -34,8 +34,9 @@ use crate::css::parser::value_parser::{
 };
 pub use crate::css::property_metadata::property_is_shorthand;
 use crate::css::property_metadata::{
-    is_custom_property_name, property_accepted_value_types, property_id, property_id_from_name, property_name,
-    property_numeric_ranges, property_percentages_resolve_to,
+    is_custom_property_name, property_accepted_value_types, property_id, property_id_from_name,
+    property_is_positional_value_list_shorthand, property_name, property_numeric_ranges,
+    property_percentages_resolve_to,
 };
 use crate::css::serialize::{SerializationMode, TextSink, serialize_style_value};
 use crate::css::style_compute::{
@@ -1030,6 +1031,29 @@ pub fn parse_a_numeric_value(css_text: &ak::Utf16String) -> Option<RetainedStyle
         // SAFETY: A parsed value comes with a strong reference.
         (!value.is_null()).then(|| unsafe { RetainedStyleValue::from_raw(value) })
     })
+}
+
+/// Whether a StylePropertyMap refuses the value for the property, although its types are ones the property accepts.
+// FIXME: This should have been rejected earlier, but the types a property accepts are too basic for what we need.
+pub fn property_map_rejects_value(property_id: u16, value: &RetainedStyleValue) -> bool {
+    if property_is_positional_value_list_shorthand(property_id) {
+        return !(value.is_shorthand()
+            || value.is_unresolved()
+            || value.is_pending_substitution()
+            || value.is_guaranteed_invalid()
+            || value.is_css_wide_keyword());
+    }
+    // A non-empty space-separated list of filter functions and url() references.
+    let StyleValueData::ValueList { separator, values, .. } = value.data() else {
+        return false;
+    };
+    let is_filter_value_list = !values.as_slice().is_empty()
+        && *separator == 0
+        && values
+            .as_slice()
+            .iter()
+            .all(|value| matches!(value.data(), StyleValueData::Filter { .. } | StyleValueData::Url(_)));
+    matches!(property_id, property_id::BACKDROP_FILTER | property_id::FILTER) && !is_filter_value_list
 }
 
 /// The canonical name and the id of the property with the name, if there is one.

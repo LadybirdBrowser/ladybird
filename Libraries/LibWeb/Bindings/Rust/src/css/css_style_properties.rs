@@ -16,7 +16,7 @@ use libjs_rust::api::{
     AccessorPart, Attribute, FunctionObject, Gc, NativeAccessorFunctions, NativeFunction, Object, PropertyAttributes,
     PropertyKey, Realm, ThrowCompletionOr, Trace, Value, Vm,
 };
-use libweb_rust::css_property_names;
+use libweb_rust::{NativeDeclarationBlock, css_property_names};
 
 use super::css_style_declaration::{CSSPropertyID, CSSStyleDeclaration};
 use crate::bindings::WebIdlResult;
@@ -116,7 +116,7 @@ impl CSSPropertyAccessor {
 
 #[derive(Trace)]
 pub(crate) struct CSSStyleProperties {
-    declaration: CSSStyleDeclaration,
+    pub(crate) declaration: CSSStyleDeclaration,
 }
 
 impl Wrappable for CSSStyleProperties {
@@ -219,11 +219,14 @@ impl CSSStyleProperties {
 
 /// A new object that owns the declaration block, which LibWeb created.
 #[unsafe(no_mangle)]
-pub extern "C" fn web_css_style_properties_create(declaration: &LentCppCell<cpp_class::CSSStyleProperties>) {
+pub extern "C" fn web_css_style_properties_create(
+    declaration: &LentCppCell<cpp_class::CSSStyleProperties>,
+    block: *const NativeDeclarationBlock,
+) {
     let vm = declaration.vm();
     let declaration = CppCell::from_lent(declaration);
     let object = allocate(vm, |_| CSSStyleProperties {
-        declaration: CSSStyleDeclaration::new(declaration),
+        declaration: CSSStyleDeclaration::new(declaration, block),
     });
     object.declaration.set_owner(object);
 }

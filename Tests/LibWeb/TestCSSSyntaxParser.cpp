@@ -347,9 +347,6 @@ TEST_CASE(native_declaration_block_specified_order_and_mutation)
     EXPECT(!block.set_expanding_shorthands(PropertyID::MarginLeft, *value, Important::No));
     EXPECT_EQ(shared.properties()[3].important, Important::Yes);
     EXPECT_EQ(shared.properties()[3].value->to_utf16_string(SerializationMode::Normal), u"2px"sv);
-    EXPECT(block.remove_custom("--色"_utf16_fly_string));
-    EXPECT(!block.remove_custom("--色"_utf16_fly_string));
-    EXPECT_EQ(shared.custom_properties().size(), 2u);
 
     auto logical = parse_native_declaration_block(u"margin-left: 1px; margin-inline-start: 2px"sv);
     auto original_value = logical.properties()[0].value;

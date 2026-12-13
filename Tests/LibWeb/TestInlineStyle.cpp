@@ -98,7 +98,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
 
     auto replace_block = [&](Utf16View declarations, Utf16View expected_color) {
         auto block = Web::CSS::CSSStyleProperties::create({}, {});
-        MUST(block->set_css_text(declarations));
+        block->set_declarations_from_text(declarations);
         parent->set_inline_style(block);
         document->update_style();
         auto resolved = Web::CSS::CSSStyleProperties::create_resolved_style(Web::DOM::AbstractElement { *child });

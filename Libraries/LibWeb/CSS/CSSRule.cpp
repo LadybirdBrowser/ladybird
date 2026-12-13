@@ -10,7 +10,6 @@
 #include <LibWeb/Bindings/WrapperWorld.h>
 #include <LibWeb/CSS/CSSFontFaceRule.h>
 #include <LibWeb/CSS/CSSFontFeatureValuesRule.h>
-#include <LibWeb/CSS/CSSPositionTryDescriptors.h>
 #include <LibWeb/CSS/CSSRule.h>
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/CSSStyleSheet.h>
@@ -133,11 +132,10 @@ void* web_css_rule_create_declarations(void* cell)
             return CSSStyleProperties::create(RustDeclarationBlock { rust_rule_declarations(native_rule.handle()) });
         case CSSRule::Type::NestedDeclarations:
         case CSSRule::Type::Margin:
+        case CSSRule::Type::PositionTry:
             return CSSStyleProperties::create(RustDeclarationBlock { rust_declaration_block_retain(payload.declarations) });
         case CSSRule::Type::Keyframe:
             return CSSStyleProperties::create(RustDeclarationBlock { rust_keyframe_declarations(payload.keyframe) });
-        case CSSRule::Type::PositionTry:
-            return CSSPositionTryDescriptors::create(RustDeclarationBlock { rust_declaration_block_retain(payload.declarations) });
         default:
             VERIFY_NOT_REACHED();
         }

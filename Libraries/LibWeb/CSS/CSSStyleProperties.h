@@ -33,8 +33,8 @@ public:
 
     virtual ~CSSStyleProperties() override;
 
-    virtual size_t length() const override;
-    virtual Utf16String item(size_t index) const override;
+    size_t length() const;
+    Utf16String item(size_t index) const;
 
     Optional<StyleProperty> get_property(PropertyID) const;
 
@@ -44,16 +44,8 @@ public:
     WebIDL::ExceptionOr<void> set_property(PropertyID, Utf16View css_text, Utf16View priority = u""sv);
     WebIDL::ExceptionOr<Utf16String> remove_property(PropertyID);
 
-    virtual WebIDL::ExceptionOr<void> set_property(Utf16FlyString const& property_name, Utf16View css_text, Utf16View priority) override;
-    virtual WebIDL::ExceptionOr<Utf16String> remove_property(Utf16FlyString const& property_name) override;
-
-    virtual Utf16String get_property_value(Utf16FlyString const& property_name) const override;
-
-    // The steps of getPropertyValue() and of setProperty() with no priority, for a property that is not a custom one,
-    // as its accessors of the interface run them.
+    Utf16String get_property_value(Utf16FlyString const& property_name) const;
     Utf16String get_property_value(PropertyID) const;
-    WebIDL::ExceptionOr<void> set_property_value(PropertyID, Utf16View css_text);
-    virtual Utf16String get_property_priority(Utf16FlyString const& property_name) const override;
 
     Vector<StyleProperty> const& properties() const { return m_declarations.properties(); }
     OrderedHashMap<Utf16FlyString, StyleProperty> const& custom_properties() const { return m_declarations.custom_properties(); }
@@ -63,15 +55,12 @@ public:
 
     virtual Utf16FlyString owner_highlight_name() const override { return m_owner_highlight_name; }
 
-    virtual bool has_property(PropertyNameAndID const&) const override;
     bool has_property(PropertyID) const;
 
-    virtual RefPtr<StyleValue const> get_property_style_value(PropertyNameAndID const&) const override;
-    RefPtr<StyleValue const> get_property_style_value(PropertyID) const;
-    virtual WebIDL::ExceptionOr<void> set_property_style_value(PropertyNameAndID const&, NonnullRefPtr<StyleValue const>) override;
-
     virtual Utf16String serialized() const final override;
-    virtual WebIDL::ExceptionOr<void> set_css_text(Utf16View) override;
+
+    // Updates the style attribute and invalidates the style of the owners, after the declarations changed.
+    void declarations_changed();
 
     void set_computed_properties(OrderedHashMap<PropertyNameAndID, NonnullRefPtr<StyleValue const>> const&);
     void set_declarations_from_text(Utf16View);
@@ -92,10 +81,7 @@ private:
     Optional<Utf16String> serialized_computed_value_from_stored_handle(PropertyID) const;
     Optional<StyleProperty> get_property_internal(PropertyNameAndID const&) const;
     Optional<StyleProperty> get_direct_property(PropertyNameAndID const&) const;
-    WebIDL::ExceptionOr<void> set_property_internal(PropertyNameAndID const&, Utf16View css_text, Utf16View priority);
-    WebIDL::ExceptionOr<void> set_supported_property(PropertyNameAndID const&, Utf16View css_text, Utf16View priority);
     Utf16String get_supported_property_value(PropertyNameAndID const&) const;
-    WebIDL::ExceptionOr<Utf16String> remove_property_internal(Optional<PropertyNameAndID> const&);
 
     void invalidate_owners();
 

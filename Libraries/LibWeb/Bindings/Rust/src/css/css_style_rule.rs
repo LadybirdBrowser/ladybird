@@ -104,7 +104,7 @@ impl CSSStyleRule {
             return Ok(style_map);
         }
         let vm = cx.vm();
-        let style_map = StylePropertyMap::create(vm, self.rule().declarations(vm));
+        let style_map = StylePropertyMap::create(vm, self.rule().declarations_object(cx));
         *self.style_map.borrow_mut(vm) = Some(style_map);
         Ok(style_map)
     }

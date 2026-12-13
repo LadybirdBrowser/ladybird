@@ -85,7 +85,7 @@ fn style_rule_mutation_forks_current_selectors_and_declarations() {
     let shared = StyleRule::new(rule.selectors(), rule.declarations.data());
     let original_selectors = rule.selectors();
     assert!(original_selectors.is_same_list(&shared.selectors()));
-    let mut block = rule.declarations.clone();
+    let block = rule.declarations.clone();
     let retained_block = rule.declarations.clone();
     block.replace(&declarations("width: 31px; --色: 青"));
     assert_eq!(block.identity(), retained_block.identity());
@@ -1045,9 +1045,7 @@ fn declaration_image_traversal_skips_non_resource_values() {
 
 #[test]
 fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
-    use crate::css::declaration_block::{
-        DeclarationBlock, rust_declaration_block_remove_custom, rust_declaration_block_remove_expanding_shorthands,
-    };
+    use crate::css::declaration_block::{DeclarationBlock, rust_declaration_block_remove_expanding_shorthands};
     use crate::css::property_metadata::property_id;
     let source = utf16("a { margin: 13px; --色: green }");
     let context = super::tests::parse_context();
@@ -1065,7 +1063,7 @@ fn declaration_mutation_does_not_change_cached_or_nested_shared_blocks() {
         &mut changed,
         property_id::MARGIN_TOP
     ));
-    assert!(rust_declaration_block_remove_custom(&mut changed, view(&utf16("--色"))));
+    assert!(changed.remove_custom(&utf16("--色")));
     assert_eq!(independent.data().properties().len(), 4);
     assert_eq!(independent.data().custom_properties().len(), 1);
     let third = parse(&source, &context);

@@ -55,7 +55,7 @@ pub(crate) fn property_is_list_valued(property_id: u16) -> bool {
 }
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#subdivide-into-iterations
-fn subdivide_into_iterations(value: RetainedStyleValue, property_id: u16) -> Vec<RetainedStyleValue> {
+pub(crate) fn subdivide_into_iterations(value: RetainedStyleValue, property_id: u16) -> Vec<RetainedStyleValue> {
     // 1. If property is a single-valued property, return a list containing whole value.
     // 2. Otherwise, divide whole value into individual iterations, as appropriate for property, and return a list
     //    containing the iterations in order.
