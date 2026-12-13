@@ -1927,28 +1927,15 @@ impl Generator<'_> {
         let scope = &mut self.context.scope;
         scope.scope_environment_depth += 1;
         scope.block_begin();
-        let identifier = self.intern_identifier(name);
-        self.put(op::CreateVariable {
-            identifier,
-            mode: libjs_abi::EnvironmentMode::Lexical as u8,
-            is_immutable: true,
-            is_strict: true,
-        });
+        let binding = ScopeBinding {
+            name,
+            kind: BindingKind::Const,
+            is_captured: true,
+        };
+        self.create_lexical_variable(binding);
         let scope = &mut self.context.scope;
         let shadowed = scope.binding_of(name);
-        let block = scope.current_block;
-        scope.add_binding(Binding {
-            name,
-            location: Location::Environment,
-            kind: Some(DeclarationKind::Const),
-            is_global: false,
-            block,
-            shadowed,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
-            has_value_from_start: false,
-        });
+        scope.add_scope_binding(binding, shadowed);
         let environment = ScopeEnvironment { register, parent, held };
         self.push_control(Control::Block {
             environment: Some(environment),
