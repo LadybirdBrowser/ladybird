@@ -15,7 +15,7 @@
 //!
 //! Every addition that may need it calls one subroutine out of line, which
 //! keeps every register but the scratch register, in which it returns
-//! whether it grew the storage. It gives up, and the addition takes its
+//! the new storage pointer or null on failure. The addition takes its
 //! slow path, on capacities beyond the largest storage
 //! cell and on empty free lists.
 
@@ -44,12 +44,7 @@ pub(super) struct DeferredStorageGrowth {
     resume: Label,
     miss: Label,
     object: Gpr,
-    /// Holds the property count of the new shape.
-    needed: Gpr,
-    /// The cache entry, whose new shape (at `new_shape`) the addition
-    /// reloads.
-    cache_entry: Gpr,
-    new_shape: i32,
+    storage: Gpr,
     shape: Gpr,
 }
 
@@ -75,16 +70,14 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     }
 
     /// The label that grows the named property storage of the object in
-    /// `registers.object` to hold `needed` properties and continues at
-    /// `resume`, with the new shape of `registers.entry` (at `new_shape` in
-    /// it) in `registers.shape`, or goes to `miss`. Or `miss` itself if JIT
-    /// code cannot grow storage.
+    /// `registers.object` to fit `registers.shape` and continues at `resume`
+    /// with the new storage pointer in `storage`, or goes to `miss`. Or
+    /// `miss` itself if JIT code cannot grow storage.
     pub(super) fn storage_growth(
         &mut self,
         node: NodeId,
         registers: &CacheRegisters,
-        new_shape: i32,
-        needed: Gpr,
+        storage: Gpr,
         resume: Label,
         miss: Label,
     ) -> Label {
@@ -98,9 +91,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             resume,
             miss,
             object: registers.object,
-            needed,
-            cache_entry: registers.entry,
-            new_shape,
+            storage,
             shape: registers.shape,
         });
         entry
@@ -116,14 +107,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         for growth in growths {
             self.annotate(super::CodeAnnotation::Deferred(growth.node));
             self.masm.bind(growth.entry);
-            let (object_input, needed_input) = (self.save_address(0), self.save_address(1));
+            let (object_input, shape_input) = (self.save_address(0), self.save_address(1));
             self.masm.store64(&object_input, growth.object);
-            self.masm.store64(&needed_input, growth.needed);
+            self.masm.store64(&shape_input, growth.shape);
             self.masm.call(subroutine);
             self.masm
-                .branch_test32(Condition::Zero, self.pinned.scratch, u32::MAX, growth.miss);
-            self.masm
-                .load64(growth.shape, &Address::new(growth.cache_entry, growth.new_shape));
+                .branch64_imm(Condition::Equal, self.pinned.scratch, 0, growth.miss);
+            self.masm.move64(growth.storage, self.pinned.scratch);
             self.masm.jump(growth.resume);
         }
         self.annotate(super::CodeAnnotation::Tail("grow named property storage"));
@@ -173,7 +163,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // The size class for half again the old capacity, or the new property
         // count if that is more.
-        self.masm.load32(capacity, &self.save_address(1));
+        self.masm.load64(capacity, &self.save_address(1));
+        self.masm.load32(
+            capacity,
+            &Address::new(capacity, self.runtime.layout.shape_property_count as i32),
+        );
         self.masm.shr32_imm(scratch, old_capacity, 1);
         self.masm.add32(scratch, scratch, old_capacity);
         let at_least_needed = self.masm.new_label();
@@ -250,7 +244,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load_effective_address(storage, &at(cell, info.storage_values_offset));
         self.masm.store64(&at(object, offsets.object_named_properties), storage);
-        self.masm.move_imm32(scratch, 1);
+        self.masm.move64(scratch, storage);
         self.masm.jump(done);
 
         self.masm.bind(fail);

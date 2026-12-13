@@ -751,17 +751,19 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load32(scratch, &Address::new(storage, layout.named_properties_capacity));
         self.masm.bind(check_capacity);
-        self.masm
-            .load32(storage, &Address::new(shape, layout.shape_property_count as i32));
+        // Keep the storage pointer for the store. Only the growth path changes it.
         let has_room = self.masm.new_label();
-        let grow = self.storage_growth(node, registers, fields.new_shape, storage, has_room, miss);
-        self.masm.branch32(Condition::Above, storage, scratch, grow);
+        let grow = self.storage_growth(node, registers, storage, has_room, miss);
+        self.masm.branch32_memory(
+            Condition::Above,
+            &Address::new(shape, layout.shape_property_count as i32),
+            scratch,
+            grow,
+        );
 
         self.masm.bind(has_room);
         self.emit_store_compressed_cell(&Address::new(object, offsets.object_shape as i32), shape, shape);
         self.masm.load32(scratch, &Address::new(entry, fields.property_offset));
-        self.masm
-            .load64(storage, &Address::new(object, offsets.object_named_properties as i32));
         self.masm
             .store64(&Address::indexed(storage, scratch, Scale::Eight, 0), source);
     }

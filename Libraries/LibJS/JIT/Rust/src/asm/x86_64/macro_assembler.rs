@@ -979,6 +979,13 @@ impl PortableMacroAssembler for MacroAssembler<'_> {
         }
     }
 
+    fn branch32_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label) {
+        self.branch_group(|m| {
+            m.assembler.cmp_mr(W32, address, rhs);
+            m.assembler.jcc(condition_code(condition), target);
+        });
+    }
+
     fn branch64_memory(&mut self, condition: Condition, address: &Address, rhs: Gpr, target: Label) {
         self.branch_group(|m| {
             m.assembler.cmp_mr(W64, address, rhs);
