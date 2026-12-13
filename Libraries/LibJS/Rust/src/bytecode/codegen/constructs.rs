@@ -101,11 +101,7 @@ enum LoopTarget {
         /// Whether the value is a resource that gets disposed of, and if so whether that is asynchronous.
         resource: Option<bool>,
     },
-    Expression {
-        target: NodeId,
-        first_row: usize,
-    },
-    Pattern {
+    Assignment {
         target: NodeId,
         first_row: usize,
     },
@@ -1028,15 +1024,11 @@ impl Generator<'_> {
                 resource: resource_of_mark(u32::from(left_tag)),
             });
         }
-        if matches!(left_tag, tag::ARRAY_PATTERN | tag::OBJECT_PATTERN) {
-            return Ok(LoopTarget::Pattern {
-                target: left,
-                first_row: first_row + 1,
-            });
-        }
-        Ok(LoopTarget::Expression {
-            target: tree.skip_parens(left),
-            first_row,
+        // A destructuring pattern starts with its own subtree mark.
+        let is_pattern = matches!(left_tag, tag::ARRAY_PATTERN | tag::OBJECT_PATTERN);
+        Ok(LoopTarget::Assignment {
+            target: left,
+            first_row: first_row + usize::from(is_pattern),
         })
     }
 
@@ -1060,20 +1052,9 @@ impl Generator<'_> {
                 };
                 self.bind_target(target, first_row, value, mode)
             }
-            LoopTarget::Pattern { target, first_row } => {
+            LoopTarget::Assignment { target, first_row } => {
+                self.prepare_pattern_target(target, first_row, PatternMode::Assigns)?;
                 self.bind_target(target, first_row, value, PatternMode::Assigns)
-            }
-            LoopTarget::Expression { target, first_row } => {
-                let position = self.current_source_offset;
-                self.sweep_reference(target, first_row)?;
-                self.current_source_offset = position;
-                if self.tree.node_tag(target) == tag::IDENT {
-                    let ident = self.identifier_of(Name(self.tree.node_a(target)));
-                    self.check_target_is_initialized(&ident);
-                }
-                let target = self.pop_value();
-                self.store_to_target(target, value, false);
-                Ok(())
             }
         }
     }
