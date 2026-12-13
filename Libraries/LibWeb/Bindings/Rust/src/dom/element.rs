@@ -107,7 +107,7 @@ impl CppElement {
     }
 
     /// The proof that the element's steps run on the main thread.
-    fn on_main_thread(&self) -> OnMainThreadByContract {
+    pub(crate) fn on_main_thread(&self) -> OnMainThreadByContract {
         // SAFETY: This runs on the main thread.
         unsafe { OnMainThreadByContract::new() }
     }

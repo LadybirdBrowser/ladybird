@@ -423,6 +423,12 @@ fn metric(this: &DomEventTarget, metric: WindowMetric) -> f64 {
     unsafe { web_html_window_metric(window_cell(this), metric) }
 }
 
+/// https://drafts.csswg.org/cssom-view/#dom-window-devicepixelratio
+pub(crate) fn device_pixel_ratio_of(window: &CppWindow) -> f64 {
+    // SAFETY: The Window is live.
+    unsafe { web_html_window_metric(window.as_ptr(), WindowMetric::DevicePixelRatio) }
+}
+
 #[inline(always)]
 fn integer_metric(this: &DomEventTarget, which: WindowMetric) -> WebIdlResult<i32> {
     // NB: LibWeb answers an integer metric as a double that holds it exactly.

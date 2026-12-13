@@ -149,7 +149,7 @@ void IncrementalDocumentParser::did_exhaust_body()
 void IncrementalDocumentParser::process_link_headers()
 {
     if (auto response_header_list = move(m_response_header_list))
-        HTMLLinkElement::process_link_headers(m_document, *response_header_list, m_url, HTMLLinkElement::LinkHeaderPhase::Media);
+        HTMLLinkElement::process_link_headers(m_document, response_header_list.release_nonnull(), m_url, HTMLLinkElement::LinkHeaderPhase::Media);
 }
 
 extern "C" {

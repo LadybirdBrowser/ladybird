@@ -39,8 +39,10 @@ use crate::fetch::infrastructure::http::requests::{CppRequest, Destination, Init
 use crate::fetch::infrastructure::http::response_view::CppResponseView;
 use crate::fetch::request::{ReferrerPolicy, RequestCredentials, RequestMode, RequestPriority};
 use crate::fetch::response::is_ok_status;
+use crate::html::cors_setting_attribute::CORSSettingAttribute;
 use crate::html::environments::{add_module_to_resolved_module_set, module_type_allowed};
 use crate::html::fetch_client::{FetchClient, RawFetchClient};
+use crate::html::html_link_element::LinkFetch;
 use crate::html::import_map::{ImportMap, ModuleSpecifierMap};
 use crate::html::module_loading::{
     ImportedModuleLoad, fetch_the_descendants_of_and_link_a_module_script, module_type_from_module_request,
@@ -85,8 +87,9 @@ unsafe extern "C" {
     /// A potential-CORS request, which the caller gets a reference to.
     fn web_html_create_potential_cors_request(
         url: *const RustUrl,
+        has_destination: bool,
         destination: Destination,
-        cors_attribute_state: u8,
+        cors_attribute_state: CORSSettingAttribute,
     ) -> *mut c_void;
 
     /// Gives the request a copy of the policy container of the settings object without the Content Security Policy and
@@ -134,6 +137,7 @@ pub(crate) enum OnFetchScriptComplete {
     FinishLoadingImportedModule(Gc<EmbedderCell<ImportedModuleLoad>>),
     FetchDescendantsAndLink(Gc<EmbedderCell<FetchDescendantsAndLink>>),
     Modulepreload(Gc<EmbedderCell<Modulepreload>>),
+    FireEventAtLink(LinkFetch),
     EmptyAlgorithm,
 }
 
@@ -152,6 +156,7 @@ impl OnFetchScriptComplete {
             }
             Self::FetchDescendantsAndLink(steps) => steps.run(vm, script),
             Self::Modulepreload(steps) => steps.run(vm, script),
+            Self::FireEventAtLink(fetch) => fetch.modulepreload_complete(script),
             Self::EmptyAlgorithm => {}
         }
     }
@@ -203,7 +208,7 @@ pub(crate) struct Modulepreload {
     settings_object: CppEnvironmentSettingsObject,
     #[gc(untraced)]
     destination: Destination,
-    on_complete: CppCell,
+    on_complete: OnFetchScriptComplete,
 }
 
 static MODULEPRELOAD_CLASS: EmbedderClass<Modulepreload> = EmbedderClass::new("HTMLModulepreload");
@@ -215,7 +220,7 @@ impl EmbedderValue for Modulepreload {
 impl Modulepreload {
     fn run(&self, vm: &Vm, result: Option<&CppCell>) {
         // 1. Run onComplete given result.
-        OnFetchScriptComplete::Cpp(self.on_complete.clone()).run(vm, result);
+        self.on_complete.run(vm, result);
 
         // 2. Assert: settingsObject's global object implements Window.
         assert!(global_object_is_window(self.settings_object.global_object()));
@@ -733,7 +738,7 @@ pub(crate) fn resolve_a_url_like_module_specifier(specifier: Utf16View<'_>, base
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#resolving-a-module-integrity-metadata
-fn resolve_a_module_integrity_metadata(vm: &Vm, url: &Url, settings_object_realm: Gc<Realm>) -> Utf16String {
+pub(crate) fn resolve_a_module_integrity_metadata(vm: &Vm, url: &Url, settings_object_realm: Gc<Realm>) -> Utf16String {
     // 1. Let map be settingsObject's global object's import map.
     let data = realm_data(vm, settings_object_realm);
     let map = data.import_map.borrow();
@@ -763,6 +768,23 @@ pub unsafe extern "C" fn web_html_resolve_a_module_integrity_metadata(
     resolve_a_module_integrity_metadata(vm, &url, realm).into_raw()
 }
 
+/// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#create-a-potential-cors-request
+pub(crate) fn create_a_potential_cors_request(
+    url: &Url,
+    destination: Option<Destination>,
+    cors_attribute_state: CORSSettingAttribute,
+) -> CppRequest {
+    // SAFETY: The URL is lent for the call, and LibWeb hands over a reference to the request.
+    unsafe {
+        CppRequest::adopt(web_html_create_potential_cors_request(
+            &RustUrl::from_url(url),
+            destination.is_some(),
+            destination.unwrap_or(Destination::Audio),
+            cors_attribute_state,
+        ))
+    }
+}
+
 #[derive(Trace)]
 struct ClassicScriptFetch {
     #[gc(untraced)]
@@ -781,19 +803,12 @@ fn fetch_a_classic_script(
     url: &Url,
     settings_object: &CppEnvironmentSettingsObject,
     options: ScriptFetchOptions,
-    cors_setting: u8,
+    cors_setting: CORSSettingAttribute,
     character_encoding: &'static Encoding,
     on_complete: CppCell,
 ) {
     // 1. Let request be the result of creating a potential-CORS request given url, "script", and CORS setting.
-    // SAFETY: The URL is lent for the call, and LibWeb hands over a reference to the request.
-    let request = unsafe {
-        CppRequest::adopt(web_html_create_potential_cors_request(
-            &RustUrl::from_url(url),
-            Destination::Script,
-            cors_setting,
-        ))
-    };
+    let request = create_a_potential_cors_request(url, Some(Destination::Script), cors_setting);
 
     // 2. Set request's client to settings object.
     request.set_client(&FetchClient::SettingsObject(settings_object.clone()));
@@ -893,7 +908,7 @@ pub unsafe extern "C" fn web_html_fetch_a_classic_script(
     url: &RustUrl,
     settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
     options: ScriptFetchOptions,
-    cors_setting: u8,
+    cors_setting: CORSSettingAttribute,
     character_encoding: LentUtf16String<'_>,
     on_complete: &LentCppCell<cpp_class::Cell>,
 ) {
@@ -1635,13 +1650,13 @@ pub unsafe extern "C" fn web_html_fetch_an_external_module_script_graph(
 }
 
 /// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-modulepreload-module-script-graph
-fn fetch_a_modulepreload_module_script_graph(
+pub(crate) fn fetch_a_modulepreload_module_script_graph(
     vm: &Vm,
     url: Url,
     destination: Destination,
     settings_object: &CppEnvironmentSettingsObject,
     options: ScriptFetchOptions,
-    on_complete: CppCell,
+    on_complete: OnFetchScriptComplete,
 ) {
     // 1. Fetch a single module script given url, settingsObject, destination, options, settingsObject, "client", true,
     //    and with the following steps given result:
@@ -1673,31 +1688,6 @@ fn fetch_a_modulepreload_module_script_graph(
         None,
         OnFetchScriptComplete::Modulepreload(steps),
         None,
-    );
-}
-
-/// Fetches a modulepreload module script graph, for C++, which gives up the options.
-/// https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-modulepreload-module-script-graph
-///
-/// # Safety
-///
-/// `url` must be a valid URL.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_fetch_a_modulepreload_module_script_graph(
-    url: &RustUrl,
-    destination: Destination,
-    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
-    options: ScriptFetchOptions,
-    on_complete: &LentCppCell<cpp_class::Cell>,
-) {
-    fetch_a_modulepreload_module_script_graph(
-        settings_object.vm(),
-        // SAFETY: The caller lends a valid URL.
-        unsafe { url.to_url() },
-        destination,
-        &CppEnvironmentSettingsObject::from_lent(settings_object),
-        options,
-        CppCell::from_lent(on_complete),
     );
 }
 

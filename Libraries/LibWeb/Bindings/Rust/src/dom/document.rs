@@ -49,6 +49,7 @@ use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject,
 use crate::bindings::event_target::{CppEvent, UIEventKind, current_high_resolution_time_of_node_document};
 use crate::bindings::global_object::{CppWindow, window_from_global_object};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::StoredPromise;
 use crate::bindings::{Exception, WebIdlResult};
@@ -64,6 +65,7 @@ use crate::html::html_insertion::is_in_xml_document;
 use crate::html::message_event::MessageEvent;
 use crate::html::navigable::CppNavigable;
 use crate::html::navigator::maximum_touch_points;
+use crate::html::policy_container::CppPolicyContainer;
 use crate::html::sanitizer::{ParseHTMLUnsafeOptions, SetHTMLOptions, SetHTMLUnsafeOptions};
 use crate::html::sanitizer_configuration::{
     SanitizerConfiguration, SanitizerOptions, get_a_sanitizer_config_from_options,
@@ -131,6 +133,19 @@ unsafe extern "C" {
         url: *mut c_void,
         on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
     );
+    fn web_bindings_document_fallback_base_url(
+        document: *mut c_void,
+        url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
+    );
+    fn web_bindings_document_encoding_parse_url(
+        document: *mut c_void,
+        url: usize,
+        parsed_url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const liburl_rust::RustUrl),
+    );
+    fn web_bindings_document_policy_container(document: *mut c_void) -> *mut c_void;
+    fn web_bindings_document_is_decoded_svg(document: *mut c_void) -> bool;
     fn web_bindings_document_load_timing_info(document: *mut c_void, load_timing_info: *mut DocumentLoadTimingInfo);
     fn web_bindings_document_previous_document_unload_timing(
         document: *mut c_void,
@@ -194,6 +209,11 @@ impl CppDocument {
 
     pub(crate) fn as_cell(&self) -> &CppCell {
         &self.0
+    }
+
+    pub(crate) fn cell(&self) -> &NodeCell {
+        // SAFETY: The cell is a live Document, which is a node.
+        unsafe { &*self.0.as_ptr().cast::<NodeCell>() }
     }
 
     pub(crate) fn downgrade(&self, vm: &Vm) -> WeakCppDocument {
@@ -302,6 +322,50 @@ impl CppDocument {
         // SAFETY: The Document is live, and the URL outlives the call.
         unsafe { web_bindings_document_base_url(self.0.as_ptr(), (&raw mut url).cast(), on_url) };
         url.expect("LibWeb lends the base URL")
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fallback-base-url
+    pub(crate) fn fallback_base_url(&self) -> Url {
+        let mut url = None;
+        // SAFETY: The Document is live, and the URL outlives the call.
+        unsafe { web_bindings_document_fallback_base_url(self.0.as_ptr(), (&raw mut url).cast(), on_url) };
+        url.expect("LibWeb lends the fallback base URL")
+    }
+
+    /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#encoding-parsing-a-url
+    pub(crate) fn encoding_parse_url(&self, url: &Utf16String) -> Option<Url> {
+        let mut parsed_url = None;
+        // SAFETY: The Document is live, the URL is lent for the call, and the parsed URL outlives it.
+        unsafe {
+            web_bindings_document_encoding_parse_url(
+                self.0.as_ptr(),
+                url.raw_identity(),
+                (&raw mut parsed_url).cast(),
+                on_url,
+            );
+        }
+        parsed_url
+    }
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#relevant-settings-object
+    pub(crate) fn relevant_settings_object(&self) -> CppEnvironmentSettingsObject {
+        // SAFETY: The Document is live, and LibWeb returns its live relevant settings object.
+        unsafe {
+            CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
+                self.0.as_ptr(),
+            ))
+        }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dom.html#concept-document-policy-container
+    pub(crate) fn policy_container(&self) -> CppPolicyContainer {
+        // SAFETY: The Document is live, and LibWeb hands over a reference to its policy container.
+        unsafe { CppPolicyContainer::adopt(web_bindings_document_policy_container(self.0.as_ptr())) }
+    }
+
+    pub(crate) fn is_decoded_svg(&self) -> bool {
+        // SAFETY: The Document is live.
+        unsafe { web_bindings_document_is_decoded_svg(self.0.as_ptr()) }
     }
 
     /// https://html.spec.whatwg.org/multipage/dom.html#load-timing-info

@@ -78,6 +78,8 @@ pub(crate) mod command_event;
 #[cfg(not(test))]
 pub(crate) mod console_input_completion;
 #[cfg(not(test))]
+pub(crate) mod cors_setting_attribute;
+#[cfg(not(test))]
 pub(crate) mod create_image_bitmap;
 #[cfg(not(test))]
 pub(crate) mod cross_origin;
@@ -330,11 +332,15 @@ pub(crate) mod plugin;
 #[cfg(not(test))]
 pub(crate) mod plugin_array;
 #[cfg(not(test))]
+pub(crate) mod policy_container;
+#[cfg(not(test))]
 pub(crate) mod pop_state_event;
 #[cfg(not(test))]
 pub(crate) mod popover_target_attributes;
 #[cfg(not(test))]
 pub(crate) mod port_channel;
+#[cfg(not(test))]
+pub(crate) mod preload_entry;
 #[cfg(not(test))]
 pub(crate) mod promise_rejection_event;
 #[cfg(not(test))]

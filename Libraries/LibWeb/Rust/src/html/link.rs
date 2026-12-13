@@ -18,11 +18,14 @@ use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
+use crate::dom::bindings::OnMainThread;
+use crate::dom::bindings::node;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
 use crate::dom::hooks::ImageStep;
 use crate::dom::hooks::LinkStep;
+use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
@@ -97,6 +100,16 @@ fn link_core(link: &NodeRef) -> &LinkCore {
     }
 }
 
+/// The LINK_TYPE_* flags of the link types that apply to `link`, a link element.
+pub fn link_types_of(cx: impl OnMainThread, link: &NodeCell) -> u8 {
+    link_core(&node(cx, link)).relationship.get()
+}
+
+/// The number of times `link`, a link element, started to fetch and process its linked resource.
+pub fn current_fetch_generation(cx: impl OnMainThread, link: &NodeCell) -> u64 {
+    link_core(&node(cx, link)).current_fetch_generation.get()
+}
+
 /// An attribute of a link element whose change may fetch and process its linked resource again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LinkAttribute {
@@ -116,11 +129,11 @@ enum LinkAttribute {
     Other,
 }
 
-/// A request destination, as C++'s Fetch::Infrastructure::RequestDestination has it.
 /// https://fetch.spec.whatwg.org/#concept-request-destination
+///
+/// NB: Laid out as RequestDestination in LibWebCommon/Fetch/Infrastructure/HTTP/RequestDestination.h.
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ converts the destination to its own")]
 pub enum RequestDestination {
     Audio,
     AudioWorklet,
@@ -145,8 +158,6 @@ pub enum RequestDestination {
     WebIdentity,
     Worker,
     Xslt,
-    /// No destination.
-    None,
 }
 
 fn units_slice_equals_ignoring_case(units: Utf16StringUnits<'_>, start: usize, end: usize, ascii: &str) -> bool {
@@ -249,7 +260,7 @@ fn attribute_change_fetches(attribute: LinkAttribute, relationship: u8, old_rela
 /// The destination of a module preload whose as attribute is `as_attribute`, or none where it is not a module preload
 /// destination.
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload:fetch-and-process-the-linked-resource
-fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDestination {
+pub fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> Option<RequestDestination> {
     // A module preload destination is "json", "style", "text", or a script-like destination.
     const MODULE_PRELOAD_DESTINATIONS: [(&str, RequestDestination); 9] = [
         ("audioworklet", RequestDestination::AudioWorklet),
@@ -265,7 +276,7 @@ fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDest
     let length = as_attribute.len();
     let is = |keyword: &str| units_slice_equals_ignoring_case(as_attribute, 0, length, keyword);
     if let Some((_, destination)) = MODULE_PRELOAD_DESTINATIONS.iter().find(|(keyword, _)| is(keyword)) {
-        return *destination;
+        return Some(*destination);
     }
 
     // NB: The as attribute is enumerated. Invalid and missing values are in no state, so step 2 uses "script".
@@ -287,9 +298,9 @@ fn module_preload_destination(as_attribute: Utf16StringUnits<'_>) -> RequestDest
         "xslt",
     ];
     if length == 0 || !OTHER_DESTINATIONS.iter().any(|keyword| is(keyword)) {
-        return RequestDestination::Script;
+        return Some(RequestDestination::Script);
     }
-    RequestDestination::None
+    None
 }
 
 /// The code points of `units`, as parsing a MIME type takes them.
@@ -611,9 +622,9 @@ fn fetch_and_process_the_linked_modulepreload_resource(
 
     // 3. If destination is not a module preload destination, then queue an element task on the networking task source
     //    given el to fire an event named error at el, and return.
-    if destination == RequestDestination::None {
+    let Some(destination) = destination else {
         return (LinkStep::QueueErrorEventTask, 0);
-    }
+    };
 
     (LinkStep::FetchAndProcessModulePreload, destination as usize)
 }
@@ -649,10 +660,9 @@ fn destination_is_script_like(destination: RequestDestination) -> bool {
     )
 }
 
-/// Whether the type `type_` matches the destination `destination`, where RequestDestination::None stands for the empty
-/// string.
+/// Whether the type `type_` matches the destination `destination`, where none stands for the empty string.
 /// https://html.spec.whatwg.org/multipage/links.html#match-preload-type
-fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: RequestDestination) -> bool {
+pub fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: Option<RequestDestination>) -> bool {
     // 1. If type is an empty string, then return true.
     if type_.is_empty() {
         return true;
@@ -660,9 +670,9 @@ fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: RequestDes
 
     // 2. If destination is "fetch", then return true.
     // FIXME: Spec issue: "fetch" will have been turned to an empty string by this point.
-    if destination == RequestDestination::None {
+    let Some(destination) = destination else {
         return true;
-    }
+    };
 
     // 3. Let mimeTypeRecord be the result of parsing type.
     // 4. If mimeTypeRecord is failure, then return false.
@@ -691,45 +701,4 @@ fn type_matches_destination(type_: Utf16StringUnits<'_>, destination: RequestDes
         || (destination == RequestDestination::Json && essence.is_json())
         || (destination == RequestDestination::Style && essence_is("text", "css"))
         || (destination == RequestDestination::Track && essence_is("text", "vtt"))
-}
-
-/// The string whose raw word is `raw`, or none for 0.
-///
-/// # Safety
-///
-/// `raw` must be 0 or the raw word of a live string, which lives for as long as the call does.
-unsafe fn borrowed_string<'a>(raw: usize) -> Option<BorrowedString<'a>> {
-    // SAFETY: Guaranteed by the caller.
-    (raw != 0).then(|| unsafe { BorrowedString::from_raw(raw) })
-}
-
-/// The destination of a module preload whose as attribute is the string whose raw word is `as_attribute`, or 0 for an
-/// absent attribute, see [`module_preload_destination`].
-///
-/// # Safety
-///
-/// `as_attribute` must be 0 or the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_module_preload_destination(as_attribute: usize) -> RequestDestination {
-    // SAFETY: Guaranteed by the caller.
-    match unsafe { borrowed_string(as_attribute) } {
-        Some(as_attribute) => module_preload_destination(as_attribute.units()),
-        None => module_preload_destination(Utf16StringUnits::Ascii(&[])),
-    }
-}
-
-/// Whether the type whose raw word is `type_` matches the destination `destination`, see
-/// [`type_matches_destination`].
-///
-/// # Safety
-///
-/// `type_` must be the raw word of a live string.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_link_type_matches_destination(
-    type_: usize,
-    destination: RequestDestination,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let type_ = unsafe { BorrowedString::from_raw(type_) };
-    type_matches_destination(type_.units(), destination)
 }

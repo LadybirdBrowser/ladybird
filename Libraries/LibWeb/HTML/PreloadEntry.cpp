@@ -14,6 +14,22 @@
 
 namespace Web::HTML {
 
+extern "C" {
+// Called by Bindings/Rust/src/html/preload_entry.rs.
+PreloadKey* web_html_preload_key_create(Fetch::Infrastructure::Request const&);
+void web_html_preload_key_free(PreloadKey*);
+PreloadEntry* web_html_preload_entry_create(FlatPtr integrity_metadata);
+Fetch::Infrastructure::FetchController* web_html_preload_entry_controller(PreloadEntry const&);
+void web_html_preload_entry_set_controller(PreloadEntry&, Fetch::Infrastructure::FetchController&);
+bool web_html_preload_entry_has_response(PreloadEntry const&);
+void web_html_preload_entry_set_response(PreloadEntry&, Fetch::Infrastructure::Response&);
+bool web_html_preload_entry_has_on_response_available(PreloadEntry const&);
+void web_html_preload_entry_take_and_call_on_response_available(PreloadEntry&, Fetch::Infrastructure::Response&);
+bool web_html_preload_entry_cancelled(PreloadEntry const&);
+void web_html_preload_entry_cancel(PreloadEntry&);
+void web_html_set_preloaded_resource(DOM::Document&, PreloadKey const&, PreloadEntry&);
+}
+
 GC_DEFINE_ALLOCATOR(PreloadEntry);
 
 GC::Ref<PreloadEntry> PreloadEntry::create()
@@ -50,17 +66,6 @@ PreloadKey create_a_preload_key(Fetch::Infrastructure::Request const& request)
         .mode = request.mode(),
         .credentials_mode = request.credentials_mode(),
     };
-}
-
-// https://html.spec.whatwg.org/multipage/links.html#translate-a-preload-destination
-Variant<Empty, Optional<Fetch::Infrastructure::Request::Destination>> translate_a_preload_destination(Utf16View destination)
-{
-    // 1. If destination is not "fetch", "font", "image", "script", "style", or "track", then return null.
-    if (!destination.is_one_of("fetch"sv, "font"sv, "image"sv, "script"sv, "style"sv, "track"sv))
-        return {};
-
-    // 2. Return the result of translating destination.
-    return Fetch::Infrastructure::translate_potential_destination(destination);
 }
 
 // https://html.spec.whatwg.org/multipage/links.html#consume-a-preloaded-resource
@@ -146,6 +151,70 @@ bool consume_a_preloaded_resource(
 void discard_speculative_preloads(DOM::Document& document)
 {
     document.map_of_preloaded_resources().remove_all_matching([](auto const&, auto const& entry) { return entry->is_speculative; });
+}
+
+PreloadKey* web_html_preload_key_create(Fetch::Infrastructure::Request const& request)
+{
+    return make<PreloadKey>(create_a_preload_key(request)).leak_ptr();
+}
+
+void web_html_preload_key_free(PreloadKey* key)
+{
+    delete key;
+}
+
+PreloadEntry* web_html_preload_entry_create(FlatPtr integrity_metadata)
+{
+    auto entry = PreloadEntry::create();
+    entry->integrity_metadata = Utf16String::from_raw(integrity_metadata);
+    return entry.ptr();
+}
+
+Fetch::Infrastructure::FetchController* web_html_preload_entry_controller(PreloadEntry const& entry)
+{
+    return entry.controller.ptr();
+}
+
+void web_html_preload_entry_set_controller(PreloadEntry& entry, Fetch::Infrastructure::FetchController& controller)
+{
+    entry.controller = controller;
+}
+
+bool web_html_preload_entry_has_response(PreloadEntry const& entry)
+{
+    return entry.response;
+}
+
+void web_html_preload_entry_set_response(PreloadEntry& entry, Fetch::Infrastructure::Response& response)
+{
+    entry.response = response;
+}
+
+bool web_html_preload_entry_has_on_response_available(PreloadEntry const& entry)
+{
+    return entry.on_response_available != nullptr;
+}
+
+void web_html_preload_entry_take_and_call_on_response_available(PreloadEntry& entry, Fetch::Infrastructure::Response& response)
+{
+    auto on_response_available = entry.on_response_available;
+    entry.on_response_available = nullptr;
+    on_response_available->function()(response);
+}
+
+bool web_html_preload_entry_cancelled(PreloadEntry const& entry)
+{
+    return entry.cancelled;
+}
+
+void web_html_preload_entry_cancel(PreloadEntry& entry)
+{
+    entry.cancel();
+}
+
+void web_html_set_preloaded_resource(DOM::Document& document, PreloadKey const& key, PreloadEntry& entry)
+{
+    document.map_of_preloaded_resources().set(key, entry);
 }
 
 }

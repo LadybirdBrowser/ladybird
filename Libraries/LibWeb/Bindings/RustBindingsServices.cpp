@@ -130,6 +130,12 @@ DOM::DocumentObserver* web_bindings_document_observe_visibility_state(DOM::Docum
 bool web_bindings_document_has_been_destroyed(DOM::Document*);
 URL::FFI::RustUrl web_bindings_document_url(DOM::Document*);
 void web_bindings_document_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+void web_bindings_document_fallback_base_url(DOM::Document*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+void web_bindings_document_encoding_parse_url(DOM::Document*, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document*);
+HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const*);
+void web_bindings_policy_container_unref(HTML::PolicyContainer const*);
+bool web_bindings_document_is_decoded_svg(DOM::Document*);
 bool web_paint_timing_has_dispatched_scroll_event(HTML::Window*);
 void web_bindings_document_load_timing_info(DOM::Document const*, DOM::DocumentLoadTimingInfo*);
 void web_bindings_document_previous_document_unload_timing(DOM::Document const*, DOM::DocumentUnloadTimingInfo*);
@@ -393,6 +399,42 @@ void web_bindings_document_base_url(DOM::Document* document, void* url, void (*o
     auto base_url = document->base_url();
     auto rust_url = base_url.to_rust();
     on_url(url, &rust_url);
+}
+
+void web_bindings_document_fallback_base_url(DOM::Document* document, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
+{
+    auto fallback_base_url = document->fallback_base_url();
+    auto rust_url = fallback_base_url.to_rust();
+    on_url(url, &rust_url);
+}
+
+void web_bindings_document_encoding_parse_url(DOM::Document* document, FlatPtr url, void* parsed_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
+{
+    auto result = document->encoding_parse_url(Utf16String::from_raw(url));
+    if (!result.has_value())
+        return;
+    auto rust_url = result->to_rust();
+    on_url(parsed_url, &rust_url);
+}
+
+HTML::PolicyContainer* web_bindings_document_policy_container(DOM::Document* document)
+{
+    return &document->policy_container().leak_ref();
+}
+
+HTML::PolicyContainer* web_bindings_policy_container_clone(HTML::PolicyContainer const* policy_container)
+{
+    return &policy_container->clone().leak_ref();
+}
+
+void web_bindings_policy_container_unref(HTML::PolicyContainer const* policy_container)
+{
+    policy_container->unref();
+}
+
+bool web_bindings_document_is_decoded_svg(DOM::Document* document)
+{
+    return document->is_decoded_svg();
 }
 
 bool web_paint_timing_has_dispatched_scroll_event(HTML::Window* window)

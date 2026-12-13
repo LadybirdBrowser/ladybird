@@ -16,6 +16,7 @@
 #include <LibWeb/Streams/ReadableStream.h>
 #include <LibWeb/WebIDL/Promise.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibWebCommon/HTML/PolicyContainers.h>
 
 // The requests that the Request objects in Bindings/Rust/src/fetch/request.rs hold, which are C++ objects. The
 // enumerations cross as the index of their value in Fetch/Request.idl.
@@ -75,6 +76,8 @@ void web_fetch_request_set_url(InfrastructureRequest*, URL::FFI::RustUrl const*)
 void web_fetch_request_set_client(InfrastructureRequest*, HTML::EnvironmentSettingsObject*);
 void web_fetch_request_set_remote_client(InfrastructureRequest*, HTML::RemoteEnvironmentSettings const*);
 void web_fetch_request_set_destination(InfrastructureRequest*, u8);
+void web_fetch_request_set_initiator(InfrastructureRequest*, u8);
+void web_fetch_request_set_policy_container(InfrastructureRequest*, HTML::PolicyContainer*);
 void web_fetch_request_set_initiator_type(InfrastructureRequest*, u8);
 void web_fetch_request_set_referrer_url(InfrastructureRequest*, URL::FFI::RustUrl const*);
 void web_fetch_request_set_cryptographic_nonce_metadata(InfrastructureRequest*, FlatPtr);
@@ -560,8 +563,22 @@ void web_fetch_request_set_destination(InfrastructureRequest* request, u8 destin
     request->set_destination(static_cast<InfrastructureRequest::Destination>(destination));
 }
 
+void web_fetch_request_set_initiator(InfrastructureRequest* request, u8 initiator)
+{
+    static_assert(to_underlying(InfrastructureRequest::Initiator::Prefetch) == 3);
+    request->set_initiator(static_cast<InfrastructureRequest::Initiator>(initiator));
+}
+
+void web_fetch_request_set_policy_container(InfrastructureRequest* request, HTML::PolicyContainer* policy_container)
+{
+    request->set_policy_container(NonnullRefPtr { *policy_container });
+}
+
 void web_fetch_request_set_initiator_type(InfrastructureRequest* request, u8 initiator_type)
 {
+    static_assert(to_underlying(InfrastructureRequest::InitiatorType::CSS) == 3);
+    static_assert(to_underlying(InfrastructureRequest::InitiatorType::EarlyHint) == 4);
+    static_assert(to_underlying(InfrastructureRequest::InitiatorType::Link) == 13);
     static_assert(to_underlying(InfrastructureRequest::InitiatorType::Script) == 16);
     static_assert(to_underlying(InfrastructureRequest::InitiatorType::Other) == 20);
     request->set_initiator_type(static_cast<InfrastructureRequest::InitiatorType>(initiator_type));
