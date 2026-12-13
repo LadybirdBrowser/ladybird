@@ -4,14 +4,16 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The streams that fetching sets up for the body of a response, https://fetch.spec.whatwg.org/#concept-http-network-fetch
-//! and https://fetch.spec.whatwg.org/#fetch-finale
+//! Fetching, https://fetch.spec.whatwg.org/#fetching, and the streams that it sets up for the body of a response,
+//! https://fetch.spec.whatwg.org/#concept-http-network-fetch and https://fetch.spec.whatwg.org/#fetch-finale
 
 use core::ffi::c_void;
+use core::ptr::NonNull;
 
-use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Vm};
+use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, Trace, Value, Visitor, Vm};
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
+use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{
     InterfaceCell, Ref, allocate, cell_into_abi, with_temporary_execution_context_and_callbacks,
 };
@@ -21,6 +23,9 @@ use crate::bindings::world::with_call_context;
 use crate::bindings::world::{self, StoredPromise};
 use crate::bindings::{Exception, MustNotThrow};
 use crate::fetch::infrastructure::fetch_controller::CppFetchController;
+use crate::fetch::infrastructure::http::requests::CppRequest;
+use crate::fetch::infrastructure::http::response_view::CppResponseView;
+use crate::fetch::infrastructure::http::responses::{BodyBytes, ImmutableBytes};
 use crate::streams::algorithms::{CancelAlgorithm, FlushAlgorithm, PullAlgorithm};
 use crate::streams::cpp::{CppPromiseAlgorithm, CppSteps};
 use crate::streams::read_request::ReadRequest;
@@ -36,6 +41,113 @@ unsafe extern "C" {
     /// Cancels the reading of a Fetch::Fetching::BodyStreamPullSource, and returns the fetch controller that its
     /// cancelAlgorithm aborts, or null.
     fn web_fetch_body_stream_pull_source_cancel(pull_source: *mut c_void) -> *mut c_void;
+
+    /// Returns the fetch controller. The cell is that of a ProcessResponseConsumeBodySteps, or null.
+    fn web_fetch_fetch(
+        settings_object: *mut c_void,
+        request: *mut c_void,
+        body_intent: BodyIntent,
+        process_response_consume_body: *mut c_void,
+        use_parallel_queue: bool,
+    ) -> *mut c_void;
+}
+
+/// https://fetch.spec.whatwg.org/#process-response-consume-body
+pub(crate) trait ProcessResponseConsumeBody: Trace + 'static {
+    fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>);
+}
+
+struct ProcessResponseConsumeBodyCell(Box<dyn ProcessResponseConsumeBody>);
+
+// SAFETY: The algorithm is all this holds.
+unsafe impl Trace for ProcessResponseConsumeBodyCell {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.trace(visitor);
+    }
+}
+
+static PROCESS_RESPONSE_CONSUME_BODY_CLASS: EmbedderClass<ProcessResponseConsumeBodyCell> =
+    EmbedderClass::new("FetchProcessResponseConsumeBody");
+
+impl EmbedderValue for ProcessResponseConsumeBodyCell {
+    const CLASS: &'static EmbedderClass<Self> = &PROCESS_RESPONSE_CONSUME_BODY_CLASS;
+}
+
+#[derive(Clone, Copy, Trace)]
+pub(crate) struct ProcessResponseConsumeBodySteps(Gc<EmbedderCell<ProcessResponseConsumeBodyCell>>);
+
+impl ProcessResponseConsumeBodySteps {
+    pub(crate) fn new(vm: &Vm, steps: impl ProcessResponseConsumeBody) -> Self {
+        Self(PROCESS_RESPONSE_CONSUME_BODY_CLASS.allocate(vm, |_| ProcessResponseConsumeBodyCell(Box::new(steps))))
+    }
+
+    pub(crate) fn as_ptr(self) -> *mut c_void {
+        self.0.as_ptr().cast()
+    }
+}
+
+/// The body bytes are null where the body is null or, with `is_failure`, where reading it failed.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_fetch_process_response_consume_body(
+    process_response_consume_body: NonNull<c_void>,
+    response: &LentCppCell<cpp_class::ResponseView>,
+    is_failure: bool,
+    body_bytes: Option<&ImmutableBytes>,
+) {
+    let vm = response.vm();
+    let response = CppResponseView::from_lent(response);
+    let body_bytes = match body_bytes {
+        Some(body_bytes) => BodyBytes::ByteSequence(body_bytes),
+        None if is_failure => BodyBytes::Failure,
+        None => BodyBytes::Null,
+    };
+    // SAFETY: LibWeb passes the cell of a ProcessResponseConsumeBodySteps, which the fetch keeps alive.
+    let steps = unsafe {
+        Gc::from_non_null(process_response_consume_body.cast::<EmbedderCell<ProcessResponseConsumeBodyCell>>())
+    };
+    steps.0.process_response(vm, &response, body_bytes);
+}
+
+/// Who consumes the body of the response.
+/// NB: The values are those of Fetch::Engine::BodyIntent.
+#[repr(u8)]
+#[derive(Clone, Copy)]
+pub(crate) enum BodyIntent {
+    ConsumeForCallback = 1,
+    SyncAccumulate = 3,
+}
+
+/// The algorithms that a fetch is given.
+pub(crate) struct FetchAlgorithms {
+    pub(crate) body_intent: BodyIntent,
+    pub(crate) process_response_consume_body: Option<ProcessResponseConsumeBodySteps>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UseParallelQueue {
+    Yes,
+    No,
+}
+
+/// https://fetch.spec.whatwg.org/#concept-fetch
+pub(crate) fn fetch(
+    settings_object: &CppEnvironmentSettingsObject,
+    request: &CppRequest,
+    algorithms: &FetchAlgorithms,
+    use_parallel_queue: UseParallelQueue,
+) -> CppFetchController {
+    // SAFETY: The settings object, the request and the cell are live, and LibWeb returns a live fetch controller.
+    unsafe {
+        CppFetchController::from_raw(web_fetch_fetch(
+            settings_object.as_ptr(),
+            request.as_ptr(),
+            algorithms.body_intent,
+            algorithms
+                .process_response_consume_body
+                .map_or(core::ptr::null_mut(), ProcessResponseConsumeBodySteps::as_ptr),
+            use_parallel_queue == UseParallelQueue::Yes,
+        ))
+    }
 }
 
 /// The source of the chunks of the body stream of an HTTP-network fetch, a Fetch::Fetching::BodyStreamPullSource.
