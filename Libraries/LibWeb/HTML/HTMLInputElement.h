@@ -111,7 +111,7 @@ public:
     void did_dismiss_color_picker(Optional<Utf16String> value_before_picker);
     void did_pick_date(Optional<Utf16String> picked_value);
     bool has_date_picker() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER); }
-    void show_the_picker_if_applicable();
+    void show_the_picker_if_applicable() { DOM::RustFFI::rust_html_input_show_the_picker_if_applicable(this); }
     Optional<double> min() const;
     Optional<double> max() const;
     Optional<double> allowed_value_step() const;
@@ -149,8 +149,6 @@ public:
     };
     void set_slider_value_from_user(double, CommitChange);
     bool before_stepping_by_user_interaction(Utf16String const& value_as_string);
-
-    WebIDL::ExceptionOr<void> show_picker();
 
     // ^EventTarget
     // https://html.spec.whatwg.org/multipage/interaction.html#the-tabindex-attribute:the-input-element
@@ -223,6 +221,7 @@ private:
     explicit HTMLInputElement(DOM::RustMadePrefix);
 
     void update_radio_button_group_registration();
+    void show_picker_of_supported_type();
     virtual void computed_properties_changed() override;
     bool installed_style_needs_shadow_tree() const;
 

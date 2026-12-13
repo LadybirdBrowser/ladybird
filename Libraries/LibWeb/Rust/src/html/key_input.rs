@@ -47,6 +47,7 @@ use crate::html::focus::{
     FocusTrigger, RequestedFocusVisibility, ScrollIntoViewOnFocus, SequentialFocusDirection, focused_area,
     keyboard_activation_target, navigate_focus_sequentially, radio_button_group_neighbor, run_focusing_steps,
 };
+use crate::html::input_activation;
 use crate::html::input_interaction::{step_for_range_key, step_for_user_interaction};
 use crate::html::input_state::{self, INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR, INPUT_FACT_HAS_DATE_PICKER};
 use crate::html::select_rendering::{self, DropDownKey, ListBoxKey};
@@ -1804,7 +1805,7 @@ impl KeyInput<'_, '_> {
                 input_state::facts(input_state::type_state(input_element)),
             )
         {
-            hooks::show_the_picker_if_applicable(self.main_thread, input_element);
+            input_activation::show_the_picker_if_applicable(self.main_thread, input_element);
             return Some(EventResult::Handled);
         }
 

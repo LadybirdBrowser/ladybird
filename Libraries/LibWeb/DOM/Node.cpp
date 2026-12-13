@@ -4225,6 +4225,22 @@ public:
             as<Element>(*other).set_shadow_root(nullptr);
             return false;
         }
+        // NB: An input element asks these too, as it shows its picker, see Rust/src/html/input_activation.rs.
+        switch (step) {
+        case RustFFI::SelectStep::HasTransientActivation: {
+            auto* window = as_if<HTML::Window>(*select->document().relevant_global_event_target());
+            return window && window->has_transient_activation();
+        }
+        case RustFFI::SelectStep::ConsumeUserActivation:
+            HTML::relevant_window(*select).consume_user_activation();
+            return false;
+        case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin: {
+            auto& settings = HTML::relevant_settings_object(*select);
+            return settings.origin().is_same_origin(settings.top_level_origin.value());
+        }
+        default:
+            break;
+        }
         auto& element = as<HTML::HTMLSelectElement>(*select);
         switch (step) {
         case RustFFI::SelectStep::QueueListBoxUpdate:
@@ -4271,18 +4287,10 @@ public:
         case RustFFI::SelectStep::TypeAheadIsSearching:
             return type_ahead_search().select == element.unique_id() && type_ahead_search().search.is_searching();
         case RustFFI::SelectStep::RemoveShadowRootOfOption:
-            VERIFY_NOT_REACHED();
-        case RustFFI::SelectStep::HasTransientActivation: {
-            auto* window = as_if<HTML::Window>(*element.document().relevant_global_event_target());
-            return window && window->has_transient_activation();
-        }
+        case RustFFI::SelectStep::HasTransientActivation:
         case RustFFI::SelectStep::ConsumeUserActivation:
-            HTML::relevant_window(element).consume_user_activation();
-            return false;
-        case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin: {
-            auto& settings = HTML::relevant_settings_object(element);
-            return settings.origin().is_same_origin(settings.top_level_origin.value());
-        }
+        case RustFFI::SelectStep::IsSameOriginWithTopLevelOrigin:
+            VERIFY_NOT_REACHED();
         case RustFFI::SelectStep::MeetsFocusableAreaRenderingRequirements:
             return element.meets_focusable_area_rendering_requirements();
         }
@@ -4718,7 +4726,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .hosted_focused_navigable_event_handler = Web::EventHandler::hosted_focused_navigable_event_handler,
         .keyboard_activation_target = Web::EventHandler::keyboard_activation_target,
         .fire_a_trusted_synthetic_click_event = Web::EventHandler::fire_a_trusted_synthetic_click_event,
-        .show_the_picker_if_applicable = Web::EventHandler::show_the_picker_if_applicable,
         .scroll_for_key = Web::EventHandler::scroll_for_key,
         .script_may_access_clipboard = Web::EventHandler::script_may_access_clipboard,
         .fire_clipboard_event = Web::EventHandler::fire_clipboard_event,
