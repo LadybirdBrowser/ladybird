@@ -52,9 +52,21 @@ pub struct RawNativeFunction {
 
 const _: () = assert!(size_of::<RawNativeFunction>() == 72);
 
-/// A raw native getter that reads a wrapped value straight out of a platform object, at offsets the embedder provides:
-/// word offsets of pointer-sized fields, and the byte offset of the implementation value, which is a compressed cell
-/// pointer if `implementation_value_is_compressed` is 1, and pointer-sized if it is 0.
+/// How to turn the field of a direct getter into its JavaScript value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[repr(u32)]
+pub enum DirectGetterKind {
+    /// The main world wrapper of a pointer, or null.
+    #[default]
+    Pointer,
+    /// As above, for a compressed cell pointer.
+    CompressedPointer,
+    /// An unsigned 16-bit integer that never changes over the lifetime of the implementation.
+    ImmutableUint16,
+}
+
+/// A raw native getter that reads a field of a platform object at offsets the embedder provides.
+/// The class id and the field itself have byte offsets. The pointer-sized fields have word offsets.
 #[repr(C)]
 pub struct DirectGetterFunction {
     pub base: RawNativeFunction,
@@ -62,7 +74,11 @@ pub struct DirectGetterFunction {
     pub implementation_value_offset: Cell<u32>,
     pub main_world_wrapper_word_offset: Cell<u32>,
     pub weak_impl_value_word_offset: Cell<u32>,
-    pub implementation_value_is_compressed: Cell<u32>,
+    pub kind: DirectGetterKind,
+    pub class_id_offset: u32,
+    /// Zero if only a previously validated cache entry can establish the receiver's type.
+    pub first_class_id: u16,
+    pub last_class_id: u16,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -14483,40 +14483,63 @@ asm_handler_GetById_cold:
     movzx eax, WORD PTR [rsi + 12]
     test eax, 512
     jz .Lasm_GetById.ssa_block_3
+    test eax, 128
+    jnz .Lasm_GetById.ssa_block_3
+    test eax, 4
+    jnz .Lasm_GetById.ssa_block_3
     mov eax, DWORD PTR [rcx + 96]
     mov rax, QWORD PTR [rsi + rax * 8]
     test rax, rax
     jz .Lasm_GetById.ssa_block_3
-    mov edx, DWORD PTR [rcx + 104]
-    mov r8, QWORD PTR [rax + rdx * 8]
-    test r8, r8
+    movzx edx, WORD PTR [rcx + 120]
+    test rdx, rdx
+    jz .Lasm_GetById.ssa_block_49
+    mov edi, DWORD PTR [rcx + 116]
+    add rdi, rax
+    movzx edi, WORD PTR [rdi]
+    cmp rdi, rdx
+    jb .Lasm_GetById.ssa_block_3
+    movzx edx, WORD PTR [rcx + 122]
+    cmp rdi, rdx
+    ja .Lasm_GetById.ssa_block_3
+.Lasm_GetById.ssa_block_49:
+    mov edx, DWORD PTR [rcx + 100]
+    mov r8d, DWORD PTR [rcx + 112]
+    add rdx, rax
+    cmp r8d, 2
+    jne .Lasm_GetById.ssa_block_53
+    movzx eax, WORD PTR [rdx]
+    movabs r11, 9221683186994511872
+    or rax, r11
+    jmp .Lasm_GetById.ssa_block_54
+.Lasm_GetById.ssa_block_53:
+    mov edi, DWORD PTR [rcx + 104]
+    mov rax, QWORD PTR [rax + rdi * 8]
+    test rax, rax
     jz .Lasm_GetById.ssa_block_3
-    mov edi, DWORD PTR [rcx + 108]
-    mov r8, QWORD PTR [r8 + rdi * 8]
-    cmp r8, rsi
+    mov ecx, DWORD PTR [rcx + 108]
+    mov rax, QWORD PTR [rax + rcx * 8]
+    cmp rax, rsi
     jne .Lasm_GetById.ssa_block_3
-    mov esi, DWORD PTR [rcx + 100]
-    mov ecx, DWORD PTR [rcx + 112]
-    add rax, rsi
-    test ecx, ecx
-    jz .Lasm_GetById.ssa_block_56
-    mov eax, DWORD PTR [rax]
+    cmp r8d, 1
+    jne .Lasm_GetById.ssa_block_65
+    mov eax, DWORD PTR [rdx]
     lea r11, [r15 + rax * 8]
     test eax, eax
     cmovnz rax, r11
-    jmp .Lasm_GetById.ssa_block_57
-.Lasm_GetById.ssa_block_56:
-    mov rax, QWORD PTR [rax]
-.Lasm_GetById.ssa_block_57:
+    jmp .Lasm_GetById.ssa_block_66
+.Lasm_GetById.ssa_block_65:
+    mov rax, QWORD PTR [rdx]
+.Lasm_GetById.ssa_block_66:
     test rax, rax
-    jnz .Lasm_GetById.ssa_block_50
+    jnz .Lasm_GetById.ssa_block_59
     movabs rax, 9223090561878065152
-    jmp .Lasm_GetById.ssa_block_51
-.Lasm_GetById.ssa_block_50:
-    mov rax, QWORD PTR [rax + rdx * 8]
+    jmp .Lasm_GetById.ssa_block_54
+.Lasm_GetById.ssa_block_59:
+    mov rax, QWORD PTR [rax + rdi * 8]
     test rax, rax
     jz .Lasm_GetById.ssa_block_3
-    mov rax, QWORD PTR [rax + rdi * 8]
+    mov rax, QWORD PTR [rax + rcx * 8]
     test rax, rax
     jz .Lasm_GetById.ssa_block_3
     movzx ecx, WORD PTR [rax + 12]
@@ -14526,7 +14549,7 @@ asm_handler_GetById_cold:
     and rax, rcx
     movabs rcx, -1970324836974592
     or rax, rcx
-.Lasm_GetById.ssa_block_51:
+.Lasm_GetById.ssa_block_54:
     movzx r11d, BYTE PTR [r14 + r13 + 1]
     mov QWORD PTR [rbx + r11 * 8], rax
     add r13d, 7

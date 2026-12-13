@@ -44,6 +44,7 @@ use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::bytecode::THIS_VALUE_REGISTER;
 use crate::code::INLINED_CALL_SITE_BIT;
 use crate::code::JitStatus;
+use crate::code::Repr;
 use crate::code::SiteKind;
 use crate::ir::AccessorPart;
 use crate::ir::NodeId;
@@ -55,6 +56,7 @@ use crate::relocation::CompressedCell;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectCallTarget;
 use crate::snapshot::DirectGetterFields;
+use crate::snapshot::DirectGetterValue;
 use crate::snapshot::EnvironmentTemplateSnapshot;
 use crate::snapshot::InlinedFunctionSnapshot;
 use crate::snapshot::NativeCallTarget;
@@ -1476,7 +1478,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             let call = self.masm.new_label();
             let [receiver, implementation, temp] = temps;
             self.emit_unbox_cell(receiver, self.input(node, 0));
-            self.emit_direct_getter_load(receiver, fields, [implementation, temp], M::RETURN_GPRS[0], call);
+            self.emit_direct_getter_load(
+                receiver,
+                fields,
+                [implementation, temp],
+                (M::RETURN_GPRS[0], Repr::Tagged),
+                call,
+            );
             self.masm.jump(done);
             self.masm.bind(call);
         }
@@ -1522,56 +1530,70 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Ok(())
     }
 
-    /// The getter of a platform object attribute backed by a field, without
-    /// calling it, as the interpreter reads it: the main world wrapper of the
-    /// field's implementation (or null), into `output`. Branches to `slow`
-    /// where the getter must run:
-    /// for a receiver that is not the main world wrapper of its implementation,
-    /// a field whose implementation has no main world wrapper yet, or a global
-    /// object (which the getter returns as its window proxy).
+    /// Reads a platform object attribute without calling the getter. Branches
+    /// to `slow` for an invalid receiver or where the getter must make a
+    /// wrapper or return a window proxy. `temp` may be `output`.
     pub(super) fn emit_direct_getter_load(
         &mut self,
         receiver: Gpr,
         fields: DirectGetterFields,
         [implementation, temp]: [Gpr; 2],
-        output: Gpr,
+        (output, repr): (Gpr, Repr),
         slow: Label,
     ) {
         let offsets = self.runtime.offsets;
         let layout = self.runtime.layout;
         let scratch = self.pinned.scratch;
-        let done = self.masm.new_label();
         let field = |base: Gpr, offset: u32| Address::new(base, offset as i32);
 
         // NB: An ordinary object made from a wrapper's prototype has the wrapper's shape, but no implementation.
         self.masm.load16(scratch, &field(receiver, offsets.object_flags));
-        self.masm.branch_test32(
-            Condition::Zero,
-            scratch,
-            u32::from(layout.object_flag_is_platform_object),
-            slow,
-        );
+        // Only ordinary host objects have a wrappable slot.
+        let platform_object = layout.object_flag_is_platform_object;
+        let mask = platform_object | self.runtime.object_flag_is_function | layout.object_flag_has_magical_length;
+        self.masm.and32_imm(scratch, scratch, u32::from(mask));
+        self.masm
+            .branch32_imm(Condition::NotEqual, scratch, i32::from(platform_object), slow);
         self.masm
             .load64(implementation, &field(receiver, fields.wrapper_implementation));
         self.masm.branch64_imm(Condition::Equal, implementation, 0, slow);
-        self.masm
-            .load64(temp, &field(implementation, fields.main_world_wrapper));
+        if let Some(class) = fields.class {
+            self.masm.load16(temp, &field(implementation, class.offset));
+            self.masm.sub32_imm(temp, temp, i32::from(class.first));
+            self.masm
+                .branch32_imm(Condition::Above, temp, i32::from(class.last - class.first), slow);
+        }
+
+        let value = field(implementation, fields.implementation_value);
+        let DirectGetterValue::Wrapper {
+            compressed,
+            main_world_wrapper,
+            weak_impl_value,
+        } = fields.value
+        else {
+            self.masm.load16(output, &value);
+            if repr == Repr::Tagged {
+                self.masm.or64_imm(output, output, value::tagged(value::INT32_TAG));
+            }
+            return;
+        };
+
+        let done = self.masm.new_label();
+        self.masm.load64(temp, &field(implementation, main_world_wrapper));
         self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
-        self.masm.load64(temp, &field(temp, fields.weak_impl_value));
+        self.masm.load64(temp, &field(temp, weak_impl_value));
         self.masm.branch64(Condition::NotEqual, temp, receiver, slow);
 
         let null = self.masm.new_label();
-        let value = field(implementation, fields.implementation_value);
-        if fields.implementation_value_is_compressed {
+        if compressed {
             self.emit_load_compressed_cell_or_branch(implementation, &value, null);
         } else {
             self.masm.load64(implementation, &value);
             self.masm.branch64_imm(Condition::Equal, implementation, 0, null);
         }
-        self.masm
-            .load64(temp, &field(implementation, fields.main_world_wrapper));
+        self.masm.load64(temp, &field(implementation, main_world_wrapper));
         self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
-        self.masm.load64(temp, &field(temp, fields.weak_impl_value));
+        self.masm.load64(temp, &field(temp, weak_impl_value));
         self.masm.branch64_imm(Condition::Equal, temp, 0, slow);
         self.masm.load16(scratch, &field(temp, offsets.object_flags));
         self.masm.branch_test32(

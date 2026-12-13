@@ -57,8 +57,8 @@ inline fn box_object(object: Object) -> Value<Object> {
 }
 
 # The field a direct getter returns is a compressed cell pointer for a GC::Member, and a full one otherwise.
-inline fn load_direct_getter_implementation_value(address: u64, is_compressed: u32) -> u64 {
-    if is_compressed != 0 {
+inline fn load_direct_getter_implementation_value(address: u64, kind: u32) -> u64 {
+    if kind == DIRECT_GETTER_COMPRESSED_POINTER {
         let mut value: u64;
         load_compressed_cell_ptr(value, [address]);
         value
@@ -77,13 +77,45 @@ inline fn load_direct_getter_value(
     let direct_getter: DirectGetterFunction = alias(function);
     # The validated cache entry only pins the receiver's shape, and an ordinary object created from a wrapper's
     # prototype shares that shape while being too small to have an implementation slot.
-    guard receiver_object.flags has OBJECT_FLAG_IS_PLATFORM_OBJECT else failure;
+    let flags = receiver_object.flags;
+    guard flags has OBJECT_FLAG_IS_PLATFORM_OBJECT else failure;
+    # Only ordinary host objects have a wrappable slot.
+    guard flags lacks OBJECT_FLAG_IS_FUNCTION else failure;
+    guard flags lacks OBJECT_FLAG_HAS_MAGICAL_LENGTH else failure;
     let wrapper_words: Sequence<u64> = alias(receiver_object);
     let implementation = wrapper_words[direct_getter.wrapper_implementation_word_offset];
     guard implementation != 0 else failure;
-    let implementation_words: Sequence<u64> = alias(implementation);
+    let first = direct_getter.first_class_id;
+    if first != 0 {
+        let class_ids: Sequence<u16> = alias(implementation + alias(direct_getter.class_id_offset));
+        let class_id = class_ids[0];
+        guard class_id >= first else failure;
+        guard class_id <= direct_getter.last_class_id else failure;
+    }
 
-    # This first version directly reuses wrappers only in the main world.
+    let address: u64 = implementation + alias(direct_getter.implementation_value_offset);
+    let kind = direct_getter.kind;
+    if kind == DIRECT_GETTER_IMMUTABLE_UINT16 {
+        let mut integer: i32;
+        load16(integer, [address]);
+        let value: Value = box_i32(integer);
+        value
+    } else {
+        guard let value = load_direct_getter_wrapper(direct_getter, receiver_object, implementation, address, kind) else failure;
+        value
+    }
+}
+
+inline fn load_direct_getter_wrapper(
+    direct_getter: DirectGetterFunction,
+    receiver_object: Object,
+    implementation: u64,
+    address: u64,
+    kind: u32,
+    else failure: Label
+) -> Value {
+    # Directly reuse wrappers only in the main world.
+    let implementation_words: Sequence<u64> = alias(implementation);
     let receiver_weak_impl = implementation_words[direct_getter.main_world_wrapper_word_offset];
     guard receiver_weak_impl != 0 else failure;
     let receiver_weak_impl_words: Sequence<u64> = alias(receiver_weak_impl);
@@ -91,11 +123,7 @@ inline fn load_direct_getter_value(
     let receiver_pointer: u64 = alias(receiver_object);
     guard cached_receiver == receiver_pointer else failure;
 
-    let result_implementation_address: u64 = implementation + alias(direct_getter.implementation_value_offset);
-    let result_implementation = load_direct_getter_implementation_value(
-        result_implementation_address,
-        direct_getter.implementation_value_is_compressed
-    );
+    let result_implementation = load_direct_getter_implementation_value(address, kind);
     if result_implementation == 0 {
         let mut null_value: Value;
         mov(null_value, NULL_VALUE);

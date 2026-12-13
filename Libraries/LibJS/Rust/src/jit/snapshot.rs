@@ -15,13 +15,13 @@ use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, 
 use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
-    DerivedInstanceFields, DirectCallTarget, DirectGetterFields, EnvironmentTemplateSnapshot, ExecutableSnapshot,
-    FeedbackSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot,
-    GlobalsSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic, KeyedFeedbackSnapshot,
-    LexicalEnvironmentTemplateSnapshot, List, NativeCallTarget, ObjectShapeCacheSnapshot, OrdinaryHasInstanceSnapshot,
-    PrimitiveMethodSnapshot, PrimitiveReceiver, PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind,
-    PropertyCacheSnapshot, Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot,
-    SuperConstructTarget, TypedArraySnapshot,
+    DerivedInstanceFields, DirectCallTarget, DirectGetterClass, DirectGetterFields, DirectGetterValue,
+    EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot, ForwardedCallSnapshot, Forwarding,
+    FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot, InlinedFunctionSnapshot,
+    InliningLimits, Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot, List, NativeCallTarget,
+    ObjectShapeCacheSnapshot, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot, PrimitiveReceiver,
+    PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot, Row, ShapeSnapshot,
+    Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget, TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -42,7 +42,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::environment::DeclarativeEnvironment;
 use crate::layout::execution_context::ScriptOrModuleSlot;
 use crate::layout::function_object::{
-    DirectGetterFunction, EcmascriptFunctionObject, FunctionObject, NativeFunction, RawNativeFunction,
+    DirectGetterFunction, DirectGetterKind, EcmascriptFunctionObject, FunctionObject, NativeFunction, RawNativeFunction,
 };
 use crate::layout::object::{Object, TYPED_ARRAY_CACHED_DATA_OFFSET_INVALID, TypedArrayBase};
 use crate::layout::property_lookup_cache::{GlobalVariableCache, PropertyLookupCache, PropertyLookupCacheEntryType};
@@ -1282,8 +1282,8 @@ impl SnapshotBuilder<'_> {
     }
 
     /// The target through which JIT code may call an accessor's function, whose cell is `function_cell`, directly,
-    /// if it is a raw native function. Like the interpreter, JIT code reads the value of a direct getter without
-    /// calling it only through a cache entry on which the getter ran (`direct_getter_validated`).
+    /// if it is a raw native function. For direct getters the JIT can check the receiver's class itself. Without
+    /// a class check it must use only a cache entry on which the getter ran (`direct_getter_validated`).
     fn native_accessor_target(
         &mut self,
         function: Gc<FunctionObject>,
@@ -1294,15 +1294,25 @@ impl SnapshotBuilder<'_> {
         let entry = NonZeroU64::new(native_function.native_function(self.vm)? as usize as u64)?;
         let direct_getter = function
             .downcast::<DirectGetterFunction>()
-            .filter(|_| direct_getter_validated)
+            .filter(|getter| direct_getter_validated || getter.first_class_id != 0)
             .map(|getter| {
                 let bytes = |word_offset: u32| word_offset * size_of::<u64>() as u32;
                 DirectGetterFields {
                     wrapper_implementation: bytes(getter.wrapper_implementation_word_offset.get()),
                     implementation_value: getter.implementation_value_offset.get(),
-                    implementation_value_is_compressed: getter.implementation_value_is_compressed.get() != 0,
-                    main_world_wrapper: bytes(getter.main_world_wrapper_word_offset.get()),
-                    weak_impl_value: bytes(getter.weak_impl_value_word_offset.get()),
+                    class: (getter.first_class_id != 0).then_some(DirectGetterClass {
+                        offset: getter.class_id_offset,
+                        first: getter.first_class_id,
+                        last: getter.last_class_id,
+                    }),
+                    value: match getter.kind {
+                        DirectGetterKind::ImmutableUint16 => DirectGetterValue::ImmutableUint16,
+                        DirectGetterKind::Pointer | DirectGetterKind::CompressedPointer => DirectGetterValue::Wrapper {
+                            compressed: getter.kind == DirectGetterKind::CompressedPointer,
+                            main_world_wrapper: bytes(getter.main_world_wrapper_word_offset.get()),
+                            weak_impl_value: bytes(getter.weak_impl_value_word_offset.get()),
+                        },
+                    },
                 }
             });
         Some(NativeCallTarget {

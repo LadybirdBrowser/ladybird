@@ -13,7 +13,7 @@ interface Node : EventTarget {
     const unsigned short DOCUMENT_TYPE_NODE = 10;
     const unsigned short DOCUMENT_FRAGMENT_NODE = 11;
     const unsigned short NOTATION_NODE = 12; // legacy
-    [ImplementedIn=Rust] readonly attribute unsigned short nodeType;
+    [ImplementedIn=Rust, DirectGetter=type] readonly attribute unsigned short nodeType;
     [ImplementedIn=Rust] readonly attribute DOMString nodeName;
 
     [ImplementedIn=Rust] readonly attribute USVString baseURI;

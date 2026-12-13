@@ -14866,35 +14866,59 @@ asm_handler_GetById_cold:
     tbnz x0, #9, 1f
     b .Lasm_GetById.ssa_block_3
 1:
+    tbz x0, #7, 1f
+    b .Lasm_GetById.ssa_block_3
+1:
+    tbz x0, #2, 1f
+    b .Lasm_GetById.ssa_block_3
+1:
     ldr w0, [x1, #96]
     ldr x0, [x3, x0, lsl #3]
     cbz x0, .Lasm_GetById.ssa_block_3
-    ldr w2, [x1, #104]
-    ldr x5, [x0, x2, lsl #3]
-    cbz x5, .Lasm_GetById.ssa_block_3
-    ldr w4, [x1, #108]
-    ldr x5, [x5, x4, lsl #3]
-    cmp x5, x3
+    ldrh w2, [x1, #120]
+    cbz x2, .Lasm_GetById.ssa_block_49
+    ldr w4, [x1, #116]
+    adds x4, x4, x0
+    ldrh w4, [x4]
+    cmp x4, x2
+    b.lo .Lasm_GetById.ssa_block_3
+    ldrh w2, [x1, #122]
+    cmp x4, x2
+    b.hi .Lasm_GetById.ssa_block_3
+.Lasm_GetById.ssa_block_49:
+    ldr w2, [x1, #100]
+    ldr w5, [x1, #112]
+    adds x2, x2, x0
+    cmp w5, #2
+    b.ne .Lasm_GetById.ssa_block_53
+    ldrh w0, [x2]
+    movk x0, #0x7ffa, lsl #48
+    b .Lasm_GetById.ssa_block_54
+.Lasm_GetById.ssa_block_53:
+    ldr w4, [x1, #104]
+    ldr x0, [x0, x4, lsl #3]
+    cbz x0, .Lasm_GetById.ssa_block_3
+    ldr w1, [x1, #108]
+    ldr x0, [x0, x1, lsl #3]
+    cmp x0, x3
     b.ne .Lasm_GetById.ssa_block_3
-    ldr w3, [x1, #100]
-    ldr w1, [x1, #112]
-    adds x0, x0, x3
-    cbz w1, .Lasm_GetById.ssa_block_56
-    ldr w0, [x0]
+    cmp w5, #1
+    b.ne .Lasm_GetById.ssa_block_65
+    ldr w0, [x2]
     add x9, x24, w0, uxtw #3
     cmp w0, #0
     csel x0, x9, xzr, ne
-    b .Lasm_GetById.ssa_block_57
-.Lasm_GetById.ssa_block_56:
-    ldr x0, [x0]
-.Lasm_GetById.ssa_block_57:
-    cbnz x0, .Lasm_GetById.ssa_block_50
+    b .Lasm_GetById.ssa_block_66
+.Lasm_GetById.ssa_block_65:
+    ldr x0, [x2]
+.Lasm_GetById.ssa_block_66:
+    cbnz x0, .Lasm_GetById.ssa_block_59
     movz x0, #0x7fff, lsl #48
-    b .Lasm_GetById.ssa_block_51
-.Lasm_GetById.ssa_block_50:
-    ldr x0, [x0, x2, lsl #3]
-    cbz x0, .Lasm_GetById.ssa_block_3
+    b .Lasm_GetById.ssa_block_54
+.Lasm_GetById.ssa_block_59:
     ldr x0, [x0, x4, lsl #3]
+    cbz x0, .Lasm_GetById.ssa_block_3
+    ldr x0, [x0, x1, lsl #3]
     cbz x0, .Lasm_GetById.ssa_block_3
     ldrh w1, [x0, #12]
     tbz x1, #11, 1f
@@ -14903,7 +14927,7 @@ asm_handler_GetById_cold:
     and x0, x0, #0x7ffffffff
     movz x1, #0xfff9, lsl #48
     orr x0, x0, x1
-.Lasm_GetById.ssa_block_51:
+.Lasm_GetById.ssa_block_54:
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #7]

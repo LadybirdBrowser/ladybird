@@ -2037,7 +2037,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                     self.input(node_id, 0),
                     *fields,
                     [self.temp(node_id, 0), output],
-                    output,
+                    (output, fields.value.repr()),
                     exit,
                 );
             }
@@ -2086,8 +2086,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 executable,
                 cache,
                 property,
+                direct_getter,
             } => {
-                self.emit_probe_property_cache(node_id, *executable, *cache, *property)?;
+                self.emit_probe_property_cache(node_id, *executable, *cache, *property, *direct_getter)?;
             }
             Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,

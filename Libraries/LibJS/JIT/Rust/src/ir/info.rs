@@ -16,6 +16,7 @@ use super::Locations;
 use super::Op;
 use crate::code::ExitKind;
 use crate::code::Repr;
+use crate::snapshot::DirectGetterValue;
 use crate::snapshot::HelperResult;
 use crate::snapshot::Intrinsic;
 
@@ -487,8 +488,11 @@ impl Op<'_> {
             Op::LoadAccessorFunction { .. } => OpInfo::pure(I::OBJECT)
                 .with_properties(P::reading(Locations::NAMED_SLOTS))
                 .exiting(ExitKind::BadCallTarget),
-            Op::LoadDirectGetter { .. } => OpInfo::pure(I::POINTER)
-                .with_properties(P::reading(Locations::HOST_FIELDS))
+            Op::LoadDirectGetter { fields } => OpInfo::pure(I::POINTER)
+                .with_properties(match fields.value {
+                    DirectGetterValue::Wrapper { .. } => P::reading(Locations::HOST_FIELDS),
+                    DirectGetterValue::ImmutableUint16 => P::PURE,
+                })
                 .exiting(ExitKind::SlowPath)
                 .never_empty(),
             Op::LoadNamed { holds_data, .. } => {
@@ -634,7 +638,15 @@ impl Op<'_> {
             //     them, so it stays right after the call (which the verifier
             //     checks). Its input, the call, ties it there.
             Op::SlowPathOutput { .. } => OpInfo::pure(I::TAGGED),
-            Op::ProbePropertyCache { .. } => OpInfo::pure(I::TAGGED).with_properties(P::reading(Locations::NAMED)),
+            Op::ProbePropertyCache { direct_getter, .. } => {
+                let mut reads = Locations::NAMED;
+                if let Some((_, fields)) = direct_getter
+                    && matches!(fields.value, DirectGetterValue::Wrapper { .. })
+                {
+                    reads = reads.union(Locations::HOST_FIELDS);
+                }
+                OpInfo::pure(I::TAGGED).with_properties(P::reading(reads))
+            }
             Op::ProbeKeyedCache { .. } => OpInfo::pure(I::OBJECT_KEY).with_properties(P::reading(Locations::NAMED)),
             // NB: Additions may grow the object's storage.
             Op::ProbePropertyStore { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P::STORE_PROBE),

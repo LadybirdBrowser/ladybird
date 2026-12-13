@@ -1020,8 +1020,8 @@ define_ops! {
             offset: u32,
             part: AccessorPart,
         },
-        /// The value of a direct getter validated for every checked shape
-        /// of the receiver. Input 0 is the checked receiver's CellAddress.
+        /// The value of a direct getter that checks its receiver's class or
+        /// ran for every checked shape. Input 0 is the receiver's CellAddress.
         /// Exits before the access if the native getter needs to run.
         LoadDirectGetter {
             fields: DirectGetterFields,
@@ -1343,10 +1343,13 @@ define_ops! {
         /// the executable's property key table, or `u32::MAX` if the access
         /// has none there: megamorphic caches with one also look in the VM's
         /// keyed property lookup cache, which the runtime fills for them.
+        /// If a direct getter can check its receiver class, the probe may
+        /// also read its value after checking the actual accessor.
         ProbePropertyCache {
             executable: u32,
             cache: u32,
             property: u32,
+            direct_getter: Option<(CellId, DirectGetterFields)>,
         },
         /// The value of the own data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in

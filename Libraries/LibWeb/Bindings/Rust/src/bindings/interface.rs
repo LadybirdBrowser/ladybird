@@ -22,12 +22,15 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{
-    Attribute, CellHeader, DeferGc, DirectGetterConfiguration, DirectGetterFunction, EmbedderCell, EmbedderClass,
-    EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
-    JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, PrimitiveString, PropertyAttributes, PropertyKey,
-    RawNativeFunction, RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm,
-    get_function_realm, host_class_of, host_data_of, is_host_instance_of,
+    Attribute, CellHeader, DeferGc, DirectGetterClass, DirectGetterConfiguration, DirectGetterFunction,
+    DirectGetterKind, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize,
+    FunctionObject, Gc, HostObject, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, Object, PrimitiveString,
+    PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm, ScriptOrModule,
+    ThrowCompletionOr, Trace, Value, Vm, get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
+
+use libweb_rust::dom::direct_getters::{self, Field};
+use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::CallContext;
 use crate::bindings::conversions::implements_cpp_interface;
@@ -935,18 +938,29 @@ pub(crate) fn define_attribute(
     );
 }
 
-/// Defines a regular attribute that is read only and [DirectGetter] on the interface prototype object of a node
-/// interface: the engine follows the compressed pointer to a node at `node_member_offset` in the node that the wrapper
-/// wraps, and returns that node's wrapper in the main world, calling the getter only where either is missing, as
-/// LibWeb's C++ bindings define such an attribute.
+/// Defines a read only [DirectGetter] attribute. For nodes, the engine can check the same class id as this_node()
+/// before reading the field, even when a property cache encounters new shapes.
 pub(crate) fn define_direct_getter_attribute(
     vm: &Vm,
     realm: Gc<Realm>,
     prototype: Gc<Object>,
     name: &'static str,
     getter: RawNativeFunctionPointer,
-    node_member_offset: usize,
+    field: Field,
+    node_class: Option<NodeClassId>,
 ) {
+    let (kind, field_offset) = match field {
+        Field::Member(offset) => (DirectGetterKind::CompressedPointer, offset),
+        Field::ImmutableUint16(offset) => (DirectGetterKind::ImmutableUint16, offset),
+    };
+    let class = node_class.map(|class| {
+        let (first, last) = direct_getters::node_class_id_range(class);
+        DirectGetterClass {
+            offset: direct_getters::NODE_CLASS_ID_OFFSET,
+            first,
+            last,
+        }
+    });
     let property_key = vm.static_property_key(name);
     let getter = DirectGetterFunction::create(
         vm,
@@ -956,10 +970,11 @@ pub(crate) fn define_direct_getter_attribute(
         &property_key,
         DirectGetterConfiguration {
             wrapper_implementation_offset: JS_HOST_OBJECT_WRAPPABLE_OFFSET,
-            implementation_value_offset: node_member_offset,
-            main_world_wrapper_offset: libweb_rust::dom::bindings::MAIN_WORLD_WRAPPER_OFFSET,
+            implementation_value_offset: field_offset,
+            main_world_wrapper_offset: direct_getters::MAIN_WORLD_WRAPPER_OFFSET,
             weak_impl_value_offset: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET,
-            implementation_value_is_compressed: true,
+            kind,
+            class,
         },
         Some("get"),
     );
@@ -994,9 +1009,10 @@ pub(crate) fn define_direct_getter_attribute_of_cpp_field(
         DirectGetterConfiguration {
             wrapper_implementation_offset: JS_HOST_OBJECT_WRAPPABLE_OFFSET,
             implementation_value_offset: field_offset,
-            main_world_wrapper_offset: libweb_rust::dom::bindings::MAIN_WORLD_WRAPPER_OFFSET,
+            main_world_wrapper_offset: direct_getters::MAIN_WORLD_WRAPPER_OFFSET,
             weak_impl_value_offset: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET,
-            implementation_value_is_compressed: false,
+            kind: DirectGetterKind::Pointer,
+            class: None,
         },
         Some("get"),
     );

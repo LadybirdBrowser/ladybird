@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function walk(parent) {
+        let sum = 0;
+        for (let child = parent.firstChild; child; child = child.nextSibling)
+            sum += child.nodeType;
+        return sum;
+    }
+
+    function nodeType(node) {
+        return node.nodeType;
+    }
+
+    function rejectsReceiver(receiver) {
+        try {
+            nodeType(receiver);
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+        return false;
+    }
+
+    test(() => {
+        const parent = document.createDocumentFragment();
+        const names = "a audio br button canvas div form h1 hr img input label li ol option p select span table ul".split(" ");
+        const children = names.map(name => document.createElement(name));
+        children.push(document.createTextNode("text"), document.createComment("comment"));
+        parent.append(...children);
+        const expected = names.length + Node.TEXT_NODE + Node.COMMENT_NODE;
+        let sum = 0;
+        for (let i = 0; i < 1000; ++i)
+            sum += walk(parent);
+        println(`mixed traversal: ${sum === 1000 * expected}`);
+
+        children[0].remove();
+        println(`after removing a node: ${walk(parent) === expected - 1}`);
+        Object.defineProperty(children[1], "nodeType", { value: 100, configurable: true });
+        println(`own data property: ${walk(parent) === expected + 98}`);
+        delete children[1].nodeType;
+        const prototype = Object.getPrototypeOf(children[1]);
+        Object.defineProperty(prototype, "nextSibling", { get() { return null; }, configurable: true });
+        println(`intervening getter: ${walk(parent) === 1}`);
+        delete prototype.nextSibling;
+        println(`after deleting the getter: ${walk(parent) === expected - 1}`);
+
+        const receivers = [document, document.doctype, parent, document.createAttribute("attr"), ...children];
+        for (let i = 0; i < 1000; ++i)
+            nodeType(receivers[i % receivers.length]);
+        println(`document, doctype, fragment, attribute: ${receivers.slice(0, 4).map(nodeType).join(", ")}`);
+        println(`ordinary object rejected: ${rejectsReceiver(Object.create(prototype))}`);
+        const event = new Event("test");
+        Object.setPrototypeOf(event, prototype);
+        println(`other platform object rejected: ${rejectsReceiver(event)}`);
+
+        const descriptor = Object.getOwnPropertyDescriptor(Node.prototype, "nodeType");
+        Object.defineProperty(Node.prototype, "nodeType", { ...descriptor, get() { return 42; } });
+        const replaced = nodeType(children[1]);
+        Object.defineProperty(Node.prototype, "nodeType", descriptor);
+        println(`replacing and restoring the getter: ${replaced}, ${nodeType(children[1])}`);
+    });
+</script>
