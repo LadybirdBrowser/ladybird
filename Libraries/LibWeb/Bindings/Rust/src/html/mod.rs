@@ -304,6 +304,8 @@ pub(crate) mod navigation_destination;
 #[cfg(not(test))]
 pub(crate) mod navigation_history_entry;
 #[cfg(not(test))]
+pub(crate) mod navigation_params;
+#[cfg(not(test))]
 pub(crate) mod navigation_precommit_controller;
 #[cfg(not(test))]
 pub(crate) mod navigation_transition;

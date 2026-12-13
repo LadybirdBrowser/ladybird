@@ -29,6 +29,8 @@ pub(crate) mod document;
 #[cfg(not(test))]
 pub(crate) mod document_fragment;
 #[cfg(not(test))]
+pub(crate) mod document_loading;
+#[cfg(not(test))]
 pub(crate) mod document_or_shadow_root;
 #[cfg(not(test))]
 pub(crate) mod document_type;

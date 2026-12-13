@@ -35,6 +35,12 @@ unsafe extern "C" {
     fn web_fetch_response_redirected(response: *mut c_void) -> bool;
     fn web_fetch_response_body(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_unsafe_body(response: *mut c_void) -> *mut c_void;
+    fn web_fetch_response_body_length(response: *mut c_void, out_length: *mut u64) -> bool;
+    fn web_fetch_response_body_source(
+        response: *mut c_void,
+        bytes: *mut c_void,
+        on_bytes: unsafe extern "C" fn(*mut c_void, ak::Span<'_, u8>),
+    ) -> bool;
     fn web_fetch_response_clone(settings_object: *mut c_void, response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_is_network_error(response: *mut c_void) -> bool;
     fn web_fetch_response_aborted(response: *mut c_void) -> bool;
@@ -183,6 +189,22 @@ impl CppResponseView {
         let body = unsafe { web_fetch_response_body(self.as_ptr()) };
         // SAFETY: A body that LibWeb returns is live.
         (!body.is_null()).then(|| unsafe { CppBody::from_raw(body) })
+    }
+
+    /// The length of the body of the response, which the body itself may not know.
+    /// https://fetch.spec.whatwg.org/#concept-body-total-bytes
+    pub(crate) fn body_length(&self) -> Option<u64> {
+        let mut length = 0;
+        // SAFETY: The response is live, and the length outlives the call.
+        unsafe { web_fetch_response_body_length(self.as_ptr(), &raw mut length) }.then_some(length)
+    }
+
+    /// The bytes that are the source of the body of the response, if it has one.
+    /// https://fetch.spec.whatwg.org/#concept-body-source
+    pub(crate) fn body_source(&self) -> Option<Vec<u8>> {
+        let mut bytes = Vec::new();
+        // SAFETY: The response is live, and the bytes outlive the call.
+        unsafe { web_fetch_response_body_source(self.as_ptr(), (&raw mut bytes).cast(), on_bytes) }.then_some(bytes)
     }
 
     /// The body of the response's unsafe response,

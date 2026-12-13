@@ -27,9 +27,6 @@ DOM::DocumentFragment* rust_xml_parse_fragment(DOM::Element& context, DOM::Docum
 
 Optional<Utf16String> XMLParser::parse_document(DOM::Document& document, StringView source, XMLScriptingSupport scripting_support, PreserveXMLComments preserve_comments)
 {
-    HTML::Parser::rust_html_update_the_current_document_readiness(document, HTML::DocumentReadyState::Loading);
-    document.set_source(Utf16String::from_utf8_with_replacement_character(source));
-
     size_t error = 0;
     if (rust_xml_parse_document(document, source.bytes(), scripting_support, preserve_comments == PreserveXMLComments::Yes, error))
         return {};

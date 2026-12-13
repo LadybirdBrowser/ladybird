@@ -31,18 +31,18 @@ use libgc_api::cell::type_info_of;
 use libtextcodec_rust::StreamingDecoder;
 use libweb_html_tokenizer::code_units::CodeUnits;
 
+use crate::dom::bindings;
+use crate::dom::hooks;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_ref::NodeRef;
 use crate::encoding_declaration_prescan::EncodingDeclarationPrescan;
 use crate::encoding_declaration_prescan::EncodingDeclarationScanResult;
-use crate::encoding_sniffing::DocumentFacts;
 use crate::encoding_sniffing::EncodingConfidence;
-use crate::encoding_sniffing::RustFfiEncodingSniffingInput;
 use crate::encoding_sniffing::SniffedEncoding;
-use crate::encoding_sniffing::non_empty;
 use crate::encoding_sniffing::sniff_encoding_after_prescan;
 use crate::encoding_sniffing::sniff_encoding_before_prescan;
+use crate::encoding_sniffing::with_document_facts;
 use crate::html::parser::EncodingConfidence as ParserEncodingConfidence;
 use crate::html::parser::HtmlParser;
 use crate::html::parser::create_parser_with_open_input_stream;
@@ -52,6 +52,7 @@ use crate::html::parser::set_document_source;
 use crate::main_thread_cell::CellHeader;
 use crate::main_thread_cell::MainThreadAllocator;
 use crate::stage::MainThread;
+use crate::stage::OnMainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -80,14 +81,6 @@ unsafe extern "C" {
         parser: &IncrementalDocumentParser,
         document: &NodeCell,
     );
-    /// Calls `on_facts` once with `context` and the facts, which it lends for the call.
-    fn web_html_incremental_document_parser_document_facts(
-        document: &NodeCell,
-        response: Response,
-        container_document: Option<&NodeCell>,
-        context: *mut c_void,
-        on_facts: unsafe extern "C" fn(context: *mut c_void, facts: &RustFfiEncodingSniffingInput<'_>),
-    );
     /// The bytes of the body that are available for sniffing, which live as long as the response.
     fn web_html_incremental_document_parser_sniff_bytes(response: Response, out_bytes: &mut ak::Span<'_, u8>);
     fn web_html_incremental_document_parser_process_link_headers(document: &NodeCell, response: Response);
@@ -109,6 +102,7 @@ pub struct IncrementalDocumentParser {
     document: NodeRef,
     /// The container document of the navigable that the document is loaded into.
     container_document: Option<NodeRef>,
+    transport_layer_charset: Option<String>,
     /// The response whose body is parsed, until the body ends.
     response: Cell<Option<Response>>,
     /// The HTML parser of the document, once there is one.
@@ -184,11 +178,13 @@ impl IncrementalDocumentParser {
         document: NodeRef,
         response: Response,
         container_document: Option<NodeRef>,
+        transport_layer_charset: Option<&str>,
     ) -> NonNull<Self> {
         let parser = Self {
             cell_header: CellHeader::new(),
             document,
             container_document,
+            transport_layer_charset: transport_layer_charset.map(String::from),
             response: Cell::new(Some(response)),
             parser: Cell::new(None),
             decoder: RefCell::new(None),
@@ -260,30 +256,6 @@ impl IncrementalDocumentParser {
         self.input_bytes.borrow().len() - self.decoded_byte_count.get()
     }
 
-    /// Runs `read` with what the encoding sniffing algorithm needs to know of the document and its response.
-    fn with_document_facts<R>(&self, read: impl Fn(&RustFfiEncodingSniffingInput<'_>) -> R) -> R {
-        type OnFacts<'a> = &'a mut dyn FnMut(&RustFfiEncodingSniffingInput<'_>);
-
-        unsafe extern "C" fn on_facts(context: *mut c_void, facts: &RustFfiEncodingSniffingInput<'_>) {
-            // SAFETY: C++ passes the callback below.
-            unsafe { (*context.cast::<OnFacts<'_>>())(facts) };
-        }
-
-        let mut result = None;
-        let mut callback: OnFacts<'_> = &mut |facts| result = Some(read(facts));
-        // SAFETY: The documents and the response are live, as is the callback for the call.
-        unsafe {
-            web_html_incremental_document_parser_document_facts(
-                self.document.cell(),
-                self.response(),
-                self.container_document.as_ref().map(NodeRef::cell),
-                (&raw mut callback).cast(),
-                on_facts,
-            );
-        }
-        result.expect("C++ calls back with the facts")
-    }
-
     /// Runs once the bytes for sniffing the encoding are available, or the body has ended before there are as many.
     fn initialize_parser(&self, main_thread: &mut MainThread<'_>, sniff_bytes: &[u8]) {
         // The parser exists while the prescan runs, so that aborting the document aborts it. Its encoding confidence
@@ -301,15 +273,15 @@ impl IncrementalDocumentParser {
                 encoding,
                 confidence: EncodingConfidence::Certain,
             });
-        } else if let Some(result) = self.with_document_facts(|facts| {
-            sniff_encoding_before_prescan(sniff_bytes, non_empty(facts.transport_layer_charset))
-        }) {
+        } else if let Some(result) =
+            sniff_encoding_before_prescan(sniff_bytes, self.transport_layer_charset.as_deref().map(str::as_bytes))
+        {
             self.set_encoding(result);
         } else {
             // The prescan can need bytes past the ones for sniffing, as far as the end of the head, so it reads them
             // as they arrive, and the parser gets them once it's done.
             *self.sniff_bytes.borrow_mut() = sniff_bytes.to_vec();
-            let scripting_enabled = self.with_document_facts(|facts| facts.scripting_enabled);
+            let scripting_enabled = !hooks::scripting_is_disabled(main_thread, self.document);
             *self.prescan.borrow_mut() = Some(EncodingDeclarationPrescan::new(scripting_enabled));
         }
 
@@ -337,14 +309,11 @@ impl IncrementalDocumentParser {
                 encoding,
                 confidence: EncodingConfidence::Tentative,
             },
-            EncodingDeclarationScanResult::NotFound => self.with_document_facts(|facts| {
-                let document = DocumentFacts {
-                    same_origin_container_document_encoding: non_empty(facts.same_origin_container_document_encoding),
-                    domain: non_empty(facts.domain),
-                    is_file_url: facts.is_file_url,
-                };
-                sniff_encoding_after_prescan(&self.sniff_bytes.borrow(), &document)
-            }),
+            EncodingDeclarationScanResult::NotFound => {
+                with_document_facts(self.document, self.container_document, |facts| {
+                    sniff_encoding_after_prescan(&self.sniff_bytes.borrow(), facts)
+                })
+            }
         };
         *self.prescan.borrow_mut() = None;
         *self.sniff_bytes.borrow_mut() = Vec::new();
@@ -714,18 +683,28 @@ impl IncrementalDocumentParser {
     }
 }
 
-/// Parses `document` from the body of `response` as the body arrives.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_incremental_document_parser_start(
+/// Parses `document` from the body of `response` as the body arrives. `container_document` is the container document of
+/// the navigable that the document is loaded into.
+///
+/// # Safety
+///
+/// `response` must be a live C++ Fetch::Infrastructure::ResponseView that has a body.
+pub unsafe fn start_incremental_document_parser(
+    cx: impl OnMainThread,
     document: &NodeCell,
     response: NonNull<c_void>,
     container_document: Option<&NodeCell>,
+    transport_layer_charset: Option<&str>,
 ) {
-    // SAFETY: The document is live, and this is called on the main thread.
-    let (mut main_thread, document) = unsafe { main_thread_and_node(document) };
-    // SAFETY: The container document is live.
-    let container_document = container_document.map(|document| unsafe { NodeRef::from_cell(document, &main_thread) });
-    let parser = IncrementalDocumentParser::create(&mut main_thread, document, response, container_document);
+    let (mut main_thread, document) = bindings::main_thread_and_node(cx, document);
+    let container_document = container_document.map(|document| bindings::main_thread_and_node(cx, document).1);
+    let parser = IncrementalDocumentParser::create(
+        &mut main_thread,
+        document,
+        response,
+        container_document,
+        transport_layer_charset,
+    );
     // SAFETY: The new parser is live, as the stack holds it.
     unsafe { parser.as_ref() }.start();
 }

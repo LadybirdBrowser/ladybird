@@ -103,12 +103,8 @@ extern "C" {
 bool rust_html_try_parse_document_fast(DOM::Document&, RustFfiHtmlUtf16View input);
 
 // Defined in Rust/src/html/parser.rs.
-// NB: Matches HtmlParserKind in Rust/src/html/parser.rs, which makes parsers of the other kinds itself.
-enum class HtmlParserKind : u8 {
-    WithInput,
-    WithOpenInputStream,
-};
-HTMLParser* rust_html_parser_create(DOM::Document&, HtmlParserKind, ParserScriptingMode, FlatPtr input, EncodingConfidence);
+HTMLParser* rust_html_parser_create(DOM::Document&, ParserScriptingMode, FlatPtr input, EncodingConfidence);
+HTMLParser* rust_html_parser_create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input);
 DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
 void rust_html_parser_set_sanitizer_configuration(HTMLParser const*, void* configuration);
 void rust_html_parser_run(HTMLParser const*);
@@ -123,18 +119,14 @@ enum class HtmlParserFlag : u8 {
     StreamingBodyIsExhausted,
 };
 bool rust_html_parser_flag(HTMLParser const*, HtmlParserFlag);
-void rust_html_parser_update_insertion_point(HTMLParser const*);
-void rust_html_parser_insert_input_at_insertion_point(HTMLParser const*, RustFfiHtmlUtf16View);
-void rust_html_parser_insert_eof(HTMLParser const*);
-void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HTMLParser const*);
 void rust_html_parser_set_allow_declarative_shadow_roots(HTMLParser const*, bool);
 }
 
 }
 
-static GC::Ref<HTMLParser> create_parser(DOM::Document& document, Parser::HtmlParserKind kind, ParserScriptingMode scripting_mode, Utf16String const& input, EncodingConfidence encoding_confidence)
+static GC::Ref<HTMLParser> create_parser(DOM::Document& document, ParserScriptingMode scripting_mode, Utf16String const& input, EncodingConfidence encoding_confidence)
 {
-    return *Parser::rust_html_parser_create(document, kind, scripting_mode, input.raw_identity(), encoding_confidence);
+    return *Parser::rust_html_parser_create(document, scripting_mode, input.raw_identity(), encoding_confidence);
 }
 
 void HTMLParser::run()
@@ -145,26 +137,6 @@ void HTMLParser::run()
 void HTMLParser::run_and_record_source()
 {
     Parser::rust_html_parser_run_and_record_source(this);
-}
-
-void HTMLParser::update_insertion_point()
-{
-    Parser::rust_html_parser_update_insertion_point(this);
-}
-
-void HTMLParser::insert_input_at_insertion_point(Utf16View input)
-{
-    Parser::rust_html_parser_insert_input_at_insertion_point(this, utf16_view_to_ffi(input));
-}
-
-void HTMLParser::insert_eof()
-{
-    Parser::rust_html_parser_insert_eof(this);
-}
-
-void HTMLParser::switch_the_tokenizer_to_the_plaintext_state()
-{
-    Parser::rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(this);
 }
 
 bool HTMLParser::streaming_body_is_exhausted() const
@@ -568,34 +540,21 @@ DOM::Document* web_html_parser_create_document_for_fragment_parsing(DOM::Documen
     return document.ptr();
 }
 
-GC::Ref<HTMLParser> HTMLParser::create_with_open_input_stream(DOM::Document& document, EncodingConfidence encoding_confidence)
+GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& document, ReadonlyBytes input)
 {
-    auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
-    return create_parser(document, Parser::HtmlParserKind::WithOpenInputStream, scripting_mode, {}, encoding_confidence);
-}
-
-GC::Ref<HTMLParser> HTMLParser::create_with_uncertain_encoding(DOM::Document& document, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type)
-{
-    auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
-
-    if (document.has_encoding())
-        return create_from_byte_string(document, input, scripting_mode, document.encoding().value().to_byte_string(), EncodingConfidence::Certain);
-
-    auto [encoding, confidence] = run_encoding_sniffing_algorithm(document, input, maybe_mime_type);
-    dbgln_if(HTML_PARSER_DEBUG, "The encoding sniffing algorithm returned encoding '{}'", encoding);
-    return create_from_byte_string(document, input, scripting_mode, encoding, confidence);
+    return *Parser::rust_html_parser_create_with_uncertain_encoding(document, input);
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_from_byte_string(DOM::Document& document, StringView input, ParserScriptingMode scripting_mode, StringView encoding, EncodingConfidence encoding_confidence)
 {
-    auto parser = create_parser(document, Parser::HtmlParserKind::WithInput, scripting_mode, decode_html_parser_input(input, encoding), encoding_confidence);
+    auto parser = create_parser(document, scripting_mode, decode_html_parser_input(input, encoding), encoding_confidence);
     set_document_encoding(document, encoding);
     return parser;
 }
 
 GC::Ref<HTMLParser> HTMLParser::create_for_decoded_string(DOM::Document& document, Utf16View input, ParserScriptingMode scripting_mode, Utf16View encoding)
 {
-    auto parser = create_parser(document, Parser::HtmlParserKind::WithInput, scripting_mode, Utf16String::from_utf16(input), EncodingConfidence::Irrelevant);
+    auto parser = create_parser(document, scripting_mode, Utf16String::from_utf16(input), EncodingConfidence::Irrelevant);
     set_document_encoding(document, encoding);
     return parser;
 }

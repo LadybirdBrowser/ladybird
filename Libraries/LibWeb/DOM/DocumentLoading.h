@@ -18,8 +18,8 @@ namespace Web {
 
 enum class XMLScriptingSupport : u8;
 
-StringView determine_xml_encoding(ReadonlyBytes, Optional<StringView> content_encoding);
-bool build_xml_document(DOM::Document& document, ByteBuffer const& data, Optional<StringView> content_encoding, XMLScriptingSupport);
+StringView determine_xml_encoding(ReadonlyBytes);
+bool build_xml_document(DOM::Document& document, ReadonlyBytes data, Optional<StringView> content_encoding, XMLScriptingSupport);
 GC::Ref<HTML::PendingDocument> load_document(GC::Ref<HTML::NavigationParams> navigation_params, HTML::DocumentLoadingAlgorithm algorithm, MimeSniff::MimeType const& type);
 bool can_load_document_with_type(MimeSniff::MimeType const&);
 

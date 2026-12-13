@@ -15,8 +15,8 @@ use ak::Utf16String;
 use encoding_rs::UTF_8;
 use libhttp_rust::http::{is_header_name, is_http_tab_or_space};
 use libjs_rust::api::{
-    ArrayBuffer, ArrayBufferShared, Gc, JSONObject, MarkedVec, Object, PrimitiveString, Realm, Trace, TypedArrayKind,
-    Utf16View, Value, Vm, create_typed_array_on_buffer,
+    ArrayBuffer, ArrayBufferShared, EmbedderCell, EmbedderClass, EmbedderValue, Gc, JSONObject, MarkedVec, Object,
+    PrimitiveString, Realm, Trace, TypedArrayKind, Utf16View, Value, Visitor, Vm, create_typed_array_on_buffer,
 };
 use liburl_rust::url::form_urlencoded;
 use libwebcommon_rust::mime_sniff::mime_type::MimeType;
@@ -119,7 +119,7 @@ pub(crate) fn consume_body(
 }
 
 /// The successSteps and the errorSteps of consuming a body, with what they capture.
-#[derive(Clone, Trace)]
+#[derive(Trace)]
 struct ConsumeBodySteps {
     promise: StoredPromise,
     #[gc(untraced)]
@@ -241,10 +241,41 @@ impl ConsumeBodySteps {
     }
 }
 
-/// The successSteps and the errorSteps of fully reading a body, which queue fetch tasks to run those of consuming it.
+impl ProcessBody for ConsumeBodySteps {
+    fn process_body(&self, vm: &Vm, bytes: Vec<u8>) {
+        self.success_steps(vm, bytes);
+    }
+
+    fn process_body_error(&self, vm: &Vm, error: Value) {
+        self.error_steps(vm, error);
+    }
+}
+
+/// The processBody and the processBodyError of https://fetch.spec.whatwg.org/#body-fully-read
+pub(crate) trait ProcessBody: Trace + 'static {
+    fn process_body(&self, vm: &Vm, bytes: Vec<u8>);
+    fn process_body_error(&self, vm: &Vm, error: Value);
+}
+
+struct ProcessBodyCell(Box<dyn ProcessBody>);
+
+// SAFETY: The algorithms are all this holds.
+unsafe impl Trace for ProcessBodyCell {
+    fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
+        self.0.trace(visitor);
+    }
+}
+
+static PROCESS_BODY_CLASS: EmbedderClass<ProcessBodyCell> = EmbedderClass::new("FetchProcessBody");
+
+impl EmbedderValue for ProcessBodyCell {
+    const CLASS: &'static EmbedderClass<Self> = &PROCESS_BODY_CLASS;
+}
+
+/// The successSteps and the errorSteps of fully reading a body, which queue fetch tasks to process it.
 #[derive(Trace)]
 pub(crate) struct FullyReadSteps {
-    steps: ConsumeBodySteps,
+    steps: Gc<EmbedderCell<ProcessBodyCell>>,
     /// The realm of the global object that is taskDestination.
     task_destination_realm: Gc<Realm>,
 }
@@ -266,9 +297,11 @@ impl FullyReadSteps {
         queue_a_fetch_task(
             vm,
             self.task_destination_realm.global_object(),
-            (self.steps.clone(), bytes),
+            (self.steps, bytes),
             |vm, (steps, bytes)| {
-                steps.success_steps(vm, core::mem::take(&mut *bytes.bytes.borrow_mut()));
+                steps
+                    .0
+                    .process_body(vm, core::mem::take(&mut *bytes.bytes.borrow_mut()));
             },
         );
     }
@@ -279,9 +312,9 @@ impl FullyReadSteps {
         queue_a_fetch_task(
             vm,
             self.task_destination_realm.global_object(),
-            (self.steps.clone(), error),
+            (self.steps, error),
             |vm, (steps, error)| {
-                steps.error_steps(vm, error);
+                steps.0.process_body_error(vm, error);
             },
         );
     }
@@ -300,18 +333,23 @@ fn queue_a_fetch_task<C: Trace + Clone + 'static>(
     queue_a_global_task(vm, task_destination, TaskSource::Networking, captures, steps);
 }
 
-/// https://fetch.spec.whatwg.org/#body-fully-read, given the successSteps and the errorSteps of consuming the body as
-/// processBody and processBodyError.
-fn fully_read(vm: &Vm, realm: Gc<Realm>, body: &CppBody, steps: ConsumeBodySteps, task_destination_realm: Gc<Realm>) {
+/// https://fetch.spec.whatwg.org/#body-fully-read
+pub(crate) fn fully_read(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    body: &CppBody,
+    steps: impl ProcessBody,
+    task_destination_realm: Gc<Realm>,
+) {
     with_temporary_execution_context_and_callbacks(realm, || {
         // 1. If taskDestination is null, then set taskDestination to the result of starting a new parallel queue.
-        // NB: Consuming a body gives a global object.
+        // NB: Every caller gives a global object.
         // 2. Let successSteps given a byte sequence bytes be to queue a fetch task to run processBody given bytes,
         //    with taskDestination.
         // 3. Let errorSteps optionally given an exception exception be to queue a fetch task to run processBodyError
         //    given exception, with taskDestination.
         let read_all_bytes_steps = FullyReadSteps {
-            steps,
+            steps: PROCESS_BODY_CLASS.allocate(vm, |_| ProcessBodyCell(Box::new(steps))),
             task_destination_realm,
         };
 

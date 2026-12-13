@@ -131,7 +131,7 @@ ScopedSVGImageDocument::~ScopedSVGImageDocument()
 
 NonnullRefPtr<SVGImageDecodePromise> decode_svg_image(GC::Ref<Page> host_page, URL::URL const& url, ReadonlyBytes data)
 {
-    auto encoding = determine_xml_encoding(data, {});
+    auto encoding = determine_xml_encoding(data);
     auto source = TextCodec::decode_to_utf8(data, *TextCodec::decoder_for(encoding), TextCodec::ErrorMode::Fatal);
     if (source.is_error())
         return SVGImageDecodePromise::rejected(source.release_error());

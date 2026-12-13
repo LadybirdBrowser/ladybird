@@ -283,6 +283,8 @@ ffi_entry!(crate::html::script::MainThreadFfiEntry);
 ffi_entry!(crate::html::fragment_fast_path::MainThreadFfiEntry);
 ffi_entry!(crate::html::parser::MainThreadFfiEntry);
 #[cfg(not(test))]
+ffi_entry!(crate::dom::document_loading::MainThreadFfiEntry);
+#[cfg(not(test))]
 ffi_entry!(crate::incremental_document_parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::xml_parser::MainThreadFfiEntry);
 ffi_entry!(crate::html::form::MainThreadFfiEntry);

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <LibGC/Cell.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
 #include <LibWeb/DOM/Document.h>
@@ -11,18 +12,18 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
-#include <LibWeb/HTML/Parser/HTMLEncodingDetection.h>
-#include <LibWeb/HTML/Parser/IncrementalDocumentParser.h>
-#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::HTML {
 
 using Fetch::Infrastructure::ResponseView;
 
+// Parses a document from the body of its response as the body arrives. Rust/src/incremental_document_parser.rs lays it
+// out and allocates it.
+class IncrementalDocumentParser final : public GC::ForeignCell { };
+
 extern "C" {
 
 // Defined in Rust/src/incremental_document_parser.rs.
-void rust_html_incremental_document_parser_start(DOM::Document&, ResponseView const&, DOM::Document* container_document);
 void rust_html_incremental_document_parser_process_sniff_bytes(IncrementalDocumentParser const&, ReadonlyBytes);
 void rust_html_incremental_document_parser_process_body_chunk(IncrementalDocumentParser const&, ReadonlyBytes);
 void rust_html_incremental_document_parser_process_end_of_body(IncrementalDocumentParser const&);
@@ -35,14 +36,8 @@ void web_html_incremental_document_parser_wait_for_sniff_bytes(IncrementalDocume
 void web_html_incremental_document_parser_start_incremental_read(IncrementalDocumentParser&, DOM::Document&, ResponseView const&);
 void web_html_incremental_document_parser_queue_task_to_feed_parser(IncrementalDocumentParser&, DOM::Document&);
 void web_html_incremental_document_parser_register_deferred_start(IncrementalDocumentParser&, DOM::Document&);
-void web_html_incremental_document_parser_document_facts(DOM::Document&, ResponseView const&, DOM::Document* container_document, void* context, void (*on_facts)(void* context, Parser::RustFfiEncodingSniffingInput const&));
 void web_html_incremental_document_parser_sniff_bytes(ResponseView const&, ReadonlyBytes& out_bytes);
 void web_html_incremental_document_parser_process_link_headers(DOM::Document&, ResponseView const&);
-}
-
-void IncrementalDocumentParser::start(DOM::Document& document, ResponseView const& response, GC::Ptr<DOM::Document> container_document)
-{
-    rust_html_incremental_document_parser_start(document, response, container_document.ptr());
 }
 
 void web_html_incremental_document_parser_wait_for_sniff_bytes(IncrementalDocumentParser& parser, DOM::Document& document, ResponseView const& response)
@@ -85,12 +80,6 @@ void web_html_incremental_document_parser_register_deferred_start(IncrementalDoc
     document.set_deferred_parser_start(GC::create_function(GC::Heap::the(), GC::captures(parser), [](IncrementalDocumentParser& parser) {
         rust_html_incremental_document_parser_run_deferred_start(parser);
     }));
-}
-
-void web_html_incremental_document_parser_document_facts(DOM::Document& document, ResponseView const& response, DOM::Document* container_document, void* context, void (*on_facts)(void* context, Parser::RustFfiEncodingSniffingInput const&))
-{
-    EncodingSniffingFacts facts { document, Fetch::Infrastructure::extract_mime_type(response.header_list()), container_document };
-    on_facts(context, facts.for_input({}));
 }
 
 void web_html_incremental_document_parser_sniff_bytes(ResponseView const& response, ReadonlyBytes& out_bytes)

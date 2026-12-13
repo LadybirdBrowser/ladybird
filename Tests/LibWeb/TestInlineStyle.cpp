@@ -88,7 +88,7 @@ TEST_CASE(replacing_custom_property_only_inline_blocks_updates_dependent_style)
     page->set_top_level_traversable(traversable);
     auto document = GC::Ref { *traversable->active_document() };
     if (!document->body())
-        MUST(document->populate_with_html_head_and_body());
+        document->populate_with_html_head_and_body();
     auto parent = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     auto child = MUST(Web::DOM::create_element(*document, "div"_utf16_fly_string, Web::Namespace::HTML));
     MUST(document->body()->append_child(parent));
@@ -121,7 +121,7 @@ TEST_CASE(content_blocking_policy_isolated_between_pages)
         page->set_top_level_traversable(traversable);
         auto& document = *traversable->active_document();
         if (!document.body())
-            MUST(document.populate_with_html_head_and_body());
+            document.populate_with_html_head_and_body();
         auto element = MUST(Web::DOM::create_element(document, "div"_utf16_fly_string, Web::Namespace::HTML));
         element->set_attribute_value(Web::HTML::AttributeNames::class_, "advertisement"_utf16);
         MUST(document.body()->append_child(element));
