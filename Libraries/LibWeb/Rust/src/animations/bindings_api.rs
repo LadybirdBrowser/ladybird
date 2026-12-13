@@ -16,8 +16,8 @@ use super::composite_order::composite_order;
 use super::easing::CompactEasing;
 use super::effect::{AnimationEffectCell, EffectHandle};
 use super::effect::{EffectTimingAtLocalTime, resolve_effect_timing};
+use super::ffi::element_tree_order;
 use super::ffi::{FfiScrollTimelineSource, SCROLLER_NEAREST, retained_view_inset};
-use super::ffi::{FfiTreeOrder, host_tree_order};
 use super::ffi::{invalidate, run_procedure, run_procedure_on};
 use super::keyframes::{KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
 use super::procedures::AnimationError;
@@ -29,10 +29,7 @@ use crate::css::style::effect_descriptions::easing_from_computed_timing_function
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
 
-pub use super::ffi::{
-    FfiHostEffect as HostEffect, HostEffectPerformer, element_node_document,
-    web_animation_compare_elements_in_tree_order,
-};
+pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer, element_node_document};
 pub use super::keyframes::CompositeOperationOrAuto;
 pub use crate::css::animation::FfiCompositeOperation as CompositeOperation;
 pub use libcompositing_rust::animation_timing::{AnimationPlayState, AnimationReplaceState};
@@ -482,9 +479,9 @@ impl EffectRecordRef {
 }
 
 /// https://www.w3.org/TR/web-animations-1/#animation-composite-order
-/// Sorts the animations in composite order, with `tree_order` comparing elements in tree order.
-pub fn sort_in_composite_order(animations: &mut [AnimationRecordRef], tree_order: FfiTreeOrder) {
-    let mut tree_order = host_tree_order(tree_order);
+/// Sorts the animations in composite order.
+pub fn sort_in_composite_order(animations: &mut [AnimationRecordRef]) {
+    let mut tree_order = element_tree_order();
     animations.sort_by(|a, b| {
         if std::ptr::eq(a.cell(), b.cell()) {
             return std::cmp::Ordering::Equal;
@@ -1279,14 +1276,12 @@ pub use super::pending_animation_events::{
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
 /// Takes the events of the pending animation event queue of a document, whose animations the host's
-/// `DocumentAnimations` `animations` are, in the order to dispatch them in, comparing elements in tree order with
-/// `tree_order`, each with the animation it is of.
+/// `DocumentAnimations` `animations` are, in the order to dispatch them in, each with the animation it is of.
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations, which nothing else reaches for the call.
 pub unsafe fn take_pending_animation_events_to_dispatch(
     animations: NonNull<c_void>,
-    tree_order: FfiTreeOrder,
 ) -> Vec<(AnimationRecordRef, PendingAnimationEvent)> {
     // SAFETY: Guaranteed by the caller.
     let animations = unsafe {
@@ -1297,7 +1292,7 @@ pub unsafe fn take_pending_animation_events_to_dispatch(
     // NB: Steps 4 to 6 take and sort the events.
     animations
         .pending_events
-        .take_events_to_dispatch(&mut host_tree_order(tree_order))
+        .take_events_to_dispatch(&mut element_tree_order())
         .into_iter()
         .map(|event| (AnimationRecordRef::from_handle(event.animation), event.event))
         .collect()

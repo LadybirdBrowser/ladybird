@@ -12,9 +12,7 @@ use core::ptr::NonNull;
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object};
 use libweb_rust::AnimationRecordRef;
-use libweb_rust::web_animations::{
-    element_node_document, sort_in_composite_order, web_animation_compare_elements_in_tree_order,
-};
+use libweb_rust::web_animations::{element_node_document, sort_in_composite_order};
 
 use super::animation::{
     AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, perform_host_effect,
@@ -210,7 +208,7 @@ pub(super) fn sorted_relevant_animations<'vm>(
     }
     relevant_animations.retain(AnimationRecordRef::is_exposed_relevant);
 
-    sort_in_composite_order(&mut relevant_animations, web_animation_compare_elements_in_tree_order);
+    sort_in_composite_order(&mut relevant_animations);
 
     let vm = cx.vm();
     let animations = MarkedVec::new(vm);

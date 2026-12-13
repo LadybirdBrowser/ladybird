@@ -170,9 +170,6 @@ HTML::EnvironmentSettingsObject& relevant_settings_object_of(AnimationRef const&
 // none has nothing to settle them for or to dispatch them at. Bindings/Rust/src/animations calls it too.
 extern "C" void web_animation_perform_host_effect(RustFFI::FfiHostEffect const*);
 
-// Compares two DOM::Elements in tree order, as the composite order of their animations does.
-i32 compare_elements_in_tree_order_for_composite_order(void* first, void* second);
-
 // A view of the record of a timeline associated with a document, which the document keeps alive for as long as it
 // lives.
 class TimelineView {

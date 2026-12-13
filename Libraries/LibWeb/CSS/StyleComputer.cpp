@@ -1102,7 +1102,6 @@ RefPtr<ComputedStyleWorkingSet> StyleComputer::start_needed_transitions(Layout::
         .target_node = element.style_node_id().value(),
         .target_pseudo_kind = pseudo_element_to_ffi(pseudo_element),
         .element_box_slot = Layout::Node::slot_id(abstract_element.unsafe_layout_node(read)).index,
-        .tree_order = Animations::compare_elements_in_tree_order_for_composite_order,
     };
     // NB: Starting and discarding transitions settles their promises in the document's realm.
     GC::RootVector<Animations::AnimationRef> animations;
