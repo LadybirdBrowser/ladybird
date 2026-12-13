@@ -3111,15 +3111,18 @@ impl Generator<'_> {
         self.release_temporaries_from(dst.index() + 1);
         // NB: The value of a comparison is what the expression gives if it short-circuits.
         self.context.stream.last_comparison = None;
+        self.jump_if_short_circuited(operator, dst, end_label);
+        self.context.stream.controls.push(Control::Logical {
+            dst,
+            end_label,
+            first_temporary,
+        });
+    }
+
+    fn jump_if_short_circuited(&mut self, operator: LogicalOp, dst: Operand, end_label: Label) {
         match operator {
             LogicalOp::And => self.jump_unless(dst, end_label),
-            LogicalOp::Or => {
-                self.reference_label(end_label);
-                self.put_conditional(op::JumpTrue {
-                    condition: dst,
-                    target: end_label,
-                });
-            }
+            LogicalOp::Or => self.jump_if(dst, end_label),
             LogicalOp::NullishCoalescing => {
                 let next = self.new_label();
                 self.reference_label(end_label);
@@ -3132,11 +3135,6 @@ impl Generator<'_> {
                 self.bind_label(next);
             }
         }
-        self.context.stream.controls.push(Control::Logical {
-            dst,
-            end_label,
-            first_temporary,
-        });
     }
 
     fn pop_logical(&mut self) -> (Operand, Label, u32) {
@@ -3473,30 +3471,12 @@ impl Generator<'_> {
 
     /// The old value of the target of `&&=`, `||=` or `??=` is on top of the stack, and the value that may replace it comes
     /// next.
-    pub(super) fn logical_assignment_after_read(&mut self, operator: crate::ast::LogicalOp) {
-        use crate::ast::LogicalOp;
+    pub(super) fn logical_assignment_after_read(&mut self, operator: LogicalOp) {
         let (old_value, _) = self.pop_operand();
         self.copy_locals_on_stack();
-        let dst = self.temporary();
-        let stream = &mut self.context.stream;
-        stream.floor = stream.next_temporary;
-        self.emit_mov(dst, old_value);
+        let dst = self.copy_to_kept_temporary(old_value);
         let end_label = self.new_label();
-        match operator {
-            LogicalOp::And => self.jump_unless(dst, end_label),
-            LogicalOp::Or => self.jump_if(dst, end_label),
-            LogicalOp::NullishCoalescing => {
-                let next = self.new_label();
-                self.reference_label(end_label);
-                self.reference_label(next);
-                self.put(op::JumpNullish {
-                    condition: dst,
-                    true_target: next,
-                    false_target: end_label,
-                });
-                self.bind_label(next);
-            }
-        }
+        self.jump_if_short_circuited(operator, dst, end_label);
         self.context
             .stream
             .controls
