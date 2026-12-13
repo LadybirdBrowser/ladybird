@@ -1,0 +1,38 @@
+In the Chrome navigator compatibility mode, Ladybird gives each window a
+chrome object whose shape matches Chromium 148’s, as measured in that
+build on Linux: an own data property of the window that’s writable and
+enumerable but not configurable, holding an ordinary object with the
+keys loadTimes, csi, and app, in that order. A test page run in both
+browsers gives identical output, line for line.
+
+Chrome’s loadtimes_bindings.cc, in chrome/renderer, builds loadTimes()
+and csi() from the frame’s WebPerformanceTimings and the document
+loader’s navigation type. Ladybird takes the same values from the
+document’s navigation timing: requestTime and startLoadTime from
+navigationStart, in seconds; commitLoadTime from responseStart;
+finishDocumentLoadTime from domContentLoadedEventEnd; finishLoadTime
+from loadEventEnd; and csi()’s onloadT from domContentLoadedEventEnd, as
+Chrome’s is. The csi() tran values (6 for back-forward, 16 for a reload,
+15 otherwise) and the navigationType strings match Chrome’s. But Chrome
+also tells a clicked link and a submitted form apart (tran 0, and
+LinkClicked or FormSubmitted), and our navigation timing doesn’t record
+that, so those report as other navigations. And firstPaintTime stays 0
+until we can report the first paint.
+
+chrome.app matches what Chrome gives a page that’s no installed app:
+getDetails() returns null, getIsInstalled() false, and runningState()
+“cannot_run”. installState() returns at once, and calls its callback
+with “not_installed” from a task of its own, after the page’s microtasks
+have run; an exception the callback throws goes to the console, with no
+error event, as Chrome’s does. The InstallState and RunningState objects
+hold the strings that scripts compare those results against.
+
+Each chrome.app method throws a TypeError for an argument it doesn’t
+take, as Chrome 159’s does: getDetails(), getIsInstalled(), and
+runningState() take none, so even an undefined argument throws. And
+installState() takes at most one, a function, undefined, or null. The
+message is Chrome’s own, word for word (“Error in invocation of
+app.getDetails(): ”), since a page can read and compare it.
+
+Gecko and WebKit expose no chrome object to pages, and Ladybird defines
+none in its Gecko and WebKit compatibility modes either.
