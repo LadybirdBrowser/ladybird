@@ -199,21 +199,23 @@
         });
     }
 
-    // The listeners of an event whose filters the Hub keeps, each by an ID that this page gives it. The Hub sends the
-    // event with the IDs of the listeners that see it, which are found in listenersById.
+    // An event whose listeners the Hub keeps with their filters, each by an ID that this page gives it. The Hub sends
+    // the event with the IDs of the listeners that see it, which are found in listenersById. argumentsOf() checks the
+    // filter and the options that addListener() takes, and gives the arguments of the request to the Hub for the ID.
     let nextHubListenerId = 1;
-    function makeHubListeners(namespaceName, eventName, listenersById) {
+    function makeHubEvent(namespaceName, eventName, listenersById, argumentsOf) {
         const ids = new MapConstructor();
         return {
-            // The arguments of the request to the Hub are those that argumentsOf() gives for the ID of the listener.
-            add(listener, argumentsOf) {
+            addListener(listener, filter, options) {
+                if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
+                const argumentsOfId = argumentsOf(filter, options);
                 if (call(MapPrototypeHas, ids, listener)) return;
                 const id = nextHubListenerId++;
                 // NB: The arguments are serialized once, before the listener counts as added, as serializing them runs
                 //     code of the extension, which may remove the listener again.
                 let argumentsJSON;
                 try {
-                    argumentsJSON = serialize(argumentsOf(id));
+                    argumentsJSON = serialize(argumentsOfId(id));
                 } catch (error) {
                     call(consoleError, console, `${namespaceName}.${eventName}.addListener(): ${errorMessage(error)}`);
                     return;
@@ -239,18 +241,18 @@
                     }
                 );
             },
-            remove(listener) {
+            removeListener(listener) {
                 const id = call(MapPrototypeGet, ids, listener);
                 if (id === undefined) return;
                 call(MapPrototypeDelete, ids, listener);
                 call(MapPrototypeDelete, listenersById, id);
                 call(PromisePrototypeThen, request(namespaceName, "removeListener", [id]), undefined, () => {});
             },
-            has(listener) {
+            hasListener(listener) {
                 return call(MapPrototypeHas, ids, listener);
             },
-            size() {
-                return call(MapPrototypeGetSize, ids);
+            hasListeners() {
+                return call(MapPrototypeGetSize, ids) > 0;
             },
         };
     }
@@ -261,30 +263,17 @@
     const webRequestListeners = new MapConstructor();
 
     function makeWebRequestEvent(eventName) {
-        const listeners = makeHubListeners("webRequest", eventName, webRequestListeners);
-        return {
-            addListener(listener, filter, extraInfoSpec) {
-                if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
-                if (filter === null || typeof filter !== "object")
-                    throw new TypeErrorConstructor("The filter must be an object");
-                // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
-                //     browsers check them all at once.
-                if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
-                if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
-                    throw new TypeErrorConstructor("The options of the listener must be a list");
-                const options = extraInfoSpec === undefined ? null : extraInfoSpec;
-                listeners.add(listener, id => [eventName, id, filter, options]);
-            },
-            removeListener(listener) {
-                listeners.remove(listener);
-            },
-            hasListener(listener) {
-                return listeners.has(listener);
-            },
-            hasListeners() {
-                return listeners.size() > 0;
-            },
-        };
+        return makeHubEvent("webRequest", eventName, webRequestListeners, (filter, extraInfoSpec) => {
+            if (filter === null || typeof filter !== "object")
+                throw new TypeErrorConstructor("The filter must be an object");
+            // NB: The Hub checks the filter and the options. What it can check here, it does at once, as other
+            //     browsers check them all at once.
+            if (!ArrayIsArray(filter.urls)) throw new TypeErrorConstructor("The filter must have a list of URLs");
+            if (extraInfoSpec !== undefined && extraInfoSpec !== null && !ArrayIsArray(extraInfoSpec))
+                throw new TypeErrorConstructor("The options of the listener must be a list");
+            const options = extraInfoSpec === undefined ? null : extraInfoSpec;
+            return id => [eventName, id, filter, options];
+        });
     }
 
     const webRequestEventNames = [
@@ -319,25 +308,12 @@
     const webNavigationListeners = new MapConstructor();
 
     function makeWebNavigationEvent(eventName) {
-        const listeners = makeHubListeners("webNavigation", eventName, webNavigationListeners);
-        return {
-            addListener(listener, filter) {
-                if (typeof listener !== "function") throw new TypeErrorConstructor("The listener must be a function");
-                if (filter !== undefined && (filter === null || typeof filter !== "object"))
-                    throw new TypeErrorConstructor("The filter must be an object");
-                const urlFilter = filter === undefined ? null : filter;
-                listeners.add(listener, id => [eventName, id, urlFilter]);
-            },
-            removeListener(listener) {
-                listeners.remove(listener);
-            },
-            hasListener(listener) {
-                return listeners.has(listener);
-            },
-            hasListeners() {
-                return listeners.size() > 0;
-            },
-        };
+        return makeHubEvent("webNavigation", eventName, webNavigationListeners, filter => {
+            if (filter !== undefined && (filter === null || typeof filter !== "object"))
+                throw new TypeErrorConstructor("The filter must be an object");
+            const urlFilter = filter === undefined ? null : filter;
+            return id => [eventName, id, urlFilter];
+        });
     }
 
     // NB: The browser and chrome namespaces share the events, as they do those of webRequest, so that a listener is
@@ -938,18 +914,27 @@
         return [args[0] ?? null, args[1] ?? null];
     }
 
+    // The arguments of a function that takes one, which the Hub reads as null if it is left out.
+    function firstArgument(args) {
+        return [args[0] ?? null];
+    }
+
+    // What a function that resolves with nothing resolves with, whatever the Hub answers.
+    function nothing() {
+        return undefined;
+    }
+
     // The Hub answers null for nothing, which these functions resolve with as undefined.
     function undefinedForNull(result) {
         return result === null ? undefined : result;
     }
 
     function buildAlarms(takesCallbacks) {
-        const nameArgument = args => [args[0] ?? null];
         return {
             create: asyncFunction("alarms", "create", takesCallbacks, normalizeAlarmCreateArguments, undefinedForNull),
-            get: asyncFunction("alarms", "get", takesCallbacks, nameArgument, undefinedForNull),
+            get: asyncFunction("alarms", "get", takesCallbacks, firstArgument, undefinedForNull),
             getAll: asyncFunction("alarms", "getAll", takesCallbacks, () => []),
-            clear: asyncFunction("alarms", "clear", takesCallbacks, nameArgument),
+            clear: asyncFunction("alarms", "clear", takesCallbacks, firstArgument),
             clearAll: asyncFunction("alarms", "clearAll", takesCallbacks, () => []),
             onAlarm: onAlarm.event,
         };
@@ -993,7 +978,7 @@
     function buildContentScripts(takesCallbacks) {
         return {
             register: promiseFunction(takesCallbacks, args => {
-                const id = request("contentScripts", "register", [args[0] ?? null]);
+                const id = request("contentScripts", "register", firstArgument(args));
                 return call(PromisePrototypeThen, id, id => {
                     let isUnregistered = false;
                     return {
@@ -1015,8 +1000,6 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting(takesCallbacks) {
-        const detailsArgument = args => [args[0] ?? null];
-        const nothing = () => undefined;
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
                 const details = new PromiseConstructor(resolve => resolve(scriptInjectionDetails(args[0])));
@@ -1025,33 +1008,33 @@
                 );
                 return call(PromisePrototypeThen, results, scriptingResults);
             }),
-            insertCSS: asyncFunction("scripting", "insertCSS", takesCallbacks, detailsArgument, nothing),
-            removeCSS: asyncFunction("scripting", "removeCSS", takesCallbacks, detailsArgument, nothing),
+            insertCSS: asyncFunction("scripting", "insertCSS", takesCallbacks, firstArgument, nothing),
+            removeCSS: asyncFunction("scripting", "removeCSS", takesCallbacks, firstArgument, nothing),
             registerContentScripts: asyncFunction(
                 "scripting",
                 "registerContentScripts",
                 takesCallbacks,
-                detailsArgument,
+                firstArgument,
                 nothing
             ),
             getRegisteredContentScripts: asyncFunction(
                 "scripting",
                 "getRegisteredContentScripts",
                 takesCallbacks,
-                detailsArgument
+                firstArgument
             ),
             updateContentScripts: asyncFunction(
                 "scripting",
                 "updateContentScripts",
                 takesCallbacks,
-                detailsArgument,
+                firstArgument,
                 nothing
             ),
             unregisterContentScripts: asyncFunction(
                 "scripting",
                 "unregisterContentScripts",
                 takesCallbacks,
-                detailsArgument,
+                firstArgument,
                 nothing
             ),
         };
@@ -1101,7 +1084,7 @@
                     normalizeStorageKeysArguments
                 ),
                 set: asyncFunction(namespaceName, "set", takesCallbacks, normalizeStorageSetArguments),
-                remove: asyncFunction(namespaceName, "remove", takesCallbacks, args => [args[0]]),
+                remove: asyncFunction(namespaceName, "remove", takesCallbacks, firstArgument),
                 clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),
                 // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
                 // NB: The Hub keeps the level, and refuses the calls of content scripts to an area that is not open to
@@ -1117,7 +1100,7 @@
                             throw new TypeErrorConstructor(`${level} is not an access level`);
                         return [{ accessLevel: level }];
                     },
-                    () => undefined
+                    nothing
                 ),
                 onChanged: call(MapPrototypeGet, onStorageAreaChanged, areaName).event,
             };
@@ -1194,7 +1177,6 @@
     // permission or the key of the manifest that it needs.
     function addStubs(api, takesCallbacks) {
         const manifest = bootstrap.manifest;
-        const nothing = () => undefined;
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
         // NB: A stub, for an extension of Manifest V2 whose toolbar button is its browser_action, and that has a
@@ -1553,12 +1535,12 @@
         };
         const tabs = {
             TAB_ID_NONE: -1,
-            query: asyncFunction("tabs", "query", takesCallbacks, args => [args[0] ?? null]),
-            get: asyncFunction("tabs", "get", takesCallbacks, args => [args[0] ?? null]),
+            query: asyncFunction("tabs", "query", takesCallbacks, firstArgument),
+            get: asyncFunction("tabs", "get", takesCallbacks, firstArgument),
             getCurrent: asyncFunction("tabs", "getCurrent", takesCallbacks, () => []),
-            create: asyncFunction("tabs", "create", takesCallbacks, args => [args[0] ?? null]),
+            create: asyncFunction("tabs", "create", takesCallbacks, firstArgument),
             update: asyncFunction("tabs", "update", takesCallbacks, normalizeTabArguments),
-            remove: asyncFunction("tabs", "remove", takesCallbacks, args => [args[0] ?? null]),
+            remove: asyncFunction("tabs", "remove", takesCallbacks, firstArgument),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: connectToTab,
@@ -1589,12 +1571,11 @@
         api.tabs = tabs;
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
-        const permissionsArgument = args => [args[0] ?? null];
         api.permissions = {
-            contains: asyncFunction("permissions", "contains", takesCallbacks, permissionsArgument),
+            contains: asyncFunction("permissions", "contains", takesCallbacks, firstArgument),
             getAll: asyncFunction("permissions", "getAll", takesCallbacks, () => []),
-            request: asyncFunction("permissions", "request", takesCallbacks, permissionsArgument),
-            remove: asyncFunction("permissions", "remove", takesCallbacks, permissionsArgument),
+            request: asyncFunction("permissions", "request", takesCallbacks, firstArgument),
+            remove: asyncFunction("permissions", "remove", takesCallbacks, firstArgument),
             onAdded: makeEvent().event,
             onRemoved: makeEvent().event,
         };
@@ -1608,9 +1589,9 @@
         if (bootstrap.webNavigation === true) {
             const webNavigation = {
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
-                getFrame: asyncFunction("webNavigation", "getFrame", takesCallbacks, args => [args[0]]),
+                getFrame: asyncFunction("webNavigation", "getFrame", takesCallbacks, firstArgument),
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
-                getAllFrames: asyncFunction("webNavigation", "getAllFrames", takesCallbacks, args => [args[0]]),
+                getAllFrames: asyncFunction("webNavigation", "getAllFrames", takesCallbacks, firstArgument),
             };
             for (let i = 0; i < webNavigationEventNames.length; ++i)
                 webNavigation[webNavigationEventNames[i]] = webNavigationEvents[webNavigationEventNames[i]];
@@ -1625,7 +1606,7 @@
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/handlerBehaviorChanged
                 // NB: No memory cache serves a response to a request that a listener may see, and no cache keeps what a
                 //     listener changed, so there is nothing to flush.
-                handlerBehaviorChanged: stubFunction(takesCallbacks, () => undefined),
+                handlerBehaviorChanged: stubFunction(takesCallbacks, nothing),
                 MAX_HANDLER_BEHAVIOR_CHANGED_CALLS_PER_10_MINUTES: 20,
                 ResourceType: ObjectFreeze(resourceTypes),
             };
@@ -1746,10 +1727,8 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
     // The API of the extension's toolbar button, whose state the Hub keeps.
     function buildAction(namespaceName, takesCallbacks) {
-        const firstArgument = args => [args[0] ?? null];
         const getter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument);
         // NB: A setter resolves with nothing.
-        const nothing = () => undefined;
         const setter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument, nothing);
         const action = {
             getTitle: getter("getTitle"),
