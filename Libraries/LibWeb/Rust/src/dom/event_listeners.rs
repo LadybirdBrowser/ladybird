@@ -611,6 +611,12 @@ pub(super) fn contains_matching_event_listener(
     })
 }
 
+/// Whether the event listener list of `target` holds a listener whose type is one of `types`.
+pub(crate) fn has_event_listener_of_type_in(target: EventTargetRef, types: &[&str]) -> bool {
+    listener_list(&target)
+        .is_some_and(|list| (0..list.len()).any(|index| is_one_of(&listener_type(list.get(index).fields()), types)))
+}
+
 /// The default passive value given the event type that is the interned string whose raw word is `type_raw` and
 /// `target`, for a listener added through the bindings.
 /// https://dom.spec.whatwg.org/#default-passive-value

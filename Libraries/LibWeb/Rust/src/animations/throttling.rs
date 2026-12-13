@@ -14,6 +14,8 @@ use super::host_timing::FfiAnimationKind;
 use super::rendering_trace::note_rendering_trace_event;
 use super::timing::{self, AnimationEffectPhase, AnimationPlayState};
 use crate::css::property_metadata::property_id;
+use crate::dom::event_listeners::has_event_listener_of_type_in;
+use crate::dom::node_ref::NodeRef;
 use std::cell::OnceCell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
@@ -35,15 +37,6 @@ pub const TARGET_FACT_INSIDE_BOXLESS_CONTAINER: u32 = 1 << 4;
 pub const TARGET_FACT_UNSEEN_IN_DISPLAY_NONE_SUBTREE: u32 = 1 << 5;
 /// The element has a box with hidden visibility, and nothing in its box's subtree is visible.
 pub const TARGET_FACT_HIDDEN_WITHOUT_VISIBLE_DESCENDANT: u32 = 1 << 6;
-/// A listener on the element, the nodes its events bubble to or its window hears a CSS animation event that needs
-/// a tick.
-pub const TARGET_FACT_HEARS_CSS_ANIMATION_EVENTS: u32 = 1 << 7;
-/// The same, for the iteration events alone.
-pub const TARGET_FACT_HEARS_CSS_ANIMATION_ITERATION_EVENTS: u32 = 1 << 8;
-/// A listener on the element, an SVG animation element, hears its beginEvent, endEvent or repeatEvent.
-pub const TARGET_FACT_HEARS_TIME_EVENTS: u32 = 1 << 9;
-/// The same, for its repeatEvent alone.
-pub const TARGET_FACT_HEARS_REPEAT_EVENT: u32 = 1 << 10;
 /// What the host found whether a frame can skip a style update from, for the key it answers.
 pub const TARGET_FACT_SKIP_KEY: u32 = 1 << 11;
 /// The node document of the element has its layout up to date, and the element has a box that an ancestor box with
@@ -324,13 +317,15 @@ fn css_animation_events_are_heard(
     if let Some(animation) = animation
         && kind == Some(FfiAnimationKind::Smil)
     {
-        let animation_element = super::ffi::smil_animation_element(animation);
-        let fact = if only_iteration_events {
-            TARGET_FACT_HEARS_REPEAT_EVENT
+        // SAFETY: The animation keeps its animation element alive.
+        let animation_element =
+            unsafe { NodeRef::from_cell_unchecked(super::ffi::smil_animation_element(animation).cast()) };
+        let types: &[&str] = if only_iteration_events {
+            &["repeatEvent"]
         } else {
-            TARGET_FACT_HEARS_TIME_EVENTS
+            &["beginEvent", "endEvent", "repeatEvent"]
         };
-        return target_fact_holds(animation_element, fact);
+        return has_event_listener_of_type_in(animation_element.into(), types);
     }
 
     // Script animations do not dispatch CSS animation events, even when an ancestor listens for them.
@@ -339,12 +334,33 @@ fn css_animation_events_are_heard(
     }
 
     let target = target.expect("an effect whose events are heard has a target");
-    let fact = if only_iteration_events {
-        TARGET_FACT_HEARS_CSS_ANIMATION_ITERATION_EVENTS
+    let types: &[&str] = if only_iteration_events {
+        &["animationiteration", "webkitAnimationIteration"]
     } else {
-        TARGET_FACT_HEARS_CSS_ANIMATION_EVENTS
+        &[
+            "animationcancel",
+            "animationiteration",
+            "animationstart",
+            "webkitAnimationIteration",
+            "webkitAnimationStart",
+        ]
     };
-    target_fact_holds(target, fact)
+    // SAFETY: The effect keeps its target alive.
+    event_is_heard_at(unsafe { NodeRef::from_cell_unchecked(target.cast()) }, types)
+}
+
+/// Whether a listener on `target`, the nodes its events bubble to or its window hears an event of one of `types`.
+fn event_is_heard_at(target: NodeRef, types: &[&str]) -> bool {
+    let mut node = Some(target);
+    while let Some(current) = node {
+        if has_event_listener_of_type_in(current.into(), types) {
+            return true;
+        }
+        node = current.assigned_slot().or_else(|| current.parent_or_shadow_host());
+    }
+    target
+        .window()
+        .is_some_and(|window| has_event_listener_of_type_in(window, types))
 }
 
 #[cfg(test)]

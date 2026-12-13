@@ -22,10 +22,7 @@
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/EventTarget.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/EventNames.h>
-#include <LibWeb/HTML/HTMLSlotElement.h>
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -185,22 +182,6 @@ static bool target_overflow_stays_in_transparent_subtree(DOM::Element const& tar
     return false;
 }
 
-// Whether a listener on `target`, the nodes its events bubble to or its window hears an event `hears` names.
-template<typename Hears>
-static bool event_is_heard_at(DOM::Element& target, Hears const& hears)
-{
-    for (auto* node = static_cast<DOM::Node*>(&target); node;) {
-        if (hears(*node))
-            return true;
-        if (auto assigned_slot = DOM::assigned_slot_for_node(*node))
-            node = assigned_slot.ptr();
-        else
-            node = node->parent_or_shadow_host();
-    }
-    auto window = target.document().window();
-    return window && hears(*window);
-}
-
 static bool target_fact_holds(DOM::Element& target, u32 fact)
 {
     switch (fact) {
@@ -247,25 +228,6 @@ static bool target_fact_holds(DOM::Element& target, u32 fact)
         auto const* transparent_ancestor = transparent_ancestor_hiding_target(target, read);
         return transparent_ancestor && target_overflow_stays_in_transparent_subtree(target, *transparent_ancestor, read);
     }
-    case RustFFI::TARGET_FACT_HEARS_CSS_ANIMATION_EVENTS:
-        return event_is_heard_at(target, [](DOM::EventTarget const& event_target) {
-            return event_target.has_event_listener(HTML::EventNames::animationcancel)
-                || event_target.has_event_listener(HTML::EventNames::animationiteration)
-                || event_target.has_event_listener(HTML::EventNames::animationstart)
-                || event_target.has_event_listener(HTML::EventNames::webkitAnimationIteration)
-                || event_target.has_event_listener(HTML::EventNames::webkitAnimationStart);
-        });
-    case RustFFI::TARGET_FACT_HEARS_CSS_ANIMATION_ITERATION_EVENTS:
-        return event_is_heard_at(target, [](DOM::EventTarget const& event_target) {
-            return event_target.has_event_listener(HTML::EventNames::animationiteration)
-                || event_target.has_event_listener(HTML::EventNames::webkitAnimationIteration);
-        });
-    case RustFFI::TARGET_FACT_HEARS_TIME_EVENTS:
-        return target.has_event_listener(HTML::EventNames::beginEvent)
-            || target.has_event_listener(HTML::EventNames::endEvent)
-            || target.has_event_listener(HTML::EventNames::repeatEvent);
-    case RustFFI::TARGET_FACT_HEARS_REPEAT_EVENT:
-        return target.has_event_listener(HTML::EventNames::repeatEvent);
     }
     VERIFY_NOT_REACHED();
 }
