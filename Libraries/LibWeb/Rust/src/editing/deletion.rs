@@ -7,7 +7,9 @@
 //! Deleting the selection, and keeping the white-space style of the content that it joins into another block.
 //! https://w3c.github.io/editing/docs/execCommand/#delete-the-selection
 
+use core::iter::successors;
 use core::ops::ControlFlow;
+use core::ptr::NonNull;
 
 use ak::Utf16StringUnits;
 
@@ -18,19 +20,19 @@ use crate::dom::hooks;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
-use crate::dom::range::{RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
+use crate::dom::range::{RangeCell, RelativeBoundaryPointPosition, StartOrEnd, position_of_boundary_point};
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
-use crate::dom::strings::units_equal_ascii;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, NodeOrName, active_range, block_extend_a_range, block_node_of_node,
-    canonicalize_whitespace, child_at_index, create_html_element, editing_ignores_content, first_equivalent_point,
-    has_anchor_ancestor, has_visible_children, index_of, is_allowed_child_of_node, is_block_node, is_br,
-    is_collapsed_block_prop, is_img, is_in_same_editing_host, is_inline_node, is_invisible_node, is_li, is_li_dt_or_dd,
-    is_non_list_single_line_container, is_text, last_equivalent_point, length_of, local_name,
+    canonicalize_whitespace, child_at_index, child_before_offset, create_html_element, editing_ignores_content,
+    first_equivalent_point, has_anchor_ancestor, has_local_name, has_visible_children, index_of,
+    is_allowed_child_of_node, is_anchor, is_at_start_of_line, is_block_node, is_br, is_collapsed_block_prop,
+    is_html_element, is_img, is_in_same_editing_host, is_inline_node, is_invisible_node, is_li, is_li_dt_or_dd,
+    is_non_list_single_line_container, is_one_of, is_text, last_equivalent_point, length_of,
     move_node_preserving_ranges, next_in_pre_order, normalize_sublists_in_node, previous_in_pre_order,
     property_in_style_attribute, rebalance_whitespace_in_text_node, remove_collapsed_spaces_in_text_node,
     remove_collapsed_spaces_in_text_node_at, remove_extraneous_line_breaks_at_the_end_of_node,
-    remove_node_preserving_its_descendants, resolved_keyword, split_the_parent_of_nodes, text_preserves_spaces,
+    remove_node_preserving_its_descendants, resolved_keyword, split_the_parent_of_nodes, string, text_preserves_spaces,
     unwrap_node_preserving_ranges,
 };
 use crate::editing::command_values::{Command, is_indentation_element};
@@ -133,21 +135,17 @@ fn isolate_first_line_of_inline_run(
     line: &mut RootedNodes<'_>,
 ) {
     let mut line_end: Option<BoundaryPoint> = None;
-    let mut child = Some(first);
-    while let Some(current_child) = child
-        && line_end.is_none()
-    {
+    'children: for current_child in successors(Some(first), |child| child.next_sibling()) {
         if !is_inline_node(main_thread, current_child) {
             break;
         }
 
-        let mut node = Some(current_child);
-        while let Some(current) = node {
+        for current in current_child.inclusive_descendants() {
             if is_br(current) && is_editable(main_thread, current) {
                 let parent = current.parent().expect("a descendant has a parent");
                 line_end = Some((parent, index_of(main_thread, current)));
                 history::remove_node(main_thread, current);
-                break;
+                break 'children;
             }
 
             if is_text(current)
@@ -166,43 +164,40 @@ fn isolate_first_line_of_inline_run(
                 } else {
                     line_end = Some((current, newline_offset as u32));
                 }
-                break;
+                break 'children;
             }
-            node = crate::editing::algorithms::next_in_pre_order(current, Some(current_child));
         }
-        child = current_child.next_sibling();
     }
 
     // Split the inline ancestors of the line end, so that the line ends at a child boundary of container.
-    if let Some(mut end) = line_end {
+    if let Some(end) = line_end.as_mut() {
         while end.0 != container {
             let node = end.0;
             let parent = node.parent().expect("the line end is in container");
             let index = index_of(main_thread, node);
             if end.1 == 0 {
-                end = (parent, index);
-            } else if end.1 >= length_of(main_thread, node) {
-                end = (parent, index + 1);
-            } else if is_text(node) {
-                history::split_text(main_thread, node, end.1 as usize);
-                end = (parent, index + 1);
-            } else {
-                let clone = history::clone_node(main_thread, node);
-                history::insert_node_before(main_thread, clone, parent, node.next_sibling());
-                let active_range = active_range(main_thread, node.document());
-                while child_count(node) > end.1 {
-                    let moved = child_at_index(node, end.1 as usize).expect("node has the child");
-                    let new_index = child_count(clone);
-                    move_node_preserving_ranges(main_thread, active_range, moved, clone, new_index);
-                }
-                end = (parent, index + 1);
+                *end = (parent, index);
+                continue;
             }
+            if end.1 < length_of(main_thread, node) {
+                if is_text(node) {
+                    history::split_text(main_thread, node, end.1 as usize);
+                } else {
+                    let clone = history::clone_node(main_thread, node);
+                    history::insert_node_before(main_thread, clone, parent, node.next_sibling());
+                    let active_range = active_range(main_thread, node.document());
+                    while child_count(node) > end.1 {
+                        let moved = child_at_index(node, end.1 as usize).expect("node has the child");
+                        let new_index = child_count(clone);
+                        move_node_preserving_ranges(main_thread, active_range, moved, clone, new_index);
+                    }
+                }
+            }
+            *end = (parent, index + 1);
         }
-        line_end = Some(end);
     }
 
-    let mut node = first.is_connected().then_some(first);
-    while let Some(current) = node {
+    for current in successors(first.is_connected().then_some(first), |node| node.next_sibling()) {
         let ends_line = match line_end {
             Some((_, offset)) => index_of(main_thread, current) >= offset,
             None => !is_inline_node(main_thread, current),
@@ -211,7 +206,6 @@ fn isolate_first_line_of_inline_run(
             break;
         }
         line.push(current);
-        node = current.next_sibling();
     }
 }
 
@@ -241,12 +235,7 @@ pub(crate) fn white_space_is_from_default_style(main_thread: &mut MainThread<'_>
     let Some(element) = element_establishing_white_space(main_thread, node) else {
         return false;
     };
-    let is_preformatted = local_name(&element).is_some_and(|name| {
-        ["pre", "listing", "xmp", "plaintext"]
-            .iter()
-            .any(|candidate| units_equal_ascii(name, candidate))
-    });
-    is_preformatted
+    has_local_name(element, &["pre", "listing", "xmp", "plaintext"])
         && !sets_white_space_in_style_attribute(main_thread, element)
         && !hooks::author_style_sheet_sets_white_space(main_thread, element)
 }
@@ -260,8 +249,7 @@ fn record_white_space_of_nodes(
     recorded: &mut Vec<ResolvedWhiteSpace>,
 ) {
     with_rooted_nodes(main_thread, |main_thread, new_nodes| {
-        for index in 0..nodes.len() {
-            let node = nodes.get(index);
+        for &node in nodes.as_slice() {
             let white_space = ResolvedWhiteSpace::of(main_thread, node);
 
             if white_space_is_from_default_style(main_thread, node) {
@@ -272,8 +260,8 @@ fn record_white_space_of_nodes(
             // INTEROP: A span that gets its white-space style from a style sheet is not moved itself. Browsers move its
             //          children, and keep their white-space style in a style attribute. A span that also changes other
             //          formatting, such as the color, is moved instead, so that its children keep that formatting.
-            if is_a(node, NodeClassId::HTMLElement)
-                && local_name(&node).is_some_and(|name| units_equal_ascii(name, "span"))
+            if is_html_element(node)
+                && has_local_name(node, &["span"])
                 && element_establishing_white_space(main_thread, node) == Some(node)
                 && is_editable(main_thread, node)
                 && node.first_child().is_some()
@@ -286,18 +274,13 @@ fn record_white_space_of_nodes(
                     .iter()
                     .all(|attribute| {
                         let name = attribute.name();
-                        name.namespace().is_none()
-                            && ["class", "style"]
-                                .iter()
-                                .any(|candidate| units_equal_ascii(name.local_name().units(), candidate))
+                        name.namespace().is_none() && is_one_of(name.local_name().units(), &["class", "style"])
                     });
                 if has_only_style_attributes && !element_changes_formatting(main_thread, node) {
-                    let mut child = node.first_child();
-                    while let Some(current) = child {
-                        recorded_nodes.push(current);
-                        recorded.push(ResolvedWhiteSpace::of(main_thread, current));
-                        new_nodes.push(current);
-                        child = current.next_sibling();
+                    for child in node.children() {
+                        recorded_nodes.push(child);
+                        recorded.push(ResolvedWhiteSpace::of(main_thread, child));
+                        new_nodes.push(child);
                     }
                     let active_range = active_range(main_thread, node.document());
                     unwrap_node_preserving_ranges(main_thread, active_range, node);
@@ -310,8 +293,8 @@ fn record_white_space_of_nodes(
             new_nodes.push(node);
         }
         nodes.truncate(0);
-        for index in 0..new_nodes.len() {
-            nodes.push(new_nodes.get(index));
+        for &node in new_nodes.as_slice() {
+            nodes.push(node);
         }
     });
 }
@@ -329,27 +312,23 @@ fn restore_white_space_of_nodes(
     let document = first_node.document();
     let mut index = 0;
     while index < recorded.len() {
+        let group_start = index;
         let first = recorded_nodes.get(index);
         let first_white_space = recorded[index];
-        let value = first_white_space.white_space_value();
-        let Some(parent) = first.parent() else {
-            index += 1;
+        index += 1;
+        let (Some(parent), Some(value)) = (first.parent(), first_white_space.white_space_value()) else {
             continue;
         };
-        if value.is_none()
-            || !is_editable(main_thread, first)
+        if !is_editable(main_thread, first)
             || ResolvedWhiteSpace::of(main_thread, first) == first_white_space
             || white_space_is_from_default_style(main_thread, parent)
         {
-            index += 1;
             continue;
         }
-        let value = ak::Utf16String::from_ascii(value.expect("the value is set").as_bytes());
+        let value = string(value);
 
         // Collect the following siblings which need the same white-space style.
-        let group_start = index;
         let mut last = first;
-        index += 1;
         while index < recorded.len() {
             let next = recorded_nodes.get(index);
             if Some(next) != last.next_sibling()
@@ -362,7 +341,7 @@ fn restore_white_space_of_nodes(
             index += 1;
         }
 
-        if index - group_start == 1 && is_a(first, NodeClassId::HTMLElement) && !is_br(first) {
+        if index - group_start == 1 && is_html_element(first) && !is_br(first) {
             hooks::set_inline_style_property(main_thread, first, property_id::WHITE_SPACE, Some(&value));
             continue;
         }
@@ -448,21 +427,17 @@ pub(crate) fn delete_the_selection(
             return;
         };
         for endpoint in [start.0, end.0] {
-            let mut ancestor = Some(endpoint);
-            while let Some(current) = ancestor
-                && is_editable(main_thread, current)
+            for ancestor in endpoint
+                .inclusive_ancestors()
+                .take_while(|&node| is_editable(main_thread, node))
             {
-                if is_a(current, NodeClassId::HTMLAnchorElement) && !links.as_slice().contains(&current) {
-                    links.push(current);
+                if is_anchor(ancestor) && !links.as_slice().contains(&ancestor) {
+                    links.push(ancestor);
                 }
-                ancestor = current.parent();
             }
         }
         for_each_contained_node(main_thread, (start, end), |main_thread, node| {
-            if is_a(node, NodeClassId::HTMLAnchorElement)
-                && is_editable(main_thread, node)
-                && !links.as_slice().contains(&node)
-            {
+            if is_anchor(node) && is_editable(main_thread, node) && !links.as_slice().contains(&node) {
                 links.push(node);
             }
             ControlFlow::Continue(())
@@ -472,8 +447,7 @@ pub(crate) fn delete_the_selection(
 
         // INTEROP: Deleting the last linked content removes the empty anchor and its inherited link style. Keep
         //          detached subtrees intact so undo can restore the original nodes.
-        for index in 0..links.len() {
-            let link = links.get(index);
+        for &link in links.as_slice() {
             if link.is_connected() {
                 if has_visible_children(main_thread, link) {
                     continue;
@@ -558,7 +532,7 @@ fn delete_the_selection_steps(
     }
 
     // NB: See the INTEROP note at step 30.
-    let starts_at_start_of_line = crate::editing::algorithms::is_at_start_of_line(main_thread, start);
+    let starts_at_start_of_line = is_at_start_of_line(main_thread, start);
 
     // 12. Let start block be the active range's start node.
     // 13. While start block's parent is in the same editing host and start block is an inline node, set start block to
@@ -648,7 +622,8 @@ fn delete_the_selection_steps(
                 // INTEROP: Browsers do not delete the body or the head element, or the content of the head element, in
                 //          an editable html element. They delete the children of the body element instead.
                 if is_a(node, NodeClassId::HTMLBodyElement)
-                    || core::iter::successors(Some(node), |ancestor| ancestor.parent())
+                    || node
+                        .inclusive_ancestors()
                         .any(|ancestor| is_a(ancestor, NodeClassId::HTMLHeadElement))
                 {
                     return ControlFlow::Continue(());
@@ -668,9 +643,7 @@ fn delete_the_selection_steps(
         }
 
         // 25. For each node in node list:
-        for index in 0..node_list.len() {
-            let node = node_list.get(index);
-
+        for &node in node_list.as_slice() {
             // 1. Let parent be the parent of node.
             // NB: All nodes in node list are descendants of the common ancestor and as such, always have a parent.
             let Some(mut parent) = node.parent() else {
@@ -744,12 +717,19 @@ fn delete_the_selection_steps(
 
     // 30. If block merging is false, or start block or end block is null, or start block is not in the same editing
     //     host as end block, or start block and end block are the same:
-    let (Some(start_block), Some(end_block)) = (start_block, end_block) else {
-        return finish_without_merging(main_thread, document, direction, &overrides);
+    let Some((start_block, end_block)) = start_block.zip(end_block).filter(|&(start_block, end_block)| {
+        block_merging && is_in_same_editing_host(main_thread, start_block, end_block) && start_block != end_block
+    }) else {
+        // 1. If direction is "forward", call collapseToStart() on the context object's selection.
+        // 2. Otherwise, call collapseToEnd() on the context object's selection.
+        collapse_in_direction(main_thread, document, direction);
+
+        // 3. Restore states and values from overrides.
+        restore_states_and_values(main_thread, document, &overrides);
+
+        // 4. Abort these steps.
+        return;
     };
-    if !block_merging || !is_in_same_editing_host(main_thread, start_block, end_block) || start_block == end_block {
-        return finish_without_merging(main_thread, document, direction, &overrides);
-    }
 
     // INTEROP: If the selection started at the start of a line and ended in a descendant block of start block, browsers
     //          only delete the selected content and the preceding lines, without moving the first line of end block
@@ -791,7 +771,7 @@ fn delete_the_selection_steps(
             // 37. While ancestor has an inclusive ancestor ol in the same editing host whose nextSibling is also an ol
             //     in the same editing host, or an inclusive ancestor ul in the same editing host whose nextSibling is
             //     also a ul in the same editing host:
-            while core::iter::successors(Some(ancestor), |node| node.parent()).any(|inclusive_ancestor| {
+            while ancestor.inclusive_ancestors().any(|inclusive_ancestor| {
                 inclusive_ancestor.next_sibling().is_some_and(|next_sibling| {
                     is_in_same_editing_host(main_thread, ancestor, inclusive_ancestor)
                         && are_both_ols_or_uls_in_same_editing_host(main_thread, inclusive_ancestor, next_sibling)
@@ -799,12 +779,11 @@ fn delete_the_selection_steps(
             }) {
                 // 1. While ancestor and its nextSibling are not both ols in the same editing host, and are also not
                 //    both uls in the same editing host, set ancestor to its parent.
-                while let Some(parent) = ancestor.parent() {
-                    if ancestor.next_sibling().is_some_and(|next_sibling| {
+                while let Some(parent) = ancestor.parent()
+                    && !ancestor.next_sibling().is_some_and(|next_sibling| {
                         are_both_ols_or_uls_in_same_editing_host(main_thread, ancestor, next_sibling)
-                    }) {
-                        break;
-                    }
+                    })
+                {
                     ancestor = parent;
                 }
 
@@ -843,23 +822,6 @@ fn delete_the_selection_steps(
             restore_states_and_values(main_thread, document, &overrides);
         });
     });
-}
-
-/// Steps 30.1 to 30.4 of "delete the selection".
-fn finish_without_merging(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    direction: DeletionDirection,
-    overrides: &[crate::editing::commands::RecordedOverride],
-) {
-    // 1. If direction is "forward", call collapseToStart() on the context object's selection.
-    // 2. Otherwise, call collapseToEnd() on the context object's selection.
-    collapse_in_direction(main_thread, document, direction);
-
-    // 3. Restore states and values from overrides.
-    restore_states_and_values(main_thread, document, overrides);
-
-    // 4. Abort these steps.
 }
 
 /// Appends `nodes` as the last children of `parent`, in order, preserving ranges.
@@ -1068,10 +1030,8 @@ fn merge_blocks(
             isolate_first_line_of_inline_run(main_thread, end_block, first_child, moved);
         }
         _ => {
-            let mut child = end_block.first_child();
-            while let Some(current) = child {
-                moved.push(current);
-                child = current.next_sibling();
+            for child in end_block.children() {
+                moved.push(child);
             }
         }
     }
@@ -1097,12 +1057,6 @@ fn is_editable_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -
 }
 
 /// The child of `node` with index `offset` − 1, if there is one.
-fn child_before(node: NodeRef, offset: u32) -> Option<NodeRef> {
-    offset
-        .checked_sub(1)
-        .and_then(|index| child_at_index(node, index as usize))
-}
-
 /// Selects from `start` to `end`, by calling collapse(start) and then extend(end) on the selection of `document`, and
 /// answers false where either call throws. Collapsing can run script, which can change the nodes so that `end` is no
 /// longer valid.
@@ -1114,15 +1068,11 @@ fn select(main_thread: &mut MainThread<'_>, document: NodeRef, start: BoundaryPo
 /// The code point at the code unit `offset` of the data of the Text node `text`.
 fn code_point_at(main_thread: &MainThread<'_>, text: NodeRef, offset: usize) -> u32 {
     let data = text.read(main_thread).data().units();
-    let unit = data.code_unit_at(offset);
-    if (0xd800..0xdc00).contains(&unit)
-        && offset + 1 < data.len()
-        && let next = data.code_unit_at(offset + 1)
-        && (0xdc00..0xe000).contains(&next)
-    {
-        return 0x10000 + ((u32::from(unit) - 0xd800) << 10) + (u32::from(next) - 0xdc00);
+    let units = (offset..data.len().min(offset + 2)).map(|index| data.code_unit_at(index));
+    match char::decode_utf16(units).next() {
+        Some(Ok(code_point)) => u32::from(code_point),
+        _ => u32::from(data.code_unit_at(offset)),
     }
-    u32::from(unit)
 }
 
 /// Where Backspace at `offset` in the data of the Text node `text` deletes from, where the caret would move back to
@@ -1173,35 +1123,35 @@ fn is_inline_element_with_content(main_thread: &mut MainThread<'_>, node: NodeRe
 
 /// Returns the Text node that follows text in tree order within block, if only inline elements are between them.
 fn next_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
-    let mut node = next_in_pre_order(text, Some(block));
-    while let Some(current) = node {
-        if is_text(current) {
-            return Some(current);
-        }
-        if !is_inline_element_with_content(main_thread, current) {
-            return None;
-        }
-        node = next_in_pre_order(current, Some(block));
-    }
-    None
+    successors(next_in_pre_order(text, Some(block)), |&node| {
+        next_in_pre_order(node, Some(block))
+    })
+    .find(|&node| is_text(node) || !is_inline_element_with_content(main_thread, node))
+    .filter(|&node| is_text(node))
 }
 
 /// Returns the Text node that precedes text in tree order within block, if only inline elements are between them.
 fn previous_text_in_inline_content(main_thread: &mut MainThread<'_>, text: NodeRef, block: NodeRef) -> Option<NodeRef> {
-    let mut node = previous_in_pre_order(text);
-    while let Some(current) = node
-        && current != block
-    {
-        if is_text(current) {
-            return Some(current);
-        }
-        // NB: Inclusive ancestors of text precede it in tree order but are not between it and the previous Text node.
-        if !current.is_inclusive_ancestor_of(text) && !is_inline_element_with_content(main_thread, current) {
-            return None;
-        }
-        node = previous_in_pre_order(current);
-    }
-    None
+    successors(previous_in_pre_order(text), |&node| previous_in_pre_order(node))
+        .take_while(|&node| node != block)
+        .find(|&node| {
+            // NB: Inclusive ancestors of text precede it in tree order but are not between it and the previous Text
+            //     node.
+            is_text(node)
+                || (!node.is_inclusive_ancestor_of(text) && !is_inline_element_with_content(main_thread, node))
+        })
+        .filter(|&node| is_text(node))
+}
+
+/// The part of the data of `text`, one of the Text nodes from `start` to `end`, that lies between them.
+fn deleted_range(main_thread: &MainThread<'_>, text: NodeRef, start: BoundaryPoint, end: BoundaryPoint) -> (u32, u32) {
+    let delete_start = if text == start.0 { start.1 } else { 0 };
+    let delete_end = if text == end.0 {
+        end.1
+    } else {
+        length_of(main_thread, text)
+    };
+    (delete_start, delete_end)
 }
 
 /// INTEROP: When the user deletes a character in text, browsers delete the content between the caret and the adjacent
@@ -1290,8 +1240,7 @@ fn delete_character_in_text(
         }
 
         // NB: Leave deletions in links to the steps below, which handle the link boundaries.
-        for index in 0..texts.len() {
-            let text = texts.get(index);
+        for &text in texts.as_slice() {
             if !is_editable(main_thread, text)
                 || text.parent().is_none()
                 || has_anchor_ancestor(text)
@@ -1304,18 +1253,12 @@ fn delete_character_in_text(
         // Only handle blocks that contain nothing but text and inline elements that are not empty, and that keep some
         // visible text.
         let mut keeps_visible_text = false;
-        let mut descendant = block.first_child();
-        while let Some(node) = descendant {
+        for node in block.descendants() {
             if is_text(node) {
                 if !keeps_visible_text {
                     let length = length_of(main_thread, node);
-                    let (deleted_start, deleted_end) = if node == start_text || node == end_text {
-                        (
-                            if node == start_text { start.1 } else { 0 },
-                            if node == end_text { end.1 } else { length },
-                        )
-                    } else if texts.as_slice().contains(&node) {
-                        (0, length)
+                    let (deleted_start, deleted_end) = if texts.as_slice().contains(&node) {
+                        deleted_range(main_thread, node, start, end)
                     } else {
                         (0, 0)
                     };
@@ -1328,19 +1271,15 @@ fn delete_character_in_text(
             } else if !is_inline_element_with_content(main_thread, node) || node.first_child().is_none() {
                 return false;
             }
-            descendant = next_in_pre_order(node, Some(block));
         }
         if !keeps_visible_text {
             return false;
         }
 
         // Do not handle deletions that leave an element without children.
-        for index in 0..texts.len() {
-            let text = texts.get(index);
-            let length = length_of(main_thread, text);
-            let delete_start = if text == start_text { start.1 } else { 0 };
-            let delete_end = if text == end_text { end.1 } else { length };
-            if delete_start == 0 && delete_end == length && text.parent().is_some_and(|parent| child_count(parent) == 1)
+        for &text in texts.as_slice() {
+            if deleted_range(main_thread, text, start, end) == (0, length_of(main_thread, text))
+                && text.parent().is_some_and(|parent| child_count(parent) == 1)
             {
                 return false;
             }
@@ -1358,14 +1297,8 @@ fn delete_character_in_text(
             remove_collapsed_spaces_in_text_node(main_thread, next_text, 0);
         }
 
-        for index in 0..texts.len() {
-            let text = texts.get(index);
-            let delete_start = if text == start_text { start.1 } else { 0 };
-            let delete_end = if text == end_text {
-                end.1
-            } else {
-                length_of(main_thread, text)
-            };
+        for &text in texts.as_slice() {
+            let (delete_start, delete_end) = deleted_range(main_thread, text, start, end);
             if delete_end > delete_start {
                 history::replace_data(
                     main_thread,
@@ -1407,36 +1340,45 @@ fn delete_character_in_text(
     })
 }
 
-/// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
-pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+/// Steps 1 to 3 of the delete and the forwardDelete commands, which delete in `direction`. Answers the active range and
+/// the node and offset that the steps after them start from, or what the command returns where these steps end it.
+fn start_deleting(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    direction: SelectionDirection,
+) -> Result<(NonNull<RangeCell>, BoundaryPoint), bool> {
     // NB: See the INTEROP note at delete_character_in_text(), which reads layout.
-    if delete_character_in_text(main_thread, document, SelectionDirection::Backward) {
-        return true;
+    if delete_character_in_text(main_thread, document, direction) {
+        return Err(true);
     }
-    let Some(range) = active_range(main_thread, document) else {
-        return false;
-    };
+    let range = active_range(main_thread, document).ok_or(false)?;
     let (range_start, range_end) = boundary_points_of(main_thread, range);
 
     // 1. If the active range is not collapsed, delete the selection and return true.
     if range_start != range_end {
         delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
-        return true;
+        return Err(true);
     }
 
     // 2. Canonicalize whitespace at the active range's start.
     canonicalize_whitespace(main_thread, range_start, CanonicalizeWhitespaceMode::FixCollapsedSpace);
 
     // 3. Let node and offset be the active range's start node and offset.
-    let Some((range_start, _)) = active_range_points(main_thread, document) else {
-        return true;
+    let (range_start, _) = active_range_points(main_thread, document).ok_or(true)?;
+    Ok((range, range_start))
+}
+
+/// https://w3c.github.io/editing/docs/execCommand/#the-delete-command
+pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
+    let (range, (mut node, mut offset)) = match start_deleting(main_thread, document, SelectionDirection::Backward) {
+        Ok(start) => start,
+        Err(result) => return result,
     };
-    let (mut node, mut offset) = range_start;
 
     // 4. Repeat the following steps:
     let mut offset_minus_one_child;
     loop {
-        offset_minus_one_child = child_before(node, offset);
+        offset_minus_one_child = child_before_offset(node, offset);
 
         // 1. If offset is zero and node's previousSibling is an editable invisible node, remove node's previousSibling
         //    from its parent.
@@ -1472,7 +1414,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
         // 4. Otherwise, if node has a child with index offset − 1 and that child is an editable a, remove that child
         //    from node, preserving its descendants. Then return true.
         if let Some(child) = offset_minus_one_child
-            && is_a(child, NodeClassId::HTMLAnchorElement)
+            && is_anchor(child)
             && is_editable(main_thread, child)
         {
             let active_range = active_range(main_thread, document);
@@ -1499,7 +1441,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     // 5. If node is a Text node and offset is not zero, or if node is a block node that has a child with index offset −
     //    1 and that child is a br or hr or img:
     // INTEROP: Images can be deleted inside inline wrappers as well as blocks.
-    let child_is_deletable = child_before(node, offset).is_some_and(|child| {
+    let child_is_deletable = child_before_offset(node, offset).is_some_and(|child| {
         is_img(child) || (is_block_node(main_thread, node) && (is_br(child) || is_a(child, NodeClassId::HTMLHRElement)))
     });
     if (is_text(node) && offset != 0) || child_is_deletable {
@@ -1540,18 +1482,14 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     if offset == 0 && index_of(main_thread, node) == 0 && is_li_dt_or_dd(node) {
         with_rooted_nodes(main_thread, |main_thread, items| {
             // 1. Let items be a list of all lis that are ancestors of node.
-            let mut ancestor = node.parent();
-            while let Some(current) = ancestor {
-                if is_li(current) {
-                    items.push(current);
-                }
-                ancestor = current.parent();
+            for ancestor in node.ancestors().filter(|&ancestor| is_li(ancestor)) {
+                items.push(ancestor);
             }
 
             // 2. Normalize sublists of each item in items.
-            for index in 0..items.len() {
+            for &item in items.as_slice() {
                 let active_range = active_range(main_thread, document);
-                normalize_sublists_in_node(main_thread, active_range, items.get(index));
+                normalize_sublists_in_node(main_thread, active_range, item);
             }
         });
 
@@ -1567,12 +1505,11 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
         // 6. If node is a dd or dt, and it is not an allowed child of any of its ancestors in the same editing host, set
         //    the tag name of node to the default single-line container name and let node be the result.
-        if local_name(&node).is_some_and(|name| units_equal_ascii(name, "dd") || units_equal_ascii(name, "dt")) {
-            let allowed_child_of_any_ancestor = core::iter::successors(node.parent(), |ancestor| ancestor.parent())
-                .any(|ancestor| {
-                    is_in_same_editing_host(main_thread, node, ancestor)
-                        && is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Node(ancestor))
-                });
+        if has_local_name(node, &["dd", "dt"]) {
+            let allowed_child_of_any_ancestor = node.ancestors().any(|ancestor| {
+                is_in_same_editing_host(main_thread, node, ancestor)
+                    && is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Node(ancestor))
+            });
             if !allowed_child_of_any_ancestor {
                 let name = default_single_line_container_name(document);
                 node = set_the_tag_name(main_thread, node, &name);
@@ -1612,7 +1549,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
         // 2. Otherwise, if start node has an editable invisible child with index start offset minus one, remove it from
         //    start node and subtract one from start offset.
-        if let Some(child) = child_before(start_node, start_offset)
+        if let Some(child) = child_before_offset(start_node, start_offset)
             && is_editable_invisible_node(main_thread, child)
         {
             history::remove_node(main_thread, child);
@@ -1627,7 +1564,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     // 10. If offset is zero, and node has an editable inclusive ancestor in the same editing host that's an indentation
     //     element:
     if offset == 0
-        && core::iter::successors(Some(node), |ancestor| ancestor.parent()).any(|ancestor| {
+        && node.inclusive_ancestors().any(|ancestor| {
             is_editable(main_thread, ancestor)
                 && is_in_same_editing_host(main_thread, ancestor, node)
                 && is_indentation_element(main_thread, ancestor)
@@ -1645,23 +1582,20 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
                 if !node_list.is_empty() && node_list.last().is_ancestor_of(current_node) {
                     return ControlFlow::Continue(());
                 }
-                if !is_editable(main_thread, current_node) {
+                if !is_editable(main_thread, current_node)
+                    || current_node
+                        .descendants()
+                        .any(|descendant| is_editable(main_thread, descendant))
+                {
                     return ControlFlow::Continue(());
-                }
-                let mut descendant = current_node.first_child();
-                while let Some(current) = descendant {
-                    if is_editable(main_thread, current) {
-                        return ControlFlow::Continue(());
-                    }
-                    descendant = crate::editing::algorithms::next_in_pre_order(current, Some(current_node));
                 }
                 node_list.push(current_node);
                 ControlFlow::Continue(())
             });
 
             // 4. Outdent each node in node list.
-            for index in 0..node_list.len() {
-                outdent(main_thread, node_list.get(index));
+            for &node in node_list.as_slice() {
+                outdent(main_thread, node);
             }
         });
 
@@ -1676,7 +1610,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     }
 
     // 12. If start node has a child with index start offset − 1, and that child is a table:
-    let offset_minus_one_child = child_before(start_node, start_offset);
+    let offset_minus_one_child = child_before_offset(start_node, start_offset);
     if offset_minus_one_child.is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
         // 1. Call collapse(start node, start offset − 1) on the context object's selection.
         // 2. Call extend(start node, start offset) on the context object's selection.
@@ -1731,7 +1665,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
             .is_some_and(|first_child| is_inline_node(main_thread, first_child))
     {
         // 1. Let previous item be the child of start node with index start offset minus one.
-        let previous_item = child_before(start_node, start_offset).expect("start offset is not zero");
+        let previous_item = child_before_offset(start_node, start_offset).expect("start offset is not zero");
 
         // 2. If previous item's lastChild is an inline node other than a br, call createElement("br") on the context
         //    object and append the result as the last child of previous item.
@@ -1773,7 +1707,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
         );
 
         // 2. Set start node to its child with index start offset − 1.
-        start_node = child_before(start_node, start_offset).expect("start offset is not zero");
+        start_node = child_before_offset(start_node, start_offset).expect("start offset is not zero");
 
         // 3. Set start offset to start node's length.
         start_offset = length_of(main_thread, start_node);
@@ -1803,7 +1737,7 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
     }
 
     // 16. While start node has a child with index start offset minus one:
-    while let Some(child) = child_before(start_node, start_offset) {
+    while let Some(child) = child_before_offset(start_node, start_offset) {
         // 1. If start node's child with index start offset minus one is editable and invisible, remove it from start
         //    node, then subtract one from start offset.
         if is_editable_invisible_node(main_thread, child) {
@@ -1834,29 +1768,10 @@ pub(crate) fn delete_action(main_thread: &mut MainThread<'_>, document: NodeRef)
 
 /// https://w3c.github.io/editing/docs/execCommand/#the-forwarddelete-command
 pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: NodeRef) -> bool {
-    // NB: See the INTEROP note at delete_character_in_text(), which reads layout.
-    if delete_character_in_text(main_thread, document, SelectionDirection::Forward) {
-        return true;
-    }
-
-    let Some((range_start, range_end)) = active_range_points(main_thread, document) else {
-        return false;
+    let (_, (mut node, mut offset)) = match start_deleting(main_thread, document, SelectionDirection::Forward) {
+        Ok(start) => start,
+        Err(result) => return result,
     };
-
-    // 1. If the active range is not collapsed, delete the selection and return true.
-    if range_start != range_end {
-        delete_the_selection(main_thread, document, true, true, DeletionDirection::Forward);
-        return true;
-    }
-
-    // 2. Canonicalize whitespace at the active range's start.
-    canonicalize_whitespace(main_thread, range_start, CanonicalizeWhitespaceMode::FixCollapsedSpace);
-
-    // 3. Let node and offset be the active range's start node and offset.
-    let Some((range_start, _)) = active_range_points(main_thread, document) else {
-        return true;
-    };
-    let (mut node, mut offset) = range_start;
 
     // 4. Repeat the following steps:
     loop {
@@ -2000,7 +1915,7 @@ pub(crate) fn forward_delete_action(main_thread: &mut MainThread<'_>, document: 
     }
 
     // 11. If the child of end node with index end offset minus one is a table, return true.
-    if child_before(end_node, end_offset).is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
+    if child_before_offset(end_node, end_offset).is_some_and(|child| is_a(child, NodeClassId::HTMLTableElement)) {
         return true;
     }
 

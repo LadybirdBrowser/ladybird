@@ -170,6 +170,16 @@ impl SelectionSnapshot {
         }
         self.anchor_node == self.focus_node && self.anchor_offset == self.focus_offset
     }
+
+    /// Moves the focus, or the start of the selection of a text control, to that of `other`.
+    fn take_focus_from(&mut self, other: &SelectionSnapshot) {
+        if self.text_control.get().is_some() {
+            self.text_control_start = other.text_control_start;
+        } else {
+            self.focus_node = other.focus_node.clone();
+            self.focus_offset = other.focus_offset;
+        }
+    }
 }
 
 // SAFETY: Visits the nodes of the snapshot, in memory the document owns.
@@ -182,35 +192,35 @@ unsafe impl Trace for SelectionSnapshot {
 }
 
 /// A single reversible DOM mutation performed by an editing command, modeled after the simple edit command hierarchies
-/// in WebKit and Blink. The mutation itself happens as one of the proxy functions below records the step; unapply() and
-/// reapply() replay it through the editing history. Scripts may have rearranged the DOM since the step first ran, so
-/// both re-validate their preconditions and become no-ops when the mutation no longer makes sense. Steps keep strong
-/// references to their nodes so the original objects survive on the undo stack and undo can reinsert the very same
-/// nodes.
-enum EditStep {
+/// in WebKit and Blink. The mutation itself happens as one of the proxy functions below records the step; replay()
+/// undoes or redoes it through the editing history. Scripts may have rearranged the DOM since the step first ran, so
+/// replaying re-validates its preconditions and becomes a no-op when the mutation no longer makes sense. Steps keep
+/// strong references to their nodes so the original objects survive on the undo stack and undo can reinsert the very
+/// same nodes. A step holds its nodes as `N`, and those that may be null as `O`.
+enum EditStep<N = HeldNode, O = HeldNode> {
     InsertNode {
-        node: HeldNode,
-        parent: HeldNode,
-        reference_child: HeldNode,
+        node: N,
+        parent: N,
+        reference_child: O,
     },
     RemoveNode {
-        node: HeldNode,
-        parent: HeldNode,
-        old_next_sibling: HeldNode,
+        node: N,
+        parent: O,
+        old_next_sibling: O,
     },
     ReplaceData {
-        node: HeldNode,
+        node: N,
         offset: usize,
         removed_data: ak::Utf16String,
         inserted_data: ak::Utf16String,
     },
     SplitText {
-        node: HeldNode,
+        node: N,
         offset: usize,
-        new_node: HeldNode,
+        new_node: N,
     },
     SetAttribute {
-        element: HeldNode,
+        element: N,
         local_name: ak::Utf16FlyString,
         old_value: Option<ak::Utf16String>,
         new_value: Option<ak::Utf16String>,
@@ -224,62 +234,29 @@ unsafe impl Trace for EditStep {
             EditStep::InsertNode {
                 node,
                 parent,
-                reference_child,
-            } => {
-                node.trace(visitor);
-                parent.trace(visitor);
-                reference_child.trace(visitor);
+                reference_child: other,
             }
-            EditStep::RemoveNode {
+            | EditStep::RemoveNode {
                 node,
                 parent,
-                old_next_sibling,
+                old_next_sibling: other,
             } => {
                 node.trace(visitor);
                 parent.trace(visitor);
-                old_next_sibling.trace(visitor);
+                other.trace(visitor);
             }
-            EditStep::ReplaceData { node, .. } => node.trace(visitor),
             EditStep::SplitText { node, new_node, .. } => {
                 node.trace(visitor);
                 new_node.trace(visitor);
             }
-            EditStep::SetAttribute { element, .. } => element.trace(visitor),
+            EditStep::ReplaceData { node, .. } | EditStep::SetAttribute { element: node, .. } => node.trace(visitor),
         }
     }
 }
 
 /// An edit step as replaying it holds it: its nodes on the stack, so that nothing borrows the history while the
 /// mutation runs.
-enum EditStepOnStack {
-    InsertNode {
-        node: NodeRef,
-        parent: NodeRef,
-        reference_child: Option<NodeRef>,
-    },
-    RemoveNode {
-        node: NodeRef,
-        parent: Option<NodeRef>,
-        old_next_sibling: Option<NodeRef>,
-    },
-    ReplaceData {
-        node: NodeRef,
-        offset: usize,
-        removed_data: ak::Utf16String,
-        inserted_data: ak::Utf16String,
-    },
-    SplitText {
-        node: NodeRef,
-        offset: usize,
-        new_node: NodeRef,
-    },
-    SetAttribute {
-        element: NodeRef,
-        local_name: ak::Utf16FlyString,
-        old_value: Option<ak::Utf16String>,
-        new_value: Option<ak::Utf16String>,
-    },
-}
+type EditStepOnStack = EditStep<NodeRef, Option<NodeRef>>;
 
 impl EditStep {
     fn on_stack(&self) -> EditStepOnStack {
@@ -288,7 +265,7 @@ impl EditStep {
                 node,
                 parent,
                 reference_child,
-            } => EditStepOnStack::InsertNode {
+            } => EditStep::InsertNode {
                 node: node.node(),
                 parent: parent.node(),
                 reference_child: reference_child.get(),
@@ -297,7 +274,7 @@ impl EditStep {
                 node,
                 parent,
                 old_next_sibling,
-            } => EditStepOnStack::RemoveNode {
+            } => EditStep::RemoveNode {
                 node: node.node(),
                 parent: parent.get(),
                 old_next_sibling: old_next_sibling.get(),
@@ -307,13 +284,13 @@ impl EditStep {
                 offset,
                 removed_data,
                 inserted_data,
-            } => EditStepOnStack::ReplaceData {
+            } => EditStep::ReplaceData {
                 node: node.node(),
                 offset: *offset,
                 removed_data: removed_data.clone(),
                 inserted_data: inserted_data.clone(),
             },
-            EditStep::SplitText { node, offset, new_node } => EditStepOnStack::SplitText {
+            EditStep::SplitText { node, offset, new_node } => EditStep::SplitText {
                 node: node.node(),
                 offset: *offset,
                 new_node: new_node.node(),
@@ -323,7 +300,7 @@ impl EditStep {
                 local_name,
                 old_value,
                 new_value,
-            } => EditStepOnStack::SetAttribute {
+            } => EditStep::SetAttribute {
                 element: element.node(),
                 local_name: local_name.clone(),
                 old_value: old_value.clone(),
@@ -362,50 +339,41 @@ fn text_control_owner_of(node: NodeRef) -> Option<NodeRef> {
 }
 
 impl EditStepOnStack {
-    /// Both return whether the mutation was actually performed; a step declines when scripts have since rearranged the
-    /// DOM in a way that makes its replay meaningless.
-    fn unapply(self, main_thread: &mut MainThread<'_>) -> bool {
+    /// Undoes or redoes the mutation, answering whether it was actually performed; a step declines when scripts have
+    /// since rearranged the DOM in a way that makes its replay meaningless.
+    fn replay(self, main_thread: &mut MainThread<'_>, action: HistoryAction) -> bool {
+        let undo = action == HistoryAction::Undo;
         match self {
-            EditStepOnStack::InsertNode { node, .. } => {
-                let Some(parent) = node.parent() else {
-                    return false;
-                };
-                if !is_editable_or_editing_host(main_thread, parent) {
-                    return false;
-                }
-                remove(main_thread, node, false);
-                true
-            }
-            EditStepOnStack::RemoveNode {
+            EditStep::InsertNode { node, .. } if undo => replay_removal(main_thread, node),
+            EditStep::InsertNode {
+                node,
+                parent,
+                reference_child,
+            } => replay_insertion(main_thread, node, parent, reference_child),
+            EditStep::RemoveNode {
                 node,
                 parent,
                 old_next_sibling,
-            } => {
-                let Some(parent) = parent else {
-                    return false;
-                };
-                if !is_editable_or_editing_host(main_thread, parent) {
-                    return false;
-                }
+            } if undo => parent.is_some_and(|parent| {
                 let reference_child = old_next_sibling.filter(|sibling| sibling.parent() == Some(parent));
-                if ensure_pre_insert_validity_of(main_thread, node, parent, reference_child, ChildrenToExclude::Nothing)
-                    != PreInsertValidity::Valid
-                {
-                    return false;
-                }
-                insert_node(main_thread, node, parent, reference_child);
-                true
-            }
-            EditStepOnStack::ReplaceData {
+                replay_insertion(main_thread, node, parent, reference_child)
+            }),
+            EditStep::RemoveNode { node, .. } => replay_removal(main_thread, node),
+            EditStep::ReplaceData {
                 node,
                 offset,
                 removed_data,
                 inserted_data,
-            } => replay_replace_data(main_thread, node, offset, &inserted_data, &removed_data),
-            EditStepOnStack::SplitText { node, new_node, .. } => {
-                if !is_editable_or_editing_host(main_thread, node) {
-                    return false;
-                }
+            } => {
+                let (from, to) = if undo {
+                    (inserted_data, removed_data)
+                } else {
+                    (removed_data, inserted_data)
+                };
+                replay_replace_data(main_thread, node, offset, &from, &to)
+            }
+            EditStep::SplitText { node, .. } if !is_editable_or_editing_host(main_thread, node) => false,
+            EditStep::SplitText { node, new_node, .. } if undo => {
                 let length = node.read(main_thread).data().units().len();
                 let new_data = new_node.read(main_thread).data().to_utf16_string();
                 character_data::replace_data(main_thread, node, length, 0, new_data.as_units(), None);
@@ -414,59 +382,7 @@ impl EditStepOnStack {
                 }
                 true
             }
-            EditStepOnStack::SetAttribute {
-                element,
-                local_name,
-                old_value,
-                ..
-            } => {
-                set_or_remove_attribute(main_thread, element, &local_name, old_value);
-                true
-            }
-        }
-    }
-
-    fn reapply(self, main_thread: &mut MainThread<'_>) -> bool {
-        match self {
-            EditStepOnStack::InsertNode {
-                node,
-                parent,
-                reference_child,
-            } => {
-                if !is_editable_or_editing_host(main_thread, parent) {
-                    return false;
-                }
-                if reference_child.is_some_and(|child| child.parent() != Some(parent)) {
-                    return false;
-                }
-                if ensure_pre_insert_validity_of(main_thread, node, parent, reference_child, ChildrenToExclude::Nothing)
-                    != PreInsertValidity::Valid
-                {
-                    return false;
-                }
-                insert_node(main_thread, node, parent, reference_child);
-                true
-            }
-            EditStepOnStack::RemoveNode { node, .. } => {
-                let Some(parent) = node.parent() else {
-                    return false;
-                };
-                if !is_editable_or_editing_host(main_thread, parent) {
-                    return false;
-                }
-                remove(main_thread, node, false);
-                true
-            }
-            EditStepOnStack::ReplaceData {
-                node,
-                offset,
-                removed_data,
-                inserted_data,
-            } => replay_replace_data(main_thread, node, offset, &removed_data, &inserted_data),
-            EditStepOnStack::SplitText { node, offset, new_node } => {
-                if !is_editable_or_editing_host(main_thread, node) {
-                    return false;
-                }
+            EditStep::SplitText { node, offset, new_node } => {
                 let Some(parent) = node.parent() else {
                     return false;
                 };
@@ -485,17 +401,48 @@ impl EditStepOnStack {
                 insert_node(main_thread, new_node, parent, node.next_sibling());
                 true
             }
-            EditStepOnStack::SetAttribute {
+            EditStep::SetAttribute {
                 element,
                 local_name,
+                old_value,
                 new_value,
-                ..
             } => {
-                set_or_remove_attribute(main_thread, element, &local_name, new_value);
+                let value = if undo { old_value } else { new_value };
+                set_or_remove_attribute(main_thread, element, &local_name, value);
                 true
             }
         }
     }
+}
+
+/// Replays a removal of `node` from its parent.
+fn replay_removal(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
+    let Some(parent) = node.parent() else {
+        return false;
+    };
+    if !is_editable_or_editing_host(main_thread, parent) {
+        return false;
+    }
+    remove(main_thread, node, false);
+    true
+}
+
+/// Replays an insertion of `node` into `parent` before `reference_child`.
+fn replay_insertion(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    parent: NodeRef,
+    reference_child: Option<NodeRef>,
+) -> bool {
+    if !is_editable_or_editing_host(main_thread, parent)
+        || reference_child.is_some_and(|child| child.parent() != Some(parent))
+        || ensure_pre_insert_validity_of(main_thread, node, parent, reference_child, ChildrenToExclude::Nothing)
+            != PreInsertValidity::Valid
+    {
+        return false;
+    }
+    insert_node(main_thread, node, parent, reference_child);
+    true
 }
 
 /// Replays a replacement of `from` by `to` at `offset` in the data of `node`.
@@ -642,23 +589,18 @@ impl UndoStep {
         //          selection keeps its anchor at the caret before the first backspace and moves its focus to the caret
         //          after the most recent one.
         if other.category == UndoStepCategory::BackwardDeletion && self.ending_selection.is_collapsed() {
-            if self.starting_selection.text_control.get().is_some() {
-                self.starting_selection.text_control_start = self.ending_selection.text_control_start;
-            } else {
-                // INTEROP: If backspacing exhausted the original text node, undo anchors the restored selection in the
-                //          following deletion's text run, rather than in the detached whitespace node.
-                if self
-                    .starting_selection
-                    .anchor_node
-                    .get()
-                    .is_some_and(|anchor| anchor.parent().is_none())
-                {
-                    self.starting_selection.anchor_node = other.starting_selection.anchor_node.clone();
-                    self.starting_selection.anchor_offset = other.starting_selection.anchor_offset;
-                }
-                self.starting_selection.focus_node = self.ending_selection.focus_node.clone();
-                self.starting_selection.focus_offset = self.ending_selection.focus_offset;
+            // INTEROP: If backspacing exhausted the original text node, undo anchors the restored selection in the
+            //          following deletion's text run, rather than in the detached whitespace node.
+            let starting_selection = &mut self.starting_selection;
+            if starting_selection
+                .anchor_node
+                .get()
+                .is_some_and(|anchor| anchor.parent().is_none())
+            {
+                starting_selection.anchor_node = other.starting_selection.anchor_node.clone();
+                starting_selection.anchor_offset = other.starting_selection.anchor_offset;
             }
+            starting_selection.take_focus_from(&self.ending_selection);
         }
     }
 
@@ -672,14 +614,11 @@ impl UndoStep {
         //          backward deletion keeps its anchor at the original caret with the focus at the caret after
         //          deleting, and a forward deletion selects the first removed run of text.
         if self.category == UndoStepCategory::BackwardDeletion {
-            if !self.ending_selection.is_collapsed() {
-                return;
-            }
-            if self.starting_selection.text_control.get().is_some() {
-                self.starting_selection.text_control_start = self.ending_selection.text_control_start;
-            } else if self.ending_selection.focus_node.get().is_some() {
-                self.starting_selection.focus_node = self.ending_selection.focus_node.clone();
-                self.starting_selection.focus_offset = self.ending_selection.focus_offset;
+            if self.ending_selection.is_collapsed()
+                && (self.starting_selection.text_control.get().is_some()
+                    || self.ending_selection.focus_node.get().is_some())
+            {
+                self.starting_selection.take_focus_from(&self.ending_selection);
             }
             return;
         }
@@ -724,6 +663,7 @@ impl UndoStep {
 
 /// The state of a history, which only the methods of EditingHistory borrow, and never across a DOM mutation, a
 /// selection change or a call into C++.
+#[derive(Default)]
 struct HistoryState {
     /// The undo step for the editing command currently executing, if any. DOM mutations made through the proxy
     /// functions are recorded onto this step.
@@ -775,14 +715,13 @@ impl HistoryState {
         self.redo_stack.retain(|step| step.editing_host().is_connected());
     }
 
-    fn can_undo(&mut self) -> bool {
+    /// The next step to undo or redo, if any.
+    fn next_step(&mut self, action: HistoryAction) -> Option<&UndoStep> {
         self.prune_steps_for_disconnected_hosts();
-        !self.undo_stack.is_empty()
-    }
-
-    fn can_redo(&mut self) -> bool {
-        self.prune_steps_for_disconnected_hosts();
-        !self.redo_stack.is_empty()
+        match action {
+            HistoryAction::Undo => self.undo_stack.back().map(|step| &**step),
+            HistoryAction::Redo => self.redo_stack.last(),
+        }
     }
 }
 
@@ -811,20 +750,8 @@ impl EditingHistory {
     /// The history of a document that has recorded nothing yet.
     pub(crate) fn new() -> Self {
         Self {
-            state: RefCell::new(HistoryState {
-                undo_step_being_recorded: None,
-                undo_steps_being_applied: Vec::new(),
-                open_step: None,
-                undo_stack: VecDeque::new(),
-                redo_stack: Vec::new(),
-                next_step_id: 0,
-                applying_history_step: false,
-                last_notified_can_undo: false,
-                last_notified_can_redo: false,
-                proxy_mutation_depth: 0,
-                mutation_tracked_ranges: Vec::new(),
-            }),
-            overrides: RefCell::new(CommandOverrides::default()),
+            state: RefCell::default(),
+            overrides: RefCell::default(),
         }
     }
 
@@ -1067,26 +994,17 @@ impl EditingHistory {
 
     /// The editing host of the next step to undo or redo, if any.
     fn next_step_editing_host(&self, action: HistoryAction) -> Option<NodeRef> {
-        let mut state = self.state.borrow_mut();
-        state.prune_steps_for_disconnected_hosts();
-        match action {
-            HistoryAction::Undo => state.undo_stack.back().map(|step| step.editing_host()),
-            HistoryAction::Redo => state.redo_stack.last().map(|step| step.editing_host()),
-        }
+        self.state.borrow_mut().next_step(action).map(UndoStep::editing_host)
     }
 
     /// Undoes or redoes the next step, answering whether there was one to apply.
     fn apply(&self, main_thread: &mut MainThread<'_>, document: NodeRef, action: HistoryAction) -> bool {
         let edit_step_count = {
             let mut state = self.state.borrow_mut();
-            if state.applying_history_step || state.undo_step_being_recorded.is_some() {
-                return false;
-            }
-            let has_step = match action {
-                HistoryAction::Undo => state.can_undo(),
-                HistoryAction::Redo => state.can_redo(),
-            };
-            if !has_step {
+            if state.applying_history_step
+                || state.undo_step_being_recorded.is_some()
+                || state.next_step(action).is_none()
+            {
                 return false;
             }
 
@@ -1094,18 +1012,15 @@ impl EditingHistory {
             let step = match action {
                 HistoryAction::Undo => state.undo_stack.pop_back().map(|step| *step),
                 HistoryAction::Redo => state.redo_stack.pop(),
-            };
-            let step = step.expect("the stack has a step");
+            }
+            .expect("the stack has a step");
             let count = step.edit_steps.len();
             state.undo_steps_being_applied.push(step);
             state.applying_history_step = true;
             count
         };
 
-        let performed_any_mutation = match action {
-            HistoryAction::Undo => self.unapply_step_being_applied(main_thread, edit_step_count),
-            HistoryAction::Redo => self.reapply_step_being_applied(main_thread, edit_step_count),
-        };
+        let performed_any_mutation = self.replay_step_being_applied(main_thread, edit_step_count, action);
 
         let snapshot = {
             let mut state = self.state.borrow_mut();
@@ -1160,27 +1075,21 @@ impl EditingHistory {
     // individual edit steps, and replaying only the surviving subset would garble whatever content the script
     // produced. When an edit step refuses to replay, the edit steps already replayed are rolled back (they are
     // reversible, and their preconditions were just reestablished), and the step reports that it performed nothing so
-    // the caller drops it.
-    fn unapply_step_being_applied(&self, main_thread: &mut MainThread<'_>, count: usize) -> bool {
-        for index in (0..count).rev() {
-            if self.edit_step_being_applied(index).unapply(main_thread) {
+    // the caller drops it. Undo replays the edit steps last to first, and redo first to last.
+    fn replay_step_being_applied(&self, main_thread: &mut MainThread<'_>, count: usize, action: HistoryAction) -> bool {
+        let undo = action == HistoryAction::Undo;
+        let index_at = |position: usize| if undo { count - 1 - position } else { position };
+        let rollback = if undo { HistoryAction::Redo } else { HistoryAction::Undo };
+        for position in 0..count {
+            if self
+                .edit_step_being_applied(index_at(position))
+                .replay(main_thread, action)
+            {
                 continue;
             }
-            for redo_index in index + 1..count {
-                self.edit_step_being_applied(redo_index).reapply(main_thread);
-            }
-            return false;
-        }
-        count != 0
-    }
-
-    fn reapply_step_being_applied(&self, main_thread: &mut MainThread<'_>, count: usize) -> bool {
-        for index in 0..count {
-            if self.edit_step_being_applied(index).reapply(main_thread) {
-                continue;
-            }
-            for undo_index in (0..index).rev() {
-                self.edit_step_being_applied(undo_index).unapply(main_thread);
+            for replayed in (0..position).rev() {
+                self.edit_step_being_applied(index_at(replayed))
+                    .replay(main_thread, rollback);
             }
             return false;
         }
@@ -1191,8 +1100,8 @@ impl EditingHistory {
     fn notify_state_if_changed(&self, main_thread: &mut MainThread<'_>, document: NodeRef) {
         let (can_undo, can_redo) = {
             let mut state = self.state.borrow_mut();
-            let can_undo = state.can_undo();
-            let can_redo = state.can_redo();
+            let can_undo = state.next_step(HistoryAction::Undo).is_some();
+            let can_redo = state.next_step(HistoryAction::Redo).is_some();
             if can_undo == state.last_notified_can_undo && can_redo == state.last_notified_can_redo {
                 return;
             }
@@ -1317,13 +1226,11 @@ pub(crate) fn insert_node_before(
     // Inserting a DocumentFragment inserts its children instead, like the DOM insertion algorithm.
     if is_document_fragment(node) {
         with_rooted_nodes(main_thread, |main_thread, children| {
-            let mut fragment_child = node.first_child();
-            while let Some(current) = fragment_child {
-                children.push(current);
-                fragment_child = current.next_sibling();
+            for fragment_child in node.children() {
+                children.push(fragment_child);
             }
-            for index in 0..children.len() {
-                insert_node_before(main_thread, children.get(index), parent, child);
+            for &fragment_child in children.as_slice() {
+                insert_node_before(main_thread, fragment_child, parent, child);
             }
         });
         return;
@@ -1482,11 +1389,7 @@ pub(crate) fn set_attribute_value(
     let document = element.document();
     let history = recording_history(&document);
     let _proxy_scope = ProxyMutationScope::new(&document);
-    let old_value = if history.is_some() {
-        attribute_value(main_thread, element, local_name)
-    } else {
-        None
-    };
+    let old_value = history.and_then(|_| attribute_value(main_thread, element, local_name));
     set_or_remove_attribute(main_thread, element, local_name, Some(value.clone()));
     if let Some(history) = history {
         history.record(EditStep::SetAttribute {
@@ -1643,10 +1546,7 @@ pub(crate) fn insert_node_into_range(main_thread: &mut MainThread<'_>, range: &R
     };
 
     // 5. Let parent be range's start node if referenceNode is null, and referenceNode's parent otherwise.
-    let Some(parent) = (match reference_node {
-        None => Some(start_container),
-        Some(reference_node) => reference_node.parent(),
-    }) else {
+    let Some(parent) = reference_node.map_or(Some(start_container), NodeRef::parent) else {
         return false;
     };
 
@@ -1738,9 +1638,9 @@ pub(crate) fn mutation_tracked_range(document: NodeRef, index: usize) -> NonNull
 /// The state override of `document` for `command`, if it is set.
 /// https://w3c.github.io/editing/docs/execCommand/#state-override
 pub(crate) fn state_override(document: NodeRef, command: Command) -> Option<bool> {
-    let history = history_of(&document)?;
-    let overrides = history.overrides.borrow();
-    overrides
+    history_of(&document)?
+        .overrides
+        .borrow()
         .states
         .iter()
         .find_map(|&(candidate, state)| (candidate == command).then_some(state))
@@ -1775,9 +1675,9 @@ fn note_command_overrides(document: NodeRef, overrides: &CommandOverrides) {
 /// The value override of `document` for `command`, if it is set.
 /// https://w3c.github.io/editing/docs/execCommand/#value-override
 pub(crate) fn value_override(document: NodeRef, command: Command) -> Option<ak::Utf16String> {
-    let history = history_of(&document)?;
-    let overrides = history.overrides.borrow();
-    overrides
+    history_of(&document)?
+        .overrides
+        .borrow()
         .values
         .iter()
         .find_map(|(candidate, value)| (*candidate == command).then(|| value.clone()))
@@ -1897,13 +1797,7 @@ pub unsafe extern "C" fn rust_editing_history_notify_dom_mutation(document: &Nod
 
 /// Whether the editing history of `document` has a step to undo, or to redo.
 pub(crate) fn has_step(document: NodeRef, action: HistoryAction) -> bool {
-    history_of(&document).is_some_and(|history| {
-        let mut state = history.state.borrow_mut();
-        match action {
-            HistoryAction::Undo => state.can_undo(),
-            HistoryAction::Redo => state.can_redo(),
-        }
-    })
+    history_of(&document).is_some_and(|history| history.state.borrow_mut().next_step(action).is_some())
 }
 
 /// Undoes or redoes the most recent step of the editing history of `document`, as the undo and the redo commands do,
