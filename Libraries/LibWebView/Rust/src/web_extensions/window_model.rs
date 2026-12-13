@@ -323,26 +323,41 @@ impl WindowModel {
     /// Makes the index of each move, which counts the tabs that extensions see, a position in the tab strip of the UI,
     /// which counts the tabs that show no page too, as the strips of the last reports are after the moves before it.
     pub fn to_strip_positions(&self, moves: &mut [super::tabs::TabMove]) {
-        let mut strips: HashMap<u64, Vec<Option<u64>>> = HashMap::new();
+        // NB: Only the tabs that extensions see in the window count, as the planner counts them, and those that moved
+        //     there.
+        let window_of: HashMap<u64, u64> = self
+            .derived
+            .tabs
+            .iter()
+            .map(|(id, placement)| (*id, placement.window_id))
+            .collect();
+        let mut moved = HashSet::new();
+        let mut strips: HashMap<u64, (u64, Vec<Option<u64>>)> = HashMap::new();
         for step in moves {
             for key in [step.from_key, step.to_key] {
                 if let Some(window) = self.ui_windows.iter().find(|window| window.report.key == key) {
-                    strips.entry(key).or_insert_with(|| window.report.slots.clone());
+                    strips
+                        .entry(key)
+                        .or_insert_with(|| (window.id, window.report.slots.clone()));
                 }
             }
-            if let Some(strip) = strips.get_mut(&step.from_key) {
+            if let Some((_, strip)) = strips.get_mut(&step.from_key) {
                 strip.retain(|slot| *slot != Some(step.tab_id));
             }
-            let Some(strip) = strips.get_mut(&step.to_key) else {
+            let Some((window_id, strip)) = strips.get_mut(&step.to_key) else {
                 continue;
             };
+            let window_id = *window_id;
             let position = strip
                 .iter()
                 .enumerate()
-                .filter(|(_, slot)| slot.is_some())
+                .filter(|(_, slot)| {
+                    slot.is_some_and(|id| moved.contains(&id) || window_of.get(&id) == Some(&window_id))
+                })
                 .nth(usize::try_from(step.index).unwrap_or(usize::MAX))
                 .map_or(strip.len(), |(position, _)| position);
             strip.insert(position, Some(step.tab_id));
+            moved.insert(step.tab_id);
             step.index = u32::try_from(position).unwrap_or(u32::MAX);
         }
     }
@@ -1200,6 +1215,23 @@ mod tests {
         assert_eq!(model.key_of(1), None);
         assert!(model.placement_of(1).is_some_and(|placement| placement.window_id != 1));
         assert!(model.forget_window(10, false, 0).is_empty());
+    }
+
+    #[test]
+    fn moves_count_only_the_tabs_that_extensions_see() {
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        model.report(report(20, &[3], Some(0), false), true, 0).unwrap();
+        // NB: View 9 is no tab, so the second tab that extensions see in window 1 is tab 2, after it and tab 1.
+        model.report(report(10, &[9, 1, 2], Some(1), true), true, 0).unwrap();
+        let mut moves = vec![TabMove {
+            tab_id: 3,
+            from_key: 20,
+            to_key: 10,
+            index: 1,
+        }];
+        model.to_strip_positions(&mut moves);
+        assert_eq!(moves[0].index, 2);
     }
 
     #[test]
