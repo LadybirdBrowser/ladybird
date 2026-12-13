@@ -1673,6 +1673,9 @@ void BrowserWindow::report_window_to_hub(Optional<u64> moved_view_id)
     // NB: Nothing of a private window reaches extensions, and a window that closes says nothing after that.
     if (m_is_private == WebView::IsPrivate::Yes || m_reported_closing_to_hub || !m_tabs_container)
         return;
+    // NB: A window that is not shown yet has no bounds of its own yet, so it is reported first as it shows.
+    if (!isVisible() && !m_closing_for_hub)
+        return;
     if (m_hub_report_batch_depth > 0 && !m_closing_for_hub) {
         m_hub_report_is_held_back = true;
         if (moved_view_id.has_value())
@@ -2224,6 +2227,8 @@ void BrowserWindow::exit_fullscreen()
 
 bool BrowserWindow::event(QEvent* event)
 {
+    if (event->type() == QEvent::Show)
+        report_window_to_hub();
 #if defined(AK_OS_WINDOWS)
     if (event->type() == QEvent::WinIdChange)
         give_frameless_window_native_frame_styles();
