@@ -11,11 +11,8 @@
 #include <LibGfx/ColorConversion.h>
 #include <LibWeb/CSS/Serialize.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
-#include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 
 namespace Web::CSS {
@@ -38,14 +35,16 @@ StyleValueFFI::ColorBase const& ColorStyleValue::color_base() const
 
 ValueComparingNonnullRefPtr<ColorStyleValue const> ColorStyleValue::create_from_color(Color color, ColorSyntax color_syntax, Optional<Utf16FlyString> name)
 {
-    return ColorFunctionStyleValue::create(
-        ColorType::RGB,
-        NumberStyleValue::create(color.red()),
-        NumberStyleValue::create(color.green()),
-        NumberStyleValue::create(color.blue()),
-        NumberStyleValue::create(color.alpha() / 255.0),
-        color_syntax,
-        name);
+    return create_from_components(ColorType::RGB, { static_cast<double>(color.red()), static_cast<double>(color.green()), static_cast<double>(color.blue()), color.alpha() / 255.0 }, color_syntax, move(name));
+}
+
+ValueComparingNonnullRefPtr<ColorStyleValue const> ColorStyleValue::create_from_components(ColorType color_type, Array<double, 4> components, ColorSyntax color_syntax, Optional<Utf16FlyString> name)
+{
+    VERIFY(color_syntax == ColorSyntax::Modern || first_is_one_of(color_type, ColorType::RGB, ColorType::HSL));
+    auto number = [&](size_t index) { return StyleValueFFI::rust_style_value_create_number(components[index]); };
+    return adopt_ref(*new (nothrow) ColorStyleValue(StyleValueFFI::rust_style_value_create_color_function(
+        true, static_cast<u8>(to_underlying(color_type)), to_underlying(color_syntax), number(0), number(1), number(2), number(3),
+        name.has_value(), name.has_value() ? name->to_raw_leaked() : 0, nullptr)));
 }
 
 }

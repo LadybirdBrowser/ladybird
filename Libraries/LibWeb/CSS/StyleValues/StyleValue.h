@@ -40,7 +40,7 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
 #define ENUMERATE_CSS_STYLE_VALUE_TYPES                                                                \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Anchor, anchor, StyleValue)                                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(AnchorSize, anchor_size, StyleValue)                              \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Angle, angle, AngleStyleValue)                                    \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Angle, angle, StyleValue)                                         \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(BackgroundSize, background_size, StyleValue)                      \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(BasicShape, basic_shape, StyleValue)                              \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(BorderImageSlice, border_image_slice, StyleValue)                 \
@@ -98,7 +98,7 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ScrollbarGutter, scrollbar_gutter, StyleValue)                    \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Shadow, shadow, StyleValue)                                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Shorthand, shorthand, StyleValue)                                 \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(String, string, StringStyleValue)                                 \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(String, string, StyleValue)                                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Superellipse, superellipse, StyleValue)                           \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(TextIndent, text_indent, StyleValue)                              \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(TextUnderlinePosition, text_underline_position, StyleValue)       \
