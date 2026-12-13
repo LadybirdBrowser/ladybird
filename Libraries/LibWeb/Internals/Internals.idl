@@ -459,6 +459,13 @@ interface Internals {
     Promise<DOMString> extensionMenuItemClickForTesting(unsigned long long id);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
     Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
+    // Holds the prompts to unload of a top-level page of the origin from now on, as a user who does not answer yet, and
+    // resolves with how many the origin asked for since they were first held.
+    Promise<DOMString> holdBeforeUnloadPrompts(DOMString origin);
+    // Resolves with that number once the origin has a held prompt.
+    Promise<DOMString> waitForBeforeUnloadPrompt(DOMString origin);
+    // Answers the oldest held prompt of the origin, and resolves with that number.
+    Promise<DOMString> answerBeforeUnloadPrompt(DOMString origin, boolean accept);
 
     // Runs a command of the WebAuthn WebDriver extension, https://w3c.github.io/webauthn/#sctn-automation, with its
     // parameters as JSON, and returns {"value": ...} or {"error": a WebDriver error code} as JSON.

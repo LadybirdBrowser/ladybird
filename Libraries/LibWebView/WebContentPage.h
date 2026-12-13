@@ -192,6 +192,8 @@ public:
     static void extension_did_unload(String const& extension_uuid);
     // Whether a page of the origin asked for a prompt to unload, which tests ask.
     static bool has_requested_before_unload_prompt_for_testing(StringView origin);
+    static String hold_before_unload_prompts_for_testing(String origin);
+    static void answer_before_unload_prompt_for_testing(String const& origin, Optional<bool> accepted, Function<void(String)> answer);
     RefPtr<CanonicalDocument> hosted_document_with_id(Web::HTML::CrossProcessId) const;
     bool hosts_a_document_with_top_level_origin(URL::Origin const&) const;
     bool document_may_use(Web::HTML::CrossProcessId, Web::Permissions::PermissionName) const;

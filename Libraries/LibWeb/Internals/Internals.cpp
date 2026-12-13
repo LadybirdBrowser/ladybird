@@ -2957,6 +2957,27 @@ GC::Ref<WebIDL::Promise> Internals::before_unload_prompt_requested(Utf16String c
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::hold_before_unload_prompts(Utf16String const& origin)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("beforeunload-hold"_string, origin.to_utf8(), on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::wait_for_before_unload_prompt(Utf16String const& origin)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("beforeunload-wait"_string, origin.to_utf8(), on_answer);
+    });
+}
+
+GC::Ref<WebIDL::Promise> Internals::answer_before_unload_prompt(Utf16String const& origin, bool accept)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing(accept ? "beforeunload-accept"_string : "beforeunload-refuse"_string, origin.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::open_extension_popup(Utf16String const& extension_id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

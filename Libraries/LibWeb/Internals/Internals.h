@@ -338,6 +338,9 @@ public:
     GC::Ref<WebIDL::Promise> window_request_for_testing();
     GC::Ref<WebIDL::Promise> answer_window_request_for_testing(Utf16String const& answer);
     GC::Ref<WebIDL::Promise> before_unload_prompt_requested(Utf16String const& origin);
+    GC::Ref<WebIDL::Promise> hold_before_unload_prompts(Utf16String const& origin);
+    GC::Ref<WebIDL::Promise> wait_for_before_unload_prompt(Utf16String const& origin);
+    GC::Ref<WebIDL::Promise> answer_before_unload_prompt(Utf16String const& origin, bool accept);
     GC::Ref<WebIDL::Promise> extension_menu_items_for_testing(Utf16String const& context);
     GC::Ref<WebIDL::Promise> extension_menu_item_click_for_testing(u64 id);
     String virtual_authenticator_command_for_testing(Utf16String const& command, Utf16String const& parameters);

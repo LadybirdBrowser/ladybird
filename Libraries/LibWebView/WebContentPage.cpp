@@ -4992,6 +4992,48 @@ bool WebContentPage::has_requested_before_unload_prompt_for_testing(StringView o
     return origins_with_before_unload_prompts_for_testing().contains(origin);
 }
 
+// The prompts of an origin that a test holds, to answer them later, and how many it asked for since the test held them.
+struct HeldBeforeUnloadPrompts {
+    u32 count { 0 };
+    Vector<Function<void(bool)>> prompts;
+    Function<void()> on_prompt;
+};
+
+static HashMap<String, HeldBeforeUnloadPrompts>& held_before_unload_prompts_for_testing()
+{
+    static NeverDestroyed<HashMap<String, HeldBeforeUnloadPrompts>> prompts;
+    return *prompts;
+}
+
+// Holds the prompts of the origin from now on, and tells how many it asked for since then.
+String WebContentPage::hold_before_unload_prompts_for_testing(String origin)
+{
+    return String::number(held_before_unload_prompts_for_testing().ensure(move(origin)).count);
+}
+
+// Tells once the origin has a held prompt how many it asked for, or answers its oldest held prompt.
+void WebContentPage::answer_before_unload_prompt_for_testing(String const& origin, Optional<bool> accepted, Function<void(String)> answer)
+{
+    auto held = held_before_unload_prompts_for_testing().find(origin);
+    if (held == held_before_unload_prompts_for_testing().end()) {
+        answer("The prompts of the origin are not held"_string);
+        return;
+    }
+    if (held->value.prompts.is_empty()) {
+        if (accepted.has_value()) {
+            answer("The origin has no held prompt"_string);
+            return;
+        }
+        held->value.on_prompt = [origin, answer = move(answer)]() mutable {
+            answer_before_unload_prompt_for_testing(origin, {}, move(answer));
+        };
+        return;
+    }
+    if (accepted.has_value())
+        held->value.prompts.take_first()(*accepted);
+    answer(String::number(held->value.count));
+}
+
 void WebContentPage::did_request_before_unload(String source)
 {
     if (Application::web_content_options().is_test_mode == IsTestMode::Yes)
@@ -5013,6 +5055,13 @@ void WebContentPage::did_request_before_unload(String source)
 
     if (view().on_request_before_unload) {
         view().on_request_before_unload(source, move(close_prompt));
+        return;
+    }
+    if (auto held = held_before_unload_prompts_for_testing().find(source); held != held_before_unload_prompts_for_testing().end()) {
+        ++held->value.count;
+        held->value.prompts.append(move(close_prompt));
+        if (auto on_prompt = move(held->value.on_prompt))
+            on_prompt();
         return;
     }
 
