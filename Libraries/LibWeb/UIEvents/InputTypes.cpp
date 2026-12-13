@@ -36,6 +36,8 @@ size_t input_type_name(DOM::RustFFI::InputType input_type)
         return deleteWordBackward.raw_identity();
     case InputType::DeleteWordForward:
         return deleteWordForward.raw_identity();
+    case InputType::DeleteSoftLineBackward:
+        return deleteSoftLineBackward.raw_identity();
     case InputType::DeleteHardLineForward:
         return deleteHardLineForward.raw_identity();
     case InputType::DeleteByCut:
