@@ -72,7 +72,7 @@ block5:
 
 block6:
   [  36] GetCompletionFields type_dst:reg8, value_dst:reg9, completion:reg0
-  [  3a] Jump target:block4
+  [  3a] JumpLoop target:block4
 
 block7:
   [  3f] Yield value:Undefined

@@ -279,7 +279,7 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     let inner_result_not_done_block = generator.new_label();
     generator.jump_unless(done, inner_result_not_done_block);
     emit_get_by_known_name(generator, return_value, inner_result, utf16!("value").into());
-    generator.put(op::Jump { target: loop_end_block });
+    generator.jump(loop_end_block);
 
     // vi. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerResult_))).
     // vii. Else, set _received_ to Completion(GeneratorYield(_innerResult_)).
@@ -590,7 +590,7 @@ pub(super) fn emit_dispose_resources(
             });
             generator.jump_if(done, done_block);
             generate_await_completion(generator, awaited_value, awaited);
-            generator.put(op::Jump { target: step_block });
+            generator.jump(step_block);
 
             generator.bind_label(done_block);
         }

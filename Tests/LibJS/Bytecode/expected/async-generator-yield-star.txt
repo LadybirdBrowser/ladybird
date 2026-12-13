@@ -81,7 +81,7 @@ block14:
 
 block15:
   [  bb] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  c3] Jump target:block3
+  [  c3] JumpLoop target:block3
 
 block16:
   [  c8] GetMethod dst:reg13, object:reg7, `return`
@@ -137,14 +137,14 @@ block30:
   [ 15c] Mov dst:reg9, src:reg6
   [ 15f] ThrowIfNotObject src:reg9
   [ 161] GetById dst:reg10, base:reg9, `done`
-  [ 168] JumpFalse condition:reg10, target:block8
+  [ 168] JumpFalseLoop condition:reg10, target:block8
 
 block31:
   [ 16e] GetById dst:reg13, base:reg9, `value`
   [ 175] Yield value:reg13
 
 block32:
-  [ 17c] JumpStrictlyEqualsRhsInt32 arith_feedback:7, lhs:reg5, rhs:1, true_target:block2, false_target:block13
+  [ 17c] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:7, lhs:reg5, rhs:1, true_target:block2, false_target:block13
 
 block33:
   [ 18c] Mov dst:reg5, src:reg11

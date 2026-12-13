@@ -77,7 +77,7 @@ block10:
 
 block11:
   [  81] GetCompletionFields type_dst:reg12, value_dst:reg13, completion:reg0
-  [  85] Jump target:block9
+  [  85] JumpLoop target:block9
 
 block12:
   [  8a] GetMethod dst:reg12, object:reg6, `return`
