@@ -1431,7 +1431,7 @@ void WebContentPage::did_describe_owners_of_visual_context_nodes(u64 structural_
 
 void WebContentPage::did_get_selected_text(u64 request_id, ByteString selection)
 {
-    view().did_receive_selected_text({}, request_id, move(selection));
+    view().did_receive_selected_text({}, *this, request_id, move(selection));
 }
 
 void WebContentPage::did_get_selected_text_for_lookup(u64 request_id, Optional<DictionaryLookup> lookup)
@@ -1440,7 +1440,7 @@ void WebContentPage::did_get_selected_text_for_lookup(u64 request_id, Optional<D
     // The page hosting the tab's focused navigable gives the baseline origin in the viewport of its local root.
     if (lookup.has_value() && lookup->baseline_origin.has_value())
         lookup->baseline_origin->translate_by(view().traversable().focused_navigable_host_offset().to_type<int>());
-    view().did_receive_selected_text_for_lookup({}, request_id, move(lookup));
+    view().did_receive_selected_text_for_lookup({}, *this, request_id, move(lookup));
 }
 
 void WebContentPage::did_select_word_for_dictionary_lookup(u64 request_id, bool selected)

@@ -22,8 +22,9 @@ namespace WebView::ExtensionMenus {
 void page_will_request_context_menu(ViewImplementation&, WebContentPage const&);
 
 // The items of extensions that the context menu of the view shows, which the view keeps, with what the menu is for,
-// until the next menu opens. The page that last asked for a menu is the one that the menu is for.
-Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&);
+// until the next menu opens. The page that last asked for a menu is the one that the menu is for. The selected text is
+// from the page that the request for it went to, and without that page extensions do not see it.
+Vector<ExtensionMenu> menus_for(ViewImplementation&, ContextMenuRequest const&, Optional<String> const& selected_text, Optional<Web::PageId> selection_page);
 
 // The user clicked the item with the ID in the last context menu of the view, which fires menus.onClicked in the pages
 // of its extension.

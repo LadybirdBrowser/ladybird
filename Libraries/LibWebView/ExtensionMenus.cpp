@@ -114,7 +114,7 @@ static bool shows_extension_items(ViewImplementation const& view)
     return view.is_private() == IsPrivate::No && ExtensionTabs::is_tab(view);
 }
 
-Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request)
+Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     shown_menus().remove(view.view_id());
     auto requesting_page_id = requesting_pages().take(view.view_id());
@@ -123,15 +123,16 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     JsonObject context;
     context.set("pageUrl"sv, view.url().serialize());
     // NB: The link and the media come from a document that the requesting page hosts, and the selected text from one
-    //     that the page of the focused navigable hosts. The Hub knows which documents those are, but not which of
-    //     them, so a click tells what they hold only to an extension that sees them all.
+    //     that the page that answered for it hosts. The Hub knows which pages those are, but not which of their
+    //     documents, so a click tells what they hold only to an extension that sees them all.
     JsonArray document_urls;
     if (auto page = requesting_page_id.has_value() ? WebContentPage::page_with_id(*requesting_page_id) : nullptr; page && view.has_traversable())
         append_document_urls(view, *page, document_urls);
-    if (request.selected_text.has_value() && view.has_traversable()) {
-        if (auto focused_host = view.traversable().focused_navigable_host(); focused_host && focused_host->id() != requesting_page_id)
-            append_document_urls(view, *focused_host, document_urls);
-    }
+    auto selection_host = selection_page.has_value() ? WebContentPage::page_with_id(*selection_page) : nullptr;
+    if (selection_host && selection_host->view_if_exists() != &view)
+        selection_host = nullptr;
+    if (selection_host && selection_host->id() != requesting_page_id && view.has_traversable())
+        append_document_urls(view, *selection_host, document_urls);
     context.set("documentUrls"sv, move(document_urls));
     context.set("tabId"sv, view.view_id());
     if (request.link_navigation.has_value())
@@ -147,8 +148,8 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
     }
     // NB: onClicked tells no more of the selection than this.
     static constexpr size_t max_selection_length = 64 * 1024;
-    if (request.selected_text.has_value()) {
-        auto selection = request.selected_text->code_points();
+    if (selected_text.has_value() && selection_host) {
+        auto selection = selected_text->code_points();
         context.set("selectionText"sv, MUST(String::from_utf8(selection.unicode_substring_view(0, min(selection.length(), max_selection_length)).as_string())));
     }
     context.set("editable"sv, request.is_editable);
