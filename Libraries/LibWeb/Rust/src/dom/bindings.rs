@@ -2175,6 +2175,12 @@ pub unsafe fn document_active_parser(cx: impl OnMainThread, this: &NodeCell) -> 
     parser::active_parser(node(cx, this)).map(DocumentParser)
 }
 
+/// A number that changes each time the document is associated with a parser.
+#[inline(always)]
+pub fn document_parser_generation(cx: impl OnMainThread, this: &NodeCell) -> u64 {
+    node(cx, this).document_core().parser_generation()
+}
+
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#script-created-parser
 ///
 /// # Safety

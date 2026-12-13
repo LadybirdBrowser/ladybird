@@ -315,12 +315,12 @@ fn create_link_options_from_element(el: &CppElement) -> LinkProcessingOptions {
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#referrer-policy-attribute
-fn referrer_policy_state(value: Option<&Utf16String>) -> ReferrerPolicy {
+pub(crate) fn referrer_policy_state(value: Option<&Utf16String>) -> ReferrerPolicy {
     ReferrerPolicy::from_index(referrer_policy_attribute_state(value.map(Utf16String::as_units)) as u8)
 }
 
 /// https://html.spec.whatwg.org/multipage/urls-and-fetching.html#fetch-priority-attribute
-fn fetch_priority_state(value: Option<&Utf16String>) -> RequestPriority {
+pub(crate) fn fetch_priority_state(value: Option<&Utf16String>) -> RequestPriority {
     value
         .and_then(request_priority_from_string)
         .unwrap_or(RequestPriority::Auto)

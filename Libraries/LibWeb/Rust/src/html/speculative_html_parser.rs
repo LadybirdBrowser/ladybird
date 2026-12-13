@@ -1,4 +1,5 @@
 /*
+ * Copyright (c) 2026, Aliaksandr Kalenik <kalenik.aliaksandr@gmail.com>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -8,9 +9,12 @@
 //!
 //! The preload scanner of the parser crate finds the elements whose fetches the speculative HTML parser issues, which
 //! it hands over as speculative fetch candidates, so no speculative mock elements and no speculativeDoc are made. This
-//! resolves the URL of each candidate, and C++ fetches it.
+//! resolves the URL of each candidate, which the bindings crate's html::speculative_html_parser fetches.
 
+use core::cell::OnceCell;
+use core::cell::RefCell;
 use core::ffi::c_void;
+use std::collections::HashSet;
 
 use ak::Utf16View;
 use liburl_rust::RustUrl;
@@ -22,22 +26,32 @@ use libweb_html_tokenizer::preload_scanner::RustFfiPreloadScannerAction;
 use libweb_html_tokenizer::preload_scanner::RustFfiPreloadScannerEntry;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 
+use crate::dom::hooks;
+use crate::dom::hooks::SpeculativeFetch;
 use crate::dom::hooks::encoding_parse_url;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
-use crate::html::parser::utf16_view_from_ffi;
+use crate::dom::rare_extras::ensure_rare_extras;
+use crate::html::source_set::media_matches_the_environment;
 use crate::stage::MainThread;
 
 unsafe extern "C" {
-    /// Calls `on_url` with `context` and the base URL of `document`, which lives for the call.
-    fn web_html_speculative_html_parser_document_base_url(
+    /// Calls `on_url` with `url` and the base URL of `document`, which lives for the call.
+    fn web_bindings_document_base_url(
         document: &NodeCell,
-        context: *mut c_void,
-        on_url: unsafe extern "C" fn(context: *mut c_void, url: *const RustUrl),
+        url: *mut c_void,
+        on_url: unsafe extern "C" fn(url: *mut c_void, base_url: *const RustUrl),
     );
-    /// Runs steps 3 and 4 of "speculative fetch" for the element that `entry` describes, whose URL is `url`, or warms up
-    /// the connection to `url` for a preconnect or dns-prefetch link, for `document`.
-    fn web_html_speculative_fetch(document: &NodeCell, url: &RustUrl, entry: &RustFfiPreloadScannerEntry);
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#list-of-speculative-fetch-urls
+#[derive(Default)]
+pub(crate) struct SpeculativeFetchUrlsField(OnceCell<Box<RefCell<HashSet<Url>>>>);
+
+impl SpeculativeFetchUrlsField {
+    fn list(&self) -> &RefCell<HashSet<Url>> {
+        self.0.get_or_init(Box::default)
+    }
 }
 
 /// The base URL of `document`.
@@ -48,7 +62,7 @@ pub(crate) fn document_base_url(document: &NodeCell) -> Url {
     }
     let mut result: Option<Url> = None;
     // SAFETY: The document is live, and C++ calls on_url once, with a live URL, before it returns.
-    unsafe { web_html_speculative_html_parser_document_base_url(document, (&raw mut result).cast(), on_url) };
+    unsafe { web_bindings_document_base_url(document, (&raw mut result).cast(), on_url) };
     result.expect("a document has a base URL")
 }
 
@@ -108,11 +122,9 @@ fn speculative_fetch(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     base_url: &mut Option<Url>,
-    entry: &RustFfiPreloadScannerEntry,
+    entry: &RustFfiPreloadScannerEntry<'_>,
 ) {
-    // SAFETY: The preload scanner lends the entry for the call.
-    let url_view = unsafe { utf16_view_from_ffi(entry.url) };
-    if url_view.is_empty() {
+    if entry.url.is_empty() {
         return;
     }
 
@@ -120,7 +132,7 @@ fn speculative_fetch(
     //    processed for the purpose of its effect on subsequent speculative fetches.
     //    - A base element.
     if entry.action == RustFfiPreloadScannerAction::Base {
-        if let Some(parsed) = encoding_parse_url(main_thread, document, &url_view.into()) {
+        if let Some(parsed) = encoding_parse_url(main_thread, document, &entry.url.into()) {
             *base_url = Some(parsed);
         }
         return;
@@ -138,7 +150,7 @@ fn speculative_fetch(
     let Some(base_url) = base_url.as_ref() else {
         return;
     };
-    let input = match url_view {
+    let input = match entry.url {
         Utf16View::Latin1(units) => UrlInput::Latin1(units),
         Utf16View::Utf16(units) => UrlInput::Utf16(units),
     };
@@ -146,7 +158,33 @@ fn speculative_fetch(
         return;
     };
 
-    // NB: C++ runs steps 3 and 4.
-    // SAFETY: The document is live, and the URL and the entry live for the call.
-    unsafe { web_html_speculative_fetch(document.cell(), &RustUrl::from_url(&url), entry) };
+    let fetch = SpeculativeFetch { url: &url, entry };
+
+    match entry.action {
+        RustFfiPreloadScannerAction::Base => unreachable!("a base element has no speculative fetch"),
+        RustFfiPreloadScannerAction::Preconnect | RustFfiPreloadScannerAction::DnsPrefetch => {
+            hooks::issue_speculative_fetch(main_thread, document, &fetch);
+            return;
+        }
+        RustFfiPreloadScannerAction::Fetch | RustFfiPreloadScannerAction::ModuleScript => {}
+        RustFfiPreloadScannerAction::ModulePreload => {
+            if !media_matches_the_environment(main_thread, document, &entry.media.into()) {
+                return;
+            }
+        }
+    }
+
+    // 3. Otherwise, if url is already in the list of speculative fetch URLs, then do nothing.
+    let speculative_fetch_urls = ensure_rare_extras(main_thread, document)
+        .ensure_rarer()
+        .speculative_fetch_urls
+        .list();
+    if speculative_fetch_urls.borrow().contains(&url) {
+        return;
+    }
+
+    // 4. Otherwise, fetch url as if the element was processed normally, and add url to the list of speculative fetch
+    //    URLs.
+    speculative_fetch_urls.borrow_mut().insert(url.clone());
+    hooks::issue_speculative_fetch(main_thread, document, &fetch);
 }

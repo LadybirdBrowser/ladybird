@@ -374,6 +374,8 @@ pub(crate) mod shared_worker;
 #[cfg(not(test))]
 pub(crate) mod shared_worker_global_scope;
 #[cfg(not(test))]
+pub(crate) mod speculative_html_parser;
+#[cfg(not(test))]
 pub(crate) mod storage;
 #[cfg(not(test))]
 pub(crate) mod storage_event;

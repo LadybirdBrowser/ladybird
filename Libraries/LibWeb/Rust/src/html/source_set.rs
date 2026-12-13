@@ -666,7 +666,12 @@ fn set_dimension_attribute_source(main_thread: &mut MainThread<'_>, img: NodeRef
     hooks::image_step(main_thread, img, ImageStep::SetDimensionAttributeSource, 0, source);
 }
 
-fn media_matches_the_environment(main_thread: &mut MainThread<'_>, node: NodeRef, media: &ak::Utf16String) -> bool {
+/// https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#matches-the-environment
+pub(crate) fn media_matches_the_environment(
+    main_thread: &mut MainThread<'_>,
+    node: NodeRef,
+    media: &ak::Utf16String,
+) -> bool {
     hooks::image_step(
         main_thread,
         node,

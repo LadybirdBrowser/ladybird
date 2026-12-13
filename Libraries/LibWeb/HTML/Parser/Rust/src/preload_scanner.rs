@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::code_units::RustFfiHtmlUtf16View;
 use crate::known_names::attribute_name;
 use crate::known_names::tag_name;
 use crate::token::Attribute;
@@ -18,7 +17,6 @@ use crate::tokenizer::State;
 use ak::Utf16View;
 use std::borrow::Cow;
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RustFfiPreloadScannerAction {
     Base = 0,
@@ -29,7 +27,6 @@ pub enum RustFfiPreloadScannerAction {
     DnsPrefetch = 5,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RustFfiPreloadScannerDestination {
     None = 0,
@@ -47,7 +44,6 @@ pub enum RustFfiPreloadScannerDestination {
     Text = 12,
 }
 
-#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum RustFfiPreloadScannerCorsSetting {
     NoCors = 0,
@@ -55,18 +51,16 @@ pub enum RustFfiPreloadScannerCorsSetting {
     UseCredentials = 2,
 }
 
-#[repr(C)]
-pub struct RustFfiPreloadScannerEntry {
+pub struct RustFfiPreloadScannerEntry<'a> {
     pub action: RustFfiPreloadScannerAction,
-    pub url: RustFfiHtmlUtf16View,
+    pub url: Utf16View<'a>,
     pub destination: RustFfiPreloadScannerDestination,
     pub cors_setting: RustFfiPreloadScannerCorsSetting,
-    pub nonce: RustFfiHtmlUtf16View,
-    pub integrity: RustFfiHtmlUtf16View,
-    pub integrity_present: bool,
-    pub referrer_policy: RustFfiHtmlUtf16View,
-    pub fetch_priority: RustFfiHtmlUtf16View,
-    pub media: RustFfiHtmlUtf16View,
+    pub nonce: Utf16View<'a>,
+    pub integrity: Option<Utf16View<'a>>,
+    pub referrer_policy: Utf16View<'a>,
+    pub fetch_priority: Utf16View<'a>,
+    pub media: Utf16View<'a>,
 }
 
 /// A preload scanner that keeps its place in the parser's input from one run to the next, so that a speculative HTML
@@ -118,7 +112,7 @@ impl PreloadScanner {
 
     /// Scans the input the scanner has for resources the speculative HTML parser can fetch, stopping at the end of it or
     /// once `callback` returns false.
-    pub fn scan(&mut self, callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) {
+    pub fn scan(&mut self, callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool) {
         while let Some(token) = self.tokenizer.next_token(false, false) {
             let should_continue = match token.token_type {
                 TokenType::StartTag => {
@@ -152,7 +146,11 @@ impl PreloadScanner {
 }
 
 #[cfg(test)]
-pub(crate) fn scan(input: &[u8], scripting_enabled: bool, callback: impl FnMut(&RustFfiPreloadScannerEntry) -> bool) {
+pub(crate) fn scan(
+    input: &[u8],
+    scripting_enabled: bool,
+    callback: impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool,
+) {
     // SAFETY: The tests pass valid UTF-8.
     let code_units: Vec<u16> = unsafe { std::str::from_utf8_unchecked(input) }.encode_utf16().collect();
     scan_utf16(&code_units, scripting_enabled, callback);
@@ -162,7 +160,7 @@ pub(crate) fn scan(input: &[u8], scripting_enabled: bool, callback: impl FnMut(&
 pub(crate) fn scan_utf16(
     input: &[u16],
     scripting_enabled: bool,
-    mut callback: impl FnMut(&RustFfiPreloadScannerEntry) -> bool,
+    mut callback: impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool,
 ) {
     let mut scanner = PreloadScanner::new(scripting_enabled);
     scanner.append_input(Utf16View::Utf16(input));
@@ -174,7 +172,7 @@ fn process_start_tag(
     token: &Token,
     template_depth: &mut u64,
     foreign_depth: &mut u64,
-    callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool,
+    callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool,
 ) -> bool {
     let tag_name = token.tag_name();
 
@@ -241,7 +239,7 @@ pub(crate) fn tokenizer_state_after_start_tag(tag_name: &HtmlName, scripting_ena
     }
 }
 
-fn process_base(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) -> bool {
+fn process_base(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool) -> bool {
     let Some(href) = attribute_value(attributes, attribute_name!("href")) else {
         return true;
     };
@@ -259,7 +257,10 @@ fn process_base(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPrel
     )
 }
 
-fn process_script(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) -> bool {
+fn process_script(
+    attributes: &[Attribute],
+    callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool,
+) -> bool {
     let Some(src) = attribute_value(attributes, attribute_name!("src")) else {
         return true;
     };
@@ -374,7 +375,7 @@ fn script_type_from_attributes(attributes: &[Attribute]) -> Option<ScriptType> {
     None
 }
 
-fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) -> bool {
+fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool) -> bool {
     let Some(href) = attribute_value(attributes, attribute_name!("href")) else {
         return true;
     };
@@ -439,7 +440,7 @@ fn process_link(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPrel
     )
 }
 
-fn process_img(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool) -> bool {
+fn process_img(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool) -> bool {
     let Some(src) = attribute_value(attributes, attribute_name!("src")) else {
         return true;
     };
@@ -458,7 +459,7 @@ fn process_img(attributes: &[Attribute], callback: &mut impl FnMut(&RustFfiPrelo
 }
 
 fn emit_entry(
-    callback: &mut impl FnMut(&RustFfiPreloadScannerEntry) -> bool,
+    callback: &mut impl FnMut(&RustFfiPreloadScannerEntry<'_>) -> bool,
     action: RustFfiPreloadScannerAction,
     url: Utf16View<'_>,
     destination: RustFfiPreloadScannerDestination,
@@ -466,15 +467,14 @@ fn emit_entry(
     attributes: Option<&[Attribute]>,
 ) -> bool {
     let attribute = |name| attribute_value(attributes.unwrap_or_default(), name);
-    let attribute_or_empty = |name| attribute(name).unwrap_or(Utf16View::Latin1(&[])).into();
+    let attribute_or_empty = |name| attribute(name).unwrap_or(Utf16View::Latin1(&[]));
     let entry = RustFfiPreloadScannerEntry {
         action,
-        url: url.into(),
+        url,
         destination,
         cors_setting,
         nonce: attribute_or_empty(attribute_name!("nonce")),
-        integrity: attribute_or_empty(attribute_name!("integrity")),
-        integrity_present: attribute(attribute_name!("integrity")).is_some(),
+        integrity: attribute(attribute_name!("integrity")),
         referrer_policy: attribute_or_empty(attribute_name!("referrerpolicy")),
         fetch_priority: attribute_or_empty(attribute_name!("fetchpriority")),
         media: attribute_or_empty(attribute_name!("media")),
@@ -608,6 +608,10 @@ mod tests {
         cors_setting: RustFfiPreloadScannerCorsSetting,
     }
 
+    fn text(view: Utf16View<'_>) -> String {
+        String::from_utf16(&view.to_utf16()).unwrap()
+    }
+
     fn collect(input: &str) -> Vec<ScannedEntry> {
         collect_with_scripting(input, true)
     }
@@ -617,7 +621,7 @@ mod tests {
         scan(input.as_bytes(), scripting_enabled, |entry| {
             entries.push(ScannedEntry {
                 action: entry.action,
-                url: entry.url.to_test_string(),
+                url: text(entry.url),
                 destination: entry.destination,
                 cors_setting: entry.cors_setting,
             });
@@ -632,7 +636,7 @@ mod tests {
         scan_utf16(&input, true, |entry| {
             entries.push(ScannedEntry {
                 action: entry.action,
-                url: entry.url.to_test_string(),
+                url: text(entry.url),
                 destination: entry.destination,
                 cors_setting: entry.cors_setting,
             });
@@ -937,12 +941,11 @@ mod tests {
             true,
             |entry| {
                 options = Some((
-                    entry.nonce.to_test_string(),
-                    entry.integrity.to_test_string(),
-                    entry.integrity_present,
-                    entry.referrer_policy.to_test_string(),
-                    entry.fetch_priority.to_test_string(),
-                    entry.media.to_test_string(),
+                    text(entry.nonce),
+                    entry.integrity.map(text),
+                    text(entry.referrer_policy),
+                    text(entry.fetch_priority),
+                    text(entry.media),
                 ));
                 true
             },
@@ -952,8 +955,7 @@ mod tests {
             options,
             Some((
                 "abc".to_string(),
-                "sha256-xyz".to_string(),
-                true,
+                Some("sha256-xyz".to_string()),
                 "origin".to_string(),
                 "high".to_string(),
                 "screen".to_string(),
@@ -1046,7 +1048,7 @@ mod tests {
     fn scan_urls(scanner: &mut PreloadScanner) -> Vec<String> {
         let mut urls = Vec::new();
         scanner.scan(&mut |entry| {
-            urls.push(entry.url.to_test_string());
+            urls.push(text(entry.url));
             true
         });
         urls

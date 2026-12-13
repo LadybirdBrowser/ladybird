@@ -27,6 +27,8 @@ bool web_html_preload_entry_has_on_response_available(PreloadEntry const&);
 void web_html_preload_entry_take_and_call_on_response_available(PreloadEntry&, Fetch::Infrastructure::Response&);
 bool web_html_preload_entry_cancelled(PreloadEntry const&);
 void web_html_preload_entry_cancel(PreloadEntry&);
+void web_html_preload_entry_set_is_speculative(PreloadEntry&);
+bool web_html_has_preloaded_resource(DOM::Document const&, PreloadKey const&);
 void web_html_set_preloaded_resource(DOM::Document&, PreloadKey const&, PreloadEntry&);
 }
 
@@ -210,6 +212,16 @@ bool web_html_preload_entry_cancelled(PreloadEntry const& entry)
 void web_html_preload_entry_cancel(PreloadEntry& entry)
 {
     entry.cancel();
+}
+
+void web_html_preload_entry_set_is_speculative(PreloadEntry& entry)
+{
+    entry.is_speculative = true;
+}
+
+bool web_html_has_preloaded_resource(DOM::Document const& document, PreloadKey const& key)
+{
+    return document.map_of_preloaded_resources().contains(key);
 }
 
 void web_html_set_preloaded_resource(DOM::Document& document, PreloadKey const& key, PreloadEntry& entry)

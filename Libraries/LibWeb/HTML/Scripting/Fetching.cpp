@@ -37,7 +37,6 @@ struct RawFetchClient {
 extern "C" {
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs.
 FlatPtr web_html_resolve_a_module_integrity_metadata(URL::FFI::RustUrl const&, EnvironmentSettingsObject const&);
-void web_html_set_up_the_module_script_request(Fetch::Infrastructure::Request*, RawScriptFetchOptions);
 void web_html_fetch_a_classic_script(URL::FFI::RustUrl const&, EnvironmentSettingsObject&, RawScriptFetchOptions, u8 cors_setting, FlatPtr character_encoding, GC::Cell& on_complete);
 void web_html_fetch_a_classic_worker_script(URL::FFI::RustUrl const&, RawFetchClient, u8 destination, EnvironmentSettingsObject&, GC::Cell* perform_fetch, GC::Cell& on_complete);
 ClassicScript* web_html_fetch_a_classic_worker_imported_script(URL::FFI::RustUrl const&, EnvironmentSettingsObject&, GC::Cell* perform_fetch);
@@ -199,12 +198,6 @@ bool web_html_compiled_script_cache_partition(Fetch::Infrastructure::Request con
 
     *raw_partition = partition.release_value().into_raw();
     return true;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-module-script-request
-void set_up_module_script_request(Fetch::Infrastructure::Request& request, ScriptFetchOptions const& options)
-{
-    web_html_set_up_the_module_script_request(&NonnullRefPtr { request }.leak_ref(), ScriptFetchOptions { options }.into_raw());
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolving-a-module-integrity-metadata
