@@ -16,7 +16,7 @@ use crate::cache::{
     can_freshen_stored_response, compute_maximum_disk_cache_size, contains_cache_control_directive, create_vary_key,
     extract_cache_control_directive, has_preconditions, is_cacheable_request, is_cacheable_response,
     is_header_exempted_from_storage, remove_connection_specific_fields, request_permits_stale_responses,
-    update_header_fields, vary_field_names,
+    update_header_fields,
 };
 use crate::cookie::{
     CookieToValidate, ParsedCookie, SameSite, cookie_contains_invalid_control_character, default_path, domain_matches,
@@ -597,41 +597,9 @@ unsafe fn lend_headers(headers: &HeaderList, ctx: *mut c_void, on_header: OnHead
     }
 }
 
-/// Calls `on_value` with each of the byte strings, if there are any. Returns whether there are.
-///
-/// # Safety
-///
-/// `on_value` must be safe to call with `ctx`.
-unsafe fn lend_optional_byte_strings(values: Option<&[Vec<u8>]>, ctx: *mut c_void, on_value: OnBytes) -> bool {
-    for value in values.into_iter().flatten() {
-        // SAFETY: The caller passes a callback for `ctx`.
-        unsafe { on_value(ctx, Span::new(value)) };
-    }
-    values.is_some()
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn http_compute_maximum_disk_cache_size(free_bytes: u64, limit_maximum_disk_cache_size: u64) -> i64 {
     abort_on_panic(|| compute_maximum_disk_cache_size(free_bytes, limit_maximum_disk_cache_size))
-}
-
-/// Calls `on_name` with each request field name that the response varies on, unless no request can be matched against
-/// the response. Returns whether one can.
-///
-/// # Safety
-///
-/// `on_name` must be safe to call with `ctx`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn http_vary_field_names(
-    response_headers: Span<'_, FfiHeader<'_>>,
-    ctx: *mut c_void,
-    on_name: OnBytes,
-) -> bool {
-    abort_on_panic(|| {
-        let field_names = vary_field_names(response_headers.as_slice());
-        // SAFETY: The caller passes a callback for `ctx`.
-        unsafe { lend_optional_byte_strings(field_names.as_deref(), ctx, on_name) }
-    })
 }
 
 /// Writes the key of the variant that the request selects to `vary_key`, unless the response cannot be matched.
