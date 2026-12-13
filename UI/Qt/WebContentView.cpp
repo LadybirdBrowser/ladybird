@@ -799,6 +799,15 @@ static bool is_browser_reserved_shortcut(QKeyEvent const& event, QWidget const& 
     if (modifiers == (Qt::ControlModifier | Qt::ShiftModifier) && (key == Qt::Key_Tab || key == Qt::Key_Backtab))
         return true;
 
+    if (key >= Qt::Key_1 && key <= Qt::Key_9) {
+        if (modifiers == Qt::ControlModifier)
+            return true;
+#if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
+        if (modifiers == Qt::AltModifier)
+            return true;
+#endif
+    }
+
 #if defined(AK_OS_MACOS)
     if (modifiers == Qt::ControlModifier && key == Qt::Key_H)
         return true;
