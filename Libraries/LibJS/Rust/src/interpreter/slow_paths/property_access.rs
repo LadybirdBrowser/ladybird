@@ -41,7 +41,7 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::object::{IndexedStorageKind, Object, WantedAccessorParts};
+use crate::runtime::object::{IndexedStorageKind, Object, SeenObjects, WantedAccessorParts};
 use crate::runtime::private_environment::{PrivateEnvironment, PrivateName};
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -1009,36 +1009,6 @@ fn object_property_iterator_cache_matches(object: Gc<Object>, cache: &ObjectProp
     property_name_iterator_fast_path_is_still_eligible(object, cache)
 }
 
-/// The objects a walk up a prototype chain has visited, kept alive so that their addresses stay theirs.
-struct SeenObjects<'vm> {
-    objects: MarkedVec<'vm, Gc<Object>>,
-    addresses: HashSet<usize>,
-}
-
-impl<'vm> SeenObjects<'vm> {
-    fn new(vm: &'vm Vm) -> Self {
-        Self {
-            objects: MarkedVec::new(vm),
-            addresses: HashSet::new(),
-        }
-    }
-
-    fn contains(&self, object: Gc<Object>) -> bool {
-        self.addresses.contains(&object.as_ptr().addr())
-    }
-
-    fn set(&mut self, object: Gc<Object>) {
-        if self.addresses.insert(object.as_ptr().addr()) {
-            self.objects.push(object);
-        }
-    }
-
-    fn clear(&mut self) {
-        self.addresses.clear();
-        while self.objects.pop().is_some() {}
-    }
-}
-
 /// The keys a for-in has already decided about while it walks up the prototype chain.
 struct ShadowingState {
     seen_non_enumerable_properties: HashSet<NonSymbolPropertyKey>,
@@ -1115,9 +1085,8 @@ fn try_get_fast_property_name_iterator_data(
     let mut prototype_chain_needs_enumeration_check = false;
     let mut object_to_check = Some(object);
     while let Some(current) = object_to_check
-        && !seen_objects.contains(current)
+        && seen_objects.insert(current)
     {
-        seen_objects.set(current);
         if let Some(check) = current.own_property_enumeration_check() {
             if !check(&current) {
                 return Ok(None);
@@ -1182,10 +1151,8 @@ fn try_get_fast_property_name_iterator_data(
     let mut in_prototype_chain = false;
     let mut object_to_check = Some(object);
     while let Some(current) = object_to_check
-        && !seen_objects.contains(current)
+        && seen_objects.insert(current)
     {
-        seen_objects.set(current);
-
         // Arrays keep a non-enumerable magical `length` property outside the shape
         // table, but it still shadows enumerable `length` properties higher up the
         // prototype chain during for-in.
@@ -1285,9 +1252,8 @@ fn get_object_property_iterator_impl(
     let mut seen_objects = SeenObjects::new(vm);
     let mut object_to_check = Some(object);
     while let Some(current) = object_to_check
-        && !seen_objects.contains(current)
+        && seen_objects.insert(current)
     {
-        seen_objects.set(current);
         estimated_properties_count += current.own_properties_count();
         object_to_check = current.internal_get_prototype_of(vm)?;
     }
@@ -1300,9 +1266,8 @@ fn get_object_property_iterator_impl(
     let mut in_prototype_chain = false;
     let mut object_to_check = Some(object);
     while let Some(current) = object_to_check
-        && !seen_objects.contains(current)
+        && seen_objects.insert(current)
     {
-        seen_objects.set(current);
         current.for_each_own_property_with_enumerability(vm, |property_key, enumerable| {
             shadowing.visit(&properties, property_key, enumerable, in_prototype_chain);
             Ok(())
@@ -1362,10 +1327,9 @@ fn object_property_iterator_next_step(
             // A prototype cycle passes through an object with its own [[GetPrototypeOf]].
             if !current.has_ordinary_get_prototype_of() {
                 let visited = visited.get_or_insert_with(|| SeenObjects::new(vm));
-                if visited.contains(current) {
+                if !visited.insert(current) {
                     break false;
                 }
-                visited.set(current);
             }
             if let Some(descriptor) =
                 current.internal_get_own_property_with_parts(vm, &entry, WantedAccessorParts::Neither)?
