@@ -21,7 +21,7 @@ use crate::bytecode::property_access::{Strict, get_cached_property_value, is_sha
 use crate::interpreter::runtime_functions::{SlowPathControl, asm_try};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
-use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
+use crate::layout::execution_context::ScriptOrModule;
 use crate::layout::property_lookup_cache::GlobalVariableCache;
 use crate::layout::value::Value;
 use crate::runtime::abstract_operations::{
@@ -192,23 +192,9 @@ pub fn create_variable(
     environment.create_mutable_binding(vm, name, is_strict)
 }
 
-fn running_execution_context(vm: &Vm) -> &ExecutionContext {
-    vm.running_execution_context_if_any()
-        .expect("slow paths run in an execution context")
-}
-
-/// VM::current_executable(): the executable of the running frame.
-fn current_executable(vm: &Vm) -> Gc<Executable> {
-    let executable = running_execution_context(vm)
-        .executable
-        .get()
-        .expect("a running frame has an executable");
-    Executable::from_head(executable)
-}
-
 /// VM::get_identifier(), copied out of the executable's identifier table.
 fn get_identifier(vm: &Vm, index: &IdentifierTableIndex) -> Utf16FlyString {
-    current_executable(vm).get_identifier(index).clone()
+    vm.current_executable().get_identifier(index).clone()
 }
 
 fn environment_mode_of(raw_mode: u8) -> EnvironmentMode {
@@ -241,7 +227,7 @@ struct EnvironmentCoordinateCacheSlot {
 impl EnvironmentCoordinateCacheSlot {
     fn of_running_executable(vm: &Vm, index: u32) -> Self {
         Self {
-            executable: current_executable(vm),
+            executable: vm.current_executable(),
             index,
         }
     }
@@ -740,7 +726,7 @@ pub fn get_import_meta(
 }
 
 pub fn get_import(vm: &Vm, pc: u32, instruction: &op::GetImport, values: &mut op::GetImportValues) -> SlowPathControl {
-    let ScriptOrModule::Module(module) = running_execution_context(vm).script_or_module() else {
+    let ScriptOrModule::Module(module) = vm.running_execution_context_ref().script_or_module() else {
         unreachable!("GetImport only runs in the code of a module");
     };
     let module = module
@@ -773,7 +759,7 @@ pub fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op
         global_variable_value(
             vm,
             &instruction.identifier,
-            current_executable(vm).global_variable_cache(instruction.cache.into()),
+            vm.current_executable().global_variable_cache(instruction.cache.into()),
             instruction.cache.into(),
             strict
         )
@@ -806,7 +792,7 @@ pub fn typeof_global(
         global_variable_value(
             vm,
             &instruction.identifier,
-            current_executable(vm).global_variable_cache(instruction.cache.into()),
+            vm.current_executable().global_variable_cache(instruction.cache.into()),
             instruction.cache.into(),
             strict
         )
@@ -895,7 +881,7 @@ fn global_variable_value(
 pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op::SetGlobalValues) -> SlowPathControl {
     let binding_object = vm.global_object();
     let declarative_record = vm.global_declarative_environment();
-    let executable = current_executable(vm);
+    let executable = vm.current_executable();
     let cache = || executable.global_variable_cache(instruction.cache.into());
     // NB: Sites past the last slot share it, and what one of them remembers means nothing for the others.
     let _forget = (u32::from(instruction.cache) == UNCACHED_SITE).then(|| ScopeGuard::new(|| cache().reset()));
@@ -1158,11 +1144,15 @@ pub fn set_variable_binding_of_block_function(
     values: &mut op::SetVariableBindingOfBlockFunctionValues,
 ) -> SlowPathControl {
     let next = pc + op::SetVariableBindingOfBlockFunction::LENGTH;
-    if !current_executable(vm).block_function_is_enabled(instruction.candidate as usize) {
+    if !vm
+        .current_executable()
+        .block_function_is_enabled(instruction.candidate as usize)
+    {
         return SlowPathControl::continue_at(next);
     }
     let name = get_identifier(vm, &instruction.identifier);
-    let variable_environment = running_execution_context(vm)
+    let variable_environment = vm
+        .running_execution_context_ref()
         .variable_environment()
         .expect("program code has a VariableEnvironment");
 
@@ -1354,7 +1344,7 @@ pub fn verify_environment_coordinate(
     assert!(coordinate.is_valid());
 
     let name = get_identifier(vm, &instruction.identifier);
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     let mut environment = match environment_mode_of(instruction.mode) {
         EnvironmentMode::Lexical => context.lexical_environment.get(),
         EnvironmentMode::Var => context.variable_environment(),
@@ -1417,7 +1407,7 @@ pub fn enter_object_environment(
     values: &mut op::EnterObjectEnvironmentValues,
 ) -> SlowPathControl {
     let object = asm_try!(vm, pc, values.object.to_object(vm));
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     let old_environment = context.lexical_environment.get();
     let new_environment = new_object_environment(vm, object, true, old_environment);
     values.dst = Value::from_environment(new_environment);
@@ -1470,7 +1460,7 @@ pub fn create_lexical_environment_slow_path(
     values: &mut op::CreateLexicalEnvironmentValues,
 ) -> SlowPathControl {
     let parent = values.parent.as_environment();
-    let executable = current_executable(vm);
+    let executable = vm.current_executable();
     let environment = create_lexical_environment(
         vm,
         parent,
@@ -1479,7 +1469,7 @@ pub fn create_lexical_environment_slow_path(
         instruction.is_catch_environment,
     );
     values.dst = Value::from_environment(environment);
-    running_execution_context(vm)
+    vm.running_execution_context_ref()
         .lexical_environment
         .set(Some(environment.upcast()));
     SlowPathControl::continue_at(pc + op::CreateLexicalEnvironment::LENGTH)
@@ -1491,7 +1481,7 @@ pub fn create_private_environment(
     _instruction: &op::CreatePrivateEnvironment,
     _values: &mut op::CreatePrivateEnvironmentValues,
 ) -> SlowPathControl {
-    let running_execution_context = running_execution_context(vm);
+    let running_execution_context = vm.running_execution_context_ref();
     let outer_private_environment = running_execution_context.private_environment();
     running_execution_context.set_private_environment(Some(new_private_environment(vm, outer_private_environment)));
     SlowPathControl::continue_at(pc + op::CreatePrivateEnvironment::LENGTH)
@@ -1513,7 +1503,7 @@ pub fn create_variable_environment_slow_path(
     instruction: &op::CreateVariableEnvironment,
     _values: &mut op::CreateVariableEnvironmentValues,
 ) -> SlowPathControl {
-    let running_execution_context = running_execution_context(vm);
+    let running_execution_context = vm.running_execution_context_ref();
     let shape_cache = var_environment_shape_cache_of_active_function(vm, instruction.capacity);
     let var_environment = create_variable_environment(
         vm,
@@ -1550,7 +1540,7 @@ pub fn resolve_this_binding(
     _instruction: &op::ResolveThisBinding,
     _values: &mut op::ResolveThisBindingValues,
 ) -> SlowPathControl {
-    let running_execution_context = running_execution_context(vm);
+    let running_execution_context = vm.running_execution_context_ref();
     let cached_this_value = running_execution_context.register(register::THIS_VALUE);
     if !cached_this_value.get().is_empty() {
         return SlowPathControl::continue_at(pc + op::ResolveThisBinding::LENGTH);
