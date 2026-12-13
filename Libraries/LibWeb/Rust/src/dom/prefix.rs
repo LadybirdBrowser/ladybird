@@ -163,6 +163,7 @@ pub struct WrappablePrefix {
 
 impl WrappablePrefix {
     pub(super) const CLASS_ID_OFFSET: usize = offset_of!(WrappablePrefix, class_id);
+    pub(super) const FLAGS_OFFSET: usize = offset_of!(WrappablePrefix, preservation_flags);
 
     /// The offset of Bindings::Wrappable::m_main_world_wrapper in a wrappable.
     pub(super) const MAIN_WORLD_WRAPPER_OFFSET: usize = offset_of!(WrappablePrefix, main_world_wrapper);

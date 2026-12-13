@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function listLength(list) {
+        return list.length;
+    }
+
+    function collectionLength(collection) {
+        return collection.length;
+    }
+
+    function lengths(live, fixed, children, byClass) {
+        return [listLength(live), listLength(fixed), collectionLength(children), collectionLength(byClass)].join(", ");
+    }
+
+    function specialLengths(labels, selected, controls, group) {
+        return [labels.length, selected.length, controls.length, group.length].join(", ");
+    }
+
+    function rejectsReceiver(read, prototype) {
+        const receiver = document.createElement("div");
+        Object.setPrototypeOf(receiver, prototype);
+        try {
+            read(receiver);
+        } catch (error) {
+            return error instanceof TypeError;
+        }
+        return false;
+    }
+
+    test(() => {
+        const parent = document.createElement("div");
+        parent.innerHTML = '<i class="a"></i>text<b></b>';
+        const live = parent.childNodes;
+        const fixed = parent.querySelectorAll("*");
+        const children = parent.children;
+        const byClass = parent.getElementsByClassName("a");
+
+        const label = document.createElement("label");
+        const form = document.createElement("form");
+        form.innerHTML = '<input name=x id=y><input name=x><select multiple><option></option><option></option></select>';
+        document.body.append(label, form);
+        const controls = form.elements;
+        const group = controls.namedItem("x");
+        const labels = group[0].labels;
+        const select = controls[2];
+        const selected = select.selectedOptions;
+        for (let i = 0; i < 1000; ++i) {
+            lengths(live, fixed, children, byClass);
+            specialLengths(labels, selected, controls, group);
+        }
+
+        println(`childNodes, querySelectorAll, children, class: ${lengths(live, fixed, children, byClass)}`);
+        parent.append("text", document.createElement("a"));
+        println(`append: ${lengths(live, fixed, children, byClass)}`);
+        parent.lastElementChild.className = "a";
+        println(`class change: ${lengths(live, fixed, children, byClass)}`);
+        parent.firstChild.remove();
+        println(`remove: ${lengths(live, fixed, children, byClass)}`);
+        parent.replaceChildren();
+        println(`clear: ${lengths(live, fixed, children, byClass)}`);
+
+        println(`labels, selected, controls, named group: ${specialLengths(labels, selected, controls, group)}`);
+        label.htmlFor = "y";
+        select.options[1].selected = true;
+        group[1].name = "z";
+        println(`label, selection and name changes: ${specialLengths(labels, selected, controls, group)}`);
+        select.options[0].selected = true;
+        println(`selection only: ${specialLengths(labels, selected, controls, group)}`);
+        form.removeChild(select);
+        println(`removed control: ${specialLengths(labels, selected, controls, group)}`);
+
+        Object.defineProperty(live, "length", { value: 42, configurable: true });
+        println(`own length: ${listLength(live)}`);
+        delete live.length;
+        const descriptor = Object.getOwnPropertyDescriptor(HTMLCollection.prototype, "length");
+        Object.defineProperty(HTMLCollection.prototype, "length", { ...descriptor, get() { return 73; } });
+        const replaced = collectionLength(children);
+        Object.defineProperty(HTMLCollection.prototype, "length", descriptor);
+        println(`replaced and restored: ${replaced}, ${collectionLength(children)}`);
+        println(`wrong list receiver: ${rejectsReceiver(listLength, NodeList.prototype)}`);
+        println(`wrong collection receiver: ${rejectsReceiver(collectionLength, HTMLCollection.prototype)}`);
+    });
+</script>

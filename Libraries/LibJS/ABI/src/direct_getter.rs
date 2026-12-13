@@ -41,6 +41,24 @@ pub enum WrapperFilter {
     Class(ClassIdRange),
 }
 
+/// An implementation with this bit set stores a fixed value at a different offset.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FixedUint32 {
+    pub flags: u32,
+    pub mask: u8,
+    pub offset: u32,
+}
+
+/// An unsigned field cached at a particular generation. The embedder maintains the current generation
+/// at a stable address. The fast path also requires the extra state byte to be zero.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Uint32Cache {
+    pub generation: u32,
+    pub current_generation: u64,
+    pub extra_state: u32,
+    pub fixed: Option<FixedUint32>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectGetterValue {
     /// The main world wrapper of a cell pointer, or null for a null field.
@@ -55,6 +73,7 @@ pub enum DirectGetterValue {
     Uint8,
     Uint16,
     Uint32,
+    CachedUint32(Uint32Cache),
     ImmutableUint16,
     ImmutableUint32,
 }

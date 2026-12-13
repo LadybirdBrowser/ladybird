@@ -2,6 +2,6 @@
 [Exposed=Window, RustBindings]
 interface NodeList {
     [ImplementedIn=Rust] getter Node? item(unsigned long index);
-    [ImplementedIn=Rust] readonly attribute unsigned long length;
+    [ImplementedIn=Rust, DirectGetter] readonly attribute unsigned long length;
     iterable<Node>;
 };

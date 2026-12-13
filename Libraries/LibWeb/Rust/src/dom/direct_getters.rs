@@ -36,10 +36,15 @@ pub enum Field {
     /// A 16-bit value that never changes over the lifetime of the receiver.
     ImmutableUint16(usize),
     ImmutableUint32(usize),
+    /// A live collection with a versioned cache, or a static list with a fixed size.
+    CollectionLength {
+        static_length: Option<usize>,
+    },
 }
 
 pub const MAIN_WORLD_WRAPPER_OFFSET: usize = WrappablePrefix::MAIN_WORLD_WRAPPER_OFFSET;
 pub const NODE_CLASS_ID_OFFSET: usize = WrappablePrefix::CLASS_ID_OFFSET;
+pub const WRAPPABLE_FLAGS_OFFSET: usize = WrappablePrefix::FLAGS_OFFSET;
 
 /// The inclusive range of node class ids that pass the receiver check for `class`, as in NodeClassId::is_a().
 pub const fn node_class_id_range(class: NodeClassId) -> (u16, u16) {
@@ -50,6 +55,19 @@ const NODE_CORE: usize = offset_of!(NodePrefix, core);
 const INPUT_FLAGS: usize = TEXT_CONTROL_CORE_OFFSET + offset_of!(TextControlCore, flags);
 
 impl Field {
+    // StaticNodeList::length() converts the vector's size_t to u32.
+    pub const NODE_LIST_LENGTH: Self = Self::CollectionLength {
+        static_length: Some(
+            super::collection::STATIC_NODE_LIST_LENGTH_OFFSET
+                + if cfg!(target_endian = "big") {
+                    size_of::<usize>() - size_of::<u32>()
+                } else {
+                    0
+                },
+        ),
+    };
+    pub const HTML_COLLECTION_LENGTH: Self = Self::CollectionLength { static_length: None };
+
     /// A single flag in a 16-bit field, read from the byte containing it.
     pub const fn flag16(offset: usize, mask: u16) -> Self {
         assert!(mask.is_power_of_two());

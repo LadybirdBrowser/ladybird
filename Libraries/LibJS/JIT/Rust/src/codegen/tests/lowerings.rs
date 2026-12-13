@@ -3362,6 +3362,68 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
 }
 
 #[test]
+fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
+    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    use libjs_abi::direct_getter::{FixedUint32, Uint32Cache};
+
+    #[repr(C)]
+    struct Implementation {
+        generation: u64,
+        cached: u32,
+        fixed: u32,
+        flags: u8,
+        extra_state: u8,
+    }
+
+    let function = low_cell(&[0; 4]);
+    let accessor = [0, compressed(function)];
+    let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
+    let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
+    fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    let generation = 1_u64 << 32;
+    let mut implementation = Implementation {
+        generation,
+        cached: 21,
+        fixed: 42,
+        flags: 0,
+        extra_state: 0,
+    };
+    fake.object[10] = core::ptr::from_ref(&implementation) as u64;
+    let cache = Uint32Cache {
+        generation: 0,
+        current_generation: core::ptr::from_ref(&generation) as u64,
+        extra_state: 17,
+        fixed: Some(FixedUint32 {
+            flags: 16,
+            mask: 8,
+            offset: 12,
+        }),
+    };
+    let read = |cache| {
+        let fields = DirectGetterFields {
+            wrapper_implementation: 80,
+            implementation_value: 8,
+            class: None,
+            value: DirectGetterValue::CachedUint32(cache),
+        };
+        read_direct_getter(&fake, function, fields, PropertyCacheKind::Monomorphic, None)
+    };
+    assert_eq!(read(cache), value::int32(21));
+    implementation.extra_state = 1;
+    assert_eq!(read(cache), EXITED);
+    implementation.extra_state = 0;
+    implementation.generation = 0;
+    assert_eq!(read(cache), EXITED);
+    implementation.flags = 8;
+    assert_eq!(read(cache), value::int32(42));
+    assert_eq!(read(Uint32Cache { fixed: None, ..cache }), EXITED);
+    implementation.generation = generation;
+    implementation.cached = u32::MAX;
+    assert_eq!(read(Uint32Cache { fixed: None, ..cache }), EXITED);
+    std::hint::black_box((&accessor, &implementation, &generation));
+}
+
+#[test]
 fn direct_getters_check_the_host_class_and_unsigned_range() {
     use crate::snapshot::{DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
     let function = low_cell(&[0; 4]);

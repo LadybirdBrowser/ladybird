@@ -751,6 +751,7 @@ pub fn direct_getter_repr(value: DirectGetterValue) -> crate::code::Repr {
         DirectGetterValue::Uint8
         | DirectGetterValue::Uint16
         | DirectGetterValue::Uint32
+        | DirectGetterValue::CachedUint32(_)
         | DirectGetterValue::ImmutableUint16
         | DirectGetterValue::ImmutableUint32 => Repr::Int32,
     }

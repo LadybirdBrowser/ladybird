@@ -5,11 +5,14 @@
  */
 
 #include <LibWeb/DOM/NodeList.h>
+#include <LibWeb/DOM/RustFFI.h>
 
 namespace Web::DOM {
 
-NodeList::NodeList()
+NodeList::NodeList(Storage storage)
 {
+    if (storage == Storage::Static)
+        set_embedder_flags(embedder_flags() | RustFFI::WRAPPABLE_IS_STATIC_NODE_LIST);
 }
 
 NodeList::~NodeList() = default;

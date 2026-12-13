@@ -48,7 +48,8 @@ static RustFFI::CollectionCore make_core(Node const& root, LiveNodeList::Scope s
 // NB: The filter of a list made here can read any attribute, so the list finds its nodes again whenever the tree its root
 //     is in changes.
 LiveNodeList::LiveNodeList(Node const& root, Scope scope, Filter filter, Kind kind)
-    : GC::WeakContainer(heap())
+    : NodeList(Storage::Live)
+    , GC::WeakContainer(heap())
     , m_core(make_core(root, scope, RustFFI::CollectionFilter::Host, RustFFI::CollectionValidity::DomTree, kind))
     , m_filter(filter)
 {
@@ -61,7 +62,8 @@ LiveNodeList::LiveNodeList(Node const& root, Scope scope, Filter filter, Kind ki
 }
 
 LiveNodeList::LiveNodeList(Node const& root)
-    : GC::WeakContainer(heap())
+    : NodeList(Storage::Live)
+    , GC::WeakContainer(heap())
     , m_core(make_core(root, Scope::Children, RustFFI::CollectionFilter::All, RustFFI::CollectionValidity::NodeTree, Kind::Generic))
 {
 }

@@ -39,6 +39,7 @@ use crate::code::ResumeMode;
 use crate::snapshot::CellId;
 use crate::snapshot::DirectGetterFields;
 use crate::snapshot::Intrinsic;
+use crate::snapshot::List;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::SampleSlot;
 
@@ -1024,7 +1025,9 @@ define_ops! {
         /// ran for every checked shape. Input 0 is the receiver's CellAddress.
         /// Exits before the access if the native getter needs to run.
         LoadDirectGetter {
-            fields: DirectGetterFields,
+            fields: List<DirectGetterFields>,
+            immutable: bool,
+            offset: u32,
         },
         /// Loads the named property at `offset` of the object in input 0. Exits
         /// if the property holds an accessor, unless checks before it ensure
@@ -1349,7 +1352,7 @@ define_ops! {
             executable: u32,
             cache: u32,
             property: u32,
-            direct_getter: Option<(CellId, crate::snapshot::List<DirectGetterFields>)>,
+            direct_getter: Option<(CellId, List<DirectGetterFields>)>,
         },
         /// The value of the own data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in

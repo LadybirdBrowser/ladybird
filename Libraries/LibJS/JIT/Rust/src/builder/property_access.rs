@@ -606,7 +606,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         {
             let receiver = self.cell_address(object);
             let repr = crate::snapshot::direct_getter_repr(fields.value);
-            let value = self.emit_checked(Op::LoadDirectGetter { fields }, &[receiver], Some(repr));
+            let load = Op::LoadDirectGetter {
+                fields: target.direct_getter,
+                immutable: fields.value.is_immutable(),
+                offset: fields.implementation_value,
+            };
+            let value = self.emit_checked(load, &[receiver], Some(repr));
             if repr == Repr::Bool {
                 self.emit(Op::BoxBool, &[value], Some(Repr::Tagged))
             } else {
