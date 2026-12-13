@@ -261,16 +261,14 @@ impl Stream {
         let mut result = Vec::with_capacity(bytes.len() + bytes.len() / 4);
         let mut edits: Vec<SpillEdit> = Vec::new();
         let mut writes_after = Vec::new();
-        let mut slots = Vec::new();
         let mut delta = 0;
         for instruction in &instructions {
             let (at, length, fields) = (instruction.at, instruction.length, fields_of(instruction));
             let mut next_temporary = Register::RESERVED_COUNT;
-            slots.clear();
             for field in fields {
                 let slot = field.slot_with_temporaries(temporaries);
                 if slot < FIRST_WIDE_SLOT {
-                    slots.push(slot);
+                    write_slot(&mut bytes, field.at, slot);
                     continue;
                 }
                 let temporary = next_temporary;
@@ -281,13 +279,10 @@ impl Stream {
                 if field.writes {
                     writes_after.push((slot, temporary));
                 }
-                slots.push(temporary);
+                write_slot(&mut bytes, field.at, temporary);
             }
             let copy = u32_from_usize(result.len());
             result.extend_from_slice(&bytes[at as usize..(at + length) as usize]);
-            for (field, &slot) in fields.iter().zip(&slots) {
-                write_slot(&mut result, field.at - at + copy, slot);
-            }
             let spilled = next_temporary != Register::RESERVED_COUNT;
             for (slot, temporary) in writes_after.drain(..) {
                 put_wide_move(&mut result, slot, temporary);
