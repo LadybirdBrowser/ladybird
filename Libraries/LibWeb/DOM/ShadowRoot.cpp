@@ -223,7 +223,10 @@ void ShadowRoot::calculate_part_element_map()
     // 1. For each descendant el within outerRoot:
     for_each_in_subtree_of_type<Element>([this](Element const& element) {
         // 1. For each name in el’s part name list, append el to outerRoot’s part element map[name].
-        for (auto const& name : element.part_names())
+        size_t part_count = 0;
+        auto const* parts = CSS::StyleEngineFFI::style_engine_element_part_names(&element, &part_count);
+        static_assert(sizeof(Utf16FlyString) == sizeof(size_t));
+        for (auto const& name : ReadonlySpan<Utf16FlyString> { reinterpret_cast<Utf16FlyString const*>(parts), part_count })
             m_part_element_map.ensure(name).set({ const_cast<Element&>(element), {} });
 
         // 2. If el is a shadow host itself then let innerRoot be its shadow root.

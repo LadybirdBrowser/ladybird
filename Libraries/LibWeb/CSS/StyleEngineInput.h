@@ -78,9 +78,6 @@ WEB_API void record_slot_assignment_changed(HTML::HTMLSlotElement&);
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
 // move to another document would name an identity that document's engine never minted.
 
-// Report the shadow parts an element exposes. A part is a fact about the element like a class is.
-WEB_API void record_element_parts_changed(DOM::Element&);
-
 // The custom states an element is in, which `:state()` tests. A state is a named fact about one
 // element like a class is, so it is published as a set and the engine journals what moved.
 WEB_API void record_element_custom_states_changed(DOM::Element&);

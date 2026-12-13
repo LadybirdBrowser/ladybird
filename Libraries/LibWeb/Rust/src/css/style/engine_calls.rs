@@ -328,19 +328,6 @@ impl EngineWrite {
     }
 }
 
-/// The parts the element `node` exposes, each with the shadow host it is exposed to, or none for no element.
-fn element_parts(node: u32, names: &[u32], hosts: &[u32]) -> Option<(StyleNodeID, Vec<(StyleAtomID, StyleNodeID)>)> {
-    let node = StyleNodeID::from_raw(node)?;
-    let pairs = names
-        .iter()
-        .zip(hosts)
-        .filter_map(|(name, part_host)| {
-            StyleNodeID::from_raw(*part_host).map(|part_host| (StyleAtomID(*name), part_host))
-        })
-        .collect();
-    Some((node, pairs))
-}
-
 /// Queues `write` for the render state of `host`'s document.
 pub(super) fn queue(host: &DocumentHost, write: EngineWrite) {
     host.queue_change(ArenaChange::Engine(write));
@@ -532,29 +519,6 @@ pub extern "C" fn style_engine_has_recorded_input(host: &DocumentHost) -> bool {
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_submit_staged_input(host: &DocumentHost) {
     host.publish_element_writes();
-}
-
-/// Records the parts the element exposes, each with the shadow host at `hosts` it is exposed to.
-///
-/// # Safety
-/// `host` must be a live document host, and `names` and `hosts` must each point at `count` readable values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_set_element_parts(
-    host: &DocumentHost,
-    node: u32,
-    names: *const u32,
-    hosts: *const u32,
-    count: usize,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (names, hosts) = unsafe { (borrow(names, count), borrow(hosts, count)) };
-    if let Some((node, pairs)) = element_parts(node, names, hosts) {
-        host.engine_memo()
-            .projection
-            .borrow_mut()
-            .writes()
-            .set_element_parts(node, &pairs);
-    }
 }
 
 /// The document host `host` names.

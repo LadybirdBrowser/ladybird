@@ -742,8 +742,8 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
     if (element_has_presentational_hints_from_context(element, open_facts, state_questions))
         facts->answers |= ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT;
-    if (!element.part_names().is_empty() || element.has_inline_style_declarations())
-        facts->answers |= ARRIVAL_ANSWERS_MAY_HAVE_PARTS_OR_INLINE_STYLE;
+    if (element.has_inline_style_declarations())
+        facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
     if (has_flag(open_facts, ElementOpenFacts::Heading))
         facts->answers |= ARRIVAL_ANSWERS_HEADING;
     if (has_flag(open_facts, ElementOpenFacts::ReplacedContent))
@@ -755,12 +755,8 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
 void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element_node, u8 publishes)
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
-    if (publishes & BESIDE_ROW_PARTS_AND_INLINE_STYLE) {
-        if (!element.part_names().is_empty())
-            record_element_parts_changed(element);
-        if (element.has_inline_style_declarations())
-            record_element_inline_style_properties(element);
-    }
+    if ((publishes & BESIDE_ROW_PARTS_AND_INLINE_STYLE) && element.has_inline_style_declarations())
+        record_element_inline_style_properties(element);
     if (publishes & BESIDE_ROW_HINTS)
         StyleComputer::collect_presentational_hint_properties({ element });
     if (publishes & BESIDE_ROW_REPLACED_CONTENT)
@@ -841,16 +837,6 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
     // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
     // propagation carry any change through its light and shadow subtrees.
     style_engine.record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
-}
-
-// The hosts an element and those below it are exposed to as parts are those of the tree it stands in.
-void StyleEngineFFI::web_css_republish_parts_of_subtree(DOM::Node const* element)
-{
-    const_cast<DOM::Element&>(as<DOM::Element>(*element)).for_each_shadow_including_inclusive_descendant([](DOM::Node& node) {
-        if (auto* moved = as_if<DOM::Element>(node))
-            record_element_parts_changed(*moved);
-        return TraversalDecision::Continue;
-    });
 }
 
 void record_element_assigned_slot_changed(DOM::Element& element, DOM::Element* old_slot)
@@ -972,72 +958,6 @@ void record_element_custom_states_changed(DOM::Element& element)
         });
     }
     StyleEngineFFI::style_engine_set_element_custom_states(style_engine->host(), element.style_node_id(), atoms);
-}
-
-// Walk the chain of hosts outwards, carrying the names the element is addressable by at each level.
-//
-// A part name reaches the scope enclosing the element's own shadow root. Each host along the way
-// forwards the names it chose to, under the names it chose, so the walk ends at the first host that
-// forwards none of them. It reports both halves of what a `::part()` rule needs: every name the
-// element answers to, and how far out the last of them reaches.
-//
-// The names and the hosts are also reported paired, one entry per name per level. A name reaches the
-// tree the host forwarding it stands in and no other, so a rule writing one level's name while its
-// outer compound describes another level's host names no element at all - which the union of the
-// names and the outermost host on its own cannot express.
-static StyleNodeID collect_part_exposure(DOM::Element const& element, Vector<Utf16FlyString>& pair_names, Vector<StyleNodeID>& pair_hosts)
-{
-    Vector<Utf16FlyString> names;
-    for (auto const& part : element.part_names())
-        names.append(part);
-
-    StyleNodeID exposing_host;
-    for (auto root = element.containing_shadow_root(); root && !names.is_empty();) {
-        auto host = root->host();
-        if (!host)
-            break;
-        exposing_host = host->style_node_id();
-
-        for (auto const& name : names) {
-            pair_names.append(name);
-            pair_hosts.append(exposing_host);
-        }
-
-        Vector<Utf16FlyString> forwarded;
-        host->for_each_exported_part([&](Utf16View inner, Utf16View outer) {
-            auto inner_name = Utf16FlyString::from_utf16(inner);
-            if (!names.contains_slow(inner_name))
-                return;
-            auto outer_name = Utf16FlyString::from_utf16(outer);
-            if (!forwarded.contains_slow(outer_name))
-                forwarded.append(outer_name);
-        });
-        names = move(forwarded);
-        root = host->containing_shadow_root();
-    }
-    return exposing_host;
-}
-
-void record_element_parts_changed(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    // A rule naming a forwarded part names the element under the forwarded name, so the names it
-    // is exposed under are what it is published as - and the reach alongside them, because a host
-    // usually forwards a name under the one it already had, which moves no name at all.
-    Vector<Utf16FlyString> pair_names;
-    Vector<StyleNodeID> pair_hosts;
-    auto const exposing_host = collect_part_exposure(element, pair_names, pair_hosts);
-
-    Vector<StyleAtomID> pair_atoms;
-    pair_atoms.ensure_capacity(pair_names.size());
-    for (auto const& name : pair_names)
-        pair_atoms.unchecked_append(style_engine->intern_atom(name));
-    style_engine->set_element_parts(element.style_node_id(), pair_atoms, pair_hosts);
-
-    StyleEngineFFI::style_engine_set_element_part_exposure(style_engine->host(), element.style_node_id(), StyleAtomID { exposing_host.value() });
 }
 
 void record_element_emptiness_changed(DOM::Element& element, DOM::Node const& changing_child, bool counted_before, bool counts_after)

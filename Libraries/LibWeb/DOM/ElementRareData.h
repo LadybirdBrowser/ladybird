@@ -31,7 +31,6 @@ struct Element::RareData
     mutable OwnPtr<PseudoElementData> pseudo_element_data;
     CustomHighlightStyles custom_highlight_styles;
     Optional<CSS::PseudoElement> associated_shadow_host_pseudo_element;
-    Vector<Utf16FlyString> parts;
 
     // The presentational hints the element last published to its style engine, which only elements whose attributes
     // map to hints have.
