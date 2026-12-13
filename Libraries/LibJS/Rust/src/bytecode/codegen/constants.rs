@@ -269,6 +269,16 @@ impl ConstantTable {
         Operand::constant(self.append(ConstantValue::AbstractOperation(operation)))
     }
 
+    /// Only specialize a number if storing it as an Int32 preserves its exact value, including the sign of zero.
+    #[inline(always)]
+    pub(crate) fn get_int32(&self, operand: Operand) -> Option<i32> {
+        let ConstantValue::Number(number) = *self.get(operand)? else {
+            return None;
+        };
+        let integer = number as i32;
+        (f64::from(integer).to_bits() == number.to_bits()).then_some(integer)
+    }
+
     pub(super) fn is_positive_zero(&self, operand: Operand) -> bool {
         matches!(self.get(operand), Some(ConstantValue::Number(n)) if *n == 0.0 && n.is_sign_positive())
     }
@@ -279,6 +289,31 @@ impl ConstantTable {
             self.values.get(operand.index() as usize)
         } else {
             None
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn int32_specialization_preserves_the_number() {
+        let mut constants = ConstantTable::default();
+        for integer in [i32::MIN, 0, i32::MAX] {
+            let operand = constants.add_number(f64::from(integer));
+            assert_eq!(constants.get_int32(operand), Some(integer));
+        }
+        for number in [
+            -0.0,
+            0.5,
+            f64::from(i32::MIN) - 1.0,
+            f64::from(i32::MAX) + 1.0,
+            f64::NAN,
+            f64::INFINITY,
+        ] {
+            let operand = constants.add_number(number);
+            assert_eq!(constants.get_int32(operand), None);
         }
     }
 }
