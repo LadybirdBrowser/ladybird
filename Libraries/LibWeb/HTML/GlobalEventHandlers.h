@@ -69,6 +69,7 @@
     E(onmouseout, UIEvents::EventNames::mouseout)                             \
     E(onmouseover, UIEvents::EventNames::mouseover)                           \
     E(onmouseup, UIEvents::EventNames::mouseup)                               \
+    E(onmousewheel, UIEvents::EventNames::mousewheel)                         \
     E(onpaste, HTML::EventNames::paste)                                       \
     E(onpause, HTML::EventNames::pause)                                       \
     E(onplay, HTML::EventNames::play)                                         \

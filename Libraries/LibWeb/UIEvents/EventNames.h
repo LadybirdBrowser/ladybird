@@ -35,6 +35,7 @@ namespace Web::UIEvents::EventNames {
     __ENUMERATE_UI_EVENT(mouseout)           \
     __ENUMERATE_UI_EVENT(mouseover)          \
     __ENUMERATE_UI_EVENT(mouseup)            \
+    __ENUMERATE_UI_EVENT(mousewheel)         \
     __ENUMERATE_UI_EVENT(pointercancel)      \
     __ENUMERATE_UI_EVENT(pointerdown)        \
     __ENUMERATE_UI_EVENT(pointerenter)       \
