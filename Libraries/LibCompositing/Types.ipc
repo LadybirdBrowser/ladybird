@@ -46,7 +46,7 @@ enum Compositing::ScrollAnimationKind : u8 {
 }
 
 [ExistingCpp]
-enum Compositing::AsyncScrollOperationTracking : u8 {
+enum Compositing::AsyncScrollOperationTracking : i32 {
     No,
     Yes,
 }
@@ -74,7 +74,7 @@ enum Compositing::SmoothScrollInitiator : u8 {
 }
 
 [ExistingCpp]
-enum Compositing::WebGL::WebGLVersion : u8 {
+enum Compositing::WebGL::WebGLVersion : i32 {
     WebGL1,
     WebGL2,
 }

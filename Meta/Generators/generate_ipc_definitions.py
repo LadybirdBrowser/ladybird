@@ -1419,6 +1419,15 @@ def write_cpp_enum_codec(out: TextIO, declaration: Declaration) -> None:
     name = declaration.name
     underlying_type = declaration.underlying_type
 
+    existing_checks = ""
+    if declaration.is_existing_cpp():
+        existing_checks = f"    static_assert(sizeof(UnderlyingType<{name}>) == sizeof({underlying_type}));\n"
+        if not declaration.gives_values():
+            existing_checks += "".join(
+                f"    static_assert(to_underlying({name}::{member.name}) == {index});\n"
+                for index, member in enumerate(declaration.members)
+            )
+
     if declaration.gives_values():
         # NB: Rust takes the numbers from the declaration, so they must be the ones C++ has.
         number_format = "#x" if declaration.is_flags() else "d"
@@ -1447,7 +1456,7 @@ ErrorOr<{name}> decode(Decoder& decoder)
 template<>
 ErrorOr<void> encode(Encoder& encoder, {name} const& value)
 {{
-{checks}    switch (value) {{
+{existing_checks}{checks}    switch (value) {{
 """)
         for member in declaration.members:
             out.write(f"    case {name}::{member.name}:\n")
@@ -1470,12 +1479,12 @@ ErrorOr<{name}> decode(Decoder& decoder)
 """)
         return
 
-    # NB: An enum goes as the position of its value in the declaration, which C++ need not number the same way.
+    # NB: An enum goes as the position of its value in the declaration.
     out.write(f"""
 template<>
 ErrorOr<void> encode(Encoder& encoder, {name} const& value)
 {{
-    switch (value) {{
+{existing_checks}    switch (value) {{
 """)
     for index, member in enumerate(declaration.members):
         out.write(f"    case {name}::{member.name}:\n        return encoder.encode<{underlying_type}>({index});\n")
