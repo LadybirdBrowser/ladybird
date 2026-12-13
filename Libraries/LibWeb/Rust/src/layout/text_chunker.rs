@@ -1373,6 +1373,14 @@ impl<'text> TextChunker<'text> {
         if let Some(font) = self.font_for_every_space {
             return Cow::Borrowed(font);
         }
+        // Even when other characters need fallback, the first non-emoji face can
+        // already be known to cover the ordinary spaces between words.
+        if space_code_point == 0x20
+            && let Some((font, code_points)) = self.first_font_and_ascii_code_points_it_resolves
+            && code_points & (1 << b' ') != 0
+        {
+            return Cow::Borrowed(font);
+        }
 
         // https://drafts.csswg.org/css-fonts-4/#font-matching-algorithm
         // NB: A space is matched like any other character: It takes the first font in the list whose unicode-range
