@@ -82,13 +82,6 @@ void handle_request(WebContentPage& page, Extension& extension, Web::HTML::Cross
         Application::the().extensions_did_change();
 }
 
-// The user invoked the extension in the tab, with a click on its toolbar button.
-static void extension_was_invoked(Extension& extension, ViewImplementation& tab)
-{
-    extension.grant_active_tab(tab);
-    // FIXME: Let a call of permissions.request() that the click handles ask the user.
-}
-
 // The last click on the toolbar button of each extension that fired onClicked, until a document of the extension says it
 // listens, or all say they do not, which the terminal notes for the developer.
 // NB: A document that goes away never answers, so only the last click of each extension waits for answers.
@@ -153,7 +146,8 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     // NB: A disabled button does nothing, as a page action that is not shown for the tab does.
     if (!state->enabled)
         return {};
-    extension_was_invoked(*extension, tab);
+    extension->grant_active_tab(tab);
+    // FIXME: Let a call of permissions.request() that the click handles ask the user.
     // NB: The click granted activeTab, so the tab of the event may tell more.
     auto tab_json = ExtensionTabs::tab_json(*extension, tab);
     if (!tab_json.has_value())
