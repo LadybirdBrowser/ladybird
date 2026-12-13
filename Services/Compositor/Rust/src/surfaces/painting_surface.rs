@@ -8,7 +8,9 @@
 //! a `Gfx::PaintingSurface` is the `PaintingSurface` of an `Rc`. The Skia part of the surface is C++, and the surface
 //! owns it. Only the Compositor's main thread may retain, release or read a surface.
 
-use libgfx_rust::IntSize;
+use crate::surfaces::canvas_state::{Edges, round_to_int};
+use libgfx_rust::{FloatPoint, FloatSize, IntRect, IntSize};
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 use std::rc::Rc;
@@ -20,15 +22,96 @@ pub enum PixelRange {
     Extended,
 }
 
+/// What is drawn into a surface starts with: a scale and then a translation, and a clip in pixels of the surface.
+#[repr(C)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TargetState {
+    pub scale_x: f32,
+    pub scale_y: f32,
+    pub translate_x: f32,
+    pub translate_y: f32,
+    pub device_clip: IntRect,
+}
+
+impl TargetState {
+    pub fn new(size: IntSize) -> Self {
+        Self {
+            scale_x: 1.0,
+            scale_y: 1.0,
+            translate_x: 0.0,
+            translate_y: 0.0,
+            device_clip: IntRect::new(0, 0, size.width, size.height),
+        }
+    }
+
+    /// What is drawn next is scaled and then translated, before what the state already does to it.
+    pub fn transformed(mut self, scale: FloatSize, translation: FloatPoint) -> Self {
+        self.translate_x += self.scale_x * translation.x;
+        self.translate_y += self.scale_y * translation.y;
+        self.scale_x *= scale.width;
+        self.scale_y *= scale.height;
+        self
+    }
+
+    pub fn translated(self, x: f32, y: f32) -> Self {
+        self.transformed(
+            FloatSize {
+                width: 1.0,
+                height: 1.0,
+            },
+            FloatPoint { x, y },
+        )
+    }
+
+    /// Cuts the clip to `rect`, which the scale and the translation of the state map into pixels of the surface. Its
+    /// edges then go to the nearest whole pixels, as those of a clip without antialiasing do.
+    pub fn clipped(mut self, rect: IntRect) -> Self {
+        if self.scale_x == 1.0 && self.scale_y == 1.0 && self.translate_x == 0.0 && self.translate_y == 0.0 {
+            self.device_clip = self.device_clip.intersected(rect);
+            return self;
+        }
+        if rect.is_empty() {
+            self.device_clip = IntRect::default();
+            return self;
+        }
+        let x = |edge: i32| round_to_int(self.scale_x * edge as f32 + self.translate_x);
+        let y = |edge: i32| round_to_int(self.scale_y * edge as f32 + self.translate_y);
+        let [left, right] = [x(rect.x), x(rect.x.saturating_add(rect.width))];
+        let [top, bottom] = [y(rect.y), y(rect.y.saturating_add(rect.height))];
+        self.device_clip = Edges::of(self.device_clip)
+            .intersected(Edges {
+                left: left.min(right),
+                right: left.max(right),
+                top: top.min(bottom),
+                bottom: top.max(bottom),
+            })
+            .to_int_rect();
+        self
+    }
+}
+
 pub struct PaintingSurface {
     size: IntSize,
     pixel_range: PixelRange,
     gpu_backend_context: *const c_void,
     skia_surface: NonNull<c_void>,
     destroy_skia_surface: unsafe extern "C" fn(*mut c_void),
+    target_state: Cell<TargetState>,
 }
 
 impl PaintingSurface {
+    /// What a painting, a clear or a draw into the surface starts with now.
+    pub fn target_state(&self) -> TargetState {
+        self.target_state.get()
+    }
+
+    /// Has what `run` draws into the surface start with `state`.
+    pub fn with_target_state<T>(&self, state: TargetState, run: impl FnOnce() -> T) -> T {
+        let previous = self.target_state.replace(state);
+        let _restore = ak::ScopeGuard::new(|| self.target_state.set(previous));
+        run()
+    }
+
     pub fn size(&self) -> IntSize {
         self.size
     }
@@ -107,6 +190,7 @@ pub unsafe extern "C" fn compositor_painting_surface_create(
         gpu_backend_context,
         skia_surface,
         destroy_skia_surface,
+        target_state: Cell::new(TargetState::new(size)),
     }))
 }
 

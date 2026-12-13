@@ -22,6 +22,7 @@
 #include <LibMediaCodecs/VideoFrame.h>
 
 class GrDirectContext;
+class SkCanvas;
 class SkColorFilter;
 class SkImage;
 class SkImageFilter;
@@ -75,8 +76,8 @@ public:
     // What the Rust replay drives the painter through.
     Compositing::RustFFI::FfiRasterPainter raster_painter();
 
-    // The matrix and the clip that the canvas of a surface has now.
-    static Compositing::RustFFI::CanvasAtStart canvas_as_it_is(Gfx::PaintingSurface const&);
+    // Sets the matrix and the clip that drawing into a canvas starts with.
+    static void start_canvas(SkCanvas&, Compositing::RustFFI::CanvasAtStart const&);
 
 private:
     struct PainterCallbacks;

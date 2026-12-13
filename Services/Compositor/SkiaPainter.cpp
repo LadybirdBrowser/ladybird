@@ -54,16 +54,6 @@ namespace Compositor {
 
 using namespace Compositing;
 
-static Gfx::FloatMatrix4x4 to_gfx_matrix4x4(SkM44 const& matrix)
-{
-    Gfx::FloatMatrix4x4 result;
-    for (int row = 0; row < 4; ++row) {
-        for (int column = 0; column < 4; ++column)
-            result[row, column] = matrix.rc(row, column);
-    }
-    return result;
-}
-
 static SkM44 to_skia_matrix4x4(Gfx::FloatMatrix4x4 const& matrix)
 {
     return SkM44(
@@ -93,12 +83,7 @@ SkiaPainter::SkiaPainter(Gfx::PaintingSurface& surface, RustFFI::CanvasAtStart c
 {
     auto& canvas = surface.canvas();
     m_save_count_of_canvas_before_painting = canvas.save();
-    canvas.resetMatrix();
-    auto const& clip = canvas_at_start.clip_bounds;
-    auto clip_in_pixels = SkIRect::MakeXYWH(clip.x(), clip.y(), clip.width(), clip.height());
-    if (clip_in_pixels != canvas.getDeviceClipBounds())
-        canvas.clipIRect(clip_in_pixels);
-    canvas.setMatrix(to_skia_matrix4x4(canvas_at_start.matrix));
+    start_canvas(canvas, canvas_at_start);
     m_save_count_of_canvas_at_start = canvas.getSaveCount();
 }
 
@@ -107,14 +92,14 @@ SkiaPainter::~SkiaPainter()
     surface().canvas().restoreToCount(m_save_count_of_canvas_before_painting);
 }
 
-RustFFI::CanvasAtStart SkiaPainter::canvas_as_it_is(Gfx::PaintingSurface const& surface)
+void SkiaPainter::start_canvas(SkCanvas& canvas, RustFFI::CanvasAtStart const& canvas_at_start)
 {
-    auto const& canvas = surface.canvas();
-    auto clip_bounds = canvas.getDeviceClipBounds();
-    return {
-        .matrix = to_gfx_matrix4x4(canvas.getLocalToDevice()),
-        .clip_bounds = { clip_bounds.x(), clip_bounds.y(), clip_bounds.width(), clip_bounds.height() },
-    };
+    canvas.resetMatrix();
+    auto const& clip = canvas_at_start.clip_bounds;
+    auto clip_in_pixels = SkIRect::MakeXYWH(clip.x(), clip.y(), clip.width(), clip.height());
+    if (clip_in_pixels != canvas.getDeviceClipBounds())
+        canvas.clipIRect(clip_in_pixels);
+    canvas.setMatrix(to_skia_matrix4x4(canvas_at_start.matrix));
 }
 
 // The canvas of a raster that nothing clips, where what is drawn is scaled and then moved by `translation`.
