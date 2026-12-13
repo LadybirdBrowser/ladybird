@@ -55,6 +55,9 @@ void* web_html_current_settings_object();
 Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
 bool web_html_module_type_allowed(EnvironmentSettingsObject&, FlatPtr module_type);
 
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/environments.rs.
+bool web_html_is_scripting_disabled(EnvironmentSettingsObject&);
+
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
 size_t const web_html_environment_settings_object_realm_execution_context_offset = EnvironmentSettingsObject::realm_execution_context_offset();
@@ -298,6 +301,11 @@ bool is_scripting_disabled(EnvironmentSettingsObject const& settings)
 {
     // Scripting is disabled for an environment settings object when scripting is not enabled for it, i.e., when any of the above conditions are false.
     return !is_scripting_enabled(settings);
+}
+
+bool web_html_is_scripting_disabled(EnvironmentSettingsObject& settings)
+{
+    return is_scripting_disabled(settings);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-allowed

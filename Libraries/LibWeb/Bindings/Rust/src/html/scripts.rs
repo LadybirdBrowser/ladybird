@@ -15,7 +15,7 @@
 //! The steps of creating a script that touch JavaScript run here too: parsing classic scripts and JavaScript modules,
 //! or turning programs that C++ parsed or compiled off the main thread into records, creating the SyntaxError of a
 //! parse error, and creating the synthetic modules of JSON, CSS and text module scripts and the records of WebAssembly
-//! module scripts. C++ creates the script, then hands it over to the steps here, which give it its state. Running
+//! module scripts. C++ creates a module script, then hands it over to the steps here, which give it its state. Running
 //! scripts (running_scripts.rs), loading their imports (module_loading.rs) and reporting their errors
 //! (exception_reporting.rs) read the state directly, and C++ callers that need a script's error to rethrow ask for a
 //! typed operation, such as rejecting a promise with it.
@@ -35,18 +35,30 @@ use libjs_rust::api::{
     Script, ScriptOrModule, SourceCode, SourceTextModule, Trace, Utf16View, Value, Vm, create_text_module,
     parse_json_module,
 };
+use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse};
 
 use crate::bindings::conversions::ToJs;
+use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, cell_from_abi, with_temporary_execution_context};
 use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{promise_from_abi, reject_promise};
 use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
+use crate::html::environments::is_scripting_disabled;
 use crate::html::script_compilation::{ScriptCompilation, take_compilation_from_abi};
 use crate::html::script_registry::{ScriptSources, register_javascript_source as register_javascript_source_with};
 
 unsafe extern "C" {
+    /// A new HTML::ClassicScript with the settings object, the base URL, the filename, which the caller lends, and the
+    /// muted errors.
+    fn web_html_allocate_a_classic_script(
+        settings_object: *mut c_void,
+        base_url: *const RustUrl,
+        filename: usize,
+        muted_errors: bool,
+    ) -> *mut c_void;
+
     /// The ScriptJavaScriptState cell that the HTML::Script holds, or null if it has none yet.
     fn web_html_script_javascript_state(script: *mut c_void) -> *mut c_void;
 
@@ -175,6 +187,20 @@ fn create_javascript_state(vm: &Vm, script: NonNull<c_void>) {
     unsafe { web_html_script_set_javascript_state(script.as_ptr(), state.as_ptr().cast()) };
 }
 
+/// The live realm that C++ passes, if not null.
+///
+/// # Safety
+///
+/// `realm` must be null or a live realm of LibWeb.
+unsafe fn realm_from_abi(realm: *mut c_void) -> Option<Gc<Realm>> {
+    // SAFETY: Guaranteed by the caller.
+    NonNull::new(realm).map(|realm| unsafe { Gc::from_non_null(realm.cast()) })
+}
+
+fn about_blank() -> Url {
+    basic_parse("about:blank", BasicParseOptions::new()).expect("about:blank is a valid URL")
+}
+
 /// A slot that holds the script as the [[HostDefined]] of its record.
 fn host_defined_slot(script: NonNull<c_void>) -> ForeignCellSlot {
     let slot = ForeignCellSlot::empty();
@@ -296,31 +322,61 @@ fn set_classic_script_record(
     // 13. Return script.
 }
 
-/// Steps 10 to 13 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script, for C++,
-/// which runs the steps before them for the new HTML::ClassicScript, and which gives up the source. A script of
-/// `world_realm`, a realm of a wrapper world other than the main one whose settings object is that of the script, if
-/// not null, is of that realm instead of the realm of its settings object.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_classic_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    source: Utf16String,
+/// A script of a `world_realm`, the realm of a wrapper world other than the main one whose settings object is the given
+/// one, has its record in that realm, and reports its errors to the global object of that realm.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+#[expect(clippy::too_many_arguments, reason = "the algorithm has these arguments")]
+pub(crate) fn create_a_classic_script(
+    vm: &Vm,
+    filename: Utf16String,
+    mut source: Utf16String,
+    settings: &CppEnvironmentSettingsObject,
+    mut base_url: Url,
     source_line_number: usize,
+    muted_errors: bool,
     is_inline_source: bool,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object.
-    let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let world_realm = NonNull::new(world_realm).map(|realm| unsafe { Gc::<Realm>::from_non_null(realm.cast()) });
-    javascript_state_of(script).world_realm.set(world_realm);
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    // 1. If mutedErrors is true, then set baseURL to about:blank.
+    if muted_errors {
+        base_url = about_blank();
+    }
+
+    // 2. If scripting is disabled for settings and bypassDisabledScripting is false, then set source to the empty string.
+    // NB: bypassDisabledScripting is true for a script of a wrapper world other than the main one.
+    let bypass_disabled_scripting = world_realm.is_some();
+    if is_scripting_disabled(settings) && !bypass_disabled_scripting {
+        source = Utf16String::default();
+    }
+
+    // 3. Let script be a new classic script that this algorithm will subsequently initialize.
+    // 4. Set script's settings object to settings.
+    // 5. Set script's base URL to baseURL.
+    // 7. Set script's muted errors to mutedErrors.
+    // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
+    let script = unsafe {
+        CppCell::from_raw(web_html_allocate_a_classic_script(
+            settings.as_ptr(),
+            &RustUrl::from_url(&base_url),
+            filename.raw_identity(),
+            muted_errors,
+        ))
+    };
+
+    // 6. Set script's fetch options to options.
+    // NB: Callers set the script's fetch options once it has been created.
+
+    // 8. Set script's parse error and error to rethrow to null.
+    create_javascript_state(vm, script.non_null());
+    javascript_state_of(script.non_null()).world_realm.set(world_realm);
+
+    // FIXME: 9. Record classic script creation time given script and sourceURLForWindowScripts.
+
+    let new_script = NewScript {
+        script: script.non_null(),
+        settings: settings.clone(),
+        display_filename: filename,
+    };
 
     // 10. Let result be ParseScript(source, settings's realm, script).
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
@@ -331,15 +387,49 @@ pub unsafe extern "C" fn web_html_create_classic_script_record(
         realm,
         &new_script.filename(),
         new_script.display_filename.clone(),
-        host_defined_slot(script),
+        host_defined_slot(script.non_null()),
         source_line_number,
     );
 
     set_classic_script_record(vm, &new_script, realm, result, is_inline_source, source_line_number);
+    script
 }
 
-/// Steps 10 to 13 of creating a classic script, for C++, as web_html_create_classic_script_record() runs them, but
-/// with the program of a finished compilation of the source instead of ParseScript. Gives up the compilation.
+/// Creates a classic script, for C++, which gives up the filename and the source.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+///
+/// # Safety
+///
+/// `base_url` must be a valid URL, and `world_realm` null or a live realm of LibWeb.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_html_create_a_classic_script(
+    settings_object: &LentCppCell<cpp_class::EnvironmentSettingsObject>,
+    filename: Utf16String,
+    source: Utf16String,
+    base_url: &RustUrl,
+    source_line_number: usize,
+    muted_errors: bool,
+    is_inline_source: bool,
+    world_realm: *mut c_void,
+) -> *mut c_void {
+    // SAFETY: The caller lends a valid URL, and passes null or a live realm.
+    let (base_url, world_realm) = unsafe { (base_url.to_url(), realm_from_abi(world_realm)) };
+    create_a_classic_script(
+        settings_object.vm(),
+        filename,
+        source,
+        &CppEnvironmentSettingsObject::from_lent(settings_object),
+        base_url,
+        source_line_number,
+        muted_errors,
+        is_inline_source,
+        world_realm,
+    )
+    .as_ptr()
+}
+
+/// Steps 10 to 13 of creating a classic script, for C++, as create_a_classic_script() runs them, but with the program
+/// of a finished compilation of the source instead of ParseScript. Gives up the compilation.
 ///
 /// # Safety
 ///
@@ -474,7 +564,7 @@ pub unsafe extern "C" fn web_html_create_javascript_module_script_record(
 /// `world_realm` must be null or a live realm of LibWeb.
 unsafe fn realm_of_new_module_script(new_script: &NewScript, world_realm: *mut c_void) -> Gc<Realm> {
     // SAFETY: The caller passes null or a live realm.
-    let world_realm = NonNull::new(world_realm).map(|realm| unsafe { Gc::<Realm>::from_non_null(realm.cast()) });
+    let world_realm = unsafe { realm_from_abi(world_realm) };
     javascript_state_of(new_script.script).world_realm.set(world_realm);
     new_script.realm()
 }

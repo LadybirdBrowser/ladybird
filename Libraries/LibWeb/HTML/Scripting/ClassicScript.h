@@ -41,12 +41,11 @@ public:
     MutedErrors muted_errors() const { return m_muted_errors; }
 
 private:
-    ClassicScript(URL::URL base_url, ByteString filename, EnvironmentSettingsObject&);
-    ClassicScript(URL::URL base_url, ByteString filename, Utf16String display_filename, EnvironmentSettingsObject&);
+    ClassicScript(URL::URL base_url, Utf16String filename, EnvironmentSettingsObject&, MutedErrors);
 
     virtual bool is_classic_script() const final { return true; }
 
-    MutedErrors m_muted_errors { MutedErrors::No };
+    MutedErrors m_muted_errors;
 };
 
 }
