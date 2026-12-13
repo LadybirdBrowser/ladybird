@@ -12,13 +12,13 @@ use ak::ScopeGuard;
 use ak::Utf16FlyString;
 use libjs_abi::{EnvironmentMode, register};
 
-use super::strict_at;
+use super::{strict_at, throw_error};
 use crate::bytecode::encoding::IdentifierTableIndex;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryType};
 use crate::bytecode::op;
 use crate::bytecode::operand::UNCACHED_SITE;
 use crate::bytecode::property_access::{Strict, get_cached_property_value, is_shared_accessor};
-use crate::interpreter::runtime_functions::{SlowPathControl, asm_try, handle_asm_exception};
+use crate::interpreter::runtime_functions::{SlowPathControl, asm_try};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::{ExecutionContext, ScriptOrModule};
@@ -45,7 +45,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::{BaseType, Reference};
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::source_text_module::SourceTextModule;
-use crate::utf16::{Utf16Display, Utf16View, utf16_formatted};
+use crate::utf16::{Utf16View, utf16_formatted};
 
 /// The environment `coordinate` refers to from `environment`, if the interpreter may keep finding the binding there:
 /// every environment on the way must be declarative and not open to eval adding bindings.
@@ -216,20 +216,6 @@ fn environment_mode_of(raw_mode: u8) -> EnvironmentMode {
         0 => EnvironmentMode::Lexical,
         1 => EnvironmentMode::Var,
         _ => unreachable!("{raw_mode} is not an EnvironmentMode"),
-    }
-}
-
-/// Throws a new error and hands it to the interpreter.
-fn throw_error(
-    vm: &Vm,
-    pc: u32,
-    kind: ErrorKind,
-    error_type: ErrorType,
-    arguments: &[&dyn Utf16Display],
-) -> SlowPathControl {
-    match vm.throw_completion::<()>(kind, error_type, arguments) {
-        Err(throw) => handle_asm_exception(vm, pc, throw.value()),
-        Ok(()) => unreachable!("throw_completion always throws"),
     }
 }
 

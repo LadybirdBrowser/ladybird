@@ -25,6 +25,9 @@ use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
 use crate::gc::root::{MarkedValues, MarkedVec};
 use crate::layout::value::Value;
+use crate::runtime::error::ErrorKind;
+use crate::runtime::error_types::ErrorType;
+use crate::utf16::Utf16Display;
 use libjs_abi::PutKind;
 use property_access::KeyedSiteCache;
 
@@ -73,6 +76,21 @@ pub(super) fn operand_list<'a>(vm: &'a Vm, is_in_array: bool, values: &'a [Value
         list.push(array.indexed_get(index).expect("a dense array").value);
     }
     OperandList::InArray(list)
+}
+
+/// Throws a new error and hands it to the interpreter.
+#[cold]
+pub(crate) fn throw_error(
+    vm: &Vm,
+    pc: u32,
+    kind: ErrorKind,
+    error_type: ErrorType,
+    arguments: &[&dyn Utf16Display],
+) -> SlowPathControl {
+    match vm.throw_completion::<()>(kind, error_type, arguments) {
+        Err(throw) => handle_asm_exception(vm, pc, throw.value()),
+        Ok(()) => unreachable!("throw_completion always throws"),
+    }
 }
 
 /// Whether the code at the bytecode offset `pc` of the running executable is strict.

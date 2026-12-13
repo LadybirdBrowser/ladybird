@@ -10,7 +10,7 @@ use ak::ScopeGuard;
 use core::ops::Deref;
 use libjs_abi::{ArgumentsKind, FunctionNamePrefix};
 
-use super::strict_at;
+use super::{strict_at, throw_error};
 use crate::bytecode::op;
 use crate::bytecode::property_access::Strict;
 use crate::gc::root::{MarkedValues, MarkedVec};
@@ -50,7 +50,6 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::realm_watchpoints;
 use crate::runtime::shared_function_instance_data::{ClassFieldInitializerName, ConstructorKind, FunctionKind};
-use crate::utf16::Utf16Display;
 
 /// Op::CallType: how a call instruction calls its callee.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -80,20 +79,6 @@ fn as_array_exotic_object(value: Value) -> Gc<Array> {
         .as_object()
         .downcast::<Array>()
         .expect("the arguments of the call are an Array")
-}
-
-/// Throws a new error and hands it to the interpreter, the ASM_TRY of a throw completion.
-pub(crate) fn throw_error(
-    vm: &Vm,
-    pc: u32,
-    kind: ErrorKind,
-    error_type: ErrorType,
-    arguments: &[&dyn Utf16Display],
-) -> SlowPathControl {
-    match vm.throw_completion::<()>(kind, error_type, arguments) {
-        Err(throw) => handle_asm_exception(vm, pc, throw.value()),
-        Ok(()) => unreachable!("throw_completion always throws"),
-    }
 }
 
 /// FunctionObject::internal_call(), which every class of function object has.
