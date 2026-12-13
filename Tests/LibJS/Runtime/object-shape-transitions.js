@@ -128,3 +128,27 @@ test("dictionaries, deleted properties and many properties", () => {
     Object.setPrototypeOf(child, null);
     expect(child.p7).toBeUndefined();
 });
+
+test("growing and shrinking a shared descriptor array preserves property order", () => {
+    const names = Array.from({ length: 24 }, (_, i) => "key" + ((i * 7) % 24));
+    const objects = names.map((_, last) => {
+        const object = {};
+        for (let i = 0; i <= last; ++i) object[names[i]] = i;
+        return object;
+    });
+
+    objects.forEach((object, last) => {
+        expect(keys(object)).toEqual(names.slice(0, last + 1));
+        expect(object[names[last]]).toBe(last);
+        if (last + 1 < names.length) expect(Object.hasOwn(object, names[last + 1])).toBeFalse();
+    });
+
+    const object = objects.at(-1);
+    const remaining = names.slice();
+    while (remaining.length > 10) {
+        const [name] = remaining.splice(3, 1);
+        delete object[name];
+        expect(keys(object)).toEqual(remaining);
+        for (const key of remaining) expect(object[key]).toBe(names.indexOf(key));
+    }
+});
