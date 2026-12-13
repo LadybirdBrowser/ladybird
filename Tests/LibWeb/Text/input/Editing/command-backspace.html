@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<input id="field">
+<textarea id="area" style="font: 16px monospace; width: 5.5ch; padding: 0; border: 0"></textarea>
+<div id="host" contenteditable>hello <span>world</span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const mac = navigator.platform.startsWith("Mac");
+        const field = document.getElementById("field");
+        const area = document.getElementById("area");
+        const host = document.getElementById("host");
+        function check(label, actual, expected) {
+            if (actual !== expected)
+                println(`${label}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+        }
+        function press(element, value, start, end = start, modifier = internals.MOD_SUPER, key = "Backspace") {
+            element.value = value;
+            element.focus();
+            element.setSelectionRange(start, end);
+            internals.sendKey(element, key, modifier);
+            return element.value;
+        }
+        check("word", press(field, "hello world", 11, 11, mac ? internals.MOD_ALT : internals.MOD_CTRL), "hello ");
+        if (mac) {
+            check("forward delete", press(field, "hello world", 5, 5, internals.MOD_SUPER, "Delete"), "hello world");
+            check("text", press(field, "hello world", 11), "");
+            check("selection", press(field, "hello world", 3, 6), "helworld");
+            field.type = "password";
+            check("password", press(field, "hello world", 11), "");
+            check("hard break", press(area, "abc\ndefg", 7), "abc\ng");
+            check("at line start", press(area, "abc\ndefg", 4), "abcdefg");
+            check("soft wrap", press(area, "abc defg", 7), "abc g");
+            check("caret", area.selectionStart, 4);
+            document.execCommand("undo");
+            check("undo", area.value, "abc defg");
+            area.onbeforeinput = event => event.preventDefault();
+            check("canceled", press(area, "abcd", 3), "abcd");
+            host.focus();
+            getSelection().collapse(host.lastChild.firstChild, 5);
+            host.onbeforeinput = event => {
+                check("type", event.inputType, "deleteSoftLineBackward");
+                const range = event.getTargetRanges()[0];
+                check("range start", range?.startContainer === host.firstChild && range.startOffset === 0, true);
+                check("range end", range?.endContainer === host.lastChild.firstChild && range.endOffset === 5, true);
+            };
+            internals.sendKey(host, "Backspace", internals.MOD_SUPER);
+            check("editable", host.textContent, "");
+            host.onbeforeinput = null;
+            host.innerHTML = "<p>abc</p><p>def</p>";
+            getSelection().collapse(host.lastChild.firstChild, 0);
+            internals.sendKey(host, "Backspace", internals.MOD_SUPER);
+            check("join paragraphs", host.innerHTML, "<p>abcdef</p>");
+        }
+        println("Done");
+    });
+</script>

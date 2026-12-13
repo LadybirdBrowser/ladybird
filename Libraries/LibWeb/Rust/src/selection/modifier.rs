@@ -18,7 +18,7 @@ use crate::editing::deletion::backspace_start_point;
 use crate::editing::visible_position::VisiblePosition;
 use crate::html::key_input::InputEventsTargetMovement;
 use crate::selection::caret_navigation::{SelectionAlteration, SelectionDirection, SelectionGranularity};
-use crate::selection::core::{get_selection, selection_object_of};
+use crate::selection::core::{get_selection, selection_focus_is_downstream, selection_object_of};
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -263,7 +263,9 @@ pub(crate) fn collapsed_deletion_target(
     direction: SelectionDirection,
     granularity: SelectionGranularity,
 ) -> Option<(BoundaryPoint, BoundaryPoint)> {
-    let origin = VisiblePosition::create_in_document(main_thread, document, (start.0, offset_usize(start.1), true));
+    let downstream = granularity != SelectionGranularity::LineBoundary || selection_focus_is_downstream(document);
+    let origin =
+        VisiblePosition::create_in_document(main_thread, document, (start.0, offset_usize(start.1), downstream));
     let is_equal_to_origin = |main_thread: &MainThread<'_>, destination: &VisiblePosition| {
         let (node, offset) = destination.deep_equivalent();
         let (origin_node, origin_offset) = origin.deep_equivalent();
@@ -273,11 +275,12 @@ pub(crate) fn collapsed_deletion_target(
         ) == RelativeBoundaryPointPosition::Equal
     };
     let mut destination = origin.move_(main_thread, SelectionAlteration::Extend, direction, granularity, None);
-    // NB: Only deleting a hard line forward deletes by a paragraph boundary.
-    if granularity == SelectionGranularity::ParagraphBoundary
-        && destination
-            .as_ref()
-            .is_none_or(|destination| is_equal_to_origin(main_thread, destination))
+    if matches!(
+        granularity,
+        SelectionGranularity::ParagraphBoundary | SelectionGranularity::LineBoundary
+    ) && destination
+        .as_ref()
+        .is_none_or(|destination| is_equal_to_origin(main_thread, destination))
     {
         destination = origin.move_(
             main_thread,
@@ -286,6 +289,12 @@ pub(crate) fn collapsed_deletion_target(
             SelectionGranularity::Character,
             None,
         );
+        if let Some(step) = &destination
+            && step.boundary() == start
+            && step.is_downstream() != origin.is_downstream()
+        {
+            destination = step.move_by_character(main_thread, direction);
+        }
     }
     let destination = destination?;
     if is_equal_to_origin(main_thread, &destination) {

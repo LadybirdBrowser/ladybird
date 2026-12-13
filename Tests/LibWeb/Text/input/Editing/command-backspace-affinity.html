@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable style="width: 4.25ch; font: 20px/30px monospace; word-break: break-all"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        if (navigator.platform.startsWith("Mac")) {
+            const host = document.querySelector("div");
+            for (const upstream of [true, false]) {
+                host.textContent = "abcdefgh";
+                const rect = host.getBoundingClientRect();
+                if (upstream)
+                    internals.click(rect.right - 3, rect.top + 15);
+                else
+                    internals.click(rect.left + 1, rect.top + 45);
+                if (getSelection().focusOffset !== 4)
+                    println("Click landed at " + getSelection().focusOffset);
+                internals.sendKey(host, "Backspace", internals.MOD_SUPER);
+                const expected = upstream ? "efgh" : "abcefgh";
+                if (host.textContent !== expected)
+                    println(`Expected ${expected}, got ${host.textContent}`);
+            }
+        }
+        println("Done");
+    });
+</script>

@@ -160,6 +160,7 @@ pub enum InputType {
     DeleteContentForward,
     DeleteWordBackward,
     DeleteWordForward,
+    DeleteSoftLineBackward,
     DeleteHardLineForward,
     DeleteByCut,
     InsertCompositionText,
@@ -816,7 +817,10 @@ impl InputEventsTarget {
         //     with inputType "deleteByCut" and the cut forms its own undo unit.
         let granular = matches!(
             input_type,
-            InputType::DeleteWordBackward | InputType::DeleteWordForward | InputType::DeleteHardLineForward
+            InputType::DeleteWordBackward
+                | InputType::DeleteWordForward
+                | InputType::DeleteSoftLineBackward
+                | InputType::DeleteHardLineForward
         );
         let mut range = None;
         if granular {
@@ -885,7 +889,7 @@ impl InputEventsTarget {
 
         let direction = if matches!(
             input_type,
-            InputType::DeleteContentBackward | InputType::DeleteWordBackward
+            InputType::DeleteContentBackward | InputType::DeleteWordBackward | InputType::DeleteSoftLineBackward
         ) {
             SelectionDirection::Backward
         } else {
@@ -893,6 +897,7 @@ impl InputEventsTarget {
         };
         let granularity = match input_type {
             InputType::DeleteWordBackward | InputType::DeleteWordForward => SelectionGranularity::Word,
+            InputType::DeleteSoftLineBackward => SelectionGranularity::LineBoundary,
             InputType::DeleteHardLineForward => SelectionGranularity::ParagraphBoundary,
             _ => SelectionGranularity::Character,
         };
@@ -1948,18 +1953,31 @@ impl KeyInput<'_, '_> {
             return EventResult::Handled;
         }
 
-        let mut input_type = match command.command_type {
+        let input_type = match command.command_type {
             Type::DeleteForward => InputType::DeleteContentForward,
             Type::DeleteWordBackward => InputType::DeleteWordBackward,
             Type::DeleteWordForward => InputType::DeleteWordForward,
             Type::DeleteToEndOfParagraph => InputType::DeleteHardLineForward,
             _ => InputType::DeleteContentBackward,
         };
+        self.delete_with_input_type(document, target, scope, input_type)
+    }
+
+    fn delete_with_input_type(
+        &mut self,
+        document: NodeRef,
+        target: InputEventsTarget,
+        scope: NodeRef,
+        mut input_type: InputType,
+    ) -> EventResult {
         let Some(range) = target.deletion_target_range(self.main_thread, input_type) else {
             return EventResult::Handled;
         };
         if self.has_selected_content(document) {
-            input_type = if matches!(command.command_type, Type::DeleteBackward | Type::DeleteWordBackward) {
+            input_type = if matches!(
+                input_type,
+                InputType::DeleteContentBackward | InputType::DeleteWordBackward | InputType::DeleteSoftLineBackward
+            ) {
                 InputType::DeleteContentBackward
             } else {
                 InputType::DeleteContentForward
@@ -1985,10 +2003,23 @@ impl KeyInput<'_, '_> {
 
     fn handle_delete_key(&mut self, target: InputEventsTarget, input: &KeyDown) -> Option<EventResult> {
         let key = input.key;
+        let input_type = input_type_for_delete_key(key)?;
+        if cfg!(target_os = "macos") && input.modifiers & (MOD_SUPER | MOD_ALT | MOD_CTRL) == MOD_SUPER {
+            if is_key(key, KeyCode::Key_Delete) {
+                return Some(EventResult::Handled);
+            }
+            let Some(scope) = target.mouse_selection_scope().filter(|scope| scope.is_connected()) else {
+                return Some(EventResult::Handled);
+            };
+            return Some(self.delete_with_input_type(
+                scope.document(),
+                target,
+                scope,
+                InputType::DeleteSoftLineBackward,
+            ));
+        }
         // Backspace and Delete with the platform's word modifier delete a word.
-        if input.modifiers & MOD_PLATFORM_WORD_JUMP != 0
-            && (is_key(key, KeyCode::Key_Backspace) || is_key(key, KeyCode::Key_Delete))
-        {
+        if input.modifiers & MOD_PLATFORM_WORD_JUMP != 0 {
             let command_type = if is_key(key, KeyCode::Key_Backspace) {
                 TextEditingCommandType::DeleteWordBackward
             } else {
@@ -1999,8 +2030,6 @@ impl KeyInput<'_, '_> {
                 extend_selection: false,
             }));
         }
-
-        let input_type = input_type_for_delete_key(key)?;
 
         let beforeinput_result =
             self.fire_beforeinput_event(self.handler, input_type, InputData::code_point(input.code_point), None);

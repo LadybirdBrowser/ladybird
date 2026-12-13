@@ -52,7 +52,10 @@ use crate::html::text_control::text_control_core;
 use crate::html::text_control::text_node;
 use crate::painting::ffi::{TextCaretMovement, text_caret_move};
 use crate::selection::caret_navigation::CachedSegmenter;
+use crate::selection::caret_navigation::SelectionAlteration;
+use crate::selection::caret_navigation::SelectionGranularity;
 use crate::selection::caret_navigation::grapheme_boundary;
+use crate::selection::caret_navigation::move_caret_for_editing;
 use crate::selection::caret_navigation::should_continue_beyond_word;
 use crate::selection::caret_navigation::{SelectionDirection, text_location_after_character_step};
 use crate::stage::MainThread;
@@ -272,6 +275,32 @@ pub(crate) fn deletion_target_range(
                 if !should_continue_beyond_word(word) {
                     break;
                 }
+            }
+        } else if is_input_type("deleteSoftLineBackward") {
+            if start > 0 && text.read(main_thread).data().units().code_unit_at(start - 1) == u16::from(b'\n') {
+                start -= 1;
+            } else if control.class_id() == NodeClassId::HTMLInputElement {
+                start = 0;
+            } else {
+                let downstream = core.selection_end_affinity.get() == TEXT_AFFINITY_DOWNSTREAM;
+                let (node, offset, _) = move_caret_for_editing(
+                    main_thread,
+                    control.document(),
+                    (text, start, downstream),
+                    SelectionAlteration::Extend,
+                    SelectionDirection::Backward,
+                    SelectionGranularity::LineBoundary,
+                    None,
+                    0,
+                )?;
+                if node != text || offset > start {
+                    return None;
+                }
+                start = if offset == start {
+                    grapheme_boundary(main_thread, text, start, false).unwrap_or(start)
+                } else {
+                    offset
+                };
             }
         } else if is_input_type("deleteHardLineForward") {
             end = end_of_line(text.read(main_thread).data().units(), end);
