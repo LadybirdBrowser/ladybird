@@ -222,8 +222,8 @@ pub struct CodeScope {
     has_parameter_scope: bool,
     /// hasParamExprs of FunctionDeclarationInstantiation: whether a parameter has a default or a computed key.
     has_parameter_expressions: bool,
-    /// Whether a name can still be in the dead zone of a parameter.
-    checks_parameters: bool,
+    /// During parameter initialization, argument slots from this index onward are still in their dead zone.
+    pub(super) current_parameter: Option<u32>,
     is_in_parameters: bool,
     has_function_in_parameters: bool,
     parameter_function_count: u32,
@@ -578,7 +578,7 @@ impl Generator<'_> {
         scope.environment_binding_count = 0;
         scope.has_parameter_scope = false;
         scope.has_parameter_expressions = false;
-        scope.checks_parameters = false;
+        scope.current_parameter = None;
         scope.is_in_parameters = false;
         scope.has_function_in_parameters = false;
         scope.parameter_function_count = 0;
@@ -953,7 +953,7 @@ impl Generator<'_> {
             let has_expressions = shapes.iter().any(|shape| shape.has_expression);
             self.context.scope.has_parameter_scope = true;
             self.context.scope.has_parameter_expressions = has_expressions;
-            self.context.scope.checks_parameters = true;
+            self.context.scope.current_parameter = Some(0);
             if self.contains_direct_call_to_eval_in_non_strict_mode && has_expressions {
                 // NB: What an `eval` in the parameters declares stays out of the environment of the parameters.
                 self.note_creates_environment();
@@ -1281,7 +1281,7 @@ impl Generator<'_> {
     /// comes after this. If something could see the bindings of the body from the parameters, they get an environment.
     pub(super) fn end_of_parameters(&mut self) {
         let scope = &mut self.context.scope;
-        scope.checks_parameters = false;
+        scope.current_parameter = None;
         scope.is_in_parameters = false;
         // NB: The functions in the parameters do not see what the body declares, which comes after this.
         let function_count = scope.nested_functions.len();
@@ -1358,11 +1358,6 @@ impl Generator<'_> {
                 .sum::<u32>();
         }
         count
-    }
-
-    #[inline(always)]
-    pub(super) fn checks_parameters(&self) -> bool {
-        self.context.scope.checks_parameters
     }
 
     /// A declaration of `name` came up.

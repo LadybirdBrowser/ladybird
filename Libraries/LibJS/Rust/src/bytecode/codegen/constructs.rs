@@ -1394,7 +1394,7 @@ impl Generator<'_> {
     pub(super) fn sweep_parameters(&mut self, function: NodeId) -> Result<(), OutOfStack> {
         let tree = self.tree;
         let parameters = parameters_of(tree, function);
-        if !self.checks_parameters() {
+        if self.context.scope.current_parameter.is_none() {
             self.end_of_parameters();
             return Ok(());
         }
@@ -1403,6 +1403,7 @@ impl Generator<'_> {
             let first_row = row;
             row = parameter.index() + 1;
             let index = u32_from_usize(index);
+            self.context.scope.current_parameter = Some(index);
             let argument = Operand::argument(index);
             self.current_source_offset = SourceOffset(tree.node_pos(parameter));
             let target = match tree.node_tag(parameter) {
@@ -1425,7 +1426,6 @@ impl Generator<'_> {
             if tree.node_tag(target) == tag::IDENT {
                 let ident = self.identifier_of(Name(tree.node_a(target)));
                 if ident.is_local() {
-                    self.mark_argument_initialized(index);
                     // NB: A generator leaves its frame, and with it the arguments that the frame was called with.
                     if tree.node_tag(parameter) == tag::REST && self.enclosing_function_kind == FunctionKind::Normal {
                         self.context.stream.rest_parameter = Some(index);
@@ -1436,7 +1436,6 @@ impl Generator<'_> {
                 }
             } else {
                 self.bind_target(target, first_row, argument, PatternMode::Declares(DeclarationKind::Let))?;
-                self.mark_argument_initialized(index);
             }
             self.end_of_statement();
         }

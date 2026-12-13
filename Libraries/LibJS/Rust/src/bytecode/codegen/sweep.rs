@@ -106,7 +106,7 @@ impl Generator<'_> {
     /// this point of the code.
     fn rest_parameter_named(&mut self, name: Name) -> Option<(Operand, u32)> {
         let rest_index = self.context.stream.rest_parameter?;
-        if name.0 == N_ARGUMENTS || !self.is_argument_initialized(rest_index) {
+        if name.0 == N_ARGUMENTS {
             return None;
         }
         let ident = self.identifier_of(name);

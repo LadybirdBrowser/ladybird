@@ -60,7 +60,6 @@ pub struct CodegenContext {
 
     pub(super) environment_coordinate_scope_stack: Vec<EnvironmentCoordinateScope>,
     pub(super) initialized_locals: Vec<bool>,
-    pub(super) initialized_arguments: Vec<bool>,
     pub(super) annexb_function_names: Vec<Name>,
 
     /// The memo of what `binding_location_for_identifier()` found, by identifier, while `environment_generation` stays.
@@ -76,7 +75,6 @@ impl CodegenContext {
     fn clear(&mut self) {
         self.environment_coordinate_scope_stack.clear();
         self.initialized_locals.clear();
-        self.initialized_arguments.clear();
         self.annexb_function_names.clear();
         self.environment_generation = self.environment_generation.wrapping_add(1);
         self.stream.clear();
@@ -414,23 +412,6 @@ impl<'t> Generator<'t> {
             self.context.initialized_locals.resize(index + 1, false);
         }
         self.context.initialized_locals[index] = true;
-    }
-
-    #[inline(always)]
-    pub(super) fn is_argument_initialized(&self, index: u32) -> bool {
-        self.context
-            .initialized_arguments
-            .get(index as usize)
-            .copied()
-            .unwrap_or(false)
-    }
-
-    pub(super) fn mark_argument_initialized(&mut self, index: u32) {
-        let index = index as usize;
-        if index >= self.context.initialized_arguments.len() {
-            self.context.initialized_arguments.resize(index + 1, false);
-        }
-        self.context.initialized_arguments[index] = true;
     }
 }
 

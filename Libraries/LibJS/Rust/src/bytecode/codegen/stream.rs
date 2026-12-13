@@ -1913,7 +1913,12 @@ impl Generator<'_> {
     #[inline(always)]
     fn check_local_is_initialized(&mut self, local: Operand) {
         if local.is_argument() {
-            if self.checks_parameters() && !self.is_argument_initialized(local.index()) {
+            if self
+                .context
+                .scope
+                .current_parameter
+                .is_some_and(|index| local.index() >= index)
+            {
                 let empty = self.context.constants.add_empty();
                 self.emit_mov(local, empty);
                 self.put(op::ThrowIfTDZ { src: local });
