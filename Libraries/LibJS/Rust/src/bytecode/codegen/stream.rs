@@ -1292,16 +1292,7 @@ impl Generator<'_> {
             let target = if exit.is_some() { self.new_label() } else { end_label };
             let next = self.new_label();
             let kind = self.add_constant_i32(kind);
-            let arith_feedback = self.next_arith_feedback();
-            self.reference_label(target);
-            self.reference_label(next);
-            self.put(op::JumpStrictlyEquals {
-                arith_feedback,
-                lhs: completion_type,
-                rhs: kind,
-                true_target: target,
-                false_target: next,
-            });
+            self.emit_comparison_jump(BinaryOp::StrictlyEquals, completion_type, kind, target, next);
             if let Some(exit) = exit {
                 self.bind_label(target);
                 self.emit_exit(exit, completion_value);
