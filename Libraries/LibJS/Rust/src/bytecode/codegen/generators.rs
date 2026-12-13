@@ -357,12 +357,11 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     let iterator_record = OpenIterator {
         object: iterator,
         next: next_method,
-        done: None,
         outer_handler,
         is_async,
     };
     let after_close = generator.new_label();
-    generator.put_iterator_close(iterator_record, after_close);
+    generator.put_iterator_close(iterator_record, None, after_close);
     generator.bind_label(after_close);
 
     // Throw a TypeError: iterator does not have a throw method.
