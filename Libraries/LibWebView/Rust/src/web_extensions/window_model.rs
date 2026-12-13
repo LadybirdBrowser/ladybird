@@ -323,41 +323,51 @@ impl WindowModel {
     /// Makes the index of each move, which counts the tabs that extensions see, a position in the tab strip of the UI,
     /// which counts the tabs that show no page too, as the strips of the last reports are after the moves before it.
     pub fn to_strip_positions(&self, moves: &mut [super::tabs::TabMove]) {
-        // NB: Only the tabs that extensions see in the window count, as the planner counts them, and those that moved
-        //     there.
-        let window_of: HashMap<u64, u64> = self
+        // NB: The planner counts the tabs that extensions see in each window, in their order, which has a tab that waits
+        //     for a report too. So each move goes before the next of those tabs that the strip of the UI has, or to its
+        //     end. A tab that a newer report of another window holds left this strip, so it is not in it.
+        let holders = self.holders();
+        let mut visible: HashMap<u64, Vec<u64>> = HashMap::new();
+        let mut placements: Vec<(u64, Placement)> = self
             .derived
             .tabs
             .iter()
-            .map(|(id, placement)| (*id, placement.window_id))
+            .map(|(id, placement)| (*id, *placement))
             .collect();
-        let mut moved = HashSet::new();
+        placements.sort_by_key(|(_, placement)| (placement.window_id, placement.index));
+        for (id, placement) in placements {
+            visible.entry(placement.window_id).or_default().push(id);
+        }
         let mut strips: HashMap<u64, (u64, Vec<Option<u64>>)> = HashMap::new();
         for step in moves {
             for key in [step.from_key, step.to_key] {
                 if let Some(window) = self.ui_windows.iter().find(|window| window.report.key == key) {
-                    strips
-                        .entry(key)
-                        .or_insert_with(|| (window.id, window.report.slots.clone()));
+                    strips.entry(key).or_insert_with(|| {
+                        let mut slots = window.report.slots.clone();
+                        slots.retain(|slot| {
+                            slot.is_none_or(|id| holders.get(&id).is_none_or(|(holder, _)| *holder == window.id))
+                        });
+                        (window.id, slots)
+                    });
                 }
             }
-            if let Some((_, strip)) = strips.get_mut(&step.from_key) {
+            if let Some((window_id, strip)) = strips.get_mut(&step.from_key) {
                 strip.retain(|slot| *slot != Some(step.tab_id));
+                if let Some(order) = visible.get_mut(window_id) {
+                    order.retain(|id| *id != step.tab_id);
+                }
             }
             let Some((window_id, strip)) = strips.get_mut(&step.to_key) else {
                 continue;
             };
-            let window_id = *window_id;
-            let position = strip
+            let order = visible.entry(*window_id).or_default();
+            let index = usize::try_from(step.index).unwrap_or(usize::MAX).min(order.len());
+            order.insert(index, step.tab_id);
+            let position = order[index + 1..]
                 .iter()
-                .enumerate()
-                .filter(|(_, slot)| {
-                    slot.is_some_and(|id| moved.contains(&id) || window_of.get(&id) == Some(&window_id))
-                })
-                .nth(usize::try_from(step.index).unwrap_or(usize::MAX))
-                .map_or(strip.len(), |(position, _)| position);
+                .find_map(|id| strip.iter().position(|slot| *slot == Some(*id)))
+                .unwrap_or(strip.len());
             strip.insert(position, Some(step.tab_id));
-            moved.insert(step.tab_id);
             step.index = u32::try_from(position).unwrap_or(u32::MAX);
         }
     }
@@ -1205,6 +1215,38 @@ mod tests {
         let positions: Vec<u32> = moves.iter().map(|step| step.index).collect();
         // NB: Tab 1 goes after tab 2, tab 3 before tab 2, and tab 4 to the end of the strip.
         assert_eq!(positions, [2, 1, 4]);
+    }
+
+    #[test]
+    fn moves_count_the_tabs_as_the_planner_does() {
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        // NB: Tab 1 waits for a report, so extensions still see it first in window 1, whose strip has view 9 and tab
+        //     3 now. Tab 2 stays before tab 3.
+        model.report(report(10, &[1, 2, 3], Some(0), true), true, 0).unwrap();
+        model.report(report(10, &[2, 9, 3], Some(0), true), true, 0).unwrap();
+        let mut moves = vec![TabMove {
+            tab_id: 2,
+            from_key: 10,
+            to_key: 10,
+            index: 1,
+        }];
+        model.to_strip_positions(&mut moves);
+        assert_eq!(moves[0].index, 1);
+
+        // NB: Window 2 took tab 1 in a newer report, so it left the strip of window 1 that the older report tells.
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        model.report(report(10, &[2, 1], Some(0), true), true, 0).unwrap();
+        model.report(report(20, &[2, 3], Some(0), false), true, 0).unwrap();
+        let mut moves = vec![TabMove {
+            tab_id: 3,
+            from_key: 20,
+            to_key: 10,
+            index: 0,
+        }];
+        model.to_strip_positions(&mut moves);
+        assert_eq!(moves[0].index, 0);
     }
 
     #[test]
