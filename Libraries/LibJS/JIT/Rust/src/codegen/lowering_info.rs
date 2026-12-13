@@ -523,6 +523,7 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::SingleCharacterString => plain,
         // The first string's address, then its length or its storage word.
         Op::StringsEqual => plain.with_temps(1),
+        Op::SameValue => plain.saving_registers(),
         Op::StringEqualsValue => plain.with_temps(1).saving_registers(),
         // The new rope string, its length and a temp.
         Op::ConcatenateStrings { .. } => plain.with_temps(3).saving_registers(),

@@ -737,6 +737,8 @@ define_ops! {
         TaggedEquals {
             equal: bool,
         },
+        /// SameValue of the tagged inputs as a boolean. Identical bits suffice even for NaN.
+        SameValue,
         /// Exits with `ExitKind::BadElements` unless input 0 is an object with
         /// elements of `kind`. For `ElementsKind::Holey`, packed ones qualify too.
         CheckElements {

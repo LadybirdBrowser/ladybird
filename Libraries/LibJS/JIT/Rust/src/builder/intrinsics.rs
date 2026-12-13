@@ -1226,7 +1226,11 @@ impl<'a> GraphBuilder<'a, '_> {
             };
             inputs.push(input);
         }
-        let result = self.emit(Op::CallIntrinsic { intrinsic }, &inputs, Some(call.result.repr()));
+        let result = if intrinsic == Intrinsic::ObjectIs {
+            self.emit(Op::SameValue, &inputs[1..], Some(Repr::Bool))
+        } else {
+            self.emit(Op::CallIntrinsic { intrinsic }, &inputs, Some(call.result.repr()))
+        };
         self.release_node_list(inputs);
         let result = match call.result {
             HelperResult::Int32 => self.emit(Op::BoxInt32, &[result], Some(Repr::Tagged)),
