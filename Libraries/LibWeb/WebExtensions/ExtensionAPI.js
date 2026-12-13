@@ -207,15 +207,19 @@
         call(MapPrototypeSet, tabsEvents, `${namespace}.${eventName}`, tabsEvent);
     }
 
-    // Calls each listener of the event, made by makeEvent(), with the arguments, a list.
-    function dispatchEvent(event, args) {
-        call(MapPrototypeForEach, event.snapshot(), (value, listener) => {
+    // Calls each listener of a snapshot that makeEvent() made with the arguments, a list.
+    function callListeners(listeners, args) {
+        call(MapPrototypeForEach, listeners, (value, listener) => {
             try {
                 ReflectApply(listener, undefined, args);
             } catch (exception) {
                 report(exception);
             }
         });
+    }
+
+    function dispatchEvent(event, args) {
+        callListeners(event.snapshot(), args);
     }
 
     // An event whose listeners the Hub keeps with their filters, each by an ID that this page gives it. The Hub sends
@@ -465,15 +469,8 @@
         // NB: The listeners are those that there are as the dispatch starts.
         const listeners = onStorageChanged.snapshot();
         const areaListeners = areaEvent === undefined ? new MapConstructor() : areaEvent.snapshot();
-        const run = (listener, args) => {
-            try {
-                ReflectApply(listener, undefined, args);
-            } catch (exception) {
-                report(exception);
-            }
-        };
-        call(MapPrototypeForEach, listeners, (value, listener) => run(listener, [changes, areaName]));
-        call(MapPrototypeForEach, areaListeners, (value, listener) => run(listener, [changes]));
+        callListeners(listeners, [changes, areaName]);
+        callListeners(areaListeners, [changes]);
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/Port
@@ -503,11 +500,7 @@
 
     // Sends a request whose arguments are JSON already, and whose answer nothing waits for.
     function requestWithoutAnswer(functionName, argumentsJSON) {
-        const promise = new PromiseConstructor((resolve, reject) => {
-            const requestId = send("runtime", functionName, argumentsJSON);
-            call(MapPrototypeSet, pendingRequests, requestId, { resolve, reject });
-        });
-        call(PromisePrototypeThen, promise, undefined, () => {});
+        call(PromisePrototypeThen, requestWithJSON("runtime", functionName, argumentsJSON), undefined, () => {});
     }
 
     function makePort(name, sender) {
@@ -876,24 +869,27 @@
         };
     }
 
-    // A function that the Hub runs.
-    function asyncFunction(
-        namespaceName,
-        functionName,
-        takesCallback,
-        normalizeArguments = args => args,
-        normalizeResult = null
-    ) {
-        return promiseFunction(takesCallback, args => {
-            const promise = request(namespaceName, functionName, normalizeArguments(args));
-            return normalizeResult === null ? promise : call(PromisePrototypeThen, promise, normalizeResult);
-        });
+    // Makes the functions of the namespace that the Hub runs, which send the first of their arguments unless
+    // normalizeArguments makes others of them.
+    function hubFunctions(namespaceName, takesCallback) {
+        return (functionName, normalizeArguments = firstArgument, normalizeResult = null) =>
+            promiseFunction(takesCallback, args => {
+                const promise = request(namespaceName, functionName, normalizeArguments(args));
+                return normalizeResult === null ? promise : call(PromisePrototypeThen, promise, normalizeResult);
+            });
     }
 
     // A function of a stub, which does nothing in the Hub: its promise settles at once with what the implementation
     // returns for the arguments, or rejects with what it throws.
     function stubFunction(takesCallback, implementation) {
         return promiseFunction(takesCallback, args => new PromiseConstructor(resolve => resolve(implementation(args))));
+    }
+
+    // A function of a feature that the browser does not have, which rejects to say so.
+    function notSupported(takesCallback, name) {
+        return stubFunction(takesCallback, () => {
+            throw new ErrorConstructor(`${name}() is not supported`);
+        });
     }
 
     // Whether the value can be the options of runtime.sendMessage(): null, undefined, or an object with no other
@@ -958,6 +954,10 @@
         return [args[0] ?? null];
     }
 
+    function firstTwoArguments(args) {
+        return [args[0] ?? null, args[1] ?? null];
+    }
+
     // What a function that resolves with nothing resolves with, whatever the Hub answers.
     function nothing() {
         return undefined;
@@ -969,12 +969,13 @@
     }
 
     function buildAlarms(takesCallbacks) {
+        const alarmsFunction = hubFunctions("alarms", takesCallbacks);
         return {
-            create: asyncFunction("alarms", "create", takesCallbacks, normalizeAlarmCreateArguments, undefinedForNull),
-            get: asyncFunction("alarms", "get", takesCallbacks, firstArgument, undefinedForNull),
-            getAll: asyncFunction("alarms", "getAll", takesCallbacks, () => []),
-            clear: asyncFunction("alarms", "clear", takesCallbacks, firstArgument),
-            clearAll: asyncFunction("alarms", "clearAll", takesCallbacks, () => []),
+            create: alarmsFunction("create", normalizeAlarmCreateArguments, undefinedForNull),
+            get: alarmsFunction("get", firstArgument, undefinedForNull),
+            getAll: alarmsFunction("getAll", () => []),
+            clear: alarmsFunction("clear"),
+            clearAll: alarmsFunction("clearAll", () => []),
             onAlarm: onAlarm.event,
         };
     }
@@ -1039,6 +1040,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/scripting
     function buildScripting(takesCallbacks) {
+        const scriptingFunction = hubFunctions("scripting", takesCallbacks);
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
                 const details = new PromiseConstructor(resolve => resolve(scriptInjectionDetails(args[0])));
@@ -1047,35 +1049,12 @@
                 );
                 return call(PromisePrototypeThen, results, scriptingResults);
             }),
-            insertCSS: asyncFunction("scripting", "insertCSS", takesCallbacks, firstArgument, nothing),
-            removeCSS: asyncFunction("scripting", "removeCSS", takesCallbacks, firstArgument, nothing),
-            registerContentScripts: asyncFunction(
-                "scripting",
-                "registerContentScripts",
-                takesCallbacks,
-                firstArgument,
-                nothing
-            ),
-            getRegisteredContentScripts: asyncFunction(
-                "scripting",
-                "getRegisteredContentScripts",
-                takesCallbacks,
-                firstArgument
-            ),
-            updateContentScripts: asyncFunction(
-                "scripting",
-                "updateContentScripts",
-                takesCallbacks,
-                firstArgument,
-                nothing
-            ),
-            unregisterContentScripts: asyncFunction(
-                "scripting",
-                "unregisterContentScripts",
-                takesCallbacks,
-                firstArgument,
-                nothing
-            ),
+            insertCSS: scriptingFunction("insertCSS", firstArgument, nothing),
+            removeCSS: scriptingFunction("removeCSS", firstArgument, nothing),
+            registerContentScripts: scriptingFunction("registerContentScripts", firstArgument, nothing),
+            getRegisteredContentScripts: scriptingFunction("getRegisteredContentScripts"),
+            updateContentScripts: scriptingFunction("updateContentScripts", firstArgument, nothing),
+            unregisterContentScripts: scriptingFunction("unregisterContentScripts", firstArgument, nothing),
         };
     }
 
@@ -1113,26 +1092,19 @@
         const storage = { onChanged: onStorageChanged.event };
         for (let i = 0; i < storageAreaNames.length; ++i) {
             const areaName = storageAreaNames[i];
-            const namespaceName = `storage.${areaName}`;
+            const hubFunction = hubFunctions(`storage.${areaName}`, takesCallbacks);
             const area = {
-                get: asyncFunction(namespaceName, "get", takesCallbacks, normalizeStorageGetArguments),
-                getBytesInUse: asyncFunction(
-                    namespaceName,
-                    "getBytesInUse",
-                    takesCallbacks,
-                    normalizeStorageKeysArguments
-                ),
-                getKeys: asyncFunction(namespaceName, "getKeys", takesCallbacks, () => []),
-                set: asyncFunction(namespaceName, "set", takesCallbacks, normalizeStorageSetArguments),
-                remove: asyncFunction(namespaceName, "remove", takesCallbacks, firstArgument),
-                clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),
+                get: hubFunction("get", normalizeStorageGetArguments),
+                getBytesInUse: hubFunction("getBytesInUse", normalizeStorageKeysArguments),
+                getKeys: hubFunction("getKeys", () => []),
+                set: hubFunction("set", normalizeStorageSetArguments),
+                remove: hubFunction("remove"),
+                clear: hubFunction("clear", () => []),
                 // https://developer.chrome.com/docs/extensions/reference/api/storage#method-StorageArea-setAccessLevel
                 // NB: The Hub keeps the level, and refuses the calls of content scripts to an area that is not open to
                 //     them, and the call of a content script to set the level.
-                setAccessLevel: asyncFunction(
-                    namespaceName,
+                setAccessLevel: hubFunction(
                     "setAccessLevel",
-                    takesCallbacks,
                     args => {
                         const options = args[0];
                         const level = options !== null && typeof options === "object" ? options.accessLevel : undefined;
@@ -1325,10 +1297,6 @@
             };
         }
 
-        const notSupported = name => () => {
-            throw new ErrorConstructor(`${name}() is not supported`);
-        };
-
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
         // NB: A stub. The user is always active.
         if (hasPermission("idle")) {
@@ -1363,7 +1331,7 @@
                 if (args[0] !== bootstrap.id) throw new ErrorConstructor(`No such addon ${args[0]}`);
                 return describeSelf();
             });
-            api.management.setEnabled = stubFunction(takesCallbacks, notSupported("management.setEnabled"));
+            api.management.setEnabled = notSupported(takesCallbacks, "management.setEnabled");
             api.management.onInstalled = makeEvent().event;
             api.management.onUninstalled = makeEvent().event;
             api.management.onEnabled = makeEvent().event;
@@ -1433,6 +1401,10 @@
     }
 
     function buildAPI(takesCallbacks) {
+        const runtimeFunction = hubFunctions("runtime", takesCallbacks);
+        const tabsFunction = hubFunctions("tabs", takesCallbacks);
+        const windowsFunction = hubFunctions("windows", takesCallbacks);
+        const permissionsFunction = hubFunctions("permissions", takesCallbacks);
         const runtime = {
             id: bootstrap.id,
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getURL
@@ -1443,7 +1415,7 @@
                 if (call(StringPrototypeStartsWith, path, "/")) path = call(StringPrototypeSlice, path, 1);
                 return new URLConstructor(bootstrap.baseURL + path).href;
             },
-            sendMessage: asyncFunction("runtime", "sendMessage", takesCallbacks, normalizeSendMessageArguments),
+            sendMessage: runtimeFunction("sendMessage", normalizeSendMessageArguments),
             onMessage: onMessage.event,
             getManifest: () => JSONParse(manifestJSON),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
@@ -1452,9 +1424,9 @@
             onConnect: onConnect.event,
         };
         if (!isContentScript) {
-            runtime.getPlatformInfo = asyncFunction("runtime", "getPlatformInfo", takesCallbacks);
+            runtime.getPlatformInfo = runtimeFunction("getPlatformInfo", args => args);
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/openOptionsPage
-            runtime.openOptionsPage = asyncFunction("runtime", "openOptionsPage", takesCallbacks, () => []);
+            runtime.openOptionsPage = runtimeFunction("openOptionsPage", () => []);
             runtime.getContexts = stubFunction(takesCallbacks, args => getContexts(args[0]));
             runtime.onInstalled = onInstalled.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
@@ -1558,25 +1530,25 @@
         };
         const tabs = {
             TAB_ID_NONE: -1,
-            query: asyncFunction("tabs", "query", takesCallbacks, firstArgument),
-            get: asyncFunction("tabs", "get", takesCallbacks, firstArgument),
-            getCurrent: asyncFunction("tabs", "getCurrent", takesCallbacks, () => []),
-            create: asyncFunction("tabs", "create", takesCallbacks, firstArgument),
-            update: asyncFunction("tabs", "update", takesCallbacks, normalizeTabArguments),
-            remove: asyncFunction("tabs", "remove", takesCallbacks, firstArgument),
-            reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
-            discard: asyncFunction("tabs", "discard", takesCallbacks, firstArgument),
-            move: asyncFunction("tabs", "move", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
-            highlight: asyncFunction("tabs", "highlight", takesCallbacks, firstArgument),
-            duplicate: asyncFunction("tabs", "duplicate", takesCallbacks, args => [args[0], args[1] ?? null]),
-            goBack: asyncFunction("tabs", "goBack", takesCallbacks, firstArgument),
-            goForward: asyncFunction("tabs", "goForward", takesCallbacks, firstArgument),
-            getZoom: asyncFunction("tabs", "getZoom", takesCallbacks, firstArgument),
-            setZoom: asyncFunction("tabs", "setZoom", takesCallbacks, normalizeOptionalTabArguments),
-            getZoomSettings: asyncFunction("tabs", "getZoomSettings", takesCallbacks, firstArgument),
-            setZoomSettings: asyncFunction("tabs", "setZoomSettings", takesCallbacks, normalizeTabArguments, nothing),
-            warmup: asyncFunction("tabs", "warmup", takesCallbacks, firstArgument, nothing),
-            detectLanguage: asyncFunction("tabs", "detectLanguage", takesCallbacks, firstArgument),
+            query: tabsFunction("query"),
+            get: tabsFunction("get"),
+            getCurrent: tabsFunction("getCurrent", () => []),
+            create: tabsFunction("create"),
+            update: tabsFunction("update", normalizeTabArguments),
+            remove: tabsFunction("remove"),
+            reload: tabsFunction("reload", normalizeTabArguments),
+            discard: tabsFunction("discard"),
+            move: tabsFunction("move", firstTwoArguments),
+            highlight: tabsFunction("highlight"),
+            duplicate: tabsFunction("duplicate", args => [args[0], args[1] ?? null]),
+            goBack: tabsFunction("goBack"),
+            goForward: tabsFunction("goForward"),
+            getZoom: tabsFunction("getZoom"),
+            setZoom: tabsFunction("setZoom", normalizeOptionalTabArguments),
+            getZoomSettings: tabsFunction("getZoomSettings"),
+            setZoomSettings: tabsFunction("setZoomSettings", normalizeTabArguments, nothing),
+            warmup: tabsFunction("warmup", firstArgument, nothing),
+            detectLanguage: tabsFunction("detectLanguage"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
             // NB: The browser gives extensions no pictures of pages. Nothing grants activeTab, so an extension without
             //     the permission for every host is refused as one that the user did not invoke.
@@ -1592,35 +1564,23 @@
             print() {
                 throw new ErrorConstructor("tabs.print() is not supported");
             },
-            printPreview: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor("tabs.printPreview() is not supported");
-            }),
+            printPreview: notSupported(takesCallbacks, "tabs.printPreview"),
             saveAsPDF: stubFunction(takesCallbacks, () => "not_saved"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
             // NB: The browser keeps no successor of a tab, which each tab says with its successorTabId.
-            moveInSuccession: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor("tabs.moveInSuccession() is not supported");
-            }),
+            moveInSuccession: notSupported(takesCallbacks, "tabs.moveInSuccession"),
             // NB: The browser has no groups of tabs.
-            group: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor("tabs.group() is not supported");
-            }),
-            ungroup: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor("tabs.ungroup() is not supported");
-            }),
+            group: notSupported(takesCallbacks, "tabs.group"),
+            ungroup: notSupported(takesCallbacks, "tabs.ungroup"),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: connectToTab,
-            sendMessage: asyncFunction("tabs", "sendMessage", takesCallbacks, args => [
-                args[0] ?? null,
-                args[1],
-                args[2] ?? null,
-            ]),
+            sendMessage: tabsFunction("sendMessage", args => [args[0] ?? null, args[1], args[2] ?? null]),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/executeScript
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/insertCSS
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/removeCSS
-            executeScript: asyncFunction("tabs", "executeScript", takesCallbacks, normalizeTabArguments),
-            insertCSS: asyncFunction("tabs", "insertCSS", takesCallbacks, normalizeTabArguments),
-            removeCSS: asyncFunction("tabs", "removeCSS", takesCallbacks, normalizeTabArguments),
+            executeScript: tabsFunction("executeScript", normalizeTabArguments),
+            insertCSS: tabsFunction("insertCSS", normalizeTabArguments),
+            removeCSS: tabsFunction("removeCSS", normalizeTabArguments),
         };
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
         // NB: The browser hides no tab, so hide() answers that it hid none.
@@ -1645,13 +1605,13 @@
         api.windows = {
             WINDOW_ID_NONE: -1,
             WINDOW_ID_CURRENT: windowIdCurrent,
-            get: asyncFunction("windows", "get", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
-            getCurrent: asyncFunction("windows", "getCurrent", takesCallbacks, firstArgument),
-            getLastFocused: asyncFunction("windows", "getLastFocused", takesCallbacks, firstArgument),
-            getAll: asyncFunction("windows", "getAll", takesCallbacks, firstArgument),
-            create: asyncFunction("windows", "create", takesCallbacks, firstArgument),
-            update: asyncFunction("windows", "update", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
-            remove: asyncFunction("windows", "remove", takesCallbacks, firstArgument, nothing),
+            get: windowsFunction("get", firstTwoArguments),
+            getCurrent: windowsFunction("getCurrent"),
+            getLastFocused: windowsFunction("getLastFocused"),
+            getAll: windowsFunction("getAll"),
+            create: windowsFunction("create"),
+            update: windowsFunction("update", firstTwoArguments),
+            remove: windowsFunction("remove", firstArgument, nothing),
             onCreated: windowsEvent("onCreated"),
             onRemoved: windowsEvent("onRemoved"),
             onFocusChanged: windowsEvent("onFocusChanged"),
@@ -1661,10 +1621,10 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/permissions
         // NB: The permissions of the extension never change, so onAdded and onRemoved never fire.
         api.permissions = {
-            contains: asyncFunction("permissions", "contains", takesCallbacks, firstArgument),
-            getAll: asyncFunction("permissions", "getAll", takesCallbacks, () => []),
-            request: asyncFunction("permissions", "request", takesCallbacks, firstArgument),
-            remove: asyncFunction("permissions", "remove", takesCallbacks, firstArgument),
+            contains: permissionsFunction("contains"),
+            getAll: permissionsFunction("getAll", () => []),
+            request: permissionsFunction("request"),
+            remove: permissionsFunction("remove"),
             onAdded: makeEvent().event,
             onRemoved: makeEvent().event,
         };
@@ -1676,17 +1636,18 @@
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
         if (hasPermission("dns")) {
             api.dns = {
-                resolve: asyncFunction("dns", "resolve", takesCallbacks, args => [args[0], args[1] ?? []]),
+                resolve: hubFunctions("dns", takesCallbacks)("resolve", args => [args[0], args[1] ?? []]),
             };
         }
         addStubs(api, takesCallbacks);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {
+            const webNavigationFunction = hubFunctions("webNavigation", takesCallbacks);
             const webNavigation = {
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getFrame
-                getFrame: asyncFunction("webNavigation", "getFrame", takesCallbacks, firstArgument),
+                getFrame: webNavigationFunction("getFrame"),
                 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webNavigation/getAllFrames
-                getAllFrames: asyncFunction("webNavigation", "getAllFrames", takesCallbacks, firstArgument),
+                getAllFrames: webNavigationFunction("getAllFrames"),
             };
             for (let i = 0; i < webNavigationEventNames.length; ++i)
                 webNavigation[webNavigationEventNames[i]] = webNavigationEvents[webNavigationEventNames[i]];
@@ -1822,9 +1783,9 @@
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/pageAction
     // The API of the extension's toolbar button, whose state the Hub keeps.
     function buildAction(namespaceName, takesCallbacks) {
-        const getter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument);
-        // NB: A setter resolves with nothing.
-        const setter = name => asyncFunction(namespaceName, name, takesCallbacks, firstArgument, nothing);
+        const hubFunction = hubFunctions(namespaceName, takesCallbacks);
+        const getter = name => hubFunction(name);
+        const setter = name => hubFunction(name, firstArgument, nothing);
         const action = {
             getTitle: getter("getTitle"),
             setTitle: setter("setTitle"),
@@ -1840,9 +1801,7 @@
                 )
             ),
             // NB: Only the user opens the popup of an extension.
-            openPopup: stubFunction(takesCallbacks, () => {
-                throw new ErrorConstructor(`${namespaceName}.openPopup() is not supported`);
-            }),
+            openPopup: notSupported(takesCallbacks, `${namespaceName}.openPopup`),
             onClicked: onActionClicked.event,
         };
         if (namespaceName === "pageAction") {
@@ -1854,25 +1813,13 @@
         action.getBadgeText = getter("getBadgeText");
         action.setBadgeText = setter("setBadgeText");
         action.getBadgeBackgroundColor = getter("getBadgeBackgroundColor");
-        action.setBadgeBackgroundColor = asyncFunction(
-            namespaceName,
-            "setBadgeBackgroundColor",
-            takesCallbacks,
-            badgeColorDetailsForHub,
-            nothing
-        );
+        action.setBadgeBackgroundColor = hubFunction("setBadgeBackgroundColor", badgeColorDetailsForHub, nothing);
         action.getBadgeTextColor = getter("getBadgeTextColor");
-        action.setBadgeTextColor = asyncFunction(
-            namespaceName,
-            "setBadgeTextColor",
-            takesCallbacks,
-            badgeColorDetailsForHub,
-            nothing
-        );
+        action.setBadgeTextColor = hubFunction("setBadgeTextColor", badgeColorDetailsForHub, nothing);
         action.enable = setter("enable");
         action.disable = setter("disable");
         action.isEnabled = getter("isEnabled");
-        action.getUserSettings = asyncFunction(namespaceName, "getUserSettings", takesCallbacks, () => []);
+        action.getUserSettings = hubFunction("getUserSettings", () => []);
         // FIXME: Fire onUserSettingsChanged as the user puts the button in the toolbar or takes it out.
         if (namespaceName === "action") action.onUserSettingsChanged = makeEvent().event;
         return action;
