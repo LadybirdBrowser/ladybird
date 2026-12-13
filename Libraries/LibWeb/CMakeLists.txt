@@ -610,6 +610,7 @@ import_rust_crate(
     MANIFEST_PATH Bindings/Rust/Cargo.toml
     CRATE_NAME libweb_bindings_rust
     NO_DEFAULT_FEATURES
+    SEPARATE_TARGET_DIR
     FEATURES ${LIBJS_RUST_FEATURES}
     # The copy of libgfx_rust in this crate, which TestRustCrateCopies reaches by name.
     KEEP_SYMBOLS ladybird_gfx_register_rust_crate_copy

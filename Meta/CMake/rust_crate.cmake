@@ -25,11 +25,13 @@ endif()
 list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 
 # import_rust_crate(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name [PANIC_UNWIND] [NO_DEFAULT_FEATURES]
-#                   [FEATURES feature...] [KEEP_SYMBOLS symbol...] [ENVIRONMENT VARIABLE=value...])
+#                   [SEPARATE_TARGET_DIR] [FEATURES feature...] [KEEP_SYMBOLS symbol...]
+#                   [ENVIRONMENT VARIABLE=value...])
 #
 # Builds a Rust static library crate using cargo and creates an IMPORTED target.
 # MANIFEST_PATH is relative to CMAKE_CURRENT_SOURCE_DIR.
 # NO_DEFAULT_FEATURES builds the crate with only the FEATURES given, without its default ones.
+# SEPARATE_TARGET_DIR builds the crate in a separate target directory, outside the cargo job pool.
 # ENVIRONMENT sets variables in the environment of cargo, for the build script of the crate to read.
 # KEEP_SYMBOLS names entry points that only dlsym() reaches. A link only takes the archive members
 # something references, and a debug build gives a lone function a member of its own, so these have
@@ -39,7 +41,7 @@ list(JOIN RUSTC_TARGET_FLAGS " " RUSTC_TARGET_FLAGS)
 # https://github.com/corrosion-rs/corrosion/issues/206
 # https://github.com/corrosion-rs/corrosion/issues/624
 function(import_rust_crate)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "PANIC_UNWIND;NO_DEFAULT_FEATURES" "MANIFEST_PATH;CRATE_NAME;FFI_OUTPUT_DIR;FFI_HEADER" "FEATURES;FFI_HEADERS;KEEP_SYMBOLS;ENVIRONMENT")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "PANIC_UNWIND;NO_DEFAULT_FEATURES;SEPARATE_TARGET_DIR" "MANIFEST_PATH;CRATE_NAME;FFI_OUTPUT_DIR;FFI_HEADER" "FEATURES;FFI_HEADERS;KEEP_SYMBOLS;ENVIRONMENT")
 
     if (NOT ARG_FFI_OUTPUT_DIR)
         set(ARG_FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}")
@@ -49,9 +51,14 @@ function(import_rust_crate)
         list(APPEND ffi_headers "${ARG_FFI_HEADER}")
     endif()
 
+    set(library_target_dir "")
+    if (ARG_SEPARATE_TARGET_DIR)
+        set(library_target_dir "${CMAKE_BINARY_DIR}/cargo/${ARG_CRATE_NAME}")
+    endif()
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
+        LIBRARY_TARGET_DIR "${library_target_dir}"
     )
 
     # Rust's release profile normally aborts on panic. Crates that parse untrusted input may opt
@@ -155,7 +162,7 @@ function(_rust_crate_build_command)
             ${RUST_COMPILER_CACHE_SERVER}
         DEPFILE "${ARG_DEPFILE}"
         COMMENT "Building Rust crate ${ARG_CRATE_NAME}"
-        JOB_POOL cargo
+        ${cargo_job_pool}
         COMMAND_EXPAND_LISTS
     )
 endfunction()
@@ -349,7 +356,7 @@ endfunction()
 
 # Shared cargo setup for Rust build and test targets.
 function(_rust_crate_common_setup)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR" "")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR;LIBRARY_TARGET_DIR" "")
 
     set(manifest_path "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_MANIFEST_PATH}")
 
@@ -373,10 +380,14 @@ function(_rust_crate_common_setup)
         set(cargo_profile_dir "release")
     endif()
 
+    set(cargo_job_pool "")
     if (ARG_TARGET_DIR)
         set(cargo_target_dir "${ARG_TARGET_DIR}")
+    elseif (ARG_LIBRARY_TARGET_DIR)
+        set(cargo_target_dir "${ARG_LIBRARY_TARGET_DIR}")
     else()
         set(cargo_target_dir "${CMAKE_BINARY_DIR}/cargo/build")
+        set(cargo_job_pool JOB_POOL cargo)
     endif()
     set(cargo_output_dir "${cargo_target_dir}/${RUST_TARGET_TRIPLE}/${cargo_profile_dir}")
 
@@ -454,6 +465,7 @@ function(_rust_crate_common_setup)
     set(cargo_common_flags "${cargo_common_flags}" PARENT_SCOPE)
     set(cargo_env "${cargo_env}" PARENT_SCOPE)
     set(cargo_output_dir "${cargo_output_dir}" PARENT_SCOPE)
+    set(cargo_job_pool "${cargo_job_pool}" PARENT_SCOPE)
     set(manifest_path "${manifest_path}" PARENT_SCOPE)
     set(workspace_dir "${workspace_dir}" PARENT_SCOPE)
 endfunction()
