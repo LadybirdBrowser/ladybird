@@ -102,9 +102,6 @@ if (APPLE)
     endif()
   "
             COMPONENT ladybird_Runtime)
-
-    install(FILES "${LADYBIRD_SOURCE_DIR}/Meta/Entitlements.plist" DESTINATION entitlements
-        RENAME ladybird.release.entitlements COMPONENT ladybird_Runtime)
 endif()
 
 install(TARGETS ${all_required_lagom_libraries}

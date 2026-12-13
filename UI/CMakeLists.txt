@@ -1,11 +1,12 @@
 include(cmake/ResourceFiles.cmake)
 
 if (APPLE)
-    if (CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
-        set(LADYBIRD_ENTITLEMENTS_FILE "${LADYBIRD_SOURCE_DIR}/Meta/DebugEntitlements.plist")
-    else()
-        set(LADYBIRD_ENTITLEMENTS_FILE "${LADYBIRD_SOURCE_DIR}/Meta/Entitlements.plist")
-    endif()
+    ladybird_generate_entitlements(ladybird LADYBIRD_ENTITLEMENTS_FILE
+        ENTITLEMENTS
+            com.apple.security.device.camera
+            com.apple.security.device.audio-input
+            com.apple.security.device.bluetooth
+            com.apple.security.personal-information.location)
 
     # Icon Composer icons need the asset catalog compiler from Xcode 26 or later.
     execute_process(COMMAND xcrun actool --version OUTPUT_VARIABLE actool_version ERROR_QUIET)
