@@ -65,10 +65,6 @@ impl ScriptOrModuleSlot {
     pub fn word(&self) -> u64 {
         self.0.get()
     }
-
-    pub fn from_word(word: u64) -> Self {
-        Self(Cell::new(word))
-    }
 }
 
 /// Mirrors JS::ExecutionContext field for field: the interpreter builds whole frames inline, so a field it does not

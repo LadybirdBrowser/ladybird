@@ -20,8 +20,7 @@ use crate::layout::host_class::{JSCompletion, JSVM};
 use crate::parser_error::ParserError;
 use crate::script::Script;
 
-/// A Script Record, which C only ever sees behind a pointer. It is the cell that a JSScriptOrModule with the script tag
-/// holds.
+/// A Script Record, which C only ever sees behind a pointer.
 pub struct JSScript {
     _opaque: [u8; 0],
 }

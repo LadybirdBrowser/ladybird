@@ -83,7 +83,6 @@ set(SOURCES
     Runtime/Value.cpp
     Runtime/VM.cpp
     Script.cpp
-    ScriptCompilation.cpp
     SourceCode.cpp
     ToolEntryPoints.cpp
 )

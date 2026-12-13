@@ -19,7 +19,6 @@
 #include <LibJS/Forward.h>
 #include <LibJS/Heap/EngineCell.h>
 #include <LibJS/ParserError.h>
-#include <LibJS/Runtime/FunctionKind.h>
 #include <LibJS/Runtime/PrimitiveString.h>
 #include <LibJS/Runtime/PropertyKey.h>
 #include <LibJS/Runtime/Realm.h>

@@ -28,26 +28,12 @@ use crate::embedding::abi_types::{
 };
 use crate::gc::visitor::{Trace, Visitor};
 use crate::interpreter::execution_context::OwnedExecutionContext;
-use crate::layout::execution_context::{ExecutionContext, ScriptOrModule, ScriptOrModuleSlot};
+use crate::layout::execution_context::ExecutionContext;
 use crate::layout::host_class::JSVM;
 
 /// An execution context, laid out as the JS_LAYOUT_EXECUTION_CONTEXT_* values of LibJS/Embedding/Layout.h describe.
 pub struct JSExecutionContext {
     _opaque: [u8; 0],
-}
-
-/// A ScriptOrModule, laid out like the field of an execution context: zero for null, otherwise the pointer to the
-/// Script or the Module, with JS_LAYOUT_SCRIPT_OR_MODULE_MODULE_BIT set for a module.
-#[repr(transparent)]
-pub struct JSScriptOrModule(u64);
-
-const _: () = assert!(size_of::<JSScriptOrModule>() == size_of::<ScriptOrModuleSlot>());
-
-/// # Safety
-///
-/// `script_or_module` must be empty or name a live Script or Module.
-pub unsafe fn script_or_module_from_abi(script_or_module: JSScriptOrModule) -> ScriptOrModule {
-    ScriptOrModuleSlot::from_word(script_or_module.0).get()
 }
 
 fn execution_context_from_abi(execution_context: *mut JSExecutionContext) -> NonNull<ExecutionContext> {
