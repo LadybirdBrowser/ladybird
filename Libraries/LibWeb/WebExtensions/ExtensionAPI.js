@@ -160,6 +160,9 @@
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onActionClicked = makeEvent();
+    // NB: The browser and chrome namespaces share the notifications, so that each sees those of the other close.
+    const onNotificationClosed = makeEvent();
+    let nextNotificationId = 1;
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows
@@ -1218,12 +1221,11 @@
         //          there.
         // FIXME: Show the notifications of extensions as the browser shows those of web pages.
         if (hasPermission("notifications")) {
-            let nextNotificationId = 1;
-            const onNotificationClosed = makeEvent();
             api.notifications = {
                 create: stubFunction(takesCallbacks, args => {
                     const id = typeof args[0] === "string" ? args[0] : `notification-${nextNotificationId++}`;
                     // NB: What waits for the call runs in the job after this one, and the event fires after that.
+                    //     byUser is true, as the other browser always sends it.
                     const settled = new PromiseConstructor(resolve => resolve());
                     const afterTheCall = call(PromisePrototypeThen, settled, nothing);
                     call(PromisePrototypeThen, afterTheCall, () => dispatchEvent(onNotificationClosed, [id, true]));
