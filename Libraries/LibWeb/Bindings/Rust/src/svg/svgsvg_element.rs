@@ -9,6 +9,8 @@
 
 use core::ffi::c_void;
 
+use libweb_rust::svg_animation;
+
 use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::dom_node::{DomNode, wrapped_cpp_object};
@@ -92,30 +94,14 @@ enum SVGSVGElementNodeList {
     Enclosure = 1,
 }
 
-#[derive(Clone, Copy)]
-#[repr(u8)]
-enum SVGSVGElementSteps {
-    PauseAnimations = 0,
-    UnpauseAnimations = 1,
-    SetCurrentTime = 2,
-}
-
 unsafe extern "C" {
     fn web_svg_svg_element_node_list(element: *mut c_void, which: SVGSVGElementNodeList) -> *mut c_void;
-    fn web_svg_svg_element_animations_paused(element: *mut c_void) -> bool;
-    fn web_svg_svg_element_current_time(element: *mut c_void) -> f32;
-    fn web_svg_svg_element_steps(element: *mut c_void, which: SVGSVGElementSteps, value: f32);
 }
 
 fn node_list(this: &DomNode, cx: &BrandedCallContext<'_>, which: SVGSVGElementNodeList) -> CppInterface {
     // SAFETY: The node is a live svg element, and LibWeb returns a live NodeList.
     unsafe { wrapped_cpp_object(cx, web_svg_svg_element_node_list(this.as_ptr(), which)) }
         .expect("the svg element returns a NodeList")
-}
-
-fn steps(this: &DomNode, which: SVGSVGElementSteps, value: f32) {
-    // SAFETY: The node is a live svg element.
-    unsafe { web_svg_svg_element_steps(this.as_ptr(), which, value) }
 }
 
 // https://svgwg.org/svg2-draft/struct.html#__svg__SVGSVGElement__currentScale
@@ -205,32 +191,30 @@ pub(crate) fn force_redraw(_: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlRes
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__pauseAnimations
-pub(crate) fn pause_animations(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    steps(this, SVGSVGElementSteps::PauseAnimations, 0.0);
+pub(crate) fn pause_animations(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    svg_animation::pause_animations(cx, this.cell());
     Ok(())
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__unpauseAnimations
-pub(crate) fn unpause_animations(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<()> {
-    steps(this, SVGSVGElementSteps::UnpauseAnimations, 0.0);
+pub(crate) fn unpause_animations(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<()> {
+    svg_animation::unpause_animations(cx, this.cell());
     Ok(())
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__animationsPaused
-pub(crate) fn animations_paused(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
-    // SAFETY: The node is a live svg element.
-    Ok(unsafe { web_svg_svg_element_animations_paused(this.as_ptr()) })
+pub(crate) fn animations_paused(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<bool> {
+    Ok(svg_animation::animations_paused(cx, this.cell()))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__getCurrentTime
-pub(crate) fn get_current_time(this: &DomNode, _: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
-    // SAFETY: The node is a live svg element.
-    Ok(unsafe { web_svg_svg_element_current_time(this.as_ptr()) })
+pub(crate) fn get_current_time(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<f32> {
+    Ok(svg_animation::svg_current_time(cx, this.cell()))
 }
 
 // https://svgwg.org/specs/animations/#__svg__SVGSVGElement__setCurrentTime
-pub(crate) fn set_current_time(this: &DomNode, _: &BrandedCallContext<'_>, seconds: f32) -> WebIdlResult<()> {
-    steps(this, SVGSVGElementSteps::SetCurrentTime, seconds);
+pub(crate) fn set_current_time(this: &DomNode, cx: &BrandedCallContext<'_>, seconds: f32) -> WebIdlResult<()> {
+    svg_animation::set_current_time(cx, this.cell(), seconds);
     Ok(())
 }
 

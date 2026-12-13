@@ -31,7 +31,7 @@ use super::animation_playback_event::{
 };
 use super::animation_timeline::{AnyAnimationTimeline, timeline_object_of_record};
 use super::document_timeline::document_of_realm;
-use crate::bindings::conversions::ToJs;
+use crate::bindings::conversions::{ToJs, window_proxy_object};
 use crate::bindings::environment_settings_object::{CppEnvironmentSettingsObject, settings_object_of_realm};
 use crate::bindings::event_target::{CppEventTarget, GetTheParent, current_high_resolution_time};
 use crate::bindings::interface::{
@@ -49,6 +49,8 @@ use crate::dom::event::EventInit;
 
 unsafe extern "C" {
     fn web_animation_perform_host_effect(effect: *const c_void);
+    /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
+    fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
     fn web_animation_update_style_of_element(
         element: *mut c_void,
         has_pseudo_element: bool,
@@ -1185,6 +1187,44 @@ fn dispatch_pending_css_event(
     unsafe { (host.dispatch_at_element)(host.context, owning_element, css_event.as_ptr()) };
 }
 
+/// Creates the time event of the animation of an SVG animation element the pending animation event queue held, and
+/// dispatches it at the element through `host`.
+fn dispatch_pending_time_event(
+    vm: &Vm,
+    animation: &AnimationRecordRef,
+    event: &PendingAnimationEvent,
+    host: &PendingAnimationEventHost,
+) {
+    use crate::bindings::services::web_bindings_node_document;
+    use crate::dom::document::CppDocument;
+    use crate::svg::time_event::TimeEvent;
+    use libweb_rust::web_animations::TimeEventType;
+
+    let element = animation
+        .smil_animation_element()
+        .expect("a time event is of the animation of an SVG animation element");
+    let r#type = Utf16String::from_utf8(match event.time_event_type {
+        TimeEventType::Begin => "beginEvent",
+        TimeEventType::End => "endEvent",
+        TimeEventType::Repeat => "repeatEvent",
+    });
+    // NB: The view is the WindowProxy of the Window of the element's node document as the event is dispatched, if it
+    //     has one, which is the element's relevant Window.
+    // SAFETY: The animation keeps its animation element alive, and its node document is live.
+    let has_window = unsafe { CppDocument::from_raw(web_bindings_node_document(element.as_ptr())) }
+        .window()
+        .is_some();
+    // SAFETY: As above.
+    let view = has_window
+        .then(|| unsafe {
+            window_proxy_object(web_html_relevant_window_proxy(element.as_ptr(), core::ptr::null_mut()))
+        })
+        .flatten();
+    let time_event = TimeEvent::create(vm, event.time_stamp, &r#type, view, event.detail);
+    // SAFETY: The animation keeps its animation element alive, and the event is live.
+    unsafe { (host.dispatch_at_element)(host.context, element, time_event.event().as_ptr()) };
+}
+
 /// What dispatching the events of the pending animation event queue of a document asks of the host, which hands each
 /// function `context`.
 #[repr(C)]
@@ -1195,9 +1235,6 @@ pub struct PendingAnimationEventHost {
     pub keep_alive: unsafe extern "C" fn(context: *mut c_void, animation: *const c_void),
     /// Dispatches the host's `DOM::Event` `event` at the host's `DOM::Element` `element`.
     pub dispatch_at_element: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>, event: *mut c_void),
-    /// Dispatches the time event of the SMIL animation `animation` the queue held.
-    pub dispatch_time_event:
-        unsafe extern "C" fn(context: *mut c_void, animation: *const c_void, event: &PendingAnimationEvent),
 }
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
@@ -1234,10 +1271,7 @@ pub unsafe extern "C" fn web_animation_dispatch_pending_animation_events(
         match event.kind {
             PendingAnimationEventKind::Css => dispatch_pending_css_event(vm, animation, event, host),
             PendingAnimationEventKind::Playback => dispatch_pending_playback_event(vm, animation, document, event),
-            // SAFETY: The host dispatches the time event of an animation it keeps alive.
-            PendingAnimationEventKind::Time => unsafe {
-                (host.dispatch_time_event)(host.context, animation.as_host_ptr(), event);
-            },
+            PendingAnimationEventKind::Time => dispatch_pending_time_event(vm, animation, event, host),
         }
     }
 }

@@ -6765,9 +6765,10 @@ pub(crate) fn parse_css_value_from_source(
 }
 
 /// Parses an attribute value as a value of the property `property_id`, as C++'s parse_css_value() does with the parsing
-/// params of a document, which is in quirks mode or not.
+/// params of a document, which is in quirks mode or not, for an SVG presentation attribute or not.
 pub(crate) fn parse_attribute_as_css_value(
     in_quirks_mode: bool,
+    is_svg_presentation_attribute: bool,
     property_id: u16,
     source: &[u16],
 ) -> Option<StyleValueArc> {
@@ -6783,6 +6784,7 @@ pub(crate) fn parse_attribute_as_css_value(
     let random_function_index = RandomFunctionIndex::new(0);
     let context = ParseContext {
         in_quirks_mode,
+        is_svg_presentation_attribute,
         value_contexts: ak::Span::new(&value_contexts),
         random_function_index: Some(&random_function_index),
         ..ParseContext::default()

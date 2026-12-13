@@ -9,7 +9,6 @@
 
 #include <LibWeb/CSS/URL.h>
 #include <LibWeb/Export.h>
-#include <LibWeb/SVG/AttributeParsing.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/WebIDL/DOMException.h>

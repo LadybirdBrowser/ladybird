@@ -7,8 +7,13 @@
 #pragma once
 
 #include <LibWeb/Geometry/DOMPoint.h>
-#include <LibWeb/SVG/Path.h>
 #include <LibWeb/SVG/SVGGraphicsElement.h>
+
+namespace Web::Layout::RustFFI {
+
+struct FfiPathVertex;
+
+}
 
 namespace Web::SVG {
 
@@ -18,7 +23,7 @@ class SVGGeometryElement : public SVGGraphicsElement {
 
 public:
     // https://svgwg.org/svg2-draft/paths.html#TermEquivalentPath
-    Vector<PathVertex> equivalent_path_vertices();
+    void equivalent_path_vertices(void* context, void (*push)(void*, Layout::RustFFI::FfiPathVertex const*, size_t));
 
     WebIDL::ExceptionOr<bool> is_point_in_fill(Bindings::DOMPointInit const&);
     WebIDL::ExceptionOr<bool> is_point_in_stroke(Bindings::DOMPointInit const&);

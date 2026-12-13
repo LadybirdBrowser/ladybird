@@ -4029,11 +4029,6 @@ pub extern "C" fn rust_style_value_create_number(value: f64) -> *const StyleValu
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_style_value_create_angle(value: f64, unit: u8) -> *const StyleValueData {
-    StyleValueArc::into_raw(StyleValueArc::new(StyleValueData::Angle { value, unit }))
-}
-
-#[unsafe(no_mangle)]
 pub extern "C" fn rust_style_value_create_length(value: f64, unit: u8) -> *const StyleValueData {
     StyleValueArc::into_raw(shared_style_value(StyleValueData::Length { value, unit }))
 }

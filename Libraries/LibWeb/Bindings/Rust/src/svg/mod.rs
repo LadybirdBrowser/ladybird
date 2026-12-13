@@ -23,6 +23,7 @@ pub(crate) mod svg_animated_preserve_aspect_ratio;
 pub(crate) mod svg_animated_rect;
 pub(crate) mod svg_animated_string;
 pub(crate) mod svg_animated_transform_list;
+pub(crate) mod svg_animation_element;
 pub(crate) mod svg_circle_element;
 pub(crate) mod svg_clip_path_element;
 pub(crate) mod svg_component_transfer_function_element;

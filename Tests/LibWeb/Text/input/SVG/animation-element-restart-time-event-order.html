@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg">
+    <rect width="10" height="10">
+        <animate id="a" attributeName="x" from="0" to="10" begin="0s" dur="10s" />
+        <animate id="b" attributeName="y" from="0" to="10" begin="1s" dur="10s" />
+    </rect>
+</svg>
+<script>
+    const svg = document.getElementById("svg");
+    // NB: The timeline stays at 0s until the test seeks it, however late the first sample comes.
+    svg.pauseAnimations();
+    asyncTest(done => {
+        const a = document.getElementById("a");
+        const b = document.getElementById("b");
+        let restarted = false;
+        const log = event => {
+            if (restarted)
+                println(`${event.target.id}: ${event.type}`);
+            else if (event.target === b)
+                println(`b began before the restart`);
+        };
+        for (const element of [a, b]) {
+            element.addEventListener("beginEvent", log);
+            element.addEventListener("endEvent", log);
+        }
+        a.addEventListener("beginEvent", () => {
+            requestAnimationFrame(() => {
+                svg.setCurrentTime(2);
+                a.beginElement();
+                restarted = true;
+                requestAnimationFrame(() => requestAnimationFrame(done));
+            });
+        }, { once: true });
+    });
+</script>

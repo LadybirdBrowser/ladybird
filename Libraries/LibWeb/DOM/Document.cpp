@@ -215,9 +215,6 @@
 #include <LibWeb/Platform/EventLoopPlugin.h>
 #include <LibWeb/Platform/Timer.h>
 #include <LibWeb/PointerLock/PointerLock.h>
-#include <LibWeb/SVG/SMILTimeContainer.h>
-#include <LibWeb/SVG/SVGAnimateMotionElement.h>
-#include <LibWeb/SVG/SVGAnimationElement.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
 #include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
@@ -263,7 +260,6 @@ struct PendingAnimationEventHost {
     void* context;
     void (*keep_alive)(void* context, Animations::RustFFI::AnimationCell const*);
     void (*dispatch_at_element)(void* context, void* element, void* event);
-    void (*dispatch_time_event)(void* context, Animations::RustFFI::AnimationCell const*, Animations::RustFFI::FfiPendingAnimationEvent const*);
 };
 
 extern "C" {
@@ -1176,8 +1172,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_svg_resource_document_owner);
     visitor.visit(m_css_image_resources);
 
-    visitor.visit(m_smil_time_containers_to_begin);
-    visitor.visit(m_animate_motion_elements_to_update);
     if (m_list_of_available_images) {
         DOM::RustFFI::rust_html_available_images_visit(m_list_of_available_images, &visitor, [](void* visitor, void* image_data) {
             static_cast<Cell::Visitor*>(visitor)->visit(static_cast<HTML::DecodedImageData*>(image_data));
@@ -5070,27 +5064,6 @@ void Document::queue_navigation_timing_entry()
     HTML::relevant_window_or_worker_global_scope(*this).queue_performance_entry(*m_navigation_timing_entry);
 }
 
-void Document::begin_smil_time_container_once_loaded(SVG::SMILTimeContainer& time_container)
-{
-    // AD-HOC: The timeline of an SVG document fragment should begin when the load event for its outermost svg element
-    //         is triggered. Begin it once the document has completely loaded instead, which comes after that event,
-    //         or right away for a fragment that is inserted after that.
-    if (is_completely_loaded()) {
-        time_container.begin();
-        return;
-    }
-    m_smil_time_containers_to_begin.append(time_container);
-}
-
-void Document::schedule_svg_referenced_motion_path_update(SVG::SVGAnimateMotionElement& element)
-{
-    // The motion path that an animateMotion element takes from the element its mpath child references is the geometry
-    // of that element, which depends on its style. Instead of updating style and layout when the reference changes,
-    // take the motion path the next time the animations are updated.
-    if (!m_animate_motion_elements_to_update.contains_slow(GC::Ref { element }))
-        m_animate_motion_elements_to_update.append(element);
-}
-
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#completely-finish-loading
 void Document::completely_finish_loading()
 {
@@ -5111,9 +5084,7 @@ void Document::completely_finish_loading()
             report_container_state_of_child_navigables();
     }
 
-    GC::RootVector time_containers_to_begin { exchange(m_smil_time_containers_to_begin, {}) };
-    for (auto& time_container : time_containers_to_begin)
-        time_container->begin();
+    Layout::RustFFI::rust_svg_begin_timelines_once_loaded(this);
 
     auto navigable = this->navigable();
     if (!navigable) {
@@ -8604,11 +8575,8 @@ void Document::update_animations_and_send_events(double timestamp)
 {
     m_last_animation_frame_timestamp = timestamp;
 
-    // AD-HOC: Take the motion paths of animateMotion elements from the elements their mpath children refer to. See
-    //         schedule_svg_referenced_motion_path_update().
-    GC::RootVector animate_motion_elements_to_update = { exchange(m_animate_motion_elements_to_update, {}) };
-    for (auto& element : animate_motion_elements_to_update)
-        element->update_referenced_motion_path();
+    // AD-HOC: Take the motion paths of animateMotion elements from the elements their mpath children refer to.
+    Layout::RustFFI::rust_svg_update_referenced_motion_paths(this);
 
     {
         HTML::TemporaryExecutionContext temporary_execution_context { relevant_settings_object() };
@@ -8632,7 +8600,6 @@ void Document::update_animations_and_send_events(double timestamp)
             .context = &animations,
             .keep_alive = Animations::keep_animation_alive_in,
             .time_stamp = [](void*, void* element) { return HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*static_cast<DOM::Element*>(element))); },
-            .queue_time_events = [](void*, void* animation_element) { static_cast<SVG::SVGAnimationElement*>(animation_element)->queue_time_events_if_necessary(); },
             .perform = Animations::web_animation_perform_host_effect,
         };
         auto provisional = m_style_stabilization_epoch_depth > 0;
@@ -8659,7 +8626,6 @@ void Document::update_animations_and_send_events(double timestamp)
         .context = &animations_of_events,
         .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::keep_animation_alive_in(context, animation); },
         .dispatch_at_element = [](void*, void* element, void* event) { static_cast<Element*>(element)->dispatch_event(*static_cast<Event*>(event)); },
-        .dispatch_time_event = [](void*, Animations::RustFFI::AnimationCell const* animation, Animations::RustFFI::FfiPendingAnimationEvent const* event) { static_cast<SVG::SVGAnimationElement*>(Animations::RustFFI::animations_smil_animation_element(animation))->dispatch_pending_time_event(*event); },
     };
     web_animation_dispatch_pending_animation_events(this, m_animations, Animations::compare_elements_in_tree_order_for_composite_order, &host);
 

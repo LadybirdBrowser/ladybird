@@ -931,8 +931,6 @@ class StorageManager;
 
 namespace Web::SVG {
 
-class Path;
-class SMILTimeContainer;
 class SVGAnimateElement;
 class SVGAnimateMotionElement;
 class SVGAnimationElement;

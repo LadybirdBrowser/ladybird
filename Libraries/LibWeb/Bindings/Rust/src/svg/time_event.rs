@@ -14,10 +14,9 @@ use ak::Utf16String;
 use libjs_rust::api::{Trace, Vm};
 
 use crate::bindings::WebIdlResult;
-use crate::bindings::conversions::{CppInterface, window_proxy_object};
+use crate::bindings::conversions::CppInterface;
 use crate::bindings::event_target::CppEvent;
-use crate::bindings::interface::{Wrappable, allocate};
-use crate::bindings::lent_string::LentUtf16FlyString;
+use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 
 // https://svgwg.org/specs/animations/#InterfaceTimeEvent
@@ -35,6 +34,24 @@ impl Wrappable for TimeEvent {
 }
 
 impl TimeEvent {
+    /// A new trusted TimeEvent whose time stamp is the given one, for the implementation to fire.
+    pub(crate) fn create(
+        vm: &Vm,
+        time_stamp: f64,
+        r#type: &Utf16String,
+        view: Option<CppInterface>,
+        detail: i32,
+    ) -> Ref<Self> {
+        let event = CppEvent::create_for_owner_at(time_stamp, r#type, false, false, false);
+        let object = allocate(vm, |_| Self {
+            event,
+            view: Cell::new(view),
+            detail: Cell::new(detail),
+        });
+        object.event.set_owner(object);
+        object
+    }
+
     pub(crate) fn event(&self) -> &CppEvent {
         &self.event
     }
@@ -69,31 +86,4 @@ impl TimeEvent {
         self.detail.set(detail_arg);
         Ok(())
     }
-}
-
-/// The Event of a new trusted TimeEvent whose time stamp is the given one, for the implementation to fire. The view
-/// is a HTML::WindowProxy, or null.
-///
-/// # Safety
-///
-/// `view` must be null or a live HTML::WindowProxy.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_time_event_create(
-    time_stamp: f64,
-    r#type: LentUtf16FlyString<'_>,
-    view: *mut c_void,
-    detail: i32,
-) -> *mut c_void {
-    let vm = Vm::of_this_thread();
-    let r#type: Utf16String = r#type.to_utf16_fly_string().into();
-    // SAFETY: Guaranteed by the caller.
-    let view = unsafe { window_proxy_object(view) };
-    let event = CppEvent::create_for_owner_at(time_stamp, &r#type, false, false, false);
-    let object = allocate(vm, |_| TimeEvent {
-        event,
-        view: Cell::new(view),
-        detail: Cell::new(detail),
-    });
-    object.event.set_owner(object);
-    object.event().as_ptr()
 }

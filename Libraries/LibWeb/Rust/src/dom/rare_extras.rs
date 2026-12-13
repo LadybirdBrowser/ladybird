@@ -43,6 +43,7 @@ use crate::html::popover::PopoverField;
 use crate::html::popover::PopoverListsField;
 use crate::html::radio_button_group::RadioButtonGroupsField;
 use crate::stage::MainThread;
+use crate::svg::animation::SmilField;
 use crate::svg::reflected_objects::ReflectedObjectsField;
 
 /// Where Node::RareData keeps its RareExtrasField, in bytes from its start, right after the registered observer list,
@@ -103,6 +104,9 @@ pub(crate) struct RarerExtras {
     pub(crate) date_time_fields: DateTimeFieldsField,
     /// The state of an input element that only inputs of some types keep.
     pub(crate) input_extras: InputExtrasField,
+    /// The state of an SVG animation element, the timeline of an outermost svg element, or what a document does for
+    /// them.
+    pub(crate) smil: SmilField,
 }
 
 impl RareExtras {
@@ -137,6 +141,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.radio_button_groups.trace(visitor);
                 rarer.reflected_objects.trace(visitor);
                 rarer.date_time_fields.trace(visitor);
+                rarer.smil.trace(visitor);
             }
         }
     }

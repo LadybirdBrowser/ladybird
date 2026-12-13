@@ -111,13 +111,15 @@ fn mathml_element_presentational_hints(element: Element<'_>, hints: &mut Present
             // element's font-size property to the corresponding value.
             // NB: We parse the value as a font size, then filter out non LengthPercentage values, to ensure negative
             //     LengthPercentage values are rejected.
-            if let Some(font_size) =
-                parse_attribute_as_css_value(in_quirks_mode(element), property_id::FONT_SIZE, &code_units(value))
-                && matches!(
-                    *font_size,
-                    StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_)
-                )
-            {
+            if let Some(font_size) = parse_attribute_as_css_value(
+                in_quirks_mode(element),
+                false,
+                property_id::FONT_SIZE,
+                &code_units(value),
+            ) && matches!(
+                *font_size,
+                StyleValueData::Length { .. } | StyleValueData::Percentage { .. } | StyleValueData::Calculated(_)
+            ) {
                 hints.set(property_id::FONT_SIZE, font_size);
             }
         } else if units_equal_ascii(name, "displaystyle") {

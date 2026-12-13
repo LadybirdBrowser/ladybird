@@ -1476,8 +1476,6 @@ public:
 
     // https://www.w3.org/TR/web-animations-1/#timeline-associated-with-a-document
     Vector<Animations::TimelineView> associated_animation_timelines() const;
-    void begin_smil_time_container_once_loaded(SVG::SMILTimeContainer&);
-    void schedule_svg_referenced_motion_path_update(SVG::SVGAnimateMotionElement&);
 
     bool ready_to_run_scripts() const { return m_ready_to_run_scripts; }
     void set_ready_to_run_scripts();
@@ -2430,9 +2428,6 @@ private:
     // For a document that a use element's reference loaded, the document whose resource documents it shares.
     GC::Ptr<Document> m_svg_resource_document_owner;
     GC::Ptr<GC::ForeignCell> m_css_image_resources;
-
-    Vector<GC::Ref<SVG::SMILTimeContainer>> m_smil_time_containers_to_begin;
-    Vector<GC::Ref<SVG::SVGAnimateMotionElement>> m_animate_motion_elements_to_update;
 
     // The animations associated with the document's elements, and those associated with it during the current style
     // stabilization epoch, none of which the document keeps alive.

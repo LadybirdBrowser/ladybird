@@ -110,15 +110,13 @@ static auto measure_geometry(SVGGeometryElement const& element, CSSPixelSize vie
     return measure(shape);
 }
 
-Vector<PathVertex> SVGGeometryElement::equivalent_path_vertices()
+void SVGGeometryElement::equivalent_path_vertices(void* context, void (*push)(void*, Layout::RustFFI::FfiPathVertex const*, size_t))
 {
-    Vector<PathVertex> vertices;
     with_computed_values([&](CSSPixelSize viewport_size, CSS::ComputedValues const& computed_values) {
         measure_geometry(*this, viewport_size, computed_values, [&](auto const& shape) {
-            Layout::RustFFI::svg_geometry_element_vertices(&shape, &vertices, append_path_vertices);
+            Layout::RustFFI::svg_geometry_element_vertices(&shape, context, push);
         });
     });
-    return vertices;
 }
 
 // https://svgwg.org/svg2-draft/types.html#__svg__SVGGeometryElement__isPointInFill
@@ -232,6 +230,17 @@ void SVGGeometryElement::attribute_changed(Utf16FlyString const& name, Optional<
     // endpoints of a line and the points of a polyline or polygon also give.
     if (name.is_one_of(AttributeNames::pathLength, AttributeNames::x1, AttributeNames::y1, AttributeNames::x2, AttributeNames::y2, AttributeNames::points) && !namespace_.has_value() && old_value != value)
         set_needs_layout_update(DOM::SetNeedsLayoutReason::StyleChange);
+}
+
+}
+
+namespace Web::Layout::RustFFI {
+
+// NB: The motion path of an animateMotion element that refers to a shape element takes its vertices from this, see
+//     Rust/src/svg/animation.rs.
+void web_svg_geometry_element_equivalent_path_vertices(DOM::Node* node, void* context, void (*push)(void*, FfiPathVertex const*, size_t))
+{
+    as<SVG::SVGGeometryElement>(*node).equivalent_path_vertices(context, push);
 }
 
 }

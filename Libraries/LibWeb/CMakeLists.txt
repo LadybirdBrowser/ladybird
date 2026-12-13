@@ -473,13 +473,7 @@ set(SOURCES
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
     SVG/AttributeNames.cpp
-    SVG/AttributeParsing.cpp
-    SVG/Path.cpp
-    SVG/SMILTimeContainer.cpp
     SVG/SVGAElement.cpp
-    SVG/SVGAnimateElement.cpp
-    SVG/SVGAnimateMotionElement.cpp
-    SVG/SVGAnimationElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGFEImageElement.cpp
@@ -489,11 +483,9 @@ set(SOURCES
     SVG/SVGImageElement.cpp
     SVG/SVGLength.cpp
     SVG/SVGLengthValue.cpp
-    SVG/SVGMPathElement.cpp
     SVG/SVGPatternElement.cpp
     SVG/SVGResourceDocument.cpp
     SVG/SVGScriptElement.cpp
-    SVG/SVGSetElement.cpp
     SVG/SVGStyleElement.cpp
     SVG/SVGSVGElement.cpp
     SVG/SVGTextContentElement.cpp
@@ -501,7 +493,6 @@ set(SOURCES
     SVG/SVGUseElement.cpp
     SVG/SVGViewElement.cpp
     SVG/TagNames.cpp
-    SVG/TimeEvent.cpp
     Translation/DocumentTranslator.cpp
     TrustedTypes/InjectionSink.cpp
     TrustedTypes/RequireTrustedTypesForDirective.cpp
@@ -724,6 +715,8 @@ sync_rust_crate_ffi_headers(
         MathML/MathMLAnchorElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
+        SVG/SVGAnimateElement.h
+        SVG/SVGAnimateMotionElement.h
         SVG/SVGDefsElement.h
         SVG/SVGCircleElement.h
         SVG/SVGClipPathElement.h
@@ -759,11 +752,13 @@ sync_rust_crate_ffi_headers(
         SVG/SVGMarkerElement.h
         SVG/SVGMaskElement.h
         SVG/SVGMetadataElement.h
+        SVG/SVGMPathElement.h
         SVG/SVGPathElement.h
         SVG/SVGPolygonElement.h
         SVG/SVGPolylineElement.h
         SVG/SVGRadialGradientElement.h
         SVG/SVGRectElement.h
+        SVG/SVGSetElement.h
         SVG/SVGStopElement.h
         SVG/SVGSwitchElement.h
         SVG/SVGSymbolElement.h
@@ -808,8 +803,6 @@ if(NOT BUILD_SHARED_LIBS)
     set_property(SOURCE Layout/LayoutRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Layout/UpdateLayout.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
     set_property(SOURCE Painting/PaintingRustBridge.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE SVG/AttributeParsing.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
-    set_property(SOURCE SVG/Path.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
 endif()
 
 if (HAS_FONTCONFIG)

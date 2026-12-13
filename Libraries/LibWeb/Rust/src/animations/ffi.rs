@@ -10,7 +10,7 @@
 use super::animation::{
     AnimationCell, AnimationHandle, AnimationKind, AttachmentRangeEdge, AttachmentRangeEdgeOffset,
     CSS_ANIMATION_PLAY_STATE_PAUSED, CSS_ANIMATION_PLAY_STATE_RUNNING, CssAnimationFlag, CssAnimationState,
-    CssTransitionState, HostCellKind, HostTaskId, OwningElement, SmilHolder, TransitionPhase, WeakAnimationSet,
+    CssTransitionState, HostCellKind, HostTaskId, OwningElement, TransitionPhase, WeakAnimationSet,
 };
 use super::clock_plan::ClockPlanAnimation;
 use super::composite_order::composite_order;
@@ -20,7 +20,7 @@ use super::effect::{AnimationEffectCell, AnimationEffectId, EffectFlag, EffectHa
 use super::element_animations::{AnimationOwnerSlot, ElementAnimations, StyleEngineTarget, TransitionProperty};
 use super::host_effects::{HostEffectKind, HostEffects, PlaybackEventType};
 use super::host_timing::FfiAnimationKind;
-use super::keyframes::{CompositeOperationOrAuto, KeyframeProperty, KeyframeSet, ProcessedKeyframe, key_of_offset};
+use super::keyframes::{KeyframeProperty, KeyframeSet};
 use super::pending_animation_events::{
     FfiPendingAnimationEvent, PendingAnimationEvent, PendingAnimationEventKind, TimeEventType,
 };
@@ -32,7 +32,7 @@ use super::timeline::{
     ViewTimelineInsetEdge, ViewTimelineState,
 };
 use super::timeline_host::{create_timeline, default_document_timeline};
-use super::timing::{AnimationPlayState, OptionalTimeValue, SpecifiedEffectTiming, TimeValue};
+use super::timing::{AnimationPlayState, OptionalTimeValue, TimeValue};
 use super::transitions::{self, LaneAdoption, ProvisionalTransitionTiming, TransitionOrigin};
 use crate::css::animation::FfiCompositeOperation;
 use crate::css::ffi_support::{ArcRef, RcRef};
@@ -42,7 +42,6 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
 use crate::css::transition::{FfiExistingTransition, FfiLaneTransition, FfiTransitionAction, FfiTransitionActionKind};
 use crate::render_state::DocumentHost;
-use libcompositing_rust::easing::{Easing, FfiEasingDescriptor};
 use smallvec::SmallVec;
 use std::cmp::Ordering;
 use std::ffi::c_void;
@@ -246,23 +245,6 @@ pub extern "C" fn animations_animation_run_finish_notification_steps(
     run_procedure(animation, perform, |procedures| procedures.finish_notification_steps());
 }
 
-/// https://www.w3.org/TR/web-animations-1/#dom-animation-cancel
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_animation_cancel(
-    animation: &AnimationCell,
-    should_invalidate: bool,
-    perform: HostEffectPerformer,
-) {
-    run_procedure(animation, perform, |procedures| {
-        procedures.cancel(invalidate(should_invalidate));
-    });
-}
-
-/// Hands the host the one reference to a new keyframe set.
-fn into_host(set: KeyframeSet) -> *const KeyframeSet {
-    Arc::into_raw(Arc::new(set))
-}
-
 /// Gives up one of the references the host holds to a keyframe set.
 ///
 /// # Safety
@@ -271,28 +253,6 @@ fn into_host(set: KeyframeSet) -> *const KeyframeSet {
 pub unsafe extern "C" fn animations_keyframe_set_release(set: *const KeyframeSet) {
     // SAFETY: Guaranteed by the caller.
     unsafe { Arc::decrement_strong_count(set) };
-}
-
-/// One keyframe script gave a `KeyframeEffect`, as processing the keyframes argument made it: its computed offset, its
-/// composite operation, its easing where it has one, and the range of the properties it
-/// declares.
-#[repr(C)]
-pub struct FfiProcessedKeyframe {
-    pub offset: f64,
-    pub composite: CompositeOperationOrAuto,
-    pub has_easing: bool,
-    pub easing: FfiEasingDescriptor,
-    pub first_property: u32,
-    pub property_count: u32,
-}
-
-/// One property a processed keyframe declares: a longhand or shorthand by its id, or, where `custom_name` is not
-/// zero, the custom property of that raw fly string, with its value.
-#[repr(C)]
-pub struct FfiProcessedKeyframeProperty {
-    pub property_id: u16,
-    pub custom_name: usize,
-    pub value: *const c_void,
 }
 
 /// The property a host names by its id, or by the raw fly string of a custom property's name where that is not zero.
@@ -322,45 +282,6 @@ unsafe fn retained_optional_value(value: *const c_void) -> RetainedStyleValueDat
 unsafe fn retained_value(value: *const c_void) -> RetainedStyleValueData {
     // SAFETY: Guaranteed by the caller.
     unsafe { RetainedStyleValueData::from_retained_pointer(retain_style_value(value.cast::<StyleValueData>())) }
-}
-
-/// The keyframe set of the keyframes script gave a `KeyframeEffect`, in the order it gave them, with the reference to
-/// it the host takes over.
-///
-/// # Safety
-/// Every value, custom-property name and linear easing point the keyframes name must be live for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_keyframe_set_from_processed_keyframes(
-    keyframes: ak::Span<'_, FfiProcessedKeyframe>,
-    properties: ak::Span<'_, FfiProcessedKeyframeProperty>,
-) -> *const KeyframeSet {
-    let properties = properties.as_slice();
-    let keyframes = keyframes
-        .as_slice()
-        .iter()
-        .map(|keyframe| {
-            let first = keyframe.first_property as usize;
-            ProcessedKeyframe {
-                key: key_of_offset(keyframe.offset),
-                composite: keyframe.composite,
-                // SAFETY: Guaranteed by the caller.
-                easing: keyframe
-                    .has_easing
-                    .then(|| unsafe { Easing::from_descriptor(&keyframe.easing) }),
-                declarations: properties[first..first + keyframe.property_count as usize]
-                    .iter()
-                    // SAFETY: Guaranteed by the caller.
-                    .map(|property| unsafe {
-                        (
-                            keyframe_property(property.property_id, property.custom_name),
-                            retained_value(property.value),
-                        )
-                    })
-                    .collect(),
-            }
-        })
-        .collect();
-    into_host(KeyframeSet::from_processed_keyframes(keyframes, None))
 }
 
 /// What follows from a set's keyframes alone, borrowed from the set: the longhands they animate, sorted, the raw fly
@@ -550,80 +471,6 @@ pub struct TransitionDescription {
     pub property_id: u16,
 }
 
-/// What the host describes of the animation of an SVG animation element as it creates it.
-#[repr(C)]
-pub struct FfiSmilAnimation {
-    /// The host's `SVGAnimationElement` whose animation it is, which holds the animation until it lets go of it.
-    pub animation_element: NonNull<c_void>,
-    /// The host's `DOM::Element` the effect of the animation targets.
-    pub target: NonNull<c_void>,
-    /// The keyframes the effect runs, which the host holds a reference to.
-    pub keyframes: *const KeyframeSet,
-    pub timing: SpecifiedEffectTiming,
-    /// The timing function of the effect and the serialization of the value it was made from, or null for linear.
-    pub timing_function: *const FfiEasingDescriptor,
-    pub timing_function_serialization: usize,
-    /// The time the animation begins at, which orders it among the animations of its time container.
-    pub begin_time: f64,
-}
-
-/// A new animation of an SVG animation element on the default document timeline of its document, whose associated effect is a new keyframe effect as
-/// `description` describes, with the one reference to it the host takes over. The host makes no `Animation` of it, and
-/// its animation element holds it until it lets go of it.
-///
-/// # Safety
-/// `description` must name live host objects and keyframes, and a timing function, if any, must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_smil_animation_create(
-    description: &FfiSmilAnimation,
-    perform: HostEffectPerformer,
-) -> *const AnimationCell {
-    let effect = EffectHandle::new();
-    {
-        let mut record = effect.borrow_mut();
-        record.set_specified_timing(description.timing);
-        // SAFETY: Guaranteed by the caller.
-        if let Some(timing_function) = unsafe { description.timing_function.as_ref() } {
-            // SAFETY: Guaranteed by the caller.
-            let (timing_function, serialization) = unsafe {
-                (
-                    CompactEasing::of(Easing::from_descriptor(timing_function)),
-                    RetainedUtf16FlyString::from_borrowed_raw(description.timing_function_serialization),
-                )
-            };
-            record.set_timing_function(timing_function, serialization);
-        }
-        record.normalize_specified_timing(None);
-        // SAFETY: Guaranteed by the caller.
-        record.set_keyframes(Some(unsafe { KeyframeSet::retained_from_host(description.keyframes) }));
-    }
-    perform_host_effects(
-        procedures::set_effect_target(&effect, Some(description.target)),
-        perform,
-    );
-
-    let animation = AnimationHandle::new(AnimationKind::Smil {
-        begin_time: description.begin_time,
-        animation_element: description.animation_element,
-        holders: SmilHolder::AnimationElement as u8,
-    });
-    let timeline = default_document_timeline(element_node_document(description.animation_element));
-    run_procedure(&animation, perform, |procedures| {
-        procedures.set_timeline(Some(timeline));
-    });
-    run_procedure(&animation, perform, |procedures| {
-        procedures.set_the_associated_effect(Some(&effect), Invalidate::Yes);
-    });
-    animation.into_raw()
-}
-
-/// Notes that the SVG animation element of `animation` lets go of it, as it is done with it or as the host finalizes the
-/// element.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_smil_animation_let_go(animation: &AnimationCell) {
-    animation.note_smil_holder(SmilHolder::AnimationElement, false);
-}
-
 /// Calls `visit` with `context` and each GC cell of the host that keeps alive the elements the record of `animation`
 /// names, which a holder of the record the GC traces visits.
 #[unsafe(no_mangle)]
@@ -708,22 +555,6 @@ pub extern "C" fn animations_remove_replaced_animations(
     );
     keep_alive_for_host_effects(&effects, keep_alive, context);
     perform_host_effects(effects, perform);
-}
-
-/// Keeps the animation of an SVG animation element, on its timeline, if it has one, at the time of its time container,
-/// which began at `zero_time` of the document timeline and, where `is_paused`, is paused at `paused_time`, in
-/// milliseconds.
-#[unsafe(no_mangle)]
-pub extern "C" fn animations_smil_animation_synchronize(
-    animation: &AnimationCell,
-    zero_time: f64,
-    is_paused: bool,
-    paused_time: f64,
-    perform: HostEffectPerformer,
-) {
-    run_procedure(animation, perform, |procedures| {
-        procedures.synchronize_with_smil_time_container(zero_time, is_paused.then_some(paused_time));
-    });
 }
 
 /// What the render clock's plan makes of `animation`: its play is pending and a tick holds its element still, a tick
@@ -2383,18 +2214,13 @@ pub extern "C" fn animations_document_animations_append_event(
     provisional: bool,
 ) {
     let animation = AnimationHandle::retained_from_lent(animation);
-    let mut event = *event;
-    // NB: A time event is scheduled at the origin-relative time of the current time of a document timeline.
-    if event.kind == PendingAnimationEventKind::Time {
-        let timeline = animation.borrow().timeline().cloned();
-        event.scheduled_event_time = timeline
-            .filter(|timeline| matches!(timeline.borrow().kind, TimelineKind::Document { .. }))
-            .and_then(|timeline| timeline.convert_a_timeline_time_to_an_origin_relative_time(timeline.current_time()))
-            .into();
-    }
-    animations
-        .pending_events
-        .append(PendingAnimationEvent { animation, event }, provisional);
+    animations.pending_events.append(
+        PendingAnimationEvent {
+            animation,
+            event: *event,
+        },
+        provisional,
+    );
 }
 
 /// What queueing the events of the animations of a document an animation frame established asks of the host, which
@@ -2405,8 +2231,6 @@ pub struct FfiQueueAnimationEventsHost {
     pub keep_alive: FfiKeepAlive,
     /// The time stamp of an event queued for the host's `DOM::Element` `element` now.
     pub time_stamp: unsafe extern "C" fn(context: *mut c_void, element: NonNull<c_void>) -> f64,
-    /// Queues the time events of the host's `SVGAnimationElement` `animation_element` the animation frame established.
-    pub queue_time_events: unsafe extern "C" fn(context: *mut c_void, animation_element: NonNull<c_void>),
     pub perform: HostEffectPerformer,
 }
 
@@ -2415,9 +2239,9 @@ pub struct FfiQueueAnimationEventsHost {
 /// https://www.w3.org/TR/css-animations-2/#event-dispatch
 /// For each animation associated with a document whose animations `animations` are, whether or not it has a timeline,
 /// appends the events the animation frame established for a CSS animation or transition to the pending animation event
-/// queue of the document, or, where `provisional`, to the events it queues during its style stabilization epoch, has
-/// the host queue those of the animation of an SVG animation element, and disassociates the animation from the target
-/// of its associated effect where it is inert, as a procedure scheduled. Answers how many CSS events it queued.
+/// queue of the document, or, where `provisional`, to the events it queues during its style stabilization epoch, along
+/// with the time events of the animation of an SVG animation element, and disassociates the animation from the target
+/// of its associated effect where it is inert, as a procedure scheduled. Answers how many events it queued.
 ///
 /// # Safety
 /// `animations` must be what a live document knows of animations, which the host may reach as it performs.
@@ -2438,9 +2262,52 @@ pub unsafe extern "C" fn animations_document_animations_queue_events(
     let mut queued_count = 0;
     for animation in &associated {
         let events = animation.borrow_mut().take_css_events();
-        if let AnimationKind::Smil { animation_element, .. } = *animation.borrow().kind() {
-            // SAFETY: The animation keeps its animation element alive.
-            unsafe { (host.queue_time_events)(host.context, animation_element) };
+        let smil_animation_element = match *animation.borrow().kind() {
+            AnimationKind::Smil { animation_element, .. } => Some(animation_element),
+            _ => None,
+        };
+        if let Some(animation_element) = smil_animation_element {
+            let mut time_stamp = None;
+            let queue = |current: &AnimationHandle, time_event_type, detail| {
+                // NB: A time event is scheduled at the origin-relative time of the current time of a document timeline.
+                let timeline = current.borrow().timeline().cloned();
+                let scheduled_event_time = timeline
+                    .filter(|timeline| matches!(timeline.borrow().kind, TimelineKind::Document { .. }))
+                    .and_then(|timeline| {
+                        timeline.convert_a_timeline_time_to_an_origin_relative_time(timeline.current_time())
+                    })
+                    .into();
+                // SAFETY: The animation keeps its animation element alive.
+                let time_stamp =
+                    *time_stamp.get_or_insert_with(|| unsafe { (host.time_stamp)(host.context, animation_element) });
+                let event = FfiPendingAnimationEvent {
+                    kind: PendingAnimationEventKind::Time,
+                    css_event_type: super::css_events::FfiCssEventType::AnimationStart,
+                    playback_event_type: PlaybackEventType::Finish,
+                    time_event_type,
+                    detail,
+                    elapsed_time: 0.0,
+                    current_time: OptionalTimeValue::UNRESOLVED,
+                    timeline_time: OptionalTimeValue::UNRESOLVED,
+                    scheduled_event_time,
+                    time_stamp,
+                };
+                // NB: The events go to the queue of the animation element's node document, which it may have moved to.
+                // SAFETY: The animation element's node document is live, and the borrow ends here.
+                let queue_document =
+                    unsafe { super::timeline_host::document_animations(element_node_document(animation_element)) };
+                let provisional = queue_document.in_style_stabilization_epoch;
+                queue_document.pending_events.append(
+                    PendingAnimationEvent {
+                        animation: current.clone(),
+                        event,
+                    },
+                    provisional,
+                );
+                queued_count += 1;
+            };
+            // SAFETY: This runs on the main thread, and the animation keeps its animation element alive.
+            unsafe { crate::svg::animation::queue_time_events_if_necessary(animation_element, queue) };
         } else if !events.as_slice().is_empty() {
             let owner = animation
                 .borrow()

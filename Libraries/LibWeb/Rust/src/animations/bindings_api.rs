@@ -50,6 +50,10 @@ impl ParsedEasing {
         &self.serialization
     }
 
+    pub(crate) fn into_parts(self) -> (Easing, ak::Utf16String) {
+        (self.easing, self.serialization)
+    }
+
     /// The `linear` keyword.
     pub(crate) fn linear() -> Self {
         Self {
@@ -1270,7 +1274,7 @@ pub fn timeline_range_name_to_string(name: u8) -> Option<&'static str> {
 
 pub use super::css_events::FfiCssEventType as CssEventType;
 pub use super::pending_animation_events::{
-    FfiPendingAnimationEvent as PendingAnimationEvent, PendingAnimationEventKind,
+    FfiPendingAnimationEvent as PendingAnimationEvent, PendingAnimationEventKind, TimeEventType,
 };
 
 /// https://www.w3.org/TR/web-animations-1/#update-animations-and-send-events
