@@ -319,7 +319,9 @@ impl FfiLayoutUpdateHostCallbacks {
         )
     }
 
-    fn after_layout_commit(&self, _: &MainThread, read: &BegunRead, layout_tree_changed: bool) {
+    fn after_layout_commit(&self, _: &MainThread, host: &DocumentHost, read: &BegunRead, layout_tree_changed: bool) {
+        // The round that committed the layout prepared it for rendering, but for the visual contexts, which update next.
+        host.paint_preparation().visual_contexts_need_update.set(true);
         (self.after_layout_commit)(self.context, read, layout_tree_changed);
     }
 
@@ -1268,9 +1270,9 @@ fn take_flown_layout_in(main_thread: &MainThread, document_host: &DocumentHost, 
     }
     match answer.end {
         LayoutRoundEnd::Built { .. } | LayoutRoundEnd::NeedsDocumentStyle => return false,
-        LayoutRoundEnd::PartialLayout => host.after_layout_commit(main_thread, read, rebuilds_tree),
+        LayoutRoundEnd::PartialLayout => host.after_layout_commit(main_thread, document_host, read, rebuilds_tree),
         LayoutRoundEnd::FullLayout => {
-            host.after_layout_commit(main_thread, read, true);
+            host.after_layout_commit(main_thread, document_host, read, true);
             host.evaluate_pending_container_queries(main_thread, read);
         }
     }
@@ -1396,7 +1398,7 @@ fn update_layout(
             Some(LayoutRoundEnd::NeedsDocumentStyle) => unreachable!("a round that needs the style runs again with it"),
             Some(LayoutRoundEnd::PartialLayout) => {
                 // A round that built the tree changed it, whichever of its jobs ran the build.
-                host.after_layout_commit(main_thread, read, rebuilds_tree);
+                host.after_layout_commit(main_thread, document_host, read, rebuilds_tree);
                 let leaves_style = !inspection_round_pending && host.needs_style_update_after_layout(main_thread, read);
                 let leaves_layout = !inspection_round_pending
                     && !leaves_style
@@ -1411,7 +1413,7 @@ fn update_layout(
             Some(LayoutRoundEnd::FullLayout) => {}
         }
 
-        host.after_layout_commit(main_thread, read, true);
+        host.after_layout_commit(main_thread, document_host, read, true);
 
         host.evaluate_pending_container_queries(main_thread, read);
 

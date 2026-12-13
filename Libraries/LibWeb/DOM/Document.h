@@ -1477,7 +1477,6 @@ public:
         Values,
         Structure,
     };
-    void set_needs_accumulated_visual_contexts_update();
     void note_svg_paint_resources_changed();
     // Whether the DOM's SVG paint resources are as the frame being painted saw them: as they were when its layout flew,
     // for a frame that flew.

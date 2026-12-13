@@ -11,6 +11,7 @@
 //! element's children.
 
 use super::StyleNodeID;
+use super::bridge::FfiStyleInvalidationField::{LevelMask, RebuildStackingContext, VisualContextShift};
 use super::engine_calls::{has_deferred_element_style_input, with_engine};
 use super::pipeline::install::{StyleInstallation, StyleSwap};
 use super::pipeline::main_effects::InstalledElementEffects;
@@ -201,6 +202,12 @@ impl Application<'_> {
                 installation.cleared_descendants.len(),
                 installation.document_damage,
             );
+        }
+        // The render side noted the boxes whose visual contexts the moves change, which the document updates ahead of
+        // its next paint.
+        let visual_context_damage = ((LevelMask as u32) << VisualContextShift as u32) | RebuildStackingContext as u32;
+        if self.host.host_tables().has_layout_arena() && installation.document_damage & visual_context_damage != 0 {
+            self.host.paint_preparation().visual_contexts_need_update.set(true);
         }
     }
 
