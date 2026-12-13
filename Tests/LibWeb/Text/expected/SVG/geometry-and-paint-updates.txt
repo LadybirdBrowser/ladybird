@@ -1,0 +1,5 @@
+1 2 rgb(0, 0, 0) none 5 15 10 10
+30 6 rgb(0, 0, 0) none 23 33 14 24
+11 6 rgb(255, 0, 0) non-scaling-stroke 23 33 14 24
+11 8 rgb(0, 0, 255) non-scaling-stroke 23 33 14 24
+0 8 rgb(0, 0, 0) none 23 33 14 24

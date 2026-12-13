@@ -4556,6 +4556,42 @@ impl GroupValues<'_> {
         &self.writes[start..end]
     }
 
+    /// Reuse the initial SVG paint and baseline fields when the only changes are geometry
+    /// handles. These fields hold the computed values themselves, without further conversion.
+    pub(crate) fn svg_reset_with_geometry(&self, initial: GroupSeed<'_>) -> Option<SVGResetValues> {
+        use crate::css::property_metadata::property_id as prop;
+        const GROUP: usize = group_index::SVG_RESET;
+        let seed = initial.group(GROUP);
+        if self.seeds.pointers[GROUP] != seed.as_ptr()
+            || GROUP_VALUE_LAYOUT.read_groups_of(GROUP) != 1 << GROUP
+            || self
+                .facts
+                .values_read_in_place(GROUP_VALUE_LAYOUT.reads_of(GROUP), 1 << GROUP)
+                .next()
+                .is_some()
+        {
+            return None;
+        }
+        let writes = self.writes_of(GROUP);
+        if writes.is_empty() || writes.iter().any(|write| write.place.handle_offset().is_none()) {
+            return None;
+        }
+        let mut built = seed.values::<SVGResetValues>().clone();
+        for write in writes {
+            let field = match write.place {
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::CX) => &mut built.cx,
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::CY) => &mut built.cy,
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::D) => &mut built.d,
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::R) => &mut built.r,
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::X) => &mut built.x,
+                place if place == GROUP_VALUE_LAYOUT.place_of(prop::Y) => &mut built.y,
+                _ => return None,
+            };
+            *field = ComputedStyleValueHandle::from_retained(&write.value);
+        }
+        Some(built)
+    }
+
     /// Whether the groups these hold colors resolved against `currentcolor` in are those of `seed`:
     /// they hold its inherited groups and its recorded specified values.
     fn holds_what_the_current_color_groups_of(&self, seed: &GroupSeed<'_>) -> bool {
