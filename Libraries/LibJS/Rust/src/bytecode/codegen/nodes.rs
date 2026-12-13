@@ -159,6 +159,15 @@ pub(super) enum ClassElementData {
     },
 }
 
+impl ClassElementData {
+    pub(super) fn key(self) -> Option<ClassElementKey> {
+        match self {
+            Self::Method { key, .. } | Self::Field { key, .. } => Some(key),
+            Self::StaticInitializer { .. } => None,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(super) struct SwitchData<'t> {
     pub(super) cases: NodeList<'t>,
