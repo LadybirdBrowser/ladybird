@@ -558,7 +558,7 @@ impl Op<'_> {
             Op::SingleCharacterString => OpInfo::pure(I::INT32),
             // NB: A cache miss and strings whose characters only the slow
             //     path reads stay that way until the slow path ran.
-            Op::StringsEqual => OpInfo::pure(I::TAGGED_2),
+            Op::StringsEqual | Op::StringEqualsValue => OpInfo::pure(I::TAGGED_2),
             Op::ConcatenateStrings { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P {
                 allocates: true,
                 ..P::PURE

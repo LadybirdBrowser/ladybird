@@ -1,7 +1,7 @@
 // REQUIRES: inline-allocation
 // Adding strings concatenates them, and an integer the VM has the string of to a string concatenates its string.
 // Strict equality of strings uses the SameValue helper when the inline comparison needs their contents.
-// Other operand types retain the instruction's slow path. Loose equality with null tests for undefined and null.
+// Other types compare unequal to a string literal. Loose equality with null tests for undefined and null.
 
 function text(a, b) {
     return a + b === "x1" || a == null;
@@ -22,10 +22,10 @@ jit.compile(text);
 // CHECK: [[SUM:v[0-9]+]] = ConcatenateStrings
 // CHECK-NEXT: BranchTaggedNotEquals ([[SUM]], #empty)
 // CHECK: CallSlowPath Add
-// CHECK: [[EQUAL:v[0-9]+]] = StringsEqual
+// CHECK: [[EQUAL:v[0-9]+]] = StringEqualsValue
 // CHECK-NEXT: BranchTaggedEquals ([[EQUAL]], #empty)
 // CHECK: CallIntrinsic ObjectIs
-// CHECK: CallSlowPath StrictlyEquals
+// CHECK-NOT: CallSlowPath StrictlyEquals
 // CHECK: BranchNullish ([[A]])
 
 // Adding the empty string on either side keeps the converted operand.

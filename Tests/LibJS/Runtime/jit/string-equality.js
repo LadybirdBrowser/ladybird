@@ -21,6 +21,37 @@ function made(...parts) {
 }
 
 describe("String equality in JIT code", () => {
+    test("strict comparisons with string literals never coerce the other value", () => {
+        function dispatch(value) {
+            switch (value) {
+                case "1":
+                    return 1;
+                case "a longer string":
+                    return 2;
+                default:
+                    return 0;
+            }
+        }
+        function differsFromLiteral(value) {
+            return "a longer string" !== value;
+        }
+        for (let i = 0; i < iterations; ++i) {
+            const text = made("a longer ", "string");
+            expect(dispatch(text)).toBe(2);
+            expect(dispatch("1")).toBe(1);
+            expect(differsFromLiteral(text)).toBeFalse();
+        }
+        const object = {
+            [Symbol.toPrimitive]() {
+                throw new Error("unexpected conversion");
+            },
+        };
+        for (const other of [1, 1n, true, null, undefined, Symbol(), object, new String("1")]) {
+            expect(dispatch(other)).toBe(0);
+            expect(differsFromLiteral(other)).toBeTrue();
+        }
+    });
+
     test("strings made at run time", () => {
         for (let i = 0; i < iterations; ++i) {
             const short = made("a", "b", String(i % 10));

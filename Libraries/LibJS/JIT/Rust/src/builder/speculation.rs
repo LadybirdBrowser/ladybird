@@ -278,7 +278,7 @@ impl<'a> GraphBuilder<'a, '_> {
             if let Some(flow) = self.try_build_typeof_comparison(comparison, lhs, rhs, outcome)? {
                 return Ok(flow);
             }
-            if let Some(flow) = self.try_build_identity_equality(instruction, comparison, lhs, rhs, outcome)? {
+            if let Some(flow) = self.try_build_equality_without_slow_path(instruction, comparison, lhs, rhs, outcome)? {
                 return Ok(flow);
             }
         }
@@ -670,15 +670,11 @@ impl<'a> GraphBuilder<'a, '_> {
         self.int32_binary(op.binary_op(), value, one)
     }
 
-    // Comparisons that need no paths.
+    // Comparisons that need no bytecode slow path.
 
-    /// Builds loose equality whose feedback only saw pairs of objects, or
-    /// strict equality where one operand is a constant compared by identity,
-    /// or whose feedback only ever saw operands that are no
-    /// numbers, strings or bigints (on at least one side) as a check of
-    /// that, as a comparison of the operands' bits. Returns `None`, having
-    /// built nothing, otherwise.
-    fn try_build_identity_equality(
+    /// Builds comparisons by identity, or strict equality with a constant string.
+    /// Returns `None` if the comparison needs the general paths.
+    fn try_build_equality_without_slow_path(
         &mut self,
         instruction: &Instruction,
         comparison: Comparison,
@@ -713,6 +709,23 @@ impl<'a> GraphBuilder<'a, '_> {
                 .constant_value(*value)
                 .is_some_and(value::is_identity_comparable)
         });
+        // A non-string is never strictly equal to a string. In particular, a switch on string
+        // literals needs no generic comparison path for every case.
+        if !constant_compares_by_identity
+            && (self.is_constant_string(lhs) || self.is_constant_string(rhs))
+            && (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs) != 0
+        {
+            let (string, other) = if self.is_constant_string(lhs) {
+                (lhs, rhs)
+            } else {
+                (rhs, lhs)
+            };
+            let result = self.emit(Op::StringEqualsValue, &[string, other], Some(Repr::Tagged));
+            let result = self.finish_string_comparison(result, string, other);
+            let truth = self.constant(value::TRUE);
+            let result = self.emit(Op::TaggedEquals { equal }, &[result, truth], Some(Repr::Bool));
+            return self.finish_comparison(result, outcome).map(Some);
+        }
         let lhs = if constant_compares_by_identity {
             lhs
         } else {
@@ -726,6 +739,27 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let result = self.emit(Op::TaggedEquals { equal }, &[lhs, rhs], Some(Repr::Bool));
         self.finish_comparison(result, outcome).map(Some)
+    }
+
+    /// The tagged result of comparing two strings. Comparing their contents cannot run JavaScript.
+    /// SameValue agrees with both loose and strict equality here and needs no interpreter frame.
+    fn finish_string_comparison(&mut self, result: NodeId, lhs: NodeId, rhs: NodeId) -> NodeId {
+        let intrinsic = crate::snapshot::Intrinsic::ObjectIs;
+        let empty = self.constant(value::EMPTY);
+        let (known, compare) =
+            self.branch_with_cold_side(BranchCondition::TaggedEquals { equal: true }, &[result, empty], false);
+        self.block = compare;
+        let receiver = self.constant(value::UNDEFINED);
+        let same = self.emit(Op::CallIntrinsic { intrinsic }, &[receiver, lhs, rhs], Some(Repr::Bool));
+        let same = self.emit(Op::BoxBool, &[same], Some(Repr::Tagged));
+        self.join_blocks(&[known, compare]);
+        self.add_phi(&[result, same])
+    }
+
+    fn is_constant_string(&self, id: NodeId) -> bool {
+        self.graph
+            .constant_value(id)
+            .is_some_and(|bits| value::tag(bits) == value::STRING_TAG)
     }
 
     /// `typeof x === "kind"`, its negation and its loose forms, and their
@@ -1102,17 +1136,12 @@ impl<'a> GraphBuilder<'a, '_> {
         let (lhs, rhs) = (self.tagged(lhs), self.tagged(rhs));
         // A constant string fixes which operand may need conversion. Avoid building a
         // second case when that conversion misses the integer string cache.
-        let is_string = |id| {
-            self.graph
-                .constant_value(id)
-                .is_some_and(|bits| value::tag(bits) == value::STRING_TAG)
-        };
-        if is_string(rhs) {
+        if self.is_constant_string(rhs) {
             let other = self.string_on_path(paths, lhs, integers);
             self.finish_concatenation(paths, other, rhs);
             return;
         }
-        let try_integer_lhs = integers && !is_string(lhs);
+        let try_integer_lhs = integers && !self.is_constant_string(lhs);
         let string = self.branch_to_next_case(paths, BranchCondition::String, &[lhs], true);
         let other = self.string_on_path(paths, rhs, integers);
         self.finish_concatenation(paths, string, other);
@@ -1406,20 +1435,8 @@ impl<'a> GraphBuilder<'a, '_> {
             let lhs = self.branch_to_next_case(&mut paths, BranchCondition::String, &[lhs], true);
             let rhs = self.branch_to_next_case(&mut paths, BranchCondition::String, &[rhs], true);
             let result = self.emit(Op::StringsEqual, &[lhs, rhs], Some(Repr::Tagged));
-            // Comparing the contents of two strings cannot run JavaScript. If the inline
-            // comparison needs their contents, SameValue agrees with both loose and strict
-            // equality here and does not need to publish an interpreter frame.
-            let intrinsic = crate::snapshot::Intrinsic::ObjectIs;
-            let result = if (self.runtime.helper_calls.0)(intrinsic) != 0 {
-                let empty = self.constant(value::EMPTY);
-                let (known, compare) =
-                    self.branch_with_cold_side(BranchCondition::TaggedEquals { equal: true }, &[result, empty], false);
-                self.block = compare;
-                let receiver = self.constant(value::UNDEFINED);
-                let same = self.emit(Op::CallIntrinsic { intrinsic }, &[receiver, lhs, rhs], Some(Repr::Bool));
-                let same = self.emit(Op::BoxBool, &[same], Some(Repr::Tagged));
-                self.join_blocks(&[known, compare]);
-                self.add_phi(&[result, same])
+            let result = if (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs) != 0 {
+                self.finish_string_comparison(result, lhs, rhs)
             } else {
                 self.branch_if_empty(&mut paths, result)
             };

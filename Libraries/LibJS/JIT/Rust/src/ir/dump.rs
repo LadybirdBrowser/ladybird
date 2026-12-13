@@ -460,6 +460,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         | Op::Uint32ShiftRight
         | Op::Uint32ToFloat64
         | Op::StringsEqual
+        | Op::StringEqualsValue
         | Op::IntegerToString
         | Op::CheckAppendableArray
         | Op::LoadElementsLength
