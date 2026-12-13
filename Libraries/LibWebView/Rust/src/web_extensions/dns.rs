@@ -123,8 +123,8 @@ pub fn resolve(arguments: &[Value]) -> Result<Resolution, String> {
     if host.len() > MAX_HOSTNAME_LENGTH {
         return Err(UNKNOWN_HOST_ERROR.to_owned());
     }
-    // NB: A lookup that may not use the network would be answered from what the resolver remembers, which the browser
-    //     cannot ask it for alone.
+    // FIXME: Answer a lookup that may not use the network from what the resolver remembers, and let bypass_cache skip
+    //        that, once RequestServer can look up a host in its cache alone or past it.
     if request.has_flag("offline") {
         return Err("NS_ERROR_OFFLINE".to_owned());
     }
