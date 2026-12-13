@@ -61,6 +61,7 @@ pub(crate) mod rendered_text;
 pub(crate) mod replaced_sizing;
 mod replaced_with_children_formatting_context;
 pub(crate) mod row_reads;
+mod ruby;
 pub(crate) mod run_repeatability;
 pub(crate) mod run_state;
 pub(crate) mod script_entries;

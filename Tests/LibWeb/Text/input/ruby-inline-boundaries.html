@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    div { display: flow-root; }
+    i { width: 7px; height: 5px; }
+</style>
+<div id="float"><ruby>A<i style="float: left"></i><rt>x</rt></ruby></div>
+<div id="absolute"><ruby>A<i style="position: absolute"></i><rt>x</rt></ruby></div>
+<div id="empty"><ruby>A<rt>x</rt></ruby><span style="font-size: 40px"></span>B</div>
+<div id="nested"><ruby>A<rt><ruby>B<br>C<rt>x</rt></ruby></rt></ruby></div>
+<div id="base"><ruby>B<br>C<rt>x</rt></ruby></div>
+<div id="padded"><ruby>A<rt><span style="padding-left: 12px"> </span>x</rt></ruby>B</div>
+<div id="plain"><ruby>A<rt><span> </span>x</rt></ruby>B</div>
+<div id="prefix">A<ruby><rt>x</rt></ruby> <b>B</b><br><span> </span><ruby><rt>x</rt></ruby><span> </span><b>C</b></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        function bounds(node) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect();
+        }
+        for (const id of ["float", "absolute"]) {
+            const ruby = document.querySelector("#" + id + " ruby");
+            const base = bounds(ruby.firstChild);
+            const reading = bounds(ruby.lastChild.firstChild);
+            const box = ruby.querySelector("i").getBoundingClientRect();
+            const offset = box.left - base.left;
+            println(`${id}: centered ${reading.left + reading.width / 2 === base.left + base.width / 2}, above ${reading.bottom <= base.top}, box ${box.width} x ${box.height} at ${offset}`);
+        }
+        const empty = document.querySelector("#empty");
+        println(`Empty span at ${empty.querySelector("span").getBoundingClientRect().left - empty.getBoundingClientRect().left}`);
+        for (const id of ["nested", "base"]) {
+            const br = document.querySelector("#" + id + " br");
+            println(`${id}: same line ${bounds(br.previousSibling).top === bounds(br.nextSibling).top}`);
+        }
+        for (const id of ["padded", "plain"]) {
+            const div = document.getElementById(id);
+            const start = div.getBoundingClientRect().left;
+            const reading = bounds(div.querySelector("rt").lastChild);
+            println(`${id}: reading at ${reading.left - start}, advance ${bounds(div.lastChild).left - start}`);
+        }
+        const prefix = document.querySelector("#prefix");
+        const start = prefix.getBoundingClientRect().left;
+        for (const word of prefix.querySelectorAll("b"))
+            println(`${word.textContent} at ${bounds(word).left - start}`);
+        done();
+    });
+</script>

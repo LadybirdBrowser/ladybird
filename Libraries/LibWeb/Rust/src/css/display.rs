@@ -216,8 +216,6 @@ impl FfiDisplay {
         self.is_outside_and_inside() && self.list_item
     }
 
-    // FIXME: Implement ruby layout. Until then a ruby container and the boxes inside it hold their contents as inline
-    //        boxes do, so bases and annotations stay in the line, one after the other.
     pub fn is_flow_inside(&self) -> bool {
         (self.is_outside_and_inside() && (self.inside == DISPLAY_INSIDE_FLOW || self.inside == DISPLAY_INSIDE_RUBY))
             || self.is_internal_ruby()

@@ -87,6 +87,7 @@ impl PreparedItem {
     pub(super) const IS_ONLY_GRAPHEME_CONTINUATION: u16 = 1 << 13;
     /// Collapsible white space that follows another collapsible space, which it collapses into.
     pub(super) const COLLAPSES_INTO_PRECEDING_SPACE: u16 = 1 << 14;
+    pub(super) const BREAK_AFTER_WBR: u16 = 1 << 15;
 
     pub(super) fn new(type_: ItemType, node: Node, flags: u16) -> Self {
         debug_assert_ne!(type_, ItemType::Text);

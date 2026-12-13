@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    div { width: min-content; }
+    .atom { display: inline-block; }
+    #columns { width: 120px; height: 30px; columns: 2; column-gap: 0; orphans: 1; widows: 1; }
+</style>
+<div id="anonymous"><ruby><rb>A</rb><rb>B</rb><rtc>xy</rtc></ruby></div>
+<div id="explicit"><ruby><rb>A</rb><rb>B</rb><rtc><rt>x</rt><rt>y</rt></rtc></ruby></div>
+<div id="empty-reading"><ruby><rb>A</rb><rb>B</rb><rt></rt><rt>b</rt></ruby></div>
+<div id="empty-base"><ruby><rb></rb><rb>B</rb><rt>a</rt><rt>b</rt></ruby></div>
+<div id="space"><ruby><rb>A</rb><rb> </rb><rb>B</rb><rt>a</rt><rt>dot</rt><rt>b</rt></ruby></div>
+<div id="newline"><ruby>A<rt style="white-space: pre">AA
+BB</rt></ruby></div>
+<div id="break"><ruby>A<rt>x</rt></ruby><wbr>B</div>
+<div id="atomic"><ruby><span class="atom">AA AA</span><rt>x</rt></ruby></div>
+<div id="balanced" style="width: 120px; text-wrap: balance"><ruby>A<rt>x</rt></ruby> <span>B</span> <span>C</span> <span>D</span></div>
+<div id="columns"><ruby><span class="atom">AA</span><rt>a</rt></ruby><br><ruby><span class="atom">BB</span><rt>b</rt></ruby></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        for (const div of document.querySelectorAll("div")) {
+            const box = div.getBoundingClientRect();
+            const positions = [];
+            for (const child of div.querySelectorAll("rb, rt, rtc, span")) {
+                if (!child.textContent || child.childElementCount)
+                    continue;
+                const range = document.createRange();
+                range.selectNodeContents(child);
+                const rect = range.getBoundingClientRect();
+                positions.push(`${child.textContent.trim().replace(/\s+/g, " ") || "space"}(${rect.left - box.left},${rect.top - box.top},${rect.width})`);
+            }
+            println(`${div.id} ${box.width} x ${box.height} ${positions.join(" ")}`);
+        }
+        done();
+    });
+</script>
