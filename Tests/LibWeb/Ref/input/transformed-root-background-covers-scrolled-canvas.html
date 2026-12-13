@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/transformed-root-background-covers-scrolled-canvas-ref.html">
+<style>
+html { transform: translateX(0); background: linear-gradient(green, blue) 0 0 / 100px 100px; }
+body { margin: 0; height: 3000px; }
+</style>
+<script>
+onload = () => { scrollTo(0, 700); requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"))); };
+</script>
+</html>

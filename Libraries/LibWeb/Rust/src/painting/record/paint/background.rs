@@ -393,7 +393,7 @@ fn paint_background_layers<O: Observer>(
                 isolated_backdrop_color,
             }
         };
-        if layer.attachment != css_enums::background_attachment::SCROLL
+        if (layer.attachment != css_enums::background_attachment::SCROLL || is_root_element)
             && layer.image.is_some()
             && text_mask.is_none()
             && !recorder.recorder.is_recording_inside_group()
@@ -404,7 +404,16 @@ fn paint_background_layers<O: Observer>(
                     handles.background_context(inputs.part, layer.attachment, layer.clip)
                 })
         {
-            paint_attached_image_layer(recorder, paintable, inputs, layer, context, clip_rect, blend);
+            paint_attached_image_layer(
+                recorder,
+                paintable,
+                inputs,
+                layer,
+                context,
+                css_clip_rect,
+                clip_rect,
+                blend,
+            );
             continue;
         }
 
@@ -615,9 +624,29 @@ fn paint_attached_image_layer<O: Observer>(
     inputs: &BackgroundPaintInputs<'_>,
     layer: &ResolvedBackgroundLayer<'_>,
     context: crate::painting::visual_context::ContextRef,
+    css_clip_rect: CssPixelRect,
     clip_rect: IntRect,
     blend: ImageBlend,
 ) {
+    if layer.attachment == css_enums::background_attachment::SCROLL {
+        // NB: A root background that scrolls with the canvas covers the whole canvas, as it does when painted in the
+        //     root's own space.
+        let box_clips = recorder.recorder.replace_ambient_inline_clips(Vec::new());
+        recorder.with_context(context, |recorder| {
+            paint_image_layer(
+                recorder,
+                paintable,
+                layer,
+                inputs.image_rendering,
+                css_clip_rect,
+                clip_rect,
+                blend,
+                None,
+            );
+        });
+        recorder.recorder.replace_ambient_inline_clips(box_clips);
+        return;
+    }
     let area = if layer.attachment == css_enums::background_attachment::LOCAL {
         // https://drafts.csswg.org/css-backgrounds-3/#valdef-background-attachment-local
         // Record everything scrolling the box can reveal.
