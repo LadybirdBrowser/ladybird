@@ -55,6 +55,11 @@
             ["time", { type: "time", max: "12:00", value: "12:30" }, ["12:00"]],
             ["month", { type: "month", max: "2026-03", value: "2026-04" }, ["2026-03"]],
             ["week", { type: "week", min: "2026-W03", value: "2026-W01" }, ["2026-W03"]],
+            ["large week minimum", { type: "week", min: "300000-W01", value: "2026-W01" }],
+            [
+                "large local date and time maximum",
+                { type: "datetime-local", max: "300000-01-01T00:00", value: "300001-01-01T00:00" },
+            ],
             [
                 "local date and time",
                 { type: "datetime-local", max: "2026-03-01T10:00", value: "2026-03-01T11:00" },
@@ -62,8 +67,8 @@
             ],
             [
                 "date step",
-                { type: "date", min: "2026-01-01", step: "1.5", value: "2026-01-03" },
-                ["2026-01-01", "2026-01-04"],
+                { type: "date", min: "2026-01-01", step: "1.5", value: "2026-01-02" },
+                ["2026-01-01", "2026-01-03"],
             ],
             ["step", { type: "number", step: "2", value: "-3" }],
             ["decimal step", { type: "number", min: "0.1", step: "0.1", value: "0.25" }],
@@ -73,6 +78,23 @@
             ],
             ["bounded step", { type: "number", min: "0", max: "7", step: "5", value: "6" }],
             ["time step", { type: "time", step: "900", value: "10:05" }, ["10:00", "10:15"]],
+            ["fractional time step", { type: "time", step: "0.00100001", value: "00:02" }],
+            ["first time outside tolerance", { type: "time", step: "0.00100000001", value: "00:00:00.006" }],
+            ["later time outside tolerance", { type: "time", step: "0.00100000001", value: "00:00:00.007" }],
+            [
+                "time before step base",
+                { type: "time", step: "0.00099999999", defaultValue: "00:00:00.020", value: "00:00:00.014" },
+            ],
+            ["1001 ms spacing", { type: "time", step: "0.001001", value: "00:02" }],
+            [
+                "fractional local date and time step",
+                {
+                    type: "datetime-local",
+                    step: "1.00001e-3",
+                    min: "1970-01-01T00:00:00.003",
+                    value: "1970-01-01T00:02",
+                },
+            ],
         ]) {
             const input = Object.assign(document.createElement("input"), attributes);
             let message = input.validationMessage;
