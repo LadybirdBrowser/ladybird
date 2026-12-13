@@ -203,6 +203,7 @@ pub(crate) fn paint_replaced_image_content<O: Observer>(
     paintable: NodeSlotId,
     content: &crate::painting::image_content::ImageContent,
     dest_rect: FloatRect,
+    object_size: Option<CssPixelSize>,
     image_rendering: u8,
 ) {
     paint_image_content(
@@ -210,6 +211,7 @@ pub(crate) fn paint_replaced_image_content<O: Observer>(
         crate::painting::record::vector_images::VectorImageSource::ReplacedContent { owner: paintable },
         content,
         dest_rect,
+        object_size,
         image_rendering,
         ImageBlend::NORMAL,
         ForceDarkRole::Foreground,
@@ -260,7 +262,14 @@ pub(crate) fn paint_image_foreground<O: Observer>(recorder: &mut PaintRecorder<'
             }
             let dest_rect = draw_rect.to_float();
             recorder.record_with_inline_clips(&inline_clips, |recorder| {
-                paint_replaced_image_content(recorder, paintable, &facts.content, dest_rect, image_rendering);
+                paint_replaced_image_content(
+                    recorder,
+                    paintable,
+                    &facts.content,
+                    dest_rect,
+                    (object_fit == object_fit::FILL).then_some(image_rect.size()),
+                    image_rendering,
+                );
             });
         }
     } else if !image_rect_device_pixels.is_empty()
@@ -404,6 +413,7 @@ pub(crate) fn paint_canvas_foreground<O: Observer>(recorder: &mut PaintRecorder<
                 paintable,
                 &image.content,
                 draw_rect.to_float(),
+                None,
                 image_rendering,
             );
         }

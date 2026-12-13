@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/svg-image-fractional-transform-scale-ref.html">
+<style>
+    div { width: 16px; height: 16px; overflow: hidden; }
+    img { display: block; width: 800px; transform: scale(1.02); transform-origin: left; margin: -2px; }
+    .tall img { width: 20px; height: 800px; transform-origin: top; }
+</style>
+<div><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 20'><rect width='20' height='20' fill='green'/></svg>"></div>
+<div class="tall"><img src="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 800'><rect width='20' height='20' fill='green'/></svg>"></div>
