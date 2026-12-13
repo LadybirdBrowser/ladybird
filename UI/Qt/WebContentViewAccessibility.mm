@@ -324,7 +324,7 @@ static WebContentAccessibilityView* find_overlay_for_element(id element)
     auto* widget = qobject_cast<Ladybird::WebContentView*>(iface->object());
     if (!widget)
         return nil;
-    NSView* ns_view = (__bridge NSView*)reinterpret_cast<void*>(widget->winId());
+    NSView* ns_view = Ladybird::appkit_view_of(*widget);
     if (!ns_view)
         return nil;
     for (NSView* subview in ns_view.subviews) {
@@ -427,7 +427,7 @@ static void install_swizzles()
 
 static WebContentAccessibilityView* get_overlay(QWidget* widget)
 {
-    NSView* view = (__bridge NSView*)reinterpret_cast<void*>(widget->winId());
+    NSView* view = Ladybird::appkit_view_of(*widget);
     if (!view)
         return nil;
     for (NSView* subview in view.subviews) {
@@ -469,7 +469,7 @@ void install_accessibility(WebContentView* view)
 
     install_swizzles();
 
-    NSView* ns_view = (__bridge NSView*)reinterpret_cast<void*>(view->winId());
+    NSView* ns_view = Ladybird::appkit_view_of(*view);
     if (!ns_view)
         return;
 
@@ -503,7 +503,7 @@ void update_accessibility_tree(WebContentView* view, bool announce_load, bool re
     if (!overlay)
         return;
 
-    NSView* ns_view = (__bridge NSView*)reinterpret_cast<void*>(view->winId());
+    NSView* ns_view = Ladybird::appkit_view_of(*view);
 
     // Keep the element of every node that is still in the tree, so a tree update only costs the elements of the nodes it
     // removed, rather than discarding and re-creating one for every node on every DOM mutation — and so the handles an
