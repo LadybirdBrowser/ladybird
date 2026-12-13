@@ -107,6 +107,23 @@ pub(super) fn emit_put_normal_by_value_with_this(
     });
 }
 
+pub(super) fn emit_put_by_id(
+    generator: &mut Generator<'_>,
+    base: Operand,
+    property: PropertyKeyTableIndex,
+    src: Operand,
+    kind: PutKind,
+) {
+    let cache = generator.next_property_lookup_cache();
+    generator.put(op::PutById {
+        base,
+        property,
+        src,
+        cache,
+        kind: kind as u8,
+    });
+}
+
 /// Emit a property write by value, optimizing constant string properties to the ById variant.
 pub(super) fn emit_put_by_value(
     generator: &mut Generator<'_>,
@@ -116,14 +133,7 @@ pub(super) fn emit_put_by_value(
     kind: PutKind,
 ) {
     if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::PutById {
-            base,
-            property: key,
-            src,
-            cache,
-            kind: kind as u8,
-        });
+        emit_put_by_id(generator, base, key, src, kind);
         return;
     }
     let keyed_feedback = generator.next_keyed_feedback();
