@@ -52,10 +52,8 @@
 
 #include <QWidget>
 
-#if !defined(Q_OS_WIN)
-#    include <QAccessible>
-#endif
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#include <QAccessible>
+#if !defined(Q_OS_MACOS)
 #    include "AccessibilityInterface.h"
 #endif
 
@@ -105,10 +103,7 @@ struct WebContentViewInitialState {
 class WebContentView final
     : public WebContentViewBase
     , public RemoteView
-#if !defined(Q_OS_WIN)
-    , public QAccessible::ActivationObserver
-#endif
-{
+    , public QAccessible::ActivationObserver {
     Q_OBJECT
 public:
     AK_ALLOC_WITH_KMALLOC;
@@ -197,7 +192,7 @@ public:
     void add_frame_notification_interest();
     void remove_frame_notification_interest();
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     QAccessibleInterface* accessibility_interface_for_node(i64 node_id);
     // The node of an interface this view made, if it made that one.
     Optional<i64> accessibility_node_id_of(QAccessibleInterface const*) const;
@@ -283,12 +278,10 @@ private:
     bool has_floating_surface_over_page() const;
     bool presents_from_cpu_memory_while_covered() const;
 
-#if !defined(Q_OS_WIN)
     virtual void accessibilityActiveChanged(bool active) override;
     void fetch_accessibility_tree();
-#endif
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     void notify_accessibility_focus_on_document_root();
     void announce_accessibility_focus();
 #endif
@@ -296,7 +289,7 @@ private:
     friend void install_accessibility(WebContentView*);
     friend void post_accessibility_focus_changed(WebContentView*, i64);
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     void deregister_accessibility_interfaces();
     QHash<i64, AccessibilityInterface*> m_accessibility_elements;
     QHash<QAccessibleInterface const*, i64> m_accessibility_node_ids;
@@ -322,10 +315,8 @@ private:
     bool m_requested_accessibility_tree { false };
     // Set while the whole tree is on its way, after a change this view couldn't apply.
     bool m_accessibility_whole_tree_pending { false };
-#if !defined(Q_OS_WIN)
     // Set when an assistive technology turns up mid-page: The next tree to arrive reports the focus to it.
     bool m_report_accessibility_focus_with_next_tree { false };
-#endif
 
     bool m_follows_mouse_while_inactive { false };
 

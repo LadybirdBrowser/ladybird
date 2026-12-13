@@ -86,7 +86,7 @@ add_library(ladybird_impl STATIC
     WindowScreenObserver.cpp
     WindowToolbar.cpp
 )
-if (NOT APPLE AND NOT WIN32 AND NOT ANDROID)
+if (NOT APPLE AND NOT ANDROID)
     target_sources(ladybird_impl PRIVATE
         AccessibilityInterface.cpp
     )

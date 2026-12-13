@@ -65,7 +65,7 @@
 
 #if defined(Q_OS_MACOS)
 #    include "WebContentViewAccessibility.h"
-#elif !defined(Q_OS_WIN)
+#else
 #    include "AccessibilityInterface.h"
 #endif
 
@@ -232,7 +232,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
 
 #if defined(Q_OS_MACOS)
     install_accessibility(this);
-#elif !defined(Q_OS_WIN)
+#else
     static bool accessibility_factory_installed = false;
     if (!accessibility_factory_installed) {
         QAccessible::installFactory(accessibility_factory);
@@ -240,8 +240,6 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     }
 #endif
 
-    // Windows has no bridge for the tree, so it never fetches one.
-#if !defined(Q_OS_WIN)
     // A navigation listener rather than on_load_finish: Tab installs its own on_load_finish handler on the view right
     // after constructing it, which would replace one set here and leave the accessibility tree never requested.
     NavigationListener navigation_listener;
@@ -255,8 +253,9 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         m_report_accessibility_focus_with_next_tree = false;
         // Fetch the new page's tree only for an assistive technology: Qt's accessibility is active once one is running
         // (on Linux, AT-SPI's org.a11y.Status reports IsEnabled or ScreenReaderEnabled, which Gecko's a11y::
-        // ShouldA11yBeEnabled() checks too) or has queried a window (-[QNSView activateQtAccessibility] on macOS). One
-        // that turns up later gets the tree from accessibilityActiveChanged().
+        // ShouldA11yBeEnabled() checks too) or has queried a window (-[QNSView activateQtAccessibility] on macOS, and a
+        // request for a window's UI Automation provider on Windows). One that turns up later gets the tree from
+        // accessibilityActiveChanged().
         if (!QAccessible::isActive())
             return;
         // Once asked for the tree, WebContent sends every change to it, a new document's whole tree included, and sends
@@ -272,7 +271,6 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     };
     add_navigation_listener(AK::move(navigation_listener));
     QAccessible::installActivationObserver(this);
-#endif
 
     on_accessibility_tree_received = [this](u64 sequence, auto const& tree) {
         auto nodes = tree.decode();
@@ -310,7 +308,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         m_accessibility_manager->set_focused_node(node_id);
 #if defined(Q_OS_MACOS)
         Ladybird::post_accessibility_focus_changed(this, node_id);
-#elif !defined(Q_OS_WIN)
+#else
         // Focus leaving every element lands on the document root, as in Gecko, WebKit, and Blink. Post that the way the
         // load-time focus is posted, so a hidden tab's page can't pull Orca to its root.
         if (auto const* root = m_accessibility_manager->root(); root && node_id == root->id) {
@@ -482,11 +480,9 @@ WebContentView::~WebContentView()
     // NB: The dropdown can belong to the top-level window, which outlives the view.
     delete m_select_dropdown;
 
-#if !defined(Q_OS_WIN)
     QAccessible::removeActivationObserver(this);
-#endif
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     // A view can be destroyed without a hide event, so deregister the accessibility interfaces here too.
     deregister_accessibility_interfaces();
 #endif
@@ -1303,7 +1299,7 @@ void WebContentView::dropEvent(QDropEvent* event)
 void WebContentView::focusInEvent(QFocusEvent*)
 {
     update_page_focus();
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     // Notify Orca that the document now has focus. This handles the case where the user navigates from the address bar
     // to the document area by tabbing or clicking. The 1000ms timer in on_accessibility_tree_received skips this
     // notification when another widget had focus — so we do it here instead.
@@ -2270,7 +2266,7 @@ void WebContentView::showEvent(QShowEvent* event)
 #endif
 }
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
 void WebContentView::deregister_accessibility_interfaces()
 {
     // Deregister every accessibility interface this view registered, deleting each (which frees the QObject it owns).
@@ -2319,7 +2315,7 @@ void WebContentView::hideEvent(QHideEvent* event)
         enqueue_native_event(Web::MouseEvent::Type::MouseWheel, *wheel_end);
 #endif
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
     // When this tab becomes inactive, deregister all its accessibility interfaces from Qt's global registry.
     deregister_accessibility_interfaces();
 #endif
@@ -2413,7 +2409,7 @@ void WebContentView::update_palette(PaletteMode mode)
     update_interface_color_scheme();
 }
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
 void WebContentView::notify_accessibility_focus_on_document_root()
 {
     // A background tab must not post document focus: the 1s singleShot timer that schedules this is not cancelled when
@@ -2437,7 +2433,9 @@ void WebContentView::notify_accessibility_focus_on_document_root()
         }
     }
 }
+#endif
 
+#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
 // Qt's AT-SPI2 bridge sends children-changed only for ObjectDestroyed and ObjectCreated. An object that leaves needs its
 // event while it still has its old parent, so these go out before the delta is applied, and those for arrivals after.
 void WebContentView::announce_accessibility_objects_leaving(WebView::AccessibilityTreeDelta const& delta,
@@ -2735,7 +2733,9 @@ void WebContentView::announce_accessibility_objects_arriving()
         }
     }
 }
+#endif
 
+#if !defined(Q_OS_MACOS)
 // Tell Orca where the focus is: on the DOM element that holds it, or else on the document root.
 void WebContentView::announce_accessibility_focus()
 {
@@ -2775,7 +2775,7 @@ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vec
     QTimer::singleShot(100, this, [this, announce_load, report_focus, removed_ids = AK::move(removed_ids)] {
         update_accessibility_tree(this, announce_load, report_focus, removed_ids);
     });
-#elif !defined(Q_OS_WIN)
+#else
     // Prune interfaces for nodes no longer in the tree: after a change, the ones it removed; after a whole new tree,
     // every one whose node is gone.
     QList<i64> stale_ids;
@@ -2832,7 +2832,6 @@ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vec
 #endif
 }
 
-#if !defined(Q_OS_WIN)
 void WebContentView::fetch_accessibility_tree()
 {
     m_requested_accessibility_tree = true;
@@ -2851,7 +2850,6 @@ void WebContentView::accessibilityActiveChanged(bool active)
     m_report_accessibility_focus_with_next_tree = !is_loading();
     fetch_accessibility_tree();
 }
-#endif
 
 // A screen's geometry changes when its resolution or scale does, and its available geometry when the dock or a
 // taskbar changes size, so each is reported as it happens.
@@ -3408,7 +3406,7 @@ void WebContentView::finish_handling_key_event(Web::KeyEvent const& key_event)
         QApplication::sendEvent(parent(), &event);
 }
 
-#if !defined(Q_OS_MACOS) && !defined(Q_OS_WIN)
+#if !defined(Q_OS_MACOS)
 QAccessibleInterface* WebContentView::accessibility_interface_for_node(i64 node_id)
 {
     if (auto* existing = m_accessibility_elements.value(node_id, nullptr))
