@@ -763,6 +763,8 @@ private:
     bool m_content_blocker_list_update_had_success { false };
 
     OwnPtr<ExtensionRegistry> m_extension_registry;
+    // Whether the extensions that load now do so as the browser starts.
+    bool m_loads_extensions_at_start { false };
     // The popup that each tab has open, by the ID of the tab's view.
     HashMap<u64, NonnullOwnPtr<ExtensionPopup>> m_extension_popups;
     struct ExtensionPopupStateWaiter {

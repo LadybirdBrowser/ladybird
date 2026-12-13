@@ -156,6 +156,7 @@
     const onMessage = makeEvent();
     const onConnect = makeEvent();
     const onInstalled = makeEvent();
+    const onStartup = makeEvent();
     const onStorageChanged = makeEvent();
     const onAlarm = makeEvent();
     const onActionClicked = makeEvent();
@@ -785,6 +786,10 @@
         }
         if (text === "runtime.onInstalled") {
             dispatchEvent(onInstalled, JSONParse(json));
+            return;
+        }
+        if (text === "runtime.onStartup") {
+            dispatchEvent(onStartup, []);
             return;
         }
         if (bootstrap.action !== null && text === `${bootstrap.action}.onClicked`) {
@@ -1440,6 +1445,8 @@
             runtime.openOptionsPage = asyncFunction("runtime", "openOptionsPage", takesCallbacks, () => []);
             runtime.getContexts = stubFunction(takesCallbacks, args => getContexts(args[0]));
             runtime.onInstalled = onInstalled.event;
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
+            runtime.onStartup = onStartup.event;
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onUpdateAvailable
             // NB: The browser does not update extensions, so this never fires.
             runtime.onUpdateAvailable = makeEvent().event;
@@ -1447,9 +1454,7 @@
             // NB: These never fire: the background page runs from the load of the extension until it unloads, nothing
             //     restarts or updates the browser for an extension, and no other extension or website can message
             //     this one.
-            // FIXME: Fire onStartup as the browser starts with the extension installed.
             const inertRuntimeEvents = [
-                "onStartup",
                 "onSuspend",
                 "onSuspendCanceled",
                 "onRestartRequired",

@@ -26,7 +26,8 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     // The extension owns the page, and so outlives it.
-    static NonnullOwnPtr<ExtensionBackgroundPage> create(Extension&);
+    // fires_startup: whether runtime.onStartup fires in the page, as for an extension that loads as the browser starts.
+    static NonnullOwnPtr<ExtensionBackgroundPage> create(Extension&, bool fires_startup);
     ~ExtensionBackgroundPage();
 
     void start();
@@ -43,10 +44,11 @@ public:
     static constexpr AK::Duration crash_loop_run_time = AK::Duration::from_seconds(10 * 60);
 
 private:
-    explicit ExtensionBackgroundPage(Extension&);
+    ExtensionBackgroundPage(Extension&, bool fires_startup);
 
     void did_crash();
     void did_stop_for_good(String reason);
+    bool deliver_event(String name, String arguments_json);
     void fire_installed_once();
 
     Extension& m_extension;
@@ -57,6 +59,8 @@ private:
     Optional<MonotonicTime> m_load_finished_at;
     // Whether runtime.onInstalled fired in the page, which it does once for an extension that is new to the profile.
     bool m_has_fired_installed { false };
+    // Whether runtime.onStartup is yet to fire in the page, which it does once.
+    bool m_fires_startup { false };
     Vector<Function<void(Optional<String>)>> m_on_load_for_testing;
     // Why the page will not start again, once it will not.
     Optional<String> m_stopped_for_good_because;
