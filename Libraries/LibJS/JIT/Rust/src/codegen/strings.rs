@@ -32,7 +32,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// contents out of line, keeping each literal comparison in one block.
     pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, check_rhs: bool) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
-        let temp = self.temp(node, 0);
+        let left = self.temp(node, 0);
+        let right = self.temp(node, 1);
         let (equal, not_equal, slow, done) = (
             self.masm.new_label(),
             self.masm.new_label(),
@@ -41,39 +42,38 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         );
         self.masm.branch64(Condition::Equal, lhs, rhs, equal);
         if check_rhs {
-            self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, temp, not_equal);
+            self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, right, not_equal);
         }
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let is_interned = layout.primitive_string_is_interned as i32;
         let interned_mask = u32::from(layout.primitive_string_interned_mask);
         let contents = self.masm.new_label();
-        for string in [lhs, rhs] {
-            self.emit_unbox_cell(temp, string);
-            self.masm.load8(scratch, &Address::new(temp, is_interned));
-            self.masm
-                .branch_test32(Condition::Zero, scratch, interned_mask, contents);
-        }
-        self.masm.jump(not_equal);
+        self.emit_unbox_cell(left, lhs);
+        self.emit_unbox_cell(right, rhs);
+        self.masm.load8(scratch, &Address::new(left, is_interned));
+        self.masm
+            .branch_test32(Condition::Zero, scratch, interned_mask, contents);
+        self.masm.load8(scratch, &Address::new(right, is_interned));
+        self.masm
+            .branch_test32(Condition::NonZero, scratch, interned_mask, not_equal);
 
         self.masm.bind(contents);
         let length = layout.primitive_string_length as i32;
-        self.emit_unbox_cell(temp, lhs);
-        self.masm.load32(temp, &Address::new(temp, length));
-        self.emit_unbox_cell(scratch, rhs);
-        self.masm.load32(scratch, &Address::new(scratch, length));
-        self.masm.branch32(Condition::NotEqual, temp, scratch, not_equal);
+        self.masm.load32(scratch, &Address::new(left, length));
+        self.masm
+            .branch32_memory(Condition::NotEqual, &Address::new(right, length), scratch, not_equal);
         // NB: Strings without storage yet (deferred ones) have no short flag.
         let storage = layout.primitive_string_storage as i32;
         let short_flag = u32::from(layout.utf16_short_string_flag);
-        self.emit_unbox_cell(temp, lhs);
-        self.masm.load64(temp, &Address::new(temp, storage));
-        self.masm.branch_test32(Condition::Zero, temp, short_flag, slow);
-        self.emit_unbox_cell(scratch, rhs);
-        self.masm.load64(scratch, &Address::new(scratch, storage));
-        self.masm.branch_test32(Condition::Zero, scratch, short_flag, slow);
-        self.masm.branch64(Condition::Equal, temp, scratch, equal);
-        self.masm.jump(not_equal);
+        for string in [left, right] {
+            self.masm.load64(string, &Address::new(string, storage));
+            self.masm.branch_test32(Condition::Zero, string, short_flag, slow);
+        }
+        self.masm.branch64(Condition::NotEqual, left, right, not_equal);
+        self.masm.bind(equal);
+        self.masm.move_imm64(output, value::TRUE);
+        self.masm.jump(done);
 
         if check_rhs {
             self.deferred_same_value_calls.push((node, slow, done));
@@ -82,11 +82,8 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.move_imm64(output, value::EMPTY);
             self.masm.jump(done);
         }
-        for (label, result) in [(equal, value::TRUE), (not_equal, value::FALSE)] {
-            self.masm.bind(label);
-            self.masm.move_imm64(output, result);
-            self.masm.jump(done);
-        }
+        self.masm.bind(not_equal);
+        self.masm.move_imm64(output, value::FALSE);
         self.masm.bind(done);
     }
 
