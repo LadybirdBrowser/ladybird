@@ -860,10 +860,15 @@ pub(crate) struct ResolvedEffects {
 // https://www.w3.org/TR/compositing-1/#csscompositingrules
 // Everything in CSS that creates a stacking context must be considered an ‘isolated’ group.
 /// `paints_own_filter_layer` tells whether the box's own filter or backdrop-filter resolved to something it paints.
-fn stacking_context_needs_isolation(arena: &impl PaintRead, slot: NodeSlotId, paints_own_filter_layer: bool) -> bool {
+fn stacking_context_needs_isolation(
+    arena: &impl PaintRead,
+    slot: NodeSlotId,
+    establishes_stacking_context: bool,
+    paints_own_filter_layer: bool,
+) -> bool {
     // NB: The document root already paints inside the viewport's isolated group. A top layer element is a child of
     //     the viewport too, but it is not the root.
-    if style_queries::node_is_root_element(arena, slot) || !style_queries::establishes_stacking_context(arena, slot) {
+    if !establishes_stacking_context || style_queries::node_is_root_element(arena, slot) {
         return false;
     }
     // https://drafts.fxtf.org/filter-effects-2/#BackdropRoot
@@ -932,6 +937,7 @@ pub(crate) fn resolve_effects_data(
     slot: NodeSlotId,
     device_pixels_per_css_pixel: f64,
     force_dark: bool,
+    establishes_stacking_context: bool,
 ) -> Option<ResolvedEffects> {
     use crate::css::css_enums::mix_blend_mode;
     let style = layout_arena.node_style_if_live(slot)?;
@@ -973,8 +979,13 @@ pub(crate) fn resolve_effects_data(
             .map(std::sync::Arc::new)
     };
     let backdrop_filter = compute_backdrop_filter_data(layout_arena, slot, style, device_pixels_per_css_pixel);
-    let isolation = stacking_context_needs_isolation(layout_arena, slot, filter.is_some() || backdrop_filter.is_some())
-        || (mix_blend_mode != effects_values.mix_blend_mode && has_blending_descendants(layout_arena, slot));
+    let isolation = stacking_context_needs_isolation(
+        layout_arena,
+        slot,
+        establishes_stacking_context,
+        filter.is_some() || backdrop_filter.is_some(),
+    ) || (mix_blend_mode != effects_values.mix_blend_mode
+        && has_blending_descendants(layout_arena, slot));
     let keeps_effects_node_for_later_values = layout_arena
         .node_has_compositor_animation_frame(slot, crate::layout::node_data::CompositorAnimationFrameKind::Opacity)
         || style_queries::will_change_promotes_effects_node(style);
@@ -1056,7 +1067,11 @@ pub(super) struct MaskLayerPresenceEntry {
 
 /// The masks of the box at `slot`, outermost first. Gathering the facts of a box is the one place that asks: what
 /// records the content of the masks and what hit tests the box read the answer from there.
-pub(super) fn mask_layer_presence(layout_arena: &impl PaintRead, slot: NodeSlotId) -> Vec<MaskLayerPresenceEntry> {
+pub(super) fn mask_layer_presence(
+    layout_arena: &impl PaintRead,
+    slot: NodeSlotId,
+    establishes_stacking_context: bool,
+) -> Vec<MaskLayerPresenceEntry> {
     use super::MaskLayerOrigin;
     let mut layers = Vec::new();
     if let Some(style) = layout_arena.node_style_if_live(slot)
@@ -1064,7 +1079,7 @@ pub(super) fn mask_layer_presence(layout_arena: &impl PaintRead, slot: NodeSlotI
         && layout_arena
             .node_kind_if_live(slot)
             .is_some_and(node_facts::kind_is_box)
-        && style_queries::establishes_stacking_context(layout_arena, slot)
+        && establishes_stacking_context
     {
         let mut area = paintable_geometry::absolute_border_box_rect(layout_arena, slot);
         // NB: mask-border-outset can extend the mask border image area beyond the border box.
