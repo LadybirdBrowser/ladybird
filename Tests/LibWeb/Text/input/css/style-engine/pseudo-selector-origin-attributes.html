@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    .row[data-state="on" i]::before { content: "direct" }
+    .row[data-state="on" i], .other {
+        &::after { content: "nested" }
+    }
+</style>
+<div class="row" data-state="ON"></div>
+<script>
+    test(() => {
+        const row = document.querySelector("div");
+        const report = () => println([getComputedStyle(row, "::before").content, getComputedStyle(row, "::after").content].join(" "));
+        report();
+        row.dataset.state = "off";
+        report();
+        row.className = "other";
+        report();
+        row.dataset.state = "on";
+        row.className = "row";
+        report();
+    });
+</script>
