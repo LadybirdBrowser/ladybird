@@ -324,12 +324,7 @@ impl Generator<'_> {
         if let Some(environment) = environment {
             self.end_class_scope(environment);
         }
-        let element_keys_are_in_array = element_keys.len() > MAX_OPERAND_LIST_LENGTH;
-        if element_keys_are_in_array {
-            let array = self.temporary();
-            self.put_new_array(array, &element_keys);
-            element_keys = vec![array];
-        }
+        let element_keys_are_in_array = self.fit_operand_list(&mut element_keys);
         self.put(op::NewClass {
             dst,
             super_class,
