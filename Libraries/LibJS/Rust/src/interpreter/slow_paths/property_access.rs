@@ -348,8 +348,15 @@ pub fn get_by_value(
         values.dst = value;
         return SlowPathControl::continue_at(pc + op::GetByValue::LENGTH);
     }
-    if let Some(value) = try_get_indexed_element_without_lookup(base_value, property_key_value) {
-        values.dst = value;
+    // A non-negative int32 is already an array index. Neither the keyed site cache nor the
+    // VM's named property cache can answer it. Keep [[Get]] for exotic objects and holes.
+    if base_value.is_object() && is_non_negative_int32(property_key_value) {
+        let object = base_value.as_object();
+        let index = property_key_value.as_i32() as u32;
+        values.dst = match try_get_indexed_element_without_lookup(object, index) {
+            Some(value) => value,
+            None => asm_try!(vm, pc, object.get(vm, &PropertyKey::from(index))),
+        };
         return SlowPathControl::continue_at(pc + op::GetByValue::LENGTH);
     }
     let object = asm_try!(
@@ -1406,20 +1413,16 @@ pub fn object_property_iterator_next(
     SlowPathControl::continue_at(pc + op::ObjectPropertyIteratorNext::LENGTH)
 }
 
-/// The value that reading the element at the index `property` of `base` gives, where the indexed storage of `base`
-/// alone decides it: an element that an ordinary object holds in packed or holey storage, or undefined for an element
+/// The value that reading the element at `index` gives where indexed storage alone decides it: an element
+/// that an ordinary object holds in packed or holey storage, or undefined for an element
 /// that an array lacks while nothing above it in its default prototype chain can hold one.
-fn try_get_indexed_element_without_lookup(base: Value, property: Value) -> Option<Value> {
-    if !base.is_object() || !is_non_negative_int32(property) {
-        return None;
-    }
-    let object = base.as_object();
+fn try_get_indexed_element_without_lookup(object: Gc<Object>, index: u32) -> Option<Value> {
     if object.may_interfere_with_indexed_property_access()
         || object.indexed_storage_kind() == IndexedStorageKind::Dictionary
     {
         return None;
     }
-    if let Some(element) = object.indexed_get(property.as_i32() as u32) {
+    if let Some(element) = object.indexed_get(index) {
         return Some(element.value);
     }
     let array = object.downcast::<Array>()?;
