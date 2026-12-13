@@ -20,7 +20,8 @@
 // RequestServer asks the Hub about each request that extensions may see before it starts the request, and waits for
 // the answer. The Hub sends the event to the documents of the extensions whose listeners the request matches, and
 // decides from what the blocking listeners answer: to cancel the request, to redirect it, or to let it go on. It waits
-// for them only so long, so that an extension that hangs cannot stall the browser's requests.
+// for them until they answer or cannot: their document went away, their extension unloaded, or their process stopped
+// responding.
 namespace WebView::ExtensionWebRequests {
 
 // The events of requests that the RequestServers of a session ask the Hub about: those that a page of an extension has a
