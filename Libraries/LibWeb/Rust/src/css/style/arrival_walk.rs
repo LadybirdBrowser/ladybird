@@ -162,7 +162,7 @@ pub(super) fn style_node_of(node: Option<NodeRef>) -> u32 {
 }
 
 /// The host of the engine `element` is recorded into, once it has taken its identity.
-fn identified_host(element: &NodeRef) -> Option<&DocumentHost> {
+pub(super) fn identified_host(element: &NodeRef) -> Option<&DocumentHost> {
     if !element.is_connected() || element.style_node_id().is_none() {
         return None;
     }

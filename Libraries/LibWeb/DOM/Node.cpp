@@ -953,7 +953,7 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
 {
     CSS::StyleEngineFFI::style_engine_record_node_moved_in_dom_order(this, &old_parent);
     if (auto* moved_element = as_if<Element>(*this)) {
-        CSS::record_element_moved(*moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
+        CSS::StyleEngineFFI::style_engine_record_element_moved(moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
     } else if (is<CharacterData>(*this)) {
         auto const* text = as_if<Text>(*this);
         auto counts_for_emptiness = text && !text->data().is_empty();

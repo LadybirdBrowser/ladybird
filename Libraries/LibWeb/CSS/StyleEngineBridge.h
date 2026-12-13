@@ -269,13 +269,6 @@ public:
     };
     WithheldFeaturesNowRead take_withheld_features_now_read(Layout::BegunRead const&);
 
-    // The document host stages deltas, which cross to the engine in one batch per style flush, never one write per
-    // element.
-    void record_tree_delta(StyleEngineFFI::FfiTreeDelta const&);
-    // An identified element that stays in the tree relinks, from being assigned to `old_assigned_slot` and standing in
-    // `old_tree_scope` where one is given, to standing where the engine reads it from the DOM, assigned to
-    // `assigned_slot`. A delta that relinks is the only one that updates the engine's relation columns.
-    void record_element_relinked(DOM::Element const&, StyleNodeID assigned_slot, StyleNodeID old_assigned_slot, Optional<TreeScopeID> old_tree_scope = {});
     void record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const&);
     // The value of one of an identified element's attributes changed: the engine stages it as a fact where
     // `is_published` says the element's initial features are, which they say what it is until. An attribute name
