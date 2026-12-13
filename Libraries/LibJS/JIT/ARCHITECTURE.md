@@ -199,6 +199,7 @@ Exits: E = eager, L = lazy. Every node that can exit has a frame state. "Call" m
 | StringLength, LoadStringCodeUnit | The length of a string, and a code unit of a readable string at an index in bounds, which the refinements of their branches establish. Strings never change. | | | | cse |
 | SingleCharacterString | The VM's string of an ASCII code unit (refined below 128). | | | | cse |
 | StringsEqual | Whether two strings are equal, as a tagged boolean, or the empty value where only the slow path can tell. | | | | cse |
+| StringEqualsValue | Whether a string equals a value, as a tagged boolean. Compares contents out of line with the SameValue helper when needed. | | | | cse |
 | ConcatenateStrings | The concatenation of two strings, a rope or a cached short string, or the empty value where only the slow path makes it. If it is a `key` (`ConcatenateKeyStrings` in dumps), it is the string that the same two strings made when it became a property key before, where the VM remembers that, which the caches of keyed accesses know. | | | | allocates |
 | IntegerToString | The VM's cached string of an int32, or the empty value. | | | | cse |
 | LoadPropertyIteratorKeyCount, LoadPropertyIteratorKey | The keys of a property iterator cache, at an index refined to be in bounds. The keys never change. | | | | cse |

@@ -721,7 +721,6 @@ impl<'a> GraphBuilder<'a, '_> {
                 (rhs, lhs)
             };
             let result = self.emit(Op::StringEqualsValue, &[string, other], Some(Repr::Tagged));
-            let result = self.finish_string_comparison(result, string, other);
             let truth = self.constant(value::TRUE);
             let result = self.emit(Op::TaggedEquals { equal }, &[result, truth], Some(Repr::Bool));
             return self.finish_comparison(result, outcome).map(Some);

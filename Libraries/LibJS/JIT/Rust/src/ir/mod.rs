@@ -1199,7 +1199,8 @@ define_ops! {
         /// empty value where only the slow path can tell: for strings with the
         /// same length whose characters are not in a word of their own.
         StringsEqual,
-        /// Like StringsEqual, but input 1 may be any value. A non-string compares unequal.
+        /// Whether string 0 equals value 1, as a tagged boolean. A non-string
+        /// compares unequal. Calls the SameValue helper for the contents if needed.
         StringEqualsValue,
         /// The concatenation of the strings 0 and 1, or the empty value where
         /// only the slow path makes it. An empty string concatenates to the

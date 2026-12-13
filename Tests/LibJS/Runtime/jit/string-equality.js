@@ -52,6 +52,21 @@ describe("String equality in JIT code", () => {
         }
     });
 
+    test("literal comparison preserves values live across content comparisons", () => {
+        function compare(text, a, b, c, d) {
+            const product = a * b;
+            const sum = c + d;
+            const matched = text === "a long string" || "a wide string" === text;
+            return (matched ? product : -product) + sum;
+        }
+        for (let i = 0; i < iterations; ++i) {
+            const suffix = i % 2 ? " string" : " strong";
+            const text = made(i % 3 ? "a long" : "a wide", suffix);
+            const product = (i + 0.5) * 1.5;
+            expect(compare(text, i + 0.5, 1.5, i, 7)).toBe((i % 2 ? product : -product) + (i + 7));
+        }
+    });
+
     test("strings made at run time", () => {
         for (let i = 0; i < iterations; ++i) {
             const short = made("a", "b", String(i % 10));

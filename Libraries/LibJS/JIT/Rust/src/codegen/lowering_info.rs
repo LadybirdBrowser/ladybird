@@ -522,7 +522,8 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::Uint32ToFloat64 | Op::StringAddress | Op::StringLength | Op::LoadStringCodeUnit => plain,
         Op::SingleCharacterString => plain,
         // The first string's address, then its length or its storage word.
-        Op::StringsEqual | Op::StringEqualsValue => plain.with_temps(1),
+        Op::StringsEqual => plain.with_temps(1),
+        Op::StringEqualsValue => plain.with_temps(1).saving_registers(),
         // The new rope string, its length and a temp.
         Op::ConcatenateStrings { .. } => plain.with_temps(3).saving_registers(),
         Op::IntegerToString => plain,
