@@ -175,7 +175,7 @@ impl Generator<'_> {
                     let ident = self.declare_binding(Name(a), declaration_kind);
                     // NB: A `var` without an initializer does nothing, not even resolve its name.
                     if declaration_kind != DeclarationKind::Var || tags[row + 1] != tag::DECLARATOR {
-                        self.target_of_declaration(ident);
+                        self.target_of_declaration(ident, declaration_kind);
                     }
                 }
                 tag::IDENT_TYPEOF => {

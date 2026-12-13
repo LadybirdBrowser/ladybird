@@ -1331,9 +1331,7 @@ impl Generator<'_> {
         if self.context.scope.program.is_some() {
             // NB: Declaration instantiation sees to what the top level declares.
             if kind == DeclarationKind::Var {
-                let mut ident = self.identifier_of(name);
-                ident.declaration_kind = ident.declaration_kind.or(Some(DeclarationKind::Var));
-                return ident;
+                return self.identifier_of(name);
             }
             if block == BlockId::default() {
                 return Identifier {

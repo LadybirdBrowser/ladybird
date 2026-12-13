@@ -1548,7 +1548,7 @@ impl Generator<'_> {
             (_, PatternMode::Assigns) => {
                 let reference = self.pop_value();
                 self.check_target_is_initialized(reference);
-                self.store_to_target(reference, value, false);
+                self.store_to_target(reference, value);
                 Ok(())
             }
             (_, PatternMode::Declares(kind)) => {
