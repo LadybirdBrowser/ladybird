@@ -1365,12 +1365,12 @@ pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRe
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextAreaStep {
-    /// Has the target, whose API value changed, show it: its text node, its placeholder and its style.
-    ShowValue,
-    /// Has the target, whose value the reset algorithm just set, show it, as for ShowValue.
-    ShowResetValue,
-    /// Has the target, whose value the clear algorithm just set, show it in its text node and its placeholder.
-    ShowClearedValue,
+    /// Restyles the target, whose placeholder may have started or stopped showing.
+    InvalidateStyleAfterPlaceholderShownChange,
+    /// Makes the placeholder element of the target, in its TextAreaCore, the element of its ::placeholder.
+    AssociatePlaceholderElement,
+    /// Has layout work out the default preferred size of the target again.
+    DefaultPreferredSizeAttributeChanged,
     /// Fires the input event of the clear algorithm at the target.
     FireClearInputEvent,
     /// Forgets the undo history of the target, a text control whose value a script sets.
@@ -1379,8 +1379,7 @@ pub enum TextAreaStep {
 
 /// Runs `step` for `text_area`.
 ///
-/// Allocates and changes the shadow tree of `text_area`. Runs script for FireChangeEvent and FireClearInputEvent, and no
-/// script for the other steps.
+/// Runs script for FireClearInputEvent, and no script for the other steps.
 #[inline]
 pub(crate) fn text_area_step(main_thread: &mut MainThread<'_>, text_area: NodeRef, step: TextAreaStep) {
     // SAFETY: The callback is called on the main thread with a live element.
@@ -5024,8 +5023,8 @@ pub(crate) fn text_control_will_fire_user_edit_input_event(
     unsafe { (hooks(main_thread).editing.text_control_will_fire_user_edit_input_event)(control, data_changed) }
 }
 
-/// Finishes a user edit of the text control `control` after its input event fired: shows or hides the placeholder of
-/// a textarea element, has the spellchecker and the writing suggestions look at the edit, and reveals the cursor.
+/// Finishes a user edit of the text control `control` after its input event fired: has the spellchecker and the
+/// writing suggestions look at the edit, and reveals the cursor.
 ///
 /// Runs no script.
 #[inline]

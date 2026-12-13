@@ -346,6 +346,9 @@ fn did_edit_text_node(
     // INTEROP: HTML queues this event, but other browsers dispatch it synchronously. Controlled form controls rely on
     //          observing each edit before rendering can restore an older value.
     dispatch::fire_input_event(main_thread, control, input_type.raw_identity(), data);
+    if control.class_id() == NodeClassId::HTMLTextAreaElement {
+        text_area::update_placeholder_visibility(main_thread, control);
+    }
     hooks::text_control_did_fire_user_edit_input_event(main_thread, control);
 }
 

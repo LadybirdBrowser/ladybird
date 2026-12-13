@@ -304,8 +304,7 @@ impl StyleEngineHostField {
 #[repr(C)]
 pub struct TextCore {
     assigned_slot: ElementMember,
-    /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none,
-    /// which only C++ writes.
+    /// The maximum length of the text of the form control whose value the node holds, or TEXT_NO_MAX_LENGTH for none.
     max_length: Cell<u32>,
     // NB: Whether the node holds the value of a password input is NODE_IS_PASSWORD_INPUT_TEXT.
 }
@@ -328,6 +327,11 @@ impl TextCore {
     pub(crate) fn max_length(&self) -> Option<u32> {
         let max_length = self.max_length.get();
         (max_length != TEXT_NO_MAX_LENGTH).then_some(max_length)
+    }
+
+    #[inline(always)]
+    pub(crate) fn set_max_length(&self, max_length: Option<u32>) {
+        self.max_length.set(max_length.unwrap_or(TEXT_NO_MAX_LENGTH));
     }
 }
 
