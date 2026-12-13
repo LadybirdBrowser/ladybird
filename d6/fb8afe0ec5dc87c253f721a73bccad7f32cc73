@@ -1,0 +1,14 @@
+When LibGC can’t reserve its whole 4 TiB primitive storage cage,
+Ladybird halves the cage until the reservation fits, down to 16 GiB,
+keeping the guard region after it and the 4 TiB offset mask. V8 does
+the same for its sandbox: Sandbox::Initialize() caps the reservation
+at a quarter of the address space, and when that fails, falls back to
+InitializeAsPartiallyReservedSandbox(), halving the reservation down
+to kSandboxMinimumReservationSize (8 GB), with the sandbox’s own size
+(and so its pointer mask) unchanged. WebKit’s Gigacage::ensureGigacage()
+gives up on the cage when its tryVMAllocate() fails in builds where
+GIGACAGE_ALLOCATION_CAN_FAIL, and crashes otherwise. Gecko doesn’t
+reserve one cage for all of its buffers: its IsHugeMemoryEnabled()
+turns off huge WebAssembly memories when the address space or the
+virtual memory limit is too small (gc::SystemAddressBits() below
+MinAddressBitsForHugeMemory, e.g.).
