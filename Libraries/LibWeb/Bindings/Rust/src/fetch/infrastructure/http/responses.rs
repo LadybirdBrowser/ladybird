@@ -17,6 +17,7 @@ unsafe extern "C" {
     fn web_fetch_response_record_clone(response: *mut c_void) -> *mut c_void;
     fn web_fetch_response_record_create_network_error(message: usize) -> *mut c_void;
     fn web_fetch_response_record_set_unsafe_body(response: *mut c_void, bytes: *const ImmutableBytes);
+    fn web_fetch_immutable_bytes(immutable_bytes: &ImmutableBytes, out_bytes: *mut ak::Span<'_, u8>);
     fn web_fetch_response_record_is_network_error(response: *mut c_void) -> bool;
     fn web_fetch_response_record_unref(response: *mut c_void);
 }
@@ -26,12 +27,30 @@ pub struct ImmutableBytes {
     _opaque: [u8; 0],
 }
 
+impl ImmutableBytes {
+    pub(crate) fn as_slice(&self) -> &[u8] {
+        let mut bytes = ak::Span::new(&[]);
+        // SAFETY: LibWeb lends the bytes for as long as this is live.
+        unsafe { web_fetch_immutable_bytes(self, &raw mut bytes) };
+        bytes.as_slice()
+    }
+}
+
 /// Null, failure, or a byte sequence, which a fetch passes processResponseConsumeBody.
 #[derive(Clone, Copy)]
 pub(crate) enum BodyBytes<'a> {
     Null,
     Failure,
     ByteSequence(&'a ImmutableBytes),
+}
+
+impl<'a> BodyBytes<'a> {
+    pub(crate) fn byte_sequence(self) -> Option<&'a [u8]> {
+        match self {
+            Self::ByteSequence(bytes) => Some(bytes.as_slice()),
+            Self::Null | Self::Failure => None,
+        }
+    }
 }
 
 /// A reference to a response, https://fetch.spec.whatwg.org/#concept-response

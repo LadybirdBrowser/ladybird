@@ -14,6 +14,7 @@
 #include <LibGC/Ptr.h>
 #include <LibRequests/RequestTransferLease.h>
 #include <LibWeb/Export.h>
+#include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/Scripting/FetchClient.h>
 
@@ -33,6 +34,9 @@ WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettings
 // Fetch, started by script, whose realm the steps create the response's body streams in. It may be that of another
 // world than the main one, which the settings object of its principal realm does not tell apart.
 WEB_API GC::Ref<Infrastructure::FetchController> fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Infrastructure::FetchAlgorithms const&, GC::Ref<GC::Function<GC::Ref<Streams::ReadableStream>()>> create_body_stream_steps);
+using ProcessResponseConsumeBodyFunction = GC::Function<Infrastructure::FetchAlgorithms::ProcessResponseConsumeBodyFunction::FunctionType>;
+// Runs the steps, the cell of a ProcessResponseConsumeBodySteps in Libraries/LibWeb/Bindings/Rust/src/fetch/fetching.rs.
+GC::Ref<ProcessResponseConsumeBodyFunction> create_process_response_consume_body(GC::Cell& steps);
 // The controller of the fetch the fetch params are for, on the agent that started the fetch, while the fetch runs.
 [[nodiscard]] WEB_API GC::Ref<Infrastructure::FetchController> fetch_controller_of(Infrastructure::FetchParams const&);
 void main_fetch(Infrastructure::FetchParams const&, ContentSecurityPolicy::ViolationReporter const&, Engine::KnownHSTSHostProvider&);

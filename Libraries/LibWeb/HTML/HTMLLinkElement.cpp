@@ -58,11 +58,7 @@ void web_html_link_element_fetch_and_process_the_linked_preconnect_resource(HTML
 void web_html_link_element_fetch_and_process_the_linked_preload_resource(HTMLLinkElement&);
 void web_html_link_element_fetch_and_process_the_linked_modulepreload_resource(HTMLLinkElement&, u8 destination);
 void web_html_link_element_fetch_and_process_the_linked_prefetch_resource(HTMLLinkElement&);
-void web_html_link_element_process_response_consume_body(GC::Cell& process_response_consume_body, Fetch::Infrastructure::ResponseView&, bool is_failure, Core::ImmutableBytes const* body_bytes);
 void web_html_process_link_headers(DOM::Document&, HTTP::HeaderList* response_header_list, URL::FFI::RustUrl const& response_url, u8 phase);
-
-// Called by Bindings/Rust/src/html/html_link_element.rs.
-Fetch::Infrastructure::FetchController* web_html_link_element_fetch(EnvironmentSettingsObject&, Fetch::Infrastructure::Request&, GC::Cell& process_response_consume_body);
 }
 
 static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16FlyString const& event_name)
@@ -377,16 +373,6 @@ bool HTMLLinkElement::stylesheet_linked_resource_fetch_setup_steps(Fetch::Infras
 
     // 5. Return true.
     return true;
-}
-
-Fetch::Infrastructure::FetchController* web_html_link_element_fetch(EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::Request& request, GC::Cell& process_response_consume_body)
-{
-    Fetch::Infrastructure::FetchAlgorithms::Input fetch_algorithms_input { Fetch::Engine::BodyIntent::ConsumeForCallback };
-    fetch_algorithms_input.process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { process_response_consume_body }), [](GC::Ref<GC::Cell>& steps, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes body_bytes) {
-        auto is_failure = body_bytes.has<Fetch::Infrastructure::FetchAlgorithms::ConsumeBodyFailureTag>();
-        web_html_link_element_process_response_consume_body(steps, response, is_failure, body_bytes.get_pointer<Core::ImmutableBytes>());
-    });
-    return Fetch::Fetching::fetch(settings_object, request, Fetch::Infrastructure::FetchAlgorithms::create(move(fetch_algorithms_input))).ptr();
 }
 
 void web_html_link_element_set_fetch_controller(HTMLLinkElement& link, Fetch::Infrastructure::FetchController* controller)
