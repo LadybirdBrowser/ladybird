@@ -12,7 +12,6 @@ const describe = callback => {
 const { isKnownSuffix, getKnownSuffix, getDomain } = browser.publicSuffix;
 
 report(`chrome.publicSuffix: ${typeof chrome.publicSuffix.getDomain}`);
-report(`browser.dns: ${typeof browser.dns}, chrome.dns: ${typeof chrome.dns}`);
 report(`browser.declarativeNetRequest: ${typeof browser.declarativeNetRequest}`);
 for (const hostname of ["com", "COM", "co.uk", "foo.co.uk", "github.io", "foo.github.io", "localhost", "192.168.2.1"])
     report(`isKnownSuffix(${hostname}): ${describe(() => isKnownSuffix(hostname))}`);

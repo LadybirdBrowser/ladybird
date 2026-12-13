@@ -2008,6 +2008,13 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
+    // NB: The browser looks up names for extensions in the session that is not private, which is to learn nothing of
+    //     what a private session does.
+    if (client().is_private() == IsPrivate::Yes && namespace_name == "dns"sv) {
+        async_deliver_extension_api_response(document_id, {}, request_id, "dns is not available in private browsing"_string, {});
+        return;
+    }
+
     // NB: Extensions keep nothing from private sessions, and the scripts that a page registers would outlive it or go
     //     into the documents of sessions that are not private, so a page in a private session registers none.
     if (client().is_private() == IsPrivate::Yes
@@ -2093,6 +2100,26 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
         reload_extension_soon(*extension);
         break;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
+    case ExtensionAPIAnswer::Kind::ResolveHost: {
+        // NB: The lookup goes through the resolver that the requests of the session use, so that the DNS settings of
+        //     the browser apply to it. A lookup that cannot start is one that found nothing.
+        auto on_resolved = [page = NonnullRefPtr { *this }, extension = extension.release_nonnull(), document_id, request_id, arguments_json = move(arguments_json)](Vector<ByteString> addresses) {
+            auto record = extension->dns_record(arguments_json, addresses);
+            if (!page->is_open())
+                return;
+            if (record.kind == ExtensionAPIAnswer::Kind::Result)
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, move(record.value));
+            else
+                page->async_deliver_extension_api_response(document_id, {}, request_id, move(record.value), {});
+        };
+        auto instance = Application::request_server_manager().browser_instance(Application::default_session());
+        if (instance.is_error() || !instance.value()->ui_client().is_open())
+            on_resolved({});
+        else
+            instance.value()->ui_client().resolve_host(answer.value.to_byte_string(), move(on_resolved));
+        break;
+    }
     }
 }
 
@@ -2159,7 +2186,8 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         ExtensionPorts::disconnect(*extension, { this, document_id, extension_uuid }, request_id, answer.port_id);
         break;
     case ExtensionAPIAnswer::Kind::Reload:
-        respond("runtime.reload() is not available to content scripts"_string, {});
+    case ExtensionAPIAnswer::Kind::ResolveHost:
+        respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});
         break;
     }
 }

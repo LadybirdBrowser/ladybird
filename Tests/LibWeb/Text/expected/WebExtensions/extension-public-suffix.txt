@@ -1,5 +1,4 @@
 chrome.publicSuffix: function
-browser.dns: undefined, chrome.dns: undefined
 browser.declarativeNetRequest: undefined
 isKnownSuffix(com): true
 isKnownSuffix(COM): true

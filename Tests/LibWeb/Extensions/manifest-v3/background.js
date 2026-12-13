@@ -8,6 +8,12 @@ browser.runtime.onMessage.addListener(message => {
         popupRan = true;
         return Promise.resolve();
     }
+    // NB: The extension has no dns permission, and so no dns API.
     if (message === "background")
-        return Promise.resolve({ importedValue, hasImportMeta: typeof import.meta.url === "string", popupRan });
+        return Promise.resolve({
+            importedValue,
+            hasImportMeta: typeof import.meta.url === "string",
+            popupRan,
+            dns: typeof browser.dns,
+        });
 });

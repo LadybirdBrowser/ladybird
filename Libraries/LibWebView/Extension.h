@@ -75,6 +75,8 @@ struct ExtensionAPIAnswer {
         DisconnectPort,
         // runtime.reload()
         Reload,
+        // dns.resolve(): the browser looks up the hostname in the value, and the call resolves with dns_record().
+        ResolveHost,
     };
     Kind kind;
     String value;
@@ -320,6 +322,9 @@ public:
     };
     // Runs the function of the namespace that a document of the extension called, with its arguments as a JSON array.
     ExtensionAPIAnswer handle_api_request(Web::HTML::CrossProcessId document_id, APIRequester, StringView namespace_name, StringView function_name, StringView arguments_json) const;
+    // Ends the lookup of a call of dns.resolve() with the arguments, and gives its result for the addresses that were
+    // found, or its error. Each ResolveHost answer is followed by one call of this.
+    ExtensionAPIAnswer dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses) const;
     // Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
     bool storage_area_is_open_to_content_scripts(StringView area_name) const;
 
