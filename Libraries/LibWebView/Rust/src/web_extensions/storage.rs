@@ -454,6 +454,12 @@ impl Area {
                 }
                 Ok(Outcome::Result(Value::Object(result).to_string()))
             }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/getKeys
+            "getKeys" => {
+                argument(0)?;
+                let keys: Vec<&String> = self.items()?.values.keys().collect();
+                Ok(Outcome::Result(json!(keys).to_string()))
+            }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/storage/StorageArea/getBytesInUse
             "getBytesInUse" => {
                 let keys = argument(1)?;
@@ -844,6 +850,10 @@ mod tests {
             r#"{"a":1,"x":6}"#
         );
         assert_eq!(get(&mut storage, local, r#"["a","x"],{}"#), r#"{"a":1}"#);
+        assert_eq!(
+            call(&mut storage, local, "getKeys", "[]"),
+            Ok(Outcome::Result(r#"["a","b"]"#.to_owned()))
+        );
         assert_eq!(
             call(&mut storage, local, "getBytesInUse", r#"[["a","a"]]"#),
             Ok(Outcome::Result("2".to_owned()))

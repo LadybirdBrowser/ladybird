@@ -258,7 +258,9 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             "storage.local" | "storage.sync" | "storage.session",
             "get" | "getBytesInUse" | "set" | "remove" | "clear",
         ) => Some(MAX_ARGUMENTS_LENGTH),
-        ("storage.local" | "storage.sync" | "storage.session", "setAccessLevel") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("storage.local" | "storage.sync" | "storage.session", "getKeys" | "setAccessLevel") => {
+            Some(SMALL_ARGUMENTS_LENGTH)
+        }
         // NB: The filter of a listener may have many URL patterns.
         ("webRequest", "addListener") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("webRequest", "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
