@@ -292,8 +292,11 @@ enum class TheEndQuery : u8 {
 };
 
 enum class TheEndOperation : u8 {
-    UpdateReadinessToInteractive,
-    UpdateReadinessToComplete,
+    UpdateRenderingForReadiness,
+    SetDOMInteractiveTimeIfZero,
+    SetDOMCompleteTimeIfZero,
+    ReportFinishedLoading,
+    NotifyOfReadiness,
     DiscardSpeculativePreloads,
     UpdateLayoutIfContainerIsRendered,
     ScrollToTheFragment,
@@ -423,11 +426,22 @@ static void invoke_webdriver_bidi_navigation_event(DOM::Document& document, Stri
 void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
 {
     switch (operation) {
-    case TheEndOperation::UpdateReadinessToInteractive:
-        document.update_readiness(DocumentReadyState::Interactive);
+    case TheEndOperation::UpdateRenderingForReadiness:
+        document.update_rendering_for_readiness();
         return;
-    case TheEndOperation::UpdateReadinessToComplete:
-        document.update_readiness(DocumentReadyState::Complete);
+    case TheEndOperation::SetDOMInteractiveTimeIfZero:
+        if (document.load_timing_info().dom_interactive_time == 0)
+            document.load_timing_info().dom_interactive_time = current_high_resolution_time_of(document);
+        return;
+    case TheEndOperation::SetDOMCompleteTimeIfZero:
+        if (document.load_timing_info().dom_complete_time == 0)
+            document.load_timing_info().dom_complete_time = current_high_resolution_time_of(document);
+        return;
+    case TheEndOperation::ReportFinishedLoading:
+        document.report_finished_loading();
+        return;
+    case TheEndOperation::NotifyOfReadiness:
+        document.notify_of_readiness();
         return;
     case TheEndOperation::DiscardSpeculativePreloads:
         discard_speculative_preloads(document);

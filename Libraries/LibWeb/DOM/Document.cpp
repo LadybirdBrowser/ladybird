@@ -4698,58 +4698,33 @@ void Document::release_service_worker_jobs_waiting_for_dom_content_loaded()
         page().client().page_did_dispatch_dom_content_loaded_for_service_worker_jobs(HTML::relevant_settings_object(*this).id);
 }
 
-// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
-void Document::update_readiness(HTML::DocumentReadyState readiness_value)
+void Document::update_rendering_for_readiness()
 {
-    // 1. If document's current document readiness equals readinessValue, then return.
-    if (readiness() == readiness_value)
-        return;
+    set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness() != HTML::DocumentReadyState::Complete);
 
-    // 2. Set document's current document readiness to readinessValue.
-    m_document_core.readiness = static_cast<RustFFI::DocumentReadyState>(readiness_value);
-    set_rendering_pending(*this, RenderingPendingReason::DocumentLoads, readiness_value != HTML::DocumentReadyState::Complete);
-
-    if (readiness_value != HTML::DocumentReadyState::Loading) {
+    if (readiness() != HTML::DocumentReadyState::Loading) {
         set_rendering_pending(*this, RenderingPendingReason::NeedsRenderingUpdate, 1);
         page().client().request_frame_for(*this);
     }
+}
 
-    // 3. If document is associated with an HTML parser, then:
-    if (m_parser) {
-        // 1. Let now be the current high resolution time given document's relevant global object.
-        auto now = HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this));
-
-        // 2. If readinessValue is "complete", and document's load timing info's DOM complete time is 0,
-        //    then set document's load timing info's DOM complete time to now.
-        if (readiness_value == HTML::DocumentReadyState::Complete && m_load_timing_info.dom_complete_time == 0) {
-            m_load_timing_info.dom_complete_time = now;
+void Document::report_finished_loading()
+{
+    auto navigable = this->navigable();
+    if (navigable)
+        navigable->restore_pending_persisted_state_for_completed_document(*this);
+    if (navigable && navigable->is_traversable()) {
+        if (!is_decoded_svg()) {
+            HTML::HTMLLinkElement::load_fallback_favicon_if_needed(*this);
+            navigable->page().client().page_did_finish_loading(navigable->id(), id());
         }
-        // 3. Otherwise, if readinessValue is "interactive", and document's load timing info's DOM interactive time is 0,
-        //    then set document's load timing info's DOM interactive time to now.
-        else if (readiness_value == HTML::DocumentReadyState::Interactive && m_load_timing_info.dom_interactive_time == 0) {
-            m_load_timing_info.dom_interactive_time = now;
-        }
+    } else {
+        m_needs_to_call_page_did_load = true;
     }
+}
 
-    // 4. Fire an event named readystatechange at document.
-    dispatch_event(Event::create(
-        HTML::EventNames::readystatechange,
-        HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this))));
-
-    if (readiness_value == HTML::DocumentReadyState::Complete) {
-        auto navigable = this->navigable();
-        if (navigable)
-            navigable->restore_pending_persisted_state_for_completed_document(*this);
-        if (navigable && navigable->is_traversable()) {
-            if (!is_decoded_svg()) {
-                HTML::HTMLLinkElement::load_fallback_favicon_if_needed(*this);
-                navigable->page().client().page_did_finish_loading(navigable->id(), id());
-            }
-        } else {
-            m_needs_to_call_page_did_load = true;
-        }
-    }
-
+void Document::notify_of_readiness()
+{
     notify_each_document_observer([&](auto const& document_observer) {
         return document_observer.document_readiness_observer();
     },
@@ -6277,8 +6252,8 @@ void Document::abort()
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
         m_navigation_parser_was_aborted = true;
         m_deferred_parser_start = nullptr;
-        update_readiness(HTML::DocumentReadyState::Interactive);
-        update_readiness(HTML::DocumentReadyState::Complete);
+        HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Interactive);
+        HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Complete);
         release_service_worker_jobs_waiting_for_dom_content_loaded();
     }
 
@@ -10780,7 +10755,6 @@ void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
 void web_dom_document_create_script_created_parser(Document*);
-void web_dom_document_update_readiness_to_loading(Document*);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
@@ -10907,11 +10881,6 @@ void web_dom_document_set_page_showing(Document* document, bool value)
 void web_dom_document_create_script_created_parser(Document* document)
 {
     document->create_script_created_parser();
-}
-
-void web_dom_document_update_readiness_to_loading(Document* document)
-{
-    document->update_readiness(HTML::DocumentReadyState::Loading);
 }
 
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)

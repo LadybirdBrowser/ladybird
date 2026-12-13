@@ -790,6 +790,11 @@ impl DocumentCore {
         self.readiness.get()
     }
 
+    /// Sets only the value, see update_the_current_document_readiness().
+    pub(crate) fn set_readiness(&self, readiness: DocumentReadyState) {
+        self.readiness.set(readiness);
+    }
+
     /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#throw-on-dynamic-markup-insertion-counter
     #[inline(always)]
     pub(crate) fn throw_on_dynamic_markup_insertion_counter(&self) -> u32 {

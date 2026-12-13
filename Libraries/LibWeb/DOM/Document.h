@@ -851,7 +851,10 @@ public:
     bool has_service_worker_jobs_waiting_for_dom_content_loaded() const { return m_has_service_worker_jobs_waiting_for_dom_content_loaded; }
     void set_has_service_worker_jobs_waiting_for_dom_content_loaded() { m_has_service_worker_jobs_waiting_for_dom_content_loaded = true; }
     void release_service_worker_jobs_waiting_for_dom_content_loaded();
-    void update_readiness(HTML::DocumentReadyState);
+
+    void update_rendering_for_readiness();
+    void report_finished_loading();
+    void notify_of_readiness();
 
     Utf16String last_modified() const;
 

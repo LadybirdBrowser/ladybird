@@ -2101,6 +2101,16 @@ pub fn document_cancel_parser_completion_for_open(_cx: impl OnMainThread, this: 
     the_end::discard_speculative_preloads(this);
 }
 
+/// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
+#[inline(always)]
+pub fn document_update_the_current_document_readiness(
+    _cx: impl OnMainThread,
+    this: &NodeCell,
+    readiness: DocumentReadyState,
+) {
+    the_end::update_the_current_document_readiness(this, readiness);
+}
+
 /// Discards the scripts that the parser of `this`, a document, left to execute, as document.open() replaces the parser.
 #[inline(always)]
 pub fn document_discard_pending_scripts_for_open(cx: impl OnMainThread, this: &NodeCell) {

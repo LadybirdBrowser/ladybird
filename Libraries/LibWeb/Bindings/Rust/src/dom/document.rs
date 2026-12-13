@@ -914,7 +914,6 @@ unsafe extern "C" {
     fn web_dom_document_reset_load_completion_for_open(document: *mut c_void);
     fn web_dom_document_set_page_showing(document: *mut c_void, value: bool);
     fn web_dom_document_create_script_created_parser(document: *mut c_void);
-    fn web_dom_document_update_readiness_to_loading(document: *mut c_void);
     fn web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(document: *mut c_void);
     fn web_html_navigable_inform_the_navigation_api_about_aborting_navigation(navigable: *mut c_void);
     fn web_html_navigable_ongoing_navigation_is_navigation_id(navigable: *mut c_void) -> bool;
@@ -1681,8 +1680,7 @@ fn document_open_steps(document: &DomNode, cx: &BrandedCallContext<'_>) -> WebId
     // 19. Update the current document readiness of document to "loading".
     // NOTE: This causes a readystatechange event to fire, but the event is actually unobservable to author code,
     //       because of the previous step which erased all event listeners and handlers that could observe it.
-    // SAFETY: The node is a live document, and the bindings run on the main thread.
-    unsafe { web_dom_document_update_readiness_to_loading(document_pointer) };
+    dom_bindings::document_update_the_current_document_readiness(cx, document.cell(), DocumentReadyState::Loading);
 
     // INTEROP: The HTML Standard leaves the during-loading navigation ID for WebDriver BiDi null for the contents that
     //          document.open() loads. Other engines report the load of the contents as a navigation of its own.
