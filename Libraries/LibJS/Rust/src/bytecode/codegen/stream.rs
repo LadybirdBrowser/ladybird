@@ -3262,14 +3262,7 @@ impl Generator<'_> {
             }
             ValKind::MemberTarget => {
                 let key = self.intern_property_key(Name(target.name));
-                let cache = self.next_property_lookup_cache();
-                self.put(op::PutById {
-                    base: target.a,
-                    property: key,
-                    src: value,
-                    cache,
-                    kind: libjs_abi::PutKind::Normal as u8,
-                });
+                emit_put_by_id(self, target.a, key, value, libjs_abi::PutKind::Normal);
             }
             ValKind::IndexTarget => {
                 emit_put_by_value(self, target.a, target.b, value, libjs_abi::PutKind::Normal);
@@ -3688,14 +3681,7 @@ impl Generator<'_> {
                 property_slot: slot,
             });
         } else {
-            let cache = self.next_property_lookup_cache();
-            self.put(op::PutById {
-                base: dst,
-                property: key,
-                src: value,
-                cache,
-                kind: libjs_abi::PutKind::Own as u8,
-            });
+            emit_put_by_id(self, dst, key, value, libjs_abi::PutKind::Own);
         }
         self.release_temporaries_from(dst.index() + 1);
     }
@@ -3710,14 +3696,7 @@ impl Generator<'_> {
     pub(super) fn object_put_by_id(&mut self, key: PropertyKeyTableIndex, kind: libjs_abi::PutKind) {
         let (value, _) = self.pop_operand();
         let object = self.context.stream.values.last().expect("an object is being built").a;
-        let cache = self.next_property_lookup_cache();
-        self.put(op::PutById {
-            base: object,
-            property: key,
-            src: value,
-            cache,
-            kind: kind as u8,
-        });
+        emit_put_by_id(self, object, key, value, kind);
         self.release_temporaries_from(object.index() + 1);
     }
 
