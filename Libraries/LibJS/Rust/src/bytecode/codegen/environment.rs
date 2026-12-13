@@ -8,8 +8,6 @@
 
 use std::sync::Arc;
 use std::sync::OnceLock;
-use std::sync::atomic::AtomicBool;
-use std::sync::atomic::Ordering;
 
 use ak::Utf16FlyString;
 
@@ -20,15 +18,13 @@ use crate::u32_from_usize;
 
 use super::context::Generator;
 
-/// What a function closes over of an environment, as of the moment that the function came up.
+/// What the functions in an environment close over of it.
 pub struct EnclosingEnvironmentScope {
-    /// All bindings that the environment ends up with, for all that close over it, whenever that is.
-    bindings: Arc<OnceLock<HashMap<ak::Utf16FlyString, u32>>>,
-    /// The bindings of lower indices are the ones that existed at that moment.
-    binding_count: u32,
+    /// All bindings that the environment ends up with, once the code that creates them ends.
+    bindings: OnceLock<HashMap<ak::Utf16FlyString, u32>>,
     imports: HashMap<ak::Utf16FlyString, u32>,
     kind: EnvironmentCoordinateScopeKind,
-    stops_unresolved_lookups: AtomicBool,
+    stops_unresolved_lookups: bool,
     parent: Option<Arc<EnclosingEnvironmentScope>>,
 }
 
@@ -46,13 +42,11 @@ impl EnclosingEnvironmentScope {
             }
             indices
         }
-        let bindings = index_names(binding_names);
         Arc::new(Self {
-            binding_count: u32_from_usize(bindings.len()),
-            bindings: Arc::new(OnceLock::from(bindings)),
+            bindings: OnceLock::from(index_names(binding_names)),
             imports: index_names(import_names),
             kind: EnvironmentCoordinateScopeKind::Static,
-            stops_unresolved_lookups: AtomicBool::new(false),
+            stops_unresolved_lookups: false,
             parent: None,
         })
     }
@@ -87,7 +81,6 @@ pub(super) enum ScopeLookup {
 pub(super) fn look_up_in_scope(
     name: &ak::Utf16FlyString,
     bindings: &HashMap<ak::Utf16FlyString, u32>,
-    binding_count: u32,
     kind: EnvironmentCoordinateScopeKind,
     stops_unresolved_lookups: bool,
 ) -> ScopeLookup {
@@ -96,9 +89,7 @@ pub(super) fn look_up_in_scope(
     if kind == EnvironmentCoordinateScopeKind::Dynamic {
         return ScopeLookup::Unresolvable;
     }
-    if let Some(&index) = bindings.get(name)
-        && index < binding_count
-    {
+    if let Some(&index) = bindings.get(name) {
         return ScopeLookup::Found(index);
     }
     if stops_unresolved_lookups {
@@ -125,15 +116,15 @@ pub(super) struct EnvironmentCoordinateScope {
     next_binding_index: u32,
     kind: EnvironmentCoordinateScopeKind,
     stops_unresolved_lookups: bool,
+    /// What gets the bindings once they are all known, if anything closes over the scope.
     captured_scope: Option<Arc<EnclosingEnvironmentScope>>,
-    /// Where the bindings go once they are all known, if anything closes over the scope.
-    final_bindings: Option<Arc<OnceLock<HashMap<Utf16FlyString, u32>>>>,
 }
 
 impl Drop for EnvironmentCoordinateScope {
     fn drop(&mut self) {
-        if let Some(final_bindings) = &self.final_bindings {
-            final_bindings
+        if let Some(captured_scope) = &self.captured_scope {
+            captured_scope
+                .bindings
                 .set(std::mem::take(&mut self.bindings))
                 .expect("a scope ends once");
         }
@@ -214,26 +205,22 @@ impl Generator<'_> {
                 kind,
                 stops_unresolved_lookups: false,
                 captured_scope: None,
-                final_bindings: None,
             });
     }
 
     pub(super) fn capture_environment_coordinate_scopes(&mut self) -> Option<Arc<EnclosingEnvironmentScope>> {
         let mut parent = self.enclosing_environment_scope.clone();
-        let mut parent_was_captured_again = false;
         for scope in &mut self.context.environment_coordinate_scope_stack {
-            if parent_was_captured_again || scope.captured_scope.is_none() {
-                scope.captured_scope = Some(Arc::new(EnclosingEnvironmentScope {
-                    bindings: scope.final_bindings.get_or_insert_default().clone(),
-                    binding_count: scope.next_binding_index,
+            let captured_scope = scope.captured_scope.get_or_insert_with(|| {
+                Arc::new(EnclosingEnvironmentScope {
+                    bindings: OnceLock::new(),
                     imports: HashMap::default(),
                     kind: scope.kind,
-                    stops_unresolved_lookups: AtomicBool::new(scope.stops_unresolved_lookups),
-                    parent,
-                }));
-                parent_was_captured_again = true;
-            }
-            parent = scope.captured_scope.clone();
+                    stops_unresolved_lookups: scope.stops_unresolved_lookups,
+                    parent: parent.take(),
+                })
+            });
+            parent = Some(captured_scope.clone());
         }
         parent
     }
@@ -298,9 +285,6 @@ impl Generator<'_> {
         debug_assert!(!scope.bindings.contains_key(&name));
         scope.bindings.insert(name, scope.next_binding_index);
         scope.next_binding_index += 1;
-        if let Some(captured_scope) = scope.captured_scope.take() {
-            captured_scope.stops_unresolved_lookups.store(true, Ordering::Relaxed);
-        }
     }
 
     fn environment_coordinate_for_from_scope_index(
@@ -325,13 +309,7 @@ impl Generator<'_> {
         };
         let mut hops = 0;
         for scope in local_scopes.iter().rev() {
-            match look_up_in_scope(
-                name,
-                &scope.bindings,
-                scope.next_binding_index,
-                scope.kind,
-                scope.stops_unresolved_lookups,
-            ) {
+            match look_up_in_scope(name, &scope.bindings, scope.kind, scope.stops_unresolved_lookups) {
                 ScopeLookup::Found(index) => {
                     return Some(BindingLocation::Environment(EnvironmentCoordinate { hops, index }));
                 }
@@ -341,18 +319,11 @@ impl Generator<'_> {
         }
         let mut enclosing_scope = self.enclosing_environment_scope.as_deref();
         while let Some(scope) = enclosing_scope {
-            let stops_unresolved_lookups = scope.stops_unresolved_lookups.load(Ordering::Relaxed);
             let bindings = scope
                 .bindings
                 .get()
                 .expect("the code around a function ended before it");
-            match look_up_in_scope(
-                name,
-                bindings,
-                scope.binding_count,
-                scope.kind,
-                stops_unresolved_lookups,
-            ) {
+            match look_up_in_scope(name, bindings, scope.kind, scope.stops_unresolved_lookups) {
                 ScopeLookup::Found(index) => {
                     return Some(BindingLocation::Environment(EnvironmentCoordinate { hops, index }));
                 }

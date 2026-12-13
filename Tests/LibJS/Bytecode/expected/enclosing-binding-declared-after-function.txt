@@ -97,13 +97,13 @@ block0:
   [   a] Return value:reg5
 
 
-$3f4db878 enclosing-binding-declared-after-function.js:6:49
+$8f79f789 enclosing-binding-declared-after-function.js:6:49
   Registers: 7
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] DynamicGetInitializedBinding value_feedback:0, dst:reg5, `a`
-  [   9] GetBinding value_feedback:1, dst:reg6, `item`
-  [  12] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
-  [  18] Return value:reg5
+  [   1] GetInitializedBinding value_feedback:0, dst:reg5, `a`
+  [   a] GetBinding value_feedback:1, dst:reg6, `item`
+  [  13] Add arith_feedback:0, dst:reg5, lhs:reg5, rhs:reg6
+  [  19] Return value:reg5
