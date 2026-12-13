@@ -420,6 +420,11 @@ pub fn get_with_property_lookup_cache(
     cache: &PropertyLookupCache,
     cache_key: u64,
 ) -> ThrowCompletionOr<Value> {
+    // A proxy always runs [[Get]] and never supplies metadata for the caller's cache, even when it
+    // forwards to its target. Avoid probing that cache and collecting prototype information on each read.
+    if base_obj.is_proxy_object() {
+        return base_obj.internal_get(vm, property_name, this_value, None, PropertyLookupPhase::OwnProperty);
+    }
     if let Some(value) = cached_property_slot(base_obj, cache, cache_key) {
         return get_cached_property_value(vm, value, this_value);
     }
