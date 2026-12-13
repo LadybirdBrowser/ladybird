@@ -1105,6 +1105,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let instructions = self.function.cfg.blocks[block_index].instructions.clone();
         let block = &self.graph.blocks[self.block.index()];
         let is_merge = block.predecessors.len() > 1 || block.is_loop_header;
+        let mut compile_without_feedback = false;
         for instruction_index in instructions.clone() {
             self.function.instruction_index = instruction_index;
             self.function.pc = self.function.instructions[instruction_index].pc;
@@ -1116,6 +1117,26 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             if self.function.skipped_instructions > 0 {
                 self.function.skipped_instructions -= 1;
                 continue;
+            }
+            // NB: Once an exit told us that this path does run, build the rest of the block too. Otherwise
+            //     the next instruction without feedback would just exit again one instruction later. Start
+            //     checking again at each successor, which the same execution need not have reached.
+            if !compile_without_feedback
+                && !self.instruction_has_run(self.function.pc)
+                && !self.is_builtin_counter_update(&self.function.instructions[instruction_index].instruction)
+            {
+                if self.may_speculate(ExitKind::NoFeedback) {
+                    let frame_state = self.eager_frame_state();
+                    let exit = self.set_control(
+                        Op::Exit {
+                            kind: ExitKind::NoFeedback,
+                        },
+                        &[],
+                    );
+                    self.graph.nodes[exit.index()].frame_state = Some(frame_state);
+                    return Ok(());
+                }
+                compile_without_feedback = true;
             }
             let first_node = self.graph.nodes.len();
             if let Flow::Ended = self.build_instruction()? {
@@ -1519,23 +1540,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     fn build_instruction(&mut self) -> Result<Flow, CompileFailure> {
         let instructions = self.function.instructions;
         let instruction = &instructions[self.function.instruction_index].instruction;
-        // A short-circuiting builtin like Array.prototype.every may have returned from the first
-        // iteration on every call so far. Still build the loop counter update with int32 checks.
-        if !self.instruction_has_run(self.function.pc)
-            && !self.is_builtin_counter_update(instruction)
-            && self.may_speculate(ExitKind::NoFeedback)
-        {
-            let frame_state = self.eager_frame_state();
-            let exit = self.set_control(
-                Op::Exit {
-                    kind: ExitKind::NoFeedback,
-                },
-                &[],
-            );
-            self.graph.nodes[exit.index()].frame_state = Some(frame_state);
-            return Ok(Flow::Ended);
-        }
-
         if osr::is_loop_back_edge(instruction.opcode()) {
             self.emit_checked(Op::CheckInterrupt, &[], None);
         }
