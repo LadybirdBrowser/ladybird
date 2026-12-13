@@ -167,8 +167,8 @@ pub(crate) fn compute_transform_against(
 
     let scale = pixel_ratio as f32;
     let device_origin = FloatPoint {
-        x: used.origin.x.to_float() * scale,
-        y: used.origin.y.to_float() * scale,
+        x: used.origin.x * scale,
+        y: used.origin.y * scale,
     };
     let matrix = scale_matrix_for_device_pixels(used.matrix, scale);
     let is_invertible = matrix.is_invertible();
