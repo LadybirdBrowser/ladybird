@@ -1,0 +1,4 @@
+click at 400,40: true
+click at 120,120: true
+click at 400,340: true
+click at 100,200: false
