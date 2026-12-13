@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/BinarySearch.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Animations/RecordHandles.h>
@@ -310,8 +311,9 @@ void EffectRef::update_computed_properties(AnimationUpdateContext& context) cons
     // NB: Only a pseudo-element can skip it. What an element animates reaches the SVG paint servers below it, which
     //     keep their style under display: none.
     DOM::AbstractElement abstract_element { *target, pseudo_element_type() };
+    auto facts = keyframe_set() ? RustFFI::animations_keyframe_set_facts(keyframe_set()) : RustFFI::FfiKeyframeSetFacts {};
     if (abstract_element.pseudo_element().has_value()
-        && !target_properties().contains(CSS::PropertyID::Display)
+        && !binary_search(ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }, to_underlying(CSS::PropertyID::Display))
         && is_in_display_none_subtree_ignoring_animations(abstract_element))
         return;
 
@@ -756,8 +758,8 @@ extern "C" WEB_API CommitStylesResult web_animation_commit_styles(RustFFI::Anima
             targeted_properties.set(CSS::PropertyNameAndID::from_id(physical_property));
         };
         RustFFI::FfiKeyframeSetFacts facts {};
-        if (auto keyframe_set = effect->keyframe_set())
-            facts = keyframe_set.facts();
+        if (auto const* keyframe_set = effect->keyframe_set())
+            facts = RustFFI::animations_keyframe_set_facts(keyframe_set);
         for (auto raw_property : ReadonlySpan<u16> { facts.target_properties, facts.target_property_count }) {
             auto property = static_cast<CSS::PropertyID>(raw_property);
             if (CSS::property_is_shorthand(property)) {
