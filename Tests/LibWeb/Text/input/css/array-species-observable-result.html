@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const method of ["concat", "slice", "splice"]) {
+            const shadow = document.createElement("div").attachShadow({ mode: "open" });
+            const values = [{}];
+            values.constructor = {
+                [Symbol.species]: function () {
+                    return shadow.adoptedStyleSheets;
+                },
+            };
+            try {
+                values[method](0);
+                println(`${method} accepted a non-stylesheet`);
+            } catch (error) {
+                println(`${method}: ${error.name}, length ${shadow.adoptedStyleSheets.length}`);
+            }
+        }
+    });
+</script>

@@ -1939,6 +1939,7 @@ fn can_use_holey_shift_fast_path(array: &Array) -> bool {
 fn fast_array_species_result(object: Gc<Object>) -> Option<Gc<Array>> {
     let array = object.downcast::<Array>()?;
     if array.is_proxy_target()
+        || array.may_interfere_with_indexed_property_access()
         || array.indexed_storage_kind() == IndexedStorageKind::Dictionary
         || !array.default_prototype_chain_intact()
         || !array.extensible()
