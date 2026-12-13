@@ -948,9 +948,9 @@ void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_
         CSS::StyleEngineFFI::style_engine_record_element_moved(moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
     } else if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
         if (auto* old_parent_element = as_if<Element>(old_parent); old_parent_element && old_parent_element->is_connected())
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(old_parent_element, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(old_parent_element, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
         if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element != &old_parent)
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(new_parent_element, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(new_parent_element, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
     }
     if (is_connected()) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
@@ -1473,7 +1473,7 @@ void Node::inserted()
             CSS::StyleEngineFFI::style_engine_record_node_connected(element);
         if (is<HTML::HTMLSlotElement>(*element) && document().has_element_with_auto_directionality()) {
             if (auto parent = element->parent_element())
-                CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent.ptr(), CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+                CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent.ptr(), CSS::StyleEngineFFI::ElementInputChange::TextUnder);
         }
     } else if (auto* shadow_root = as_if<ShadowRoot>(*this)) {
         // The root gave up its place in the style tree when it disconnected, and the insertion steps
@@ -1492,7 +1492,7 @@ void Node::inserted()
         // OPTIMIZATION: The call does nothing in a document that has never connected an element with auto
         //               directionality, which most are, so that is checked before the call.
         if (text && document().has_element_with_auto_directionality())
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
     }
 
     // Inertness, editability and the wheel handler state are all inherited, so a node that arrives somewhere new
@@ -1520,7 +1520,7 @@ void Node::removed_from(IsSubtreeRoot, Node* old_parent, Node& old_root)
         // NB: The node may have been adopted into another document during the removal, so the flag is read from the
         //     document of its old parent.
         if (auto* parent = as_if<Element>(old_parent); parent && parent->is_connected() && parent->document().has_element_with_auto_directionality())
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent, CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent, CSS::StyleEngineFFI::ElementInputChange::TextUnder);
     }
 
     set_is_connected(false);
@@ -2803,7 +2803,7 @@ public:
 
         if (steps & RustFFI::SLOT_CHANGE_INVALIDATE) {
             slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(&slot_element, CSS::StyleEngineFFI::LanguageInputChange::SlotAssignment);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(&slot_element, CSS::StyleEngineFFI::ElementInputChange::SlotAssignment);
         }
 
         // AD-HOC: The accessibility tree follows the flat tree, which a slot change can change with no DOM mutation (a

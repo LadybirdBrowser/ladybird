@@ -72,7 +72,7 @@ static void record_pseudo_classes_implied_by_attribute(DOM::Element& element, Ut
             record_element_state_changed(element, PseudoClass::PlaceholderShown, element.matches_placeholder_shown_pseudo_class());
             record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
             if (is<HTML::HTMLInputElement>(element))
-                StyleEngineFFI::style_engine_record_language_input_changed(&element, StyleEngineFFI::LanguageInputChange::Directionality);
+                StyleEngineFFI::style_engine_record_element_input_changed(&element, StyleEngineFFI::ElementInputChange::Directionality);
         }
     } else if (attribute_name == HTML::AttributeNames::readonly) {
         auto can_be_read_write = (is<HTML::HTMLInputElement>(element) && as<HTML::HTMLInputElement>(element).is_allowed_to_be_readonly())

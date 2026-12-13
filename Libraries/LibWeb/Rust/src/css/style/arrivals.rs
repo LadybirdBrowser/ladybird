@@ -25,6 +25,7 @@ use super::bridge::FfiStateFact;
 use super::engine_calls::with_engine;
 use super::host_atoms;
 use super::pipeline::projection::StructuralFlags;
+use super::{element_parts, language_inputs};
 use crate::dom::element_core::ELEMENT_EXTRA_IN_TOP_LAYER;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -36,6 +37,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_before;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::editing::document_editing::WeakNode;
+use crate::html::directionality::has_auto_directionality;
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 
@@ -948,6 +950,59 @@ pub unsafe extern "C" fn style_engine_record_element_emptiness(element: &NodeCel
     // SAFETY: Guaranteed by the caller.
     let (_main_thread, element) = unsafe { main_thread_and_node(element) };
     super::dom_inputs::record_element_emptiness(element, is_empty);
+}
+
+/// What changed of an element that the style engine publishes facts from.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum ElementInputChange {
+    /// The lang or xml:lang attribute of the element.
+    Language,
+    /// The dir attribute of the element.
+    DirAttribute,
+    /// Something that the element's own directionality resolves from, other than its dir attribute.
+    Directionality,
+    /// The text under the element, which an element with auto directionality above it resolves from.
+    TextUnder,
+    /// The nodes assigned to the element, a slot.
+    SlotAssignment,
+    /// The part attribute of the element.
+    Part,
+    /// The exportparts attribute of the element.
+    ExportParts,
+}
+
+/// Republishes the facts that `change` to `element` moves.
+///
+/// # Safety
+///
+/// As for [`style_engine_record_node_connected`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_input_changed(element: &NodeCell, change: ElementInputChange) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    let main_thread = &mut main_thread;
+    match change {
+        ElementInputChange::Language => language_inputs::invalidate_style_after_language_change(main_thread, element),
+        ElementInputChange::DirAttribute => {
+            if element.is_connected() && has_auto_directionality(main_thread, element) {
+                element.document_core().set_has_element_with_auto_directionality();
+            }
+            language_inputs::invalidate_style_after_directionality_change(main_thread, element);
+        }
+        ElementInputChange::Directionality => {
+            language_inputs::invalidate_style_after_directionality_change(main_thread, element);
+        }
+        ElementInputChange::TextUnder => {
+            language_inputs::invalidate_style_after_text_change_under(main_thread, element);
+        }
+        ElementInputChange::SlotAssignment => {
+            language_inputs::invalidate_style_after_slot_assignment_change(main_thread, element);
+        }
+        ElementInputChange::Part => element_parts::record_part_attribute_changed(main_thread, element),
+        ElementInputChange::ExportParts => element_parts::record_exportparts_changed(main_thread, element),
+    }
 }
 
 /// Records that `element` took the value `new_value` of the state `fact`.

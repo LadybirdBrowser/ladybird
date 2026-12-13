@@ -201,7 +201,7 @@ void CharacterData::did_replace_data(Utf16String const& old_data)
 
     if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
         if (auto parent = parent_element())
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent.ptr(), CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(parent.ptr(), CSS::StyleEngineFFI::ElementInputChange::TextUnder);
     }
 }
 
