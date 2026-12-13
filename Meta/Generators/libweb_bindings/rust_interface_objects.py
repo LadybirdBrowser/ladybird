@@ -716,6 +716,9 @@ pub(crate) fn iterator_prototype_definition(interface_name: u16) -> &'static Ite
 /// The value of Web::Bindings::InterfaceName of Window.
 pub(crate) const WINDOW_INTERFACE_NAME: u16 = {values["Window"]};
 
+/// The value of Web::Bindings::InterfaceName of CSSStyleSheet.
+pub(crate) const CSS_STYLE_SHEET_INTERFACE_NAME: u16 = {values["CSSStyleSheet"]};
+
 /// Sets up the global object of the realm, a wrapper of the global whose interface the value of
 /// Web::Bindings::InterfaceName names: the interfaces exposed on it, and the members of that interface.
 pub(crate) fn initialize_global_object(vm: &Vm, realm: Gc<Realm>, global: Gc<Object>, interface_name: u16) {{

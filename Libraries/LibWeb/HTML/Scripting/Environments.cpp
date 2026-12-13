@@ -53,6 +53,7 @@ void* web_html_incumbent_settings_object();
 void* web_html_entry_settings_object();
 void* web_html_current_settings_object();
 Bindings::HostDefined* web_html_host_defined_of_realm_execution_context(GC::Cell*);
+bool web_html_module_type_allowed(EnvironmentSettingsObject&, FlatPtr module_type);
 
 // NB: What the Rust bindings read of an environment settings object.
 extern size_t const web_html_environment_settings_object_realm_execution_context_offset;
@@ -300,43 +301,9 @@ bool is_scripting_disabled(EnvironmentSettingsObject const& settings)
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#module-type-allowed
-bool module_type_allowed(EnvironmentSettingsObject& settings, Utf16View module_type)
+bool module_type_allowed(EnvironmentSettingsObject& settings, Utf16String const& module_type)
 {
-    // 1. If moduleType is not "javascript-or-wasm", "css", "json", or "text", then return false.
-    if (module_type != "javascript-or-wasm"sv && module_type != "css"sv && module_type != "json"sv && module_type != "text"sv)
-        return false;
-
-    // 2. If moduleType is "css" and the CSSStyleSheet interface is not exposed in settings's realm, then return false.
-    if (module_type == "css"sv && !Bindings::is_exposed(Bindings::InterfaceName::CSSStyleSheet, settings))
-        return false;
-
-    // 3. Return true.
-    return true;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#add-module-to-resolved-module-set
-void add_module_to_resolved_module_set(EnvironmentSettingsObject& settings_object, Utf16View serialized_base_url, Utf16View normalized_specifier, Optional<URL::URL> const& as_url)
-{
-    // 1. Let global be settingsObject's global object.
-    auto& global = settings_object.global_object_impl();
-
-    // 2. If global does not implement Window, then return.
-    auto* window = as_if<Window>(global);
-    if (!window)
-        return;
-
-    // 3. Let record be a new specifier resolution record, with serialized base URL set to serializedBaseURL,
-    //    specifier set to normalizedSpecifier, and specifier as a URL set to asURL.
-    //
-    // NOTE: We set 'specifier as a URL set to asURL' as a bool to simplify logic when merging import maps.
-    SpecifierResolution resolution {
-        .serialized_base_url = Utf16String::from_utf16(serialized_base_url),
-        .specifier = Utf16String::from_utf16(normalized_specifier),
-        .specifier_is_null_or_url_like_that_is_special = !as_url.has_value() || as_url->is_special(),
-    };
-
-    // 4. Append record to global's resolved module set.
-    window->append_resolved_module(move(resolution));
+    return web_html_module_type_allowed(settings, module_type.raw_identity());
 }
 
 GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress address)

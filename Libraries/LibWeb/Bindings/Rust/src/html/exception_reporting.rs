@@ -26,7 +26,7 @@ use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::world::{StoredValue, with_call_context};
 use crate::dom::event::EventInit;
 use crate::html::error_event::{ErrorEvent, ErrorEventInit};
-use crate::html::module_loading::web_html_script_settings_object;
+use crate::html::fetching::settings_object_of_script;
 use crate::html::scripts::javascript_state_of;
 use crate::webdriver::bidi::error_reporting_steps;
 use crate::webidl::dom_exception::DOMExceptionFields;
@@ -451,8 +451,7 @@ pub(crate) fn report_the_exception(vm: &Vm, exception: Value, realm: Gc<Realm>) 
 /// Reports the exception for the global object of the settings object of the HTML::Script, with the script as the
 /// script that the error comes from.
 pub(crate) fn report_an_exception_for_script(vm: &Vm, script: NonNull<c_void>, exception: Value) {
-    // SAFETY: The script is live, and LibWeb returns its live settings object.
-    let settings = unsafe { CppEnvironmentSettingsObject::from_raw(web_html_script_settings_object(script.as_ptr())) };
+    let settings = settings_object_of_script(script);
     report_an_exception(
         vm,
         settings.global_object(),

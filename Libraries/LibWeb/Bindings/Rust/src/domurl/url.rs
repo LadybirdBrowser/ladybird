@@ -10,14 +10,15 @@ use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 
 use ak::Utf16String;
-use libjs_rust::api::{Trace, Vm};
+use libjs_rust::api::{Trace, Utf16View, Vm};
 use liburl_rust::origin::Origin;
 use liburl_rust::url::{ExcludeFragment, State};
-use liburl_rust::{BasicParseOptions, Url, basic_parse, basic_parse_with_state_override};
+use liburl_rust::{BasicParseOptions, RustUrl, Url, basic_parse, basic_parse_with_state_override};
 
 use super::url_input;
 use super::url_search_params::{URLSearchParams, parse_query};
 use crate::bindings::conversions::UsvString;
+use crate::bindings::environment_settings_object::on_url;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::{Exception, WebIdlResult};
@@ -35,6 +36,13 @@ unsafe extern "C" {
 
     /// Runs the revokeObjectURL(url) steps for the URL, a raw AK::Utf16String that the call borrows.
     fn web_url_revoke_object_url(url: usize);
+
+    /// Resolves the blob URL, and calls `on_url` with it and its blob URL entry.
+    fn web_url_resolve_a_blob_url(
+        url: *const RustUrl,
+        resolved_url: *mut c_void,
+        on_url: unsafe extern "C" fn(*mut c_void, *const RustUrl),
+    );
 }
 
 /// The union (Blob or MediaSource) of DOMURL/URL.idl, whose members the bindings convert.
@@ -57,6 +65,31 @@ pub(crate) struct URL {
 }
 
 impl Wrappable for URL {}
+
+/// https://url.spec.whatwg.org/#concept-url-parser
+pub(crate) fn parse_url(input: Utf16View<'_>, base: Option<&Url>) -> Option<Url> {
+    // 1. Let url be the result of running the basic URL parser on input with base and encoding.
+    // 2. If url is failure, return failure.
+    let mut options = BasicParseOptions::new();
+    if let Some(base) = base {
+        options = options.base_url(base);
+    }
+    let url = basic_parse(url_input(input.as_units()), options)?;
+
+    // 3. If url's scheme is not "blob", return url.
+    if url.scheme() != "blob" {
+        return Some(url);
+    }
+
+    // 4. Set url's blob URL entry to the result of resolving the blob URL url, if that did not return failure, and null
+    //    otherwise.
+    let mut resolved_url: Option<Url> = None;
+    // SAFETY: The URLs outlive the call.
+    unsafe { web_url_resolve_a_blob_url(&RustUrl::from_url(&url), (&raw mut resolved_url).cast(), on_url) };
+
+    // 5. Return url.
+    resolved_url
+}
 
 // https://url.spec.whatwg.org/#api-url-parser
 fn parse_api_url(url: &UsvString, base: Option<&UsvString>) -> Option<Url> {

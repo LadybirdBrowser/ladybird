@@ -338,8 +338,6 @@ set(SOURCES
     HTML/Scripting/Environments.cpp
     HTML/Scripting/FetchClient.cpp
     HTML/Scripting/Fetching.cpp
-    HTML/Scripting/ImportMap.cpp
-    HTML/Scripting/ImportMapParseResult.cpp
     HTML/Scripting/ModuleMap.cpp
     HTML/Scripting/ModuleScript.cpp
     HTML/Scripting/Script.cpp

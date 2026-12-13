@@ -21,7 +21,6 @@
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOMURL/DOMURL.h>
 #include <LibWeb/Fetch/Fetching/ClientContextSnapshots.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
 #include <LibWeb/Fetch/Infrastructure/FetchAlgorithms.h>
@@ -41,7 +40,6 @@
 #include <LibWeb/Platform/ThreadPoolWork.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/HTML/PolicyContainers.h>
-#include <LibWebCommon/Infra/Strings.h>
 #include <LibWebCommon/MimeSniff/MimeType.h>
 
 // NB: A compilation is held outside of the GC heap.
@@ -129,140 +127,34 @@ extern "C" {
 GC::Cell* web_html_module_map_of_world_realm(GC::Cell& world_realm);
 void web_html_set_module_map_of_world_realm(GC::Cell& world_realm, GC::Cell& module_map);
 
-// Defined in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs.
-GC::Cell* web_html_world_realm_of_script(Script&);
+// Defined in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs.
+FlatPtr web_html_resolve_a_module_integrity_metadata(URL::FFI::RustUrl const&, EnvironmentSettingsObject const&);
+
+// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/fetching.rs.
+EnvironmentSettingsObject* web_html_script_settings_object(Script&);
+void web_html_script_base_url(Script&, void* base_url, void (*on_url)(void*, URL::FFI::RustUrl const*));
 }
 
-// https://html.spec.whatwg.org/multipage/webappapis.html#resolve-a-module-specifier
-WebIDL::ExceptionOr<URL::URL> resolve_module_specifier(Optional<Script&> referring_script, Utf16View specifier, GC::Ptr<GC::Cell> world_realm)
+EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
 {
-    // 1. Let settingsObject and baseURL be null.
-    GC::Ptr<EnvironmentSettingsObject> settings_object;
-    Optional<URL::URL> base_url;
-
-    // 2. If referringScript is not null, then:
-    if (referring_script.has_value()) {
-        // 1. Set settingsObject to referringScript's settings object.
-        settings_object = referring_script->settings_object();
-
-        // 2. Set baseURL to referringScript's base URL.
-        base_url = referring_script->base_url();
-    }
-    // 3. Otherwise:
-    else {
-        // 1. Assert: there is a current realm.
-        // NB: current_settings_object() asserts this.
-
-        // 2. Set settingsObject to the current settings object.
-        settings_object = current_settings_object();
-
-        // 3. Set baseURL to settingsObject's API base URL.
-        base_url = settings_object->api_base_url();
-    }
-
-    // INTEROP: Script of a wrapper world other than the main one, such as the content script of an extension, resolves
-    //          its specifiers without the import maps of the page, which only govern the page's own script, and they do
-    //          not add to the page's resolved module set.
-    auto const is_of_another_world = world_realm != nullptr;
-
-    // 4. Let importMap be an empty import map.
-    ImportMap import_map;
-
-    // 5. If settingsObject's global object implements Window, then set importMap to settingsObject's global object's import map.
-    if (auto* window = as_if<HTML::Window>(settings_object->global_object_impl()); window && !is_of_another_world)
-        import_map = window->import_map();
-
-    // 6. Let serializedBaseURL be baseURL, serialized.
-    auto serialized_base_url = utf16_string_from_url_ascii(base_url->serialize());
-
-    // 7. Let asURL be the result of resolving a URL-like module specifier given specifier and baseURL.
-    auto as_url = resolve_url_like_module_specifier(specifier, *base_url);
-
-    // 8. Let normalizedSpecifier be the serialization of asURL, if asURL is non-null; otherwise, specifier.
-    auto normalized_specifier = as_url.has_value() ? utf16_string_from_url_ascii(as_url->serialize()) : Utf16String::from_utf16(specifier);
-
-    // 9. Let result be a URL-or-null, initially null.
-    Optional<URL::URL> result;
-
-    // 10. For each scopePrefix → scopeImports of importMap's scopes:
-    for (auto const& [scope_prefix, scope_imports] : import_map.scopes()) {
-        // 1. If scopePrefix is serializedBaseURL, or if scopePrefix ends with U+002F (/) and scopePrefix is a code unit prefix of serializedBaseURL, then:
-        if (scope_prefix == serialized_base_url
-            || (scope_prefix.utf16_view().ends_with('/')
-                && Infra::is_code_unit_prefix(scope_prefix.utf16_view(), serialized_base_url.utf16_view()))) {
-            // 1. Let scopeImportsMatch be the result of resolving an imports match given normalizedSpecifier, asURL, and scopeImports.
-            auto scope_imports_match = TRY(resolve_imports_match(normalized_specifier.utf16_view(), as_url, scope_imports));
-
-            // 2. If scopeImportsMatch is not null, then set result to scopeImportsMatch, and break.
-            if (scope_imports_match.has_value()) {
-                result = scope_imports_match.release_value();
-                break;
-            }
-        }
-    }
-
-    // 11. If result is null, set result to the result of resolving an imports match given normalizedSpecifier, asURL, and importMap's imports.
-    if (!result.has_value())
-        result = TRY(resolve_imports_match(normalized_specifier.utf16_view(), as_url, import_map.imports()));
-
-    // 12. If result is null, set it to asURL.
-    // NOTE: By this point, if result was null, specifier wasn't remapped to anything by importMap, but it might have
-    //       been able to be turned into a URL.
-    if (!result.has_value())
-        result = as_url;
-
-    // 13. If result is not null, then:
-    if (result.has_value()) {
-        // 1. Add module to resolved module set given settingsObject, serializedBaseURL, normalizedSpecifier, and asURL.
-        if (!is_of_another_world)
-            add_module_to_resolved_module_set(*settings_object, serialized_base_url, normalized_specifier, as_url);
-
-        // 2. Return result.
-        return result.release_value();
-    }
-
-    // 14. Throw a TypeError indicating that specifier was a bare specifier, but was not remapped to anything by importMap.
-    return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Failed to resolve non relative module specifier '{}' from an import map.", specifier) };
+    return &script.settings_object();
 }
 
-// Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/import_meta.rs.
-extern "C" {
-FlatPtr web_html_module_script_base_url(Script&);
-bool web_html_resolve_module_specifier(Script&, FlatPtr specifier, FlatPtr* result);
-}
-
-// The base URL of the script, a JavaScript module script, serialized, as a string that the caller owns.
-FlatPtr web_html_module_script_base_url(Script& script)
+void web_html_script_base_url(Script& script, void* base_url, void (*on_url)(void*, URL::FFI::RustUrl const*))
 {
-    return Utf16String::from_utf8(script.base_url()->serialize()).into_raw();
-}
-
-// Resolves a module specifier given the script and the specifier, which the caller lends. Writes the serialization of
-// the URL, or the message of the TypeError to throw if this returns false, as a string that the caller owns.
-bool web_html_resolve_module_specifier(Script& script, FlatPtr specifier, FlatPtr* result)
-{
-    auto specifier_string = Utf16String::from_raw(specifier);
-    auto url = resolve_module_specifier(script, specifier_string.utf16_view(), web_html_world_realm_of_script(script));
-    if (url.is_exception()) {
-        auto exception = url.exception();
-        auto& simple_exception = exception.get<WebIDL::SimpleException>();
-        VERIFY(simple_exception.type == WebIDL::SimpleExceptionType::TypeError);
-        *result = Utf16String { simple_exception.message }.into_raw();
-        return false;
-    }
-    *result = Utf16String::from_utf8(url.value().serialize()).into_raw();
-    return true;
+    if (!script.base_url().has_value())
+        return;
+    auto rust_url = script.base_url()->to_rust();
+    on_url(base_url, &rust_url);
 }
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs, which runs
 // https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule.
 extern "C" {
 bool web_html_global_object_is_worklet_or_service_worker_global_scope(EnvironmentSettingsObject&);
-EnvironmentSettingsObject* web_html_script_settings_object(Script&);
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>&, Script*);
 void web_html_fetch_descendants_of_and_link_a_module_script(ModuleScript&, FetchContext&, EnvironmentSettingsObject& callback_settings, GC::Function<void(GC::Ptr<Script>)>& on_complete);
-u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject&, GC::Cell* world_realm, FlatPtr specifier, FlatPtr module_type, FlatPtr* error_message);
-bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, GC::Cell* world_realm, FetchContext* load_state, FlatPtr specifier, FlatPtr module_type, GC::Cell& load, FlatPtr* error_message);
+void web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject&, GC::Cell* world_realm, FetchContext* load_state, URL::FFI::RustUrl const&, FlatPtr module_type, GC::Cell& load);
 
 // Defined in Libraries/LibWeb/Bindings/Rust/src/html/module_loading.rs.
 void web_html_finish_loading_imported_module(GC::Cell& load, Script* module_script);
@@ -275,70 +167,19 @@ bool web_html_global_object_is_worklet_or_service_worker_global_scope(Environmen
     return global_object.implements_interface("WorkletGlobalScope"_string) || global_object.implements_interface("ServiceWorkerGlobalScope"_string);
 }
 
-EnvironmentSettingsObject* web_html_script_settings_object(Script& script)
-{
-    return &script.settings_object();
-}
-
 void web_html_run_on_fetch_script_complete(GC::Function<void(GC::Ptr<Script>)>& on_complete, Script* script)
 {
     on_complete.function()(script);
 }
 
-static Optional<Script&> optional_script(Script* script)
+// Steps 10 to 16 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
+// referencingScript (or null), settingsObject, loadState (or null), url, moduleRequest's module type, which the caller
+// lends, and the cell that onSingleFetchComplete is given. The module script is of world_realm, a realm of a wrapper
+// world other than the main one, if not null.
+void web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject& settings_object, GC::Cell* world_realm, FetchContext* load_state, URL::FFI::RustUrl const& rust_url, FlatPtr module_type, GC::Cell& load)
 {
-    if (!script)
-        return {};
-    return *script;
-}
-
-static FlatPtr type_error_message(WebIDL::Exception const& exception)
-{
-    auto const& simple_exception = exception.get<WebIDL::SimpleException>();
-    VERIFY(simple_exception.type == WebIDL::SimpleExceptionType::TypeError);
-    return Utf16String { simple_exception.message }.into_raw();
-}
-
-// Steps 7.2 to 7.5 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
-// referencingScript (or null), settingsObject, and moduleRequest's [[Specifier]] and module type, which the caller
-// lends. Returns 1 if resolving the module specifier throws and 2 if the module type is not
-// allowed, writing the message of the TypeError to throw as a string that the caller owns, and 0 otherwise.
-u8 web_html_validate_module_request(Script* referencing_script, EnvironmentSettingsObject& settings_object, GC::Cell* world_realm, FlatPtr specifier, FlatPtr module_type_string, FlatPtr* error_message)
-{
-    auto module_specifier = Utf16FlyString::from_raw(specifier);
-
-    // 2. Resolve a module specifier given referencingScript and moduleRequest.[[Specifier]], catching any
-    //    exceptions. If they throw an exception, let resolutionError be the thrown exception.
-    auto maybe_exception = resolve_module_specifier(optional_script(referencing_script), module_specifier.view(), world_realm);
-
-    // 3. If the previous step threw an exception, then:
-    if (maybe_exception.is_exception()) {
-        *error_message = type_error_message(maybe_exception.exception());
-        return 1;
-    }
-
-    // 4. Let moduleType be the result of running the module type from module request steps given moduleRequest.
-    // NB: The Rust bindings run the module type from module request steps.
-    auto module_type = Utf16String::from_raw(module_type_string);
-
-    // 5. If the result of running the module type allowed steps given moduleType and settingsObject is false, then:
-    if (!module_type_allowed(settings_object, module_type)) {
-        // 1. Let error be a new TypeError exception.
-        *error_message = Utf16String::formatted("Module type '{}' is not supported", module_type).into_raw();
-        return 2;
-    }
-
-    return 0;
-}
-
-// Steps 8 and 10 to 16 of https://html.spec.whatwg.org/multipage/webappapis.html#hostloadimportedmodule, given
-// referencingScript (or null), settingsObject, loadState (or null), moduleRequest's [[Specifier]] and module type as
-// for web_html_validate_module_request(), and the cell that onSingleFetchComplete is given. Returns false, writing
-// the message of the TypeError to throw as a string that the caller owns, if resolving the module specifier throws.
-// The module script is of world_realm, a realm of a wrapper world other than the main one, if not null.
-bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSettingsObject& settings_object, GC::Cell* world_realm, FetchContext* load_state, FlatPtr specifier, FlatPtr module_type, GC::Cell& load, FlatPtr* error_message)
-{
-    auto module_specifier = Utf16FlyString::from_raw(specifier);
+    URL::URL url;
+    url.set_from_rust(rust_url);
 
     // 4. Let originalFetchOptions be the default script fetch options.
     auto original_fetch_options = default_script_fetch_options();
@@ -355,18 +196,8 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
         original_fetch_options = referencing_script->fetch_options();
     }
 
-    // 8. Let url be the result of resolving a module specifier given referencingScript and moduleRequest.[[Specifier]],
-    //    catching any exceptions. If they throw an exception, let resolutionError be the thrown exception.
-    auto url = resolve_module_specifier(optional_script(referencing_script), module_specifier.view(), world_realm);
-
-    // 9. If the previous step threw an exception, then:
-    if (url.is_exception()) {
-        *error_message = type_error_message(url.exception());
-        return false;
-    }
-
     // 10. Let fetchOptions be the result of getting the descendant script fetch options given originalFetchOptions, url, and settingsObject.
-    auto fetch_options = get_descendant_script_fetch_options(original_fetch_options, url.value(), settings_object, world_realm);
+    auto fetch_options = get_descendant_script_fetch_options(original_fetch_options, url, settings_object, world_realm);
 
     // 11. Let destination be "script".
     auto destination = Fetch::Infrastructure::Request::Destination::Script;
@@ -395,100 +226,7 @@ bool web_html_fetch_imported_module(Script* referencing_script, EnvironmentSetti
     // 16. Fetch a single imported module script given url, fetchClient, destination, fetchOptions, settingsObject, fetchReferrer,
     //     moduleRequest, and onSingleFetchComplete as defined below.
     //     If loadState is not undefined and loadState.[[PerformFetch]] is not null, pass loadState.[[PerformFetch]] along as well.
-    fetch_single_imported_module_script(url.release_value(), fetch_client, destination, fetch_options, settings_object, fetch_referrer, Utf16String::from_raw(module_type), perform_fetch, on_single_fetch_complete, world_realm);
-    return true;
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#resolving-an-imports-match
-WebIDL::ExceptionOr<Optional<URL::URL>> resolve_imports_match(Utf16View normalized_specifier, Optional<URL::URL> as_url, ModuleSpecifierMap const& specifier_map)
-{
-    // 1. For each specifierKey → resolutionResult of specifierMap:
-    for (auto const& [specifier_key, resolution_result] : specifier_map) {
-        // 1. If specifierKey is normalizedSpecifier, then:
-        if (specifier_key.utf16_view() == normalized_specifier) {
-            // 1. If resolutionResult is null, then throw a TypeError indicating that resolution of specifierKey was blocked by a null entry.
-            if (!resolution_result.has_value())
-                return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Import resolution of '{}' was blocked by a null entry.", specifier_key) };
-
-            // 2. Assert: resolutionResult is a URL.
-            // 3. Return resolutionResult.
-            return resolution_result;
-        }
-
-        // 2. If all of the following are true:
-        if (
-            // - specifierKey ends with U+002F (/);
-            specifier_key.utf16_view().ends_with('/') &&
-            // - specifierKey is a code unit prefix of normalizedSpecifier; and
-            Infra::is_code_unit_prefix(specifier_key.utf16_view(), normalized_specifier) &&
-            // - either asURL is null, or asURL is special,
-            (!as_url.has_value() || as_url->is_special())
-            // then:
-        ) {
-            // 1. If resolutionResult is null, then throw a TypeError indicating that the resolution of specifierKey was blocked by a null entry.
-            if (!resolution_result.has_value())
-                return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Import resolution of '{}' was blocked by a null entry.", specifier_key) };
-
-            // 2. Assert: resolutionResult is a URL.
-            // 3. Let afterPrefix be the portion of normalizedSpecifier after the initial specifierKey prefix.
-            // FIXME: Clarify if this is meant by the portion after the initial specifierKey prefix.
-            auto after_prefix = normalized_specifier.substring_view(specifier_key.length_in_code_units());
-
-            // 4. Assert: resolutionResult, serialized, ends with U+002F (/), as enforced during parsing.
-            VERIFY(resolution_result->serialize().ends_with('/'));
-
-            // 5. Let url be the result of URL parsing afterPrefix with resolutionResult.
-            auto url = DOMURL::parse(after_prefix, *resolution_result);
-
-            // 6. If url is failure, then throw a TypeError indicating that resolution of normalizedSpecifier was blocked since the afterPrefix portion
-            //    could not be URL-parsed relative to the resolutionResult mapped to by the specifierKey prefix.
-            if (!url.has_value())
-                return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Could not resolve '{}' as the after prefix portion could not be URL-parsed.", normalized_specifier) };
-
-            // 7. Assert: url is a URL.
-            VERIFY(url.has_value());
-
-            // 8. If the serialization of resolutionResult is not a code unit prefix of the serialization of url, then throw a TypeError indicating
-            //    that the resolution of normalizedSpecifier was blocked due to it backtracking above its prefix specifierKey.
-            auto serialized_resolution_result = utf16_string_from_url_ascii(resolution_result->serialize());
-            auto serialized_url = utf16_string_from_url_ascii(url->serialize());
-            if (!Infra::is_code_unit_prefix(serialized_resolution_result.utf16_view(), serialized_url.utf16_view()))
-                return WebIDL::SimpleException { WebIDL::SimpleExceptionType::TypeError, Utf16String::formatted("Could not resolve '{}' as it backtracks above its prefix specifierKey.", normalized_specifier) };
-
-            // 9. Return url.
-            return url;
-        }
-    }
-
-    // 2. Return null.
-    return Optional<URL::URL> {};
-}
-
-// https://html.spec.whatwg.org/multipage/webappapis.html#resolving-a-url-like-module-specifier
-Optional<URL::URL> resolve_url_like_module_specifier(Utf16View specifier, URL::URL const& base_url)
-{
-    // 1. If specifier starts with "/", "./", or "../", then:
-    if (specifier.starts_with("/"sv) || specifier.starts_with("./"sv) || specifier.starts_with("../"sv)) {
-        // 1. Let url be the result of URL parsing specifier with baseURL.
-        auto url = DOMURL::parse(specifier, base_url);
-
-        // 2. If url is failure, then return null.
-        if (!url.has_value())
-            return {};
-
-        // 3. Return url.
-        return url;
-    }
-
-    // 2. Let url be the result of URL parsing specifier (with no base URL).
-    auto url = DOMURL::parse(specifier);
-
-    // 3. If url is failure, then return null.
-    if (!url.has_value())
-        return {};
-
-    // 4. Return url.
-    return url;
+    fetch_single_imported_module_script(move(url), fetch_client, destination, fetch_options, settings_object, fetch_referrer, Utf16String::from_raw(module_type), perform_fetch, on_single_fetch_complete, world_realm);
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#set-up-the-classic-script-request
@@ -545,15 +283,7 @@ ScriptFetchOptions get_descendant_script_fetch_options(ScriptFetchOptions const&
 // https://html.spec.whatwg.org/multipage/webappapis.html#resolving-a-module-integrity-metadata
 Utf16String resolve_a_module_integrity_metadata(URL::URL const& url, EnvironmentSettingsObject& settings_object)
 {
-    // 1. Let map be settingsObject's global object's import map.
-    // NB: Only a Window's import map is ever modified from the initial empty one.
-    auto const* window = as_if<HTML::Window>(settings_object.global_object_impl());
-    if (!window)
-        return {};
-
-    // 2. If map's integrity[url] does not exist, then return the empty string.
-    // 3. Return map's integrity[url].
-    return window->import_map().integrity().get(url).value_or(""_utf16);
+    return Utf16String::adopt_raw(web_html_resolve_a_module_integrity_metadata(url.to_rust(), settings_object));
 }
 
 // https://html.spec.whatwg.org/multipage/webappapis.html#fetch-a-classic-script

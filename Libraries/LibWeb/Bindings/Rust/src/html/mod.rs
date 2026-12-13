@@ -134,6 +134,8 @@ pub(crate) mod exports;
 #[cfg(not(test))]
 pub(crate) mod external;
 #[cfg(not(test))]
+pub(crate) mod fetching;
+#[cfg(not(test))]
 pub(crate) mod finalization_registry_cleanup;
 #[cfg(not(test))]
 pub(crate) mod form_associated_element;
