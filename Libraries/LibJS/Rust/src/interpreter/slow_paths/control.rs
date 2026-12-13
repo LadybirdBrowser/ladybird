@@ -799,7 +799,7 @@ pub fn r#await(vm: &Vm, instruction: &op::Await, values: &op::AwaitValues) -> Sl
     } else {
         values.argument
     };
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     context.yield_continuation.set(instruction.continuation_label.0);
     context.yield_is_await.set(true);
     context.yield_value_is_iterator_result.set(false);
@@ -813,7 +813,7 @@ pub fn r#yield(vm: &Vm, instruction: &op::Yield, values: &op::YieldValues) -> Sl
     } else {
         values.value
     };
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     match instruction.continuation_label.get() {
         Some(continuation_label) => context.yield_continuation.set(continuation_label.0),
         None => context.yield_continuation.set(ExecutionContext::NO_YIELD_CONTINUATION),
@@ -834,15 +834,10 @@ pub fn yield_iterator_result(
     } else {
         values.value
     };
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     context.yield_continuation.set(instruction.continuation_label.0);
     context.yield_is_await.set(false);
     context.yield_value_is_iterator_result.set(true);
     vm.do_return(yielded_value);
     SlowPathControl::EXIT
-}
-
-fn running_execution_context(vm: &Vm) -> &ExecutionContext {
-    vm.running_execution_context_if_any()
-        .expect("a generator's frame is running")
 }

@@ -59,12 +59,6 @@ pub(crate) enum CallType {
     DirectEval,
 }
 
-fn running_execution_context(vm: &Vm) -> &ExecutionContext {
-    // NB: Callers only use the reference before anything can unwind the frame.
-    vm.running_execution_context_if_any()
-        .expect("a slow path runs in a running frame")
-}
-
 fn caller_mode_of(strict: Strict) -> CallerMode {
     if strict == Strict::Yes {
         CallerMode::Strict
@@ -143,7 +137,8 @@ pub fn get_class_field_initializer_name(
     pc: u32,
     values: &mut op::GetClassFieldInitializerNameValues,
 ) -> SlowPathControl {
-    let function = running_execution_context(vm)
+    let function = vm
+        .running_execution_context_ref()
         .function
         .get()
         .and_then(as_ecmascript_function_object)
@@ -179,7 +174,7 @@ pub fn new_class(
     let element_keys = element_keys.values();
     let element_keys = &*element_keys;
 
-    let outer_environment = running_execution_context(vm).lexical_environment.get();
+    let outer_environment = vm.running_execution_context_ref().lexical_environment.get();
 
     let class_environment = instruction
         .class_environment
@@ -562,7 +557,7 @@ pub(crate) fn call_with_spread_of_rest_parameter(
     mut rest: Value,
     call: impl FnOnce(&[Value]) -> SlowPathControl,
 ) -> SlowPathControl {
-    let frame = running_execution_context(vm);
+    let frame = vm.running_execution_context_ref();
     if vm.current_executable().rest_parameter_is_only_forwarded() {
         let passed_argument_count = frame.passed_argument_count.get() as usize;
         let rest_arguments = &frame.arguments()[passed_argument_count.min(rest_index as usize)..passed_argument_count];
@@ -787,7 +782,7 @@ pub fn super_call_with_forwarded_arguments(
     instruction: &op::SuperCallWithForwardedArguments,
     values: &mut op::SuperCallWithForwardedArgumentsValues,
 ) -> SlowPathControl {
-    let frame = running_execution_context(vm);
+    let frame = vm.running_execution_context_ref();
     let mut storage = ArgumentStorage::empty();
     storage.fill_from_passed_arguments(vm, frame);
     let arguments = storage.values();
@@ -924,7 +919,7 @@ fn construct_for_super_call(
 
     // 5. If IsConstructor(superCtor) is false, throw a TypeError exception.
     if !super_constructor.is_constructor() {
-        running_execution_context(vm).program_counter.set(pc);
+        vm.running_execution_context_ref().program_counter.set(pc);
         return Err(throw_error(
             vm,
             pc,
@@ -947,7 +942,7 @@ fn construct_for_super_call(
         stack_frame_info.constant_count,
         argument_count.max(stack_frame_info.argument_count),
     ) else {
-        running_execution_context(vm).program_counter.set(pc);
+        vm.running_execution_context_ref().program_counter.set(pc);
         return Err(throw_error(
             vm,
             pc,
@@ -983,7 +978,7 @@ fn bind_this_from_super_call_result(vm: &Vm, pc: u32, result: Gc<Object>) -> Opt
     let f = if let Some(function) = function_with_frame_as_this_environment(vm) {
         // OPTIMIZATION: BindThisValue() of the function environment, for a running function whose frame answers for
         //               it. The empty this value of the frame means that the binding is not initialized.
-        let frame = running_execution_context(vm);
+        let frame = vm.running_execution_context_ref();
         if !frame.this_value.get().is_empty() {
             return Some(throw_error(
                 vm,
@@ -1126,7 +1121,7 @@ pub fn create_rest_params(
 ) -> SlowPathControl {
     // OPTIMIZATION: Code that only spreads its rest parameter into a call passes on the arguments of the frame there,
     //               so the argument slot keeps the first of them (see call_with_spread_of_rest_parameter()).
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     if vm.current_executable().rest_parameter_is_only_forwarded() {
         values.dst = context.arguments()[instruction.rest_index as usize].get();
         return SlowPathControl::continue_at(pc + op::CreateRestParams::LENGTH);
@@ -1152,7 +1147,7 @@ pub fn create_arguments(
     instruction: &op::CreateArguments,
     values: &mut op::CreateArgumentsValues,
 ) -> SlowPathControl {
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     let function = context
         .function
         .get()
@@ -1212,7 +1207,7 @@ pub fn get_argument(
     values: &mut op::GetArgumentValues,
 ) -> SlowPathControl {
     let property_key = asm_try!(vm, pc, values.index.to_property_key(vm));
-    let context = running_execution_context(vm);
+    let context = vm.running_execution_context_ref();
     let passed_arguments = &context.arguments()[..context.passed_argument_count.get() as usize];
     let is_mapped = instruction.kind == ArgumentsKind::Mapped as u8;
     let function = || {
@@ -1301,7 +1296,7 @@ fn new_function_object(vm: &Vm, shared_function_data_index: u32, home_object: Op
             realm,
             shared_data,
             vm.lexical_environment(),
-            running_execution_context(vm).private_environment(),
+            vm.running_execution_context_ref().private_environment(),
             home_object.as_object(),
         )
     } else {
@@ -1310,7 +1305,7 @@ fn new_function_object(vm: &Vm, shared_function_data_index: u32, home_object: Op
             realm,
             shared_data,
             vm.lexical_environment(),
-            running_execution_context(vm).private_environment(),
+            vm.running_execution_context_ref().private_environment(),
         )
     };
 
@@ -1319,7 +1314,7 @@ fn new_function_object(vm: &Vm, shared_function_data_index: u32, home_object: Op
 
 /// Handles an exception a raw native function the interpreter called threw.
 pub fn handle_raw_native_exception(vm: &Vm, exception: Value) -> SlowPathControl {
-    let callee_frame = running_execution_context(vm);
+    let callee_frame = vm.running_execution_context_ref();
     assert!(!callee_frame.caller_frame.get().is_null());
 
     // Raw-native asm calls keep their callee frame off the VM execution
