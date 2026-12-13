@@ -1083,6 +1083,7 @@
                     takesCallbacks,
                     normalizeStorageKeysArguments
                 ),
+                getKeys: asyncFunction(namespaceName, "getKeys", takesCallbacks, () => []),
                 set: asyncFunction(namespaceName, "set", takesCallbacks, normalizeStorageSetArguments),
                 remove: asyncFunction(namespaceName, "remove", takesCallbacks, firstArgument),
                 clear: asyncFunction(namespaceName, "clear", takesCallbacks, () => []),

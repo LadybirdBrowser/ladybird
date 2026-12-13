@@ -44,6 +44,12 @@
         )}`
     );
     report(`getBytesInUse("a"): ${await describe(browser.storage.local.getBytesInUse(key("a")))}`);
+    const ownKeys = async area => {
+        const keys = await area.getKeys();
+        return JSON.stringify(keys.filter(name => name.startsWith(prefix)).map(name => name.substring(prefix.length)));
+    };
+    report(`getKeys(): ${await ownKeys(browser.storage.local)}`);
+    report(`session getKeys(): ${await ownKeys(browser.storage.session)}`);
     report(`remove("a"): ${await describe(browser.storage.local.remove(key("a")))}`);
     report(`get() after remove: ${await describeOwn(browser.storage.local.get(null))}`);
     report(`set a function: ${await describe(browser.storage.local.set(keys({ f: () => {} })))}`);
