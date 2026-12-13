@@ -413,6 +413,11 @@ impl DocumentFragmentCore {
     pub fn style_engine_tree_scope(&self) -> TreeScopeID {
         self.style_engine_tree_scope.get()
     }
+
+    #[inline(always)]
+    pub(crate) fn set_style_engine_tree_scope(&self, tree_scope: TreeScopeID) {
+        self.style_engine_tree_scope.0.set(tree_scope.0);
+    }
 }
 
 /// Whether the document may have a node with a blocking wheel event listener, which C++ sets as it adds the first such

@@ -371,7 +371,7 @@ FontFeatureValues FontComputer::font_feature_values_in_scope(Utf16FlyString cons
     // https://drafts.csswg.org/css-scoping/#shadow-names
     // Feature value names are global tree-scoped names: a shadow tree sees the names of the tree its host is in,
     // and its own declarations take precedence over them.
-    auto const* scope_root = m_document->style_computer().shadow_root_for_tree_scope(tree_scope);
+    auto const* scope_root = as_if<DOM::ShadowRoot>(StyleEngineFFI::style_engine_shadow_root_for_tree_scope(m_document->style_computer().style_engine().host(), m_document.ptr(), tree_scope.value()));
     if (!scope_root)
         return font_feature_values;
     if (auto const* host = scope_root->host())

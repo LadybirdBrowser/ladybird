@@ -1860,7 +1860,7 @@ pub unsafe extern "C" fn render_state_paintable_flex_layout_json(
     let main_thread = core::cell::RefCell::new(main_thread);
     let json = crate::painting::devtools_layout::serialize_flex_layout(&data, container_node_id, |style_node| {
         let main_thread = &mut *main_thread.borrow_mut();
-        let node = crate::dom::hooks::node_for_style_node(main_thread, document, style_node.raw())?;
+        let node = crate::css::style::style_nodes::node_for_style_node(document, style_node.raw())?;
         Some(crate::dom::node_directory::unique_id(main_thread, node))
     });
     // SAFETY: The caller copies the bytes synchronously.

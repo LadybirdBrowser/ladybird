@@ -622,7 +622,7 @@ fn element_which_determines_the_containing_block_of(
         }
         if rows.generated_for(row) != 0
             && let Some(style_node) = rows.style_node(row)
-            && let Some(generator) = crate::dom::hooks::node_for_style_node(main_thread, document, style_node.raw())
+            && let Some(generator) = crate::css::style::style_nodes::node_for_style_node(document, style_node.raw())
             && generator.is_element()
         {
             return Some(generator);

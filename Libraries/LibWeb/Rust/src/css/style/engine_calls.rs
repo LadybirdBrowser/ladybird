@@ -781,6 +781,8 @@ pub(crate) struct EngineMemo {
     pub(crate) atoms: std::cell::RefCell<super::host_atoms::HostAtoms>,
     /// The identity space of the document's style nodes, which the host mints from.
     identities: std::cell::RefCell<super::identities::StyleNodeIdAllocator>,
+    /// The nodes of the document by their identities, and the tree scopes numbered for its shadow roots.
+    pub(crate) style_nodes: super::style_nodes::StyleNodes,
     /// The host's writer of the projection rows of its document's elements, which nothing else writes.
     pub(in crate::css::style) projection: std::cell::RefCell<super::pipeline::projection::ProjectionWriter>,
     /// What the host wrote beside the rows since its last barrier.
@@ -899,6 +901,7 @@ impl Default for EngineMemo {
             baselines: Default::default(),
             atoms: Default::default(),
             identities: Default::default(),
+            style_nodes: Default::default(),
             projection: Default::default(),
             unpublished: Default::default(),
             style_self_check: super::pipeline::SelfCheckSettings::from_environment(),
@@ -1045,7 +1048,7 @@ impl DeferredInputs {
             StyleChange::RecordContainerQueryInput { node } => {
                 (node, STYLE_REACTION_PUBLISHED_STYLE | STYLE_REACTION_RECOMPUTE_STYLE, 0)
             }
-            StyleChange::ConsumeElementStyleInput { node: Some(node) } => {
+            StyleChange::ConsumeElementStyleInput { node } => {
                 if let Ok(index) = self.search(node) {
                     self.inputs.remove(index);
                 }

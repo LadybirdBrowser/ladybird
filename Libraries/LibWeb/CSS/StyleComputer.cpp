@@ -200,145 +200,24 @@ void StyleComputer::end_style_record_view_epoch() const
         StyleEngineFFI::style_engine_end_style_record_view_epoch(m_style_engine.host());
 }
 
-void StyleComputer::register_style_node(StyleNodeID style_node_id, DOM::Node& node)
+// Registration is where an element's publications keyed by its style node begin: an attribute written before it had one
+// published nothing.
+void StyleEngineFFI::web_css_publish_attribute_facts_of_registered_element(DOM::Node const* node)
 {
-    if (style_node_id == 0)
-        return;
-    ensure_style_node_slot(style_node_id);
-    if (style_node_is_text(style_node_id)) {
-        m_text_style_nodes[style_node_index(style_node_id)] = as<DOM::Text>(node);
-        return;
-    }
-    m_element_style_nodes[style_node_index(style_node_id)] = node;
-    // NB: An HTML element is neither of the kinds below, which most elements are spared asking.
-    if (node.is_html_element())
-        return;
-    // Registration is where an element's publications keyed by its style node begin: an attribute written before it
-    // had one published nothing.
-    if (auto* svg_element = as_if<SVG::SVGElement>(node))
+    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*node));
+    if (auto* svg_element = as_if<SVG::SVGElement>(element))
         Layout::publish_svg_attribute_facts(*svg_element);
-    else if (auto* mathml_element = as_if<MathML::MathMLElement>(node))
+    else if (auto* mathml_element = as_if<MathML::MathMLElement>(element))
         DOM::RustFFI::rust_mathml_publish_attribute_facts(mathml_element->document().layout_node_arena().host(), mathml_element);
 }
 
-static void ensure_slot(auto& nodes, u32 index)
+void StyleComputer::for_each_shadow_root(Function<void(DOM::ShadowRoot&)> const& callback) const
 {
-    if (index >= nodes.size()) {
-        nodes.grow_capacity(index + 1);
-        nodes.resize(index + 1);
-    }
-}
-
-void StyleComputer::ensure_style_node_slot(StyleNodeID style_node_id)
-{
-    if (style_node_id == 0)
-        return;
-    if (style_node_is_text(style_node_id))
-        ensure_slot(m_text_style_nodes, style_node_index(style_node_id));
-    else
-        ensure_slot(m_element_style_nodes, style_node_index(style_node_id));
-}
-
-void StyleComputer::unregister_style_node(StyleNodeID style_node_id)
-{
-    if (style_node_id == 0)
-        return;
-    auto index = style_node_index(style_node_id);
-    if (style_node_is_text(style_node_id)) {
-        if (index < m_text_style_nodes.size())
-            m_text_style_nodes[index] = nullptr;
-        return;
-    }
-    if (index < m_element_style_nodes.size()) {
-        m_element_style_nodes[index] = nullptr;
-        m_style_nodes_retired_beside_lanes.set(style_node_id);
-        StyleEngineFFI::style_engine_consume_element_style_input(m_style_engine.host(), style_node_id);
-    }
-}
-
-GC::Ptr<DOM::Node> StyleComputer::node_for_lane_style_node(StyleNodeID style_node_id) const
-{
-    if (m_style_nodes_retired_beside_lanes.contains(style_node_id))
-        return nullptr;
-    return node_for_style_node(style_node_id);
-}
-
-GC::Ptr<DOM::Element> StyleComputer::element_for_lane_style_node(StyleNodeID style_node_id) const
-{
-    return as_if<DOM::Element>(node_for_lane_style_node(style_node_id).ptr());
-}
-
-GC::Ptr<DOM::Element> StyleComputer::element_for_style_node(StyleNodeID style_node_id) const
-{
-    return as_if<DOM::Element>(node_for_style_node(style_node_id).ptr());
-}
-
-GC::Ptr<DOM::Node> StyleComputer::node_for_style_node(StyleNodeID style_node_id) const
-{
-    if (!style_node_is_text(style_node_id)) {
-        if (style_node_id == 0 || style_node_id.value() >= m_element_style_nodes.size())
-            return nullptr;
-        return m_element_style_nodes[style_node_id.value()];
-    }
-    auto index = style_node_index(style_node_id);
-    if (index >= m_text_style_nodes.size())
-        return nullptr;
-    return m_text_style_nodes[index];
-}
-
-// Whether the root a scope numbered no longer holds it here. An adopted root gives its scope up, and the document it
-// moved to numbers it again, perhaps with this number.
-static bool tree_scope_is_retired(DOM::Document const& document, TreeScopeID tree_scope, DOM::ShadowRoot const* shadow_root)
-{
-    return !shadow_root || &shadow_root->document() != &document || shadow_root->style_engine_tree_scope() != tree_scope;
-}
-
-TreeScopeID StyleComputer::allocate_tree_scope(DOM::ShadowRoot& shadow_root)
-{
-    // OPTIMIZATION: A page that keeps making and dropping shadow roots, such as the user-agent shadow tree of each form
-    //               control in a list it renders again, numbers a scope for each. The entries of the retired ones are
-    //               dropped once they could make up half of the table, which keeps every walk over it proportional to
-    //               the roots alive in it, at a constant cost per scope numbered.
-    if (m_numbered_tree_scopes.size() >= max<size_t>(64, 2 * m_tree_scopes_after_last_prune)) {
-        m_numbered_tree_scopes.remove_all_matching([&](NumberedTreeScope const& entry) {
-            return tree_scope_is_retired(document(), entry.tree_scope, entry.shadow_root.ptr().ptr());
-        });
-        m_tree_scopes_after_last_prune = m_numbered_tree_scopes.size();
-    }
-
-    // NB: A number is never given out twice, not even once the root it numbered is gone.
-    VERIFY(m_last_tree_scope.value() < NumericLimits<u32>::max());
-    m_last_tree_scope = TreeScopeID { m_last_tree_scope.value() + 1 };
-    m_numbered_tree_scopes.append({ m_last_tree_scope, GC::Weak<DOM::ShadowRoot> { shadow_root } });
-    return m_last_tree_scope;
-}
-
-DOM::ShadowRoot* StyleComputer::shadow_root_for_tree_scope(TreeScopeID tree_scope) const
-{
-    auto const* entry = binary_search(m_numbered_tree_scopes, tree_scope, nullptr, [](TreeScopeID needle, NumberedTreeScope const& entry) {
-        if (needle.value() < entry.tree_scope.value())
-            return -1;
-        if (needle.value() > entry.tree_scope.value())
-            return 1;
-        return 0;
-    });
-    if (!entry)
-        return nullptr;
-    auto shadow_root = entry->shadow_root.ptr();
-    if (tree_scope_is_retired(document(), tree_scope, shadow_root.ptr()))
-        return nullptr;
-    return shadow_root.ptr();
-}
-
-size_t StyleComputer::index_of_first_numbered_tree_scope_after(TreeScopeID tree_scope, size_t index_of_tree_scope) const
-{
-    // NB: Where the table was not pruned since the scope was found at the index, the next scope follows it.
-    if (index_of_tree_scope < m_numbered_tree_scopes.size() && m_numbered_tree_scopes[index_of_tree_scope].tree_scope == tree_scope)
-        return index_of_tree_scope + 1;
-    size_t index = 0;
-    while (index < m_numbered_tree_scopes.size() && m_numbered_tree_scopes[index].tree_scope.value() <= tree_scope.value())
-        ++index;
-    return index;
+    auto* host = m_style_engine.host();
+    auto last_tree_scope = StyleEngineFFI::style_engine_last_tree_scope(host);
+    u32 tree_scope = 0;
+    while (auto* shadow_root = StyleEngineFFI::style_engine_next_numbered_shadow_root(host, m_document.ptr(), &tree_scope, last_tree_scope))
+        callback(as<DOM::ShadowRoot>(*shadow_root));
 }
 
 void StyleComputer::prepare_elements_for_style_computation()
@@ -362,8 +241,7 @@ void StyleComputer::visit_edges(Visitor& visitor)
     Base::visit_edges(visitor);
     visitor.visit(m_document);
     m_style_engine.visit_edges(visitor);
-    visitor.visit(m_element_style_nodes);
-    visitor.visit(m_text_style_nodes);
+    StyleEngineFFI::style_engine_visit_style_nodes(m_style_engine.host(), &visitor);
     // NB: Source sheets are weak references; their owners trace them.
     visitor.ignore(m_style_engine_sheet_sources);
     for (auto const& entry : m_non_author_style_sheets)
@@ -970,7 +848,7 @@ void StyleComputer::adopt_lane_transitions()
     if (!arena)
         return;
     auto adopt = [&](u32 style_node, ReadonlySpan<u64> cancelled, ReadonlySpan<u64> seen, ReadonlySpan<StyleValueFFI::FfiLaneTransition> lane_transitions) {
-        auto element = element_for_lane_style_node(StyleNodeID { style_node });
+        GC::Ptr element = as_if<DOM::Element>(node_for_lane_style_node(StyleNodeID { style_node }).ptr());
         if (!element || !element->is_connected())
             return;
         GC::RootVector<Animations::AnimationRef> transitions;

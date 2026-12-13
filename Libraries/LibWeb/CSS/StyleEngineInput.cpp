@@ -131,7 +131,7 @@ static StyleNodeID identity_of_shadow_root(DOM::ShadowRoot& shadow_root, StyleEn
 {
     if (shadow_root.style_node_id() == no_style_node) {
         shadow_root.set_style_node_id(style_engine.mint_style_node());
-        shadow_root.document().style_computer().register_style_node(shadow_root.style_node_id(), shadow_root);
+        StyleEngineFFI::style_engine_register_style_node(style_engine.host(), shadow_root.style_node_id().value(), &shadow_root);
         // A shadow root is a scope and a subtree at once. Naming the subtree is what lets a sheet
         // attached here be bounded by the tree it decides in, even when its rules dispatch on
         // nothing the engine can enumerate. It is named here rather than where a scope is numbered,
@@ -167,12 +167,9 @@ static void ensure_dom_order_parent_identity(DOM::Node* parent, StyleEngine& sty
 // a scope that moved with it would leave every sheet adopted into it attached forever.
 static TreeScopeID tree_scope_of(DOM::Node& document_or_shadow_root)
 {
-    auto* shadow_root = as_if<DOM::ShadowRoot>(document_or_shadow_root);
-    if (!shadow_root)
+    if (!is<DOM::ShadowRoot>(document_or_shadow_root))
         return document_tree_scope;
-    if (shadow_root->style_engine_tree_scope() == document_tree_scope)
-        shadow_root->set_style_engine_tree_scope(shadow_root->document().style_computer().allocate_tree_scope(*shadow_root));
-    return shadow_root->style_engine_tree_scope();
+    return TreeScopeID { StyleEngineFFI::style_engine_tree_scope_of(document_or_shadow_root.document().style_computer().style_engine().host(), &document_or_shadow_root) };
 }
 
 template<typename Callback>
@@ -760,13 +757,12 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
         Vector<StyleNodeID, 64> identities;
         identities.resize(text_arrivals.size());
         style_engine.mint_text_style_nodes(identities.span());
-        style_computer.ensure_style_node_slot(identities.last());
         Vector<StyleEngineFFI::FfiArrivingText, 64> texts;
         texts.ensure_capacity(text_arrivals.size());
         for (size_t i = 0; i < text_arrivals.size(); ++i) {
             auto& text = *text_arrivals[i];
             text.set_style_node_id(identities[i]);
-            style_computer.register_style_node(identities[i], text);
+            StyleEngineFFI::style_engine_register_style_node(style_engine.host(), identities[i].value(), &text);
             texts.unchecked_append({
                 .text = &text,
                 .node = identities[i].value(),
@@ -782,7 +778,6 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
         Vector<StyleNodeID, 64> identities;
         identities.resize(arrivals.size());
         style_engine.mint_style_nodes(identities.span());
-        style_computer.ensure_style_node_slot(identities.last());
         size_t next_element_identity = 0;
         size_t next_shadow_root_identity = element_count;
         for (size_t index = 0; index < arrivals.size(); ++index) {
@@ -792,7 +787,7 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
             if (auto* element = as_if<DOM::Element>(*arrival.node)) {
                 auto identity = identities[next_element_identity++];
                 element->set_style_node_id(identity);
-                style_computer.register_style_node(identity, *element);
+                StyleEngineFFI::style_engine_register_style_node(style_engine.host(), identity.value(), element);
                 if (is<HTML::HTMLTableCellElement>(*element) || is<HTML::HTMLTableColElement>(*element))
                     DOM::RustFFI::rust_html_table_publish_spans(element);
                 if (is<HTML::HTMLFrameSetElement>(*element))
@@ -803,7 +798,7 @@ static void record_subtree_arrivals(DOM::Document& document, ReadonlySpan<Pendin
                 auto identity = identities[next_shadow_root_identity++];
                 auto& shadow_root = as<DOM::ShadowRoot>(*arrival.node);
                 shadow_root.set_style_node_id(identity);
-                style_computer.register_style_node(identity, shadow_root);
+                StyleEngineFFI::style_engine_register_style_node(style_engine.host(), identity.value(), &shadow_root);
                 StyleEngineFFI::style_engine_set_tree_scope_root(style_engine.host(), arrival.tree_scope, identity);
             }
         }
@@ -1612,9 +1607,11 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         names_now_read.unchecked_append({ name, style_engine.intern_attribute_name(name.local_name, name.namespace_uri) });
     // NB: A name comes to be read once in a document's life, so nothing is kept per element for it. An element whose
     //     initial features still wait reads the names as they are by then.
-    style_computer.for_each_element_with_style_node([&](DOM::Element& element) {
-        if (!element.is_connected() || element.initial_style_features_pending())
-            return;
+    for (u32 index = 1, count = StyleEngineFFI::style_engine_element_style_node_slot_count(style_engine.host()); index < count; ++index) {
+        auto registered = style_computer.element_for_style_node(StyleNodeID { index });
+        if (!registered || !registered->is_connected() || registered->initial_style_features_pending())
+            continue;
+        auto& element = *registered;
         auto node = element.style_node_id();
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
             style_engine.record_state_delta({ .node = node.value(), .fact = *local_link, .new_value = true });
@@ -1640,7 +1637,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
                 });
             }
         }
-    });
+    }
 }
 
 // Writes the block of rows the publication gathered, and what is published of their elements beside their rows.
@@ -1913,7 +1910,7 @@ static void record_element_disconnecting(DOM::Element& element, StyleEngine* sty
     style_engine->record_element_departure(element, previous_siblings, assigned_slot_identity_of(element));
 
     // Dropping the identity is what makes a second removal a no-op rather than a double retirement.
-    element.document().style_computer().unregister_style_node(node);
+    StyleEngineFFI::style_engine_unregister_style_node(element.document().style_computer().style_engine().host(), node.value());
     element.set_style_node_id(no_style_node);
 }
 
@@ -2154,7 +2151,7 @@ void record_shadow_root_disconnecting(DOM::ShadowRoot& shadow_root)
         return;
     if (auto* style_engine = style_engine_for(shadow_root))
         style_engine->record_shadow_root_departure(shadow_root);
-    shadow_root.document().style_computer().unregister_style_node(node);
+    StyleEngineFFI::style_engine_unregister_style_node(shadow_root.document().style_computer().style_engine().host(), node.value());
     shadow_root.set_style_node_id(no_style_node);
 }
 
@@ -2188,7 +2185,7 @@ static void record_subtree_disconnecting_in_walk(DOM::Node& root, StyleEngine::P
             // OPTIMIZATION: Text nodes are far more common than shadow roots, so they are asked for first.
             if (style_engine && text->style_node_id() != no_style_node) {
                 departing_texts.append(text->style_node_id());
-                text->document().style_computer().unregister_style_node(text->style_node_id());
+                StyleEngineFFI::style_engine_unregister_style_node(text->document().style_computer().style_engine().host(), text->style_node_id().value());
                 text->set_style_node_id(no_style_node);
             }
         } else if (auto* shadow_root = as_if<DOM::ShadowRoot>(node)) {

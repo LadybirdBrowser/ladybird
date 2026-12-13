@@ -77,7 +77,7 @@ void ShadowRoot::adopted_from(Document& old_document)
     // again in the new one. Its sheets are re-adopted through the CSSOM, which is what attaches
     // them to the new identities. Attaching a sheet names even a disconnected root, so the old
     // document's node table may still hold it.
-    old_document.style_computer().unregister_style_node(style_node_id());
+    CSS::StyleEngineFFI::style_engine_unregister_style_node(old_document.style_computer().style_engine().host(), style_node_id().value());
     set_style_node_id(0);
     set_style_engine_tree_scope(0);
 }

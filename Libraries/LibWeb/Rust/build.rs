@@ -3653,6 +3653,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         // crosses opaque, and a string the host lends as itself.
         ("NodeCell", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
+        ("RawNullableNodeRef", "Web::DOM::Node*"),
         ("FfiNode", "const void*"),
         ("FfiNullableNode", "const void*"),
         ("FlyStringField", "AK::Utf16FlyString"),
@@ -3717,6 +3718,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style/identities.rs"),
             manifest_dir.join("src/css/style/engine_calls.rs"),
             manifest_dir.join("src/css/style/dom_inputs.rs"),
+            manifest_dir.join("src/css/style/style_nodes.rs"),
             manifest_dir.join("src/css/style/host_atoms.rs"),
             manifest_dir.join("src/css/style/reaction_application.rs"),
             manifest_dir.join("src/css/style/pipeline/install.rs"),

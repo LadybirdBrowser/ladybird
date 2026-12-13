@@ -817,8 +817,6 @@ pub struct ElementStepHooks {
     pub fire_cancel_event: unsafe extern "C" fn(dialog: RawNodeRef, cancelable: bool) -> bool,
     /// See [`update_layout_for_caret_navigation`].
     pub update_layout_for_caret_navigation: unsafe extern "C" fn(node: RawNodeRef),
-    /// See [`node_for_style_node`].
-    pub node_for_style_node: unsafe extern "C" fn(document: RawNodeRef, style_node: u32) -> RawNullableNodeRef,
     /// See [`resolved_value`].
     pub resolved_value: unsafe extern "C" fn(element: RawNodeRef, property: u16) -> *const c_void,
     /// See [`inline_style_declarations`].
@@ -1925,20 +1923,6 @@ pub(crate) fn fire_cancel_event(main_thread: &mut MainThread<'_>, dialog: NodeRe
 pub(crate) fn update_layout_for_caret_navigation(main_thread: &mut MainThread<'_>, node: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).element_steps.update_layout_for_caret_navigation)(node) }
-}
-
-/// The node of `document` that the style engine identifies as `style_node`, if any: the node a row of the document's
-/// layout stands for.
-///
-/// Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn node_for_style_node(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    style_node: u32,
-) -> Option<NodeRef> {
-    // SAFETY: The callback is called on the main thread with a live document.
-    unsafe { (hooks(main_thread).element_steps.node_for_style_node)(document, style_node) }.into()
 }
 
 /// The resolved value of the property numbered `property` of `element`, which C++ resolves as getComputedStyle() would,
