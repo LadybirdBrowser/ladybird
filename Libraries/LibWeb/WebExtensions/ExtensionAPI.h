@@ -17,7 +17,7 @@
 //
 // A process that hosts the pages of an extension gives each document of the extension's origin the extension's API,
 // in its main world. Before any script of the document runs, the API surface script (ExtensionAPI.js) builds the
-// `browser` and `chrome` objects there. It gets three native functions, which it keeps to itself:
+// `browser` and `chrome` objects there. It keeps the native functions that it gets to itself, among them:
 // - send(namespace, function, argumentsJSON): sends a request to the Hub, and returns the ID that its response has.
 // - reply(token, hasListeners, hasResponse, responseJSON, error): answers the event with the token, once.
 // - setHandler(handler): the function that gets what the Hub sends, as handler("response", requestId, error,
