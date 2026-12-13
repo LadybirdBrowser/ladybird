@@ -1,4 +1,4 @@
-$db6d3f7f named-function-expression.js:4:1
+$09df07e6 named-function-expression.js:4:1
   Registers: 9
   Blocks:    4
   Constants:
@@ -15,18 +15,17 @@ block0:
   [  1e] NewFunction dst:reg7, shared_function_data_index:0 (Oops)
   [  23] InitializeLexicalBinding `Oops`, src:reg7
   [  2a] SetLexicalEnvironment environment:reg4
-  [  2c] JumpIf condition:reg6, true_target:block1, false_target:block2
+  [  2c] JumpFalse condition:reg6, target:block2
 
 block1:
-  [  36] SetGlobal `Oops`, src:reg7
-  [  3c] Jump target:block3
+  [  32] SetGlobal `Oops`, src:reg7
+  [  38] Jump target:block3
 
 block2:
-  [  41] SetResolvedBinding environment:Null, `Oops`, src:reg7
-  [  46] Jump target:block3
+  [  3d] SetResolvedBinding environment:Null, `Oops`, src:reg7
 
 block3:
-  [  4b] Mov dst:reg5, src:reg7
-  [  4e] GetGlobal value_feedback:0, dst:reg6, `Oops`
-  [  56] GetById dst:reg5, base:reg6, `x`
-  [  5d] End value:reg5
+  [  42] Mov dst:reg5, src:reg7
+  [  45] GetGlobal value_feedback:0, dst:reg6, `Oops`
+  [  4d] GetById dst:reg5, base:reg6, `x`
+  [  54] End value:reg5
