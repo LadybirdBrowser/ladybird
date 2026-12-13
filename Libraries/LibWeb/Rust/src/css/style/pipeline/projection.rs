@@ -43,6 +43,7 @@ use super::super::index::DispatchKey;
 use super::super::index::LocalFeatureKey;
 use super::super::index::StateSet;
 use super::super::index::StyleAtomID;
+use super::super::index::attribute_value_bloom;
 use super::super::index::dispatch_bloom_bit;
 use super::super::index::subtree_key_bits;
 use super::super::input_types::StateFact;
@@ -2241,9 +2242,8 @@ fn attribute_name_keys(name_forms: &Catalog<AttributeNameForms>, name: StyleAtom
     [name, forms.local, folded_name, folded_local]
 }
 
-/// The Bloom summary of the dispatch keys `facts` carry, document-root status aside.
-/// The Bloom summary of the dispatch keys the lists `lists` would carry.
-fn list_bloom_of(lists: &FactListsEdit, name_forms: &Catalog<AttributeNameForms>) -> u64 {
+/// The Bloom summary of the dispatch keys and exact attribute values the lists `lists` would carry.
+fn list_bloom_of(lists: &FactListsEdit, catalogs: &Catalogs) -> u64 {
     let mut bloom = 0;
     if !lists.folded_tag.is_none() {
         bloom |= dispatch_bloom_bit(DispatchKey::TagName(lists.folded_tag));
@@ -2264,7 +2264,9 @@ fn list_bloom_of(lists: &FactListsEdit, name_forms: &Catalog<AttributeNameForms>
         bloom |= dispatch_bloom_bit(DispatchKey::Part(part));
     }
     for attribute in lists.attributes.iter() {
-        for name in attribute_name_keys(name_forms, attribute.name) {
+        let value = catalogs.value_texts.get(&attribute.value).map(TokenizerInput::from);
+        bloom |= attribute_value_bloom(attribute.name, value);
+        for name in attribute_name_keys(&catalogs.name_forms, attribute.name) {
             if !name.is_none() {
                 bloom |= dispatch_bloom_bit(DispatchKey::AttributeName(name));
             }

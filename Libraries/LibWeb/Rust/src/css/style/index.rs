@@ -220,6 +220,28 @@ pub fn dispatch_bloom_bit(key: DispatchKey) -> u64 {
     1_u64 << (dispatch_key_hash(key) & 63)
 }
 
+/// Narrow the candidates for exact attribute selectors, including ASCII-insensitive comparisons.
+/// A name has eight possible value bits. Where the host withheld the text, include all eight:
+/// a sheet arriving later may read the value without the element's facts being rewritten.
+pub(crate) fn attribute_value_bloom(
+    name: StyleAtomID,
+    value: Option<crate::css::css_tokenizer::TokenizerInput<'_>>,
+) -> u64 {
+    let shift = name.0.wrapping_mul(0x9e37_79b9) >> 26;
+    let Some(value) = value else {
+        return 0xff_u64.rotate_left(shift);
+    };
+    // NB: Length and two code units suffice for a filter, even for arbitrarily long values.
+    //     Discarding the ASCII case bit also on non-letters only admits extra candidates.
+    let mut hash = value.len() as u32;
+    if !value.is_empty() {
+        hash ^= u32::from(value.code_unit_at(0) | 0x20) << 8;
+        hash ^= u32::from(value.code_unit_at(value.len() - 1) | 0x20) << 16;
+    }
+    let bit = hash.wrapping_mul(0x9e37_79b9) >> 29;
+    (1_u64 << bit).rotate_left(shift)
+}
+
 /// The bits of `key` in the Bloom summary of the keys the descendants of an element carry, for a key the summary
 /// holds: a class or an attribute name. Three bits for each key: a walk asks for many keys at once, and most
 /// subtrees hold few.

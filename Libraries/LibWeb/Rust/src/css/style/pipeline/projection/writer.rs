@@ -395,7 +395,7 @@ impl ProjectionWriter {
         if !edit(&mut lists) {
             return;
         }
-        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs.name_forms, lists);
+        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs, lists);
         self.edit(node, |row| row.facts.lists = lists);
     }
 
@@ -411,18 +411,14 @@ impl ProjectionWriter {
             self.edit_facts(node, |_| {});
             return;
         }
-        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs.name_forms, lists);
+        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs, lists);
         self.edit_facts(node, |facts| facts.lists = lists);
     }
 
     /// Fact lists holding what `lists` holds, with the Bloom summary of their dispatch keys, shared with any made the
     /// same.
-    fn make_lists(
-        recent_lists: &mut RecentFactLists,
-        name_forms: &super::Catalog<AttributeNameForms>,
-        mut lists: FactListsEdit,
-    ) -> FactLists {
-        lists.bloom = list_bloom_of(&lists, name_forms);
+    fn make_lists(recent_lists: &mut RecentFactLists, catalogs: &Catalogs, mut lists: FactListsEdit) -> FactLists {
+        lists.bloom = list_bloom_of(&lists, catalogs);
         recent_lists.make(&lists, &crate::render_state::process_style().fact_lists)
     }
 
@@ -758,7 +754,7 @@ impl ProjectionWriter {
             lists.tree_scope = relations.tree_scope;
             lists.assigned_slot = relations.assigned_slot;
         }
-        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs.name_forms, lists);
+        let lists = Self::make_lists(&mut self.recent_lists, &self.catalogs, lists);
         if arrival.relations.is_some() {
             self.relations_written.insert(node, node.element_slot());
             self.note_links_written(node);
