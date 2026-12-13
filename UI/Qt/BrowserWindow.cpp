@@ -1298,6 +1298,9 @@ void BrowserWindow::set_current_tab(Tab* tab)
     if (tab == m_current_tab)
         return;
 
+    // NB: The Hub hears of a tab that loads as it is selected only once it is the current one.
+    auto batch = batch_reports_to_hub();
+
     // A tab that waits to load, such as a restored tab, loads once it's selected.
     if (tab) {
         tab->ensure_loaded();
