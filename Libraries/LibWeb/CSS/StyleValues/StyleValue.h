@@ -97,13 +97,13 @@ WEB_API Utf16FlyString css_string_from_rust(StyleValueFFI::CssString const*);
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ScrollbarColor, scrollbar_color, StyleValue)                      \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(ScrollbarGutter, scrollbar_gutter, StyleValue)                    \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Shadow, shadow, StyleValue)                                       \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Shorthand, shorthand, ShorthandStyleValue)                        \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Shorthand, shorthand, StyleValue)                                 \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(String, string, StringStyleValue)                                 \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Superellipse, superellipse, StyleValue)                           \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(TextIndent, text_indent, StyleValue)                              \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(TextUnderlinePosition, text_underline_position, StyleValue)       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Time, time, StyleValue)                                           \
-    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Transformation, transformation, TransformationStyleValue)         \
+    __ENUMERATE_CSS_STYLE_VALUE_TYPE(Transformation, transformation, StyleValue)                       \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(TreeCountingFunction, tree_counting_function, StyleValue)         \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(Tuple, tuple, StyleValue)                                         \
     __ENUMERATE_CSS_STYLE_VALUE_TYPE(UnicodeRange, unicode_range, StyleValue)                          \

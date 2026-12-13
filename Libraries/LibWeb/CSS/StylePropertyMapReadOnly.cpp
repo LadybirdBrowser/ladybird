@@ -15,7 +15,6 @@
 #include <LibWeb/CSS/StylePropertyMapReadOnly.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ShorthandStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/Zoom.h>
 #include <LibWeb/DOM/Document.h>
@@ -134,16 +133,19 @@ static RefPtr<StyleValue const> get_style_value(DOM::AbstractElement const& elem
             if (first_is_one_of(property_id, PropertyID::OverflowClipMargin, PropertyID::OverflowClipMarginBlock, PropertyID::OverflowClipMarginInline))
                 return nullptr;
             if (property_is_shorthand(property_id)) {
-                Vector<PropertyID> longhands = longhands_for_shorthand(property_id);
-                StyleValueVector values;
-                values.ensure_capacity(longhands.size());
-                for (auto longhand : longhands) {
+                Vector<u16> longhands;
+                StyleValueVector longhand_values;
+                for (auto longhand : longhands_for_shorthand(property_id)) {
                     auto value = self(self, longhand);
                     if (!value)
                         return nullptr;
-                    values.unchecked_append(value.release_nonnull());
+                    longhands.append(to_underlying(longhand));
+                    longhand_values.append(value.release_nonnull());
                 }
-                auto shorthand = ShorthandStyleValue::create(property_id, move(longhands), move(values));
+                Vector<StyleValueData const*> values;
+                for (auto const& value : longhand_values)
+                    values.append(into_rust(*value));
+                auto shorthand = StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_create_shorthand(to_underlying(property_id), longhands.data(), longhands.size(), values.data(), values.size()));
                 if (shorthand->to_utf16_string(SerializationMode::ResolvedValue).is_empty())
                     return nullptr;
                 return shorthand;

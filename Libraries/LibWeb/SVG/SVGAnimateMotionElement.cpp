@@ -8,7 +8,7 @@
 #include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
-#include <LibWeb/CSS/StyleValues/TransformationStyleValue.h>
+#include <LibWeb/CSS/TransformFunctions.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/SVG/AttributeNames.h>
 #include <LibWeb/SVG/AttributeParsing.h>
@@ -91,9 +91,17 @@ static RefPtr<CSS::StyleValue const> parse_coordinate_pair_as_translation(SVGEle
     return target.parse_presentation_attribute(CSS::PropertyID::Translate, Utf16String::formatted("{} {}", x, y));
 }
 
+static NonnullRefPtr<CSS::StyleValue const> transformation(CSS::PropertyID property, CSS::TransformFunction function, CSS::StyleValueVector const& values)
+{
+    Vector<CSS::StyleValueFFI::StyleValueData const*> pointers;
+    for (auto const& value : values)
+        pointers.append(CSS::StyleValueFFI::rust_style_value_retain(value->rust_style_value_data()));
+    return CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_create_transformation(to_underlying(property), static_cast<u8>(to_underlying(function)), pointers.data(), pointers.size()));
+}
+
 static NonnullRefPtr<CSS::StyleValue const> translation(Gfx::FloatPoint point)
 {
-    return CSS::TransformationStyleValue::create(CSS::PropertyID::Translate, CSS::TransformFunction::Translate,
+    return transformation(CSS::PropertyID::Translate, CSS::TransformFunction::Translate,
         { CSS::LengthStyleValue::create(CSS::Length::make_px(point.x())), CSS::LengthStyleValue::create(CSS::Length::make_px(point.y())) });
 }
 
@@ -101,8 +109,13 @@ static Optional<Gfx::FloatPoint> translation_in_pixels(CSS::StyleValue const& tr
 {
     if (!translation.is_transformation())
         return {};
-    auto values = translation.as_transformation().values();
-    if (values.size() != 2 || !values[0]->is_length() || !values[1]->is_length())
+    auto const& arguments = translation.rust_style_value_data()->transformation._0->values;
+    if (arguments.length() != 2)
+        return {};
+    CSS::StyleValueVector values;
+    for (size_t i = 0; i < 2; ++i)
+        values.append(CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_retain(static_cast<CSS::StyleValueFFI::StyleValueData const*>(arguments.pointer[i].pointer))));
+    if (!values[0]->is_length() || !values[1]->is_length())
         return {};
     auto x = values[0]->as_length().length();
     auto y = values[1]->as_length().length();
@@ -137,7 +150,7 @@ public:
         if (m_previous_degrees.has_value())
             degrees -= 360 * AK::round((degrees - *m_previous_degrees) / 360);
         m_previous_degrees = degrees;
-        return CSS::TransformationStyleValue::create(CSS::PropertyID::Rotate, CSS::TransformFunction::Rotate,
+        return transformation(CSS::PropertyID::Rotate, CSS::TransformFunction::Rotate,
             { CSS::AngleStyleValue::create(CSS::Angle::make_degrees(degrees)) });
     }
 
