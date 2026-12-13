@@ -207,31 +207,16 @@ RustRuleList RustStyleSheetParse::native_rules() const
     return RustRuleList { rust_css_syntax_native_rules(handle()) };
 }
 
-Optional<RustRule> Parser::parse_as_css_rule(Utf16View source, bool nested)
+Optional<RustRule> Parser::parse_as_css_rule(Utf16View source)
 {
     auto context = make_parse_context(ParseContextMode::Syntax);
-    RustStyleSheetParse parse { rust_parse_css_rule_syntax(ffi_utf16_view(source), rule_context_bytes(), nested, &context.context) };
+    RustStyleSheetParse parse { rust_parse_css_rule_syntax(ffi_utf16_view(source), rule_context_bytes(), false, &context.context) };
     report_diagnostics(parse);
     if (rust_css_syntax_root_count(parse.handle()) != 1)
         return {};
     rust_css_syntax_visit_declaration_errors(parse.handle(), report_declaration_error);
     auto rules = RustRuleList { rust_css_syntax_native_rules(parse.handle()) };
     if (rules.size() != 1)
-        return {};
-    return rules.at(0);
-}
-
-Optional<RustRule> Parser::parse_as_keyframe_rule(Utf16View source)
-{
-    m_rule_context.append(RuleContext::AtKeyframes);
-    ScopeGuard guard = [&] { m_rule_context.take_last(); };
-    auto context = make_parse_context(ParseContextMode::Syntax);
-    RustStyleSheetParse parse { rust_parse_css_block_syntax(ffi_utf16_view(source), rule_context_bytes(), &context.context, false) };
-    report_diagnostics(parse);
-    if (rust_css_syntax_root_count(parse.handle()) != 1)
-        return {};
-    auto rules = RustRuleList { rust_css_syntax_native_rules(parse.handle()) };
-    if (rules.size() != 1 || rules.at(0).type() != RustRule::Type::Keyframe)
         return {};
     return rules.at(0);
 }

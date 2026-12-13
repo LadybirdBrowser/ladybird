@@ -44,8 +44,8 @@ use crate::css::parser::sheet_source_text::SheetSourceText;
 use crate::css::parser::stylesheet_cache::{CachedParseMetadata, parse_with_cache};
 use crate::css::parser::syntax::{SyntaxNode, parse_syntax, parse_with_syntax};
 use crate::css::parser::value_parser::{
-    FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, ParseOutcome, is_valid_custom_ident,
-    parse_css_value_with_utf16_source, parse_url_value,
+    FfiValueParsingContext, FfiValueParsingContextKind, ParseContext, ParseOutcome, RandomFunctionIndex,
+    is_valid_custom_ident, parse_css_value_with_utf16_source, parse_url_value,
 };
 use crate::css::property_metadata::{property_id, property_id_from_name};
 use crate::css::property_rule::PropertyRuleData;
@@ -4044,6 +4044,48 @@ pub(crate) fn parse_shared_rule(
     }
     parse.diagnostics.splice(0..0, parser.token_diagnostics());
     Arc::new(parse.finish())
+}
+
+pub(crate) fn parse_one_native_rule(
+    source: TokenizerInput<'_>,
+    contexts: Vec<RuleContext>,
+    nested: bool,
+    parse_context: &ParseContext<'_>,
+) -> Option<Rc<NativeRule>> {
+    let parse = parse_shared_rule(source, contexts, nested, Some(parse_context));
+    if rust_css_syntax_root_count(&parse) != 1 {
+        return None;
+    }
+    let rules = NativeRuleList::from_parsed(parse);
+    (rules.len() == 1).then(|| rules.rule_at(0))
+}
+
+pub(crate) fn parse_keyframe_rule(source: TokenizerInput<'_>) -> Option<Rc<NativeRule>> {
+    let random_function_index = RandomFunctionIndex::default();
+    let parse_context = ParseContext {
+        random_function_index: Some(&random_function_index),
+        ..ParseContext::default()
+    };
+    let parse = parse_shared_block(source, vec![RuleContext::AtKeyframes], Some(&parse_context), false);
+    if rust_css_syntax_root_count(&parse) != 1 {
+        return None;
+    }
+    let rules = NativeRuleList::from_parsed(parse);
+    (rules.len() == 1)
+        .then(|| rules.rule_at(0))
+        .filter(|rule| rule.cssom_type() == NativeRuleType::Keyframe)
+}
+
+pub(crate) fn parse_declaration_block_contents(
+    source: TokenizerInput<'_>,
+    contexts: Vec<RuleContext>,
+    parse_context: &ParseContext<'_>,
+) -> SharedDeclarationBlock {
+    let parsed = parse_shared_block(source, contexts, Some(parse_context), false);
+    declaration_block_from_blocks(parsed.items.iter().filter_map(|item| match item {
+        ParsedRuleChild::Declarations(list) => list.declaration_block.as_ref(),
+        ParsedRuleChild::Rule(_) => None,
+    }))
 }
 
 pub(crate) fn parse_keyframe_selector_list(source: TokenizerInput<'_>) -> Option<Vec<f64>> {

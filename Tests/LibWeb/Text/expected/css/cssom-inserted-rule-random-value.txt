@@ -1,0 +1,2 @@
+appendRule keeps the declaration: true
+insertRule keeps the declaration: true

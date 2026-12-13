@@ -59,13 +59,6 @@ RefPtr<CSS::StyleValue const> parse_css_type(CSS::Parser::ParsingParams const& c
     return CSS::Parser::Parser { context }.parse_primitive_value_from_source(value_type, string);
 }
 
-Optional<CSS::RustRule> CSS::Parser::parse_keyframe_rule(CSS::Parser::ParsingParams const& context, Utf16View string)
-{
-    if (string.is_empty())
-        return {};
-    return CSS::Parser::Parser { context }.parse_as_keyframe_rule(string);
-}
-
 RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams const& parsing_params, CSS::AtRuleID at_rule_id, CSS::DescriptorNameAndID const& descriptor_name_and_id, Utf16View string)
 {
     if (string.is_empty())
@@ -73,9 +66,9 @@ RefPtr<CSS::StyleValue const> parse_css_descriptor(CSS::Parser::ParsingParams co
     return CSS::Parser::Parser { parsing_params }.parse_as_descriptor_value(string, at_rule_id, descriptor_name_and_id);
 }
 
-Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context, Utf16View css_text, bool nested)
+Optional<CSS::RustRule> parse_css_rule(CSS::Parser::ParsingParams const& context, Utf16View css_text)
 {
-    return CSS::Parser::Parser { context }.parse_as_css_rule(css_text, nested);
+    return CSS::Parser::Parser { context }.parse_as_css_rule(css_text);
 }
 
 Optional<CSS::SelectorList> parse_selector(CSS::Parser::ParsingParams const& context, Utf16View selector_text)
