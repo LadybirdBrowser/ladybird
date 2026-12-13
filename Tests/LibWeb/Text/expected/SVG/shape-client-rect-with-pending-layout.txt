@@ -1,0 +1,13 @@
+sibling resized: 25,10,50,20 PASS without layout
+sibling added: 25,10,50,20 PASS without layout
+sibling removed: 25,10,50,20 PASS without layout
+in-flow SVG: 25,10,50,20 PASS without layout
+scrolled viewport: 25,1910,50,20 PASS without layout
+scrolled container: 25,-10,50,20 PASS
+shape moved: 35,10,50,20 PASS
+viewport resized: 41,10,60,20 PASS
+viewBox changed: 46,20,60,40 PASS
+outside change: 46,70,60,40 PASS
+group bounds changed: 216,50,60,40 PASS
+nested viewport: 54,70,40,40 PASS
+nested viewport resized: 48,70,30,40 PASS

@@ -2447,6 +2447,12 @@ impl LayoutNodeArena {
         self.style_node_tables.implicit_anchor_elements.get(&element).copied()
     }
 
+    pub(super) fn may_have_anchor_candidates(&self) -> bool {
+        !self.style_node_tables.anchor_name_elements.is_empty()
+            || !self.style_node_tables.implicit_anchor_candidates.is_empty()
+            || !self.rows_positioned_against_implicit_anchor.is_empty()
+    }
+
     pub(crate) fn node_is_anchor_candidate(&self, node: NodeSlotId) -> bool {
         if super::node_facts::has_flag(self.data(node), NodeFlag::HasAnchorNames) {
             return true;
