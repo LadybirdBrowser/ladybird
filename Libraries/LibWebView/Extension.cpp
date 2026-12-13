@@ -419,7 +419,7 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         new_tab_page = settings.new_tab_page_url().serialize().to_byte_string();
         auto color_scheme = settings.appearance().website_color_scheme;
         user_settings = FFI::FfiUserSettings {
-            .content_blocking = settings.content_blocker_enabled(),
+            .content_blocking = Application::the().content_blocking_enabled(),
             .global_privacy_control = settings.global_privacy_control() == GlobalPrivacyControl::Yes,
             .new_tab_page = bytes_of(new_tab_page),
             .vertical_tabs = settings.tab_settings().vertical_tabs_enabled,

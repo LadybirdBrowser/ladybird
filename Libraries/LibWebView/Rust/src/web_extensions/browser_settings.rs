@@ -15,6 +15,7 @@ use super::manifest::Permissions;
 
 /// What the user chose in the settings of the browser, as the Hub knows at the time of a request.
 pub struct UserSettings<'a> {
+    /// Whether the content blocker blocks, which the settings and an option of the command line can turn off.
     pub content_blocking: bool,
     pub global_privacy_control: bool,
     pub new_tab_page: &'a str,
@@ -126,7 +127,7 @@ fn value(namespace: &str, name: &str, user: &UserSettings) -> Value {
         ("privacy.network", "globalPrivacyControl") => json!(user.global_privacy_control),
         // NB: The browser sends no hyperlink auditing pings.
         ("privacy.websites", "referrersEnabled") => json!(true),
-        // NB: The content blocker, which the user turns on and off in the settings, blocks the requests of trackers.
+        // NB: The content blocker blocks the requests of trackers.
         ("privacy.websites", "trackingProtectionMode") => {
             json!(if user.content_blocking { "always" } else { "never" })
         }
