@@ -2378,7 +2378,7 @@ impl Generator<'_> {
     }
 
     /// Puts what `elements` hold in a new array at `dst`, however many there are.
-    pub(super) fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
+    fn put_new_array(&mut self, dst: Operand, elements: &[Operand]) {
         let (first, rest) = elements.split_at(elements.len().min(MAX_OPERAND_LIST_LENGTH));
         self.put(op::NewArray {
             dst,
