@@ -940,6 +940,8 @@ pub enum Intrinsic {
     ArrayConstructor,
     /// `Object`, the constructor, called as a function.
     ObjectConstructor,
+    /// `Number`, the constructor, called as a function.
+    NumberConstructor,
     /// `Boolean`, the constructor, called as a function.
     BooleanConstructor,
     /// The getter of `%TypedArray%.prototype.length`.
@@ -1097,6 +1099,13 @@ impl Intrinsic {
                     HelperResult::Value
                 },
                 reads: Locations::SHAPES.union(Locations::ELEMENTS_AND_COUNTS),
+                writes: Locations::NONE,
+            }),
+            Intrinsic::NumberConstructor => Some(HelperCall {
+                receiver: HelperOperand::Value,
+                arguments: &[HelperOperand::Value],
+                result: HelperResult::Value,
+                reads: Locations::NONE,
                 writes: Locations::NONE,
             }),
             Intrinsic::ObjectIs => Some(HelperCall {
