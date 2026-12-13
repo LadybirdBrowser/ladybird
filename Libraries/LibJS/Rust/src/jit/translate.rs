@@ -33,7 +33,7 @@ use super::code::{
     CompileState, EXIT_COUNT_BEFORE_DISCARD, FRUITLESS_LOOP_CHECKS_AFTER_EXIT, FrameState, InlinedFunction, JitCode,
     Site,
 };
-use super::{executable_of, frame_of, frames_above};
+use super::{executable_of, frame_of, visit_frames_above};
 use crate::bytecode::executable::Executable;
 use crate::bytecode::instruction::{OpCode, instruction_length_from_bytes};
 use crate::bytecode::instruction_at;
@@ -830,7 +830,8 @@ pub(super) fn leave(vm: &Vm, root: NonNull<ExecutionContext>, code: &JitCode, in
     let site = code.site(index);
     assert_eq!(site.kind(), SiteKind::Leave);
     // NB: The pushed frames are right above the compiled function's, outermost first.
-    let Some(frames) = frames_above(vm, root) else {
+    let mut frames = Vec::new();
+    if visit_frames_above(vm, root, |frame| frames.push(frame)).is_none() {
         code.forget_materialized_objects(root.as_ptr());
         return;
     };
