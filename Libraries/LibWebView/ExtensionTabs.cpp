@@ -637,9 +637,12 @@ static void test_ui_did_close(u64 test_view_id)
 }
 
 // The page of a test owns a window from the first report of it that the browser takes.
-// NB: The owner is set before the report counts, as what the report settles may send the window a request at once.
+// NB: The owner is set before the report counts, as what the report settles may send the window a request at once. A
+//     report that waited may find that another test took the window meanwhile.
 static bool test_window_did_report(u64 test_view_id, WindowReport const& report)
 {
+    if (auto owner = test_window_owners().get(report.window_key); owner.has_value() && *owner != test_view_id)
+        return false;
     auto is_new = test_window_owners().set(report.window_key, test_view_id) == HashSetResult::InsertedNewEntry;
     if (window_did_report(report))
         return true;
