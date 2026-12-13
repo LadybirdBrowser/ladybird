@@ -21,6 +21,7 @@ use std::cell::{Cell, RefCell};
 use std::sync::Arc;
 
 use super::RelationalArrivalKeys;
+use super::bridge::FfiStateFact;
 use super::engine_calls::with_engine;
 use super::host_atoms;
 use super::pipeline::projection::StructuralFlags;
@@ -931,17 +932,26 @@ pub unsafe extern "C" fn style_engine_record_waiting_element_classes_changed(ele
 }
 
 /// Notes that `element` took or left the state of the state fact `fact`.
+pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
+    record_waiting_element_change(element, |keys| {
+        keys.reached_by_any_arrival || keys.states.contains(&fact)
+    });
+}
+
+/// Records that `element` took the value `new_value` of the state `fact`.
 ///
 /// # Safety
 ///
 /// As for [`style_engine_record_node_connected`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_waiting_element_state_changed(element: &NodeCell, fact: u8) {
+pub unsafe extern "C" fn style_engine_record_element_state_changed(
+    element: &NodeCell,
+    fact: FfiStateFact,
+    new_value: bool,
+) {
     // SAFETY: Guaranteed by the caller.
     let (_, element) = unsafe { main_thread_and_node(element) };
-    record_waiting_element_change(element, |keys| {
-        keys.reached_by_any_arrival || keys.states.contains(&fact)
-    });
+    super::dom_inputs::record_element_state_changed(element, fact, new_value);
 }
 
 /// Whether a state `element`, an element waiting in a display:none subtree, takes matters: where a `:has()` argument

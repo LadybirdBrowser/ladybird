@@ -267,8 +267,6 @@ pub struct SlotHooks {
 /// Append the slot to its relevant agent's signal slots, and queue a mutation observer microtask.
 /// https://dom.spec.whatwg.org/#signal-a-slot-change
 pub const SLOT_CHANGE_SIGNAL: u8 = 1 << 0;
-/// Publish the slot's assigned nodes to the style engine.
-pub const SLOT_CHANGE_RECORD_ASSIGNED_NODES: u8 = 1 << 1;
 /// Invalidate the layout tree and the style that the slot's assignment changes.
 pub const SLOT_CHANGE_INVALIDATE: u8 = 1 << 2;
 

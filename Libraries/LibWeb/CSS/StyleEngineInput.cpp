@@ -613,7 +613,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         auto& element = *registered;
         auto node = element.style_node_id();
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
-            style_engine.record_state_delta({ .node = node.value(), .fact = *local_link, .new_value = true });
+            StyleEngineFFI::style_engine_record_element_state_changed(&element, *local_link, true);
         if (now_read.validity_state && SelectorMatching::element_can_have_validity(element))
             Invalidation::record_validity_states(element);
         for (auto const& [name, atom] : names_now_read) {
@@ -842,31 +842,6 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
 void record_element_assigned_slot_changed(DOM::Element& element, DOM::Element* old_slot)
 {
     StyleEngineFFI::style_engine_record_element_assigned_slot_changed(&element, old_slot);
-}
-
-void record_slot_assignment_changed(HTML::HTMLSlotElement& slot)
-{
-    // A slot is named for as long as it is in the engine's tree, and assignment runs inside the insertion that connects
-    // it, before the connected flag is set. The identity is therefore the membership test here, rather than
-    // style_engine_for().
-    if (slot.style_node_id() == no_style_node || !slot.document().style_engine_tracks_tree())
-        return;
-
-    auto const& assigned = HTML::assigned_nodes_internal(slot);
-    Vector<StyleNodeID, 8> identities;
-    identities.ensure_capacity(assigned.size());
-    for (auto const& slottable : assigned) {
-        auto identity = slottable->style_node_id();
-        if (identity != no_style_node)
-            identities.unchecked_append(identity);
-    }
-    StyleEngineFFI::style_engine_set_slot_assigned_nodes(slot.document().style_computer().style_engine().host(), slot.style_node_id(), identities.span());
-    Invalidation::invalidate_style_after_slot_assignment_changed(slot);
-}
-
-void StyleEngineFFI::web_css_record_slot_assignment_changed(DOM::Node const* slot)
-{
-    record_slot_assignment_changed(const_cast<HTML::HTMLSlotElement&>(as<HTML::HTMLSlotElement>(*slot)));
 }
 
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element& element)
@@ -1859,17 +1834,7 @@ void record_element_state_changed(DOM::Element& element, PseudoClass pseudo_clas
     auto fact = state_fact_for(pseudo_class);
     if (!fact.has_value())
         return;
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine) {
-        StyleEngineFFI::style_engine_record_waiting_element_state_changed(&element, to_underlying(*fact));
-        return;
-    }
-
-    style_engine->record_state_delta({
-        .node = element.style_node_id().value(),
-        .fact = *fact,
-        .new_value = new_value,
-    });
+    StyleEngineFFI::style_engine_record_element_state_changed(&element, *fact, new_value);
 }
 
 static void record_feature(

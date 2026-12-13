@@ -335,12 +335,6 @@ void StyleEngine::note_staged_first_input()
     request_frame_for_staged_first_input(*this, m_style_computer, true);
 }
 
-void StyleEngine::record_state_delta(StyleEngineFFI::FfiStateDelta const& delta)
-{
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_state_delta(host(), &delta);
-}
-
 void StyleEngine::record_hover(Optional<StyleNodeID> target)
 {
     if (!StyleEngineFFI::style_engine_request_hover(host(), target.value_or(StyleNodeID {}).value()))
