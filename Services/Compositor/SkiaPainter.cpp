@@ -38,10 +38,10 @@
 #include <pathops/SkPathOps.h>
 
 #include <Compositor/CanvasSurfaceRegistry.h>
-#include <Compositor/DisplayListPlayerSkia.h>
 #include <Compositor/DisplayListRasterCache.h>
 #include <Compositor/GainMapSkia.h>
 #include <Compositor/SkiaBackendContext.h>
+#include <Compositor/SkiaPainter.h>
 #include <Compositor/SkiaUtils.h>
 #include <LibCompositing/DisplayList/DisplayListCommand.h>
 #include <LibGfx/Bitmap.h>
@@ -54,7 +54,7 @@ namespace Compositor {
 
 using namespace Compositing;
 
-DisplayListPlayerSkia::DisplayListPlayerSkia(Gfx::PaintingSurface& surface, PainterResources const& resources, PainterOptions options)
+SkiaPainter::SkiaPainter(Gfx::PaintingSurface& surface, PainterResources const& resources, PainterOptions options)
     : m_resources(resources)
     , m_options(options)
     , m_surface(surface)
@@ -62,7 +62,7 @@ DisplayListPlayerSkia::DisplayListPlayerSkia(Gfx::PaintingSurface& surface, Pain
 {
 }
 
-DisplayListPlayerSkia::~DisplayListPlayerSkia() = default;
+SkiaPainter::~SkiaPainter() = default;
 
 static Gfx::FloatMatrix4x4 to_gfx_matrix4x4(SkM44 const& matrix)
 {
@@ -75,52 +75,52 @@ static Gfx::FloatMatrix4x4 to_gfx_matrix4x4(SkM44 const& matrix)
 }
 
 // The C++ ends of the raster painter the Rust replay drives.
-struct DisplayListPlayerSkia::PainterCallbacks {
-    static DisplayListPlayerSkia& player(void* context) { return *static_cast<DisplayListPlayerSkia*>(context); }
+struct SkiaPainter::PainterCallbacks {
+    static SkiaPainter& painter(void* context) { return *static_cast<SkiaPainter*>(context); }
 
-    static RustFFI::FfiRasterPainter for_player(DisplayListPlayerSkia& player)
+    static RustFFI::FfiRasterPainter for_painter(SkiaPainter& painter)
     {
-        auto const& canvas = player.surface().canvas();
+        auto const& canvas = painter.surface().canvas();
         auto clip_bounds = canvas.getDeviceClipBounds();
         return {
-            .context = &player,
+            .context = &painter,
             .start = {
                 .matrix = to_gfx_matrix4x4(canvas.getLocalToDevice()),
                 .clip_bounds = { clip_bounds.x(), clip_bounds.y(), clip_bounds.width(), clip_bounds.height() },
             },
-            .set_matrix = [](void* context, Gfx::FloatMatrix4x4 const* matrix) { PainterCallbacks::player(context).set_matrix(*matrix); },
-            .push_clip = [](void* context, ReplayClip const* clip) { PainterCallbacks::player(context).push_clip(*clip); },
-            .push_clip_path = [](void* context, Gfx::FFI::PathGeometryData const* path, u64 path_identity, Gfx::WindingRule winding_rule) { PainterCallbacks::player(context).push_clip_path(Gfx::PathData::from_ffi(*path), path_identity, winding_rule); },
-            .push_layer = [](void* context, ReplayLayer const* layer) { PainterCallbacks::player(context).push_layer(*layer); },
-            .push_mask = [](void* context, ReplayMask const* mask, ReplayLayer const* backdrop) { PainterCallbacks::player(context).push_mask(*mask, backdrop); },
-            .begin_mask_content = [](void* context, ReplayMask const* mask) { PainterCallbacks::player(context).begin_mask_content(*mask); },
-            .pop_mask = [](void* context) { PainterCallbacks::player(context).pop_mask(); },
-            .pop = [](void* context) { PainterCallbacks::player(context).pop(); },
-            .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::player(context).push_device_space_plane_clip({ vertices, vertex_count }); },
-            .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::player(context).push_transform(*transform); },
-            .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::player(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
-            .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::player(context).play_command_bytes(command_type, { payload, payload_size }); },
-            .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::player(context).fill_rect(*fill); },
-            .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::player(context).fill_rect_with_rounded_corners(*fill); },
-            .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::player(context).paint_scrollbar(*scrollbar); },
-            .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::player(context).draw_composited_context(*draw); },
-            .begin_isolated_group = [](void* context, RustFFI::IsolatedGroup const* group) { PainterCallbacks::player(context).begin_isolated_group(*group); },
-            .begin_isolated_group_mask = [](void* context, Gfx::MaskKind kind) { PainterCallbacks::player(context).begin_isolated_group_mask(kind); },
-            .end_isolated_group_mask = [](void* context) { PainterCallbacks::player(context).end_isolated_group_mask(); },
-            .end_isolated_group = [](void* context) { PainterCallbacks::player(context).end_isolated_group(); },
-            .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::player(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
-            .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::player(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
-            .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::player(context).draw_surface(*draw); },
+            .set_matrix = [](void* context, Gfx::FloatMatrix4x4 const* matrix) { PainterCallbacks::painter(context).set_matrix(*matrix); },
+            .push_clip = [](void* context, ReplayClip const* clip) { PainterCallbacks::painter(context).push_clip(*clip); },
+            .push_clip_path = [](void* context, Gfx::FFI::PathGeometryData const* path, u64 path_identity, Gfx::WindingRule winding_rule) { PainterCallbacks::painter(context).push_clip_path(Gfx::PathData::from_ffi(*path), path_identity, winding_rule); },
+            .push_layer = [](void* context, ReplayLayer const* layer) { PainterCallbacks::painter(context).push_layer(*layer); },
+            .push_mask = [](void* context, ReplayMask const* mask, ReplayLayer const* backdrop) { PainterCallbacks::painter(context).push_mask(*mask, backdrop); },
+            .begin_mask_content = [](void* context, ReplayMask const* mask) { PainterCallbacks::painter(context).begin_mask_content(*mask); },
+            .pop_mask = [](void* context) { PainterCallbacks::painter(context).pop_mask(); },
+            .pop = [](void* context) { PainterCallbacks::painter(context).pop(); },
+            .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::painter(context).push_device_space_plane_clip({ vertices, vertex_count }); },
+            .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
+            .push_clip_path_bytes = [](void* context, u8 const* path_bytes, size_t path_bytes_size, Gfx::WindingRule winding_rule, Compositing::ClipMode mode) { PainterCallbacks::painter(context).push_clip_path_bytes({ path_bytes, path_bytes_size }, winding_rule, mode); },
+            .play_command = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size) { PainterCallbacks::painter(context).play_command_bytes(command_type, { payload, payload_size }); },
+            .fill_rect = [](void* context, RustFFI::ResolvedFillRect const* fill) { PainterCallbacks::painter(context).fill_rect(*fill); },
+            .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
+            .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::painter(context).paint_scrollbar(*scrollbar); },
+            .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
+            .begin_isolated_group = [](void* context, RustFFI::IsolatedGroup const* group) { PainterCallbacks::painter(context).begin_isolated_group(*group); },
+            .begin_isolated_group_mask = [](void* context, Gfx::MaskKind kind) { PainterCallbacks::painter(context).begin_isolated_group_mask(kind); },
+            .end_isolated_group_mask = [](void* context) { PainterCallbacks::painter(context).end_isolated_group_mask(); },
+            .end_isolated_group = [](void* context) { PainterCallbacks::painter(context).end_isolated_group(); },
+            .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::painter(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
+            .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::painter(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
+            .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::painter(context).draw_surface(*draw); },
         };
     }
 };
 
-RustFFI::FfiRasterPainter DisplayListPlayerSkia::raster_painter()
+RustFFI::FfiRasterPainter SkiaPainter::raster_painter()
 {
-    return PainterCallbacks::for_player(*this);
+    return PainterCallbacks::for_painter(*this);
 }
 
-void DisplayListPlayerSkia::play_command_bytes(DisplayListCommandType command_type, ReadonlyBytes payload)
+void SkiaPainter::play_command_bytes(DisplayListCommandType command_type, ReadonlyBytes payload)
 {
     TemporaryChange current_command_payload_change { m_current_command_payload, payload };
     switch (command_type) {
@@ -183,7 +183,7 @@ static bool rect_is_pixel_aligned(SkRect const& rect)
     return rect.left() == roundf(rect.left()) && rect.top() == roundf(rect.top()) && rect.right() == roundf(rect.right()) && rect.bottom() == roundf(rect.bottom());
 }
 
-void DisplayListPlayerSkia::paint_scrollbar(PresentedScrollbar const& scrollbar)
+void SkiaPainter::paint_scrollbar(PresentedScrollbar const& scrollbar)
 {
     auto opacity = scrollbar.opacity;
     if (opacity <= 0)
@@ -259,7 +259,7 @@ static SkRect glyph_run_bounds_including_antialiasing(SkTextBlob const& blob, Gf
     return bounds;
 }
 
-void DisplayListPlayerSkia::play_command(DrawGlyphRun const& command)
+void SkiaPainter::play_command(DrawGlyphRun const& command)
 {
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
     if (glyphs.is_empty())
@@ -309,7 +309,7 @@ static void set_blended_shader(SkPaint& paint, sk_sp<SkShader> shader, auto cons
     paint.setShader(move(shader));
 }
 
-void DisplayListPlayerSkia::fill_rect(RustFFI::ResolvedFillRect const& fill)
+void SkiaPainter::fill_rect(RustFFI::ResolvedFillRect const& fill)
 {
     auto& canvas = surface().canvas();
     SkPaint paint;
@@ -334,7 +334,7 @@ void DisplayListPlayerSkia::fill_rect(RustFFI::ResolvedFillRect const& fill)
     }
 }
 
-void DisplayListPlayerSkia::play_command(PaintCaret const& command)
+void SkiaPainter::play_command(PaintCaret const& command)
 {
     auto& canvas = surface().canvas();
     SkPaint paint;
@@ -343,7 +343,7 @@ void DisplayListPlayerSkia::play_command(PaintCaret const& command)
     canvas.drawRect(to_skia_rect(command.rect), paint);
 }
 
-void DisplayListPlayerSkia::draw_composited_context(RustFFI::CompositedContextDraw const& command)
+void SkiaPainter::draw_composited_context(RustFFI::CompositedContextDraw const& command)
 {
     auto image = static_cast<Gfx::PaintingSurface*>(command.surface)->sk_image_snapshot<sk_sp<SkImage>>();
     if (!image)
@@ -359,7 +359,7 @@ void DisplayListPlayerSkia::draw_composited_context(RustFFI::CompositedContextDr
 
 // Default sampling lands a tile's pixels unchanged where both rects have one size, as when the compositor copies them
 // outside the replay.
-void DisplayListPlayerSkia::draw_surface(RustFFI::SurfaceDraw const& draw)
+void SkiaPainter::draw_surface(RustFFI::SurfaceDraw const& draw)
 {
     auto image = static_cast<Gfx::PaintingSurface*>(draw.surface)->sk_image_snapshot<sk_sp<SkImage>>();
     if (!image)
@@ -369,7 +369,7 @@ void DisplayListPlayerSkia::draw_surface(RustFFI::SurfaceDraw const& draw)
     Gfx::draw_tile_image_rect(surface().canvas(), *image, to_skia_rect(draw.source_rect), to_skia_rect(draw.target_rect), draw.filtered, paint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawCanvas const& command)
+void SkiaPainter::play_command(DrawCanvas const& command)
 {
     auto const* surfaces = m_resources.canvas_surfaces;
     if (!surfaces)
@@ -402,7 +402,7 @@ void DisplayListPlayerSkia::play_command(DrawCanvas const& command)
     canvas.drawImageRect(image.get(), src_rect, dst_rect, to_skia_sampling_options(command.scaling_mode), &paint, SkCanvas::kStrict_SrcRectConstraint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawVideoFrame const& command)
+void SkiaPainter::play_command(DrawVideoFrame const& command)
 {
     if (!m_resources.current_video_frame)
         return;
@@ -495,7 +495,7 @@ sk_sp<SkColorFilter> force_dark_image_color_filter()
     return sk_ref_sp(filter);
 }
 
-void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& command)
+void SkiaPainter::play_command(DrawScaledDecodedImageFrame const& command)
 {
     auto const& registered_frame = image_frame(command.frame_id);
     auto const& frame = registered_frame.frame();
@@ -558,7 +558,7 @@ void DisplayListPlayerSkia::play_command(DrawScaledDecodedImageFrame const& comm
     }
 }
 
-void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& command)
+void SkiaPainter::play_command(DrawRepeatedDecodedImageFrame const& command)
 {
     auto const& frame = image_frame(command.frame_id).frame();
     auto image = raster_cache().image_for_image_frame(image_frame(command.frame_id).frame(), command.frame_id, m_resources.skia_backend_context);
@@ -586,7 +586,7 @@ void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& co
     canvas.drawPaint(paint);
 }
 
-void DisplayListPlayerSkia::draw_repeated_tile(DrawRepeatedTile const& command, sk_sp<SkImage> image)
+void SkiaPainter::draw_repeated_tile(DrawRepeatedTile const& command, sk_sp<SkImage> image)
 {
     if (!image)
         return;
@@ -620,7 +620,7 @@ void DisplayListPlayerSkia::draw_repeated_tile(DrawRepeatedTile const& command, 
     surface().canvas().drawPaint(paint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawTiledDecodedImageFrame const& command)
+void SkiaPainter::play_command(DrawTiledDecodedImageFrame const& command)
 {
     auto image = raster_cache().image_for_image_frame(image_frame(command.frame_id).frame(), command.frame_id, m_resources.skia_backend_context);
     if (!image)
@@ -698,15 +698,15 @@ static Gfx::IntSize raster_size_of(RustFFI::TileRaster const& tile)
     return tile.size.scaled(max(tile.raster_scale, 1));
 }
 
-void DisplayListPlayerSkia::paint_raster(Gfx::PaintingSurface& raster_surface, RasterContent content)
+void SkiaPainter::paint_raster(Gfx::PaintingSurface& raster_surface, RasterContent content)
 {
     // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
-    DisplayListPlayerSkia painter_of_raster { raster_surface, m_resources, { .allows_lcd_text = false, .gain_map_headroom = m_options.gain_map_headroom } };
+    SkiaPainter painter_of_raster { raster_surface, m_resources, { .allows_lcd_text = false, .gain_map_headroom = m_options.gain_map_headroom } };
     auto raster_painter = painter_of_raster.raster_painter();
     content.paint(content.context, &raster_painter);
 }
 
-sk_sp<SkImage> DisplayListPlayerSkia::raster_of_tile(RustFFI::TileRaster const& tile, RasterContent tile_content)
+sk_sp<SkImage> SkiaPainter::raster_of_tile(RustFFI::TileRaster const& tile, RasterContent tile_content)
 {
     auto raster_size = raster_size_of(tile);
     if (tile.cacheable) {
@@ -729,7 +729,7 @@ sk_sp<SkImage> DisplayListPlayerSkia::raster_of_tile(RustFFI::TileRaster const& 
     return image;
 }
 
-void DisplayListPlayerSkia::play_command_with_tile(DisplayListCommandType command_type, ReadonlyBytes payload, RustFFI::TileRaster const& tile, RasterContent tile_content)
+void SkiaPainter::play_command_with_tile(DisplayListCommandType command_type, ReadonlyBytes payload, RustFFI::TileRaster const& tile, RasterContent tile_content)
 {
     auto tile_raster = raster_of_tile(tile, tile_content);
     TemporaryChange current_command_payload_change { m_current_command_payload, payload };
@@ -823,12 +823,12 @@ static SkGradient::Interpolation to_skia_interpolation(Gfx::GradientInterpolatio
     return interpolation;
 }
 
-ReadonlySpan<Color> DisplayListPlayerSkia::gradient_colors(DisplayListGradientColorStops color_stops) const
+ReadonlySpan<Color> SkiaPainter::gradient_colors(DisplayListGradientColorStops color_stops) const
 {
     return inline_objects<Color>(color_stops.colors);
 }
 
-ReadonlySpan<float> DisplayListPlayerSkia::gradient_positions(DisplayListGradientColorStops color_stops) const
+ReadonlySpan<float> SkiaPainter::gradient_positions(DisplayListGradientColorStops color_stops) const
 {
     return inline_objects<float>(color_stops.positions);
 }
@@ -842,7 +842,7 @@ static Vector<SkColor4f> to_skia_gradient_colors(ReadonlySpan<Color> color_stop_
     return colors;
 }
 
-void DisplayListPlayerSkia::play_command(PaintLinearGradient const& command)
+void SkiaPainter::play_command(PaintLinearGradient const& command)
 {
     auto color_stop_colors = gradient_colors(command.color_stops);
     auto color_stop_positions = gradient_positions(command.color_stops);
@@ -888,7 +888,7 @@ static sk_sp<SkMaskFilter> blur_mask_filter(SkCanvas const& canvas, float sigma,
     return SkMaskFilter::MakeBlur(kNormal_SkBlurStyle, matrix.mapRadius(sigma), false);
 }
 
-void DisplayListPlayerSkia::play_command(PaintOuterBoxShadow const& command)
+void SkiaPainter::play_command(PaintOuterBoxShadow const& command)
 {
     auto content_rrect = to_skia_rrect(command.device_content_rect, command.content_corner_radii);
 
@@ -906,7 +906,7 @@ void DisplayListPlayerSkia::play_command(PaintOuterBoxShadow const& command)
 
 // An outer shadow is drawn outside the box's shape and an inner one inside it, blurred as the rounded rectangle box
 // shadows are.
-void DisplayListPlayerSkia::play_command(PaintPathBoxShadow const& command)
+void SkiaPainter::play_command(PaintPathBoxShadow const& command)
 {
     auto shape = path_from_data(command.shape_path_data);
 
@@ -948,7 +948,7 @@ void DisplayListPlayerSkia::play_command(PaintPathBoxShadow const& command)
     canvas.restore();
 }
 
-void DisplayListPlayerSkia::play_command(PaintInnerBoxShadow const& command)
+void SkiaPainter::play_command(PaintInnerBoxShadow const& command)
 {
     auto outer_rect = to_skia_rrect(command.outer_shadow_rect, command.content_corner_radii);
     auto inner_rect = to_skia_rrect(command.inner_shadow_rect, command.inner_shadow_corner_radii);
@@ -973,7 +973,7 @@ void DisplayListPlayerSkia::play_command(PaintInnerBoxShadow const& command)
     canvas.restore();
 }
 
-void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
+void SkiaPainter::play_command(PaintTextShadow const& command)
 {
     auto glyphs = inline_objects<DisplayListGlyph>(command.glyphs);
     auto layers = inline_objects<TextShadowLayer>(command.layers);
@@ -1009,7 +1009,7 @@ void DisplayListPlayerSkia::play_command(PaintTextShadow const& command)
     }
 }
 
-void DisplayListPlayerSkia::fill_rect_with_rounded_corners(RustFFI::ResolvedFillRectWithRoundedCorners const& fill)
+void SkiaPainter::fill_rect_with_rounded_corners(RustFFI::ResolvedFillRectWithRoundedCorners const& fill)
 {
     auto& canvas = surface().canvas();
     SkPaint paint;
@@ -1020,7 +1020,7 @@ void DisplayListPlayerSkia::fill_rect_with_rounded_corners(RustFFI::ResolvedFill
     canvas.drawRRect(rounded_rect, paint);
 }
 
-void DisplayListPlayerSkia::play_command(FillRoundedRectRing const& command)
+void SkiaPainter::play_command(FillRoundedRectRing const& command)
 {
     auto& canvas = surface().canvas();
     SkPaint paint;
@@ -1136,7 +1136,7 @@ static SkPaint gradient_paint_style_to_skia_paint(
     return paint;
 }
 
-SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle const& paint_style, Gfx::FloatRect const& bounding_rect, sk_sp<SkImage> pattern_tile_raster)
+SkPaint SkiaPainter::paint_style_to_skia_paint(DisplayListPaintStyle const& paint_style, Gfx::FloatRect const& bounding_rect, sk_sp<SkImage> pattern_tile_raster)
 {
     auto make_gradient_paint = [&](auto make_shader) {
         return gradient_paint_style_to_skia_paint(
@@ -1195,22 +1195,22 @@ SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle c
     VERIFY_NOT_REACHED();
 }
 
-SkPath DisplayListPlayerSkia::path_from_data(DisplayListDataSpan path_data) const
+SkPath SkiaPainter::path_from_data(DisplayListDataSpan path_data) const
 {
     return Gfx::skia_path_from_serialized_bytes(inline_data(path_data));
 }
 
-void DisplayListPlayerSkia::play_command(FillPath const& command)
+void SkiaPainter::play_command(FillPath const& command)
 {
     fill_path(command, nullptr);
 }
 
-void DisplayListPlayerSkia::play_command(StrokePath const& command)
+void SkiaPainter::play_command(StrokePath const& command)
 {
     stroke_path(command, nullptr);
 }
 
-void DisplayListPlayerSkia::fill_path(FillPath const& command, sk_sp<SkImage> pattern_tile_raster)
+void SkiaPainter::fill_path(FillPath const& command, sk_sp<SkImage> pattern_tile_raster)
 {
     auto path = path_from_data(command.path_data);
     path.setFillType(to_skia_path_fill_type(command.winding_rule));
@@ -1226,7 +1226,7 @@ void DisplayListPlayerSkia::fill_path(FillPath const& command, sk_sp<SkImage> pa
     surface().canvas().drawPath(path, paint);
 }
 
-void DisplayListPlayerSkia::stroke_path(StrokePath const& command, sk_sp<SkImage> pattern_tile_raster)
+void SkiaPainter::stroke_path(StrokePath const& command, sk_sp<SkImage> pattern_tile_raster)
 {
     auto path = path_from_data(command.path_data);
     SkPaint paint;
@@ -1247,7 +1247,7 @@ void DisplayListPlayerSkia::stroke_path(StrokePath const& command, sk_sp<SkImage
     surface().canvas().drawPath(path, paint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawEllipse const& command)
+void SkiaPainter::play_command(DrawEllipse const& command)
 {
     auto const& rect = command.rect;
     auto& canvas = surface().canvas();
@@ -1259,7 +1259,7 @@ void DisplayListPlayerSkia::play_command(DrawEllipse const& command)
     canvas.drawOval(to_skia_rect(rect), paint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawLine const& command)
+void SkiaPainter::play_command(DrawLine const& command)
 {
     auto from = to_skia_point(command.from);
     auto to = to_skia_point(command.to);
@@ -1307,11 +1307,11 @@ void DisplayListPlayerSkia::play_command(DrawLine const& command)
 }
 
 // The backdrop filter is applied by the layer of the effect the command records under.
-void DisplayListPlayerSkia::play_command(BackdropFilterRegion const&)
+void SkiaPainter::play_command(BackdropFilterRegion const&)
 {
 }
 
-void DisplayListPlayerSkia::play_command(DrawRect const& command)
+void SkiaPainter::play_command(DrawRect const& command)
 {
     auto const& rect = command.rect;
     auto& canvas = surface().canvas();
@@ -1323,7 +1323,7 @@ void DisplayListPlayerSkia::play_command(DrawRect const& command)
     canvas.drawRect(to_skia_rect(rect), paint);
 }
 
-void DisplayListPlayerSkia::play_command(PaintRadialGradient const& command)
+void SkiaPainter::play_command(PaintRadialGradient const& command)
 {
     auto color_stop_colors = gradient_colors(command.color_stops);
     auto color_stop_positions = gradient_positions(command.color_stops);
@@ -1356,7 +1356,7 @@ void DisplayListPlayerSkia::play_command(PaintRadialGradient const& command)
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 
-void DisplayListPlayerSkia::play_command(PaintConicGradient const& command)
+void SkiaPainter::play_command(PaintConicGradient const& command)
 {
     auto color_stop_colors = gradient_colors(command.color_stops);
     auto color_stop_positions = gradient_positions(command.color_stops);
@@ -1384,7 +1384,7 @@ void DisplayListPlayerSkia::play_command(PaintConicGradient const& command)
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 
-void DisplayListPlayerSkia::begin_isolated_group(RustFFI::IsolatedGroup const& group)
+void SkiaPainter::begin_isolated_group(RustFFI::IsolatedGroup const& group)
 {
     auto& canvas = surface().canvas();
     canvas.save();
@@ -1399,7 +1399,7 @@ void DisplayListPlayerSkia::begin_isolated_group(RustFFI::IsolatedGroup const& g
     canvas.saveLayer(nullptr, &group_paint);
 }
 
-void DisplayListPlayerSkia::begin_isolated_group_mask(Gfx::MaskKind mask_kind)
+void SkiaPainter::begin_isolated_group_mask(Gfx::MaskKind mask_kind)
 {
     SkPaint mask_paint;
     mask_paint.setBlender(Gfx::to_skia_blender(Gfx::CompositingAndBlendingOperator::DestinationIn));
@@ -1408,12 +1408,12 @@ void DisplayListPlayerSkia::begin_isolated_group_mask(Gfx::MaskKind mask_kind)
     surface().canvas().saveLayer(nullptr, &mask_paint);
 }
 
-void DisplayListPlayerSkia::end_isolated_group_mask()
+void SkiaPainter::end_isolated_group_mask()
 {
     surface().canvas().restore();
 }
 
-void DisplayListPlayerSkia::end_isolated_group()
+void SkiaPainter::end_isolated_group()
 {
     auto& canvas = surface().canvas();
     canvas.restore();
@@ -1430,7 +1430,7 @@ void DisplayListPlayerSkia::end_isolated_group()
 // Images with live content, or under rotated/skewed/mirrored transforms, are left to the replay, which paints their
 // records in place. Near-integer placements at the raster's resolution avoid filtering; other placements resample.
 // Answers whether nothing is left to draw of the image.
-bool DisplayListPlayerSkia::draw_vector_image_from_raster(RustFFI::VectorImagePlacement const& command, bool may_make_raster, RasterContent image_content)
+bool SkiaPainter::draw_vector_image_from_raster(RustFFI::VectorImagePlacement const& command, bool may_make_raster, RasterContent image_content)
 {
     auto& canvas = surface().canvas();
     DisplayListResourceId vector_image_id { command.vector_image_id };
@@ -1521,21 +1521,21 @@ bool DisplayListPlayerSkia::draw_vector_image_from_raster(RustFFI::VectorImagePl
     return true;
 }
 
-void DisplayListPlayerSkia::push_clip(ReplayClip const& clip)
+void SkiaPainter::push_clip(ReplayClip const& clip)
 {
     auto& canvas = surface().canvas();
     canvas.save();
     clip_to_rounded_rect(canvas, clip.rect, clip.corner_radii, clip.mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, clip.anti_aliased);
 }
 
-void DisplayListPlayerSkia::push_clip_path(Gfx::PathData const& path, u64 path_identity, Gfx::WindingRule winding_rule)
+void SkiaPainter::push_clip_path(Gfx::PathData const& path, u64 path_identity, Gfx::WindingRule winding_rule)
 {
     surface().canvas().save();
     // A path that stays the same keeps one Skia path, so caches that are keyed on it work.
     clip_path(raster_cache().clip_path(path_identity, path), winding_rule, true);
 }
 
-void DisplayListPlayerSkia::push_clip_path_bytes(ReadonlyBytes path_bytes, Gfx::WindingRule winding_rule, Compositing::ClipMode mode)
+void SkiaPainter::push_clip_path_bytes(ReadonlyBytes path_bytes, Gfx::WindingRule winding_rule, Compositing::ClipMode mode)
 {
     surface().canvas().save();
     auto path = Gfx::skia_path_from_serialized_bytes(path_bytes);
@@ -1543,7 +1543,7 @@ void DisplayListPlayerSkia::push_clip_path_bytes(ReadonlyBytes path_bytes, Gfx::
     surface().canvas().clipPath(path, mode == ClipMode::Difference ? SkClipOp::kDifference : SkClipOp::kIntersect, true);
 }
 
-void DisplayListPlayerSkia::push_transform(Gfx::AffineTransform const& transform)
+void SkiaPainter::push_transform(Gfx::AffineTransform const& transform)
 {
     auto& canvas = surface().canvas();
     canvas.save();
@@ -1554,7 +1554,7 @@ void DisplayListPlayerSkia::push_transform(Gfx::AffineTransform const& transform
 // Skia reads a layer's backdrop from the layer's parent, so the filtered backdrop has to become the
 // layer's initial content here, where the layer is opened. The canvas clip is not narrowed to the
 // backdrop region, since that would clip the box's overflowing content along with it.
-void DisplayListPlayerSkia::push_layer(ReplayLayer const& layer)
+void SkiaPainter::push_layer(ReplayLayer const& layer)
 {
     auto& canvas = surface().canvas();
     if (layer.can_draw_directly_for_lcd_text && !m_opaque_text_background.is_empty()) {
@@ -1640,7 +1640,7 @@ static Gfx::FloatRect backdrop_blur_edge_on_surface(SkCanvas const& canvas, Gfx:
 }
 
 // With `limited_to_region`, the filtered backdrop is cropped to the rounded region inside the filter graph.
-sk_sp<SkImageFilter> DisplayListPlayerSkia::backdrop_image_filter(ReplayLayer const& layer, bool limited_to_region)
+sk_sp<SkImageFilter> SkiaPainter::backdrop_image_filter(ReplayLayer const& layer, bool limited_to_region)
 {
     ReadonlyBytes filter_bytes { layer.backdrop_filter_bytes, layer.backdrop_filter_bytes_size };
     Optional<Gfx::FloatRect> blur_edge;
@@ -1669,7 +1669,7 @@ sk_sp<SkImageFilter> DisplayListPlayerSkia::backdrop_image_filter(ReplayLayer co
     });
 }
 
-sk_sp<SkImageFilter> DisplayListPlayerSkia::layer_image_filter(ReplayLayer const& layer)
+sk_sp<SkImageFilter> SkiaPainter::layer_image_filter(ReplayLayer const& layer)
 {
     ReadonlyBytes filter_bytes { layer.filter_bytes, layer.filter_bytes_size };
     return raster_cache().layer_image_filter(layer, [&] {
@@ -1677,7 +1677,7 @@ sk_sp<SkImageFilter> DisplayListPlayerSkia::layer_image_filter(ReplayLayer const
     });
 }
 
-sk_sp<SkImageFilter> DisplayListPlayerSkia::image_filter_from_bytes(ReadonlyBytes filter_bytes, Optional<Gfx::FloatRect> blur_edge)
+sk_sp<SkImageFilter> SkiaPainter::image_filter_from_bytes(ReadonlyBytes filter_bytes, Optional<Gfx::FloatRect> blur_edge)
 {
     return Gfx::to_skia_image_filter(filter_bytes, [&](u64 image_id) -> Gfx::DecodedImageFrame const& { return image_frame(ImageFrameResourceId { image_id }).frame(); }, blur_edge);
 }
@@ -1685,7 +1685,7 @@ sk_sp<SkImageFilter> DisplayListPlayerSkia::image_filter_from_bytes(ReadonlyByte
 // A mask that applies to a box's filtered backdrop starts its layer with that backdrop, read from the
 // layer's parent, as push_layer() does for an unmasked box. The box's opacity and blend mode then apply
 // to the masked backdrop and content together.
-void DisplayListPlayerSkia::push_mask(ReplayMask const& mask, ReplayLayer const* backdrop)
+void SkiaPainter::push_mask(ReplayMask const& mask, ReplayLayer const* backdrop)
 {
     auto& canvas = surface().canvas();
     canvas.save();
@@ -1702,7 +1702,7 @@ void DisplayListPlayerSkia::push_mask(ReplayMask const& mask, ReplayLayer const*
     canvas.saveLayer(nullptr, nullptr);
 }
 
-void DisplayListPlayerSkia::begin_mask_content(ReplayMask const& mask)
+void SkiaPainter::begin_mask_content(ReplayMask const& mask)
 {
     auto& canvas = surface().canvas();
     SkPaint paint;
@@ -1714,7 +1714,7 @@ void DisplayListPlayerSkia::begin_mask_content(ReplayMask const& mask)
     canvas.clipRect(to_skia_rect(mask.rect.to_type<float>()));
 }
 
-void DisplayListPlayerSkia::pop_mask()
+void SkiaPainter::pop_mask()
 {
     auto& canvas = surface().canvas();
     canvas.restore();
@@ -1723,12 +1723,12 @@ void DisplayListPlayerSkia::pop_mask()
     canvas.restore();
 }
 
-void DisplayListPlayerSkia::pop()
+void SkiaPainter::pop()
 {
     surface().canvas().restore();
 }
 
-void DisplayListPlayerSkia::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices)
+void SkiaPainter::push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices)
 {
     Vector<SkPoint, 8> polygon_points;
     polygon_points.ensure_capacity(polygon_vertices.size());
@@ -1741,12 +1741,12 @@ void DisplayListPlayerSkia::push_device_space_plane_clip(ReadonlySpan<Gfx::Float
     clip_path(SkPath::Polygon({ polygon_points.data(), polygon_points.size() }, true), Gfx::WindingRule::Nonzero, false);
 }
 
-void DisplayListPlayerSkia::set_matrix(Gfx::FloatMatrix4x4 const& matrix)
+void SkiaPainter::set_matrix(Gfx::FloatMatrix4x4 const& matrix)
 {
     surface().canvas().setMatrix(to_skia_matrix4x4(matrix));
 }
 
-void DisplayListPlayerSkia::clip_path(SkPath path, Gfx::WindingRule winding_rule, bool anti_aliased)
+void SkiaPainter::clip_path(SkPath path, Gfx::WindingRule winding_rule, bool anti_aliased)
 {
     path.setFillType(to_skia_path_fill_type(winding_rule));
     surface().canvas().clipPath(path, anti_aliased);

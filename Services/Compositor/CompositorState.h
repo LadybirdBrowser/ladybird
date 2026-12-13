@@ -19,9 +19,9 @@
 #include <Compositor/CompositorCoreRustFFI.h>
 #include <Compositor/ContextRasterTargets.h>
 #include <Compositor/Direct3DCompletionFence.h>
-#include <Compositor/DisplayListPlayerSkia.h>
 #include <Compositor/Forward.h>
 #include <Compositor/SkiaBackendContext.h>
+#include <Compositor/SkiaPainter.h>
 #include <Compositor/VSyncScheduler.h>
 #include <LibCompositing/DisplayList/DisplayListResources.h>
 #include <LibCompositing/Forward.h>
@@ -213,7 +213,7 @@ private:
         // The painter is there while the target is painted into. It rasters on the CPU, so the pixels match a raster
         // of the same list in any other process.
         Optional<PainterResources> painter_resources;
-        OwnPtr<DisplayListPlayerSkia> painter;
+        OwnPtr<SkiaPainter> painter;
     };
     HashMap<WebContentClientId, HashMap<u64, NonnullOwnPtr<StagedRasterization>>> m_staged_rasterizations;
 

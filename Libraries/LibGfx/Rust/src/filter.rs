@@ -7,7 +7,7 @@
 //! Image filter graphs and their serialized form.
 //!
 //! A [`Filter`] is a tree of image filter operations. Painting never executes one itself: filters
-//! reach the Skia display list player, the compositor, and IPC as the byte form produced by
+//! reach the Skia painter, the compositor, and IPC as the byte form produced by
 //! [`Filter::serialize`], and C++ builds the `SkImageFilter` from that.
 //!
 //! The byte form is a pre-order walk of the tree. Each node is a one-byte operation tag followed by
@@ -723,7 +723,7 @@ impl OutputBounds {
 }
 
 /// How far a Gaussian with this standard deviation spreads its input, matching the kernel extent
-/// the Skia player uses.
+/// the Skia painter uses.
 fn gaussian_reach(sigma: f32) -> f32 {
     (3.0 * sigma.max(0.0)).ceil()
 }
