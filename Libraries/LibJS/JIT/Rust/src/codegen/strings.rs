@@ -26,7 +26,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// lengths differ, and short strings (whose ASCII bytes are in their
     /// storage word, so that equal ones have equal words) compare their
     /// words. The others result in the empty value. Needs a temp.
-    pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId) {
+    pub(in crate::codegen) fn emit_strings_equal(&mut self, node: NodeId, check_rhs: bool) {
         let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
         let temp = self.temp(node, 0);
         let (equal, not_equal, slow, done) = (
@@ -36,6 +36,9 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.new_label(),
         );
         self.masm.branch64(Condition::Equal, lhs, rhs, equal);
+        if check_rhs {
+            self.branch_on_tag(Condition::NotEqual, rhs, value::STRING_TAG, temp, not_equal);
+        }
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let is_interned = layout.primitive_string_is_interned as i32;

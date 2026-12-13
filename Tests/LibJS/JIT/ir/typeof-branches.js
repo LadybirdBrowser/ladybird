@@ -90,15 +90,17 @@ jit.compile(sameType);
 // CHECK: Phi
 // CHECK: TaggedEquals
 // CHECK-NOT: StringsEqual
+// CHECK-NOT: StringEqualsValue
 
 // CHECK-FUNCTION: mixedName
 // CHECK-PASS: graph building
-// CHECK: StringsEqual
+// CHECK: StringEqualsValue
 
 // CHECK-FUNCTION: sameType
 // CHECK-PASS: graph building
 // CHECK: TaggedEquals
 // CHECK-NOT: StringsEqual
+// CHECK-NOT: StringEqualsValue
 
 if (!mergedName(null) || mergedName(undefined) || mergedName(1))
     throw new Error("Wrong comparison of merged type names");
