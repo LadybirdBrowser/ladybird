@@ -17,7 +17,7 @@ use crate::layout::cell::Gc;
 use crate::layout::function_object::FunctionObject;
 use crate::layout::shape::Shape;
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::call_function_object;
+use crate::runtime::abstract_operations::{call_function_object, call_getter};
 use crate::runtime::class_field_definition::ClassElementName;
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
@@ -63,7 +63,7 @@ pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> Th
     let Some(getter) = value.as_accessor().getter(vm) else {
         return Ok(Value::UNDEFINED);
     };
-    call_function_object(vm, getter, accessor_this_value(&getter, this_value), &[])
+    call_getter(vm, getter, accessor_this_value(&getter, this_value))
 }
 
 pub fn object_can_cache_property_additions(object: &Object) -> bool {

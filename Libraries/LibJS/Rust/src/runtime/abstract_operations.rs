@@ -27,8 +27,7 @@ use crate::interpreter::runtime_functions::unimplemented_runtime_function;
 use crate::interpreter::vm::{CompilationType, EvalMode, Vm};
 use crate::layout::cell::Gc;
 use crate::layout::execution_context::ScriptOrModule;
-use crate::layout::function_object::EcmascriptFunctionObject;
-use crate::layout::function_object::FunctionObject;
+use crate::layout::function_object::{EcmascriptFunctionObject, FunctionObject, RawNativeFunction};
 use crate::layout::value::Value;
 use crate::runtime::accessor::Accessor;
 use crate::runtime::arguments_object::ArgumentsObject;
@@ -174,6 +173,18 @@ fn with_callee_context<T>(
     callee_context.passed_argument_count.set(arguments_list.len() as u32);
 
     body(callee_context)
+}
+
+/// Calling a raw native function as a getter needs no argument or bytecode slots. Allocate its empty frame directly, keeping
+/// the usual native call boundary even for a getter that runs script or throws.
+pub(crate) fn call_getter(vm: &Vm, getter: Gc<FunctionObject>, receiver: Value) -> ThrowCompletionOr<Value> {
+    let object = function_object_as_object(getter);
+    if let Some(raw) = object.downcast::<RawNativeFunction>() {
+        return with_callee_context(vm, &object, &[], StackFrameInfo::default(), |context| {
+            raw.call_getter(vm, context, receiver)
+        });
+    }
+    call_function_object(vm, getter, receiver, &[])
 }
 
 // 7.3.14 Call ( F, V [ , argumentsList ] ), https://tc39.es/ecma262/#sec-call
