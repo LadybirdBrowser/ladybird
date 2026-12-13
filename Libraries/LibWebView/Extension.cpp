@@ -396,8 +396,8 @@ ExtensionAPIAnswer Extension::handle_api_request(Web::HTML::CrossProcessId docum
         case FFI::FfiAnswerKind::Error:
             answer.kind = ExtensionAPIAnswer::Kind::Error;
             break;
-        case FFI::FfiAnswerKind::SendMessage:
-            answer.kind = ExtensionAPIAnswer::Kind::SendMessage;
+        case FFI::FfiAnswerKind::DeliverMessage:
+            answer.kind = ExtensionAPIAnswer::Kind::DeliverMessage;
             break;
         case FFI::FfiAnswerKind::StorageChanged:
             answer.kind = ExtensionAPIAnswer::Kind::StorageChanged;
@@ -653,8 +653,8 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::Reload:
             action.kind = ExtensionTabsAction::Kind::Reload;
             break;
-        case FFI::FfiTabsActionKind::SendMessage:
-            action.kind = ExtensionTabsAction::Kind::SendMessage;
+        case FFI::FfiTabsActionKind::DeliverMessage:
+            action.kind = ExtensionTabsAction::Kind::DeliverMessage;
             break;
         case FFI::FfiTabsActionKind::Connect:
             action.kind = ExtensionTabsAction::Kind::Connect;

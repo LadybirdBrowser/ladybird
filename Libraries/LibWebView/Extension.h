@@ -63,7 +63,7 @@ struct ExtensionAPIAnswer {
     enum class Kind : u8 {
         Result,
         Error,
-        SendMessage,
+        DeliverMessage,
         // The call resolves with nothing. A value that is not empty is the JSON of the arguments of storage.onChanged.
         StorageChanged,
         Connect,
@@ -211,7 +211,7 @@ struct ExtensionTabsAction {
         GoBack,
         GoForward,
         SetZoom,
-        SendMessage,
+        DeliverMessage,
         Connect,
         ExecuteScript,
         InsertCSS,
@@ -225,7 +225,7 @@ struct ExtensionTabsAction {
         RemoveWindow,
     };
     Kind kind { Kind::Error };
-    // The JSON of a Result, the message of an Error, or the JSON of the message of SendMessage.
+    // The JSON of a Result, the message of an Error, or the JSON of the message of DeliverMessage.
     String string;
     u64 tab_id { 0 };
     Optional<URL::URL> url;

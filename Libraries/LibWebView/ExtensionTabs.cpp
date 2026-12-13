@@ -1436,7 +1436,7 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
-    case ExtensionTabsAction::Kind::SendMessage: {
+    case ExtensionTabsAction::Kind::DeliverMessage: {
         auto* view = view_of_tab(action.tab_id);
         if (!view->has_traversable()) {
             reject(MUST(String::from_utf8(Extension::no_message_receiver_error)));
