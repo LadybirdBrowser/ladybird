@@ -2,17 +2,16 @@ Harness status: OK
 
 Found 12 tests
 
-6 Pass
-6 Fail
+12 Pass
 Pass	.item 1
 Pass	.item 2
 Pass	.item 3
 Pass	.item 4
 Pass	.item 5
 Pass	.item 6
-Fail	.item 7
-Fail	.item 8
-Fail	.item 9
-Fail	.item 10
-Fail	.item 11
-Fail	.item 12
+Pass	.item 7
+Pass	.item 8
+Pass	.item 9
+Pass	.item 10
+Pass	.item 11
+Pass	.item 12

@@ -1221,6 +1221,11 @@ pub(crate) struct GridFormattingContext<'pass> {
     // ... its track sizes are governed by the parent grid.
     inherits_resolved_parent_columns: bool,
     subgrid_tracks_act_empty: bool,
+    /// The baselines that the items of this grid's subgrids share in each row, as the rows were last sized.
+    row_baselines_of_subgrid_items: RefCell<SharedRowBaselines>,
+    /// The baselines that all of the items aligned by them share in each row, as the rows were last sized, which this
+    /// grid's subgrids align their own items with.
+    row_baselines_for_subgrids: RefCell<SharedRowBaselines>,
     // Created on first use, so a grid with no subgrids in it never allocates one.
     subgrid_block_size_memo: std::cell::OnceCell<SubgridBlockSizeMemo>,
     automatic_content_block_size: CssPixels,
@@ -1374,6 +1379,8 @@ struct ParentGridData<'pass> {
     row_track_gutter_size: CssPixels,
     /// The frame the parent grid lays out in, which its axes and sides are relative to.
     frame: geometry::Frame,
+    /// The baselines shared in the parent grid's rows, by the index of each row.
+    row_baselines: SharedRowBaselines,
 }
 
 impl<'pass> ParentGridData<'pass> {
@@ -1397,6 +1404,7 @@ impl<'pass> ParentGridData<'pass> {
             column_track_gutter_size: parent.track_gutter_size(Axis::Column),
             row_track_gutter_size: parent.track_gutter_size(Axis::Row),
             frame: parent.run.pass.frame,
+            row_baselines: parent.row_baselines_shared_with_subgrids(),
         }
     }
 }
@@ -1489,6 +1497,8 @@ impl<'pass> GridFormattingContext<'pass> {
             subgridded_rows: false,
             inherits_resolved_parent_columns: false,
             subgrid_tracks_act_empty: false,
+            row_baselines_of_subgrid_items: RefCell::default(),
+            row_baselines_for_subgrids: RefCell::default(),
             subgrid_block_size_memo: subgrid_parent
                 .map(|parent| std::cell::OnceCell::from(parent.block_size_memo.clone()))
                 .unwrap_or_default(),
@@ -3759,6 +3769,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 limited_min_content: CssPixels::default(),
                 max_content: CssPixels::default(),
                 limited_max_content: CssPixels::default(),
+                row_baseline: None,
             };
         }
         let preferred_behaves_as_auto = self.preferred_behaves_as_auto(item, axis);
@@ -3795,6 +3806,7 @@ impl<'pass> GridFormattingContext<'pass> {
             limited_min_content: limited_min,
             max_content,
             limited_max_content: limited_max,
+            row_baseline: None,
         }
     }
 
@@ -4106,7 +4118,28 @@ impl<'pass> GridFormattingContext<'pass> {
             }
             context.items = items;
 
-            let mut contributions = context.item_contributions_to_track_sizing(axis);
+            let mut contributions = context.item_contributions_with_unshimmed_row_baselines(axis);
+            // https://drafts.csswg.org/css-grid-2/#alignment
+            // The grid items of subgrids participate in alignment, including baseline alignment, together with their
+            // parent grid's items.
+            // NB: So the items of a subgrid that shares this grid's rows are shimmed along with this grid's own. Where the subgrid's rows run another way than this
+            //     grid's, its items share their baselines only with one another.
+            let shares_row_baselines_with_parent = !parent_axis.is_column()
+                && axis == parent_axis
+                && !context.subgrid_axis_runs_against_parent(axis)
+                && !self.run.pass.frame.is_transposed();
+            if shares_row_baselines_with_parent {
+                for contribution in &mut contributions {
+                    if let Some(row_baseline) = contribution.row_baseline.as_mut() {
+                        row_baseline.is_in_subgrid = true;
+                    }
+                }
+            } else {
+                Self::shim_row_baselines(&mut contributions);
+                for contribution in &mut contributions {
+                    contribution.row_baseline = None;
+                }
+            }
             // https://drafts.csswg.org/css-grid-2/#subgrid-edge-placeholders
             // For each edge of a non-empty subgrid, to account for the subgrid's margin/border/padding (and any
             // scrollbar gutter) at that edge, a hypothetical item is contributed to the track sizing algorithm for each
@@ -4125,6 +4158,7 @@ impl<'pass> GridFormattingContext<'pass> {
                     limited_min_content: size,
                     max_content: size,
                     limited_max_content: size,
+                    row_baseline: None,
                 };
                 if track_count == 1 {
                     let size = start_margin + end_margin;
@@ -4178,16 +4212,34 @@ impl<'pass> GridFormattingContext<'pass> {
         // block axis is treated as empty and its grid items (the grandchildren) are
         // treated as direct children of the grid container (their grandparent).
         // This introspection is recursive.
+        let mut contributions = self.item_contributions_with_unshimmed_row_baselines(axis);
+        let shared = Self::shim_row_baselines(&mut contributions);
+        if !axis.is_column() && self.lanes.is_none() {
+            // NB: The items of a subgrid share the baselines of the rows this grid sized, which it places them with,
+            //     and the subgrid takes them from this grid when it places its own items.
+            *self.row_baselines_of_subgrid_items.borrow_mut() = SharedRowBaselines::of(&contributions, true);
+            *self.row_baselines_for_subgrids.borrow_mut() = shared;
+        }
+        contributions
+    }
+
+    /// The contributions of this grid's items to the tracks of `axis`, where the items that baseline-align in their row
+    /// record their baselines rather than take their shims, so that a parent grid sharing those rows can shim them
+    /// along with its own items.
+    fn item_contributions_with_unshimmed_row_baselines(&self, axis: Axis) -> Vec<ItemContribution> {
         if self.lanes.is_some_and(|lanes| lanes.grid_axis == axis) {
             return self.grid_lanes_item_contributions_to_track_sizing(axis);
         }
         let track_count = self.axis_tracks(axis).len();
-        let baseline_shims = if self.lanes.is_some() {
-            Vec::new()
-        } else if axis.is_column() {
+        let column_baseline_shims = if self.lanes.is_none() && axis.is_column() {
             self.column_baseline_shims()
         } else {
-            self.row_baseline_shims()
+            Vec::new()
+        };
+        let row_baselines = if self.lanes.is_none() && !axis.is_column() {
+            self.row_baselines_for_track_sizing()
+        } else {
+            Vec::new()
         };
         let mut result = Vec::new();
         for (item_index, item) in self.items.iter().copied().enumerate() {
@@ -4196,10 +4248,40 @@ impl<'pass> GridFormattingContext<'pass> {
                 continue;
             }
             let mut contribution = self.item_contribution(item, axis, track_count);
-            self.add_baseline_shim(&mut contribution, item, axis, baseline_shims.get(item_index).copied());
+            self.add_baseline_shim(
+                &mut contribution,
+                item,
+                axis,
+                column_baseline_shims.get(item_index).copied(),
+            );
+            contribution.row_baseline = row_baselines.get(item_index).copied().flatten();
             result.push(contribution);
         }
         result
+    }
+
+    /// Shims the contributions of the items that baseline-align in their rows by the baselines they share, and returns
+    /// those shared baselines.
+    fn shim_row_baselines(contributions: &mut [ItemContribution]) -> SharedRowBaselines {
+        let mut shared = SharedRowBaselines::of(contributions, false);
+        for contribution in contributions.iter_mut() {
+            let Some(row_baseline) = contribution.row_baseline else {
+                continue;
+            };
+            if !row_baseline.takes_shim {
+                continue;
+            }
+            let (baselines, track) = shared.baselines_and_track_of(contribution, row_baseline.set);
+            let shim = baselines[track].map_or_else(CssPixels::default, |shared| shared - row_baseline.baseline);
+            if shim > CssPixels::default() {
+                contribution.minimum += shim;
+                contribution.min_content += shim;
+                contribution.limited_min_content += shim;
+                contribution.max_content += shim;
+                contribution.limited_max_content += shim;
+            }
+        }
+        shared
     }
 
     fn add_baseline_shim(
@@ -4273,47 +4355,39 @@ impl<'pass> GridFormattingContext<'pass> {
             .collect()
     }
 
-    /// The shim of each item, by its index, for sizing the rows.
-    fn row_baseline_shims(&self) -> Vec<CssPixels> {
-        let baselines = self.row_baselines_for_track_sizing();
-        let last_baselines = self.row_last_baselines_for_track_sizing();
-        if baselines.iter().chain(&last_baselines).all(Option::is_none) {
+    /// The baseline of each item that baseline-aligns in its row, by its index, as it is laid out for its contribution
+    /// to the rows.
+    fn row_baselines_for_track_sizing(&self) -> Vec<Option<RowBaselineContribution>> {
+        let first = self.row_first_baselines_for_track_sizing();
+        let last = self.row_last_baselines_for_track_sizing();
+        if first.iter().chain(&last).all(Option::is_none) {
             return Vec::new();
-        }
-        let shared_baselines = self.shared_row_baselines(&baselines);
-        // NB: Items aligned by their last baselines share them with the items that end in the same row, and their shim
-        //     goes on the end side.
-        let mut shared_last_baselines: Vec<Option<CssPixels>> = vec![None; self.rows.len().max(1)];
-        for (item, baseline) in self.items.iter().zip(&last_baselines) {
-            let Some(baseline) = *baseline else {
-                continue;
-            };
-            let track = self.item_row_baseline_track(*item);
-            if shared_last_baselines.len() <= track {
-                shared_last_baselines.resize(track + 1, None);
-            }
-            let shared = &mut shared_last_baselines[track];
-            *shared = Some(shared.map_or(baseline, |shared| shared.max(baseline)));
         }
         self.items
             .iter()
-            .zip(baselines.into_iter().zip(last_baselines))
-            .map(|(item, (baseline, last_baseline))| {
-                if let Some(baseline) = baseline {
-                    return shared_baselines[item.row.max(0) as usize]
-                        .map_or_else(CssPixels::default, |shared| shared - baseline);
-                }
-                last_baseline.map_or_else(CssPixels::default, |baseline| {
-                    shared_last_baselines[self.item_row_baseline_track(*item)]
-                        .map_or_else(CssPixels::default, |shared| shared - baseline)
+            .enumerate()
+            .map(|(item_index, &item)| {
+                let (set, baseline) = match (
+                    first.get(item_index).copied().flatten(),
+                    last.get(item_index).copied().flatten(),
+                ) {
+                    (Some(baseline), _) => (formatting_context::BaselineSet::First, baseline),
+                    (None, Some(baseline)) => (formatting_context::BaselineSet::Last, baseline),
+                    (None, None) => return None,
+                };
+                Some(RowBaselineContribution {
+                    set,
+                    baseline,
+                    takes_shim: self.item_contributes_to_track_sizing(item, Axis::Row),
+                    is_in_subgrid: false,
                 })
             })
             .collect()
     }
 
-    /// The baseline of each item that baseline-aligns in its row, by its index, as it is laid out for its contribution
-    /// to the rows.
-    fn row_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
+    /// The first baseline of each item that aligns by it in its row, by its index, as it is laid out for its
+    /// contribution to the rows.
+    fn row_first_baselines_for_track_sizing(&self) -> Vec<Option<CssPixels>> {
         // FIXME: Shim the rows in a vertical writing mode too, once lines there record their central baseline, which
         //        the items align by, rather than the alphabetic one.
         if self.run.pass.frame.is_transposed() {
@@ -4366,8 +4440,6 @@ impl<'pass> GridFormattingContext<'pass> {
         shared_baselines
     }
 
-    /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
-    /// last baseline, as the item is laid out at its used inline size for its contribution to the rows.
     // https://drafts.csswg.org/css-align-3/#baseline-export
     // "if the position of a scroll container's first/last baseline is outside its border edge, that baseline's position
     // is clamped to the border edge."
@@ -4392,6 +4464,8 @@ impl<'pass> GridFormattingContext<'pass> {
         content_baselines
     }
 
+    /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
+    /// last baseline, as the item is laid out at its used inline size for its contribution to the rows.
     fn measured_row_baseline(&self, item: GridItem, baseline_set: formatting_context::BaselineSet) -> CssPixels {
         let mut metrics = self.cells_of(item);
         let collapsed = metrics.uses_collapsing_borders_model;
@@ -5957,7 +6031,11 @@ impl<'pass> GridFormattingContext<'pass> {
     //     horizontal writing mode, while items in other writing modes synthesize theirs.
     // FIXME: Align items by their baselines in a reversed Row axis.
     fn item_participates_in_row_baseline_alignment(&self, item: GridItem) -> bool {
+        // https://drafts.csswg.org/css-grid-2/#subgrid-box-alignment
+        // The subgrid is always stretched in its subgridded dimension(s): the align-self/justify-self properties on it
+        // are ignored, as are any specified width/height constraints.
         if self.rows_are_reversed
+            || self.grid_item_is_subgridded(item, Axis::Row)
             || (self.item_alignment_before_baseline_alignment(item, Axis::Row).position != SelfPosition::Baseline
                 && !self.item_aligns_by_last_baseline_in_rows(item))
         {
@@ -6206,6 +6284,14 @@ impl<'pass> GridFormattingContext<'pass> {
                 );
             }
         }
+        for (set, baselines) in [
+            (formatting_context::BaselineSet::First, &mut shared_baselines),
+            (formatting_context::BaselineSet::Last, &mut shared_last_baselines),
+        ] {
+            for (track, shared) in baselines.iter_mut().enumerate() {
+                *shared = (*shared).max(self.row_baseline_shared_across_grids(set, track));
+            }
+        }
         for (item_index, placed_item, mut offset, fragment_arrival) in items {
             let item = self.items[item_index];
             if self.item_participates_in_row_baseline_alignment(item) {
@@ -6229,6 +6315,53 @@ impl<'pass> GridFormattingContext<'pass> {
             }
             self.place_item(item, placed_item, offset, fragment_arrival);
         }
+    }
+
+    /// The baseline of `set` that the items in `track` share with the items of other grids that share this grid's rows:
+    /// those of its subgrids, and those of its parent grid where it is a subgrid in its rows, as the rows were sized.
+    fn row_baseline_shared_across_grids(
+        &self,
+        set: formatting_context::BaselineSet,
+        track: usize,
+    ) -> Option<CssPixels> {
+        let of_subgrid_items = self.row_baselines_of_subgrid_items.borrow().get(set, track);
+        of_subgrid_items.max(self.row_baseline_of_parent_grid(set, track))
+    }
+
+    /// The baseline of `set` that the grids above this one share in `track`, where this grid is a subgrid in its rows.
+    // FIXME: Share baselines with the parent grid where this grid lanes container is a subgrid in its rows too. Its
+    //        items only take their rows when they're placed, after the parent grid sized them, so the parent grid
+    //        doesn't shim them, and they don't take its baselines either.
+    fn row_baseline_of_parent_grid(&self, set: formatting_context::BaselineSet, track: usize) -> Option<CssPixels> {
+        let (Some(parent), Some(placement)) = (self.parent_grid(), self.parent_grid_placement()) else {
+            return None;
+        };
+        if self.lanes.is_some()
+            || !self.container_is_subgridded(Axis::Row)
+            || self.axis_along_parent_axis(Axis::Row) != Axis::Row
+            || self.subgrid_axis_runs_against_parent(Axis::Row)
+            || parent.frame.is_transposed()
+        {
+            return None;
+        }
+        let parent_track = usize::try_from(placement.row).ok()? + track;
+        parent.row_baselines.get(set, parent_track)
+    }
+
+    /// The baselines this grid's subgrids share in its rows: those this grid shared when it sized them, and where this
+    /// grid is itself a subgrid in its rows, those that the grids above it share, as it never sizes those rows.
+    fn row_baselines_shared_with_subgrids(&self) -> SharedRowBaselines {
+        let mut shared = self.row_baselines_for_subgrids.borrow().clone();
+        for (set, baselines) in [
+            (formatting_context::BaselineSet::First, &mut shared.first),
+            (formatting_context::BaselineSet::Last, &mut shared.last),
+        ] {
+            baselines.resize(baselines.len().max(self.rows.len()), None);
+            for (track, baseline) in baselines.iter_mut().enumerate() {
+                *baseline = (*baseline).max(self.row_baseline_of_parent_grid(set, track));
+            }
+        }
+        shared
     }
 
     /// The shared baselines of the baseline set `item` aligns by in its row.
@@ -6854,6 +6987,71 @@ pub(crate) struct ItemContribution {
     pub(crate) limited_min_content: CssPixels,
     pub(crate) max_content: CssPixels,
     pub(crate) limited_max_content: CssPixels,
+    /// The baseline of an item that baseline-aligns in its row, while rows are sized.
+    pub(crate) row_baseline: Option<RowBaselineContribution>,
+}
+
+/// The baseline of an item that baseline-aligns in its row, which every item contributing to the same grid's rows shares
+/// with the others in its baseline-sharing group, those of its subgrids included.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct RowBaselineContribution {
+    set: formatting_context::BaselineSet,
+    /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
+    /// last baseline.
+    baseline: CssPixels,
+    /// Whether the item contributes to track sizing, and so takes a shim. One that doesn't still shares its baseline.
+    takes_shim: bool,
+    /// Whether the item is one of a subgrid's, rather than of the grid sizing the rows.
+    is_in_subgrid: bool,
+}
+
+/// The shared baselines of the rows of a grid as it sized them, by the index of each row.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct SharedRowBaselines {
+    first: Vec<Option<CssPixels>>,
+    last: Vec<Option<CssPixels>>,
+}
+
+impl SharedRowBaselines {
+    fn of(contributions: &[ItemContribution], only_subgrid_items: bool) -> Self {
+        let mut shared = Self::default();
+        for contribution in contributions {
+            let Some(row_baseline) = contribution.row_baseline else {
+                continue;
+            };
+            if only_subgrid_items && !row_baseline.is_in_subgrid {
+                continue;
+            }
+            let (baselines, track) = shared.baselines_and_track_of(contribution, row_baseline.set);
+            if baselines.len() <= track {
+                baselines.resize(track + 1, None);
+            }
+            baselines[track] = baselines[track].max(Some(row_baseline.baseline));
+        }
+        shared
+    }
+
+    /// The shared baselines of `set`, and the row that `contribution` shares one of them in: the first row it spans
+    /// for its first baseline, and the last for its last baseline.
+    fn baselines_and_track_of(
+        &mut self,
+        contribution: &ItemContribution,
+        set: formatting_context::BaselineSet,
+    ) -> (&mut Vec<Option<CssPixels>>, usize) {
+        match set {
+            formatting_context::BaselineSet::First => (&mut self.first, contribution.spanned_tracks.start / 2),
+            formatting_context::BaselineSet::Last => {
+                (&mut self.last, contribution.spanned_tracks.end.saturating_sub(1) / 2)
+            }
+        }
+    }
+
+    fn get(&self, set: formatting_context::BaselineSet, track: usize) -> Option<CssPixels> {
+        match set {
+            formatting_context::BaselineSet::First => self.first.get(track).copied().flatten(),
+            formatting_context::BaselineSet::Last => self.last.get(track).copied().flatten(),
+        }
+    }
 }
 
 impl ItemContribution {
@@ -8272,6 +8470,7 @@ mod tests {
             limited_min_content: size,
             max_content: size,
             limited_max_content: size,
+            row_baseline: None,
         }
     }
 
