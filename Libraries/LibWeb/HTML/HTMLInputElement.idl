@@ -28,7 +28,7 @@ interface HTMLInputElement : HTMLElement {
     [CEReactions, Reflect=formtarget] attribute DOMString formTarget;
     [CEReactions, ImplementedIn=Rust] attribute unsigned long height;
     [ImplementedIn=Rust] attribute boolean indeterminate;
-    [ImplementedIn=Rust, CppGetter] readonly attribute HTMLDataListElement? list;
+    [ImplementedIn=Rust] readonly attribute HTMLDataListElement? list;
     [CEReactions, Reflect] attribute DOMString max;
     [CEReactions, Reflect=maxlength, ReflectNonNegative] attribute long maxLength;
     [CEReactions, Reflect] attribute DOMString min;

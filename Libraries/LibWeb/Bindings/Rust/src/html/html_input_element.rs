@@ -27,6 +27,7 @@ use crate::bindings::dom_node::{DomNode, hook_exception};
 use crate::bindings::interface::{Ref, cell_from_abi, cell_into_abi};
 use crate::bindings::world::{self, BrandedCallContext, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
+use crate::dom::node::node_of;
 use crate::file_api::file_list::FileList;
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#dom-textarea/input-selectionstart
@@ -187,6 +188,12 @@ pub(crate) fn indeterminate(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebI
 pub(crate) fn set_indeterminate(this: &DomNode, cx: &BrandedCallContext<'_>, value: bool) -> WebIdlResult<()> {
     dom_bindings::input_set_indeterminate(cx, this.cell(), value);
     Ok(())
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-list
+pub(crate) fn list(this: &DomNode, cx: &BrandedCallContext<'_>) -> WebIdlResult<Option<DomNode>> {
+    // SAFETY: The node is wrapped before anything calls into C++.
+    Ok(unsafe { dom_bindings::input_list(cx, this.cell()) }.map(node_of))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-type

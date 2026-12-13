@@ -107,8 +107,6 @@ public:
 
     bool can_have_text_editing_cursor() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_CAN_HAVE_TEXT_EDITING_CURSOR); }
 
-    GC::Ptr<HTMLDataListElement const> list() const;
-
     void did_pick_color(Optional<Color> picked_color, ColorPickerUpdateState state);
     void did_dismiss_color_picker(Optional<Utf16String> value_before_picker);
     void did_pick_date(Optional<Utf16String> picked_value);
@@ -307,8 +305,6 @@ private:
     bool image_button_renders_as_alt_text() const { return !image_data() && !is_image_pending(); }
 
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
-
-    Optional<GC::Ref<HTMLDataListElement const>> suggestions_source_element() const;
 };
 
 }
