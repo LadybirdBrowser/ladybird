@@ -43,18 +43,6 @@ inline Utf16String option_idl_label(HTMLOptionElement const& option)
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::IdlLabel));
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-value
-inline Utf16String option_value(HTMLOptionElement const& option)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_option_string(&option, DOM::RustFFI::OptionString::Value));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-disabled
-inline bool option_is_disabled(HTMLOptionElement const& option)
-{
-    return DOM::RustFFI::rust_html_option_is_disabled(&option);
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-selected
 // NB: This one is not inline, since code outside of LibWeb calls it, and LibWeb does not export the functions of
 //     libweb_rust.

@@ -783,8 +783,6 @@ pub enum OptionString {
     Text,
     /// https://html.spec.whatwg.org/multipage/form-elements.html#dom-option-label
     IdlLabel,
-    /// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-value
-    Value,
 }
 
 /// The string `string` of `option`, as the raw word of a reference to it, which passes to the caller.
@@ -799,7 +797,6 @@ pub unsafe extern "C" fn rust_html_option_string(option: &NodeCell, string: Opti
     let string = match string {
         OptionString::Text => text(&main_thread, option),
         OptionString::IdlLabel => label(&main_thread, option),
-        OptionString::Value => value(&main_thread, option),
     };
     string.into_raw()
 }
@@ -819,17 +816,4 @@ pub unsafe extern "C" fn rust_html_option_set_text(option: &NodeCell, value: usi
     let value = unsafe { BorrowedString::from_raw(value) };
     // SAFETY: The list lives for the call.
     unsafe { with_rooted_node_list(|list| string_replace_all(&mut main_thread, option, value, list)) };
-}
-
-/// Whether `option` is disabled.
-/// https://html.spec.whatwg.org/multipage/form-elements.html#concept-option-disabled
-///
-/// # Safety
-///
-/// The element must be a live option element, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_option_is_disabled(option: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let (main_thread, option) = unsafe { main_thread_and_node(option) };
-    is_disabled(&main_thread, option)
 }

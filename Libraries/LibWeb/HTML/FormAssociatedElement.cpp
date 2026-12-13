@@ -219,11 +219,6 @@ Utf16String FormAssociatedTextControlElement::relevant_value() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_control_relevant_value(&text_control_to_html_element()));
 }
 
-void FormAssociatedTextControlElement::relevant_value_was_changed()
-{
-    DOM::RustFFI::rust_html_text_control_relevant_value_was_changed(&text_control_to_html_element());
-}
-
 void FormAssociatedTextControlElement::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_text_node);

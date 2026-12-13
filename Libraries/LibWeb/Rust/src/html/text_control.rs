@@ -986,18 +986,6 @@ pub unsafe extern "C" fn rust_html_text_control_relevant_value(text_control: &No
     relevant_value(&mut main_thread, text_control).into_raw()
 }
 
-/// Runs what changing the relevant value of `text_control`, an input or textarea element, does, for C++.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_control_relevant_value_was_changed(text_control: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_control) = unsafe { text_control_entry(text_control) };
-    relevant_value_was_changed(&mut main_thread, text_control);
-}
-
 /// Sets the selection range of `text_control`, an input or textarea element, where `has_start` and `has_end` say
 /// whether `start` and `end` are given, for C++.
 ///
