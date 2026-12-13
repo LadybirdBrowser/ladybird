@@ -268,7 +268,7 @@ impl Generator<'_> {
 
         let constructor_row = match data.constructor {
             Some(constructor) => tree.node_b(constructor),
-            None => tree.extra_at(tree.node_b(class) + 5),
+            None => tree.extra_at(tree.node_b(class) + 4),
         };
         let constructor_sfd_index = self.register_function_of_class(constructor_row);
         let blueprint_index = u32_from_usize(self.class_blueprints.len());
@@ -414,7 +414,7 @@ impl Generator<'_> {
             } => {
                 let literal_value = initializer.and_then(|initializer| literal_initializer(self, initializer));
                 let shared_function_data_index = (initializer.is_some() && literal_value.is_none()).then(|| {
-                    let row = tree.extra_at(tree.node_b(NodeId(tree.node_b(field))) + 1);
+                    let row = tree.node_b(NodeId(tree.node_b(field)));
                     self.register_field_initializer(row, identifier.clone(), is_private)
                 });
                 PendingClassElement {
@@ -427,7 +427,7 @@ impl Generator<'_> {
                 }
             }
             ClassElementData::StaticInitializer { block } => {
-                let row = tree.extra_at(tree.node_b(block) + 1);
+                let row = tree.node_b(block);
                 let index = self.register_function_of_class(row);
                 PendingClassElement {
                     kind: ClassElementKind::StaticInitializer,

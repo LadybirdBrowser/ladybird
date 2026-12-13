@@ -816,7 +816,7 @@ fn collect_module_declarations(
     let import_names = declarations.import_entries.iter().map(|entry| entry.local_name.clone());
     let module_environment_scope =
         bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
-    let enclosing_code = EnclosingCode::of_program(tree);
+    let enclosing_code = EnclosingCode::of_program();
     for (row, name) in functions {
         declarations
             .functions_to_initialize
@@ -926,7 +926,7 @@ fn describe_dynamic_function(tree: &SyntaxTree<'_>) -> Result<SharedFunctionDesc
     Ok(describe_shared_function(
         tree,
         function_id,
-        &EnclosingCode::of_program(tree),
+        &EnclosingCode::of_program(),
     ))
 }
 
@@ -953,7 +953,7 @@ pub fn parse_builtin_file(source: &ak::Utf16String) -> Vec<SharedFunctionDescrip
 
 /// Describes the named functions that the program of `tree` declares at its top level, in source order.
 fn describe_named_functions(tree: &SyntaxTree<'_>) -> Vec<SharedFunctionDescription> {
-    let enclosing_code = EnclosingCode::of_program(tree);
+    let enclosing_code = EnclosingCode::of_program();
     let mut descriptions = Vec::new();
     for child in &program_scope(tree) {
         if let StatementKind::FunctionDeclaration(function_declaration) = child.kind()
@@ -1079,7 +1079,7 @@ impl PendingSharedFunctionData {
     }
 }
 
-/// What parsing, resolving and generating code leave of the stack for what does not watch it: the small helpers that
+/// What parsing and generating code leave of the stack for what does not watch it: the small helpers that
 /// walk a binding pattern or the like, which nest no deeper than the parser allows.
 const STACK_FOR_SMALL_WALKS: usize = 1 << 20;
 
@@ -1181,7 +1181,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
             last_position.insert(name.name, index);
         }
     }
-    let enclosing_code = EnclosingCode::of_program(tree);
+    let enclosing_code = EnclosingCode::of_program();
     let mut functions_to_initialize = Vec::new();
     for (index, child) in scope.iter().enumerate() {
         if let Some(function) = child.function_declaration_for_labelled_item()

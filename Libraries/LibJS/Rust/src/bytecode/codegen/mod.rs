@@ -70,7 +70,7 @@ pub fn compile_function(
         stack_limit,
         inline_argument_limit(builtin_abstract_operations_enabled),
     )?;
-    let mut generator = Generator::new(&tree, enclosing_code.clone(), stack_limit);
+    let mut generator = Generator::new(&tree, Some(enclosing_code.clone()), stack_limit);
     generator.enclosing_environment_scope = enclosing_environment_scope;
     generator.builtin_abstract_operations_enabled = builtin_abstract_operations_enabled;
     generator.begin_function_scope(row);
@@ -118,7 +118,7 @@ pub fn compile_program(input: &ProgramInput<'_>) -> Result<ExecutableData, OutOf
     } else {
         scope::ProgramKind::Script
     };
-    let mut generator = Generator::new(&tree, EnclosingCode::of_program(parsed), input.stack_limit);
+    let mut generator = Generator::new(&tree, None, input.stack_limit);
     generator.strict = parsed.is_strict_mode();
     generator.eager_compile_direct_iifes = true;
     generator.enclosing_environment_scope = input.enclosing_environment_scope.clone();
@@ -139,7 +139,7 @@ pub fn compile_program(input: &ProgramInput<'_>) -> Result<ExecutableData, OutOf
 /// The code of a program that nests too deeply to generate code for it with the stack there is. Running it throws, like
 /// a function does that is too deep to compile.
 pub fn compile_program_too_deep_to_generate(tree: &SyntaxTree<'_>) -> ExecutableData {
-    let mut generator = Generator::new(tree, EnclosingCode::of_program(tree), 0);
+    let mut generator = Generator::new(tree, None, 0);
     generator.begin_program_scope(scope::ProgramKind::Script, true);
     let exception = generator.temporary();
     let error_string = generator.intern_string_text(crate::utf16::Utf16View::Utf16(utf16!(

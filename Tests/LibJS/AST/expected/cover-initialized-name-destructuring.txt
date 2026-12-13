@@ -10,7 +10,7 @@ Program (script) @5:1
          │     │        └─ BindingPattern (object)
          │     │           └─ entry
          │     │              ├─ name
-         │     │              │  └─ Identifier "a" [global] @6:8
+         │     │              │  └─ Identifier "a" @6:8
          │     │              └─ initializer
          │     │                 └─ NumericLiteral 0 @6:12
          │     └─ ArrayExpression @6:19

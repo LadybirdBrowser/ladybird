@@ -22,13 +22,14 @@ pub(crate) mod literals;
 use libjs_parser::base;
 use libjs_parser::columns;
 use libjs_parser::intern;
-use libjs_parser::resolve;
 use libjs_parser::unit;
 
+use crate::ast::CapturedName;
 use crate::ast::Name;
 use crate::ast::NameTable;
 use crate::ast::Position;
 use crate::ast::ProgramType;
+use crate::ast::Resolution;
 use crate::ast::SyntaxTree;
 use crate::ast::TreeView;
 use crate::host::RegexError;
@@ -52,7 +53,6 @@ use core::sync::atomic::AtomicU64;
 use core::sync::atomic::AtomicUsize;
 use core::sync::atomic::Ordering;
 pub(crate) use enclosing::EnclosingCode;
-pub(crate) use enclosing::OuterResolutions;
 pub(crate) use enclosing::outer_entry;
 use intern::Interner;
 use kept::FunctionIndex;
@@ -131,6 +131,8 @@ pub struct ScriptData {
     pub(crate) default_constructor_parameter_name: Name,
     /// The undeclared names that something in a `with` uses, which are not simply globals, sorted.
     global_names_used_in_with: Vec<u32>,
+    /// What the top level declares and a function captures, sorted by name.
+    captured_names_of_program: Vec<CapturedName>,
     /// Filled in when the first function gets parsed again, for the ones after it.
     reparse_context: Mutex<Option<ReparseContext>>,
     /// The collections since a function was last parsed again with the reparse context.
@@ -202,11 +204,11 @@ impl ScriptData {
             + self.names.memory_size()
             + self.positions.lines.memory_size()
             + self.global_names_used_in_with.capacity() * size_of::<u32>()
+            + self.captured_names_of_program.capacity() * size_of::<CapturedName>()
             + self.retained_code_size.load(Ordering::Relaxed)
     }
 
-    /// A tree of `columns` with the node `root`, for a sweep, which goes by the summary of the first parse: nothing
-    /// in it is resolved.
+    /// A tree of `columns` with the node `root`, for a sweep, which goes by the summary of the first parse.
     pub(crate) fn tree_of_rows<'t>(self: &Arc<Self>, columns: AstColumns<'t>, root: u32) -> SyntaxTree<'t> {
         SyntaxTree {
             script: self.clone(),
@@ -218,10 +220,8 @@ impl ScriptData {
                 is_strict_mode: false,
                 has_top_level_await: false,
                 eval_referenced_private_names: &[],
-                resolutions: &[],
                 annexb_function_names: &[],
             },
-            outer_resolutions: None,
         }
     }
 
@@ -349,14 +349,27 @@ impl ScriptData {
         self.global_names_used_in_with.binary_search(&name.0).is_ok()
     }
 
-    /// What the resolver reads of this source.
-    fn resolver_view(&self) -> resolve::ScriptView<'_> {
-        resolve::ScriptView {
-            index: self.index.view(),
-            default_export_name: self.default_export_name,
-            is_module: self.program_type == ProgramType::Module,
-            global_names_used_in_with: &self.global_names_used_in_with,
+    /// What `name` means in a function at the top level of the program, if it is free there.
+    pub(crate) fn resolution_in_program(&self, name: Name) -> Resolution {
+        let captured = self
+            .captured_names_of_program
+            .binary_search_by_key(&name.0, |captured| captured.name.0)
+            .ok()
+            .map(|index| self.captured_names_of_program[index]);
+        let mut resolution = Resolution::default();
+        let is_global = match captured {
+            Some(captured) => {
+                if let Some(kind) = captured.kind {
+                    resolution.set_declaration_kind(kind);
+                }
+                self.program_type != ProgramType::Module && !captured.used_in_with
+            }
+            None => !self.is_global_name_used_in_with(name),
+        };
+        if is_global && !self.program_context.has_no_globals {
+            resolution.set_is_global();
         }
+        resolution
     }
 }
 
@@ -631,7 +644,6 @@ fn parse_code_units<'z, U: Unit + Default, R>(
         return Ok(None);
     }
     let lines = LineTable::new(zone, units, options.initial_line_number);
-    let stack_limit = parser.stack_limit;
     let index = core::mem::replace(&mut parser.index, FunctionIndexBuilder::with_capacity(zone, 0)).finish();
     let top_level_rows = parser
         .parse_top_level_rows(
@@ -647,6 +659,9 @@ fn parse_code_units<'z, U: Unit + Default, R>(
     let mut global_names_used_in_with = parser.global_names_used_in_with.take();
     global_names_used_in_with.sort_unstable();
     global_names_used_in_with.dedup();
+    let mut captured_names_of_program = parser.captured_names_of_program.take();
+    captured_names_of_program.sort_unstable_by_key(|captured| captured.name.0);
+    let annexb_function_names = parser.annexb_function_names.take().into_slice();
     let eval_referenced_private_names =
         zone.alloc_slice_from_iter(parser.eval_referenced_private_names.iter().map(|&name| Name(name)));
     let script = Arc::new(ScriptData {
@@ -661,6 +676,7 @@ fn parse_code_units<'z, U: Unit + Default, R>(
         default_export_name,
         default_constructor_parameter_name,
         global_names_used_in_with: global_names_used_in_with.to_vec(),
+        captured_names_of_program: captured_names_of_program.to_vec(),
         reparse_context: Mutex::new(None),
         reparse_context_idle_collections: AtomicU8::new(0),
         retains_compiled_functions: AtomicBool::new(false),
@@ -674,39 +690,12 @@ fn parse_code_units<'z, U: Unit + Default, R>(
         is_strict_mode: parser.strict,
         has_top_level_await: options.program_type == ProgramType::Module && parser.has_top_level_await,
         eval_referenced_private_names,
-        resolutions: &[],
-        annexb_function_names: &[],
-    };
-    let resolved = resolve::resolve_program(
-        zone,
-        &view,
-        &script.resolver_view(),
-        &resolve::ResolveOptions {
-            initiated_by_eval: options.initiated_by_eval,
-            suppress_globals: options.suppress_globals,
-            stack_limit,
-        },
-    );
-    let resolved = match resolved {
-        Ok(resolved) => resolved,
-        Err(too_deep) => {
-            let position = script.positions.lines.position(too_deep.position);
-            return Err(vec![ParseError {
-                message: base::RECURSION_LIMIT_MESSAGE.to_owned(),
-                line: position.line,
-                column: position.column,
-            }]);
-        }
+        annexb_function_names,
     };
     let tree = SyntaxTree {
         script,
         source: source.clone(),
-        view: TreeView {
-            resolutions: resolved.resolutions,
-            annexb_function_names: resolved.annexb_function_names,
-            ..view
-        },
-        outer_resolutions: OuterResolutions::of_entries(resolved.outer_entries),
+        view,
     };
     Ok(Some(job(&tree, top_level_rows)))
 }
@@ -726,9 +715,8 @@ fn parse_source<R>(
     })
 }
 
-/// Parses `source` into a tree of its top-level code with its identifiers resolved, and runs `job` on the tree and the
-/// rows of its top level for a sweep. The tree lives only as long as the job of the parse, so `job` is the rest of the
-/// work that needs it.
+/// Parses `source` into a tree of its top-level code, and runs `job` on the tree and the rows of its top level for a
+/// sweep. The tree lives only as long as the job of the parse, so `job` is the rest of the work that needs it.
 pub fn with_parsed_tree<R>(
     source: &ak::Utf16String,
     options: &ParseOptions,

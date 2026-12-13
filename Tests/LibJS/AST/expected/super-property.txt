@@ -16,7 +16,7 @@ Program (script) @1:1
 ├─ ClassDeclaration @7:1
 │  └─ ClassExpression "Derived" @7:1
 │     ├─ super class
-│     │  └─ Identifier "Base" [global] @7:23
+│     │  └─ Identifier "Base" @7:23
 │     ├─ constructor
 │     │  └─ FunctionExpression "Derived" [strict] [uses-this] @7:1
 │     │     ├─ parameters
@@ -42,16 +42,16 @@ Program (script) @1:1
 │           ├─ StringLiteral "getComputed" @11:5
 │           └─ FunctionExpression "" [strict] [uses-this] @11:5
 │              ├─ parameters
-│              │  └─ Identifier "key" [argument:0] @11:17
+│              │  └─ Identifier "key" @11:17
 │              └─ body
 │                 └─ FunctionBody @12:9
 │                    └─ ReturnStatement @12:9
 │                       └─ MemberExpression [computed] @12:21
 │                          ├─ SuperExpression @12:16
-│                          └─ Identifier "key" [argument:0] @12:22
+│                          └─ Identifier "key" @12:22
 └─ VariableDeclaration (let) @16:1
    └─ VariableDeclarator @16:1
-      ├─ Identifier "obj" [global] (let) @16:5
+      ├─ Identifier "obj" @16:5
       └─ ObjectExpression @16:11
          └─ ObjectProperty (method) @16:11
             ├─ StringLiteral "foo" @17:5

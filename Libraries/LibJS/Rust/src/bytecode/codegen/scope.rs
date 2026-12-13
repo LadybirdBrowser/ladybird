@@ -1498,7 +1498,7 @@ impl Generator<'_> {
             || script.index.is_declared_anywhere(name.0)
             || script.is_global_name_used_in_with(name)
         {
-            self.enclosing_code
+            self.code_around_function()
                 .resolution_in_function(script, self.context.scope.row, name)
         } else {
             self.unbound_resolution()
@@ -1521,13 +1521,17 @@ impl Generator<'_> {
         })
     }
 
+    fn code_around_function(&self) -> &Arc<EnclosingCode> {
+        self.enclosing_code.as_ref().expect("a function is nested in some code")
+    }
+
     fn unbound_resolution(&mut self) -> Resolution {
         if let Some(unbound) = self.context.scope.unbound {
             return unbound;
         }
         let row = self.context.scope.row;
         let unbound = self
-            .enclosing_code
+            .code_around_function()
             .resolution_in_function(&self.tree.script, row, Name(N_DOT_UNBOUND));
         self.context.scope.unbound = Some(unbound);
         unbound
@@ -1569,13 +1573,10 @@ impl Generator<'_> {
         let scope = &mut self.context.scope;
         scope.has_function_in_parameters |= scope.is_in_parameters;
         let is_eager = std::mem::take(&mut scope.next_function_is_eager);
-        // NB: What the functions of a program see is known from the first parse.
-        if scope.program.is_none() {
-            if scope.with_depth != 0 {
-                self.note_resolutions_in_with(row);
-            } else if is_in_block {
-                self.note_scope_resolutions(row);
-            }
+        if scope.with_depth != 0 {
+            self.note_resolutions_in_with(row);
+        } else if is_in_block {
+            self.note_scope_resolutions(row);
         }
         // NB: What a function in the parameters sees is what is there by now, whatever environment the body gets.
         let scope = &self.context.scope;
@@ -1924,18 +1925,16 @@ impl Generator<'_> {
             .then(|| self.capture_environment_coordinate_scopes())
             .flatten();
         self.end_environment_coordinate_scopes();
-        let enclosing_code = if nested_count == 0 || is_program {
-            self.enclosing_code.clone()
-        } else {
+        // NB: What the functions of a program see of its top level is known from the parse.
+        if !is_program {
             for nested in self.context.scope.parameter_function_count as usize..nested_count {
                 let nested_row = self.context.scope.nested_functions[nested].row;
                 self.note_function_resolutions(nested_row);
             }
-            let mut entries = std::mem::take(&mut self.context.scope.scope_resolutions);
-            let enclosing_code = EnclosingCode::of_function(row, &mut entries, &self.enclosing_code, has_direct_eval);
-            self.context.scope.scope_resolutions = entries;
-            enclosing_code
-        };
+        }
+        let parent = self.enclosing_code.clone();
+        let entries = &mut self.context.scope.scope_resolutions;
+        let enclosing_code = (nested_count != 0).then(|| EnclosingCode::new(row, entries, parent, has_direct_eval));
         self.seal_stream();
         let scope = &self.context.scope;
         let variable_name_count = scope.locals.len() + scope.parameters.len();
@@ -1973,7 +1972,7 @@ impl Generator<'_> {
                     FunctionRow(row),
                     name.unwrap_or_default(),
                     environment,
-                    &enclosing_code,
+                    enclosing_code.as_ref().expect("a function is nested in this code"),
                 ),
                 class_field_initializer_name: field_name,
                 should_eager_compile: is_eager,

@@ -104,7 +104,8 @@ pub struct Generator<'t> {
     pub(super) coerces_this: bool,
     pub(super) enclosing_environment_scope: Option<Arc<EnclosingEnvironmentScope>>,
     pub(super) variable_environment_coordinate_scope_index: Option<usize>,
-    pub(super) enclosing_code: Arc<EnclosingCode>,
+    /// The code around the function, if this is no program.
+    pub(super) enclosing_code: Option<Arc<EnclosingCode>>,
 
     pub(super) class_blueprints: Vec<PendingClassBlueprint>,
 
@@ -169,7 +170,11 @@ impl Drop for Generator<'_> {
 }
 
 impl<'t> Generator<'t> {
-    pub(super) fn new(tree: &'t SyntaxTree<'t>, enclosing_code: Arc<EnclosingCode>, stack_limit: usize) -> Self {
+    pub(super) fn new(
+        tree: &'t SyntaxTree<'t>,
+        enclosing_code: Option<Arc<EnclosingCode>>,
+        stack_limit: usize,
+    ) -> Self {
         let mut context = SPARE_CONTEXT.take().unwrap_or_default();
         context.names.begin_compile(&tree.script);
         Self {

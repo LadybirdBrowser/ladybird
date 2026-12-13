@@ -4,18 +4,18 @@ Program (script) @2:1
 │     └─ FunctionBody @3:5
 │        ├─ VariableDeclaration (var) @3:5
 │        │  ├─ VariableDeclarator @3:5
-│        │  │  └─ Identifier "a" [variable:0] (var) @3:9
+│        │  │  └─ Identifier "a" @3:9
 │        │  └─ VariableDeclarator @3:5
-│        │     └─ Identifier "b" [variable:1] (var) @3:12
+│        │     └─ Identifier "b" @3:12
 │        └─ ForInStatement @4:17
 │           ├─ lhs
 │           │  └─ BindingPattern (array)
 │           │     ├─ entry
 │           │     │  └─ alias
-│           │     │     └─ Identifier "a" [variable:0] (var) @4:11
+│           │     │     └─ Identifier "a" @4:11
 │           │     └─ entry
 │           │        └─ alias
-│           │           └─ Identifier "b" [variable:1] (var) @4:14
+│           │           └─ Identifier "b" @4:14
 │           ├─ rhs
 │           │  └─ ObjectExpression @4:20
 │           │     └─ ObjectProperty @4:20
@@ -28,18 +28,18 @@ Program (script) @2:1
 │     └─ FunctionBody @9:5
 │        ├─ VariableDeclaration (var) @9:5
 │        │  ├─ VariableDeclarator @9:5
-│        │  │  └─ Identifier "x" [variable:0] (var) @9:9
+│        │  │  └─ Identifier "x" @9:9
 │        │  └─ VariableDeclarator @9:5
-│        │     └─ Identifier "y" [variable:1] (var) @9:12
+│        │     └─ Identifier "y" @9:12
 │        └─ ForInStatement @10:19
 │           ├─ lhs
 │           │  └─ BindingPattern (object)
 │           │     ├─ entry
 │           │     │  └─ name
-│           │     │     └─ Identifier "x" [variable:0] (var) @10:12
+│           │     │     └─ Identifier "x" @10:12
 │           │     └─ entry
 │           │        └─ name
-│           │           └─ Identifier "y" [variable:1] (var) @10:15
+│           │           └─ Identifier "y" @10:15
 │           ├─ rhs
 │           │  └─ ObjectExpression @10:22
 │           │     └─ ObjectProperty @10:22
@@ -52,18 +52,18 @@ Program (script) @2:1
 │     └─ FunctionBody @15:5
 │        ├─ VariableDeclaration (var) @15:5
 │        │  ├─ VariableDeclarator @15:5
-│        │  │  └─ Identifier "a" [variable:0] (var) @15:9
+│        │  │  └─ Identifier "a" @15:9
 │        │  └─ VariableDeclarator @15:5
-│        │     └─ Identifier "b" [variable:1] (var) @15:12
+│        │     └─ Identifier "b" @15:12
 │        └─ ForOfStatement @16:17
 │           ├─ lhs
 │           │  └─ BindingPattern (array)
 │           │     ├─ entry
 │           │     │  └─ alias
-│           │     │     └─ Identifier "a" [variable:0] (var) @16:11
+│           │     │     └─ Identifier "a" @16:11
 │           │     └─ entry
 │           │        └─ alias
-│           │           └─ Identifier "b" [variable:1] (var) @16:14
+│           │           └─ Identifier "b" @16:14
 │           ├─ rhs
 │           │  └─ ArrayExpression @16:20
 │           │     └─ ArrayExpression @16:21
@@ -76,18 +76,18 @@ Program (script) @2:1
 │     └─ FunctionBody @21:5
 │        ├─ VariableDeclaration (var) @21:5
 │        │  ├─ VariableDeclarator @21:5
-│        │  │  └─ Identifier "x" [variable:0] (var) @21:9
+│        │  │  └─ Identifier "x" @21:9
 │        │  └─ VariableDeclarator @21:5
-│        │     └─ Identifier "y" [variable:1] (var) @21:12
+│        │     └─ Identifier "y" @21:12
 │        └─ ForOfStatement @22:19
 │           ├─ lhs
 │           │  └─ BindingPattern (object)
 │           │     ├─ entry
 │           │     │  └─ name
-│           │     │     └─ Identifier "x" [variable:0] (var) @22:12
+│           │     │     └─ Identifier "x" @22:12
 │           │     └─ entry
 │           │        └─ name
-│           │           └─ Identifier "y" [variable:1] (var) @22:15
+│           │           └─ Identifier "y" @22:15
 │           ├─ rhs
 │           │  └─ ArrayExpression @22:22
 │           │     └─ ObjectExpression @22:23
@@ -104,12 +104,12 @@ Program (script) @2:1
 │     └─ FunctionBody @27:5
 │        ├─ VariableDeclaration (var) @27:5
 │        │  └─ VariableDeclarator @27:5
-│        │     ├─ Identifier "obj" [variable:0] (var) @27:9
+│        │     ├─ Identifier "obj" @27:9
 │        │     └─ ObjectExpression @27:15
 │        └─ ForInStatement @28:18
 │           ├─ lhs
 │           │  └─ MemberExpression @28:13
-│           │     ├─ Identifier "obj" [variable:0] (var) @28:10
+│           │     ├─ Identifier "obj" @28:10
 │           │     └─ Identifier "key" @28:14
 │           ├─ rhs
 │           │  └─ ObjectExpression @28:21
@@ -123,12 +123,12 @@ Program (script) @2:1
       └─ FunctionBody @33:5
          ├─ VariableDeclaration (var) @33:5
          │  └─ VariableDeclarator @33:5
-         │     ├─ Identifier "obj" [variable:0] (var) @33:9
+         │     ├─ Identifier "obj" @33:9
          │     └─ ObjectExpression @33:15
          └─ ForOfStatement @34:18
             ├─ lhs
             │  └─ MemberExpression @34:13
-            │     ├─ Identifier "obj" [variable:0] (var) @34:10
+            │     ├─ Identifier "obj" @34:10
             │     └─ Identifier "key" @34:14
             ├─ rhs
             │  └─ ArrayExpression @34:21

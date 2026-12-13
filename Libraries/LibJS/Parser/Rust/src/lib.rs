@@ -4,8 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The core of the LibJS parser: the lexer, the parser, the interner of names, the columns of the syntax tree and the
-//! resolver.
+//! The core of the LibJS parser: the lexer, the parser, the interner of names and the columns of the syntax tree.
 //!
 //! A parse job has all of its work data in one zone (see `ak::Zone`), which the code that starts the job hands it. What
 //! the job keeps of its results is copied out of the zone by that code, which is also what reaches the runtime for the
@@ -21,7 +20,6 @@ pub mod escapes;
 mod expr;
 pub mod intern;
 mod lexer;
-pub mod resolve;
 mod stmt;
 pub mod token;
 pub mod tree;

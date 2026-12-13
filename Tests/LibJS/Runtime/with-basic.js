@@ -59,6 +59,19 @@ test("with object changes can shadow an outer binding", () => {
     expect(seen).toEqual(["outer", "object"]);
 });
 
+let globalValue = 1;
+test("a closure created inside with can shadow a global binding", () => {
+    const object = { globalValue: 2 };
+    let increment;
+    with (object) {
+        increment = () => ++globalValue;
+    }
+
+    expect(increment()).toBe(3);
+    expect(object.globalValue).toBe(3);
+    expect(globalValue).toBe(1);
+});
+
 test("assignment keeps the resolved with binding through RHS side effects", () => {
     var outer = 0;
     var object = { outer: 1 };

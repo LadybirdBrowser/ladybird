@@ -50,7 +50,6 @@ const RESET: &str = "\x1b[0m";
 const DIM: &str = "\x1b[2m";
 const GREEN: &str = "\x1b[32m";
 const YELLOW: &str = "\x1b[33m";
-const CYAN: &str = "\x1b[36m";
 const MAGENTA: &str = "\x1b[35m";
 const WHITE_BOLD: &str = "\x1b[1;37m";
 
@@ -173,20 +172,6 @@ fn color_label(state: &DumpState, label: &str) -> String {
         return label.to_string();
     }
     format!("{DIM}{label}{RESET}")
-}
-
-fn color_local(state: &DumpState, kind: &str, index: u32) -> String {
-    if !state.use_color {
-        return format!("[{kind}:{index}]");
-    }
-    format!("{CYAN}[{kind}:{index}]{RESET}")
-}
-
-fn color_global(state: &DumpState) -> String {
-    if !state.use_color {
-        return "[global]".to_string();
-    }
-    format!("{YELLOW}[global]{RESET}")
 }
 
 fn color_flag(state: &DumpState, flag: &str) -> String {
@@ -490,7 +475,10 @@ fn dump_statement(statement: &Statement, state: &DumpState) {
         }
 
         StatementKind::FunctionDeclaration(data) => {
-            let function_data = state.tree.function(data.function_id);
+            let function_data = FunctionData {
+                name: data.name,
+                ..state.tree.function(data.function_id)
+            };
             dump_function(&function_data, "FunctionDeclaration", &statement.range(), state);
         }
 
@@ -901,25 +889,6 @@ fn dump_identifier_id(ident: &Identifier, state: &DumpState) {
 fn dump_identifier(ident: &Identifier, range: &SourceRange, state: &DumpState) {
     let mut desc = color_node_name(state, "Identifier");
     desc.push_str(&format!(" {}", color_string_utf16(state, ident.text())));
-    if ident.is_local() {
-        let kind = if ident.local_type == Some(LocalType::Argument) {
-            "argument"
-        } else {
-            "variable"
-        };
-        desc.push_str(&format!(" {}", color_local(state, kind, ident.local_index)));
-    } else if ident.is_global {
-        desc.push_str(&format!(" {}", color_global(state)));
-    }
-    if let Some(declaration_kind) = ident.declaration_kind {
-        desc.push_str(&format!(
-            " {}",
-            color_op(state, declaration_kind_to_string(declaration_kind))
-        ));
-    }
-    if ident.is_inside_scope_with_eval {
-        desc.push_str(&format!(" {}", color_flag(state, "in-eval-scope")));
-    }
     desc.push_str(&format_position(state, range));
     print_node(state, &desc);
 }

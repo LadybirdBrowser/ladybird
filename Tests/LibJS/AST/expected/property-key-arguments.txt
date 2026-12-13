@@ -22,14 +22,14 @@ Program (script) @3:1
 │           └─ ObjectExpression @19:12
 │              └─ ObjectProperty @19:12
 │                 ├─ StringLiteral "arguments" @19:14
-│                 └─ Identifier "arguments" [variable:0] @19:12
+│                 └─ Identifier "arguments" @19:12
 ├─ FunctionDeclaration "computed_arguments_key" [might-need-arguments] @24:1
 │  └─ body
 │     └─ FunctionBody @25:5
 │        └─ ReturnStatement @25:5
 │           └─ ObjectExpression @25:12
 │              └─ ObjectProperty @25:12
-│                 ├─ Identifier "arguments" [variable:0] @25:15
+│                 ├─ Identifier "arguments" @25:15
 │                 └─ NumericLiteral 1 @25:27
 ├─ FunctionDeclaration "computed_eval_key" [might-need-arguments] @29:1
 │  └─ body
@@ -37,7 +37,7 @@ Program (script) @3:1
 │        └─ ReturnStatement @30:5
 │           └─ ObjectExpression @30:12
 │              └─ ObjectProperty @30:12
-│                 ├─ Identifier "eval" [global] @30:15
+│                 ├─ Identifier "eval" @30:15
 │                 └─ NumericLiteral 1 @30:22
 ├─ FunctionDeclaration "binding_pattern_arguments_key" @36:1
 │  └─ body
@@ -49,13 +49,13 @@ Program (script) @3:1
 │        │     │     ├─ name
 │        │     │     │  └─ Identifier "arguments" @37:11
 │        │     │     └─ alias
-│        │     │        └─ Identifier "x" [variable:0] (let) @37:22
+│        │     │        └─ Identifier "x" @37:22
 │        │     └─ ObjectExpression @37:28
 │        │        └─ ObjectProperty @37:28
 │        │           ├─ StringLiteral "arguments" @37:30
 │        │           └─ NumericLiteral 1 @37:41
 │        └─ ReturnStatement @38:5
-│           └─ Identifier "x" [variable:0] (let) @38:12
+│           └─ Identifier "x" @38:12
 └─ FunctionDeclaration "method_named_arguments" @42:1
    └─ body
       └─ FunctionBody @43:5

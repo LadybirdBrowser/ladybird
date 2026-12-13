@@ -16,7 +16,6 @@ use std::sync::Arc;
 use ak::Utf16String;
 
 use crate::parser::FunctionRow;
-use crate::parser::OuterResolutions;
 use crate::parser::ScriptData;
 use crate::parser::literals;
 use crate::parser::literals::EscapeMode;
@@ -29,8 +28,8 @@ use libjs_parser::columns::function_flag;
 use libjs_parser::columns::tag;
 use libjs_parser::token::N_PROTO;
 use libjs_parser::token::T;
+pub(crate) use libjs_parser::tree::CapturedName;
 pub use libjs_parser::tree::DeclarationKind;
-pub use libjs_parser::tree::LocalBinding;
 pub use libjs_parser::tree::LocalType;
 pub use libjs_parser::tree::Name;
 pub use libjs_parser::tree::PatternMode;
@@ -383,10 +382,8 @@ pub struct SyntaxTree<'t> {
     pub(crate) script: Arc<ScriptData>,
     /// The text of the source, which stays as it is for as long as the tree holds it.
     pub(crate) source: ak::Utf16String,
-    /// The tree itself, and what scope analysis found out about it.
+    /// The tree itself.
     pub(crate) view: TreeView<'t>,
-    /// What scope analysis found out for the functions that the code of the tree goes on to compile.
-    pub(crate) outer_resolutions: Option<OuterResolutions>,
 }
 
 impl<'t> Deref for SyntaxTree<'t> {
@@ -435,13 +432,12 @@ impl SyntaxTree<'_> {
         text.to_utf16_string()
     }
 
-    fn identifier(&self, name: Name, offset: u32, node: u32) -> Identifier<'_> {
-        Identifier::new(self, name, offset, self.resolution(node))
-    }
-
-    /// An identifier that scope analysis does not look at, such as a property name.
-    fn plain_identifier(&self, name: Name, offset: u32) -> Identifier<'_> {
-        Identifier::new(self, name, offset, Resolution::default())
+    fn identifier(&self, name: Name, offset: u32) -> Identifier<'_> {
+        Identifier {
+            tree: self,
+            name,
+            offset,
+        }
     }
 
     pub fn program_type(&self) -> ProgramType {
@@ -542,12 +538,12 @@ impl SyntaxTree<'_> {
         let super_class = self.extra(extra);
         let start = self.pos(node);
         let elements = self.list(self.extra(extra + 1));
-        let constructor_index = self.extra(extra + 3);
+        let constructor_index = self.extra(extra + 2);
         let constructor_index = (constructor_index != NONE).then_some(constructor_index as usize);
         ClassData {
-            name: (name != NONE).then(|| self.identifier(Name(name), start, node)),
+            name: (name != NONE).then(|| self.identifier(Name(name), start)),
             source_text_start: start,
-            source_text_end: self.extra(extra + 4),
+            source_text_end: self.extra(extra + 3),
             constructor: match constructor_index {
                 Some(index) => Expression::new(self, self.b(elements[index])),
                 None => Expression::with_form(self, node, ExpressionForm::DefaultConstructor),
@@ -610,20 +606,18 @@ impl SyntaxTree<'_> {
         };
         FunctionDeclarationData {
             function_id: FunctionId::function(function),
-            name: Some(self.identifier(name, self.pos(function), function)),
+            name: Some(self.identifier(name, self.pos(function))),
             kind: self.function_kind(function),
         }
     }
 
     /// The row of the function behind `id`.
     pub fn function_row(&self, id: FunctionId) -> FunctionRow {
-        let (node, extra_of_row) = match id.source {
-            FunctionSource::Function => return FunctionRow(self.b(id.node)),
-            FunctionSource::DefaultConstructor => return FunctionRow(self.extra(self.b(id.node) + 5)),
-            FunctionSource::ClassFieldInitializer => (self.b(id.node), 1),
-            FunctionSource::StaticInitializer { .. } => (id.node, 1),
-        };
-        FunctionRow(self.extra(self.b(node) + extra_of_row))
+        FunctionRow(match id.source {
+            FunctionSource::Function | FunctionSource::StaticInitializer { .. } => self.b(id.node),
+            FunctionSource::DefaultConstructor => self.extra(self.b(id.node) + 4),
+            FunctionSource::ClassFieldInitializer => self.b(self.b(id.node)),
+        })
     }
 
     /// The function behind `id`. Only what is known without its tree is known of a function that the tree does not hold
@@ -644,19 +638,7 @@ impl SyntaxTree<'_> {
                     _ => self.pos(parameter),
                 });
                 let is_method = flags & function_flag::METHOD != 0;
-                let name = if self.resolution(node).is_declared_function() {
-                    let declared_name = self.script.index.name[row];
-                    let name = if declared_name == NONE {
-                        self.script.default_export_name
-                    } else {
-                        Name(declared_name)
-                    };
-                    Some(self.identifier(name, start, node))
-                } else if name != NONE && !is_method {
-                    Some(self.plain_identifier(Name(name), start))
-                } else {
-                    None
-                };
+                let name = (name != NONE && !is_method).then(|| self.identifier(Name(name), start));
                 FunctionData {
                     name,
                     body: Statement::with_form(self, node, StatementForm::FunctionBody),
@@ -686,7 +668,7 @@ impl SyntaxTree<'_> {
                 let start = self.pos(node);
                 let has_super_class = self.extra(extra) != 0;
                 let mut function = self.synthetic_function(
-                    (name != NONE).then(|| self.plain_identifier(Name(name), start)),
+                    (name != NONE).then(|| self.identifier(Name(name), start)),
                     Statement::with_form(self, node, StatementForm::DefaultConstructorBody),
                     FunctionParameters {
                         tree: self,
@@ -914,37 +896,15 @@ impl<'a> ListItem<'a> for Statement<'a> {
 // Identifiers
 // =============================================================================
 
-/// An identifier reference or binding name, with what scope analysis found out about it.
+/// An identifier reference or binding name.
 #[derive(Clone, Copy)]
 pub struct Identifier<'a> {
     tree: &'a SyntaxTree<'a>,
     pub name: Name,
     offset: u32,
-    pub local_type: Option<LocalType>,
-    pub local_index: u32,
-    pub is_global: bool,
-    pub is_inside_scope_with_eval: bool,
-    pub declaration_kind: Option<DeclarationKind>,
 }
 
 impl<'a> Identifier<'a> {
-    fn new(tree: &'a SyntaxTree<'a>, name: Name, offset: u32, resolution: Resolution) -> Self {
-        Self {
-            tree,
-            name,
-            offset,
-            local_type: resolution.local_type(),
-            local_index: resolution.local_index(),
-            is_global: resolution.is_global(),
-            is_inside_scope_with_eval: resolution.is_inside_scope_with_eval(),
-            declaration_kind: resolution.declaration_kind(),
-        }
-    }
-
-    pub fn is_local(&self) -> bool {
-        self.local_type.is_some()
-    }
-
     pub fn text(&self) -> Utf16View<'a> {
         self.tree.name_text(self.name)
     }
@@ -1060,7 +1020,7 @@ impl<'a> Sequence for FunctionParameters<'a> {
         if let Some(class_start) = self.rest_of_default_constructor {
             return FunctionParameter {
                 binding: FunctionParameterBinding::Identifier(
-                    tree.plain_identifier(tree.script.default_constructor_parameter_name, class_start),
+                    tree.identifier(tree.script.default_constructor_parameter_name, class_start),
                 ),
                 default_value: None,
                 is_rest: true,
@@ -1074,7 +1034,7 @@ impl<'a> Sequence for FunctionParameters<'a> {
             _ => (parameter, 0),
         };
         let binding = if tree.tag(target) == tag::IDENT {
-            FunctionParameterBinding::Identifier(tree.identifier(Name(tree.a(target)), self.first_position, target))
+            FunctionParameterBinding::Identifier(tree.identifier(Name(tree.a(target)), self.first_position))
         } else {
             FunctionParameterBinding::BindingPattern(BindingPattern::new(tree, target, PatternMode::Binding))
         };
@@ -1325,7 +1285,7 @@ fn pattern_alias<'a>(tree: &'a SyntaxTree<'a>, value: u32, mode: PatternMode) ->
             BindingEntryAlias::BindingPattern(BindingPattern::new(tree, value, mode))
         }
         tag::IDENT if mode == PatternMode::Binding => {
-            BindingEntryAlias::Identifier(tree.identifier(Name(tree.a(value)), tree.pos(value), value))
+            BindingEntryAlias::Identifier(tree.identifier(Name(tree.a(value)), tree.pos(value)))
         }
         _ => {
             let expression = Expression::new(tree, value);
@@ -1367,18 +1327,14 @@ impl<'a> ListItem<'a> for BindingEntry<'a> {
         if is_array {
             alias = Some(pattern_alias(tree, value, mode));
         } else if item_tag == tag::SHORTHAND {
-            name = Some(BindingEntryName::Identifier(tree.identifier(
-                Name(tree.a(item)),
-                tree.pos(value),
-                item,
-            )));
+            name = Some(BindingEntryName::Identifier(
+                tree.identifier(Name(tree.a(item)), tree.pos(value)),
+            ));
         } else if is_rest {
             if mode == PatternMode::Binding {
-                name = Some(BindingEntryName::Identifier(tree.identifier(
-                    Name(tree.a(value)),
-                    tree.pos(value),
-                    value,
-                )));
+                name = Some(BindingEntryName::Identifier(
+                    tree.identifier(Name(tree.a(value)), tree.pos(value)),
+                ));
             } else {
                 let expression = Expression::new(tree, value);
                 match expression.kind() {
@@ -1611,7 +1567,7 @@ impl<'a> OptionalChainData<'a> {
                         mode,
                     },
                     tag::MEMBER | tag::OPT_MEMBER => OptionalChainReference::MemberReference {
-                        identifier: tree.plain_identifier(Name(b), tree.name_after(tree.pos(link))),
+                        identifier: tree.identifier(Name(b), tree.name_after(tree.pos(link))),
                         mode,
                     },
                     _ => OptionalChainReference::PrivateMemberReference {
@@ -1751,7 +1707,7 @@ impl<'a> ListItem<'a> for VariableDeclarator<'a> {
             tree,
             offset,
             target: if tree.tag(target) == tag::IDENT {
-                VariableDeclaratorTarget::Identifier(tree.identifier(Name(tree.a(target)), tree.pos(target), target))
+                VariableDeclaratorTarget::Identifier(tree.identifier(Name(tree.a(target)), tree.pos(target)))
             } else {
                 VariableDeclaratorTarget::BindingPattern(BindingPattern::new(tree, target, PatternMode::Binding))
             },
@@ -2389,7 +2345,7 @@ impl<'a> Expression<'a> {
             ExpressionForm::MemberName => {
                 let offset = tree.name_after(tree.pos(node));
                 return if tree.tag(node) == tag::MEMBER {
-                    ExpressionKind::Identifier(tree.plain_identifier(Name(b), offset))
+                    ExpressionKind::Identifier(tree.identifier(Name(b), offset))
                 } else {
                     ExpressionKind::PrivateIdentifier(tree.private_identifier(b, offset))
                 };
@@ -2398,7 +2354,7 @@ impl<'a> Expression<'a> {
                 return ExpressionKind::StringLiteral(StringLiteral::Name(tree.name_text(Name(a))));
             }
             ExpressionForm::ShorthandValue { object_start } => {
-                return ExpressionKind::Identifier(tree.identifier(Name(a), object_start, node));
+                return ExpressionKind::Identifier(tree.identifier(Name(a), object_start));
             }
             ExpressionForm::TemplateChunk { is_tagged, .. } => {
                 return if self.is_failed_template_chunk() {
@@ -2430,14 +2386,14 @@ impl<'a> Expression<'a> {
             }
             ExpressionForm::DefaultConstructorArgument => {
                 return ExpressionKind::Identifier(
-                    tree.plain_identifier(tree.script.default_constructor_parameter_name, tree.pos(node)),
+                    tree.identifier(tree.script.default_constructor_parameter_name, tree.pos(node)),
                 );
             }
         }
         let node_tag = tree.tag(node);
         let start = tree.pos(node);
         match node_tag {
-            tag::IDENT => ExpressionKind::Identifier(tree.identifier(Name(a), start, node)),
+            tag::IDENT => ExpressionKind::Identifier(tree.identifier(Name(a), start)),
             tag::NUM => ExpressionKind::NumericLiteral(NumericLiteral {
                 text: tree.source_units(start, a),
             }),
@@ -2648,10 +2604,10 @@ impl<'a> Statement<'a> {
             },
             StatementForm::FunctionBody => {
                 let function_tree = tree.a(node);
-                if tree.extra(function_tree + 6) != 0 {
+                if tree.extra(function_tree + 3) != 0 {
                     tree.pos(node)
                 } else {
-                    tree.extra(function_tree + 5)
+                    tree.extra(function_tree + 2)
                 }
             }
             StatementForm::StaticBlockBody { class_start } => class_start,
@@ -2764,7 +2720,7 @@ impl<'a> Statement<'a> {
             StatementForm::FunctionBody => {
                 let function_tree = tree.a(node);
                 let body = tree.extra(function_tree + 1);
-                let is_expression = tree.extra(function_tree + 6) != 0;
+                let is_expression = tree.extra(function_tree + 3) != 0;
                 let scope = if is_expression {
                     Scope::One(Statement::with_form(tree, node, StatementForm::ExpressionBodyReturn))
                 } else {
@@ -2853,11 +2809,11 @@ impl<'a> Statement<'a> {
             }),
             tag::SWITCH => StatementKind::Switch(SwitchStatementData {
                 discriminant: Expression::new(tree, a),
-                cases: List::new(tree, tree.extra(b), ()),
+                cases: List::new(tree, b, ()),
             }),
             tag::WITH => StatementKind::With(WithStatementData {
                 object: Expression::new(tree, a),
-                body: Statement::new(tree, tree.extra(b)),
+                body: Statement::new(tree, b),
             }),
             tag::LABELED => StatementKind::Labelled(LabelledStatementData {
                 label: tree.name_text(Name(a)),
@@ -2880,11 +2836,7 @@ impl<'a> Statement<'a> {
                         offset: tree.extra(b + 3),
                         parameter: (parameter != 0).then(|| {
                             if tree.tag(parameter) == tag::IDENT {
-                                CatchBinding::Identifier(tree.identifier(
-                                    Name(tree.a(parameter)),
-                                    tree.pos(parameter),
-                                    parameter,
-                                ))
+                                CatchBinding::Identifier(tree.identifier(Name(tree.a(parameter)), tree.pos(parameter)))
                             } else {
                                 CatchBinding::BindingPattern(BindingPattern::new(tree, parameter, PatternMode::Binding))
                             }

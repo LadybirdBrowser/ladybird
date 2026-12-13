@@ -26,7 +26,7 @@ Program (script) @2:1
 │     └─ FunctionBody @10:5
 │        ├─ ExpressionStatement @10:5
 │        │  └─ CallExpression @10:9
-│        │     ├─ Identifier "eval" [in-eval-scope] @10:5
+│        │     ├─ Identifier "eval" @10:5
 │        │     └─ StringLiteral "" @10:12
 │        └─ ReturnStatement @11:5
 │           └─ BinaryExpression (+) @11:14
@@ -38,12 +38,12 @@ Program (script) @2:1
 │  │  │  └─ entry
 │  │  │     └─ name
 │  │  │        └─ Identifier "x" @15:25
-│  │  └─ Identifier "obj" [argument:1] @15:23
+│  │  └─ Identifier "obj" @15:23
 │  └─ body
 │     └─ FunctionBody @16:5
 │        └─ WithStatement @16:5
 │           ├─ object
-│           │  └─ Identifier "obj" [argument:1] @16:11
+│           │  └─ Identifier "obj" @16:11
 │           └─ body
 │              └─ BlockStatement @16:16
 │                 └─ ReturnStatement @17:9
@@ -58,23 +58,23 @@ Program (script) @2:1
 │     └─ FunctionBody @23:5
 │        └─ ReturnStatement @23:5
 │           └─ MemberExpression [computed] @23:21
-│              ├─ Identifier "arguments" [variable:0] @23:12
+│              ├─ Identifier "arguments" @23:12
 │              └─ NumericLiteral 0 @23:22
 └─ FunctionDeclaration "mixed_no_defeat" @28:1
    ├─ parameters
-   │  ├─ Identifier "first" [argument:0] @28:26
+   │  ├─ Identifier "first" @28:26
    │  └─ BindingPattern (array)
    │     ├─ entry
    │     │  └─ alias
-   │     │     └─ Identifier "a" [variable:0] @28:34
+   │     │     └─ Identifier "a" @28:34
    │     └─ entry
    │        └─ alias
-   │           └─ Identifier "b" [variable:1] @28:37
+   │           └─ Identifier "b" @28:37
    └─ body
       └─ FunctionBody @29:5
          └─ ReturnStatement @29:5
             └─ BinaryExpression (+) @29:22
                ├─ BinaryExpression (+) @29:18
-               │  ├─ Identifier "first" [argument:0] @29:12
-               │  └─ Identifier "a" [variable:0] @29:20
-               └─ Identifier "b" [variable:1] @29:24
+               │  ├─ Identifier "first" @29:12
+               │  └─ Identifier "a" @29:20
+               └─ Identifier "b" @29:24

@@ -12,7 +12,7 @@ Program (script) @3:1
 │        │                    └─ ReturnStatement @5:16
 │        │                       └─ ThisExpression @5:22
 │        └─ ReturnStatement @7:5
-│           └─ Identifier "inner" [variable:0] @7:12
+│           └─ Identifier "inner" @7:12
 ├─ FunctionDeclaration "outer_of_class" @10:1
 │  └─ body
 │     └─ FunctionBody @11:5
@@ -35,7 +35,7 @@ Program (script) @3:1
 │        │                                └─ ReturnStatement @13:20
 │        │                                   └─ ThisExpression @13:26
 │        └─ ReturnStatement @16:5
-│           └─ Identifier "C" [variable:0] @16:12
+│           └─ Identifier "C" @16:12
 ├─ FunctionDeclaration "outer_of_object_method" @19:1
 │  └─ body
 │     └─ FunctionBody @20:5
