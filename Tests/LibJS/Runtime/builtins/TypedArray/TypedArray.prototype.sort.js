@@ -90,3 +90,39 @@ test("detached buffer", () => {
         expect(typedArray[2]).toBeUndefined();
     });
 });
+
+test("write back only the part of a length-tracking view that survives a resize", () => {
+    const buffer = new ArrayBuffer(8, { maxByteLength: 16 });
+    const array = new Uint16Array(buffer, 2);
+    const all = new Uint16Array(buffer);
+    all.set([99, 3, 2, 1]);
+    array.sort((a, b) => {
+        buffer.resize(6);
+        return a - b;
+    });
+    expect(Array.from(all)).toEqual([99, 1, 2]);
+});
+
+test("do not write to a fixed-length view that becomes out of bounds", () => {
+    const buffer = new ArrayBuffer(4, { maxByteLength: 8 });
+    const array = new Uint8Array(buffer, 1, 3);
+    const all = new Uint8Array(buffer);
+    all.set([99, 3, 2, 1]);
+    array.sort((a, b) => {
+        buffer.resize(3);
+        return a - b;
+    });
+    expect(Array.from(all)).toEqual([99, 3, 2]);
+});
+
+test("growing the buffer during comparison leaves the new elements alone", () => {
+    const buffer = new ArrayBuffer(24, { maxByteLength: 32 });
+    const array = new BigInt64Array(buffer);
+    array.set([3n, 2n, 1n]);
+    array.sort((a, b) => {
+        buffer.resize(32);
+        array[3] = 9n;
+        return Number(a - b);
+    });
+    expect(Array.from(array)).toEqual([1n, 2n, 3n, 9n]);
+});
