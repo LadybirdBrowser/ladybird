@@ -70,7 +70,7 @@ impl FunctionConstructor {
         );
     }
 
-    // 20.2.1.1.1 CreateDynamicFunction ( constructor, newTarget, kind, parameterArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
+    // 20.2.1.1.1 CreateDynamicFunction ( ctor, newTarget, kind, paramArgs, bodyArg ), https://tc39.es/ecma262/#sec-createdynamicfunction
     pub fn create_dynamic_function(
         vm: &Vm,
         constructor: Gc<FunctionObject>,
@@ -79,7 +79,7 @@ impl FunctionConstructor {
         parameter_args: &[Value],
         body_arg: Value,
     ) -> ThrowCompletionOr<Gc<EcmascriptFunctionObject>> {
-        // 1. If newTarget is undefined, set newTarget to constructor.
+        // 1. If newTarget is undefined, set newTarget to ctor.
         let new_target = new_target.unwrap_or(constructor);
 
         let prefix: &str;
@@ -91,9 +91,9 @@ impl FunctionConstructor {
                 // a. Let prefix be "function".
                 prefix = "function";
 
-                // b. Let exprSym be the grammar symbol FunctionExpression.
-                // c. Let bodySym be the grammar symbol FunctionBody[~Yield, ~Await].
-                // d. Let parameterSym be the grammar symbol FormalParameters[~Yield, ~Await].
+                // b. Let exprGrammar be the grammar symbol FunctionExpression.
+                // c. Let bodyGrammar be the grammar symbol FunctionBody[~Yield, ~Await].
+                // d. Let paramGrammar be the grammar symbol FormalParameters[~Yield, ~Await].
 
                 // e. Let fallbackProto be "%Function.prototype%".
                 fallback_prototype = Intrinsics::function_prototype;
@@ -104,9 +104,9 @@ impl FunctionConstructor {
                 // a. Let prefix be "function*".
                 prefix = "function*";
 
-                // b. Let exprSym be the grammar symbol GeneratorExpression.
-                // c. Let bodySym be the grammar symbol GeneratorBody.
-                // d. Let parameterSym be the grammar symbol FormalParameters[+Yield, ~Await].
+                // b. Let exprGrammar be the grammar symbol GeneratorExpression.
+                // c. Let bodyGrammar be the grammar symbol GeneratorBody.
+                // d. Let paramGrammar be the grammar symbol FormalParameters[+Yield, ~Await].
 
                 // e. Let fallbackProto be "%GeneratorFunction.prototype%".
                 fallback_prototype = Intrinsics::generator_function_prototype;
@@ -117,9 +117,9 @@ impl FunctionConstructor {
                 // a. Let prefix be "async function".
                 prefix = "async function";
 
-                // b. Let exprSym be the grammar symbol AsyncFunctionExpression.
-                // c. Let bodySym be the grammar symbol AsyncFunctionBody.
-                // d. Let parameterSym be the grammar symbol FormalParameters[~Yield, +Await].
+                // b. Let exprGrammar be the grammar symbol AsyncFunctionExpression.
+                // c. Let bodyGrammar be the grammar symbol AsyncFunctionBody.
+                // d. Let paramGrammar be the grammar symbol FormalParameters[~Yield, +Await].
 
                 // e. Let fallbackProto be "%AsyncFunction.prototype%".
                 fallback_prototype = Intrinsics::async_function_prototype;
@@ -132,42 +132,65 @@ impl FunctionConstructor {
                 // b. Let prefix be "async function*".
                 prefix = "async function*";
 
-                // c. Let exprSym be the grammar symbol AsyncGeneratorExpression.
-                // d. Let bodySym be the grammar symbol AsyncGeneratorBody.
-                // e. Let parameterSym be the grammar symbol FormalParameters[+Yield, +Await].
+                // c. Let exprGrammar be the grammar symbol AsyncGeneratorExpression.
+                // d. Let bodyGrammar be the grammar symbol AsyncGeneratorBody.
+                // e. Let paramGrammar be the grammar symbol FormalParameters[+Yield, +Await].
 
                 // f. Let fallbackProto be "%AsyncGeneratorFunction.prototype%".
                 fallback_prototype = Intrinsics::async_generator_function_prototype;
             }
         }
 
-        // 6. Let argCount be the number of elements in parameterArgs.
+        // 6. Let argCount be the number of elements in paramArgs.
         let arg_count = parameter_args.len();
 
-        // 7. Let parameterStrings be a new empty List.
+        // 7. Let paramStrings be a new empty List.
         let mut parameter_strings = Vec::with_capacity(arg_count);
 
-        // 8. For each element arg of parameterArgs, do
-        for parameter_value in parameter_args {
-            // a. Append ? ToString(arg) to parameterStrings.
-            parameter_strings.push(parameter_value.to_utf16_string(vm)?);
+        // 8. For each element arg of paramArgs, do
+        for arg in parameter_args {
+            // a. If arg is an Object, let paramString be HostGetCodeForEval(arg); else let paramString be no-code.
+            let code = if arg.is_object() {
+                vm.host_get_code_for_eval()(vm, &arg.as_object())
+            } else {
+                None
+            };
+
+            // b. If paramString is no-code, set paramString to ? ToString(arg).
+            let parameter_string = match code {
+                Some(code) => code.utf16_string(),
+                None => arg.to_utf16_string(vm)?,
+            };
+
+            // c. Append paramString to paramStrings.
+            parameter_strings.push(parameter_string);
         }
 
-        // 9. Let bodyString be ? ToString(bodyArg).
-        let body_string = body_arg.to_utf16_string(vm)?;
+        // 9. If bodyArg is an Object, let bodyString be HostGetCodeForEval(bodyArg); else let bodyString be no-code.
+        let body_code = if body_arg.is_object() {
+            vm.host_get_code_for_eval()(vm, &body_arg.as_object())
+        } else {
+            None
+        };
 
-        // 10. Let currentRealm be the current Realm Record.
+        // 10. If bodyString is no-code, set bodyString to ? ToString(bodyArg).
+        let body_string = match body_code {
+            Some(code) => code.utf16_string(),
+            None => body_arg.to_utf16_string(vm)?,
+        };
+
+        // 11. Let currentRealm be the current Realm Record.
         let realm = vm.current_realm().expect("a dynamic function is created in a realm");
 
-        // 11. Let P be the empty String.
+        // 12. Let joinedParamsString be the empty String.
         let mut parameters_string: Vec<u16> = Vec::new();
 
-        // 12. If argCount > 0, then
-        //     a. Set P to parameterStrings[0].
+        // 13. If argCount > 0, then
+        //     a. Set joinedParamsString to paramStrings[0].
         //     b. Let k be 1.
         //     c. Repeat, while k < argCount,
-        //         i. Let nextArgString be parameterStrings[k].
-        //         ii. Set P to the string-concatenation of P, "," (a comma), and nextArgString.
+        //         i. Let nextArgString be paramStrings[k].
+        //         ii. Set joinedParamsString to the string-concatenation of joinedParamsString, "," (a comma), and nextArgString.
         //         iii. Set k to k + 1.
         for (index, parameter_string) in parameter_strings.iter().enumerate() {
             if index > 0 {
@@ -176,13 +199,12 @@ impl FunctionConstructor {
             Utf16View::of_string(parameter_string).append_to(&mut parameters_string);
         }
 
-        // 13. Let bodyParseString be the string-concatenation of 0x000A (LINE FEED), bodyString, and 0x000A (LINE FEED).
+        // 14. Let bodyParseString be the string-concatenation of 0x000A (LINE FEED), bodyString, and 0x000A (LINE FEED).
         let mut body_parse_string: Vec<u16> = vec![u16::from(b'\n')];
         Utf16View::of_string(&body_string).append_to(&mut body_parse_string);
         body_parse_string.push(u16::from(b'\n'));
 
-        // 14. Let sourceString be the string-concatenation of prefix, " anonymous(", P, 0x000A (LINE FEED), ") {", bodyParseString, and "}".
-        // 15. Let sourceText be StringToCodePoints(sourceString).
+        // 15. Let sourceString be the string-concatenation of prefix, " anonymous(", joinedParamsString, 0x000A (LINE FEED), ") {", bodyParseString, and "}".
         let mut source_text: Vec<u16> = prefix.encode_utf16().collect();
         source_text.extend(" anonymous(".encode_utf16());
         source_text.extend_from_slice(&parameters_string);
@@ -191,7 +213,7 @@ impl FunctionConstructor {
         source_text.push(u16::from(b'}'));
         let source_text = Utf16String::from_utf16(&source_text);
 
-        // 16. Perform ? HostEnsureCanCompileStrings(currentRealm, parameterStrings, bodyString, sourceString, FUNCTION, parameterArgs, bodyArg).
+        // 16. Perform ? HostEnsureCanCompileStrings(currentRealm, paramStrings, bodyString, sourceString, function, paramArgs, bodyArg).
         vm.host_ensure_can_compile_strings()(
             vm,
             realm,
@@ -203,6 +225,8 @@ impl FunctionConstructor {
             body_arg,
         )?;
 
+        // 17. Let sourceText be StringToCodePoints(sourceString).
+        // NB: compile_dynamic_function() performs steps 18 to 25.
         let function_data =
             match compile_dynamic_function(vm, &source_text, &parameters_string, &body_parse_string, kind) {
                 Ok(function_data) => function_data,
@@ -211,15 +235,16 @@ impl FunctionConstructor {
                 }
             };
 
-        // 25. Let proto be ? GetPrototypeFromConstructor(newTarget, fallbackProto).
+        // 26. Let funcProto be ? GetPrototypeFromConstructor(newTarget, fallbackProto).
         let prototype = get_prototype_from_constructor(vm, new_target, fallback_prototype)?;
 
-        // 26. Let env be currentRealm.[[GlobalEnv]].
+        // 27. Let envRecord be currentRealm.[[GlobalEnv]].
         let environment = realm.global_environment();
 
-        // 27. Let privateEnv be null.
+        // 28. Let privateEnv be null.
         let private_environment = None;
 
+        // 29. Let func be OrdinaryFunctionCreate(funcProto, sourceText, params, body, non-lexical-this, envRecord, privateEnv).
         let function = EcmascriptFunctionObject::create_from_function_data_with_prototype(
             vm,
             realm,
@@ -230,23 +255,24 @@ impl FunctionConstructor {
         );
 
         // FIXME: Remove the name argument from create() and do this instead.
-        // 29. Perform SetFunctionName(F, "anonymous").
+        // 30. Perform SetFunctionName(func, "anonymous").
 
-        // 30. If kind is generator, then
-        //     a. Let prototype be OrdinaryObjectCreate(%GeneratorFunction.prototype.prototype%).
-        //     b. Perform ! DefinePropertyOrThrow(F, "prototype", PropertyDescriptor { [[Value]]: prototype, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: false }).
-        // 31. Else if kind is asyncGenerator, then
-        //     a. Let prototype be OrdinaryObjectCreate(%AsyncGeneratorFunction.prototype.prototype%).
-        //     b. Perform ! DefinePropertyOrThrow(F, "prototype", PropertyDescriptor { [[Value]]: prototype, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: false }).
-        // AD-HOC: EcmascriptFunctionObject::initialize performs steps 30 and 31 when creating the function above.
+        // 31. If kind is generator, then
+        //     a. Let protoProto be OrdinaryObjectCreate(%GeneratorPrototype%).
+        //     b. Perform ! DefinePropertyOrThrow(func, "prototype", PropertyDescriptor { [[Value]]: protoProto, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: false }).
+        // 32. Else if kind is async-generator, then
+        //     a. Let protoProto be OrdinaryObjectCreate(%AsyncGeneratorPrototype%).
+        //     b. Perform ! DefinePropertyOrThrow(func, "prototype", PropertyDescriptor { [[Value]]: protoProto, [[Writable]]: true, [[Enumerable]]: false, [[Configurable]]: false }).
+        // AD-HOC: EcmascriptFunctionObject::initialize performs steps 31 and 32 when creating the function above.
 
-        // 32. Else if kind is normal, perform MakeConstructor(F).
+        // 33. Else if kind is normal, then
+        //     a. Perform MakeConstructor(func).
         // NB: Normal functions make their "prototype" property the first time something looks for it (see
         //     EcmascriptFunctionObject::instantiate_lazy_prototype()).
 
-        // 33. NOTE: Functions whose kind is async are not constructible and do not have a [[Construct]] internal method or a "prototype" property.
+        // 34. NOTE: Functions whose kind is async are not constructable and do not have a [[Construct]] internal method or a "prototype" property.
 
-        // 34. Return F.
+        // 35. Return func.
         Ok(function)
     }
 
@@ -293,7 +319,7 @@ impl FunctionConstructor {
     }
 }
 
-/// Steps 17 to 24 of CreateDynamicFunction, which RustIntegration::compile_dynamic_function performs: the shared data of
+/// Steps 18 to 25 of CreateDynamicFunction, which RustIntegration::compile_dynamic_function performs: the shared data of
 /// the function `source_text` defines, after checking its parameters and its body on their own, or the first error any
 /// of these steps reports, which CreateDynamicFunction throws as a SyntaxError. Hosts compile event handlers and
 /// WebDriver scripts through this as well.

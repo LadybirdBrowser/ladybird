@@ -167,8 +167,8 @@ pub struct JSVmHostHooks {
             arguments: *const JSEnsureCanCompileStringsArguments,
         ) -> JSCompletion,
     >,
-    /// HostGetCodeForEval ( argument ): returns true and writes a String to `code` for an object that eval() is to run
-    /// the code of, and returns false for NO-CODE, as the runtime's own always does.
+    /// HostGetCodeForEval ( argument ): returns true and writes a String to `code` for an object that eval() or a
+    /// function constructor is to take the code of, and returns false for NO-CODE, as the runtime's own always does.
     pub get_code_for_eval: Option<
         unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, argument: *mut JSObject, code: *mut JSValue) -> bool,
     >,
