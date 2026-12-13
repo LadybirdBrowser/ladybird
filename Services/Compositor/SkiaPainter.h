@@ -109,9 +109,6 @@ private:
     void push_clip_path_bytes(ReadonlyBytes, Gfx::WindingRule, Compositing::ClipMode);
     void push_transform(Gfx::AffineTransform const&);
     void push_layer(Compositing::ReplayLayer const&);
-    void push_mask(Compositing::ReplayMask const&, Compositing::ReplayLayer const* backdrop);
-    void begin_mask_content(Compositing::ReplayMask const&);
-    void pop_mask();
     void pop();
     void push_device_space_plane_clip(ReadonlySpan<Gfx::FloatVector3> polygon_vertices);
     void fill_rect(Compositing::RustFFI::ResolvedFillRect const&);

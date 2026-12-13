@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use crate::display_list::commands::{ClipMode, DisplayListCommandType, ReplayClip, ReplayLayer, ReplayMask};
+use crate::display_list::commands::{ClipMode, DisplayListCommandType, ReplayClip, ReplayLayer};
 use crate::display_list::replay::{PaintRaster, ReplayPainter};
 use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
@@ -132,11 +132,6 @@ pub struct FfiRasterPainter {
     /// Takes the contours of the path, the identity of the path, and the fill rule.
     pub push_clip_path: unsafe extern "C" fn(*mut c_void, *const PathGeometryData, u64, WindingRule),
     pub push_layer: unsafe extern "C" fn(*mut c_void, *const ReplayLayer),
-    // Arguments: the mask, and the layer whose backdrop filter the mask's layer starts with, or null.
-    pub push_mask: unsafe extern "C" fn(*mut c_void, *const ReplayMask, *const ReplayLayer),
-    /// Starts the content that masks the layer `push_mask` opened; `pop_mask` closes both.
-    pub begin_mask_content: unsafe extern "C" fn(*mut c_void, *const ReplayMask),
-    pub pop_mask: unsafe extern "C" fn(*mut c_void),
     pub pop: unsafe extern "C" fn(*mut c_void),
     pub push_device_space_plane_clip: unsafe extern "C" fn(*mut c_void, *const FloatVector3, usize),
     pub push_transform: unsafe extern "C" fn(*mut c_void, *const AffineTransform),
@@ -210,23 +205,6 @@ impl ReplayPainter for FfiRasterPainter {
     fn push_layer(&mut self, layer: &ReplayLayer) {
         // SAFETY: The C++ painter reads the layer and its filter bytes synchronously; the tree keeps them alive.
         unsafe { (self.push_layer)(self.context, layer) };
-    }
-
-    fn push_mask(&mut self, mask: &ReplayMask, backdrop: Option<&ReplayLayer>) {
-        let backdrop = backdrop.map_or(std::ptr::null(), |backdrop| backdrop as *const ReplayLayer);
-        // SAFETY: The C++ painter reads the mask, the layer and its filter bytes synchronously; the tree keeps
-        //         them alive.
-        unsafe { (self.push_mask)(self.context, mask, backdrop) };
-    }
-
-    fn begin_mask_content(&mut self, mask: &ReplayMask) {
-        // SAFETY: The C++ painter reads the mask synchronously.
-        unsafe { (self.begin_mask_content)(self.context, mask) };
-    }
-
-    fn pop_mask(&mut self) {
-        // SAFETY: The C++ painter pops synchronously.
-        unsafe { (self.pop_mask)(self.context) };
     }
 
     fn pop(&mut self) {

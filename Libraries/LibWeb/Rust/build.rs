@@ -2340,7 +2340,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
             "ContextRef",
             "ReplayClip",
             "ReplayLayer",
-            "ReplayMask",
         ]
         .map(String::from),
     );
@@ -2379,7 +2378,6 @@ fn expose_shared_abi_types_as_cpp_types(config: &mut cbindgen::Config) {
         ("ContextRef", "Compositing::ContextRef"),
         ("ReplayClip", "Compositing::ReplayClip"),
         ("ReplayLayer", "Compositing::ReplayLayer"),
-        ("ReplayMask", "Compositing::ReplayMask"),
     ] {
         config.export.rename.insert(rust_name.to_string(), cpp_name.to_string());
     }

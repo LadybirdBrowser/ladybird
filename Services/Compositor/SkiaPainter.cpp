@@ -92,9 +92,6 @@ struct SkiaPainter::PainterCallbacks {
             .push_clip = [](void* context, ReplayClip const* clip) { PainterCallbacks::painter(context).push_clip(*clip); },
             .push_clip_path = [](void* context, Gfx::FFI::PathGeometryData const* path, u64 path_identity, Gfx::WindingRule winding_rule) { PainterCallbacks::painter(context).push_clip_path(Gfx::PathData::from_ffi(*path), path_identity, winding_rule); },
             .push_layer = [](void* context, ReplayLayer const* layer) { PainterCallbacks::painter(context).push_layer(*layer); },
-            .push_mask = [](void* context, ReplayMask const* mask, ReplayLayer const* backdrop) { PainterCallbacks::painter(context).push_mask(*mask, backdrop); },
-            .begin_mask_content = [](void* context, ReplayMask const* mask) { PainterCallbacks::painter(context).begin_mask_content(*mask); },
-            .pop_mask = [](void* context) { PainterCallbacks::painter(context).pop_mask(); },
             .pop = [](void* context) { PainterCallbacks::painter(context).pop(); },
             .push_device_space_plane_clip = [](void* context, Gfx::FloatVector3 const* vertices, size_t vertex_count) { PainterCallbacks::painter(context).push_device_space_plane_clip({ vertices, vertex_count }); },
             .push_transform = [](void* context, Gfx::AffineTransform const* transform) { PainterCallbacks::painter(context).push_transform(*transform); },
@@ -1563,7 +1560,8 @@ void SkiaPainter::push_layer(ReplayLayer const& layer)
         return;
     }
 
-    if (!paint_has_effects) {
+    bool backdrop_can_be_composited_before_the_content = !paint_has_effects && !layer.is_masked;
+    if (backdrop_can_be_composited_before_the_content) {
         // Source-over is associative, so compositing the filtered backdrop in place and painting the
         // content over it gives the same pixels without a layer the size of the clip. The plain save
         // balances the pop that closes the layer.
@@ -1651,47 +1649,6 @@ sk_sp<SkImageFilter> SkiaPainter::layer_image_filter(ReplayLayer const& layer)
 sk_sp<SkImageFilter> SkiaPainter::image_filter_from_bytes(ReadonlyBytes filter_bytes, Optional<Gfx::FloatRect> blur_edge)
 {
     return Gfx::to_skia_image_filter(filter_bytes, [&](u64 image_id) -> Gfx::DecodedImageFrame const& { return image_frame(ImageFrameResourceId { image_id }).frame(); }, blur_edge);
-}
-
-// A mask that applies to a box's filtered backdrop starts its layer with that backdrop, read from the
-// layer's parent, as push_layer() does for an unmasked box. The box's opacity and blend mode then apply
-// to the masked backdrop and content together.
-void SkiaPainter::push_mask(ReplayMask const& mask, ReplayLayer const* backdrop)
-{
-    auto& canvas = surface().canvas();
-    canvas.save();
-    canvas.clipRect(to_skia_rect(mask.rect.to_type<float>()), true);
-    if (backdrop && backdrop->backdrop_filter_bytes_size) {
-        SkPaint paint;
-        if (backdrop->opacity < 1.0f)
-            paint.setAlphaf(backdrop->opacity);
-        if (backdrop->blend_mode != Gfx::CompositingAndBlendingOperator::Normal)
-            paint.setBlender(Gfx::to_skia_blender(backdrop->blend_mode));
-        canvas.saveLayer(SkCanvas::SaveLayerRec(nullptr, &paint, backdrop_image_filter(*backdrop, true).get(), 0));
-        return;
-    }
-    canvas.saveLayer(nullptr, nullptr);
-}
-
-void SkiaPainter::begin_mask_content(ReplayMask const& mask)
-{
-    auto& canvas = surface().canvas();
-    SkPaint paint;
-    paint.setBlender(Gfx::to_skia_blender(Gfx::CompositingAndBlendingOperator::DestinationIn));
-    if (mask.kind == Gfx::MaskKind::Luminance)
-        paint.setColorFilter(SkLumaColorFilter::Make());
-    canvas.saveLayer(nullptr, &paint);
-    canvas.save();
-    canvas.clipRect(to_skia_rect(mask.rect.to_type<float>()));
-}
-
-void SkiaPainter::pop_mask()
-{
-    auto& canvas = surface().canvas();
-    canvas.restore();
-    canvas.restore();
-    canvas.restore();
-    canvas.restore();
 }
 
 void SkiaPainter::pop()
