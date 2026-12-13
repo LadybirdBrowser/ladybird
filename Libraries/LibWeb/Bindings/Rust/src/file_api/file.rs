@@ -82,10 +82,7 @@ impl File {
         //    Epoch (which is the equivalent of Date.now() [ECMA-262]).
         //    Note: Since ECMA-262 Date objects convert to long long values representing the number of milliseconds
         //          since the Unix Epoch, the lastModified member could be a Date object [ECMA-262].
-        let last_modified = options.last_modified.unwrap_or_else(|| {
-            let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-            i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX)
-        });
+        let last_modified = options.last_modified.unwrap_or_else(Self::default_last_modified);
 
         // 4. Return a new File object F such that:
         //    2. F refers to the bytes byte sequence.
@@ -99,6 +96,11 @@ impl File {
             name,
             last_modified,
         }
+    }
+
+    pub(crate) fn default_last_modified() -> i64 {
+        let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        i64::try_from(since_epoch.as_millis()).unwrap_or(i64::MAX)
     }
 
     pub(crate) fn name_string(&self) -> &Utf16String {
