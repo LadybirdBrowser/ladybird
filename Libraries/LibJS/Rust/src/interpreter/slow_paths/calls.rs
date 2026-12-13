@@ -246,15 +246,6 @@ fn is_intrinsic_eval_function(vm: &Vm, callee: Value) -> bool {
     callee == Value::from_object(realm.eval_function())
 }
 
-/// The argument PerformEval evaluates: the callee frame's first argument, or undefined.
-fn eval_argument(callee_context: &ExecutionContext) -> Value {
-    if callee_context.argument_count.get() > 0 {
-        callee_context.arguments()[0].get()
-    } else {
-        Value::UNDEFINED
-    }
-}
-
 /// Fills the argument slots of a callee frame with `arguments`, and the remaining ones with undefined.
 fn copy_arguments_into_callee_context(callee_context: &ExecutionContext, arguments: &[Value]) {
     let callee_context_argument_values = callee_context.arguments();
@@ -306,17 +297,8 @@ pub(crate) fn execute_asm_call(
 
     copy_arguments_into_callee_context(callee_context, arguments);
 
-    let retval = if call_type == CallType::DirectEval {
-        if is_intrinsic_eval_function(vm, callee) {
-            perform_eval(
-                vm,
-                eval_argument(callee_context),
-                caller_mode_of(strict),
-                EvalMode::Direct,
-            )?
-        } else {
-            internal_call(vm, function, callee_context, this_value)?
-        }
+    let retval = if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
+        perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct)?
     } else if call_type == CallType::Construct {
         Value::from_object(internal_construct(vm, function, callee_context, function)?)
     } else {
@@ -386,50 +368,6 @@ pub fn call(
     SlowPathControl::continue_at(pc + instruction.length())
 }
 
-fn call_direct_eval_impl(
-    vm: &Vm,
-    callee: Value,
-    this_value: Value,
-    arguments: &[Value],
-    dst: &mut Value,
-    strict: Strict,
-) -> ThrowCompletionOr<()> {
-    throw_if_needed_for_asm_call(vm, callee, CallType::DirectEval)?;
-
-    let function = callee.as_function();
-
-    let argument_count = argument_count_of(arguments.len());
-    let stack_frame_info = stack_frame_info_for_call(vm, function, argument_count)?;
-
-    let stack = vm.interpreter_stack();
-    let stack_mark = stack.top.get();
-    let Some(callee_context) = stack.allocate(
-        stack_frame_info.registers_and_locals_count,
-        stack_frame_info.constant_count,
-        argument_count.max(stack_frame_info.argument_count),
-    ) else {
-        return vm.throw_completion(ErrorKind::InternalError, ErrorType::CallStackSizeExceeded, &[]);
-    };
-    let _deallocate_guard = ScopeGuard::new(|| stack.deallocate(stack_mark));
-    // SAFETY: The frame was just allocated and stays allocated until the guard frees it.
-    let callee_context = unsafe { callee_context.as_ref() };
-
-    copy_arguments_into_callee_context(callee_context, arguments);
-
-    let retval = if is_intrinsic_eval_function(vm, callee) {
-        perform_eval(
-            vm,
-            eval_argument(callee_context),
-            caller_mode_of(strict),
-            EvalMode::Direct,
-        )?
-    } else {
-        internal_call(vm, function, callee_context, this_value)?
-    };
-    *dst = retval;
-    Ok(())
-}
-
 pub fn call_direct_eval(
     vm: &Vm,
     pc: u32,
@@ -440,7 +378,8 @@ pub fn call_direct_eval(
     asm_try!(
         vm,
         pc,
-        call_direct_eval_impl(
+        execute_asm_call(
+            CallType::DirectEval,
             vm,
             values.callee,
             values.this_value,
@@ -509,12 +448,7 @@ fn call_with_argument_array_impl(
     callee_context.passed_argument_count.set(argument_array_length);
 
     let retval = if call_type == CallType::DirectEval && is_intrinsic_eval_function(vm, callee) {
-        perform_eval(
-            vm,
-            eval_argument(callee_context),
-            caller_mode_of(strict),
-            EvalMode::Direct,
-        )?
+        perform_eval(vm, callee_context.argument(0), caller_mode_of(strict), EvalMode::Direct)?
     } else if call_type == CallType::Construct {
         Value::from_object(internal_construct(vm, function, callee_context, function)?)
     } else {
