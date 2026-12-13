@@ -1,0 +1,12 @@
+Deepest element: 513
+Divs: 600
+Deepest span: depth 513, text "deep"
+Paragraph after the closing tags is a child of body: true
+Deepest element below a container: 512
+Spans below a container: 600
+Last span holds the text: true
+Written span: depth 513, has a box: true
+Element after the current node moved into another document: true
+Template contents past the limit: inert, in the document: false
+Shadow root contents past the limit: shadow, in the light tree: false
+Contents of a removed element past the limit kept: false

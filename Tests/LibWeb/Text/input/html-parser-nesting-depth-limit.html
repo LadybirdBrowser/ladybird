@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    document.write("<div>".repeat(600) + "<span id=written>written</span>" + "</div>".repeat(600));
+</script>
+<script>
+    const moveCurrentNode = "<script>window.otherDocument = document.implementation.createHTMLDocument(); otherDocument.documentElement.remove(); otherDocument.appendChild(document.currentScript.previousElementSibling);<\/script>";
+    document.write("<div>".repeat(600) + moveCurrentNode + "<span id=moved>moved</span>" + "</div>".repeat(600));
+</script>
+<script>
+    test(() => {
+        function depthOf(node) {
+            let depth = 0;
+            for (; node; node = node.parentElement)
+                ++depth;
+            return depth;
+        }
+
+        function deepestElementDepth(root) {
+            return Math.max(...[...root.querySelectorAll("*")].map(depthOf));
+        }
+
+        const markup = "<div>".repeat(600) + "<span id=deep>deep</span>" + "</div>".repeat(600) + "<p id=after>after</p>";
+        const parsed = new DOMParser().parseFromString(markup, "text/html");
+        println(`Deepest element: ${deepestElementDepth(parsed)}`);
+        println(`Divs: ${parsed.querySelectorAll("div").length}`);
+        const deep = parsed.getElementById("deep");
+        println(`Deepest span: depth ${depthOf(deep)}, text "${deep.textContent}"`);
+        println(`Paragraph after the closing tags is a child of body: ${parsed.getElementById("after").parentElement === parsed.body}`);
+
+        const container = document.createElement("div");
+        container.innerHTML = "<span>".repeat(600) + "text<!-- comment -->";
+        println(`Deepest element below a container: ${deepestElementDepth(container) - 1}`);
+        println(`Spans below a container: ${container.querySelectorAll("span").length}`);
+        println(`Last span holds the text: ${container.querySelectorAll("span")[599].textContent === "text"}`);
+
+        const written = document.getElementById("written");
+        println(`Written span: depth ${depthOf(written)}, has a box: ${written.getClientRects().length !== 0}`);
+
+        const moved = otherDocument.getElementById("moved");
+        println(`Element after the current node moved into another document: ${moved?.parentElement === otherDocument.documentElement}`);
+
+        const templated = new DOMParser().parseFromString("<div>".repeat(510) + "<template><span id=inert>inert</span></template>", "text/html");
+        println(`Template contents past the limit: ${templated.querySelector("template").content.textContent}, in the document: ${templated.getElementById("inert") !== null}`);
+
+        const shadowed = document.createElement("div");
+        shadowed.setHTMLUnsafe("<div>".repeat(511) + "<div id=host><template shadowrootmode=open><span>shadow</span></template></div>");
+        println(`Shadow root contents past the limit: ${shadowed.querySelector("#host").shadowRoot.textContent}, in the light tree: ${shadowed.textContent.includes("shadow")}`);
+
+        const sanitized = document.createElement("div");
+        sanitized.setHTML("<div>".repeat(511) + "<section><em>removed</em></section>", { sanitizer: { removeElements: ["section"] } });
+        println(`Contents of a removed element past the limit kept: ${sanitized.textContent.includes("removed")}`);
+    });
+</script>
