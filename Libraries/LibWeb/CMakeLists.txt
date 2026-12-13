@@ -497,12 +497,8 @@ set(SOURCES
     SVG/SVGSetElement.cpp
     SVG/SVGStyleElement.cpp
     SVG/SVGSVGElement.cpp
-    SVG/SVGSymbolElement.cpp
     SVG/SVGTextContentElement.cpp
-    SVG/SVGTextElement.cpp
     SVG/SVGTextPositioningElement.cpp
-    SVG/SVGTitleElement.cpp
-    SVG/SVGTSpanElement.cpp
     SVG/SVGUseElement.cpp
     SVG/SVGViewElement.cpp
     SVG/TagNames.cpp
@@ -771,7 +767,11 @@ sync_rust_crate_ffi_headers(
         SVG/SVGRectElement.h
         SVG/SVGStopElement.h
         SVG/SVGSwitchElement.h
+        SVG/SVGSymbolElement.h
+        SVG/SVGTSpanElement.h
+        SVG/SVGTextElement.h
         SVG/SVGTextPathElement.h
+        SVG/SVGTitleElement.h
 )
 add_dependencies(LibWeb libweb_rust-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)

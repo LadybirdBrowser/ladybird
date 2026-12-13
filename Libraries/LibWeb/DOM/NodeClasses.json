@@ -157,12 +157,12 @@
                         "SVG::SVGMaskElement": "shell",
                         "SVG::SVGSVGElement": {},
                         "SVG::SVGSwitchElement": "shell",
-                        "SVG::SVGSymbolElement": {},
+                        "SVG::SVGSymbolElement": "shell",
                         "SVG::SVGTextContentElement": {
                             "SVG::SVGTextPathElement": "shell",
                             "SVG::SVGTextPositioningElement": {
-                                "SVG::SVGTSpanElement": {},
-                                "SVG::SVGTextElement": {}
+                                "SVG::SVGTSpanElement": "shell",
+                                "SVG::SVGTextElement": "shell"
                             }
                         },
                         "SVG::SVGUseElement": {},
@@ -175,7 +175,7 @@
                     "SVG::SVGScriptElement": {},
                     "SVG::SVGStopElement": "shell",
                     "SVG::SVGStyleElement": {},
-                    "SVG::SVGTitleElement": {}
+                    "SVG::SVGTitleElement": ["shell", "children changed steps"]
                 }
             }
         }

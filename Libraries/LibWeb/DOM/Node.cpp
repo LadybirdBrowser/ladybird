@@ -140,7 +140,6 @@
 #include <LibWeb/Painting/Scrolling.h>
 #include <LibWeb/PictureInPicture/PictureInPictureController.h>
 #include <LibWeb/SVG/SVGElement.h>
-#include <LibWeb/SVG/SVGTitleElement.h>
 #include <LibWeb/SVG/TagNames.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/Translation/DocumentTranslator.h>
@@ -3351,11 +3350,6 @@ public:
         as<HTML::HTMLElement>(*element).disabled_state_may_have_changed();
     }
 
-    static void svg_title_element_set_text(Node* element, size_t value)
-    {
-        as<SVG::SVGTitleElement>(*element).set_text(Utf16String::from_raw(value));
-    }
-
     static bool encoding_parse_and_serialize_url(Node* node, size_t raw_url, size_t* serialized)
     {
         auto url_string = Utf16String::from_raw(raw_url);
@@ -4699,7 +4693,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .dom_token_list_attribute_changed = RustDOMHooks::dom_token_list_attribute_changed,
         .run_reset_algorithm = RustDOMHooks::run_reset_algorithm,
         .create_user_agent_shadow_root = RustDOMHooks::create_user_agent_shadow_root,
-        .svg_title_element_set_text = RustDOMHooks::svg_title_element_set_text,
         .obtain_theme_color = RustDOMHooks::obtain_theme_color,
         .obtain_supported_color_schemes = RustDOMHooks::obtain_supported_color_schemes,
         .set_referrer_policy_from_meta_content = RustDOMHooks::set_referrer_policy_from_meta_content,
