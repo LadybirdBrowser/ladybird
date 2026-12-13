@@ -194,7 +194,6 @@ pub(super) enum ProgramKind {
 /// The names of the function being generated, which keep their memory for the next function on the thread.
 #[derive(Default)]
 pub struct CodeScope {
-    pub(super) is_active: bool,
     row: u32,
     /// The flags of the function, or what stands for them at the top level.
     flags: u32,
@@ -265,10 +264,6 @@ pub struct CodeScope {
 
 impl CodeScope {
     pub(super) fn clear(&mut self) {
-        if !self.is_active {
-            return;
-        }
-        self.is_active = false;
         self.bindings.clear();
         self.block_starts.clear();
         self.locals.clear();
@@ -502,7 +497,6 @@ impl Generator<'_> {
             && (is_mapped || flags & READS_ARGUMENTS_INDEX == 0 || (is_simple && flags & MAY_WRITE_PARAMETERS == 0));
         self.context.scope.may_read_arguments_from_frame = may_read_arguments_from_frame;
 
-        self.begin_stream();
         self.begin_head();
         self.put(op::Enter {});
         let needs_function_environment = has_captures
@@ -538,7 +532,6 @@ impl Generator<'_> {
 
     fn reset_scope(&mut self, row: u32, flags: u32, program: Option<ProgramKind>) {
         let scope = &mut self.context.scope;
-        scope.is_active = true;
         scope.row = row;
         scope.flags = flags;
         scope.program = program;
@@ -589,7 +582,6 @@ impl Generator<'_> {
         scope.bitmap_start = 0;
         scope.bitmap_end = 0;
 
-        self.begin_stream();
         self.begin_head();
         self.put(op::Enter {});
         self.capture_saved_lexical_environment_with_coordinates(is_async_module);
