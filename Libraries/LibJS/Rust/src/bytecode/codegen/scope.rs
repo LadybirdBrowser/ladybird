@@ -325,6 +325,17 @@ impl CodeScope {
         self.locals.get(index as usize).is_some_and(|local| local.is_lexical)
     }
 
+    fn add_local(&mut self, name: Name, kind: BindingKind) -> u32 {
+        let index = self.local_count();
+        self.locals.push(LocalSlot {
+            name,
+            is_mutable: kind != BindingKind::Const,
+            is_lexical: kind != BindingKind::Plain,
+            block_range: None,
+        });
+        index
+    }
+
     pub(super) fn local_count(&self) -> u32 {
         u32_from_usize(self.locals.len())
     }
@@ -669,14 +680,7 @@ impl Generator<'_> {
             let location = if binding.is_captured {
                 Location::Environment
             } else {
-                let index = scope.local_count();
-                scope.locals.push(LocalSlot {
-                    name: binding.name,
-                    is_mutable: binding.kind != BindingKind::Const,
-                    is_lexical: binding.kind != BindingKind::Plain,
-                    block_range: None,
-                });
-                Location::Local(index)
+                Location::Local(scope.add_local(binding.name, binding.kind))
             };
             let shadowed = scope.binding_of(binding.name);
             let block = scope.current_block;
@@ -857,13 +861,7 @@ impl Generator<'_> {
             self.context.scope.environment_binding_count += 1;
             Location::Environment
         } else {
-            let index = self.context.scope.local_count();
-            self.context.scope.locals.push(LocalSlot {
-                name,
-                is_mutable: true,
-                is_lexical: false,
-                block_range: None,
-            });
+            let index = self.context.scope.add_local(name, BindingKind::Plain);
             self.in_head(|generator| {
                 let first_temporary = generator.next_temporary();
                 let value = initial_value(generator);
@@ -911,14 +909,7 @@ impl Generator<'_> {
             self.note_lexical_environment_binding();
             Location::Environment
         } else {
-            let index = self.context.scope.local_count();
-            self.context.scope.locals.push(LocalSlot {
-                name,
-                is_mutable: !is_const,
-                is_lexical: true,
-                block_range: None,
-            });
-            Location::Local(index)
+            Location::Local(self.context.scope.add_local(name, binding.kind))
         };
         let scope = &mut self.context.scope;
         let kind = if is_const {
@@ -1207,14 +1198,7 @@ impl Generator<'_> {
         } else if let Some(index) = argument {
             Location::Argument(index)
         } else {
-            let index = self.context.scope.local_count();
-            self.context.scope.locals.push(LocalSlot {
-                name,
-                is_mutable: true,
-                is_lexical: true,
-                block_range: None,
-            });
-            Location::Local(index)
+            Location::Local(self.context.scope.add_local(name, BindingKind::Let))
         };
         let scope = &mut self.context.scope;
         if argument.is_some() {
@@ -1286,14 +1270,7 @@ impl Generator<'_> {
             self.context.scope.environment_binding_count += 1;
             Location::Environment
         } else {
-            let index = self.context.scope.local_count();
-            self.context.scope.locals.push(LocalSlot {
-                name,
-                is_mutable: true,
-                is_lexical: false,
-                block_range: None,
-            });
-            Location::Local(index)
+            Location::Local(self.context.scope.add_local(name, BindingKind::Plain))
         };
         let dst = match location {
             Location::Local(index) => Some(Operand::local(index)),
@@ -1865,13 +1842,7 @@ impl Generator<'_> {
         let binding = match existing.filter(|&binding| scope.binding(binding).block == block) {
             Some(binding) => binding,
             None => {
-                let index = scope.local_count();
-                scope.locals.push(LocalSlot {
-                    name,
-                    is_mutable: true,
-                    is_lexical: false,
-                    block_range: None,
-                });
+                let index = scope.add_local(name, BindingKind::Plain);
                 scope.add_binding(Binding {
                     name,
                     location: Location::Local(index),
