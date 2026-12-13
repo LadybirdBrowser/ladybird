@@ -222,13 +222,6 @@ static_assert(to_underlying(PaintOrder::Fill) == 0);
 static_assert(to_underlying(PaintOrder::Stroke) == 1);
 static_assert(to_underlying(PaintOrder::Markers) == 2);
 
-static NonnullRefPtr<StyleValue const> animation_style_value(ComputedValuesFFI::ComputedStyleValueHandle const& handle)
-{
-    VERIFY(handle.pointer);
-    return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(
-        static_cast<StyleValueFFI::StyleValueData const*>(handle.pointer)));
-}
-
 Gfx::FontCascadeList const& ComputedValues::FontValues::font_list_value() const
 {
     VERIFY(frozen_font_list.pointer);
@@ -269,13 +262,15 @@ bool ComputedValues::InheritedListTableValues::has_list_style_image() const
 
 NonnullRefPtr<StyleValue const> ComputedValues::ContentValues::computed_content_value() const
 {
-    return animation_style_value(content);
+    VERIFY(content.pointer);
+    return StyleValue::adopt_rust_style_value_data(StyleValueFFI::rust_style_value_retain(static_cast<StyleValueFFI::StyleValueData const*>(content.pointer)));
 }
 
 bool ComputedValues::ContentValues::content_is_normal() const
 {
-    auto value = animation_style_value(content);
-    return value->is_keyword() && value->to_keyword() == Keyword::Normal;
+    auto const* value = static_cast<StyleValueFFI::StyleValueData const*>(content.pointer);
+    VERIFY(value);
+    return value->tag == StyleValueFFI::StyleValueData::Tag::Keyword && static_cast<Keyword>(value->keyword.keyword) == Keyword::Normal;
 }
 
 bool ComputedValues::BackgroundValues::has_background_image() const
