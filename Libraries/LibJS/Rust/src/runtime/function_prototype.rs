@@ -314,11 +314,10 @@ impl FunctionPrototype {
 
         let target = target_value.as_function();
 
-        let arguments = arguments_after_the_first(vm);
-
         // 3. Let F be ? BoundFunctionCreate(Target, thisArg, args).
-        let (function, length_and_name_slots) =
-            BoundFunction::create(vm, realm, target, this_argument, &arguments.to_vec())?;
+        let (function, length_and_name_slots) = with_arguments_after_the_first(vm, |arguments| {
+            BoundFunction::create(vm, realm, target, this_argument, arguments)
+        })?;
 
         // 4. Let L be 0.
         let mut length = 0.0;
@@ -433,8 +432,6 @@ impl FunctionPrototype {
         let this_arg = vm.argument(0);
 
         // 4. Return ? Call(func, thisArg, args).
-        // NB: This call's arguments are in the interpreter stack the call runs on, so they are copied first: few
-        //     enough onto the stack, which the collector scans, and others into a rooted list.
         let argument_count = vm.argument_count().saturating_sub(1);
         record_forwarded_call_from_native(
             vm,
@@ -442,16 +439,7 @@ impl FunctionPrototype {
             CallFeedbackForwarding::Call,
             argument_count,
         );
-        if argument_count <= STACK_ARGUMENT_CAPACITY {
-            let mut args = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
-            let args = &mut args[..argument_count];
-            for (index, argument) in args.iter_mut().enumerate() {
-                *argument = vm.argument(index + 1);
-            }
-            return call_function_object(vm, function, this_arg, args);
-        }
-        let args = arguments_after_the_first(vm);
-        call_function_object(vm, function, this_arg, &args.values())
+        with_arguments_after_the_first(vm, |arguments| call_function_object(vm, function, this_arg, arguments))
     }
 
     // 20.2.3.5 Function.prototype.toString ( ), https://tc39.es/ecma262/#sec-function.prototype.tostring
@@ -509,7 +497,7 @@ impl FunctionPrototype {
     }
 }
 
-/// How many arguments apply(), call() and proxies copy onto the stack rather than into a rooted list.
+/// How many arguments apply(), bind(), call() and proxies copy onto the stack rather than into a rooted list.
 pub(crate) const STACK_ARGUMENT_CAPACITY: usize = 16;
 
 /// The value of an own data property of `object` named `property_key`, if [[GetOwnProperty]] of the object is the
@@ -527,11 +515,21 @@ fn own_data_property_value(vm: &Vm, object: &Object, property_key: &PropertyKey)
 }
 
 /// The arguments of the running native function after its first, which the spec calls ...args.
-fn arguments_after_the_first(vm: &Vm) -> MarkedVec<'_, Value> {
-    let argument_count = vm.argument_count();
-    let arguments = MarkedVec::with_capacity(vm, argument_count.saturating_sub(1));
-    for index in 1..argument_count {
-        arguments.push(vm.argument(index));
+/// Copy them off the interpreter stack before invoking code that can run JavaScript. The collector scans the
+/// native stack, so short argument lists need no separately rooted storage.
+fn with_arguments_after_the_first<T>(vm: &Vm, callback: impl FnOnce(&[Value]) -> T) -> T {
+    let count = vm.argument_count().saturating_sub(1);
+    if count <= STACK_ARGUMENT_CAPACITY {
+        let mut arguments = [Value::UNDEFINED; STACK_ARGUMENT_CAPACITY];
+        let arguments = &mut arguments[..count];
+        for (index, argument) in arguments.iter_mut().enumerate() {
+            *argument = vm.argument(index + 1);
+        }
+        return callback(arguments);
     }
-    arguments
+    let arguments = MarkedVec::with_capacity(vm, count);
+    for index in 0..count {
+        arguments.push(vm.argument(index + 1));
+    }
+    callback(&arguments.values())
 }
