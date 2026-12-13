@@ -118,9 +118,6 @@ void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
     case DOM::RustFFI::TextAreaStep::InvalidateStyleAfterPlaceholderShownChange:
         CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
         return;
-    case DOM::RustFFI::TextAreaStep::AssociatePlaceholderElement:
-        as<DOM::Element>(*m_text_area_core.placeholder_element).set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
-        return;
     case DOM::RustFFI::TextAreaStep::DefaultPreferredSizeAttributeChanged:
         set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         return;

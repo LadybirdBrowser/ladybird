@@ -17,7 +17,6 @@
 use crate::dom::character_data::units_of_view;
 use crate::dom::dispatch;
 use crate::dom::hooks;
-use crate::dom::hooks::InputStep;
 use crate::dom::hooks::TextControlStep;
 use crate::dom::hooks::TextSegmenterGranularity;
 use crate::dom::node::NodeCell;
@@ -32,6 +31,7 @@ use crate::editing::deletion::backspace_start;
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history;
 use crate::editing::history::UndoStepCategory;
+use crate::html::input_shadow_tree;
 use crate::html::text_area;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
 use crate::html::text_control::SELECTION_DIRECTION_BACKWARD;
@@ -57,11 +57,8 @@ crate::stage::main_thread_ffi_entries!(without_host);
 /// The text node that shows the value of `control`, which an input element that makes it only when it is needed makes
 /// here.
 fn ensure_text_node(main_thread: &mut MainThread<'_>, control: NodeRef) -> Option<NodeRef> {
-    if let Some(text_node) = text_node(&control) {
-        return Some(text_node);
-    }
     if control.class_id() == NodeClassId::HTMLInputElement {
-        hooks::input_step(main_thread, control, InputStep::EnsureTextNode, false);
+        return input_shadow_tree::ensure_text_node(main_thread, control);
     }
     text_node(&control)
 }

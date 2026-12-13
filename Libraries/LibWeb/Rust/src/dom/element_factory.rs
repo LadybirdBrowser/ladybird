@@ -340,7 +340,7 @@ pub(crate) fn create_an_element(
 /// The names of the elements that Rust creates through [`create_html_element`]: those that the methods of tables, table
 /// sections and rows create, the option elements that an HTMLOptionsCollection appends, the br elements of a rendered
 /// text fragment, the title elements, in the HTML namespace or the SVG one, that the title setter of a document creates,
-/// and the br and li elements that editing algorithms create.
+/// the br and li elements that editing algorithms create, and the elements of the internal shadow trees of form controls.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CreatedElementName {
     Caption,
@@ -362,6 +362,7 @@ pub(crate) enum CreatedElementName {
     SvgPath,
     Li,
     Span,
+    Button,
 }
 
 /// The result of creating an element given the node document `document`, and the local name and the namespace of `name`.
@@ -389,6 +390,7 @@ pub(crate) fn create_html_element(
         CreatedElementName::SvgPath => ("path", &namespace::SVG),
         CreatedElementName::Li => ("li", &namespace::HTML),
         CreatedElementName::Span => ("span", &namespace::HTML),
+        CreatedElementName::Button => ("button", &namespace::HTML),
     };
     with_qualified_name(
         main_thread,

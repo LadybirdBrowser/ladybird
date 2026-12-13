@@ -584,7 +584,11 @@ fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_a
         .parent()
         .expect("the element that holds the text of a textarea has a parent");
     append(main_thread, parent, placeholder_element);
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::AssociatePlaceholderElement);
+    hooks::set_associated_shadow_host_pseudo_element(
+        main_thread,
+        placeholder_element,
+        hooks::ShadowHostPseudoElement::Placeholder,
+    );
 
     let placeholder_text_node = create_text(main_thread, text_area.document(), placeholder);
     core.placeholder_text_node.set(Some(placeholder_text_node.pointer()));

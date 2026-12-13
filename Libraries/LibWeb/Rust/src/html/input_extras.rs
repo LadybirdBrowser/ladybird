@@ -9,6 +9,7 @@
 
 use core::cell::Cell;
 use core::cell::OnceCell;
+use core::cell::RefCell;
 
 use crate::dom::node_ref::NodeRef;
 use crate::dom::rare_extras::ensure_rare_extras;
@@ -20,6 +21,9 @@ use crate::stage::MainThread;
 pub(crate) struct InputExtras {
     /// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-image-coordinate
     pub(crate) selected_coordinate: Cell<(i32, i32)>,
+    /// The positions of the ticks that a range input shows for the suggestions of its suggestions source element, as
+    /// percentages of its range.
+    pub(crate) slider_tick_positions: RefCell<Vec<f64>>,
 }
 
 /// The state of an input element that only inputs of some types keep, which an input that never needed any keeps none

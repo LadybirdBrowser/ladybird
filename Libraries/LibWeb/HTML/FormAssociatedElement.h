@@ -164,8 +164,6 @@ public:
     HTMLElement const& text_control_to_html_element() const { return const_cast<FormAssociatedTextControlElement&>(*this).text_control_to_html_element(); }
 
     GC::Ptr<DOM::Text> form_associated_element_to_text_node() { return m_text_node; }
-    // The text node that shows the value, which a control that makes it only when it is needed makes here.
-    virtual GC::Ptr<DOM::Text> ensure_text_node() { return m_text_node; }
     GC::Ptr<DOM::Text const> form_associated_element_to_text_node() const { return m_text_node; }
 
     virtual GC::Ptr<DOM::Element> text_control_scroll_container() = 0;
@@ -261,6 +259,10 @@ private:
     void reveal_cursor_after_edit();
     void selection_was_changed(SelectionSource);
 };
+
+// NB: libweb_rust makes the elements of the internal shadow trees of form controls the elements of these pseudo-elements
+//     of their hosts with this, see Rust/src/dom/hooks.rs.
+void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI::ShadowHostPseudoElement);
 
 }
 

@@ -7,11 +7,12 @@
 //! The datalist element, https://html.spec.whatwg.org/multipage/form-elements.html#the-datalist-element
 //!
 //! An input element whose list attribute names a datalist element shows its options as suggestions, such as the ticks
-//! of a slider. The steps here tell those inputs, which C++ renders, when the options of a datalist element may have
-//! changed, through hooks::data_list_step().
+//! of a slider. The steps here tell those inputs when the options of a datalist element may have changed, in a task
+//! that hooks::data_list_step() queues.
 
 use ak::Utf16StringUnits;
 
+use crate::dom::element::as_element;
 use crate::dom::element_core::DATA_LIST_INPUT_NOTIFICATION_QUEUED;
 use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
@@ -20,8 +21,12 @@ use crate::dom::hooks::IsSubtreeRoot;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::node_ref::RawNullableNodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
+use crate::dom::strings::units_equal;
+use crate::html::input_shadow_tree;
+use crate::html::presentational_hints::attribute;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -130,15 +135,41 @@ pub(crate) fn attribute_change_steps(
     }
 }
 
-/// Clears the flag that says that the task that tells the inputs that use `data_list` as their suggestions source
-/// element is queued, for C++, as that task runs.
+/// Runs the task that tells input elements that their suggestions source element changed, for C++. Without `root`, the
+/// task was queued for `data_list`: it clears the flag that says so, and tells each input element in the root of
+/// `data_list` whose list attribute is its id. With `root`, it tells each input element in `root` that has a list
+/// attribute.
 ///
 /// # Safety
 ///
-/// The element must be a live datalist element, and the call must be made on the main thread.
+/// The nodes must be live, the first a datalist element, and the call must be made on the main thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(data_list: &NodeCell) {
+pub unsafe extern "C" fn rust_html_data_list_input_notification_ran(data_list: &NodeCell, root: RawNullableNodeRef) {
     // SAFETY: Guaranteed by the caller.
-    let (_, data_list) = unsafe { main_thread_and_node(data_list) };
-    set_input_notification_queued(data_list, false);
+    let (mut main_thread, data_list) = unsafe { main_thread_and_node(data_list) };
+    let root: Option<NodeRef> = root.into();
+    let id_holder = match root {
+        Some(_) => None,
+        None => {
+            set_input_notification_queued(data_list, false);
+            Some(data_list.element_core().expect("a datalist element is an element"))
+        }
+    };
+    let root = root.unwrap_or_else(|| data_list.root());
+    let mut current = Some(root);
+    while let Some(node) = current {
+        current = node.next_in_subtree(root);
+        if node.class_id() != NodeClassId::HTMLInputElement {
+            continue;
+        }
+        let list = attribute(as_element(&main_thread, node), "list");
+        let matches = match (id_holder, list) {
+            (Some(core), Some(list)) => core.id().is_some_and(|id| units_equal(id.units(), list.units())),
+            (None, list) => list.is_some(),
+            (Some(_), None) => false,
+        };
+        if matches {
+            input_shadow_tree::suggestions_source_element_did_change(&mut main_thread, node);
+        }
+    }
 }

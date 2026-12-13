@@ -497,6 +497,11 @@ impl NodeRef {
         unsafe { self.rare_data().text_core() }?.max_length()
     }
 
+    /// Marks this node, a Text node, as one that holds the value of a password input, or not.
+    pub(crate) fn set_is_password_input_text(self, value: bool) {
+        self.core().set_is_password_input_text(value);
+    }
+
     /// Sets the maximum length of the text of the form control whose value this node, a Text node, holds.
     pub(crate) fn set_text_max_length(self, main_thread: &mut MainThread<'_>, max_length: Option<u32>) {
         debug_assert!(matches!(
