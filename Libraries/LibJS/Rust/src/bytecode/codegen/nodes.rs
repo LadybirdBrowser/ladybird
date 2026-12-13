@@ -9,11 +9,9 @@
 //! are the fields of one tag, which are gone again once inlined.
 
 use crate::ast::AssignmentOp;
-use crate::ast::BinaryOp;
 use crate::ast::ClassMethodKind;
 use crate::ast::DeclarationKind;
 use crate::ast::LocalType;
-use crate::ast::LogicalOp;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
@@ -288,20 +286,6 @@ impl SyntaxTree<'_> {
         self.node_tag(element) == tag::STR && self.string_literal_text(element).view().length_in_code_units() == 0
     }
 
-    /// The operator of a binary or logical expression tag.
-    #[inline(always)]
-    pub(super) fn binary_operator(node_tag: u8) -> BinaryOrLogical {
-        let operator = node_tag - tag::BINARY_BASE;
-        match crate::ast::BINARY_OPERATORS[operator as usize] {
-            Some(op) => BinaryOrLogical::Binary(op),
-            None => BinaryOrLogical::Logical(match operator {
-                0 => LogicalOp::NullishCoalescing,
-                1 => LogicalOp::Or,
-                _ => LogicalOp::And,
-            }),
-        }
-    }
-
     /// The operator of an assignment tag. A default of a pattern in expression position is a plain assignment.
     #[inline(always)]
     pub(super) fn assignment_operator(node_tag: u8) -> AssignmentOp {
@@ -441,10 +425,4 @@ impl SyntaxTree<'_> {
             finalizer: optional(extra + 2),
         }
     }
-}
-
-#[derive(Clone, Copy)]
-pub(super) enum BinaryOrLogical {
-    Binary(BinaryOp),
-    Logical(LogicalOp),
 }
