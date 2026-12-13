@@ -20,7 +20,7 @@ use super::tree::StyleNodeID;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
-use crate::dom::node_core::CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT;
+use crate::dom::node_core::{CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT, NodeType};
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
@@ -279,6 +279,15 @@ pub unsafe extern "C" fn style_engine_record_subtree_disconnecting(
 ) {
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, root) = unsafe { main_thread_and_node(root) };
+    // A text or comment node leaving connects no element to record a delta from, but it can leave its parent empty,
+    // and `:empty` is about the parent.
+    if !root.is_element()
+        && let Some(parent) = root.parent().filter(|parent| parent.is_element())
+    {
+        let counted_before = matches!(root.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
+            && !root.read(&main_thread).data().is_empty();
+        dom_inputs::record_element_emptiness_changed(&main_thread, parent, root, counted_before, false);
+    }
     let departing = match count {
         0 => Departing::Walked,
         // SAFETY: Guaranteed by the caller.

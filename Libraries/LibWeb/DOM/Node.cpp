@@ -695,7 +695,7 @@ static void detach_remaining_layout_nodes(Document& document, ForEachNode const&
     Layout::RustFFI::render_state_detach_remaining_rows_for_removal(arena->host(), style_nodes.span());
 }
 
-void Node::report_removal_to_style_engine(Node& parent)
+void Node::report_removal_to_style_engine()
 {
     // OPTIMIZATION: Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires,
     //               and one walk of the subtree gathers its nodes for both. Nothing that runs before the style engine
@@ -710,17 +710,9 @@ void Node::report_removal_to_style_engine(Node& parent)
             visit(*node);
     });
 
-    // A text or comment node leaving connects no element to record a delta from, but it can
-    // leave its parent empty, and `:empty` is about the parent.
-    if (!is<Element>(*this)) {
-        if (auto* parent_element = as_if<Element>(parent)) {
-            auto const* text = as_if<Text>(*this);
-            CSS::record_element_emptiness_changed(*parent_element, *this, text && !text->data().is_empty(), false);
-        }
-    }
-
     // NB: Recorded here rather than in removed_from(), because StyleEngine's tree delta carries
-    //     the old relations and this is the last point at which they are still readable.
+    //     the old relations and this is the last point at which they are still readable. A text or
+    //     comment node leaving can leave its parent empty, which the recording also records.
     CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(this, nodes.data(), nodes.size());
 }
 
@@ -951,22 +943,15 @@ void Node::begin_move(MoveScope& scope, Node& old_parent, Node& old_parent_root,
 // https://dom.spec.whatwg.org/#move
 void Node::after_move_link(MoveScope& scope, Node& old_parent, Node& old_parent_root, Node& new_parent)
 {
-    CSS::StyleEngineFFI::style_engine_record_node_moved_in_dom_order(this, &old_parent);
+    // NB: libweb_rust has moved the node's place in the style engine's DOM order, and the emptiness of the parents a
+    //     character data node left and joined, before this, see Rust/src/dom/move_node.rs.
     if (auto* moved_element = as_if<Element>(*this)) {
         CSS::StyleEngineFFI::style_engine_record_element_moved(moved_element, scope.moved_from_parent.ptr(), scope.moved_from_previous.ptr(), scope.moved_from_next.ptr(), scope.moved_from_slot.ptr());
-    } else if (is<CharacterData>(*this)) {
-        auto const* text = as_if<Text>(*this);
-        auto counts_for_emptiness = text && !text->data().is_empty();
+    } else if (is<Text>(*this)) {
         if (auto* old_parent_element = as_if<Element>(old_parent); old_parent_element && old_parent_element->is_connected())
-            CSS::record_element_emptiness_changed(*old_parent_element, *this, counts_for_emptiness, false);
-        if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element->is_connected())
-            CSS::record_element_emptiness_changed(*new_parent_element, *this, false, counts_for_emptiness);
-        if (text) {
-            if (auto* old_parent_element = as_if<Element>(old_parent); old_parent_element && old_parent_element->is_connected())
-                CSS::Invalidation::invalidate_style_after_text_change_under(*old_parent_element);
-            if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element != &old_parent)
-                CSS::Invalidation::invalidate_style_after_text_change_under(*new_parent_element);
-        }
+            CSS::Invalidation::invalidate_style_after_text_change_under(*old_parent_element);
+        if (auto* new_parent_element = as_if<Element>(new_parent); new_parent_element && new_parent_element != &old_parent)
+            CSS::Invalidation::invalidate_style_after_text_change_under(*new_parent_element);
     }
     if (is_connected()) {
         set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
@@ -2626,7 +2611,7 @@ public:
         } else if (facts.was_tracked_by_style_engine) {
             // Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires.
             node->update_layout_tree_for_removal(*parent);
-            node->report_removal_to_style_engine(*parent);
+            node->report_removal_to_style_engine();
         }
 
         return facts;

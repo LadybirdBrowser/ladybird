@@ -32,7 +32,7 @@ static void publish_language_and_directionality(DOM::Element& element, bool is_d
     element.for_each_shadow_including_inclusive_descendant([&](auto& node) {
         if (auto* descendant = as_if<DOM::Element>(node)) {
             if (is_directionality_change) {
-                record_element_directionality(*descendant);
+                StyleEngineFFI::style_engine_record_element_directionality(descendant);
                 return TraversalDecision::Continue;
             }
             descendant->invalidate_lang_value();

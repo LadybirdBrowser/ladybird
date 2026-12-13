@@ -938,6 +938,30 @@ pub(super) fn record_waiting_element_state_changed(element: NodeRef, fact: u8) {
     });
 }
 
+/// Records that `element` is now `:empty` as `is_empty` says.
+///
+/// # Safety
+///
+/// As for [`style_engine_record_node_connected`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_emptiness(element: &NodeCell, is_empty: bool) {
+    // SAFETY: Guaranteed by the caller.
+    let (_main_thread, element) = unsafe { main_thread_and_node(element) };
+    super::dom_inputs::record_element_emptiness(element, is_empty);
+}
+
+/// Records the directionality `element` now has.
+///
+/// # Safety
+///
+/// As for [`style_engine_record_node_connected`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_directionality(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+    super::dom_inputs::record_element_directionality(&mut main_thread, element);
+}
+
 /// Records that `element` took the value `new_value` of the state `fact`.
 ///
 /// # Safety

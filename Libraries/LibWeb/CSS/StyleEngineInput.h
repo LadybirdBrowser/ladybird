@@ -76,7 +76,6 @@ WEB_API void record_element_custom_states_changed(DOM::Element&);
 // inherit, so a change on one element is a change for its whole subtree, and each descendant
 // publishes the value it now resolves to.
 WEB_API void record_element_language_and_directionality(DOM::Element&);
-WEB_API void record_element_directionality(DOM::Element&);
 
 WEB_API u32 element_box_type_adjustment_facts(DOM::Element const&);
 WEB_API void record_element_adjustment_facts(DOM::Element&);
@@ -97,11 +96,10 @@ WEB_API void republish_presentational_hints(DOM::Element&);
 // needs the attributes it names handed over before then.
 WEB_API void record_attr_names_read_by_keyframes(DOM::Element&, Animations::RustFFI::KeyframeSet const*);
 
-// Report that a child of an element arrived, left, or changed in a way that can move whether the
-// element is empty. `counted_before` and `counts_after` say whether that child is one `:empty` counts:
-// an element child always counts, a text child counts while its data is not empty, and anything else
-// never does. The element's other children decide the rest, so a change that moves nothing says
-// nothing. A text node connects no element, so nothing but this says it.
+// Report that a text or comment child of an element arrived or changed in a way that can move whether the element is
+// empty. `counted_before` and `counts_after` say whether that child is one `:empty` counts: a text child counts while
+// its data is not empty, and anything else never does. The element's other children decide the rest, so a change that
+// moves nothing says nothing.
 WEB_API void record_element_emptiness_changed(DOM::Element&, DOM::Node const& changing_child, bool counted_before, bool counts_after);
 
 // Called for each element whose pseudo-class state actually changed, with the value it changed to.
