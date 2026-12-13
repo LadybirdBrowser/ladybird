@@ -1,0 +1,12 @@
+translate(2px) rotate(35deg) at start: true, transitioning: transform
+translate(2px) rotate(35deg) at start: true, transitioning: none
+translate(2px) rotate(35deg) at start: true, transitioning: transform
+translate(2px) rotate(35deg) at start: true, transitioning: none
+translate(2px) rotate(35deg) at start: true, transitioning: transform
+translate(2px) rotate(35deg) at start: true, transitioning: none
+scale(2) at start: true, transitioning: transform
+scale(2) at start: true, transitioning: none
+scale(2) at start: true, transitioning: transform
+scale(2) at start: true, transitioning: none
+scale(2) at start: true, transitioning: transform
+scale(2) at start: true, transitioning: none
