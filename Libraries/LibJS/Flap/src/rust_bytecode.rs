@@ -633,7 +633,7 @@ pub fn generate_typed_instructions(
     writeln!(w)?;
     writeln!(w, "pub trait TypedInstruction {{")?;
     writeln!(w, "    const OPCODE: OpCode;")?;
-    writeln!(w, "    const IS_TERMINATOR: bool;")?;
+    writeln!(w, "    const CAN_FALL_THROUGH: bool;")?;
     writeln!(
         w,
         "    /// Whether an operand that is a constant may select a specialized form."
@@ -666,7 +666,7 @@ pub fn generate_typed_instructions(
         }
         writeln!(w, "impl TypedInstruction for {}{anonymous_lifetime} {{", op.name)?;
         writeln!(w, "    const OPCODE: OpCode = OpCode::{};", op.name)?;
-        writeln!(w, "    const IS_TERMINATOR: bool = {};", op.is_terminator)?;
+        writeln!(w, "    const CAN_FALL_THROUGH: bool = {};", op.can_fall_through())?;
         let operands = specializable_operands(&op.name);
         writeln!(w, "    #[inline(always)]")?;
         if operands.is_empty() {

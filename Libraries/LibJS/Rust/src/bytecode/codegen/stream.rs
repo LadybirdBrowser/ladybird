@@ -995,7 +995,7 @@ impl Generator<'_> {
         } else {
             self.encode_into_stream(|encoder| instruction.encode(encoder), watched)
         };
-        if I::IS_TERMINATOR {
+        if !I::CAN_FALL_THROUGH {
             self.context.stream.current.dead = true;
         }
         position
@@ -1453,7 +1453,7 @@ impl Generator<'_> {
         }
         if let Some(done) = iterator.done {
             self.reference_label(after);
-            self.put_conditional(op::JumpTrue {
+            self.put(op::JumpTrue {
                 condition: done,
                 target: after,
             });
@@ -1784,7 +1784,7 @@ impl Generator<'_> {
             self.bind_label(next);
             return;
         }
-        self.put_conditional(op::JumpFalse { condition, target });
+        self.put(op::JumpFalse { condition, target });
     }
 
     /// Goes to `target` if `condition` holds, and otherwise falls through.
@@ -1803,7 +1803,7 @@ impl Generator<'_> {
             self.bind_label(next);
             return;
         }
-        self.put_conditional(op::JumpTrue { condition, target });
+        self.put(op::JumpTrue { condition, target });
     }
 
     /// Goes back to `target` if `condition` holds, and otherwise falls through.
@@ -1822,15 +1822,7 @@ impl Generator<'_> {
             self.bind_label(next);
             return;
         }
-        self.put_conditional(op::JumpTrueLoop { condition, target });
-    }
-
-    /// Emits a jump that falls through if it does not go anywhere.
-    #[inline(always)]
-    pub(super) fn put_conditional<I: TypedInstruction>(&mut self, instruction: I) {
-        let was_dead = self.context.stream.current.dead;
-        self.put(instruction);
-        self.context.stream.current.dead = was_dead;
+        self.put(op::JumpTrueLoop { condition, target });
     }
 
     /// Branches on a comparison without materializing its boolean result.
