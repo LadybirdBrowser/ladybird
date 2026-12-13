@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	.grid 1
+Pass	.grid 2
+Pass	.grid 3
+Pass	.grid 4
+Pass	.grid 5
+Pass	Additional Check 1
+Pass	Additional Check 2
+Pass	Additional Check 3
+Pass	Additional Check 4
