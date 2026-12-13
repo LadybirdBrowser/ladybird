@@ -799,28 +799,35 @@ impl Generator<'_> {
         if first_function != 0 {
             self.instantiate_functions_of_block(NodeId(first_function));
         }
-        let end_label = self.new_label();
 
+        // The last failed test goes straight to the default clause, or to the end if there is none.
+        let fallback = self.new_label();
+        let mut end_label = fallback;
+        let last_test = cases.iter().rfind(|case| tree.node_a(*case) != 0);
         let mut labels = Vec::with_capacity(cases.len());
-        let mut default_label = None;
         let mut row = discriminant.index() + 1;
         for case in cases.iter() {
-            let label = self.new_label();
-            labels.push(label);
             let test = tree.node_a(case);
-            if test != 0 {
-                self.sweep_rows(row, test as usize + 1)?;
-                self.value_of_constant(register);
-                self.binary(BinaryOp::StrictlyEquals);
-                let (is_equal, _) = self.pop_operand();
-                self.jump_if(is_equal, label);
-                self.end_of_statement();
+            if test == 0 {
+                labels.push(fallback);
+                end_label = self.new_label();
             } else {
-                default_label = Some(label);
+                let label = self.new_label();
+                labels.push(label);
+                let value = self.sweep_value(row, NodeId(test))?;
+                let miss = if Some(case) == last_test {
+                    fallback
+                } else {
+                    self.new_label()
+                };
+                self.emit_comparison_jump(BinaryOp::StrictlyEquals, value, register, label, miss);
+                if miss != fallback {
+                    self.bind_label(miss);
+                }
+                self.end_of_statement();
             }
             row = case.index() + 1;
         }
-        self.jump(default_label.unwrap_or(end_label));
         // NB: Every test comes before the code of the cases, so nothing reads the discriminant from here on. The
         //     environment of the cases comes after it in the registers, though, so that it stays held if there is one.
         let held = match environment {
