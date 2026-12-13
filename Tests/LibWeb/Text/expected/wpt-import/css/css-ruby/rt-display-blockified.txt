@@ -1,0 +1,7 @@
+Harness status: OK
+
+Found 2 tests
+
+2 Pass
+Pass	position:absolute should not work as ruby-text
+Pass	float:left should not work as ruby-text

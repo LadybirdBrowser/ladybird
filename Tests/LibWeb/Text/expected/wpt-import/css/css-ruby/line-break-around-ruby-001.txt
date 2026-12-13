@@ -1,0 +1,11 @@
+Harness status: OK
+
+Found 6 tests
+
+6 Fail
+Fail	OP+ID
+Fail	ID+CL
+Fail	span+CL
+Fail	OP+ruby
+Fail	ruby+CL
+Fail	OP+ruby+CL

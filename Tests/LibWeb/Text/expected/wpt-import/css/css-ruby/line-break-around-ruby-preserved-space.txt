@@ -1,0 +1,14 @@
+Harness status: OK
+
+Found 9 tests
+
+9 Pass
+Pass	pre-wrap: ruby wraps after the space
+Pass	break-spaces: ruby wraps after the space
+Pass	pre-wrap-multi-space: ruby wraps after the space
+Pass	break-spaces-multi-space: ruby wraps after the space
+Pass	pre-wrap-tab: ruby wraps after the space
+Pass	pre-wrap-span-space: ruby wraps after the space
+Pass	rtl-pre-wrap: ruby wraps after the space
+Pass	normal: ruby wraps after the space
+Pass	empty-base-leading: no break opportunity after an empty-base ruby at the line start

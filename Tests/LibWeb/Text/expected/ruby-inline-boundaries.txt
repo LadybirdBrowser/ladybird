@@ -1,0 +1,9 @@
+float: centered true, above true, box 7 x 5 at -7
+absolute: centered true, above true, box 7 x 5 at 20
+Empty span at 20
+nested: same line true
+base: same line false
+padded: reading at 12, advance 22
+plain: reading at 5, advance 20
+B at 50
+C at 10

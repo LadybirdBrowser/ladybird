@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	position:relative on a ruby should move the annotation together
+Pass	position:relative on a ruby parent should move the ruby and the annotation
+Pass	Accumulate position:relative offsets

@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+</style>
+<div>There isn't support for <ruby>ruby<rp>(</rp><rt>/r&#x2c8;u&#x2d0;bi&#x2d0;/</rt><rp>)</rp></ruby> text.</div>
+<div><ruby>X<rt>Y</rt></ruby><span>Z</span></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        const [example, ruby] = document.querySelectorAll("ruby");
+        const bounds = node => {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect();
+        };
+        const base = bounds(example.firstChild);
+        const reading = bounds(example.querySelector("rt"));
+        println(`Above base: ${reading.bottom <= base.top}`);
+        println(`Fallback hidden: ${[...example.querySelectorAll("rp")].every(rp => !rp.getClientRects().length)}`);
+        const rt = ruby.querySelector("rt");
+        const measure = () => {
+            const x = bounds(ruby.firstChild);
+            const y = bounds(rt);
+            const z = bounds(ruby.nextElementSibling);
+            println(`Base inset ${x.left - ruby.parentElement.getBoundingClientRect().left}, reading inset ${y.left - x.left}, advance ${z.left - x.left}, rise ${x.top - y.top}`);
+        };
+        measure();
+        rt.textContent = "YYYY";
+        measure();
+        rt.style.display = ruby.style.display = "inline";
+        measure();
+        done();
+    });
+</script>
