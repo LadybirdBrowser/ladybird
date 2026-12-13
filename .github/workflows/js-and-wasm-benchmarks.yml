@@ -8,6 +8,12 @@ on:
 
 jobs:
   js-benchmarks:
+    # Only the newest packaged push waits for each platform's runner: A new run replaces the job still waiting for the
+    # previous one, and lets the job in progress finish. The packaging workflow still builds every push. Each platform
+    # has a group of its own, so neither waits for the other's runner.
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.os_name }}-${{ matrix.arch }}
+      cancel-in-progress: false
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
     if: ${{ github.repository == 'LadybirdBrowser/ladybird' && github.event.workflow_run.conclusion == 'success' }}
     name: ${{ matrix.os_name }}, ${{ matrix.arch }}
