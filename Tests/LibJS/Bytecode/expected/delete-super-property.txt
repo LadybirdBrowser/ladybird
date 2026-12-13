@@ -1,4 +1,4 @@
-$378c7d34 delete-super-property.js:1:1
+$87b8bc45 delete-super-property.js:1:1
   Registers: 8
   Blocks:    7
   Locals:    e~0, e~1
@@ -11,51 +11,51 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `A`, is_immutable:true, is_global:false, is_strict:true
-  [  19] SetLexicalEnvironment environment:reg4
-  [  1b] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  29] DynamicInitializeLexicalBinding `A`, src:reg6
-  [  2f] Mov dst:reg5, src:Undefined
+  [  12] CreateVariable `A`, is_immutable:true, is_strict:true
+  [  18] SetLexicalEnvironment environment:reg4
+  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  28] DynamicInitializeLexicalBinding `A`, src:reg6
+  [  2e] Mov dst:reg5, src:Undefined
 
 block1:
-  [  32] GetGlobal value_feedback:0, dst:reg6, `A`
-  [  3a] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  40] GetById dst:reg7, base:reg6, `foo`
-  [  47] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
-  [  4e] Jump target:block3
+  [  31] GetGlobal value_feedback:0, dst:reg6, `A`
+  [  39] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  3f] GetById dst:reg7, base:reg6, `foo`
+  [  46] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6
+  [  4d] Jump target:block3
 
 block2:
-  [  53] Catch value_feedback:1, dst:reg6
-  [  57] SetLexicalEnvironment environment:reg4
-  [  59] Mov dst:reg5, src:Undefined
-  [  5c] Mov dst:e~0, src:<Empty>
-  [  5f] Mov dst:e~0, src:reg6
-  [  62] Jump target:block3
+  [  52] Catch value_feedback:1, dst:reg6
+  [  56] SetLexicalEnvironment environment:reg4
+  [  58] Mov dst:reg5, src:Undefined
+  [  5b] Mov dst:e~0, src:<Empty>
+  [  5e] Mov dst:e~0, src:reg6
+  [  61] Jump target:block3
 
 block3:
-  [  67] Mov dst:reg5, src:Undefined
+  [  66] Mov dst:reg5, src:Undefined
 
 block4:
-  [  6a] GetGlobal value_feedback:2, dst:reg6, `A`
-  [  72] CallConstruct call_feedback:2, dst:reg6, callee:reg6
-  [  78] GetById dst:reg7, base:reg6, `baz`
-  [  7f] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6
-  [  86] Jump target:block6
+  [  69] GetGlobal value_feedback:2, dst:reg6, `A`
+  [  71] CallConstruct call_feedback:2, dst:reg6, callee:reg6
+  [  77] GetById dst:reg7, base:reg6, `baz`
+  [  7e] Call call_feedback:3, dst:reg5, callee:reg7, this_value:reg6
+  [  85] Jump target:block6
 
 block5:
-  [  8b] Catch value_feedback:3, dst:reg6
-  [  8f] SetLexicalEnvironment environment:reg4
-  [  91] Mov dst:reg5, src:Undefined
-  [  94] Mov dst:e~1, src:<Empty>
-  [  97] Mov dst:e~1, src:reg6
-  [  9a] Jump target:block6
+  [  8a] Catch value_feedback:3, dst:reg6
+  [  8e] SetLexicalEnvironment environment:reg4
+  [  90] Mov dst:reg5, src:Undefined
+  [  93] Mov dst:e~1, src:<Empty>
+  [  96] Mov dst:e~1, src:reg6
+  [  99] Jump target:block6
 
 block6:
-  [  9f] End value:reg5
+  [  9e] End value:reg5
 
 Exception handlers:
-  [  32 ..   53] => handler block2
-  [  6a ..   8b] => handler block5
+  [  31 ..   52] => handler block2
+  [  69 ..   8a] => handler block5
 
 
 A$5e284e97

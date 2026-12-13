@@ -338,19 +338,12 @@ impl<'t> Generator<'t> {
     #[cold]
     pub(super) fn note_environment_change(&mut self, instruction: &Instruction) {
         match instruction {
-            Instruction::CreateVariable {
-                identifier,
-                mode,
-                is_global,
-                ..
-            } => {
-                if !is_global {
-                    let name = self.context.names.identifier_fly_string(self.tree, *identifier);
-                    if *mode == ENVIRONMENT_MODE_LEXICAL {
-                        self.record_environment_binding(name);
-                    } else {
-                        self.record_variable_environment_binding(name);
-                    }
+            Instruction::CreateVariable { identifier, mode, .. } => {
+                let name = self.context.names.identifier_fly_string(self.tree, *identifier);
+                if *mode == ENVIRONMENT_MODE_LEXICAL {
+                    self.record_environment_binding(name);
+                } else {
+                    self.record_variable_environment_binding(name);
                 }
             }
             Instruction::CreateMutableBinding { identifier, .. }

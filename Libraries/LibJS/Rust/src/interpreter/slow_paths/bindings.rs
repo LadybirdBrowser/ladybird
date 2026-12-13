@@ -36,7 +36,6 @@ use crate::runtime::environment_shape::{EnvironmentShape, EnvironmentShapeCache}
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::function_environment::FunctionEnvironment;
-use crate::runtime::global_environment::GlobalEnvironment;
 use crate::runtime::object::{
     CacheableGetPropertyMetadata, CacheableGetPropertyMetadataType, CacheableSetPropertyMetadata,
     CacheableSetPropertyMetadataType, PropertyLookupPhase, accessor_this_value,
@@ -165,53 +164,32 @@ pub fn create_variable(
     vm: &Vm,
     name: &Utf16FlyString,
     mode: EnvironmentMode,
-    is_global: bool,
     is_immutable: bool,
     is_strict: bool,
 ) -> ThrowCompletionOr<()> {
+    let environment = running_execution_context_environment(vm, mode);
+
     // OPTIMIZATION: An environment that has its final shape from the start gets the bindings its shape has, in order,
     //               whose names it has no other bindings of.
-    if !is_global
-        && let Some(environment) = running_execution_context_environment(vm, mode).as_declarative_environment()
+    if let Some(environment) = environment.as_declarative_environment()
         && environment.create_next_binding_of_shape(name, create_variable_binding_flags(is_immutable, is_strict))
     {
         return Ok(());
     }
 
-    if mode == EnvironmentMode::Lexical {
-        assert!(!is_global);
-
-        let lexical_environment = running_execution_context_environment(vm, EnvironmentMode::Lexical);
-
-        // Note: This is papering over an issue where "FunctionDeclarationInstantiation" creates these bindings for us.
-        //       Instead of crashing in there, we'll just raise an exception here.
-        if lexical_environment.has_binding(vm, name, None)? {
-            return vm.throw_completion_with_utf16_message(
-                ErrorKind::InternalError,
-                utf16_formatted("Lexical environment already has binding '{}'", &[name]),
-            );
-        }
-
-        if is_immutable {
-            return lexical_environment.create_immutable_binding(vm, name, is_strict);
-        }
-        return lexical_environment.create_mutable_binding(vm, name, is_strict);
+    // Note: This is papering over an issue where "FunctionDeclarationInstantiation" creates these bindings for us.
+    //       Instead of crashing in there, we'll just raise an exception here.
+    if mode == EnvironmentMode::Lexical && environment.has_binding(vm, name, None)? {
+        return vm.throw_completion_with_utf16_message(
+            ErrorKind::InternalError,
+            utf16_formatted("Lexical environment already has binding '{}'", &[name]),
+        );
     }
 
-    if !is_global {
-        let variable_environment = running_execution_context_environment(vm, EnvironmentMode::Var);
-        if is_immutable {
-            return variable_environment.create_immutable_binding(vm, name, is_strict);
-        }
-        return variable_environment.create_mutable_binding(vm, name, is_strict);
+    if is_immutable {
+        return environment.create_immutable_binding(vm, name, is_strict);
     }
-
-    // NOTE: CreateVariable with m_is_global set to true is expected to only be used in GlobalDeclarationInstantiation currently, which only uses "false" for "can_be_deleted".
-    //       The only area that sets "can_be_deleted" to true is EvalDeclarationInstantiation, which is currently fully implemented in the runtime and not in Bytecode.
-    running_execution_context_environment(vm, EnvironmentMode::Var)
-        .downcast::<GlobalEnvironment>()
-        .expect("a global CreateVariable runs with the global environment as its variable environment")
-        .create_global_var_binding(vm, name, false)
+    environment.create_mutable_binding(vm, name, is_strict)
 }
 
 fn running_execution_context(vm: &Vm) -> &ExecutionContext {
@@ -1439,7 +1417,6 @@ pub fn create_variable_slow_path(
             vm,
             &name,
             environment_mode_of(instruction.mode),
-            instruction.is_global,
             instruction.is_immutable,
             instruction.is_strict,
         )

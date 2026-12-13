@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$409ef703 annexb-var-coordinate-with-default-param.js:3:12
+f$a04678e1 annexb-var-coordinate-with-default-param.js:3:12
   Registers: 7
   Blocks:    3
   Locals:    g~0, g~1
@@ -23,24 +23,24 @@ f$409ef703 annexb-var-coordinate-with-default-param.js:3:12
 
 block0:
   [   0] EnterWithOwnEnvironments
-  [   1] CreateVariable `x`, is_immutable:false, is_global:false, is_strict:false
-  [   8] GetLexicalEnvironment dst:reg4
-  [   a] JumpUndefined condition:arg0, true_target:block1, false_target:block2
+  [   1] CreateVariable `x`, is_immutable:false, is_strict:false
+  [   7] GetLexicalEnvironment dst:reg4
+  [   9] JumpUndefined condition:arg0, true_target:block1, false_target:block2
 
 block1:
-  [  14] Mov dst:arg0, src:Int32(1)
+  [  13] Mov dst:arg0, src:Int32(1)
 
 block2:
-  [  17] InitializeLexicalBinding `x`, src:arg0
-  [  1e] CreateVariableEnvironment capacity:1
-  [  23] GetLexicalEnvironment dst:reg5
-  [  25] Mov dst:g~0, src:Undefined
-  [  28] CreateVariable `y`, is_immutable:false, is_global:false, is_strict:false
-  [  2f] InitializeLexicalBinding `y`, src:Int32(2)
-  [  36] NewFunction dst:g~1, shared_function_data_index:0 (g)
-  [  3b] Mov dst:g~0, src:g~1
-  [  3e] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
-  [  45] Return value:reg6
+  [  16] InitializeLexicalBinding `x`, src:arg0
+  [  1d] CreateVariableEnvironment capacity:1
+  [  22] GetLexicalEnvironment dst:reg5
+  [  24] Mov dst:g~0, src:Undefined
+  [  27] CreateVariable `y`, is_immutable:false, is_strict:false
+  [  2d] InitializeLexicalBinding `y`, src:Int32(2)
+  [  34] NewFunction dst:g~1, shared_function_data_index:0 (g)
+  [  39] Mov dst:g~0, src:g~1
+  [  3c] Call call_feedback:0, dst:reg6, callee:g~0, this_value:Undefined
+  [  43] Return value:reg6
 
 
 g$a2230483 annexb-var-coordinate-with-default-param.js:7:13

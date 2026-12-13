@@ -30,17 +30,17 @@ block0:
   [   3] Return value:reg5
 
 
-beforeArrow$08384c6a arguments-from-frame.js:20:11
+beforeArrow$775b1115 arguments-from-frame.js:20:11
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `count`, is_immutable:true, is_global:false, is_strict:true
-  [   8] GetArgumentCount dst:reg5
-  [   a] InitializeLexicalBinding `count`, src:reg5
-  [  11] NewFunction dst:reg5, shared_function_data_index:0
-  [  16] Return value:reg5
+  [   1] CreateVariable `count`, is_immutable:true, is_strict:true
+  [   7] GetArgumentCount dst:reg5
+  [   9] InitializeLexicalBinding `count`, src:reg5
+  [  10] NewFunction dst:reg5, shared_function_data_index:0
+  [  15] Return value:reg5
 
 
 sloppy$28c325fe arguments-from-frame.js:5:7
