@@ -513,7 +513,7 @@ void StyleComputer::refresh_animations_into_each(Layout::BegunRead const& read, 
     ComputedValuesFFI::rust_sample_animation_effects_each(inputs.data(), inputs.size(), &read, results.data());
     for (size_t index = 0; index < requests.size(); ++index) {
         auto const& request = requests[index];
-        finish_animation_sample(*samples[index], results[index]);
+        finish_animation_sample(read, *samples[index], results[index]);
         finish_animation_refresh(read, request.abstract_element, request.computed_properties);
     }
 }
@@ -529,7 +529,7 @@ void StyleComputer::collect_animation_effects_into(Layout::BegunRead const& read
 {
     auto sample = begin_animation_sample(read, abstract_element, effects, computed_properties);
     auto result = ComputedValuesFFI::rust_sample_animation_effects(&sample->input, &read);
-    finish_animation_sample(*sample, result);
+    finish_animation_sample(read, *sample, result);
 }
 
 NonnullRefPtr<ComputedStyleWorkingSet> StyleComputer::compute_style_for_animation_commit(Layout::BegunRead const& read, DOM::AbstractElement element, ReadonlySpan<Animations::EffectRef> effects) const
@@ -537,7 +537,7 @@ NonnullRefPtr<ComputedStyleWorkingSet> StyleComputer::compute_style_for_animatio
     auto style = reconstruct_computed_properties_for_animation(element.installed_style());
     auto sample = begin_animation_sample(read, element, effects, *style, AnimationSamplePurpose::CommitStyles);
     auto result = ComputedValuesFFI::rust_sample_animation_effects_for_commit_styles(&sample->input, &read);
-    finish_animation_sample(*sample, result);
+    finish_animation_sample(read, *sample, result);
     return style;
 }
 
@@ -634,17 +634,6 @@ NonnullOwnPtr<StyleComputer::AnimationSample> StyleComputer::begin_animation_sam
             auto& sample = *static_cast<SampleContext*>(context);
             return sample.computed_properties.prepare_animated_overlay_for_rust_mutation(Badge<StyleComputer> {});
         },
-        .length_contexts = [](void* context, u8 container_relative_length_unit_mask, ComputedValuesFFI::FfiAnimationLengthContexts* contexts) {
-            auto& sample = *static_cast<SampleContext*>(context);
-            // Each context is the sampled element's own, built afresh: a batch builds several elements' contexts in one call.
-            auto length_context_for = [&](LengthResolutionPhase phase) {
-                return to_ffi_length_resolution_context_with_container_bases(
-                    sample.style_computer->make_length_resolution_context(phase, sample.computed_properties, sample.abstract_element),
-                    container_relative_length_unit_mask);
-            };
-            contexts->font = length_context_for(LengthResolutionPhase::Font);
-            contexts->line_height = length_context_for(LengthResolutionPhase::LineHeight);
-            contexts->remaining = length_context_for(LengthResolutionPhase::Remaining); },
     };
     return sample;
 }
@@ -655,15 +644,18 @@ void StyleComputer::compute_css_keyframe_values(DOM::AbstractElement element, Re
     auto computed_properties = reconstruct_computed_properties_for_animation(element.installed_style());
     auto sample = begin_animation_sample(read, element, {}, *computed_properties, AnimationSamplePurpose::KeyframeReflection);
     ComputedValuesFFI::rust_compute_css_keyframe_values(&sample->input, read, properties.data(), properties.size(), keyframe_count, &resource_context, context, emit);
+    element.element().record_engine_container_query_effects(read);
 }
 
-void StyleComputer::finish_animation_sample(AnimationSample& sample, ComputedValuesFFI::FfiHostAnimationSampleResult const& result) const
+void StyleComputer::finish_animation_sample(Layout::BegunRead const& read, AnimationSample& sample, ComputedValuesFFI::FfiHostAnimationSampleResult const& result) const
 {
     auto abstract_element = sample.context.abstract_element;
     auto& computed_properties = sample.context.computed_properties;
     // What the substituted values read is what the element's style now depends on, as for a value its cascade
     // substituted.
     auto& element = abstract_element.element();
+    if (result.reads_container_units)
+        element.record_engine_container_query_effects(read);
     if (sample.purpose == AnimationSamplePurpose::Rendering && result.substitution_marks & ComputedValuesFFI::SUBSTITUTION_MARK_ATTR)
         element.set_style_uses_attr_css_function();
     if (sample.purpose == AnimationSamplePurpose::Rendering && result.substitution_marks & ComputedValuesFFI::SUBSTITUTION_MARK_IF)
@@ -1377,85 +1369,10 @@ CSSPixels StyleComputer::default_user_font_size()
     return 16;
 }
 
-Length::ResolutionContext StyleComputer::make_length_resolution_context(LengthResolutionPhase phase, ComputedStyleWorkingSet const& style, Optional<DOM::AbstractElement> abstract_element) const
-{
-    auto subject_inline_axis_is_horizontal = [&]() {
-        auto writing_mode = [&](DOM::AbstractElement const& candidate) -> Optional<WritingMode> {
-            auto record = candidate.installed_style().view();
-            if (!record.present)
-                return {};
-            return writing_mode_from_inherited_bits(style_record_inherited_values(record.groups).bits);
-        };
-        if (!abstract_element.has_value())
-            return true;
-        if (auto mode = writing_mode(*abstract_element); mode.has_value())
-            return *mode == WritingMode::HorizontalTb;
-        if (auto inheritance_parent = abstract_element->element_to_inherit_style_from(); inheritance_parent.has_value() && inheritance_parent->has_style())
-            return writing_mode(*inheritance_parent).value_or(WritingMode::HorizontalTb) == WritingMode::HorizontalTb;
-        return true;
-    }();
-
-    bool const is_document_element = abstract_element.has_value()
-        && !abstract_element->pseudo_element().has_value()
-        && abstract_element->element().is_document_element();
-    bool const subject_is_pseudo_element = abstract_element.has_value() && abstract_element->pseudo_element().has_value();
-    auto const* subject_element = abstract_element.has_value() ? &abstract_element->element() : nullptr;
-    // NB: The remaining properties read nothing from the parent, so they skip looking for it.
-    auto inheritance_parent = phase == LengthResolutionPhase::Remaining
-        ? Optional<DOM::AbstractElement> {}
-        : abstract_element.map([](auto& element) { return element.element_to_inherit_style_from(); }).value_or(OptionalNone {});
-
-    if (phase == LengthResolutionPhase::Font) {
-        auto length_resolution_context = inheritance_parent.has_value() && inheritance_parent->has_style() && inheritance_parent->element().navigable()
-            ? Length::ResolutionContext::for_element(inheritance_parent.value())
-            : Length::ResolutionContext::for_document(m_document);
-        length_resolution_context.subject_inline_axis_is_horizontal = subject_inline_axis_is_horizontal;
-        length_resolution_context.subject_element = subject_element;
-        length_resolution_context.subject_is_pseudo_element = subject_is_pseudo_element;
-        return length_resolution_context;
-    }
-
-    auto line_height = [&]() -> CSSPixels {
-        if (phase == LengthResolutionPhase::Remaining)
-            return style.line_height(document().font_computer());
-        if (inheritance_parent.has_value() && inheritance_parent->has_style())
-            return inheritance_parent->computed_style()->line_height();
-        return normal_line_height(document().font_computer().initial_font().pixel_metrics());
-    }();
-    auto font_metrics = Length::FontMetrics {
-        style.font_size_for_lengths(),
-        style.first_available_computed_font(document().font_computer())->pixel_metrics(),
-        line_height
-    };
-    return {
-        .viewport_rect = m_viewport_rect,
-        .font_metrics = font_metrics,
-        .root_font_metrics = is_document_element ? font_metrics : m_root_element_font_metrics,
-        .font_metrics_depend_on_viewport_metrics = style.font_metrics_depend_on_viewport_metrics(),
-        .root_font_metrics_depend_on_viewport_metrics = is_document_element ? style.font_metrics_depend_on_viewport_metrics() : m_root_element_font_metrics_depend_on_viewport_metrics,
-        .subject_inline_axis_is_horizontal = subject_inline_axis_is_horizontal,
-        .subject_is_pseudo_element = subject_is_pseudo_element,
-        .subject_element = subject_element,
-    };
-}
-
-static ComputedValuesFFI::FfiInputLineHeightMetrics input_line_height_metrics(ComputedStyleWorkingSet const& style, DOM::AbstractElement abstract_element, bool should_measure)
-{
-    ComputedValuesFFI::FfiInputLineHeightMetrics line_height_metrics {};
-    if (should_measure) {
-        line_height_metrics.current_line_height = style.line_height(abstract_element.element().document().font_computer()).to_double();
-        line_height_metrics.minimum_line_height = normal_line_height(style.first_available_computed_font(abstract_element.element().document().font_computer())->pixel_metrics()).to_double();
-    }
-    return line_height_metrics;
-}
-
 void StyleComputer::finalize_animated_box_type(Layout::BegunRead const& read, ComputedStyleWorkingSet& style, DOM::AbstractElement abstract_element) const
 {
-    // A composition sampled over a record is transformed against the input the engine drove the record against.
-    auto box_type = ComputedValuesFFI::rust_animated_box_type_transformation_input(m_style_engine.host(), &read, abstract_element.element().style_node_id().value(), pseudo_element_to_ffi(abstract_element.pseudo_element()));
-    auto line_height_metrics = input_line_height_metrics(style, abstract_element, box_type.check_input_line_height);
     auto* animated_overlay = style.prepare_animated_overlay_for_rust_finalization(Badge<StyleComputer> {});
-    ComputedValuesFFI::rust_finalize_animated_box_type(box_type, style.record(), bit_cast<u32>(style.display_before_box_type_transformation()), animated_overlay, &line_height_metrics);
+    ComputedValuesFFI::rust_finalize_animated_box_type(m_style_engine.host(), &read, abstract_element.element().style_node_id().value(), pseudo_element_to_ffi(abstract_element.pseudo_element()), style.record(), bit_cast<u32>(style.display_before_box_type_transformation()), animated_overlay);
     style.finish_animated_overlay_rust_mutation(Badge<StyleComputer> {});
 }
 
@@ -1484,33 +1401,23 @@ StyleRecordID StyleComputer::intern_document_style(Layout::BegunRead const& read
         .viewport_width = viewport_rect.width().to_double(),
         .viewport_height = viewport_rect.height().to_double(),
     };
-    auto computed_properties = CSS::ComputedStyleWorkingSet::create_over_record(StyleRecordRef::adopt(ComputedValuesFFI::rust_create_document_style_record(m_style_engine.host(), &read, &input)));
-    // The font group inputs borrow the font list the working set resolves, so it outlives the call.
-    auto font_group_inputs = computed_properties->font_group_build_inputs(document(), document().style_scope().style_engine_tree_scope());
-    return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, computed_properties->record(), &font_group_inputs, &input.length_resolution_context) };
+    if (auto record = ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()))
+        return StyleRecordID { record };
+    // The engine resolves the document style's font, so a document never styled gives it its fonts first.
+    m_style_engine.publish_font_faces(document().font_computer());
+    return StyleRecordID { ComputedValuesFFI::rust_intern_document_style(m_style_engine.host(), &read, &input, document().style_node_id().value()) };
 }
 
 void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& read, ReadonlySpan<SampledAnimationOverlay> overlays, Span<StyleEngineFFI::FfiAnimationOverlayPublication> publications) const
 {
     // The engine composes each overlay over the record the element installed, rebuilding only the groups the overlay
-    // writes, compares it with that record, and publishes it, answering the view of the record it published. The
-    // animated platform font is the one thing it asks for.
+    // writes, compares it with that record, and publishes it, answering the view of the record it published.
     VERIFY(overlays.size() == publications.size());
-    struct OverlayFont {
-        ComputedStyleWorkingSet const& style;
-        GC::Ref<DOM::Document const> document;
-        TreeScopeID tree_scope;
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(document); }
-    };
-    GC::RootVector<OverlayFont, 1> fonts;
     Vector<StyleEngineFFI::FfiAnimationOverlayPublicationInput, 1> inputs;
-    fonts.ensure_capacity(overlays.size());
     inputs.ensure_capacity(overlays.size());
     auto const used_color_scheme_preference = document().page().preferred_color_scheme();
     for (auto const& [abstract_element, style] : overlays) {
         auto& element = abstract_element.element();
-        fonts.unchecked_append({ style, document(), abstract_element.style_scope().style_engine_tree_scope() });
         auto animated_properties = style.animated_properties_snapshot();
         bool const publishes_overlay = animated_properties && !animated_properties->is_empty();
         auto custom_property_data = abstract_element.custom_property_data();
@@ -1526,11 +1433,6 @@ void StyleComputer::publish_sampled_animation_overlays(Layout::BegunRead const& 
             .is_document_element = !abstract_element.pseudo_element().has_value() && element.is_document_element(),
             .custom_property_environment = custom_property_data ? custom_property_data->identity() : 0,
             .custom_property_store = custom_property_data ? custom_property_data->rust_store() : nullptr,
-            .callback_context = &fonts.last(),
-            .font_group_inputs = [](void* context, void* inputs) {
-                auto const& font = *static_cast<OverlayFont const*>(context);
-                *static_cast<ComputedValuesFFI::FfiFontGroupBuildInputs*>(inputs) = font.style.font_group_build_inputs(*font.document, font.tree_scope);
-            },
         });
     }
     // NB: The engine counts the samples it composes, by whether they rebuilt every group.
