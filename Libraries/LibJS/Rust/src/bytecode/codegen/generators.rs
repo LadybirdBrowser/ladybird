@@ -276,17 +276,14 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     emit_get_by_known_name(generator, done, inner_result, utf16!("done").into());
 
     // v. If _done_ is *true*, then return ? IteratorValue(_innerResult_).
-    let inner_result_done_block = generator.new_label();
     let inner_result_not_done_block = generator.new_label();
-    generator.emit_jump_if(done, inner_result_done_block, inner_result_not_done_block);
-
-    generator.bind_reachable_label(inner_result_done_block);
+    generator.jump_unless(done, inner_result_not_done_block);
     emit_get_by_known_name(generator, return_value, inner_result, utf16!("value").into());
     generator.put(op::Jump { target: loop_end_block });
 
     // vi. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerResult_))).
     // vii. Else, set _received_ to Completion(GeneratorYield(_innerResult_)).
-    generator.bind_reachable_label(inner_result_not_done_block);
+    generator.bind_label(inner_result_not_done_block);
     {
         let (yield_value, yield_behavior) = if is_async {
             let current_value = generator.held_register();
@@ -442,13 +439,10 @@ fn generate_yield_from(generator: &mut Generator<'_>, value: Operand, received: 
     emit_get_by_known_name(generator, done, inner_return_result, utf16!("done").into());
 
     // viii. If _done_ is *true*, then
-    let type_is_return_done_block = generator.new_label();
     // ix. If _generatorKind_ is ~async~, set _received_ to Completion(AsyncGeneratorYield(? IteratorValue(_innerReturnResult_))).
     // x. Else, set _received_ to Completion(GeneratorYield(_innerReturnResult_)).
     // NB: Steps ix and x are steps a.vi and a.vii.
-    generator.emit_jump_if(done, type_is_return_done_block, inner_result_not_done_block);
-
-    generator.bind_reachable_label(type_is_return_done_block);
+    generator.jump_unless(done, inner_result_not_done_block);
     let inner_return_result_value = generator.held_register();
     emit_get_by_known_name(
         generator,
