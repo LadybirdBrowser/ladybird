@@ -1300,7 +1300,7 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
-        // NB: A stub. The user is always active.
+        // NB: A stub. Neither the Hub nor the UI knows how long the user has been idle, so the user is always active.
         if (hasPermission("idle")) {
             api.idle = {
                 queryState: stubFunction(takesCallbacks, () => "active"),
@@ -1326,7 +1326,15 @@
             permissions: JSONParse(JSONStringify(bootstrap.permissions.api)),
             hostPermissions: JSONParse(JSONStringify(bootstrap.permissions.hosts)),
         });
-        api.management = { getSelf: stubFunction(takesCallbacks, describeSelf) };
+        api.management = {
+            getSelf: stubFunction(takesCallbacks, describeSelf),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/management/uninstallSelf
+            // NB: The browser lets no extension remove itself, and answers as the other browser does for an extension
+            //     that it may not remove.
+            uninstallSelf: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("The add-on cannot be uninstalled");
+            }),
+        };
         if (hasPermission("management")) {
             api.management.getAll = stubFunction(takesCallbacks, () => [describeSelf()]);
             api.management.get = stubFunction(takesCallbacks, args => {

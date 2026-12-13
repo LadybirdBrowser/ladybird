@@ -53,6 +53,7 @@ idle.onStateChanged: true
 management.getSelf(): true, Basic test extension, 1.0, extension, true
 management.getSelf().permissions: true, hosts: true
 management.getAll: undefined
+management.uninstallSelf(): rejects The add-on cannot be uninstalled
 privacy.services.passwordSavingEnabled.get(): resolves {"value":false,"levelOfControl":"not_controllable"}
 privacy.services.passwordSavingEnabled.set(): resolves false
 privacy.network.globalPrivacyControl: resolves {"value":false,"levelOfControl":"not_controllable"}

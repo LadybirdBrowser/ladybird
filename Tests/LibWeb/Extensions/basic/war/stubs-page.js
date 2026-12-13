@@ -137,6 +137,7 @@
         `management.getSelf().permissions: ${self.permissions.includes("storage")}, hosts: ${self.hostPermissions.length > 0}`
     );
     report(`management.getAll: ${typeof browser.management.getAll}`);
+    report(`management.uninstallSelf(): ${await settle(browser.management.uninstallSelf())}`);
 
     const setting = browser.privacy.services.passwordSavingEnabled;
     report(`privacy.services.passwordSavingEnabled.get(): ${await settle(setting.get({}))}`);
