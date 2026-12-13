@@ -535,11 +535,17 @@ impl ExtensionMenus {
     /// is there only with `PageAccess::page`, and the link, the media and the selected text only with
     /// `PageAccess::documents`.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/menus/OnClickData
+    /// Whether the menu for the context shows the item, enabled, so that a click on it counts.
+    pub fn can_click(&self, id: &Value, context: &MenuContext) -> bool {
+        self.find(id)
+            .is_some_and(|index| self.items[index].enabled && self.shown_order(context).contains(&index))
+    }
+
     pub fn click(&mut self, id: &Value, context: &MenuContext, access: PageAccess) -> Option<Map<String, Value>> {
-        let index = self.find(id)?;
-        if !self.items[index].enabled || !self.shown_order(context).contains(&index) {
+        if !self.can_click(id, context) {
             return None;
         }
+        let index = self.find(id)?;
         let was_checked = self.items[index].checked;
         match self.items[index].kind {
             Kind::Checkbox => self.items[index].checked = !was_checked,

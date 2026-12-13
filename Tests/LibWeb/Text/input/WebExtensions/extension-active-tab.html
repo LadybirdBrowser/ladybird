@@ -1,0 +1,107 @@
+<!doctype html>
+<title>Active tab</title>
+<script src="../include.js"></script>
+<script>
+    // A click on the menu item of an extension with the activeTab permission gives it host access to the tab, which
+    // tells it what is on the page, also in a frame of another site, and lets it put scripts into the page. A click that
+    // does not count, or one in a menu shown for a page of another origin than the tab shows now, gives none.
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("active-tab"));
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        try {
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(iframe);
+            await nextMessage(message => message.ready);
+
+            const server = httpTestServer();
+            const frameUrl = new URL(
+                await server.createEcho("GET", "/active-tab-frame", {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><style>body { margin: 0 }</style><a href="https://a.example/framed">framed link</a><script>
+                        parent.postMessage({ frameReady: true }, "*");
+                    <\/script>`,
+                })
+            );
+            frameUrl.hostname = "other.localhost";
+            // A tab whose menu is up goes to a page of another origin, where the item is clicked.
+            const echo = async (path, host, script) => {
+                const url = new URL(
+                    await server.createEcho("GET", `${path}-${uuid}`, {
+                        status: 200,
+                        headers: { "Content-Type": "text/html" },
+                        body: `<!doctype html><title>Moved</title><p>text</p><script>${script}<\/script>`,
+                    })
+                );
+                url.hostname = host;
+                return url;
+            };
+            const movedUrl = await echo(
+                "/active-tab-moved",
+                "other.localhost",
+                `internals.extensionMenuItemClickForTesting(Number(location.hash.substring(1))).then(result =>
+                    opener.postMessage({ movedClick: result }, "*"));`
+            );
+            const shownUrl = await echo(
+                "/active-tab-shown",
+                location.hostname,
+                `(async () => {
+                    await internals.mouseEventThroughUIProcess("mousedown", 5, 5, { button: internals.BUTTON_RIGHT });
+                    await internals.mouseEventThroughUIProcess("mouseup", 5, 5, { button: internals.BUTTON_RIGHT });
+                    const items = JSON.parse(await internals.extensionMenuItemsForTesting(""));
+                    location.href = "${movedUrl.href}#" + items.find(item => item.extension === "${id}").id;
+                })();`
+            );
+            const moved = window.open(shownUrl.href);
+            println(`click after the tab moved: "${(await nextMessage(message => message.movedClick !== undefined)).movedClick}"`);
+            const movedClick = await nextMessage(message => message.clicked !== undefined);
+            println(`pageUrl given: ${movedClick.clicked.pageUrl !== undefined}, injected: ${movedClick.injectedInTab}`);
+            moved.close();
+
+            const otherSite = document.createElement("iframe");
+            otherSite.src = frameUrl.href;
+            document.body.prepend(otherSite);
+            await nextMessage(message => message.frameReady);
+            const frameRect = otherSite.getBoundingClientRect();
+            // NB: The frame is in another process, which the input reaches only through the UI process.
+            const [x, y] = [frameRect.left + otherSite.clientLeft + 4, frameRect.top + otherSite.clientTop + 6];
+            await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
+            await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+            const items = JSON.parse(await internals.extensionMenuItemsForTesting(""));
+            const item = items.find(item => item.extension === id);
+            const inject = async () => {
+                iframe.contentWindow.postMessage({ command: "inject" }, "*");
+                return (await nextMessage(message => message.injected !== undefined)).injected;
+            };
+            println(`before the click: ${await inject()}`);
+            const enable = async enabled => {
+                iframe.contentWindow.postMessage({ command: "enable", enabled }, "*");
+                await nextMessage(message => message.enabled === enabled);
+            };
+            await enable(false);
+            println(`click on a disabled item: "${await internals.extensionMenuItemClickForTesting(item.id)}"`);
+            println(`after that click: ${await inject()}`);
+            await enable(true);
+            println(`click: "${await internals.extensionMenuItemClickForTesting(item.id)}"`);
+            const { clicked, tabUrl } = await nextMessage(message => message.clicked !== undefined);
+            println(`pageUrl is this page: ${clicked.pageUrl === location.href}, tab url: ${tabUrl === location.href}`);
+            println(`linkUrl of the frame of another site: ${clicked.linkUrl}`);
+            println(`after the click: ${await inject()}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

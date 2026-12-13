@@ -133,6 +133,7 @@ Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest con
             append_document_urls(view, *focused_host, document_urls);
     }
     context.set("documentUrls"sv, move(document_urls));
+    context.set("tabId"sv, view.view_id());
     if (request.link_navigation.has_value())
         context.set("linkUrl"sv, request.link_navigation->url.serialize());
     if (request.kind == ContextMenuKind::Image && request.navigation.has_value()) {
@@ -172,7 +173,7 @@ static ErrorOr<void, String> click_item(ViewImplementation& view, u64 item_id)
     auto extension = loaded_extension(item->extension_id);
     if (!extension)
         return "The extension of the item is gone"_string;
-    auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json);
+    auto info_json = extension->click_menu_item(item->item_id_json, shown->context_json, view.url());
     if (!info_json.has_value())
         return "The item is gone"_string;
     auto info = JsonValue::from_string(*info_json);

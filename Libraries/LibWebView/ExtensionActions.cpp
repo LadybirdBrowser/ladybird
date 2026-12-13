@@ -83,10 +83,10 @@ void handle_request(WebContentPage& page, Extension& extension, Web::HTML::Cross
 }
 
 // The user invoked the extension in the tab, with a click on its toolbar button.
-static void extension_was_invoked(Extension&, ViewImplementation&)
+static void extension_was_invoked(Extension& extension, ViewImplementation& tab)
 {
-    // FIXME: Grant the extension the host of the tab for activeTab, and let a call of permissions.request() that the
-    //        click handles ask the user.
+    extension.grant_active_tab(tab);
+    // FIXME: Let a call of permissions.request() that the click handles ask the user.
 }
 
 // The last click on the toolbar button of each extension that fired onClicked, until a document of the extension says it
@@ -145,8 +145,7 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
         return "No extension has this ID"_string;
     if (!ExtensionTabs::is_tab(tab))
         return "Only a tab has the toolbar buttons of extensions"_string;
-    auto tab_json = ExtensionTabs::tab_json(*extension, tab);
-    if (!tab_json.has_value())
+    if (!ExtensionTabs::tab_json(*extension, tab).has_value())
         return "The tab is in no window yet"_string;
     auto state = extension->action_state(tab.view_id());
     if (!state.has_value())
@@ -155,6 +154,10 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     if (!state->enabled)
         return {};
     extension_was_invoked(*extension, tab);
+    // NB: The click granted activeTab, so the tab of the event may tell more.
+    auto tab_json = ExtensionTabs::tab_json(*extension, tab);
+    if (!tab_json.has_value())
+        return "The tab is in no window yet"_string;
     if (state->popup_url_path.has_value())
         return Application::the().open_extension_popup(tab, extension_id);
 

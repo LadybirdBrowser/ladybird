@@ -11,7 +11,7 @@
 //! An extension sees the URL, the title and the favicon of a tab only if it has the tabs permission or the host
 //! permission for the tab's URL.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use liburl_rust::url::ExtensionFlavor;
 use liburl_rust::{BasicParseOptions, basic_parse};
@@ -253,9 +253,20 @@ pub struct TabAccess {
     has_tabs_permission: bool,
     pub(super) has_scripting_permission: bool,
     host_permissions: MatchPatternSet,
+    has_active_tab_permission: bool,
+    /// The tabs that the user invoked the extension in, with the activeTab permission, by the origin that each showed
+    /// then, see grant_active_tab().
+    active_tabs: HashMap<u64, String>,
     uuid: String,
     flavor: ExtensionFlavor,
     own_base_url: String,
+}
+
+/// The origin of the URL, if it is one of a web page, which is the only kind that activeTab grants.
+pub(super) fn web_origin(url: &str) -> Option<String> {
+    parse_url(url)
+        .filter(|url| matches!(url.scheme(), "http" | "https"))
+        .map(|url| url.origin().serialize())
 }
 
 pub(super) fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
@@ -471,18 +482,55 @@ impl TabAccess {
             has_tabs_permission: manifest.permissions.has("tabs"),
             has_scripting_permission: manifest.permissions.has("scripting"),
             host_permissions,
+            has_active_tab_permission: manifest.permissions.has("activeTab"),
+            active_tabs: HashMap::new(),
             uuid: uuid.to_owned(),
             flavor,
             own_base_url: format!("{}://{uuid}/", flavor.scheme()),
         }
     }
 
+    /// The user acted on the UI of the extension for the tab, which shows a page with the URL, as with its toolbar
+    /// button or one of its menu items. With the activeTab permission, the extension then has host access to the origin
+    /// of the page in the tab, until the tab shows a page of another origin or goes away. Returns whether it got that.
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/permissions#activetab_permission
+    // NB: As other browsers do, activeTab covers the tab's own documents of that origin, but no registered content
+    //     script, webRequest or cookie.
+    pub fn grant_active_tab(&mut self, tab_id: u64, url: &str) -> bool {
+        let Some(origin) = web_origin(url).filter(|_| self.has_active_tab_permission) else {
+            return false;
+        };
+        self.active_tabs.insert(tab_id, origin);
+        true
+    }
+
+    /// The tab shows a page with the URL now, or with none, is gone.
+    pub fn tab_did_change(&mut self, tab_id: u64, url: Option<&str>) {
+        if self.active_tabs.get(&tab_id) != url.and_then(web_origin).as_ref() {
+            self.active_tabs.remove(&tab_id);
+        }
+    }
+
+    /// Whether the user granted activeTab for the tab while it shows the page with the URL, see grant_active_tab().
+    pub fn has_active_tab(&self, tab_id: u64, page_url: &str) -> bool {
+        self.active_tabs
+            .get(&tab_id)
+            .is_some_and(|origin| web_origin(page_url).as_ref() == Some(origin))
+    }
+
+    /// Whether the extension has host access to the URL, in the tab with the ID if it is in one: with a host permission
+    /// that grants the host of the URL, or with activeTab for the tab, see grant_active_tab().
+    pub fn has_host_access(&self, url: &liburl_rust::Url, tab_id: Option<u64>) -> bool {
+        self.host_permissions.grants_host_of(url)
+            || tab_id.is_some_and(|tab_id| self.has_active_tab(tab_id, url.as_str()))
+    }
+
     /// Whether the extension sees the URL, the title and the favicon of a tab with the URL: with the tabs permission,
-    /// with the host permission for the URL, or if the tab shows a page of the extension itself.
-    fn sees_details_of(&self, url: &str) -> bool {
+    /// with host access to the URL, or if the tab shows a page of the extension itself.
+    fn sees_details_of(&self, url: &str, tab_id: u64) -> bool {
         self.has_tabs_permission
             || url.starts_with(&self.own_base_url)
-            || parse_url(url).is_some_and(|url| self.host_permissions.grants_host_of(&url))
+            || parse_url(url).is_some_and(|url| self.has_host_access(&url, Some(tab_id)))
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/Tab
@@ -508,7 +556,7 @@ impl TabAccess {
             "status".to_owned(),
             json!(if tab.loading { "loading" } else { "complete" }),
         );
-        if self.sees_details_of(tab.url) {
+        if self.sees_details_of(tab.url, tab.id) {
             object.insert("url".to_owned(), json!(tab.url));
             object.insert("title".to_owned(), json!(tab.title));
             if let Some(fav_icon_url) = tab.fav_icon_url {
@@ -537,7 +585,7 @@ impl TabAccess {
         if changes.muted {
             change_info.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
         }
-        if self.sees_details_of(tab.url) {
+        if self.sees_details_of(tab.url, tab.id) {
             if changes.url {
                 change_info.insert("url".to_owned(), json!(tab.url));
             }
@@ -576,12 +624,17 @@ impl TabAccess {
         Ok(url.as_str().to_owned())
     }
 
-    /// Whether the extension may put scripts and style sheets into a document with the URL, which it may with a host
-    /// permission that grants the host of the URL. An about:blank or about:srcdoc document counts as the document that it inherits its
-    /// origin from, whose URL is `principal_url`, if the injection asks for it with `match_about_blank`.
-    // FIXME: Let an extension with the activeTab permission inject into the tab that the user invoked it in, once
-    //        something grants activeTab.
-    pub fn may_inject_into(&self, url: &str, principal_url: Option<&str>, match_about_blank: bool) -> bool {
+    /// Whether the extension may put scripts and style sheets into a document with the URL, in the tab with the ID if it
+    /// is in one, which it may with host access to the URL, see has_host_access(). An about:blank or about:srcdoc
+    /// document counts as the document that it inherits its origin from, whose URL is `principal_url`, if the injection
+    /// asks for it with `match_about_blank`.
+    pub fn may_inject_into(
+        &self,
+        url: &str,
+        principal_url: Option<&str>,
+        match_about_blank: bool,
+        tab_id: Option<u64>,
+    ) -> bool {
         let Some(url) = parse_url(url) else {
             return false;
         };
@@ -589,9 +642,9 @@ impl TabAccess {
             return match_about_blank
                 && principal_url
                     .and_then(parse_url)
-                    .is_some_and(|url| self.host_permissions.grants_host_of(&url));
+                    .is_some_and(|url| self.has_host_access(&url, tab_id));
         }
-        self.host_permissions.grants_host_of(&url)
+        self.has_host_access(&url, tab_id)
     }
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/extensionTypes/InjectDetails
@@ -1051,7 +1104,7 @@ impl TabAccess {
             // NB: A tab whose URL and title the extension does not see matches no query for them.
             .filter(|tab| {
                 (urls.is_none() && title.is_none())
-                    || (self.sees_details_of(tab.url)
+                    || (self.sees_details_of(tab.url, tab.id)
                         && urls
                             .as_ref()
                             .is_none_or(|urls| parse_url(tab.url).is_some_and(|url| urls.matches(&url)))
@@ -1167,10 +1220,10 @@ mod tests {
         let access = access(&["https://a.example/other/*"]);
         let tab = &tabs()[0];
         assert_eq!(access.tab_json(tab)["url"], "https://a.example/page");
-        assert!(access.may_inject_into("https://a.example/page", None, false));
-        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true));
-        assert!(!access.may_inject_into("http://a.example/page", None, false));
-        assert!(!access.may_inject_into("https://b.example/other/", None, false));
+        assert!(access.may_inject_into("https://a.example/page", None, false, None));
+        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true, None));
+        assert!(!access.may_inject_into("http://a.example/page", None, false, None));
+        assert!(!access.may_inject_into("https://b.example/other/", None, false, None));
     }
 
     #[test]
@@ -1512,18 +1565,54 @@ mod tests {
     #[test]
     fn injections_go_into_frames_with_host_permission() {
         let access = access(&["*://a.example/*"]);
-        assert!(access.may_inject_into("https://a.example/page", None, false));
-        assert!(!access.may_inject_into("https://b.example/page", None, false));
-        assert!(!access.may_inject_into("about:blank", Some("https://a.example/page"), false));
-        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true));
-        assert!(access.may_inject_into("about:srcdoc", Some("https://a.example/page"), true));
-        assert!(!access.may_inject_into("about:blank", Some("https://b.example/page"), true));
-        assert!(!access.may_inject_into("about:blank", None, true));
-        assert!(!access.may_inject_into(&format!("{SCHEME}://{UUID}/page.html"), None, true));
-        assert!(!access.may_inject_into("data:text/html,hi", None, true));
-        assert!(!access.may_inject_into("not a URL", None, true));
+        assert!(access.may_inject_into("https://a.example/page", None, false, None));
+        assert!(!access.may_inject_into("https://b.example/page", None, false, None));
+        assert!(!access.may_inject_into("about:blank", Some("https://a.example/page"), false, None));
+        assert!(access.may_inject_into("about:blank", Some("https://a.example/page"), true, None));
+        assert!(access.may_inject_into("about:srcdoc", Some("https://a.example/page"), true, None));
+        assert!(!access.may_inject_into("about:blank", Some("https://b.example/page"), true, None));
+        assert!(!access.may_inject_into("about:blank", None, true, None));
+        assert!(!access.may_inject_into(&format!("{SCHEME}://{UUID}/page.html"), None, true, None));
+        assert!(!access.may_inject_into("data:text/html,hi", None, true, None));
+        assert!(!access.may_inject_into("not a URL", None, true, None));
         // NB: The tabs permission shows tabs, but lets nothing in.
-        assert!(!self::access(&["tabs"]).may_inject_into("https://a.example/page", None, false));
+        assert!(!self::access(&["tabs"]).may_inject_into("https://a.example/page", None, false, None));
+    }
+
+    #[test]
+    fn active_tab_grants_the_origin_of_the_tab_until_it_changes() {
+        let mut access = access(&["activeTab"]);
+        let page = "https://a.example/page";
+        let tab = |id: u64, url: &'static str| Tab {
+            id,
+            url,
+            ..Tab::default()
+        };
+        assert!(!access.may_inject_into(page, None, false, Some(1)));
+        assert_eq!(access.tab_json(&tab(1, page)).get("url"), None);
+        assert!(!access.grant_active_tab(1, "about:settings"));
+        assert!(access.grant_active_tab(1, page));
+        assert!(access.has_active_tab(1, "https://a.example/other"));
+        assert!(!access.has_active_tab(1, "https://b.example/"));
+        assert!(!access.has_active_tab(2, page));
+        assert!(access.may_inject_into("https://a.example/other", None, false, Some(1)));
+        assert!(access.may_inject_into("about:blank", Some(page), true, Some(1)));
+        assert_eq!(access.tab_json(&tab(1, page))["url"], page);
+        // NB: Only that tab, and only the origin that it showed.
+        assert!(!access.may_inject_into(page, None, false, Some(2)));
+        assert!(!access.may_inject_into(page, None, false, None));
+        assert!(!access.may_inject_into("https://b.example/", None, false, Some(1)));
+        access.tab_did_change(1, Some("https://a.example/next"));
+        assert!(access.may_inject_into(page, None, false, Some(1)));
+        access.tab_did_change(1, Some("https://b.example/"));
+        assert!(!access.may_inject_into(page, None, false, Some(1)));
+        assert!(access.grant_active_tab(1, page));
+        access.tab_did_change(1, None);
+        assert!(!access.may_inject_into(page, None, false, Some(1)));
+        // NB: Without the permission, a user action grants nothing.
+        let mut without = self::access(&[]);
+        assert!(!without.grant_active_tab(1, page));
+        assert!(!without.may_inject_into(page, None, false, Some(1)));
     }
 
     #[test]

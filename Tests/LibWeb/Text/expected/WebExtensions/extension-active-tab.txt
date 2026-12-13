@@ -1,0 +1,9 @@
+click after the tab moved: ""
+pageUrl given: false, injected: error: Missing host permission for the tab
+before the click: error: Missing host permission for the tab
+click on a disabled item: "The item is gone"
+after that click: error: Missing host permission for the tab
+click: ""
+pageUrl is this page: true, tab url: true
+linkUrl of the frame of another site: https://a.example/framed
+after the click: ["Active tab"]

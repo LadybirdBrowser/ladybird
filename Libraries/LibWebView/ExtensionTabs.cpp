@@ -862,6 +862,10 @@ void view_did_change(ViewImplementation const& view)
     if (changes.is_empty() && old_zoom == new_zoom)
         return;
     tab_states().set(view.view_id(), move(state));
+    if (changes.url) {
+        for (auto const& extension : Application::extension_registry().extensions())
+            extension->tab_did_change(view.view_id(), view.url());
+    }
     if (listening_documents().is_empty())
         return;
     if (auto tab = tab_of(view); tab.has_value() && !changes.is_empty()) {
@@ -942,6 +946,11 @@ void reset_test_ui_for_testing(ViewImplementation const& view)
 
 void view_will_close(ViewImplementation const& view)
 {
+    // NB: Only a tab has grants, and the views that close as the extensions unload are none.
+    if (is_tab(view) && tab_states().contains(view.view_id())) {
+        for (auto const& extension : Application::extension_registry().extensions())
+            extension->tab_did_change(view.view_id(), {});
+    }
     settle_awaited_tabs(view.view_id());
     test_ui_did_close(view.view_id());
     Vector<FFI::FfiPlacementEvent> events;

@@ -5,9 +5,15 @@
  */
 
 //! The LibUnicode and LibURL functions that the URL parser references, which unit tests do not link. The tests only
-//! parse URLs and match patterns with ASCII hosts, which do not reach IDNA, and no blob URLs.
+//! parse URLs and match patterns with ASCII hosts, which do not reach IDNA, no blob URLs, and take no origin of a file
+//! URL.
 
 use std::ffi::c_void;
+
+#[unsafe(no_mangle)]
+extern "C" fn url_rust_file_scheme_urls_have_tuple_origins() -> bool {
+    false
+}
 
 #[unsafe(no_mangle)]
 extern "C" fn url_rust_blob_url_entry_ref(_entry: *const c_void) {}
