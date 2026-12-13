@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<input id="title">
+<textarea id="description"></textarea>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const title = document.getElementById("title");
+        const description = document.getElementById("description");
+        title.focus();
+        internals.sendText(title, "title");
+        description.focus();
+        internals.sendText(description, "body");
+        document.addEventListener("beforeinput", event => println(`${event.inputType} at ${event.target.id}`));
+        for (const modifiers of [internals.MOD_PLATFORM_CTRL, internals.MOD_PLATFORM_CTRL | internals.MOD_SHIFT]) {
+            internals.sendKey(description, "Z", modifiers);
+            println(JSON.stringify([title.value, description.value, document.activeElement.id]));
+        }
+    });
+</script>
