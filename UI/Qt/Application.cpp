@@ -150,6 +150,9 @@
 #    include <AK/TemporaryChange.h>
 #    include <AK/Windows.h>
 #    include <QAbstractNativeEventFilter>
+#    include <QAccessible>
+#    include <objbase.h>
+#    include <uiautomation.h>
 #endif
 
 template<>
@@ -308,6 +311,21 @@ private:
     bool m_is_delivering { false };
 };
 
+class NativeWindowsAccessibilityRequestEventFilter : public QAbstractNativeEventFilter {
+public:
+    bool nativeEventFilter(QByteArray const& event_type, void* message, qintptr* result) override
+    {
+        if (event_type != QByteArrayLiteral("windows_generic_MSG") || QAccessible::isActive())
+            return false;
+        auto const* msg = static_cast<MSG const*>(message);
+        if (msg->message != WM_GETOBJECT || static_cast<LONG>(msg->lParam) == UiaRootObjectId)
+            return false;
+        if (result)
+            *result = 0;
+        return true;
+    }
+};
+
 #endif
 
 static constexpr int new_window_cascade_offset = 32;
@@ -343,6 +361,7 @@ public:
         installEventFilter(&m_plain_text_event_filter);
 #if defined(AK_OS_WINDOWS)
         installNativeEventFilter(&m_dispatcher_event_filter);
+        installNativeEventFilter(&m_accessibility_request_event_filter);
 #endif
 
         // Suppress some warnings that end up flooding the console when Orca is in use. QSpiAccessibleBridge logs both
@@ -456,6 +475,7 @@ public:
     PlainTextEventFilter m_plain_text_event_filter;
 #if defined(AK_OS_WINDOWS)
     NativeWindowsDispatcherEventFilter m_dispatcher_event_filter;
+    NativeWindowsAccessibilityRequestEventFilter m_accessibility_request_event_filter;
 #endif
 
 #if defined(AK_OS_MACOS)
