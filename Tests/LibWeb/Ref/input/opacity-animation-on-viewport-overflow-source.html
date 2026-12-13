@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/opacity-animation-on-viewport-overflow-source-ref.html">
+<style>
+    @keyframes fade-in {
+        from { opacity: 0; }
+        to { opacity: 1; }
+    }
+
+    html { animation: fade-in 1s paused; overflow: hidden; }
+    body { margin: 0; }
+    div { height: 3000px; background: green; }
+</style>
+<div></div>
+<script>
+    requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+            document.documentElement.getAnimations()[0].finish();
+            document.documentElement.classList.remove("reftest-wait");
+        });
+    });
+</script>
