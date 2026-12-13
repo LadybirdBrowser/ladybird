@@ -16,7 +16,9 @@
 #include <LibWebView/Extension.h>
 #include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/HeadlessWebView.h>
+#include <LibWebView/ProcessResponsiveness.h>
 #include <LibWebView/WebContentPage.h>
 
 namespace WebView {
@@ -113,6 +115,7 @@ void ExtensionBackgroundPage::start()
     auto view = BackgroundPageView::create();
     if (view.is_error()) {
         warnln("Unable to start the background page of the extension {}: {}", m_extension.id(), view.error());
+        stop_holding_requests();
         did_stop_for_good(MUST(String::formatted("The background page could not start: {}", view.error())));
         return;
     }
@@ -129,6 +132,9 @@ void ExtensionBackgroundPage::start()
     //     page may change its URL, or go to another page of its extension, as it loads, so any load of the extension's
     //     origin counts.
     m_load_finished_at = {};
+    m_started_document_id = {};
+    m_start_has_ended = false;
+    m_start_responsiveness_watch = nullptr;
     m_view->on_load_finish = [this](URL::URL const& loaded_url) {
         auto const& background_page_url = m_extension.background_page_url();
         if (!background_page_url.has_value() || !loaded_url.origin().is_same_origin(background_page_url->origin()))
@@ -147,18 +153,76 @@ void ExtensionBackgroundPage::start()
     m_view->load_from_browser_ui(*url);
 }
 
+Optional<Web::HTML::CrossProcessId> ExtensionBackgroundPage::active_document_id() const
+{
+    if (!m_view || !m_view->has_traversable())
+        return {};
+    auto const& document = m_view->traversable().active_document();
+    auto host = document.host();
+    if (!host || !host->is_open() || document.extension_uuid() != m_extension.uuid())
+        return {};
+    return document.id();
+}
+
 // Sends the event to the page, which added its listeners as its scripts ran, before its load finished. Returns whether
 // the page is there to get it.
 bool ExtensionBackgroundPage::deliver_event(String name, String arguments_json)
 {
-    if (!m_view->has_traversable())
+    auto document_id = active_document_id();
+    if (!document_id.has_value())
         return false;
-    auto const& document = m_view->traversable().active_document();
-    auto host = document.host();
-    if (!host || !host->is_open() || document.extension_uuid() != m_extension.uuid())
-        return false;
-    host->async_deliver_extension_event(document.id(), {}, 0, move(name), move(arguments_json));
+    m_view->traversable().active_document().host()->async_deliver_extension_event(*document_id, {}, 0, move(name), move(arguments_json));
     return true;
+}
+
+void ExtensionBackgroundPage::web_request_listeners_did_change(Web::HTML::CrossProcessId document_id)
+{
+    // NB: Only what the page has once its scripts ran counts, so that one that goes away or loads again keeps nothing
+    //     less.
+    if (m_started_document_id == document_id && active_document_id() == document_id)
+        Application::extension_registry().record_blocking_web_request_listeners(m_extension, document_id);
+}
+
+// NB: As other browsers do, the page has started once its document fired DOMContentLoaded: its scripts ran and added
+//     their listeners, and its frames and images, which may wait for the requests it holds, need not have loaded.
+void ExtensionBackgroundPage::top_level_document_did_dispatch_dom_content_loaded(CanonicalNavigable const& navigable)
+{
+    if (!navigable.is_top_level_traversable() || !is_in(static_cast<CanonicalTraversable const&>(navigable)))
+        return;
+    // NB: A page that went to another origin before it started never adds the listeners of the last session.
+    m_start_has_ended = true;
+    if (auto document_id = active_document_id(); document_id.has_value()) {
+        m_started_document_id = document_id;
+        Application::extension_registry().record_blocking_web_request_listeners(m_extension, *document_id);
+    }
+    stop_holding_requests();
+}
+
+bool ExtensionBackgroundPage::is_in(CanonicalTraversable const& traversable) const
+{
+    return m_view && m_view->has_traversable() && &m_view->traversable() == &traversable;
+}
+
+void ExtensionBackgroundPage::request_waits_for_start()
+{
+    if (m_start_responsiveness_watch || !m_view || m_start_has_ended || !m_view->has_traversable())
+        return;
+    auto host = m_view->traversable().active_document().host();
+    if (!host || !host->is_open())
+        return;
+    m_start_responsiveness_watch = ResponsivenessWatch::create(*host, [this] {
+        warnln("The background page of the extension {} does not respond, so the requests that wait for it go on", m_extension.id());
+        stop_holding_requests();
+    });
+}
+
+void ExtensionBackgroundPage::stop_holding_requests()
+{
+    m_start_responsiveness_watch = nullptr;
+    if (!m_extension.clear_primed_web_request_listeners())
+        return;
+    ExtensionWebRequests::listeners_may_have_changed();
+    ExtensionWebRequests::start_hold_may_have_ended();
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
@@ -195,6 +259,7 @@ void ExtensionBackgroundPage::did_crash()
         m_restarts_in_total = 0;
     if (m_restarts_after_crashes >= max_restarts_after_crashes || m_restarts_in_total >= max_restarts_in_total) {
         warnln("The background page of the extension {} crashed too often, and is not started again", m_extension.id());
+        stop_holding_requests();
         did_stop_for_good("The background page crashed too often"_string);
         return;
     }

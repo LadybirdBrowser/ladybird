@@ -430,6 +430,13 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Loads the extension with the ID again as it loads when the browser starts, with the blocking webRequest listeners
+    // of its background page holding the requests they match, but does not start that page until
+    // startExtensionBackgroundPage(). Resolves with the empty string, or with why it could not.
+    Promise<DOMString> restartExtensionAsAtBrowserStart(DOMString id);
+    Promise<DOMString> startExtensionBackgroundPage(DOMString id);
+    // Resolves with the empty string once a request waits for the background page of an extension that starts.
+    Promise<DOMString> extensionRequestHeldAtStart();
     // Clicks the toolbar button of the extension with the ID, in the tab of this page. Resolves with the empty string
     // once the click is sent, or with why it was not.
     Promise<DOMString> clickExtensionAction(DOMString id);

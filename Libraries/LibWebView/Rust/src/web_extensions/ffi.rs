@@ -1781,6 +1781,92 @@ pub unsafe extern "C" fn web_extensions_extension_keeps_state_of_documents(exten
     })
 }
 
+/// Holds the requests that the blocking webRequest listeners of the extension's background page in its last session
+/// match, until web_extensions_extension_clear_primed_web_request_listeners().
+///
+/// # Safety
+/// `registry` and `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_prime_web_request_listeners(
+    registry: &ExtensionRegistry,
+    extension: &mut FfiExtension,
+) {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_mut() else {
+            return;
+        };
+        if let Some(recorded) = registry.blocking_listeners(&extension.extension.id) {
+            web_requests.prime(&recorded);
+        }
+    });
+}
+
+/// Returns whether listeners of the last session held requests.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_clear_primed_web_request_listeners(
+    extension: &mut FfiExtension,
+) -> bool {
+    abort_on_panic(|| {
+        extension
+            .web_requests
+            .as_mut()
+            .is_some_and(WebRequestListeners::clear_primed)
+    })
+}
+
+/// Keeps the blocking webRequest listeners of the document, the extension's background page, for its next start.
+/// Returns false if they could not be kept.
+///
+/// # Safety
+/// `registry` and `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_registry_record_blocking_listeners(
+    registry: &mut ExtensionRegistry,
+    extension: &FfiExtension,
+    document_namespace_id: u64,
+    document_local_id: u64,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return true;
+        };
+        let listeners = web_requests.blocking_listeners_of((document_namespace_id, document_local_id));
+        registry
+            .set_blocking_listeners(&extension.extension.id, &extension.extension.uuid, &listeners)
+            .is_ok()
+    })
+}
+
+/// Whether a blocking listener of the last session matches the event of the request to the URL, of the type.
+///
+/// # Safety
+/// `extension` must be live, and the strings must lend their bytes for the call.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_web_request_holds_at_start(
+    extension: &FfiExtension,
+    event: FfiBytes,
+    url: FfiBytes,
+    resource_type: FfiBytes,
+) -> bool {
+    abort_on_panic(|| {
+        let Some(web_requests) = extension.web_requests.as_ref() else {
+            return false;
+        };
+        // SAFETY: The caller lends the bytes.
+        let (event, url, resource_type) = unsafe {
+            (
+                event.to_string_lossy(),
+                url.to_string_lossy(),
+                resource_type.to_string_lossy(),
+            )
+        };
+        web_requests.holds_at_start(&event, &url, &resource_type)
+    })
+}
+
 /// # Safety
 /// `extension` must be live, and `on_pattern` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]

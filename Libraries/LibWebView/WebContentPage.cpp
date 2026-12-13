@@ -2086,6 +2086,8 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
     auto answer = extension->handle_api_request(document_id, Extension::APIRequester::ExtensionPage, namespace_name, function_name, arguments_json);
     if (namespace_name.is_one_of("webRequest"sv, "contentScripts"sv))
         ExtensionWebRequests::listeners_may_have_changed();
+    if (auto* background_page = extension->background_page(); background_page && namespace_name == "webRequest"sv)
+        background_page->web_request_listeners_did_change(document_id);
     if (namespace_name == "alarms"sv)
         extension->schedule_alarms();
     switch (answer.kind) {

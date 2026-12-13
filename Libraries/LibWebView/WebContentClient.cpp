@@ -41,6 +41,7 @@
 #include <LibWebView/ExtensionPopup.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionTabs.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/GamepadManager.h>
 #include <LibWebView/HSTSStore.h>
@@ -1090,6 +1091,20 @@ void WebContentClient::did_request_extension_change_for_testing(Web::PageId page
                 return;
             }
             ExtensionTabs::play_ui_for_testing(*view, action, argument, move(answer));
+            return;
+        }
+        if (action == "restart-at-start"sv) {
+            auto result = Application::the().restart_extension_as_at_browser_start_for_testing(argument);
+            answer(result.is_error() ? result.release_error() : String {});
+            return;
+        }
+        if (action == "start-background"sv) {
+            auto result = Application::the().start_extension_background_page_for_testing(argument);
+            answer(result.is_error() ? result.release_error() : String {});
+            return;
+        }
+        if (action == "wait-held"sv) {
+            ExtensionWebRequests::when_request_held_for_testing([answer = move(answer)] { answer(String {}); });
             return;
         }
         if (action == "unload"sv) {

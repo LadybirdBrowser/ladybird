@@ -41,12 +41,20 @@ WEBVIEW_API ReadonlySpan<String> urls_that_extensions_observe(IsPrivate);
 // A page of an extension may have added or removed a webRequest listener, or registered or unregistered content scripts
 // with contentScripts, or gone away.
 void listeners_may_have_changed();
+// An extension may have stopped holding requests for the blocking listeners of its last session, or unloaded, so the
+// events that waited for it go on.
+void start_hold_may_have_ended();
+// Calls the callback once an event of a request is held for that, at once if one is.
+void when_request_held_for_testing(Function<void()>);
 // A document of an extension may have gone away, whose webRequest listeners, and content scripts that it registered
 // with contentScripts.register(), are forgotten once the current task ends.
 void documents_may_have_gone_away();
 
 // The URL of the document that a request of the RequestServer client is for, as far as the Hub knows it.
 Optional<URL::URL> document_url_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id, Optional<URL::URL> document_url);
+
+// Whether the request of the RequestServer client is of a document in the background page of an extension.
+bool is_request_of_background_page(int client_id, Optional<u64> page_id);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
 void will_start_request(RefPtr<BrowsingSession> const&, int client_id, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);

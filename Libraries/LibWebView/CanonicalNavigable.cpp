@@ -26,8 +26,10 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/ExtensionActions.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionContentScripts.h>
 #include <LibWebView/ExtensionPorts.h>
+#include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebNavigation.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/PictureInPictureManager.h>
@@ -1790,8 +1792,15 @@ void CanonicalNavigable::document_did_dispatch_dom_content_loaded(CanonicalDocum
     if (document.has_dispatched_dom_content_loaded() || document.is_initial_about_blank())
         return;
     document.set_has_dispatched_dom_content_loaded();
-    if (&document == &active_document())
-        ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
+    if (&document != &active_document())
+        return;
+    ExtensionWebNavigation::active_document_did_dispatch_dom_content_loaded(*this);
+    if (is_top_level_traversable()) {
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            if (auto* background_page = extension->background_page())
+                background_page->top_level_document_did_dispatch_dom_content_loaded(*this);
+        }
+    }
 }
 
 void CanonicalNavigable::send_completely_finished_loading_to_container() const

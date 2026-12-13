@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Start-up hold of webRequest test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}

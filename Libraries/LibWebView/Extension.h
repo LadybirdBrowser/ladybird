@@ -169,6 +169,8 @@ struct ExtensionWebRequest {
     Optional<URL::URL> redirect_url;
     // The error that the request failed with, for onErrorOccurred.
     StringView error;
+    // Whether a document of the background page of an extension, or of a frame in it, made the request.
+    bool is_of_background_page { false };
 };
 
 // What a blocking webRequest listener asked for.
@@ -391,6 +393,12 @@ public:
     // The match patterns of the URLs whose requests a webRequest listener of a page of the extension may see, or of
     // more URLs.
     Vector<String> web_request_url_patterns() const;
+    // Whether a blocking webRequest listener that the background page had in its last session matches the event of the
+    // request to the URL, which then waits until that page added its listeners again. See
+    // ExtensionRegistry::prime_web_request_listeners().
+    bool web_request_holds_at_start(StringView event_name, URL::URL const&, StringView resource_type) const;
+    // Stops holding requests for the listeners of the last session. Returns whether it held any.
+    bool clear_primed_web_request_listeners();
     // Forgets the webRequest listeners, and the content scripts that contentScripts.register() registered, of the
     // documents of the extension that are not among the documents.
     void retain_documents(ReadonlySpan<Web::HTML::CrossProcessId> documents);
@@ -454,6 +462,7 @@ public:
 
     bool is_loaded() const { return m_extension; }
     void did_unload(Badge<ExtensionRegistry>);
+    FFI::FfiExtension* ffi_extension(Badge<ExtensionRegistry>) const { return m_extension; }
 
 private:
     explicit Extension(FFI::FfiExtension*);

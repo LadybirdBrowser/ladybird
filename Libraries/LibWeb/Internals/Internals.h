@@ -331,6 +331,9 @@ public:
     GC::Ref<WebIDL::Promise> extension_popup_state_change(Utf16String const& state);
     GC::Ref<WebIDL::Promise> load_test_extension(Utf16String const& name);
     GC::Ref<WebIDL::Promise> unload_extension(Utf16String const& id);
+    GC::Ref<WebIDL::Promise> restart_extension_as_at_browser_start(Utf16String const& id);
+    GC::Ref<WebIDL::Promise> start_extension_background_page(Utf16String const& id);
+    GC::Ref<WebIDL::Promise> extension_request_held_at_start();
     GC::Ref<WebIDL::Promise> click_extension_action(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_action_state(Utf16String const& id);
     GC::Ref<WebIDL::Promise> extension_background_page_loaded(Utf16String const& id);

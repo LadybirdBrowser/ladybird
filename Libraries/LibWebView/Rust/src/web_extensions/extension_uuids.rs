@@ -68,7 +68,13 @@ struct Entry {
     /// The version of the extension when it was last told all that there was to tell it, from which the next load tells
     /// whether its version changed.
     version: Option<String>,
+    /// The filters of the blocking webRequest listeners of the extension's background page, as JSON, which hold
+    /// requests at the next start until that page added them again.
+    blocking_listeners: Option<String>,
 }
+
+/// The longest JSON of blocking webRequest listeners that is kept for an extension.
+pub const MAX_BLOCKING_LISTENERS_LENGTH: usize = 256 * 1024;
 
 /// Why an extension gets no UUID.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -108,6 +114,8 @@ pub struct ExtensionUuids {
     entries: BTreeMap<String, Entry>,
     // UUIDs that tests give extensions, which are never written to the file.
     pinned_uuids: HashMap<String, String>,
+    // The blocking listeners of the extensions with pinned UUIDs, which are never written to the file either.
+    pinned_blocking_listeners: HashMap<String, String>,
 }
 
 impl ExtensionUuids {
@@ -124,6 +132,7 @@ impl ExtensionUuids {
             path: path.map(Path::to_path_buf),
             entries,
             pinned_uuids: HashMap::new(),
+            pinned_blocking_listeners: HashMap::new(),
         })
     }
 
@@ -145,6 +154,7 @@ impl ExtensionUuids {
                         directory: None,
                         install_event_pending: false,
                         version: None,
+                        blocking_listeners: None,
                     },
                     Value::Object(object) => {
                         let Some(Value::String(uuid)) = object.get("uuid") else {
@@ -165,6 +175,11 @@ impl ExtensionUuids {
                                 .get("version")
                                 .and_then(Value::as_str)
                                 .filter(|version| version.len() <= MAX_VERSION_LENGTH)
+                                .map(str::to_owned),
+                            blocking_listeners: object
+                                .get("blockingListeners")
+                                .and_then(Value::as_str)
+                                .filter(|listeners| listeners.len() <= MAX_BLOCKING_LISTENERS_LENGTH)
                                 .map(str::to_owned),
                         }
                     }
@@ -289,6 +304,40 @@ impl ExtensionUuids {
         })
     }
 
+    /// The blocking webRequest listeners that set_blocking_listeners() kept for the extension with the ID.
+    pub fn blocking_listeners(&self, id: &str) -> Option<&str> {
+        if self.pinned_uuids.contains_key(id) {
+            return self.pinned_blocking_listeners.get(id).map(String::as_str);
+        }
+        self.entries.get(id)?.blocking_listeners.as_deref()
+    }
+
+    /// Keeps the JSON of the blocking webRequest listeners of the extension with the ID and the UUID for its next start.
+    /// Nothing is kept for an ID that the file does not bind to that UUID, as when another browser of the profile bound
+    /// it to another since.
+    pub fn set_blocking_listeners(&mut self, id: &str, uuid: &str, listeners: &str) -> Result<(), String> {
+        if listeners.len() > MAX_BLOCKING_LISTENERS_LENGTH {
+            return Err("The listeners are too long to keep".to_owned());
+        }
+        if let Some(pinned_uuid) = self.pinned_uuids.get(id) {
+            if pinned_uuid == uuid {
+                self.pinned_blocking_listeners
+                    .insert(id.to_owned(), listeners.to_owned());
+            }
+            return Ok(());
+        }
+        self.update(|entries| {
+            let Some(entry) = entries
+                .get_mut(id)
+                .filter(|entry| entry.uuid == uuid && entry.blocking_listeners.as_deref() != Some(listeners))
+            else {
+                return Ok(false);
+            };
+            entry.blocking_listeners = Some(listeners.to_owned());
+            Ok(true)
+        })
+    }
+
     /// Whether the file binds the ID to a UUID, as it held it when it was last read. A pinned UUID is never bound.
     pub fn is_bound(&self, id: &str) -> bool {
         !self.pinned_uuids.contains_key(id) && self.entries.contains_key(id)
@@ -305,6 +354,7 @@ impl ExtensionUuids {
             directory: Some(directory.as_os_str().as_encoded_bytes().to_vec()),
             install_event_pending: true,
             version: None,
+            blocking_listeners: None,
         };
         let mut bound_to_this_directory = false;
         let result = self.update(|entries| {
@@ -483,6 +533,9 @@ impl ExtensionUuids {
                         if let Some(version) = &entry.version {
                             value["version"] = Value::String(version.clone());
                         }
+                        if let Some(listeners) = &entry.blocking_listeners {
+                            value["blockingListeners"] = Value::String(listeners.clone());
+                        }
                         value
                     }
                     None => Value::String(entry.uuid.clone()),
@@ -541,6 +594,43 @@ mod tests {
         // Another profile has a file of its own, and so other UUIDs.
         let mut other_profile = ExtensionUuids::load(Some(&directory.path.join("other.json"))).unwrap();
         assert_ne!(other_profile.uuid_for("a@example.com", a).unwrap(), first);
+    }
+
+    #[test]
+    fn blocking_listeners_are_kept_for_bound_and_pinned_ids_only() {
+        let directory = TemporaryDirectory::new("extension-uuids-listeners");
+        let path = directory.path.join("uuids.json");
+        let mut uuids = ExtensionUuids::load(Some(&path)).unwrap();
+        let a = uuids.uuid_for("a@example.com", Path::new("/extensions/a")).unwrap();
+        uuids.set_blocking_listeners("a@example.com", &a, "[1]").unwrap();
+        // NB: An instance of the extension with another UUID, as one that another browser of the profile replaced,
+        //     keeps nothing.
+        uuids
+            .set_blocking_listeners("a@example.com", &generate_uuid(), "[4]")
+            .unwrap();
+        uuids
+            .set_blocking_listeners("unbound@example.com", &generate_uuid(), "[2]")
+            .unwrap();
+        let pinned = generate_uuid();
+        uuids.pin("pinned@example.com", &pinned).unwrap();
+        uuids
+            .set_blocking_listeners("pinned@example.com", &pinned, "[3]")
+            .unwrap();
+        assert_eq!(uuids.blocking_listeners("pinned@example.com"), Some("[3]"));
+        let too_long = "x".repeat(MAX_BLOCKING_LISTENERS_LENGTH + 1);
+        assert!(uuids.set_blocking_listeners("a@example.com", &a, &too_long).is_err());
+
+        // NB: Another browser of the profile may have kept other listeners since this one last read the file.
+        let mut other_browser = ExtensionUuids::load(Some(&path)).unwrap();
+        other_browser
+            .set_blocking_listeners("a@example.com", &a, "[5]")
+            .unwrap();
+        uuids.set_blocking_listeners("a@example.com", &a, "[1]").unwrap();
+
+        let reloaded = ExtensionUuids::load(Some(&path)).unwrap();
+        assert_eq!(reloaded.blocking_listeners("a@example.com"), Some("[1]"));
+        assert_eq!(reloaded.blocking_listeners("unbound@example.com"), None);
+        assert_eq!(reloaded.blocking_listeners("pinned@example.com"), None);
     }
 
     #[test]

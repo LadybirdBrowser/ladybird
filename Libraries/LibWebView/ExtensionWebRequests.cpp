@@ -9,12 +9,14 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/Queue.h>
 #include <AK/QuickSort.h>
+#include <AK/TemporaryChange.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/CanonicalDocument.h>
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
+#include <LibWebView/ExtensionBackgroundPage.h>
 #include <LibWebView/ExtensionRegistry.h>
 #include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/ProcessResponsiveness.h>
@@ -198,6 +200,28 @@ static RefPtr<CanonicalDocument> hosted_document(int client_id, Optional<u64> pa
     return document;
 }
 
+bool is_request_of_background_page(int client_id, Optional<u64> page_id)
+{
+    if (!page_id.has_value())
+        return false;
+    bool is_of_background_page = false;
+    WebContentClient::for_each_client([&](WebContentClient& client) {
+        if (!client.request_server_site_bindings().has_client(client_id))
+            return IterationDecision::Continue;
+        auto* page = client.page(Web::PageId { *page_id });
+        if (!page || !page->is_open())
+            return IterationDecision::Break;
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            if (auto* background_page = extension->background_page(); background_page && background_page->is_in(page->traversable())) {
+                is_of_background_page = true;
+                break;
+            }
+        }
+        return IterationDecision::Break;
+    });
+    return is_of_background_page;
+}
+
 // The extension whose pages or workers the process of the RequestServer client runs, as the Hub placed them.
 static RefPtr<Extension> extension_of_process_of_client(int client_id)
 {
@@ -284,12 +308,72 @@ static void decide(u64 token)
     pending.on_decided(move(pending.decision));
 }
 
+// An event of a request that waits until the background pages of extensions added the blocking listeners again that
+// they had in their last session.
+struct HeldDispatch {
+    StringView event_name;
+    ExtensionWebRequest request;
+    Function<void(Decision)> on_decided;
+};
+
+static Vector<HeldDispatch>& held_dispatches()
+{
+    static NeverDestroyed<Vector<HeldDispatch>> dispatches;
+    return *dispatches;
+}
+
+static Vector<Function<void()>>& on_request_held_for_testing()
+{
+    static NeverDestroyed<Vector<Function<void()>>> callbacks;
+    return *callbacks;
+}
+
+void when_request_held_for_testing(Function<void()> callback)
+{
+    if (!held_dispatches().is_empty()) {
+        callback();
+        return;
+    }
+    on_request_held_for_testing().append(move(callback));
+}
+
+static void dispatch(StringView event_name, ExtensionWebRequest const& request, Function<void(Decision)> on_decided);
+
+void start_hold_may_have_ended()
+{
+    static bool is_releasing = false;
+    if (is_releasing || held_dispatches().is_empty())
+        return;
+    TemporaryChange releasing { is_releasing, true };
+    // NB: An event that a listener of the last session still matches is held again.
+    for (auto& held : exchange(held_dispatches(), {}))
+        dispatch(held.event_name, held.request, move(held.on_decided));
+}
+
 // Sends the event of the request to the webRequest listeners of each extension that it matches, and calls on_decided
 // with what the blocking ones decided, once they all answered.
 // NB: As in other browsers, a request waits for as long as a listener takes to answer, for extensions hold requests on
 //     purpose, such as until their filters are ready. It goes on once the document of the listener goes away.
 static void dispatch(StringView event_name, ExtensionWebRequest const& request, Function<void(Decision)> on_decided)
 {
+    // NB: As other browsers do, the request waits at start until the background page of each extension that had a
+    //     blocking listener for it in its last session added its listeners again, or failed to. The requests of the
+    //     pages of extensions, and of the frames in background pages, do not wait, as the background page may need
+    //     them to start.
+    bool is_of_extension_page = request.document_url.has_value() && URL::is_extension_scheme(request.document_url->scheme());
+    if (!is_of_extension_page && !request.is_of_background_page) {
+        for (auto const& extension : Application::extension_registry().extensions()) {
+            if (extension->web_request_holds_at_start(event_name, request.url, request.resource_type)) {
+                held_dispatches().append({ event_name, request, move(on_decided) });
+                if (auto* background_page = extension->background_page())
+                    background_page->request_waits_for_start();
+                for (auto& callback : exchange(on_request_held_for_testing(), {}))
+                    callback();
+                return;
+            }
+        }
+    }
+
     auto token = Extension::allocate_event_token();
     auto pending = make<PendingEvent>(event_name, request.url, move(on_decided));
     auto event_type = MUST(String::formatted("webRequest.{}", event_name));
@@ -564,6 +648,16 @@ void request_did_finish(RefPtr<BrowsingSession> const& session, ExtensionWebRequ
         awaiting->has_finished = true;
         if (request.id == 0)
             request.id = awaiting->id;
+    }
+    // NB: A request that ends while it is held is told of no more. Extensions never saw it start if it was held for
+    //     onBeforeRequest, and as other browsers do, they see no event of a request before that one.
+    if (request.id != 0) {
+        if (auto index = held_dispatches().find_first_index_if([&](auto const& held) { return held.request.id == request.id; }); index.has_value()) {
+            auto held = held_dispatches().take(*index);
+            held.on_decided({});
+            if (held.event_name == "onBeforeRequest"sv)
+                return;
+        }
     }
     if (!session || !observed_events(session->is_private()).finished)
         return;
