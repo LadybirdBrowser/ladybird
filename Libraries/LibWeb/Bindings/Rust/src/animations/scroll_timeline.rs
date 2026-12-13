@@ -6,7 +6,6 @@
 
 //! ScrollTimeline, https://drafts.csswg.org/scroll-animations-1/#scrolltimeline
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use libjs_rust::api::{Trace, Visitor, Vm};
@@ -20,10 +19,7 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::conversions::CppInterface;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate, cell_into_abi};
 use crate::bindings::world::BrandedCallContext;
-
-unsafe extern "C" {
-    fn web_animation_document_scrolling_element(document: *mut c_void) -> *mut c_void;
-}
+use crate::dom::document::{DocumentElement, web_dom_document_element};
 
 // https://drafts.csswg.org/scroll-animations-1/#enumdef-scrollaxis
 // NB: The numeric values are those of the host's ScrollAxis.
@@ -103,7 +99,9 @@ impl ScrollTimeline {
             // Otherwise,
             //     The scrollingElement of the Document associated with the Window that is the current global object.
             // SAFETY: The document is live.
-            None => NonNull::new(unsafe { web_animation_document_scrolling_element(document.as_ptr()) }),
+            None => NonNull::new(
+                unsafe { web_dom_document_element(document.as_ptr(), DocumentElement::ScrollingElement) }.cast(),
+            ),
         };
 
         // 3. Set the axis property of timeline to the corresponding value from options.
