@@ -4,11 +4,14 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-use std::sync::{Arc, OnceLock};
+use std::sync::OnceLock;
 
 use ak::Utf16String;
 use libjs_rust::api::Utf16View;
-use liburl_rust::url::{BasicParseOptions, UrlInput, basic_parse};
+use libweb_rust::html::sanitizer_configuration::{HTML, MATHML, SVG, find_element};
+pub(crate) use libweb_rust::html::sanitizer_configuration::{
+    SanitizerConfiguration, SanitizerElementWithAttributes, SanitizerName, sanitizer_list_contains,
+};
 
 use super::sanitizer::{
     self, Sanitizer, SanitizerAttribute, SanitizerAttributeNamespace, SanitizerConfig, SanitizerElement,
@@ -16,54 +19,8 @@ use super::sanitizer::{
     SanitizerProcessingInstruction,
 };
 use crate::bindings::interface::Ref;
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::{Exception, WebIdlResult};
 use crate::trusted_types::trusted_html_parser_options::TrustedHTMLParserOptions;
-
-const HTML: &str = "http://www.w3.org/1999/xhtml";
-const SVG: &str = "http://www.w3.org/2000/svg";
-const MATHML: &str = "http://www.w3.org/1998/Math/MathML";
-const XLINK: &str = "http://www.w3.org/1999/xlink";
-
-// NB: A canonicalized SanitizerElementNamespace or SanitizerAttributeNamespace dictionary.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct SanitizerName {
-    pub(crate) name: Utf16String,
-    pub(crate) namespace_: Option<Utf16String>,
-}
-
-// NB: A canonicalized SanitizerElementNamespaceWithAttributes dictionary.
-#[derive(Clone, PartialEq, Eq)]
-pub(crate) struct SanitizerElementWithAttributes {
-    pub(crate) element: SanitizerName,
-    pub(crate) attributes: Option<Vec<SanitizerName>>,
-    pub(crate) remove_attributes: Option<Vec<SanitizerName>>,
-}
-
-// NB: A canonicalized SanitizerConfig dictionary. Processing instructions are represented by their target.
-#[derive(Clone, Default)]
-pub(crate) struct SanitizerConfiguration {
-    pub(crate) elements: Option<Vec<SanitizerElementWithAttributes>>,
-    pub(crate) remove_elements: Option<Vec<SanitizerName>>,
-    pub(crate) replace_with_children_elements: Option<Vec<SanitizerName>>,
-    pub(crate) processing_instructions: Option<Vec<Utf16String>>,
-    pub(crate) remove_processing_instructions: Option<Vec<Utf16String>>,
-    pub(crate) attributes: Option<Vec<SanitizerName>>,
-    pub(crate) remove_attributes: Option<Vec<SanitizerName>>,
-    pub(crate) comments: Option<bool>,
-    pub(crate) data_attributes: Option<bool>,
-    pub(crate) javascript_urls: Option<bool>,
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-action
-// NB: SanitizerAction in SanitizerConfiguration.h matches this.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub(crate) enum SanitizerAction {
-    Keep,
-    Remove,
-    ReplaceWithChildren,
-}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum PermissiveDefaults {
@@ -360,9 +317,6 @@ fn canonicalize_the_configuration(configuration: &mut SanitizerConfiguration, pe
     }
 }
 
-pub(crate) fn sanitizer_list_contains(list: Option<&[SanitizerName]>, item: &SanitizerName) -> bool {
-    list.is_some_and(|list| list.contains(item))
-}
 // NB: Returns whether the list contained the item.
 pub(crate) fn sanitizer_list_remove(list: &mut Option<Vec<SanitizerName>>, item: &SanitizerName) -> bool {
     let Some(list) = list else {
@@ -373,17 +327,8 @@ pub(crate) fn sanitizer_list_remove(list: &mut Option<Vec<SanitizerName>>, item:
     size != list.len()
 }
 
-fn find_element<'a>(
-    elements: Option<&'a [SanitizerElementWithAttributes]>,
-    local_name: &Utf16String,
-    namespace_: Option<&Utf16String>,
-) -> Option<&'a SanitizerElementWithAttributes> {
-    elements?
-        .iter()
-        .find(|element| element.element.name == *local_name && element.element.namespace_.as_ref() == namespace_)
-}
 fn elements_contain(elements: Option<&[SanitizerElementWithAttributes]>, name: &SanitizerName) -> bool {
-    find_element(elements, &name.name, name.namespace_.as_ref()).is_some()
+    find_element(elements, name).is_some()
 }
 fn elements_remove(elements: &mut Option<Vec<SanitizerElementWithAttributes>>, name: &SanitizerName) -> bool {
     let Some(elements) = elements else {
@@ -952,229 +897,6 @@ pub(crate) fn remove_unsafe_from_sanitizer_config(configuration: &mut SanitizerC
     result
 }
 
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-comments
-pub(crate) fn sanitizer_config_allows_comments(configuration: &SanitizerConfiguration) -> bool {
-    // Return true if configuration["comments"] is true; otherwise false.
-    configuration.comments == Some(true)
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#get-the-sanitizer-action-for-an-element-name
-pub(crate) fn sanitizer_action_for_element_name(
-    local_name: &Utf16String,
-    namespace_: Option<&Utf16String>,
-    configuration: &SanitizerConfiguration,
-) -> SanitizerAction {
-    // 1. Let elementName be «[ "name" → localName, "namespace" → namespace ]».
-    let element_name = SanitizerName {
-        name: local_name.clone(),
-        namespace_: namespace_.cloned(),
-    };
-
-    // 2. If configuration["replaceWithChildrenElements"] exists and configuration["replaceWithChildrenElements"]
-    //    contains elementName, then return "Replace with children".
-    if sanitizer_list_contains(configuration.replace_with_children_elements.as_deref(), &element_name) {
-        return SanitizerAction::ReplaceWithChildren;
-    }
-
-    // 3. If configuration["elements"] exists:
-    if configuration.elements.is_some() {
-        // 1. If there is no item in configuration["elements"] whose name member is localName and whose namespace
-        //    member is namespace, then return "Remove".
-        if find_element(configuration.elements.as_deref(), local_name, namespace_).is_none() {
-            return SanitizerAction::Remove;
-        }
-    }
-    // 4. Otherwise, if configuration["removeElements"] contains elementName, then return "Remove".
-    else if sanitizer_list_contains(configuration.remove_elements.as_deref(), &element_name) {
-        return SanitizerAction::Remove;
-    }
-
-    // 5. Return "Keep".
-    SanitizerAction::Keep
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#contains-a-javascript:-url
-fn contains_a_javascript_url(value: Utf16View<'_>) -> bool {
-    // 1. Let url be the result of running the basic URL parser on value.
-    let input = match value {
-        Utf16View::Ascii(bytes) | Utf16View::Latin1(bytes) => UrlInput::Latin1(bytes),
-        Utf16View::Utf16(units) => UrlInput::Utf16(units),
-    };
-    let url = basic_parse(input, BasicParseOptions::new());
-
-    // 2. If url is failure, then return false.
-    let Some(url) = url else {
-        return false;
-    };
-
-    // 3. Return true if url's scheme is "javascript", and false otherwise.
-    url.scheme() == "javascript"
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#built-in-navigating-url-attributes-list
-fn built_in_navigating_url_attributes_list_matches(
-    element_name: &SanitizerName,
-    attribute_name: &SanitizerName,
-) -> bool {
-    // The built-in navigating URL attributes list corresponds to all HTML elements marked with navigating URL
-    // attributes in their normative definitions, as well as the element-attribute pairs represented in the following
-    // table.
-    const LIST: &[(&str, &str, &str, Option<&str>)] = &[
-        ("a", HTML, "href", None),
-        ("area", HTML, "href", None),
-        ("form", HTML, "action", None),
-        ("input", HTML, "formaction", None),
-        ("button", HTML, "formaction", None),
-        ("a", SVG, "href", None),
-        ("a", SVG, "href", Some(XLINK)),
-    ];
-    for &(element, namespace_, attribute, attribute_namespace) in LIST {
-        if element_name.name != element
-            || element_name
-                .namespace_
-                .as_ref()
-                .is_none_or(|value| *value != namespace_)
-        {
-            continue;
-        }
-        if attribute_name.name != attribute {
-            continue;
-        }
-        if let Some(namespace_) = attribute_namespace {
-            if attribute_name
-                .namespace_
-                .as_ref()
-                .is_some_and(|value| *value == namespace_)
-            {
-                return true;
-            }
-        } else if attribute_name.namespace_.is_none() {
-            return true;
-        }
-    }
-    false
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#built-in-animating-url-attributes-list
-fn built_in_animating_url_attributes_list_contains(
-    element_name: &SanitizerName,
-    attribute_name: &SanitizerName,
-) -> bool {
-    if element_name.namespace_.as_ref().is_none_or(|value| *value != SVG) || attribute_name.namespace_.is_some() {
-        return false;
-    }
-    if attribute_name.name != "attributeName" {
-        return false;
-    }
-    ["animate", "animateTransform", "set"]
-        .iter()
-        .any(|name| element_name.name == *name)
-}
-
-// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#sanitizer-config-allows-an-attribute
-pub(crate) fn sanitizer_config_allows_attribute(
-    local_name: &Utf16String,
-    namespace_: Option<&Utf16String>,
-    value: Utf16View<'_>,
-    element_local_name: &Utf16String,
-    element_namespace: Option<&Utf16String>,
-    configuration: &SanitizerConfiguration,
-) -> bool {
-    // 1. Let attrName be «[ "name" → localName, "namespace" → namespace ]».
-    let attribute_name = SanitizerName {
-        name: local_name.clone(),
-        namespace_: namespace_.cloned(),
-    };
-
-    // 2. Let elementName be «[ "name" → elementLocalName, "namespace" → elementNamespace ]».
-    let element_name = SanitizerName {
-        name: element_local_name.clone(),
-        namespace_: element_namespace.cloned(),
-    };
-
-    // 3. Let elementWithLocalAttributes be «[ ]».
-    // 4. If configuration["elements"] exists and there is an item element in configuration["elements"] whose name
-    //    member is elementLocalName and whose namespace member is elementNamespace, then set
-    //    elementWithLocalAttributes to element.
-    let element_with_local_attributes =
-        find_element(configuration.elements.as_deref(), element_local_name, element_namespace);
-    let no_attributes = None;
-    let local_attributes = element_with_local_attributes.map_or(&no_attributes, |element| &element.attributes);
-    let local_remove_attributes =
-        element_with_local_attributes.map_or(&no_attributes, |element| &element.remove_attributes);
-
-    // 5. If elementWithLocalAttributes["removeAttributes"] exists and elementWithLocalAttributes["removeAttributes"]
-    //    contains attrName, then return false.
-    if sanitizer_list_contains(local_remove_attributes.as_deref(), &attribute_name) {
-        return false;
-    }
-    // 6. Otherwise, if configuration["attributes"] exists:
-    else if let Some(attributes) = &configuration.attributes {
-        // 1. If configuration["attributes"] does not contain attrName and elementWithLocalAttributes["attributes"]
-        //    with default « » does not contain attrName, and if "data-" is not a code unit prefix of localName or
-        //    namespace is not null or configuration["dataAttributes"] is not true, then return false.
-        if !attributes.contains(&attribute_name)
-            && !sanitizer_list_contains(local_attributes.as_deref(), &attribute_name)
-            && (!Utf16View::of_string(local_name).starts_with(Utf16View::Ascii(b"data-"))
-                || namespace_.is_some()
-                || configuration.data_attributes != Some(true))
-        {
-            return false;
-        }
-    }
-    // 7. Otherwise:
-    else {
-        // 1. If elementWithLocalAttributes["attributes"] exists and elementWithLocalAttributes["attributes"] does not
-        //    contain attrName, then return false.
-        if local_attributes
-            .as_ref()
-            .is_some_and(|list| !list.contains(&attribute_name))
-        {
-            return false;
-        }
-
-        // 2. Otherwise, if configuration["removeAttributes"] exists and configuration["removeAttributes"] contains
-        //    attrName, then return false.
-        if sanitizer_list_contains(configuration.remove_attributes.as_deref(), &attribute_name) {
-            return false;
-        }
-    }
-
-    // 8. If configuration["javascriptURLs"] is true, then return true.
-    if configuration.javascript_urls == Some(true) {
-        return true;
-    }
-
-    // 9. If the pair (elementName, attrName) matches an entry in the built-in navigating URL attributes list, and if
-    //    value contains a javascript: URL, then return false.
-    if built_in_navigating_url_attributes_list_matches(&element_name, &attribute_name)
-        && contains_a_javascript_url(value)
-    {
-        return false;
-    }
-
-    // 10. If elementNamespace is the MathML namespace, localName is "href", namespace is null or the XLink namespace,
-    //     and value contains a javascript: URL, then return false.
-    if element_namespace.is_some_and(|value| *value == MATHML)
-        && *local_name == "href"
-        && namespace_.is_none_or(|value| *value == XLINK)
-        && contains_a_javascript_url(value)
-    {
-        return false;
-    }
-
-    // 11. If the built-in animating URL attributes list contains the pair (elementName, attrName), and value is "href"
-    //     or "xlink:href", then return false.
-    if built_in_animating_url_attributes_list_contains(&element_name, &attribute_name)
-        && (value == "href" || value == "xlink:href")
-    {
-        return false;
-    }
-
-    // 12. Return true.
-    true
-}
-
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#built-in-non-replaceable-elements-list
 pub(crate) fn built_in_non_replaceable_elements_list_contains(element: &SanitizerName) -> bool {
     let Some(namespace_) = &element.namespace_ else {
@@ -1524,46 +1246,6 @@ pub(crate) fn get_a_sanitizer_from_sanitizer_input(
     Ok(Sanitizer::create_with_configuration(vm, canonical_configuration))
 }
 
-/// Retains an immutable configuration snapshot.
-///
-/// # Safety
-///
-/// `configuration` must be a live Arc-owned SanitizerConfiguration.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_sanitizer_configuration_retain(configuration: *const SanitizerConfiguration) {
-    // SAFETY: The caller keeps an Arc reference alive for this call.
-    unsafe { Arc::increment_strong_count(configuration) };
-}
-
-/// Releases an immutable configuration snapshot.
-///
-/// # Safety
-///
-/// `configuration` must be null or an Arc-owned SanitizerConfiguration reference handed to the caller.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_rust_sanitizer_configuration_release(configuration: *const SanitizerConfiguration) {
-    if !configuration.is_null() {
-        // SAFETY: C++ hands back its owned Arc reference.
-        drop(unsafe { Arc::from_raw(configuration) });
-    }
-}
-
-#[repr(C)]
-pub(crate) struct StringViewAbi<'a> {
-    latin1: ak::Span<'a, u8>,
-    utf16: ak::Span<'a, u16>,
-}
-
-impl StringViewAbi<'_> {
-    fn view(&self) -> Utf16View<'_> {
-        if self.utf16.as_slice().is_empty() {
-            Utf16View::Latin1(self.latin1.as_slice())
-        } else {
-            Utf16View::Utf16(self.utf16.as_slice())
-        }
-    }
-}
-
 unsafe extern "C" {
     fn web_sanitizer_event_handler_content_attributes(out: &mut ak::Span<'static, usize>);
 }
@@ -1573,50 +1255,4 @@ fn event_handler_content_attributes() -> &'static [usize] {
     // SAFETY: C++ lends its immutable process-lifetime list of live string representations.
     unsafe { web_sanitizer_event_handler_content_attributes(&mut names) };
     names.as_slice()
-}
-
-/// Checks whether the configuration allows comments.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_sanitizer_config_allows_comments(configuration: &SanitizerConfiguration) -> bool {
-    sanitizer_config_allows_comments(configuration)
-}
-
-/// Returns the sanitizer action for the element name.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_sanitizer_action_for_element_name(
-    configuration: &SanitizerConfiguration,
-    name: LentUtf16String<'_>,
-    namespace_: Option<LentUtf16String<'_>>,
-) -> SanitizerAction {
-    let (name, namespace_) = (
-        name.to_utf16_string(),
-        namespace_.as_ref().map(LentUtf16String::to_utf16_string),
-    );
-    sanitizer_action_for_element_name(&name, namespace_.as_ref(), configuration)
-}
-
-/// Checks whether the configuration allows an attribute.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_rust_sanitizer_config_allows_attribute(
-    configuration: &SanitizerConfiguration,
-    name: LentUtf16String<'_>,
-    namespace_: Option<LentUtf16String<'_>>,
-    value: StringViewAbi<'_>,
-    element_name: LentUtf16String<'_>,
-    element_namespace: Option<LentUtf16String<'_>>,
-) -> bool {
-    let (name, namespace_, element_name, element_namespace) = (
-        name.to_utf16_string(),
-        namespace_.as_ref().map(LentUtf16String::to_utf16_string),
-        element_name.to_utf16_string(),
-        element_namespace.as_ref().map(LentUtf16String::to_utf16_string),
-    );
-    sanitizer_config_allows_attribute(
-        &name,
-        namespace_.as_ref(),
-        value.view(),
-        &element_name,
-        element_namespace.as_ref(),
-        configuration,
-    )
 }

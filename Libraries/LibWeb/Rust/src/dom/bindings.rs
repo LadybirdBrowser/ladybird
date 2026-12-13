@@ -235,11 +235,14 @@ use crate::html::options_collection;
 use crate::html::options_collection::AddBefore;
 pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
+use crate::html::parser;
+pub use crate::html::parser::ParserScriptingMode;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
 use crate::html::radio_button_group;
 use crate::html::radio_node_list;
 use crate::html::reflected_token_lists;
+use crate::html::sanitizer_configuration::SanitizerConfiguration;
 use crate::html::script;
 use crate::html::select;
 use crate::html::select_rendering;
@@ -3010,6 +3013,34 @@ pub fn node_name(cx: impl OnMainThread, this: &NodeCell) -> ak::Utf16String {
         NodeType::DOCUMENT_FRAGMENT_NODE => constant_node_name(&main_thread, ConstantNodeName::DocumentFragment),
         _ => unreachable!("a node has one of the types of the interfaces that inherit from Node"),
     }
+}
+
+/// https://html.spec.whatwg.org/multipage/parsing.html#parsing-html-fragments
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn parse_html_fragment<'a>(
+    cx: impl OnMainThread,
+    target: &'a NodeCell,
+    input: &ak::Utf16String,
+    allow_declarative_shadow_roots: bool,
+    scripting_mode: ParserScriptingMode,
+    allow_fast_path: bool,
+    configuration: Option<Box<SanitizerConfiguration>>,
+) -> &'a NodeCell {
+    let (mut main_thread, target_node) = main_thread_and_node(cx, target);
+    let fragment = parser::parse_html_fragment(
+        &mut main_thread,
+        target_node,
+        input.as_units().into(),
+        allow_declarative_shadow_roots,
+        scripting_mode,
+        allow_fast_path,
+        configuration,
+    );
+    cell_of(target, fragment)
 }
 
 /// The HTML fragment serialization of `node` given `serializable_shadow_roots` and `shadow_roots`, or with `outer`, the

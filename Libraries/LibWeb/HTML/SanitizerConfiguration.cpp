@@ -5,99 +5,17 @@
  */
 
 #include <AK/NeverDestroyed.h>
-#include <AK/StdLibExtras.h>
+#include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibWeb/HTML/AttributeNames.h>
 #include <LibWeb/HTML/GlobalEventHandlers.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/WindowEventHandlers.h>
 
 namespace Web::HTML {
 
-struct SanitizerStringView {
-    ReadonlyBytes latin1;
-    ReadonlySpan<u16> utf16;
-};
-
 extern "C" {
-void web_rust_sanitizer_configuration_retain(void const*);
-void web_rust_sanitizer_configuration_release(void const*);
-bool web_rust_sanitizer_config_allows_comments(void const*);
-SanitizerAction web_rust_sanitizer_action_for_element_name(void const*, FlatPtr name, FlatPtr namespace_);
-bool web_rust_sanitizer_config_allows_attribute(void const*, FlatPtr name, FlatPtr namespace_, SanitizerStringView, FlatPtr element_name, FlatPtr element_namespace);
+// Called by Bindings/Rust/src/html/sanitizer_configuration.rs.
 void web_sanitizer_event_handler_content_attributes(ReadonlySpan<FlatPtr>*);
-}
-
-SanitizerConfiguration::SanitizerConfiguration(void const* configuration)
-    : m_configuration(configuration)
-{
-    VERIFY(m_configuration);
-}
-
-SanitizerConfiguration::SanitizerConfiguration(SanitizerConfiguration const& other)
-    : m_configuration(other.m_configuration)
-{
-    if (m_configuration)
-        web_rust_sanitizer_configuration_retain(m_configuration);
-}
-
-SanitizerConfiguration::SanitizerConfiguration(SanitizerConfiguration&& other)
-    : m_configuration(exchange(other.m_configuration, nullptr))
-{
-}
-
-SanitizerConfiguration& SanitizerConfiguration::operator=(SanitizerConfiguration const& other)
-{
-    if (this != &other) {
-        if (other.m_configuration)
-            web_rust_sanitizer_configuration_retain(other.m_configuration);
-        web_rust_sanitizer_configuration_release(m_configuration);
-        m_configuration = other.m_configuration;
-    }
-    return *this;
-}
-
-SanitizerConfiguration& SanitizerConfiguration::operator=(SanitizerConfiguration&& other)
-{
-    if (this != &other) {
-        web_rust_sanitizer_configuration_release(m_configuration);
-        m_configuration = exchange(other.m_configuration, nullptr);
-    }
-    return *this;
-}
-
-SanitizerConfiguration::~SanitizerConfiguration()
-{
-    web_rust_sanitizer_configuration_release(m_configuration);
-}
-
-void const* SanitizerConfiguration::rust_configuration() const
-{
-    VERIFY(m_configuration);
-    return m_configuration;
-}
-
-static SanitizerStringView to_string_view(Utf16View value)
-{
-    if (value.has_latin1_storage())
-        return { value.latin1_span(), {} };
-    auto units = value.utf16_span();
-    return { {}, { reinterpret_cast<u16 const*>(units.data()), units.size() } };
-}
-
-bool sanitizer_config_allows_comments(SanitizerConfiguration const& configuration)
-{
-    return web_rust_sanitizer_config_allows_comments(configuration.rust_configuration());
-}
-
-SanitizerAction sanitizer_action_for_element_name(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, SanitizerConfiguration const& configuration)
-{
-    return web_rust_sanitizer_action_for_element_name(configuration.rust_configuration(), local_name.raw_identity(), namespace_.has_value() ? namespace_->raw_identity() : 0);
-}
-
-bool sanitizer_config_allows_attribute(Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_, Utf16View const& value, Utf16FlyString const& element_local_name, Optional<Utf16FlyString> const& element_namespace, SanitizerConfiguration const& configuration)
-{
-    return web_rust_sanitizer_config_allows_attribute(configuration.rust_configuration(), local_name.raw_identity(), namespace_.has_value() ? namespace_->raw_identity() : 0, to_string_view(value), element_local_name.raw_identity(), element_namespace.has_value() ? element_namespace->raw_identity() : 0);
 }
 
 static auto const& event_handler_content_attributes()

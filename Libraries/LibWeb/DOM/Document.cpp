@@ -172,7 +172,6 @@
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/PopStateEvent.h>
 #include <LibWeb/HTML/RemoteNavigable.h>
-#include <LibWeb/HTML/SanitizerConfiguration.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -9179,7 +9178,8 @@ void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclara
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
-void Document::parse_html_from_a_string(Utf16View html, HTML::SanitizerConfiguration const* configuration)
+// NB: configuration is an owned parser sanitizer configuration of Rust that this takes over, or null.
+void Document::parse_html_from_a_string(Utf16View html, void* configuration)
 {
     // 1. Set document's type to "html".
     set_document_type(DOM::Document::Type::HTML);
@@ -9196,7 +9196,7 @@ void Document::parse_html_from_a_string(Utf16View html, HTML::SanitizerConfigura
     auto parser = HTML::HTMLParser::create_for_decoded_string(*this, html, scripting_mode, "UTF-8"_utf16);
     parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
     if (configuration)
-        parser->set_sanitizer_configuration(*configuration);
+        parser->set_sanitizer_configuration(configuration);
 
     // 4. Start parser and let it run until it has consumed all the characters just inserted into the input stream.
     parser->run_and_record_source();
@@ -10689,7 +10689,7 @@ extern "C" {
 WEB_API Document* web_dom_document_create_for_constructor(HTML::Window*);
 WEB_API Document* web_dom_document_create_for_parse_html(HTML::EnvironmentSettingsObject*);
 WEB_API void web_dom_document_set_origin_for_parse_html(Document*, HTML::EnvironmentSettingsObject*);
-WEB_API void web_dom_document_parse_html_from_a_string(Document*, FlatPtr html, void const* configuration);
+WEB_API void web_dom_document_parse_html_from_a_string(Document*, FlatPtr html, void* configuration);
 
 Document* web_dom_document_create_for_constructor(HTML::Window* window)
 {
@@ -10716,14 +10716,10 @@ void web_dom_document_set_origin_for_parse_html(Document* document, HTML::Enviro
     document->set_origin(window->associated_document().origin());
 }
 
-// NB: configuration is a reference to a Rust sanitizer configuration that this takes, or null.
-void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void const* configuration)
+void web_dom_document_parse_html_from_a_string(Document* document, FlatPtr html, void* configuration)
 {
-    Optional<HTML::SanitizerConfiguration> sanitizer_config;
-    if (configuration)
-        sanitizer_config = HTML::SanitizerConfiguration { configuration };
     auto string = Utf16String::from_raw(html);
-    document->parse_html_from_a_string(string.utf16_view(), sanitizer_config.has_value() ? &*sanitizer_config : nullptr);
+    document->parse_html_from_a_string(string.utf16_view(), configuration);
 }
 }
 

@@ -384,6 +384,7 @@ fn create_contextual_fragment_from_compliant_input(
     //    compliantOptions, and Legacy.
     fragment_parsing_algorithm_steps(
         &element,
+        cx,
         compliant_string,
         InsertionOptions::legacy(trusted_options, run_scripts),
         FragmentParserMode::Legacy,

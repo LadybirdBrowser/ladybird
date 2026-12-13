@@ -77,6 +77,7 @@ pub(crate) mod press_targets;
 pub(crate) mod radio_button_group;
 pub(crate) mod radio_node_list;
 pub(crate) mod reflected_token_lists;
+pub mod sanitizer_configuration;
 pub(crate) mod script;
 pub(crate) mod scroll_into_view;
 pub(crate) mod select;

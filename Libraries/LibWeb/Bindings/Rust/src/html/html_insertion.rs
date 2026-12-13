@@ -7,14 +7,11 @@
 //! The HTML insertion algorithms of the DOM parsing and serialization APIs,
 //! https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-parsing-and-serialization
 
-use core::ptr::NonNull;
-use std::sync::Arc;
-
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Utf16View, Vm};
 use libweb_rust::dom::bindings::{
-    self as dom_bindings, ElementNamePart, HookException, OnMainThread, OnMainThreadByContract, TreeLink,
-    XmlSerializationException,
+    self as dom_bindings, ElementNamePart, HookException, OnMainThread, OnMainThreadByContract, ParserScriptingMode,
+    TreeLink, XmlSerializationException,
 };
 use libweb_rust::dom::node::NodeCell;
 use libweb_rust::dom::node_class::NodeClassId;
@@ -35,16 +32,6 @@ use crate::trusted_types::trusted_type_policy::{DocumentType, get_trusted_type_c
 use crate::trusted_types::trusted_type_policy_factory::{HTML_NAMESPACE, SVG_NAMESPACE};
 
 unsafe extern "C" {
-    /// The result of the HTML fragment parsing algorithm given `target`, `markup`, `allow_declarative_shadow_roots`,
-    /// `scripting_mode` and `configuration`, a reference to a sanitizer configuration that C++ takes, or null.
-    fn web_html_insertion_parse_html_fragment(
-        target: &NodeCell,
-        markup: usize,
-        allow_declarative_shadow_roots: bool,
-        scripting_mode: ParserScriptingMode,
-        allow_fast_path: bool,
-        configuration: *const core::ffi::c_void,
-    ) -> NonNull<NodeCell>;
     fn web_html_insertion_parse_xml_fragment(
         exception: *mut HookException,
         target: &NodeCell,
@@ -59,16 +46,6 @@ unsafe extern "C" {
     ) -> bool;
     fn web_html_insertion_insert(parent: &NodeCell, node: &NodeCell, child: Option<&NodeCell>);
     fn web_html_insertion_replace_all_with_fast_parsed_html(element: &NodeCell, markup: usize) -> bool;
-}
-
-/// https://html.spec.whatwg.org/multipage/parsing.html#parser-scripting-mode
-/// NB: The modes that the HTML insertion algorithms use, with the values of ParserScriptingMode in
-///     HTML/Parser/ParserScriptingMode.h, which HTML/HTMLInsertion.cpp asserts.
-#[repr(u8)]
-#[derive(Clone, Copy)]
-enum ParserScriptingMode {
-    Inert = 2,
-    Fragment = 3,
 }
 
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parser-mode
@@ -337,7 +314,7 @@ fn parse_html_for_insertion(
     }
 
     // 2. Return the result of invoking the fragment parsing algorithm steps given target, html, options, and mode.
-    fragment_parsing_algorithm_steps(target, html, options, mode, fast_path).map(Some)
+    fragment_parsing_algorithm_steps(target, cx, html, options, mode, fast_path).map(Some)
 }
 
 /// https://html.spec.whatwg.org/multipage/parsing.html#determine-the-parser-context-element
@@ -357,6 +334,7 @@ fn determine_the_parser_context_element(target: &DomNode, cx: impl OnMainThread)
 /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#fragment-parsing-algorithm-steps
 pub(crate) fn fragment_parsing_algorithm_steps(
     target: &DomNode,
+    cx: impl OnMainThread,
     markup: &Utf16String,
     options: InsertionOptions,
     mode: FragmentParserMode,
@@ -409,23 +387,19 @@ pub(crate) fn fragment_parsing_algorithm_steps(
         true => ParserScriptingMode::Fragment,
         false => ParserScriptingMode::Inert,
     };
-    let configuration = sanitizer_config.map_or(core::ptr::null(), |configuration| {
-        Arc::into_raw(Arc::new(configuration)).cast()
-    });
-    // SAFETY: The target is live, C++ takes the reference to the configuration, and the bindings run on the main
-    //         thread.
+    // SAFETY: Nothing here calls into C++ after this.
     let fragment = unsafe {
-        web_html_insertion_parse_html_fragment(
+        dom_bindings::parse_html_fragment(
+            cx,
             target.cell(),
-            markup.raw_identity(),
+            markup,
             allow_declarative_shadow_roots,
             scripting_mode,
             fast_path == FragmentFastPath::Allow,
-            configuration,
+            sanitizer_config.map(Box::new),
         )
     };
-    // SAFETY: C++ gives a live DocumentFragment node.
-    Ok(node_of(unsafe { fragment.as_ref() }))
+    Ok(node_of(fragment))
 }
 
 pub(crate) fn is_in_xml_document(node: &DomNode) -> bool {
