@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The fields of [DirectGetter] attributes, in bytes from the start of the wrapped implementation.
+//! The fields of [DirectGetter] attributes and methods, in bytes from the start of the wrapped implementation.
 //! The bindings generator looks up Field::INTERFACE_ATTRIBUTE and supplies the receiver class separately.
 //! A declaration can also live next to the field, e.g. for the private fields of EventCore.
 
@@ -22,6 +22,8 @@ use crate::html::text_control::{INPUT_CHECKED, INPUT_INDETERMINATE, TEXT_CONTROL
 pub enum Field {
     /// A GC::Member, which the bindings return through its wrapper.
     Member(usize),
+    /// Whether a GC::Member holds a cell.
+    HasMember(usize),
     /// A full pointer in a C++ implementation.
     Pointer(usize),
     /// Like Member, but return null for a link to the receiver itself.
@@ -86,6 +88,7 @@ impl Field {
     pub const NODE_PARENT_ELEMENT: Field =
         Field::MemberOfClass(NODE_CORE + NodeCore::PARENT_OFFSET, NodeClassId::Element);
     pub const NODE_FIRST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
+    pub const NODE_HAS_CHILD_NODES: Field = Field::HasMember(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
     pub const NODE_LAST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::LAST_CHILD_OFFSET);
     pub const NODE_PREVIOUS_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::PREVIOUS_SIBLING_OFFSET);
     pub const NODE_NEXT_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::NEXT_SIBLING_OFFSET);

@@ -81,6 +81,7 @@ SUPPORTED_OPERATION_EXTENDED_ATTRIBUTES = {
     "CreatesPromise",
     "CEReactions",
     "Default",
+    "DirectGetter",
     "Experimental",
     "Exposed",
     "FIXME",

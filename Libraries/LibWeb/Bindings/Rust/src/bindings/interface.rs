@@ -962,6 +962,7 @@ fn wrapper_value(compressed: bool, filter: WrapperFilter) -> DirectGetterValue {
 fn direct_getter(field: Field, class: DirectGetterClass, wrapper_offset: usize, base: usize) -> DirectGetterFields {
     let (offset, value) = match field {
         Field::Member(offset) => (offset, wrapper_value(true, WrapperFilter::None)),
+        Field::HasMember(offset) => (offset, DirectGetterValue::HasCompressedPointer),
         Field::Pointer(offset) => (offset, wrapper_value(false, WrapperFilter::None)),
         Field::MemberOtherThanSelf(offset) => (offset, wrapper_value(true, WrapperFilter::OtherThanSelf)),
         Field::MemberOfClass(offset, class) => (
@@ -1081,6 +1082,25 @@ pub(crate) fn define_cached_attribute(
         None,
         PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
         true,
+    );
+}
+
+/// A zero-argument operation that reads a field like a direct getter.
+pub(crate) fn define_direct_getter_operation(
+    vm: &Vm,
+    realm: Gc<Realm>,
+    prototype: Gc<Object>,
+    name: &'static str,
+    behaviour: RawNativeFunctionPointer,
+    fields: DirectGetterFields,
+) {
+    let key = vm.static_property_key(name);
+    let function = DirectGetterFunction::create(vm, realm, behaviour, 0, &key, fields, None);
+    prototype.define_direct_property(
+        vm,
+        &key,
+        Value::from_object(function),
+        PropertyAttributes::new(Attribute::WRITABLE | Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
 }
 

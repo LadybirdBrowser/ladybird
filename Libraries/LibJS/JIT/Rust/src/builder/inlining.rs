@@ -635,6 +635,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     /// native functions), or returns `None` if it did not.
     pub(super) fn try_direct_call(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
         let Instruction::Call {
+            dst,
             call_feedback,
             argument_count,
             callee,
@@ -653,6 +654,20 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
         if let Some(native) = feedback.native_call.filter(|native| native.entry.is_some()) {
+            if !native.direct_getter.is_empty()
+                && arguments.is_empty()
+                && self.call_operands_are_values(&[*callee, *this_value])
+                && self.may_speculate(ExitKind::BadCallTarget)
+                && self.may_speculate(ExitKind::NotObject)
+                && self.may_speculate(ExitKind::SlowPath)
+            {
+                self.check_callee(*callee, native.function)?;
+                let receiver = self.read(*this_value)?;
+                let object = self.check_object(receiver);
+                let result = self.build_direct_getter(object, native);
+                self.write(*dst, result)?;
+                return Ok(Some(Flow::Continue));
+            }
             // NB: Native calls take the callee, the `this` value and the
             //     arguments as inputs like direct calls do.
             let mut inputs = ZoneVec::with_capacity_in(arguments.len() + 2, self.work);

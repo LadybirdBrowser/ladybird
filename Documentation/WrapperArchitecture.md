@@ -116,6 +116,10 @@ without running any observable steps. Keep the ordinary implementation. It
 handles exceptions, missing wrappers and values outside the JIT's fast path.
 Setters still run all their normal steps.
 
+A regular zero-argument method can use the same annotation when it just
+reads a field. For example, `Node.hasChildNodes()` checks whether the first
+child member holds a node. The JIT checks the callee and the receiver.
+
 For example, the IDL of `ImageData` declares
 
 ```webidl
