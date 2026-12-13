@@ -11,6 +11,7 @@ use crate::utf16::Utf16View;
 use ak::Utf16String;
 pub use libjs_parser::escapes::EscapeMode;
 use libjs_parser::escapes::decode_escape_sequences;
+use num_bigint::BigInt;
 use num_bigint::BigUint;
 use num_traits::ToPrimitive;
 
@@ -31,6 +32,13 @@ pub(crate) enum StringLiteralText<'t> {
 }
 
 impl StringLiteralText<'_> {
+    pub(crate) fn into_string(self) -> Utf16String {
+        match self {
+            Self::Source(text) => text.into(),
+            Self::Processed(text) => text,
+        }
+    }
+
     #[inline(always)]
     pub(crate) fn view(&self) -> Utf16View<'_> {
         match self {
@@ -89,6 +97,26 @@ pub(crate) fn raw_template_value(raw: Utf16View<'_>) -> Utf16String {
         i += 1;
     }
     Utf16String::from_utf16(&result)
+}
+
+/// Parse a BigInt constant without its trailing `n`.
+pub(crate) fn parse_bigint(s: &str) -> Option<BigInt> {
+    if s.len() > 2 {
+        let (prefix, rest) = s.split_at(2);
+        match prefix {
+            "0b" | "0B" => return BigInt::parse_bytes(rest.as_bytes(), 2),
+            "0o" | "0O" => return BigInt::parse_bytes(rest.as_bytes(), 8),
+            "0x" | "0X" => return BigInt::parse_bytes(rest.as_bytes(), 16),
+            _ => {}
+        }
+    }
+    s.parse::<BigInt>().ok()
+}
+
+pub(crate) fn bigint_property_key(literal: Utf16View<'_>) -> Utf16String {
+    let literal = literal.to_utf8();
+    let value = parse_bigint(literal.trim_end_matches('n')).expect("the lexer only accepts valid BigInts");
+    Utf16String::from_utf8(&value.to_string())
 }
 
 pub(crate) fn parse_numeric_value(value: Utf16View<'_>) -> f64 {

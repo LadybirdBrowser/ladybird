@@ -123,10 +123,7 @@ impl ClassElementKey {
     pub(super) fn identifier(self, tree: &SyntaxTree<'_>) -> Option<Utf16String> {
         match self {
             Self::Private(name) => Some(tree.private_name_text(name)),
-            Self::Fixed(key) => Some(match tree.fixed_key_text(key) {
-                StringLiteralText::Source(text) => text.into(),
-                StringLiteralText::Processed(text) => text,
-            }),
+            Self::Fixed(key) => Some(tree.fixed_key_text(key.0).into_string()),
             Self::Computed(_) => None,
         }
     }
@@ -234,7 +231,7 @@ impl SyntaxTree<'_> {
     /// The value of the numeric literal between two offsets of the source.
     #[inline(always)]
     pub(super) fn number_at(&self, start: u32, end: u32) -> f64 {
-        let text = self.source_range_units(start, end);
+        let text = self.source_units(start, end);
         // OPTIMIZATION: Nearly all numbers in code are short decimal integers, which an f64 holds exactly.
         if let Utf16View::Ascii(digits) | Utf16View::Latin1(digits) = text
             && digits.len() <= 15
@@ -249,34 +246,11 @@ impl SyntaxTree<'_> {
         literals::parse_numeric_value(text)
     }
 
-    /// The text between two offsets of the source.
-    #[inline(always)]
-    pub(super) fn source_range_units(&self, start: u32, end: u32) -> Utf16View<'_> {
-        Utf16View::of_string(&self.source).substring_view(start as usize, (end - start) as usize)
-    }
-
-    /// The text between the quotes of a string literal node.
-    #[inline(always)]
-    pub(super) fn string_literal_units(&self, node: NodeId) -> Utf16View<'_> {
-        self.source_range_units(self.node_pos(node) + 1, self.node_a(node) - 1)
-    }
-
-    /// The value of a string literal node, without a copy if that is possible.
-    #[inline(always)]
-    pub(super) fn string_literal_text(&self, node: NodeId) -> StringLiteralText<'_> {
-        literals::string_literal_text(self.string_literal_units(node))
-    }
-
-    /// The value of a string literal node.
-    pub(super) fn string_literal_value(&self, node: NodeId) -> Utf16String {
-        literals::process_escape_sequences_impl(self.string_literal_units(node), EscapeMode::StringLiteral).value
-    }
-
     /// The text of a template chunk node, as the source has it.
     #[inline(always)]
     pub(super) fn template_chunk_units(&self, chunk: NodeId) -> Utf16View<'_> {
         let start = self.node_a(chunk);
-        self.source_range_units(start, start + (self.node_b(chunk) >> 1))
+        self.source_units(start, start + (self.node_b(chunk) >> 1))
     }
 
     /// The value of a template chunk node, or `None` if an escape sequence in it makes it have none.
@@ -301,7 +275,7 @@ impl SyntaxTree<'_> {
             };
         }
         let element = self.skip_parens(element);
-        self.node_tag(element) == tag::STR && self.string_literal_text(element).view().length_in_code_units() == 0
+        self.node_tag(element) == tag::STR && self.string_literal_text(element.0).view().length_in_code_units() == 0
     }
 
     /// The cases of a switch statement.
@@ -309,23 +283,6 @@ impl SyntaxTree<'_> {
     pub(super) fn switch_data(&self, node: NodeId) -> SwitchData<'_> {
         SwitchData {
             cases: self.node_list(self.extra_at(self.node_b(node))),
-        }
-    }
-
-    /// The text of a non-computed property key. An identifier here refers to no binding.
-    pub(super) fn fixed_key_text(&self, key: NodeId) -> StringLiteralText<'_> {
-        match self.node_tag(key) {
-            tag::IDENT | tag::IDENT_KEY => StringLiteralText::Source(self.name_text(Name(self.node_a(key)))),
-            tag::STR | tag::STR_KEY => self.string_literal_text(key),
-            tag::NUM | tag::NUM_KEY => StringLiteralText::Processed(crate::host::js_number_to_utf16(
-                literals::parse_numeric_value(self.source_range_units(self.node_pos(key), self.node_a(key))),
-            )),
-            _ => {
-                let literal = self.source_range_units(self.node_pos(key), self.node_a(key)).to_utf8();
-                let value = crate::bytecode::constant_fold::parse_bigint(literal.trim_end_matches('n'))
-                    .expect("the lexer only accepts valid BigInts");
-                StringLiteralText::Processed(Utf16String::from_utf8(&value.to_string()))
-            }
         }
     }
 

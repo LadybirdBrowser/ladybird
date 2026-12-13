@@ -1700,7 +1700,7 @@ impl Generator<'_> {
                 }
                 _ => {
                     let key = NodeId(tree.node_a(item));
-                    let text = tree.fixed_key_text(key);
+                    let text = tree.fixed_key_text(key.0);
                     element = NodeId(tree.node_b(item));
                     // NB: The mark of a BigInt key has nothing to go by here.
                     element_first_row = key.index() + 1 + usize::from(tree.node_tag(key) == tag::BIGINT);
@@ -1863,7 +1863,9 @@ fn literal_initializer(generator: &Generator<'_>, initializer: NodeId) -> Option
         tag::TRUE => Some(PendingLiteralValue::Boolean(true)),
         tag::FALSE => Some(PendingLiteralValue::Boolean(false)),
         tag::NULL => Some(PendingLiteralValue::Null),
-        tag::STR => Some(PendingLiteralValue::String(tree.string_literal_value(initializer))),
+        tag::STR => Some(PendingLiteralValue::String(
+            tree.string_literal_text(initializer.0).into_string(),
+        )),
         tag::UNARY if UnaryOp::from_token(tree.node_b(initializer)) == UnaryOp::Minus => {
             let operand = tree.expression_a(initializer);
             (tree.node_tag(operand) == tag::NUM).then(|| PendingLiteralValue::Number(-tree.number_value(operand)))
