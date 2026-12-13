@@ -76,15 +76,20 @@ pub(crate) fn background_layers_have_image(style: ComputedValuesView<'_>) -> boo
     for_each_comma_item(value, is_abstract_image)
 }
 
+// A single stacking context or containing block decision asks about many properties.
+// Fetch the two sources of hints once. Most styles have neither.
 #[inline(always)]
-fn will_change_has_any_property(style: ComputedValuesView<'_>, names: &[&[u8]]) -> bool {
+fn will_change_query(style: ComputedValuesView<'_>) -> impl Fn(&[&[u8]]) -> bool + '_ {
     let misc = style.misc_interaction();
     let hints = misc.implicit_will_change.as_slice();
     let will_change = handle_value(&misc.will_change);
-    if hints.is_empty() && !matches!(will_change, Some(StyleValueData::ValueList { .. })) {
-        return false;
-    }
-    will_change_has_any_property_slow(hints, will_change, names)
+    let has_properties = !hints.is_empty() || matches!(will_change, Some(StyleValueData::ValueList { .. }));
+    move |names| has_properties && will_change_has_any_property_slow(hints, will_change, names)
+}
+
+#[inline(always)]
+fn will_change_has_any_property(style: ComputedValuesView<'_>, names: &[&[u8]]) -> bool {
+    will_change_query(style)(names)
 }
 
 #[cold]
@@ -115,8 +120,9 @@ fn will_change_has_any_property_slow(hints: &[u16], will_change: Option<&StyleVa
     })
 }
 
-fn will_change_has_property(style: ComputedValuesView<'_>, name: &[u8]) -> bool {
-    will_change_has_any_property(style, &[name])
+fn will_change_predicate(style: ComputedValuesView<'_>) -> impl Fn(&[u8]) -> bool + '_ {
+    let query = will_change_query(style);
+    move |name| query(&[name])
 }
 
 // A box whose will-change names a transform or effect property receives the matching visual
@@ -310,7 +316,7 @@ fn style_establishes_fixed_positioning_containing_block(
     style: ComputedValuesView<'_>,
 ) -> bool {
     use crate::css::css_enums::{backface_visibility, content_visibility};
-    let will_change = |name: &[u8]| will_change_has_property(style, name);
+    let will_change = will_change_predicate(style);
     let transformable = || is_transformable(arena, node);
     let transform = style.transform();
 
@@ -439,7 +445,7 @@ pub(crate) fn establishes_positioning_containing_blocks(arena: &impl PaintRead, 
         return (true, true);
     }
 
-    if style.position() != positioning::STATIC || will_change_has_property(style, b"position") {
+    if style.position() != positioning::STATIC || will_change_has_any_property(style, &[b"position"]) {
         return (true, false);
     }
 
@@ -841,7 +847,7 @@ pub(crate) fn establishes_stacking_context(arena: &impl PaintRead, node: NodeSlo
         return false;
     };
     let box_values = style.box_values();
-    let will_change = |name: &[u8]| will_change_has_property(style, name);
+    let will_change = will_change_predicate(style);
 
     let position = style.position();
     let has_z_index = box_values.has_z_index || will_change(b"z-index");
