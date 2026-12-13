@@ -59,14 +59,6 @@ struct DisplayListPlayerSkia::RasterState {
     int base_save_count { 0 };
     SkRect opaque_text_background { SkRect::MakeEmpty() };
 
-    struct TileRaster {
-        RustFFI::TileRaster tile;
-        RefPtr<Gfx::PaintingSurface> surface;
-    };
-    Vector<TileRaster, 2> tile_rasters_in_progress;
-    // The raster of the tile records that the next command draws with.
-    sk_sp<SkImage> tile_raster_for_next_command;
-
     struct VectorImageInProgress {
         RustFFI::VectorImageReplay replay { RustFFI::VectorImageReplay::Skipped };
         // For an image replayed into a raster:
@@ -93,7 +85,6 @@ DisplayListPlayerSkia::DisplayListPlayerSkia(Gfx::PaintingSurface& surface, Pain
 DisplayListPlayerSkia::~DisplayListPlayerSkia()
 {
     VERIFY(m_surfaces.size() == 1);
-    VERIFY(m_raster_state->tile_rasters_in_progress.is_empty());
     VERIFY(m_raster_state->vector_images_in_progress.is_empty());
 }
 
@@ -146,8 +137,7 @@ struct DisplayListPlayerSkia::PainterCallbacks {
             .begin_isolated_group_mask = [](void* context, Gfx::MaskKind kind) { PainterCallbacks::player(context).begin_isolated_group_mask(kind); },
             .end_isolated_group_mask = [](void* context) { PainterCallbacks::player(context).end_isolated_group_mask(); },
             .end_isolated_group = [](void* context) { PainterCallbacks::player(context).end_isolated_group(); },
-            .begin_tile_raster = [](void* context, RustFFI::TileRaster const* tile) -> bool { return PainterCallbacks::player(context).begin_tile_raster(*tile); },
-            .end_tile_raster = [](void* context) { PainterCallbacks::player(context).end_tile_raster(); },
+            .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::player(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
             .begin_vector_image = [](void* context, RustFFI::VectorImagePlacement const* placement, bool requires_direct_replay) { return PainterCallbacks::player(context).begin_vector_image(*placement, requires_direct_replay); },
             .end_vector_image = [](void* context) { PainterCallbacks::player(context).end_vector_image(); },
             .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::player(context).draw_surface(*draw); },
@@ -628,9 +618,8 @@ void DisplayListPlayerSkia::play_command(DrawRepeatedDecodedImageFrame const& co
     canvas.drawPaint(paint);
 }
 
-void DisplayListPlayerSkia::play_command(DrawRepeatedTile const& command)
+void DisplayListPlayerSkia::draw_repeated_tile(DrawRepeatedTile const& command, sk_sp<SkImage> image)
 {
-    auto image = exchange(m_raster_state->tile_raster_for_next_command, nullptr);
     if (!image)
         return;
     auto const& dst_rect = command.dst_rect;
@@ -741,38 +730,54 @@ static Gfx::IntSize raster_size_of(RustFFI::TileRaster const& tile)
     return tile.size.scaled(max(tile.raster_scale, 1));
 }
 
-bool DisplayListPlayerSkia::begin_tile_raster(RustFFI::TileRaster const& tile)
+void DisplayListPlayerSkia::paint_raster(Gfx::PaintingSurface& raster_surface, RasterContent content)
 {
-    m_raster_state->tile_raster_for_next_command = nullptr;
+    // NB: Text in a raster is drawn without LCD antialiasing, as what the raster is drawn over is not known here.
+    DisplayListPlayerSkia painter_of_raster { raster_surface, m_resources, { .allows_lcd_text = false, .gain_map_headroom = m_options.gain_map_headroom } };
+    auto raster_painter = painter_of_raster.raster_painter();
+    content.paint(content.context, &raster_painter);
+}
+
+sk_sp<SkImage> DisplayListPlayerSkia::raster_of_tile(RustFFI::TileRaster const& tile, RasterContent tile_content)
+{
     auto raster_size = raster_size_of(tile);
     if (tile.cacheable) {
-        if (auto image = raster_cache().repeated_tile_raster(tile.key, raster_size, m_resources.skia_backend_context)) {
-            m_raster_state->tile_raster_for_next_command = move(image);
-            return false;
-        }
+        if (auto image = raster_cache().repeated_tile_raster(tile.key, raster_size, m_resources.skia_backend_context))
+            return image;
     }
     // NB: A tile can be larger than any surface, e.g. a background tile far wider than a bitmap can be.
     auto tile_surface_or_error = Gfx::PaintingSurface::try_create_with_size(raster_size, Gfx::BitmapFormat::BGRA8888, Gfx::AlphaType::Premultiplied, m_resources.skia_backend_context);
     if (tile_surface_or_error.is_error())
-        return false;
+        return nullptr;
     auto tile_surface = tile_surface_or_error.release_value();
-    tile_surface->canvas().clear(SK_ColorTRANSPARENT);
-    tile_surface->canvas().scale(max(tile.raster_scale, 1), max(tile.raster_scale, 1));
-    m_raster_state->tile_rasters_in_progress.append({ tile, tile_surface });
-    m_surfaces.append(tile_surface);
-    return true;
+    auto& tile_canvas = tile_surface->canvas();
+    tile_canvas.clear(SK_ColorTRANSPARENT);
+    tile_canvas.scale(max(tile.raster_scale, 1), max(tile.raster_scale, 1));
+    paint_raster(*tile_surface, tile_content);
+    tile_canvas.resetMatrix();
+    auto image = tile_surface->sk_surface().makeImageSnapshot();
+    if (image && tile.cacheable)
+        raster_cache().add_repeated_tile_raster(tile.key, raster_size, m_resources.skia_backend_context, image);
+    return image;
 }
 
-void DisplayListPlayerSkia::end_tile_raster()
+void DisplayListPlayerSkia::play_command_with_tile(DisplayListCommandType command_type, ReadonlyBytes payload, RustFFI::TileRaster const& tile, RasterContent tile_content)
 {
-    auto raster = m_raster_state->tile_rasters_in_progress.take_last();
-    VERIFY(m_surfaces.last().ptr() == raster.surface.ptr());
-    (void)m_surfaces.take_last();
-    raster.surface->canvas().resetMatrix();
-    auto image = raster.surface->sk_surface().makeImageSnapshot();
-    if (image && raster.tile.cacheable)
-        raster_cache().add_repeated_tile_raster(raster.tile.key, raster_size_of(raster.tile), m_resources.skia_backend_context, image);
-    m_raster_state->tile_raster_for_next_command = move(image);
+    auto tile_raster = raster_of_tile(tile, tile_content);
+    TemporaryChange current_command_payload_change { m_current_command_payload, payload };
+    switch (command_type) {
+    case DisplayListCommandType::DrawRepeatedTile:
+        draw_repeated_tile(read_display_list_object<DrawRepeatedTile>(payload), move(tile_raster));
+        break;
+    case DisplayListCommandType::FillPath:
+        fill_path(read_display_list_object<FillPath>(payload), move(tile_raster));
+        break;
+    case DisplayListCommandType::StrokePath:
+        stroke_path(read_display_list_object<StrokePath>(payload), move(tile_raster));
+        break;
+    default:
+        VERIFY_NOT_REACHED();
+    }
 }
 
 static SkGradient::Interpolation to_skia_interpolation(Gfx::GradientInterpolationMethod interpolation_method)
@@ -1163,7 +1168,7 @@ static SkPaint gradient_paint_style_to_skia_paint(
     return paint;
 }
 
-SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle const& paint_style, Gfx::FloatRect const& bounding_rect)
+SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle const& paint_style, Gfx::FloatRect const& bounding_rect, sk_sp<SkImage> pattern_tile_raster)
 {
     auto make_gradient_paint = [&](auto make_shader) {
         return gradient_paint_style_to_skia_paint(
@@ -1200,8 +1205,7 @@ SkPaint DisplayListPlayerSkia::paint_style_to_skia_paint(DisplayListPaintStyle c
         if (tile_size.is_empty())
             return {};
 
-        // The replay rasterized the pattern's tile records just before this command.
-        auto image = exchange(m_raster_state->tile_raster_for_next_command, nullptr);
+        auto image = move(pattern_tile_raster);
         if (!image)
             return {};
 
@@ -1230,12 +1234,22 @@ SkPath DisplayListPlayerSkia::path_from_data(DisplayListDataSpan path_data) cons
 
 void DisplayListPlayerSkia::play_command(FillPath const& command)
 {
+    fill_path(command, nullptr);
+}
+
+void DisplayListPlayerSkia::play_command(StrokePath const& command)
+{
+    stroke_path(command, nullptr);
+}
+
+void DisplayListPlayerSkia::fill_path(FillPath const& command, sk_sp<SkImage> pattern_tile_raster)
+{
     auto path = path_from_data(command.path_data);
     path.setFillType(to_skia_path_fill_type(command.winding_rule));
 
     SkPaint paint;
     if (command.paint_kind == PathPaintKind::PaintStyle) {
-        paint = paint_style_to_skia_paint(command.paint_style, command.path_bounding_rect);
+        paint = paint_style_to_skia_paint(command.paint_style, command.path_bounding_rect, move(pattern_tile_raster));
         paint.setAlphaf(command.opacity);
     } else {
         paint.setColor(to_skia_color(command.color));
@@ -1244,12 +1258,12 @@ void DisplayListPlayerSkia::play_command(FillPath const& command)
     surface().canvas().drawPath(path, paint);
 }
 
-void DisplayListPlayerSkia::play_command(StrokePath const& command)
+void DisplayListPlayerSkia::stroke_path(StrokePath const& command, sk_sp<SkImage> pattern_tile_raster)
 {
     auto path = path_from_data(command.path_data);
     SkPaint paint;
     if (command.paint_kind == PathPaintKind::PaintStyle) {
-        paint = paint_style_to_skia_paint(command.paint_style, command.path_bounding_rect);
+        paint = paint_style_to_skia_paint(command.paint_style, command.path_bounding_rect, move(pattern_tile_raster));
         paint.setAlphaf(command.opacity);
     } else {
         paint.setColor(to_skia_color(command.color));

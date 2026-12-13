@@ -486,6 +486,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         "DrawCompositedContext",
         "DeclareMaskContent",
         "DrawIsolatedGroup",
+        "DrawRepeatedTile",
         "PaintVectorImage",
     ];
     let belongs_to_list = |macro_name: &str, name: &str| {
