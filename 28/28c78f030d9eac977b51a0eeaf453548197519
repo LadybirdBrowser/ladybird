@@ -1,0 +1,11 @@
+Ladybird looks up the legacy keyCode of a punctuation key from the
+character the key types without modifiers, which the UI gets from Qt’s
+QKeyMapper::possibleKeys() for the current layout, so Shift and the
+period key of an Estonian layout report 190 rather than the colon’s 186.
+Gecko does the same on Linux, in KeymapWrapper::ComputeDOMKeyCode(),
+which takes the unmodified character first. And Blink on Linux starts
+from the plain keysym, in XkbKeyboardLayoutEngine::
+DifficultKeyboardCode(). But WebKit on macOS tries the typed character
+first, in windowsKeyCodeForKeyEvent(), so it reports the colon’s code
+there. All of this is from source only: No engine was run on an
+Estonian layout.
