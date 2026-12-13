@@ -3665,11 +3665,6 @@ public:
         node->document().update_layout_if_needed_for_node(*node, UpdateLayoutReason::CursorLineNavigation);
     }
 
-    static Node* node_for_style_node(Node* document, u32 style_node)
-    {
-        return as<Document>(*document).style_computer().node_for_style_node(CSS::StyleNodeID { style_node }).ptr();
-    }
-
     static void const* resolved_value(Node* element, u16 property)
     {
         auto value = Editing::resolved_value(*element, static_cast<CSS::PropertyID>(property));
@@ -4637,7 +4632,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .window_step = RustDOMHooks::window_step,
         .fire_cancel_event = RustDOMHooks::fire_cancel_event,
         .update_layout_for_caret_navigation = RustDOMHooks::update_layout_for_caret_navigation,
-        .node_for_style_node = RustDOMHooks::node_for_style_node,
         .resolved_value = RustDOMHooks::resolved_value,
         .inline_style_declarations = RustDOMHooks::inline_style_declarations,
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,

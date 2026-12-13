@@ -1019,7 +1019,7 @@ Vector<GC::Root<DOM::Document>> EventLoop::take_clock_lanes_and_input_events_in(
         // NB: Lanes that tick on beside a task may still name them, and report that later.
         bool const lanes_stopped = update_serial.has_value() && any_of(documents_with_lanes, [&](auto const& taken_in) { return taken_in.ptr() == document.ptr(); });
         if (lanes_stopped || !arena || !Layout::RustFFI::document_host_may_have_lanes(arena->host()))
-            style_computer->forget_style_nodes_retired_beside_lanes();
+            CSS::StyleEngineFFI::style_engine_forget_style_nodes_retired_beside_lanes(style_computer->style_engine().host());
     }
     return documents_with_lanes;
 }

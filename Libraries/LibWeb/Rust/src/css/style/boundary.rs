@@ -372,7 +372,6 @@ style_boundary! {
             family_name_lengths: Box<[u32]>, family_name_units: Box<[u16]>, font_lists: Box<[u64]>
         } => engine.record_font_input_changes(&family_name_lengths, &family_name_units, &font_lists);
         fill_loaded_font_faces => FillLoadedFontFaces { fills: LoadedFontFaceFills };
-        consume_element_style_input => ConsumeElementStyleInput { node: StyleNodeID };
         set_element_replaced_content_input => SetElementReplacedContentInput {
             node: StyleNodeID, kind: u8, present: u8, values: [u32; 4]
         } => engine.set_element_replaced_content_input(node, ReplacedContentInput::from_raw(kind, present, values));
@@ -416,6 +415,7 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        ConsumeElementStyleInput { node: StyleNodeID } => engine.consume_element_style_input(node);
         SetElementTableSpans { node: StyleNodeID, spans: TableSpans } => engine.set_element_table_spans(node, spans);
         SetElementFrameSetLayout {
             node: StyleNodeID,

@@ -97,6 +97,7 @@ mod resource_contexts;
 pub(crate) mod rule_cache;
 pub(crate) mod rule_writes;
 mod style_invalidation;
+pub(crate) mod style_nodes;
 pub(crate) use style_invalidation::{SampleBounds, style_value_is_none};
 pub(crate) mod pipeline;
 mod transition_baselines;

@@ -295,7 +295,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         if identity.style_node == 0 {
             return None;
         }
-        hooks::node_for_style_node(self.main_thread, self.document, identity.style_node)
+        crate::css::style::style_nodes::node_for_style_node(self.document, identity.style_node)
     }
 
     fn resolve_boundary(&mut self, boundary: FfiBoundaryIdentity) -> Option<(NodeRef, u32)> {
@@ -344,7 +344,7 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
             && resolved.boundary != FfiCaretBoundaryKind::Offset
             && !resolved.node.is_document
             && resolved.node.style_node != 0)
-            .then(|| hooks::node_for_style_node(self.main_thread, self.document, resolved.node.style_node))
+            .then(|| crate::css::style::style_nodes::node_for_style_node(self.document, resolved.node.style_node))
             .flatten();
         let position = hit_caret_position(self.main_thread, self.document, caret_at, |_| element)?;
         Some(Caret {
@@ -894,8 +894,8 @@ impl<'a, 'm> MouseSelector<'a, 'm> {
         let inline_range = host_inline_word_range(host, text_row, offset as usize);
         let word_range = host_text_word_range(host, text_row, offset as usize);
         if let Some(range) = inline_range {
-            let mut text_node = |identity: u32| {
-                hooks::node_for_style_node(self.main_thread, document, identity)
+            let text_node = |identity: u32| {
+                crate::css::style::style_nodes::node_for_style_node(document, identity)
                     .filter(|node| node.class_id().is_a(NodeClassId::Text))
             };
             if let (Some(start), Some(end)) = (text_node(range.start_text_node), text_node(range.end_text_node))

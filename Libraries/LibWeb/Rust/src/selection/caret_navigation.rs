@@ -468,7 +468,7 @@ impl<'m> Navigator<'_, 'm> {
         {
             return Some(hint);
         }
-        hooks::node_for_style_node(self.main_thread, self.document, style_node.raw())
+        crate::css::style::style_nodes::node_for_style_node(self.document, style_node.raw())
     }
 
     fn text_node_has_rendered_text(&self, text: NodeRef) -> bool {

@@ -8,7 +8,6 @@
 //! name it by.
 
 use super::bindings::html_uppercased_qualified_name;
-use super::hooks;
 use super::node::NodeCell;
 use super::node_core::NodeType;
 use super::node_ref::NodeRef;
@@ -22,7 +21,7 @@ crate::stage::main_thread_ffi_entries!();
 
 /// The DOM node of `document` the row `row` of its layout stands for, if any. Runs no script.
 pub(crate) fn dom_node_of_row(
-    main_thread: &mut MainThread<'_>,
+    _main_thread: &mut MainThread<'_>,
     document: NodeRef,
     rows: &RowSnapshot,
     row: NodeSlotId,
@@ -37,7 +36,7 @@ pub(crate) fn dom_node_of_row(
     }
     // A row kept after its node was removed has no style node and names nothing.
     let style_node = node.style_node?;
-    hooks::node_for_style_node(main_thread, document, style_node.raw())
+    crate::css::style::style_nodes::node_for_style_node(document, style_node.raw())
 }
 
 /// The description of the box of the row `id` of the layout of `document`, whose host is `host`, as debug dumps and
@@ -155,7 +154,7 @@ pub unsafe extern "C" fn rust_layout_row_async_scroll_node_stable_id(
         // A stale row's StyleNodeID is gone once its generator disconnects, so it names nothing.
         let generator = row
             .style_node
-            .and_then(|style_node| hooks::node_for_style_node(&mut main_thread, document, style_node.raw()))
+            .and_then(|style_node| crate::css::style::style_nodes::node_for_style_node(document, style_node.raw()))
             .filter(|generator| generator.is_element());
         let Some(generator) = generator else {
             return false;
