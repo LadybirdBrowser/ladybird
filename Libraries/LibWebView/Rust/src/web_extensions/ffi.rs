@@ -21,6 +21,7 @@ use super::dns;
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::{ContentScriptWorld, RunAt};
+use super::menus::ExtensionMenus;
 use super::parse_url;
 use super::permission_text;
 use super::popup;
@@ -57,6 +58,8 @@ pub struct FfiExtension {
     content_scripts: ContentScripts,
     registered_content_scripts: Option<RegisteredContentScripts>,
     action: Option<ActionState>,
+    /// The items of the context menus, with the menus or contextMenus permission.
+    menus: Option<ExtensionMenus>,
     /// The lookups of dns.resolve() that wait for their answer.
     pending_dns_lookups: usize,
 }
@@ -258,6 +261,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
             )
         });
     let action = ActionState::new(&extension);
+    let menus = (permissions.has("menus") || permissions.has("contextMenus")).then(ExtensionMenus::default);
     Box::into_raw(Box::new(FfiExtension {
         extension,
         base_url,
@@ -272,6 +276,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         content_scripts,
         registered_content_scripts,
         action,
+        menus,
         pending_dns_lookups: 0,
     }))
 }
@@ -920,6 +925,26 @@ pub unsafe extern "C" fn web_extensions_check_api_request(
     })
 }
 
+/// The background page of the extension starts again after a crash, which took the other pages of the extension with
+/// it, as they run in one process. The menu items go, as after a reload, but those of a background page that is not
+/// persistent outlive it, as in other browsers.
+///
+/// # Safety
+/// `extension` must be live.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_background_page_will_restart(extension: &mut FfiExtension) {
+    abort_on_panic(|| {
+        use super::manifest::Background;
+        let persistent = matches!(
+            extension.extension.manifest.background,
+            Some(Background::Page { persistent: true, .. } | Background::Scripts { persistent: true, .. })
+        );
+        if persistent && let Some(menus) = &mut extension.menus {
+            *menus = ExtensionMenus::default();
+        }
+    });
+}
+
 /// 0 if an alarm is due now, or -1 if the extension has no alarm.
 ///
 /// # Safety
@@ -1060,6 +1085,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             storage: extension.storage.as_mut(),
             web_requests: extension.web_requests.as_mut(),
             alarms: extension.alarms.as_mut(),
+            menus: extension.menus.as_mut(),
             web_navigation: extension.web_navigation.as_mut(),
             registered_content_scripts: extension
                 .registered_content_scripts

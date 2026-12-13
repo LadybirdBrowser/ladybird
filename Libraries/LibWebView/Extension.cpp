@@ -363,6 +363,12 @@ void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_p
     m_background_page = move(background_page);
 }
 
+void Extension::background_page_will_restart()
+{
+    if (m_extension)
+        FFI::web_extensions_extension_background_page_will_restart(m_extension);
+}
+
 Optional<String> Extension::check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length)
 {
     Optional<String> error;

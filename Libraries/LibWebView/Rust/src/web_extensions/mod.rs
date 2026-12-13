@@ -19,6 +19,7 @@ pub mod ffi;
 mod ffi_test_stubs;
 pub mod installed;
 pub mod manifest;
+pub mod menus;
 pub mod messages;
 pub mod permission_text;
 pub mod permissions;

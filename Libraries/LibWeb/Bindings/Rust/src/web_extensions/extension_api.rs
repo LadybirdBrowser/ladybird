@@ -9,6 +9,7 @@
 
 use core::ffi::c_void;
 use core::ptr::NonNull;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use ak::Utf16String;
 use libjs_rust::api::{
@@ -154,6 +155,20 @@ fn set_handler(vm: &Vm, context: &CppCell) -> ThrowCompletionOr<Value> {
     // SAFETY: The function keeps the context alive, and the context keeps the callback from here on.
     unsafe { web_extensions_set_handler(context.as_ptr(), callback.as_ptr()) };
     Ok(Value::UNDEFINED)
+}
+
+// nextMenuItemId(): the ID of a menu item that a page made without one. The pages of an extension run in one process,
+// whose IDs are unique among those of the extension, as the Hub keeps one list of the items of each extension.
+// NB: The counter stops at its end rather than wrap around, so that no ID is given twice.
+fn next_menu_item_id(vm: &Vm, _context: &CppCell) -> ThrowCompletionOr<Value> {
+    static NEXT_MENU_ITEM_ID: AtomicU32 = AtomicU32::new(1);
+    match NEXT_MENU_ITEM_ID.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |id| id.checked_add(1)) {
+        Ok(id) => Ok(Value::from_f64(f64::from(id))),
+        Err(_) => vm.throw_completion_with_utf16_message(
+            ErrorKind::RangeError,
+            Utf16String::from_utf8("No menu item IDs are left"),
+        ),
+    }
 }
 
 // publicSuffix(query, hostname, options): the query is 0 for isKnownSuffix(), 1 for getKnownSuffix() and 2 for
@@ -356,7 +371,7 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
         arguments.push(Value::from_object(public_suffix.upcast::<Object>()));
         let views = NativeFunction::create(
             vm,
-            context,
+            context.clone(),
             views,
             4,
             &PropertyKey::from_utf8("views"),
@@ -365,6 +380,17 @@ pub unsafe extern "C" fn web_extensions_run_surface_script(
             None,
         );
         arguments.push(Value::from_object(views.upcast::<Object>()));
+        let next_menu_item_id = NativeFunction::create(
+            vm,
+            context,
+            next_menu_item_id,
+            0,
+            &PropertyKey::from_utf8("nextMenuItemId"),
+            Some(realm),
+            None,
+            None,
+        );
+        arguments.push(Value::from_object(next_menu_item_id.upcast::<Object>()));
         call(vm, function, Value::UNDEFINED, &arguments.values())
     });
     if let Err(throw) = result {
