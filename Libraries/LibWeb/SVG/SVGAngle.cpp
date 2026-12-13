@@ -6,7 +6,6 @@
 
 #include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/SVG/SVGAngle.h>
 
@@ -25,8 +24,8 @@ Optional<SVGAngle::Value> SVGAngle::parse(Utf16View input)
         return Value { static_cast<float>(number->as_number().number()), {} };
     // FIXME: Support math functions, which do not parse to a literal number or angle.
     if (auto angle = parse_css_type(parsing_params, input, CSS::ValueType::Angle); angle && angle->is_angle()) {
-        auto value = angle->as_angle().angle();
-        return Value { static_cast<float>(value.raw_value()), value.unit() };
+        auto const& value = angle->rust_style_value_data()->angle;
+        return Value { static_cast<float>(value.value), static_cast<CSS::AngleUnit>(value.unit) };
     }
     return {};
 }

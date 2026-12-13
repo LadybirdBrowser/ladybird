@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <AK/Array.h>
 #include <AK/Utf16FlyString.h>
 #include <LibGfx/Color.h>
 #include <LibWeb/CSS/StyleValues/RustStyleValueHandle.h>
@@ -37,7 +38,7 @@ public:
         LCH,
         OKLab,
         OKLCH,
-        sRGB, // This is used by ColorFunctionStyleValue for color(srgb ...).
+        sRGB, // This is used for color(srgb ...).
         sRGBLinear,
         ProPhotoRGB,
         Rec2020,
@@ -45,6 +46,8 @@ public:
         XYZD65,
         Alpha, // This is used for alpha(from ...), whose result is in the color space of its origin color.
     };
+    static ValueComparingNonnullRefPtr<ColorStyleValue const> create_from_components(ColorType, Array<double, 4> components, ColorSyntax = ColorSyntax::Modern, Optional<Utf16FlyString> name = {});
+
     Optional<ColorType> color_type() const
     {
         auto const& base = color_base();
@@ -63,9 +66,6 @@ protected:
         : StyleValue(Type::Color, value)
     {
     }
-
-    // Packs the optional color type for a color creator's ColorBase arguments.
-    static u8 color_type_byte(Optional<ColorType> color_type) { return color_type.has_value() ? static_cast<u8>(to_underlying(*color_type)) : 0; }
 };
 
 }

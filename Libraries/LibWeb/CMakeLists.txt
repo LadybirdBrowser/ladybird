@@ -106,9 +106,7 @@ set(SOURCES
     CSS/StyleSheetImport.cpp
     CSS/StyleSheetInvalidation.cpp
     CSS/StyleSheetState.cpp
-    CSS/StyleValues/AngleStyleValue.cpp
     CSS/StyleValues/CalculatedStyleValue.cpp
-    CSS/StyleValues/ColorFunctionStyleValue.cpp
     CSS/StyleValues/ColorStyleValue.cpp
     CSS/StyleValues/CursorStyleValue.cpp
     CSS/StyleValues/LengthStyleValue.cpp

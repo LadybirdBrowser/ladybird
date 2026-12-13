@@ -8,7 +8,6 @@
 #include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/Percentage.h>
 #include <LibWeb/CSS/Serialize.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
 
@@ -37,8 +36,10 @@ double Angle::to_degrees() const
 
 Angle Angle::from_style_value(NonnullRefPtr<StyleValue const> const& style_value, Optional<Angle> percentage_basis)
 {
-    if (style_value->is_angle())
-        return style_value->as_angle().angle();
+    if (style_value->is_angle()) {
+        auto const& angle = style_value->rust_style_value_data()->angle;
+        return Angle(angle.value, static_cast<AngleUnit>(angle.unit));
+    }
 
     if (style_value->is_calculated()) {
         CalculationResolutionContext::PercentageBasis resolved_percentage_basis;

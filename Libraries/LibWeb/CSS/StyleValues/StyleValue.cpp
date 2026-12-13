@@ -11,20 +11,18 @@
 #include <AK/Utf16StringBuilder.h>
 #include <LibGfx/Font/Font.h>
 #include <LibGfx/Font/FontStyleMapping.h>
+#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/StyleComputeFFI.h>
 #include <LibWeb/CSS/StyleComputer.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CalculatedStyleValue.h>
-#include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
 #include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/CursorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/KeywordStyleValue.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/CSS/StyleValues/PercentageStyleValue.h>
-#include <LibWeb/CSS/StyleValues/StringStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValueList.h>
 #include <LibWeb/CSS/StyleValues/URLStyleValue.h>
@@ -91,7 +89,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Calculated:
         return adopt_ref(*new (nothrow) CalculatedStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::ColorFunction:
-        return adopt_ref(*new (nothrow) ColorFunctionStyleValue(data));
+        return adopt_ref(*new (nothrow) ColorStyleValue(data));
     case StyleValueFFI::StyleValueData::Tag::ColorInterpolationMethod:
         return adopt_ref(*new (nothrow) StyleValue(Type::ColorInterpolationMethod, data));
     case StyleValueFFI::StyleValueData::Tag::ColorMix:
@@ -142,7 +140,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::LinearGradient:
         return adopt_ref(*new (nothrow) StyleValue(Type::LinearGradient, data));
     case StyleValueFFI::StyleValueData::Tag::Angle:
-        return adopt_ref(*new (nothrow) AngleStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::Angle, data));
     case StyleValueFFI::StyleValueData::Tag::Flex:
         return adopt_ref(*new (nothrow) StyleValue(Type::Flex, data));
     case StyleValueFFI::StyleValueData::Tag::Filter:
@@ -206,7 +204,7 @@ ValueComparingNonnullRefPtr<StyleValue const> StyleValue::adopt_rust_style_value
     case StyleValueFFI::StyleValueData::Tag::Shorthand:
         return adopt_ref(*new (nothrow) StyleValue(Type::Shorthand, data));
     case StyleValueFFI::StyleValueData::Tag::String:
-        return adopt_ref(*new (nothrow) StringStyleValue(data));
+        return adopt_ref(*new (nothrow) StyleValue(Type::String, data));
     case StyleValueFFI::StyleValueData::Tag::Superellipse:
         return adopt_ref(*new (nothrow) StyleValue(Type::Superellipse, data));
     case StyleValueFFI::StyleValueData::Tag::TextIndent:
@@ -425,7 +423,7 @@ double number_from_style_value(NonnullRefPtr<StyleValue const> const& style_valu
 Utf16FlyString string_from_style_value(NonnullRefPtr<StyleValue const> const& style_value)
 {
     if (style_value->is_string())
-        return style_value->as_string().string_value();
+        return css_string_from_rust(&style_value->rust_style_value_data()->string.string);
 
     if (style_value->is_custom_ident())
         return css_string_from_rust(&style_value->rust_style_value_data()->custom_ident.custom_ident);

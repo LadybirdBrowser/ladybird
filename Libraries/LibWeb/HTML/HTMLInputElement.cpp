@@ -34,7 +34,7 @@
 #include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/Sizing.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
-#include <LibWeb/CSS/StyleValues/ColorFunctionStyleValue.h>
+#include <LibWeb/CSS/StyleValues/ColorStyleValue.h>
 #include <LibWeb/CSS/StyleValues/NumberStyleValue.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/ElementFactory.h>
@@ -1972,12 +1972,7 @@ Utf16String HTMLInputElement::serialize_a_color_well_control_color(CSS::StyleVal
     if (html_compatible)
         return Utf16String::formatted("#{:02x}{:02x}{:02x}", static_cast<u8>(components[0]), static_cast<u8>(components[1]), static_cast<u8>(components[2]));
 
-    auto serialized_color = CSS::ColorFunctionStyleValue::create(
-        color_type,
-        CSS::NumberStyleValue::create(components[0]),
-        CSS::NumberStyleValue::create(components[1]),
-        CSS::NumberStyleValue::create(components[2]),
-        CSS::NumberStyleValue::create(components[3]));
+    auto serialized_color = CSS::ColorStyleValue::create_from_components(color_type, { components[0], components[1], components[2], components[3] });
     return serialized_color->to_utf16_string(CSS::SerializationMode::Normal);
 }
 

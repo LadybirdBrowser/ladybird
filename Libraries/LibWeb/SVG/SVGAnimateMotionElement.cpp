@@ -5,7 +5,7 @@
  */
 
 #include <AK/CharacterTypes.h>
-#include <LibWeb/CSS/StyleValues/AngleStyleValue.h>
+#include <LibWeb/CSS/Angle.h>
 #include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/CSS/StyleValues/StyleValue.h>
 #include <LibWeb/CSS/TransformFunctions.h>
@@ -151,7 +151,7 @@ public:
             degrees -= 360 * AK::round((degrees - *m_previous_degrees) / 360);
         m_previous_degrees = degrees;
         return transformation(CSS::PropertyID::Rotate, CSS::TransformFunction::Rotate,
-            { CSS::AngleStyleValue::create(CSS::Angle::make_degrees(degrees)) });
+            { CSS::StyleValue::adopt_rust_style_value_data(CSS::StyleValueFFI::rust_style_value_create_angle(degrees, to_underlying(CSS::AngleUnit::Deg))) });
     }
 
 private:
