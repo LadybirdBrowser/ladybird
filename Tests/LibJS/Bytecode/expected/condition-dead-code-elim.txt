@@ -33,34 +33,28 @@ block0:
   [  aa] End value:reg5
 
 
-ternary_true$dcde1744 condition-dead-code-elim.js:9:5
+ternary_true$6dbb5299 condition-dead-code-elim.js:9:5
   Registers: 7
-  Blocks:    2
+  Blocks:    1
   Constants:
     [0] = Int32(1)
 
 block0:
   [   0] Enter
   [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Jump target:block1
-
-block1:
-  [   9] Return value:reg5
+  [   4] Return value:reg5
 
 
-ternary_truthy$3c19f7b1 condition-dead-code-elim.js:12:5
+ternary_truthy$ae00ad6c condition-dead-code-elim.js:12:5
   Registers: 7
-  Blocks:    2
+  Blocks:    1
   Constants:
     [0] = Int32(1)
 
 block0:
   [   0] Enter
   [   1] Mov dst:reg5, src:Int32(1)
-  [   4] Jump target:block1
-
-block1:
-  [   9] Return value:reg5
+  [   4] Return value:reg5
 
 
 ternary_false$31ab0bcc condition-dead-code-elim.js:15:5
@@ -143,37 +137,9 @@ block0:
   [  10] End value:Undefined
 
 
-if_truthy$98195836 condition-dead-code-elim.js:66:9
+if_truthy$dff9c417 condition-dead-code-elim.js:66:9
   Registers: 6
-  Blocks:    4
-  Constants:
-    [0] = Undefined
-
-block0:
-  [   0] Enter
-  [   1] GetGlobal value_feedback:0, dst:reg5, `alive`
-  [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [  10] Jump target:block1
-
-block1:
-  [  15] GetGlobal value_feedback:1, dst:reg5, `alive`
-  [  1d] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
-  [  24] Jump target:block2
-
-block2:
-  [  29] GetGlobal value_feedback:2, dst:reg5, `alive`
-  [  31] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
-  [  38] Jump target:block3
-
-block3:
-  [  3d] GetGlobal value_feedback:3, dst:reg5, `alive`
-  [  45] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
-  [  4c] End value:Undefined
-
-
-if_exhausted$dbfc994c condition-dead-code-elim.js:85:14
-  Registers: 6
-  Blocks:    2
+  Blocks:    1
   Constants:
     [0] = Undefined
 
@@ -183,12 +149,28 @@ block0:
   [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
   [  10] GetGlobal value_feedback:1, dst:reg5, `alive`
   [  18] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
-  [  1f] Jump target:block1
+  [  1f] GetGlobal value_feedback:2, dst:reg5, `alive`
+  [  27] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
+  [  2e] GetGlobal value_feedback:3, dst:reg5, `alive`
+  [  36] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
+  [  3d] End value:Undefined
 
-block1:
-  [  24] GetGlobal value_feedback:2, dst:reg5, `alive`
-  [  2c] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
-  [  33] End value:Undefined
+
+if_exhausted$eb77dc19 condition-dead-code-elim.js:85:14
+  Registers: 6
+  Blocks:    1
+  Constants:
+    [0] = Undefined
+
+block0:
+  [   0] Enter
+  [   1] GetGlobal value_feedback:0, dst:reg5, `alive`
+  [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  10] GetGlobal value_feedback:1, dst:reg5, `alive`
+  [  18] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
+  [  1f] GetGlobal value_feedback:2, dst:reg5, `alive`
+  [  27] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
+  [  2e] End value:Undefined
 
 
 for_false$72c6a729 condition-dead-code-elim.js:109:9

@@ -3018,6 +3018,14 @@ impl Generator<'_> {
 
     // --- Branches inside expressions ---
 
+    /// Branch labels only have forward jumps. If a constant test left one unused, binding
+    /// it would prevent folding a jump across the discarded arm, including any nested branches.
+    fn bind_branch_label(&mut self, label: Label) {
+        if self.context.stream.label_is_referenced[label.0 as usize] {
+            self.bind_label(label);
+        }
+    }
+
     /// When a test ends in `&&` or `||`, its left operand already branched. Send that
     /// branch directly to its arm and test only the right operand here.
     fn branch_on_test(&mut self, logical: Option<LogicalOp>, expression: bool) -> (Label, u32) {
@@ -3038,7 +3046,7 @@ impl Generator<'_> {
         };
         self.jump_unless(test, else_label);
         if let Some(then_label) = then_label {
-            self.bind_label(then_label);
+            self.bind_branch_label(then_label);
         }
         (else_label, first_temporary)
     }
@@ -3064,7 +3072,7 @@ impl Generator<'_> {
         let else_label = core::mem::replace(pending, end_label);
         self.finish_branch_value(dst);
         self.jump(end_label);
-        self.bind_label(else_label);
+        self.bind_branch_label(else_label);
     }
 
     /// The value on top of the stack is the left side of `&&`, `||` or `??`.
@@ -3128,7 +3136,7 @@ impl Generator<'_> {
     pub(super) fn end_branch_expression(&mut self) {
         let (dst, end_label, first_temporary) = self.pop_branch_expression();
         self.finish_branch_value(dst);
-        self.bind_label(end_label);
+        self.bind_branch_label(end_label);
         self.push_value(dst, first_temporary);
     }
 
@@ -3936,14 +3944,14 @@ impl Generator<'_> {
         };
         let else_label = core::mem::replace(pending, end);
         self.jump(end);
-        self.bind_label(else_label);
+        self.bind_branch_label(else_label);
     }
 
     pub(super) fn if_end(&mut self) {
         let Some(Control::If { pending }) = self.context.stream.controls.pop() else {
             unreachable!("an if statement is what is going on")
         };
-        self.bind_label(pending);
+        self.bind_branch_label(pending);
     }
 
     pub(super) fn while_head(&mut self) {
