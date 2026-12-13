@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    div:is([data-size="long" i], .selected, #chosen) { order: 1 }
+    div:not([data-size="long" i], .selected, #chosen) { order: 2 }
+    div:where(.parent > [data-size="long" i], #chosen) > span { order: 3 }
+    span:nth-child(2 of :is(.visible, [data-count="yes"])) { order: 4 }
+</style>
+<section class="parent">
+    <div><span class="visible"></span><span data-count="yes"></span></div>
+</section>
+<script>
+    test(() => {
+        const div = document.querySelector("div");
+        const [first, second] = div.children;
+        const report = () => println([div, first, second].map(element => getComputedStyle(element).order).join(" "));
+
+        report();
+        div.dataset.size = "LONG";
+        report();
+        first.removeAttribute("class");
+        report();
+        div.className = "selected";
+        div.dataset.size = "short";
+        report();
+        div.className = "";
+        div.id = "chosen";
+        report();
+        div.removeAttribute("id");
+        report();
+    });
+</script>

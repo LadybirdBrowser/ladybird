@@ -413,8 +413,19 @@ impl<S: SelectorSubject> SelectorEvaluator<S> {
             ..context
         };
         for selector in list {
-            // A pseudo-element is not an element, which a logical pseudo-class's argument describes.
-            if !targets_a_pseudo_element(&selector.first_compound())
+            // Unlike top-level rules, the alternatives of a logical pseudo-class have not passed
+            // through the rule buckets. Reject missing keys before reading each compound.
+            if selector.describes_its_subject() {
+                if S::FILTERS_BY_REQUIRED_DISPATCH_BLOOM {
+                    let required = required_dispatch_bloom(selector, context);
+                    if required != 0 && !self.subject.may_match_required(required, node) {
+                        continue;
+                    }
+                }
+                if self.matches_from(selector, None, node, context)? {
+                    return Ok(true);
+                }
+            } else if !targets_a_pseudo_element(&selector.first_compound())
                 && self.matches_selector(selector, node, context)?
             {
                 return Ok(true);
