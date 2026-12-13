@@ -13,7 +13,7 @@ use libgc_api::Trace;
 use libjs_abi::{Builtin, PutKind};
 
 use crate::bytecode::executable::PropertyLookupCache;
-use crate::bytecode::property_access::{Strict, put_by_property_key};
+use crate::bytecode::property_access::{Strict, get_with_property_lookup_cache, put_by_property_key};
 use crate::embedding::abi_types::JSRealm;
 use crate::gc::class::{Class, Extends, GcCell, cast_ref, class_at, define_cell};
 use crate::gc::defer_gc::DeferGc;
@@ -940,7 +940,8 @@ impl Object {
         cache: &PropertyLookupCache,
     ) -> ThrowCompletionOr<Value> {
         // 1. Return ? O.[[Get]](P, O).
-        Value::from_object(self.as_gc()).get_with_cache(vm, property_key, cache)
+        let object = self.as_gc();
+        get_with_property_lookup_cache(vm, object, property_key, Value::from_object(object), cache, 0)
     }
 
     // NOTE: 7.3.3 GetV ( V, P ) is implemented as Value::get().

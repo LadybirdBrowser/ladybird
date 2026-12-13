@@ -1021,7 +1021,7 @@ impl Value {
         Self::finish_get_method(vm, function)
     }
 
-    fn finish_get_method(vm: &Vm, function: Value) -> ThrowCompletionOr<Option<Gc<FunctionObject>>> {
+    pub(super) fn finish_get_method(vm: &Vm, function: Value) -> ThrowCompletionOr<Option<Gc<FunctionObject>>> {
         // 2. If func is either undefined or null, return undefined.
         if function.is_nullish() {
             return Ok(None);
