@@ -1911,15 +1911,14 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
-    fn check_local_is_initialized(&mut self, ident: &Identifier, local: Operand) {
-        if ident.local_type == Some(LocalType::Argument) {
-            if self.checks_parameters() && !self.is_argument_initialized(ident.local_index) {
+    fn check_local_is_initialized(&mut self, local: Operand) {
+        if local.is_argument() {
+            if self.checks_parameters() && !self.is_argument_initialized(local.index()) {
                 let empty = self.context.constants.add_empty();
                 self.emit_mov(local, empty);
                 self.put(op::ThrowIfTDZ { src: local });
             }
-        } else if self.local_has_temporal_dead_zone(ident.local_index) && !self.is_local_initialized(ident.local_index)
-        {
+        } else if self.local_has_temporal_dead_zone(local.index()) && !self.is_local_initialized(local.index()) {
             // NB: The initializer of a local sees it in its dead zone, whatever the iteration before left in there.
             let is_being_initialized = self
                 .context
@@ -1941,7 +1940,7 @@ impl Generator<'_> {
         let first_temporary = self.next_temporary();
         if ident.is_local() {
             let local = self.local_operand(&ident);
-            self.check_local_is_initialized(&ident, local);
+            self.check_local_is_initialized(local);
             self.push_value(local, first_temporary);
             return;
         }
@@ -1997,7 +1996,7 @@ impl Generator<'_> {
         let dst = self.temporary();
         if ident.is_local() {
             let local = self.local_operand(&ident);
-            self.check_local_is_initialized(&ident, local);
+            self.check_local_is_initialized(local);
             self.put_with_destination(op::Typeof { dst, src: local }, dst);
         } else {
             self.current_source_offset = position;
@@ -3342,11 +3341,9 @@ impl Generator<'_> {
         self.move_value_to(local, value);
     }
 
-    /// Whether the local being written has to be checked for being initialized.
-    pub(super) fn check_target_is_initialized(&mut self, ident: &Identifier) {
-        if ident.is_local() {
-            let local = self.local_operand(ident);
-            self.check_local_is_initialized(ident, local);
+    pub(super) fn check_target_is_initialized(&mut self, target: Val) {
+        if target.kind == ValKind::LocalTarget {
+            self.check_local_is_initialized(target.a);
         }
     }
 
@@ -3361,12 +3358,10 @@ impl Generator<'_> {
     }
 
     /// `target = value`, for the two on top of the stack.
-    pub(super) fn assign(&mut self, target_ident: Option<Identifier>) {
+    pub(super) fn assign(&mut self) {
         let (value, _) = self.pop_operand();
         let target = self.pop_value();
-        if let Some(ident) = target_ident {
-            self.check_target_is_initialized(&ident);
-        }
+        self.check_target_is_initialized(target);
         self.store_to_target(target, value, false);
         let result = if target.kind == ValKind::LocalTarget && !target.is_const {
             target.a
@@ -3383,14 +3378,12 @@ impl Generator<'_> {
     }
 
     /// Reads what is on top of the stack for a compound assignment or an update, keeping the target on the stack.
-    pub(super) fn read_target(&mut self, target_ident: Option<Identifier>) {
+    pub(super) fn read_target(&mut self) {
         let target = *self.context.stream.values.last().expect("a target was evaluated");
         let first_temporary = self.next_temporary();
         match target.kind {
             ValKind::LocalTarget => {
-                if let Some(ident) = target_ident {
-                    self.check_target_is_initialized(&ident);
-                }
+                self.check_local_is_initialized(target.a);
                 // NB: Whatever the right side does to the local, the old value is what counts.
                 self.push_value(target.a, first_temporary);
             }
@@ -4181,14 +4174,6 @@ impl Generator<'_> {
     /// Whether the value on top of the stack is something to write to.
     pub(super) fn is_top_value_target(&self) -> bool {
         self.context.stream.values.last().is_some_and(Val::is_target)
-    }
-
-    /// `target = value`, for the two on top of the stack, with what the names mean known to the core.
-    pub(super) fn assign_to_binding(&mut self) {
-        let values = &self.context.stream.values;
-        let target = values[values.len() - 2];
-        let ident = (target.kind == ValKind::LocalTarget).then(|| self.identifier_of(Name(target.name)));
-        self.assign(ident);
     }
 
     #[inline(always)]
