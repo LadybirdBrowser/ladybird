@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    @keyframes grow {
+        from { width: 0px; }
+        to { width: 100px; }
+    }
+    #scroller { height: 100px; overflow: auto; }
+    #content { height: 500px; padding-top: 100px; }
+    #bar, #subject { animation: grow linear both; }
+    #bar { animation-timeline: scroll(); }
+    #subject { height: 100px; animation-timeline: view(); }
+</style>
+<div id="scroller">
+    <div id="content">
+        <div id="bar"></div>
+        <div id="subject"></div>
+    </div>
+</div>
+<script>
+    const results = [];
+
+    async function settle() {
+        await animationFrame();
+        await animationFrame();
+    }
+
+    async function checkIdle() {
+        for (let i = 0; i < 5; ++i) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+            internals.beginRenderingTrace();
+            await animationFrame();
+            if (!internals.takeRenderingTrace().includes("request while rendering")) {
+                results.push("idle");
+                return;
+            }
+        }
+        results.push("continuously requesting frames");
+    }
+
+    promiseTest(async () => {
+        await settle();
+        await checkIdle();
+        scroller.scrollTop = 100;
+        await settle();
+        results.push("after scrolling: " + bar.offsetWidth + ", " + subject.offsetWidth);
+        await checkIdle();
+
+        content.style.height = "400px";
+        await settle();
+        results.push("after resizing: " + bar.offsetWidth);
+        const animation = bar.getAnimations()[0];
+        animation.pause();
+        await animation.ready;
+        scroller.scrollTop = 200;
+        await settle();
+        results.push("while paused: " + bar.offsetWidth);
+        animation.play();
+        await animation.ready;
+        await settle();
+        results.push("after resuming: " + bar.offsetWidth);
+        await checkIdle();
+        for (const result of results)
+            println(result);
+    });
+</script>

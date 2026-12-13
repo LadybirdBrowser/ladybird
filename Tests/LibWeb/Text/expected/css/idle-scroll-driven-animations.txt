@@ -1,0 +1,7 @@
+idle
+after scrolling: 20, 50
+idle
+after resizing: 25
+while paused: 25
+after resuming: 50
+idle
