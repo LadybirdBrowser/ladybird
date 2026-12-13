@@ -171,9 +171,7 @@ static WebIDL::ExceptionOr<void> load_html_document(GC::Ref<DOM::Document> docum
     else {
         document->set_navigation_parser_is_pending(true);
         auto container_document = navigation_params.navigable ? navigation_params.navigable->container_document() : nullptr;
-        auto parser = HTML::IncrementalDocumentParser::create(document, *navigation_params.response, container_document);
-        parser->set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
-        parser->start();
+        HTML::IncrementalDocumentParser::start(document, *navigation_params.response, container_document);
     }
 
     // 4. Return document.

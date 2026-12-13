@@ -209,6 +209,8 @@ RENDER_STATE_ALLOWED = {
     f"{RENDER_STATE_CRATE}/src/html/bitmap_image.rs:IMAGES": "the raster images whose frames the main thread keeps, which only the main thread, whose cells own them and whose timer and draws reach them, reads and writes",
     f"{RENDER_STATE_CRATE}/src/html/parser.rs:PARSER_ALLOCATOR": "the allocator of HTML parsers, which only the main thread, which makes every parser, makes and reads, as its token proves",
     f"{RENDER_STATE_CRATE}/src/html/parser.rs:PARSER_TYPE_INFO": "the immutable type info LibGC allocates and dispatches every HTML parser with",
+    f"{RENDER_STATE_CRATE}/src/incremental_document_parser.rs:ALLOCATOR": "the allocator of incremental document parsers, which only the main thread, which makes every parser, makes and reads, as its token proves",
+    f"{RENDER_STATE_CRATE}/src/incremental_document_parser.rs:TYPE_INFO": "the immutable type info LibGC allocates and dispatches every incremental document parser with",
     f"{RENDER_STATE_CRATE}/src/html/title.rs:TITLE_TEXT_REPLACEMENT": "the title element whose text the text attribute's setter is replacing, which only the main thread, which owns the DOM, reads and writes, as its token proves",
     f"{RENDER_STATE_CRATE}/src/dom/node_directory.rs:DIRECTORY": "the node directory, which only the main thread, which owns the DOM, reads and writes, as its token proves",
     f"{RENDER_STATE_CRATE}/src/dom/tree_version.rs:LAST_STAMP": "the last stamp of the DOM's tree versions, which only the main thread, which owns the DOM, reads and writes, as its token proves; the unit tests keep one per thread",
@@ -300,7 +302,7 @@ STATE = re.compile(r"^\s*(?:pub(?:\([^)]*\))?\s+)?static\s+(mut\s+)?([A-Z_][A-Z0
 
 # A `static` whose type has none of these, and that is not `static mut`, cannot be written, so it is
 # constant data, not state. A `thread_local!` value is only writable through one of these too.
-INTERIOR_MUTABILITY = re.compile(r"Cell|Atomic|Mutex|RwLock|Once|Lazy|Condvar")
+INTERIOR_MUTABILITY = re.compile(r"Cell|Atomic|Mutex|RwLock|Once|Lazy|Condvar|MainThreadAllocator")
 
 # A comment, or a string, byte string or character literal.
 COMMENT_OR_LITERAL = re.compile(
