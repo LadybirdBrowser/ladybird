@@ -1,0 +1,27 @@
+input rtl: 3 1
+input auto: 3 1
+input ltr: 3 1
+Latin in RTL: 1
+Arabic in Latin: 7
+extend RTL: 3
+combining mark: 2
+textarea rtl: 3 1
+textarea auto: 3 1
+textarea ltr: 3 1
+Latin in RTL: 1
+Arabic in Latin: 7
+extend RTL: 3
+combining mark: 2
+div rtl: 3 1
+div auto: 3 1
+div ltr: 3 1
+Latin in RTL: 1
+Arabic in Latin: 7
+extend RTL: 3
+combining mark: 2
+Right sweep: 1, 2, 3, 4, 8, 7, 6, 5, 9, 10, 11, 12, 13, 13, 13
+Left sweep: 12, 11, 10, 9, 5, 6, 7, 8, 4, 3, 2, 1, 0, 0, 0
+Right sweep: 1, 2, 3, 4, 8, 7, 6, 5, 9, 9, 9
+Left sweep: 5, 6, 7, 8, 4, 3, 2, 1, 0, 0, 0
+Left sweep: 8, 7, 6, 5, 1, 2, 3, 4, 0, 0, 0
+Right sweep: 4, 3, 2, 1, 5, 6, 7, 8, 9, 9, 9

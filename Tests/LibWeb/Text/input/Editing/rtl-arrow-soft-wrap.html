@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+    div { font: 24px/2 monospace; word-break: break-all; }
+</style>
+<div contenteditable>&#1488;&#1489;&#1490;&#1491;</div>
+<script src="../include.js"></script>
+<script>
+    function run(log) {
+        const host = document.querySelector("div");
+        const text = host.firstChild;
+        const selection = getSelection();
+        function rect(start, end) {
+            const range = document.createRange();
+            range.setStart(text, start);
+            range.setEnd(text, end);
+            return range.getClientRects()[0];
+        }
+
+        host.style.width = Math.ceil(Math.max(rect(0, 2).width, rect(2, 4).width)) + 1 + "px";
+        for (const dir of ["ltr", "rtl"]) {
+            host.dir = dir;
+            host.focus();
+            const tops = [0, 1, 2, 3].map(i => rect(i, i + 1).top);
+            const lines = [...new Set(tops)];
+            log(`${dir} character lines: ${tops.map(y => lines.indexOf(y) + 1).join(" ")}`);
+            function stop() {
+                const offset = selection.focusOffset;
+                if (!globalThis.internals?.currentCaretRect)
+                    return offset;
+                const line = internals.currentCaretRect().top < (tops[1] + tops[2]) / 2 ? 1 : 2;
+                return `${offset}@${line}`;
+            }
+
+            function walk(key, start, keyboard) {
+                selection.collapse(text, start);
+                const stops = [stop()];
+                for (let i = 0; i < 6; ++i) {
+                    if (keyboard)
+                        internals.sendKey(host, key);
+                    else
+                        selection.modify("move", key.toLowerCase(), "character");
+                    stops.push(stop());
+                }
+                return stops.join(" ");
+            }
+
+            for (const start of [0, text.length]) {
+                for (const key of ["Right", "Left"]) {
+                    const modified = walk(key, start, false);
+                    const stops = globalThis.internals?.sendKey ? walk(key, start, true) : modified;
+                    log(`${dir} ${key} from ${start}: ${stops}`);
+                    if (stops !== modified)
+                        log(`modify: ${modified}`);
+                }
+            }
+        }
+        window.engineCompareDone = true;
+    }
+
+    if (typeof test === "function")
+        test(() => run(println));
+    else
+        run(console.log);
+</script>

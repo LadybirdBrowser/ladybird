@@ -1,0 +1,10 @@
+ltr character lines: 1 1 2 2
+ltr Right from 0: 0@1 0@1 0@1 0@1 0@1 0@1 0@1
+ltr Left from 0: 0@1 1@1 2@1 2@2 3@2 4@2 4@2
+ltr Right from 4: 4@2 3@2 2@2 2@1 1@1 0@1 0@1
+ltr Left from 4: 4@2 4@2 4@2 4@2 4@2 4@2 4@2
+rtl character lines: 1 1 2 2
+rtl Right from 0: 0@1 0@1 0@1 0@1 0@1 0@1 0@1
+rtl Left from 0: 0@1 1@1 2@1 2@2 3@2 4@2 4@2
+rtl Right from 4: 4@2 3@2 2@2 2@1 1@1 0@1 0@1
+rtl Left from 4: 4@2 4@2 4@2 4@2 4@2 4@2 4@2

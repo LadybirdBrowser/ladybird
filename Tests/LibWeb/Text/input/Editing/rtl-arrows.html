@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<input>
+<textarea></textarea>
+<div contenteditable><span></span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const element of document.querySelectorAll("input, textarea, [contenteditable]")) {
+            function move(value, dir, offset, key, shift = false) {
+                element.dir = dir;
+                element.focus();
+                if (element.isContentEditable) {
+                    element.firstChild.textContent = value;
+                    getSelection().collapse(element.firstChild.firstChild, offset);
+                } else {
+                    element.value = value;
+                    element.setSelectionRange(offset, offset);
+                }
+                internals.sendKey(element, key, shift ? internals.MOD_SHIFT : 0);
+                if (element.isContentEditable)
+                    return getSelection().focusOffset;
+                return element.selectionDirection === "backward" ? element.selectionStart : element.selectionEnd;
+            }
+            for (const dir of ["rtl", "auto", "ltr"]) {
+                const left = move("مرحبا", dir, 2, "Left");
+                const right = move("مرحبا", dir, 2, "Right");
+                println(`${element.localName} ${dir}: ${left} ${right}`);
+            }
+            println("Latin in RTL: " + move("hello", "rtl", 2, "Left"));
+            println("Arabic in Latin: " + move("abc مرحبا xyz", "ltr", 6, "Left"));
+            println("extend RTL: " + move("مرحبا", "rtl", 2, "Left", true));
+            println("combining mark: " + move("مَر", "rtl", 0, "Left"));
+        }
+
+        const input = document.querySelector("input");
+        input.dir = "ltr";
+        input.focus();
+        for (const [value, keys] of [
+            ["abc مرحبا xyz", ["Right", "Left"]],
+            ["abc مرحبا", ["Right", "Left"]],
+            ["مرحبا abc", ["Left", "Right"]],
+        ]) {
+            input.value = value;
+            const initial = keys[0] === "Right" ? 0 : value.length;
+            input.setSelectionRange(initial, initial);
+            for (const key of keys) {
+                const positions = [];
+                for (let step = 0; step < value.length + 2; ++step) {
+                    internals.sendKey(input, key);
+                    positions.push(input.selectionStart);
+                }
+                println(key + " sweep: " + positions.join(", "));
+            }
+        }
+    });
+</script>

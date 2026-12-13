@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable>&#1488;&#1489;&#1490;&#1491;</div>
+<div contenteditable><span>&#1488;&#1489;</span><span>&#1490;&#1491;</span></div>
+<div contenteditable><span>&#1488;&#1489;&#1490;</span><b>&#1491;</b></div>
+<div contenteditable>ab <span>&#1488;&#1489;</span><b>&#1490;&#1491;</b> cd</div>
+<script src="../include.js"></script>
+<script>
+    function run(log) {
+        const selection = getSelection();
+        function walk(host, key, end, keyboard) {
+            const edge = end ? host.lastChild : host.firstChild;
+            const text = edge.firstChild ?? edge;
+            selection.collapse(text, end ? text.length : 0);
+            const range = document.createRange();
+            range.setStart(host, 0);
+            const length = host.textContent.length;
+            const stops = [end ? length : 0];
+            for (let i = 0; i < length + 2; ++i) {
+                if (keyboard)
+                    internals.sendKey(host, key);
+                else
+                    selection.modify("move", key.toLowerCase(), "character");
+                range.setEnd(selection.focusNode, selection.focusOffset);
+                stops.push(range.toString().length);
+            }
+            return stops.join(" ");
+        }
+
+        const [whole, halves, styled, mixed] = document.querySelectorAll("div");
+        function check(host, name, dir) {
+            host.dir = dir;
+            host.focus();
+            for (const end of [false, true]) {
+                for (const key of ["Right", "Left"]) {
+                    const label = `${dir} ${name} ${key} from ${end ? "end" : "start"}`;
+                    const keyboard = !!globalThis.internals?.sendKey;
+                    const stops = walk(host, key, end, keyboard);
+                    log(`${label}: ${stops}`);
+                    if (keyboard && host !== mixed) {
+                        const modified = walk(host, key, end, false);
+                        if (stops !== modified)
+                            log(`modify: ${modified}`);
+                    }
+                }
+            }
+        }
+
+        for (const dir of ["ltr", "rtl"]) {
+            check(whole, "whole", dir);
+            check(halves, "2+2", dir);
+            check(styled, "3+1", dir);
+        }
+        check(mixed, "mixed", "ltr");
+        window.engineCompareDone = true;
+    }
+
+    if (typeof test === "function")
+        test(() => run(println));
+    else
+        run(console.log);
+</script>

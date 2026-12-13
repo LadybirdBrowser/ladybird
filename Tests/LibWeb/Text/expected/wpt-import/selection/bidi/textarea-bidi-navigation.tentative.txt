@@ -1,0 +1,12 @@
+Harness status: OK
+
+Found 7 tests
+
+7 Pass
+Pass	Wait for document load
+Pass	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): Shift+word grows and shrinks back
+Pass	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): word ArrowRight sweep
+Pass	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): plain ArrowRight sweep
+Pass	textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): Shift+ArrowRight round-trip
+Pass	textarea dir=rtl unicode-bidi:plaintext blank line: plain ArrowLeft sweep
+Pass	textarea dir=rtl unicode-bidi:plaintext digit-only line: plain ArrowLeft sweep

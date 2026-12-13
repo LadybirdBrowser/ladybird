@@ -63,7 +63,8 @@ use crate::html::text_control::{self, SELECTION_DIRECTION_NONE, SelectionSource,
 use crate::html::text_control_editing;
 use crate::html::title::body_element;
 use crate::selection::caret_navigation::{
-    SelectionAlteration, SelectionDirection, SelectionGranularity, grapheme_boundary,
+    CharacterArrowStep, SelectionAlteration, SelectionDirection, SelectionGranularity, character_arrow_step,
+    grapheme_boundary, selection_runs_opposite,
 };
 use crate::selection::core::{BoundaryPoint, get_selection};
 use crate::selection::modifier::{collapsed_deletion_target, modify, move_editing_host_cursor, select_all};
@@ -1011,6 +1012,36 @@ impl InputEventsTarget {
             InputData::none(),
             0,
         );
+    }
+
+    fn character_arrow_step(
+        self,
+        main_thread: &mut MainThread<'_>,
+        rtl: bool,
+        forward: bool,
+    ) -> Option<CharacterArrowStep> {
+        let (start, end, affinity) = if self.is_text_control() {
+            let core = text_control_core(&self.node);
+            let text = text_control::text_node(&self.node)?;
+            (
+                (text, core.selection_start()),
+                (text, core.selection_end()),
+                core.selection_end_affinity.get(),
+            )
+        } else {
+            let selection = get_selection(self.node)?;
+            let (start, end) = selection.points(main_thread)?;
+            if start == end && !is_editable_or_editing_host(main_thread, start.0) {
+                return None;
+            }
+            (start, end, selection.focus_affinity())
+        };
+        if start != end {
+            return selection_runs_opposite(main_thread, start, end, rtl, self.is_text_control())
+                .then_some(CharacterArrowStep::Reverse);
+        }
+        let downstream = affinity == text_control::TEXT_AFFINITY_DOWNSTREAM;
+        character_arrow_step(main_thread, (start.0, start.1 as usize, downstream), rtl, forward)
     }
 
     fn move_cursor(self, main_thread: &mut MainThread<'_>, movement: InputEventsTargetMovement, collapse: bool) {
@@ -2817,13 +2848,35 @@ impl KeyInput<'_, '_> {
         let modifiers = *modifiers;
 
         if is_key(key, KeyCode::Key_Left) || is_key(key, KeyCode::Key_Right) {
-            let movement = match (modifiers & MOD_PLATFORM_WORD_JUMP == 0, is_key(key, KeyCode::Key_Left)) {
-                (true, true) => Movement::PreviousCharacter,
-                (true, false) => Movement::NextCharacter,
-                (false, true) => Movement::PreviousWord,
-                (false, false) => Movement::NextWord,
+            let left = is_key(key, KeyCode::Key_Left);
+            let by_word = modifiers & MOD_PLATFORM_WORD_JUMP != 0;
+            let collapse = collapse_unless_shift(modifiers);
+            let rtl = focused_area.is_some_and(|element| {
+                hooks::resolved_keyword(self.main_thread, element, property_id::DIRECTION) == Some(keyword::RTL)
+            });
+            let mut forward = left == rtl;
+            if collapse
+                && !by_word
+                && let Some(step) = target.character_arrow_step(self.main_thread, rtl, forward)
+            {
+                match step {
+                    CharacterArrowStep::Reverse => forward = !forward,
+                    CharacterArrowStep::Position(node, offset) => {
+                        target.set_selection_anchor(self.main_thread, node, offset, forward);
+                        if !target.is_text_control() {
+                            hooks::selection_moved_by_user(self.main_thread, document, false);
+                        }
+                        return EventResult::Handled;
+                    }
+                }
+            }
+            let movement = match (by_word, forward) {
+                (false, false) => Movement::PreviousCharacter,
+                (false, true) => Movement::NextCharacter,
+                (true, false) => Movement::PreviousWord,
+                (true, true) => Movement::NextWord,
             };
-            target.move_cursor(self.main_thread, movement, collapse_unless_shift(modifiers));
+            target.move_cursor(self.main_thread, movement, collapse);
             return EventResult::Handled;
         }
 

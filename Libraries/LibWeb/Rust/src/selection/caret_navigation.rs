@@ -34,12 +34,12 @@ use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::units_slice;
 use crate::editing::algorithms::{
-    child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
+    BoundaryPoint, child_at_index, is_block_display, is_br, is_prohibited_paragraph_child, is_text, next_in_pre_order,
     previous_in_pre_order, resolved_keyword,
 };
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
 use crate::layout::node_facts::kind_is_replaced_box;
-use crate::layout::query::inline_cursor::LineEdge;
+use crate::layout::query::inline_cursor::{LineEdge, OppositeRun, RunExtent};
 use crate::layout::script_entries::{
     FfiCaretPosition, layout_script_forced_break_ends_empty_line, layout_script_paintable_absolute_padding_box_rect,
 };
@@ -708,6 +708,26 @@ impl<'m> Navigator<'_, 'm> {
             boundary.unwrap_or(0),
         );
         self.caret_location_of(position, Some(text))
+    }
+
+    fn opposite_run(
+        &mut self,
+        (text, offset, downstream): EditingCaretLocation,
+        rtl: bool,
+        forward: bool,
+    ) -> Option<OppositeRun> {
+        if !is_text(text) {
+            return None;
+        }
+        self.update_layout_for(text);
+        crate::painting::ffi::render_state_opposite_run(
+            self.host,
+            self.layout_row(text)?,
+            offset,
+            downstream,
+            rtl,
+            forward,
+        )
     }
 
     fn adjacent_caret_host(
@@ -1797,6 +1817,64 @@ fn navigate_for_editing<R>(
         };
         steps(&mut navigator)
     })
+}
+
+pub(crate) enum CharacterArrowStep {
+    Reverse,
+    Position(NodeRef, u32),
+}
+
+pub(crate) fn selection_runs_opposite(
+    main_thread: &mut MainThread<'_>,
+    start: BoundaryPoint,
+    end: BoundaryPoint,
+    rtl: bool,
+    is_text_control: bool,
+) -> bool {
+    navigate_for_editing(main_thread, start.0.document(), |navigator| {
+        let mut opposite_at = |(text, offset): BoundaryPoint, forward| {
+            navigator
+                .opposite_run((text, offset as usize, forward), rtl, forward)
+                .is_some_and(|run| {
+                    run.caret != run.exit
+                        && (is_text_control || run.extent != RunExtent::PartOfLine || run.caret != run.entry)
+                })
+        };
+        opposite_at(start, true) && opposite_at(end, false)
+    })
+    .unwrap_or(false)
+}
+
+pub(crate) fn character_arrow_step(
+    main_thread: &mut MainThread<'_>,
+    location: EditingCaretLocation,
+    rtl: bool,
+    forward: bool,
+) -> Option<CharacterArrowStep> {
+    let text = location.0;
+    navigate_for_editing(main_thread, text.document(), |navigator| {
+        let run = navigator.opposite_run(location, rtl, forward)?;
+        match run.extent {
+            RunExtent::Line => return Some(CharacterArrowStep::Reverse),
+            RunExtent::Paragraph { block_rtl } if block_rtl != rtl => return Some(CharacterArrowStep::Reverse),
+            _ => {}
+        }
+        if run.caret == run.exit {
+            return None;
+        }
+        let (row, from) = if run.caret == run.entry { run.exit } else { run.caret };
+        let node = navigator.dom_node_of_row(row, Some(text))?;
+        let next = grapheme_boundary(navigator.main_thread, node, from, !forward)?;
+        let (node, offset) = if (row, next) == run.entry {
+            (navigator.dom_node_of_row(run.exit.0, Some(text))?, run.exit.1)
+        } else {
+            (node, next)
+        };
+        if node != text && navigator.editing_host(node) != navigator.editing_host(text) {
+            return None;
+        }
+        Some(CharacterArrowStep::Position(node, u32::try_from(offset).ok()?))
+    })?
 }
 
 /// Where a caret at offset `offset` of `node` in `document`, with a downstream affinity where `downstream` holds, moves

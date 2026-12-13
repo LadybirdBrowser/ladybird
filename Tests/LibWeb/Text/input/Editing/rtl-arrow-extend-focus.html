@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable dir="rtl">abc</div>
+<div contenteditable dir="ltr">abc</div>
+<p contenteditable dir="ltr">x&#1488;&#1489;&#1490;y</p>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        for (const editor of document.querySelectorAll("div")) {
+            editor.focus();
+            selection.collapse(editor.firstChild, 1);
+            for (const key of ["Right", "Right", "Left", "Left", "Left"]) {
+                internals.sendKey(editor, key, internals.MOD_SHIFT);
+                println(`${editor.dir} Shift+${key}: ${selection.anchorOffset} ${selection.focusOffset} "${selection}"`);
+            }
+        }
+        const mixed = document.querySelector("p");
+        mixed.focus();
+        selection.collapse(mixed.firstChild, 2);
+        for (const key of ["Left", "Right"]) {
+            internals.sendKey(mixed, key, internals.MOD_SHIFT);
+            println(`mixed Shift+${key}: ${selection.anchorOffset} ${selection.focusOffset}`);
+        }
+    });
+</script>

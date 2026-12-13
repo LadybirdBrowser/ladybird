@@ -1,0 +1,28 @@
+ltr whole Right from start: 0 3 2 1 4 4 4
+ltr whole Left from start: 0 0 0 0 0 0 0
+ltr whole Right from end: 4 4 4 4 4 4 4
+ltr whole Left from end: 4 1 2 3 0 0 0
+ltr 2+2 Right from start: 0 3 2 1 4 4 4
+ltr 2+2 Left from start: 0 0 0 0 0 0 0
+ltr 2+2 Right from end: 4 4 4 4 4 4 4
+ltr 2+2 Left from end: 4 1 2 3 0 0 0
+ltr 3+1 Right from start: 0 3 2 1 4 4 4
+ltr 3+1 Left from start: 0 0 0 0 0 0 0
+ltr 3+1 Right from end: 4 4 4 4 4 4 4
+ltr 3+1 Left from end: 4 1 2 3 0 0 0
+rtl whole Right from start: 0 0 0 0 0 0 0
+rtl whole Left from start: 0 1 2 3 4 4 4
+rtl whole Right from end: 4 3 2 1 0 0 0
+rtl whole Left from end: 4 4 4 4 4 4 4
+rtl 2+2 Right from start: 0 0 0 0 0 0 0
+rtl 2+2 Left from start: 0 1 2 3 4 4 4
+rtl 2+2 Right from end: 4 3 2 1 0 0 0
+rtl 2+2 Left from end: 4 4 4 4 4 4 4
+rtl 3+1 Right from start: 0 0 0 0 0 0 0
+rtl 3+1 Left from start: 0 1 2 3 4 4 4
+rtl 3+1 Right from end: 4 3 2 1 0 0 0
+rtl 3+1 Left from end: 4 4 4 4 4 4 4
+ltr mixed Right from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+ltr mixed Left from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+ltr mixed Right from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
+ltr mixed Left from end: 10 9 8 7 4 5 6 3 2 1 0 0 0

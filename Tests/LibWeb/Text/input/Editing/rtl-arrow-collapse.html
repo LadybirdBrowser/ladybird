@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<textarea dir="rtl">hello</textarea>
+<input dir="rtl" value="hello">
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const field of document.querySelectorAll("textarea, input")) {
+            field.focus();
+            for (const direction of ["forward", "backward"]) {
+                for (const key of ["Left", "Right"]) {
+                    field.setSelectionRange(1, 4, direction);
+                    internals.sendKey(field, key);
+                    println(`${field.localName} ${direction} ${key}: ${field.selectionStart} ${field.selectionEnd}`);
+                }
+            }
+            field.setSelectionRange(1, 4, "forward");
+            internals.sendKey(field, "Left", internals.MOD_SHIFT);
+            println(`${field.localName} Shift+Left: ${field.selectionStart} ${field.selectionEnd}`);
+            field.dir = "ltr";
+            field.value = "a " + String.fromCodePoint(1488, 1489, 1490) + " b";
+            for (const key of ["Left", "Right"]) {
+                field.setSelectionRange(2, 5);
+                internals.sendKey(field, key);
+                println(`${field.localName} Hebrew ${key}: ${field.selectionStart} ${field.selectionEnd}`);
+            }
+        }
+    });
+</script>

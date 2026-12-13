@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<meta name="timeout" content="long">
+<title>BiDi caret and selection invariants in textarea with unicode-bidi: plaintext</title>
+<link rel="help" href="https://github.com/w3c/editing/issues/553">
+<script src="../../resources/testharness.js"></script>
+<script src="../../resources/testharnessreport.js"></script>
+<script src="../../resources/testdriver.js"></script>
+<script src="../../resources/testdriver-vendor.js"></script>
+<script src="../../resources/testdriver-actions.js"></script>
+<script src="bidi-caret-invariants.js"></script>
+<style>
+  #ta {
+    width: 460px;
+    height: 120px;
+    font: 16px/1.4 monospace;
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+</style>
+
+<textarea id="ta"></textarea>
+
+<script>
+"use strict";
+
+const ta = document.getElementById("ta");
+const adapter = createTextareaAdapter(ta);
+
+function setupTextarea(dir, value) {
+  ta.dir = dir;
+  ta.value = value;
+  ta.focus();
+}
+
+function setCaret(offset) {
+  ta.focus();
+  ta.setSelectionRange(offset, offset);
+}
+
+promise_test(async () => {
+  await new Promise(resolve => {
+    if (document.readyState === "complete") {
+      resolve();
+    } else {
+      addEventListener("load", resolve, {once: true});
+    }
+  });
+}, "Wait for document load");
+
+promise_test(async () => {
+  setupTextarea("ltr", "abc\n\u05D0\u05D1\u05D2\nabc");
+  await assertShiftRoundTrip(adapter, {
+    reset: () => setCaret(0),
+    // Stop once focus reaches line 3 (offset 8) so engines that skip line
+    // breaks in fewer word steps (such as Safari Option+Right: 0 -> 7 -> 11)
+    // do not press past the end of the textarea.
+    isAtTarget: s => s.focus >= 8,
+    growDir: "right",
+    maxGrowSteps: 8,
+    word: true,
+    maxShrinkSteps: 8,
+    label: "textarea opposite-script Shift+word round-trip",
+  });
+}, "textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): Shift+word grows and shrinks back");
+
+promise_test(async () => {
+  const value = "abc\n\u05D0\u05D1\u05D2\nabc";
+  setupTextarea("ltr", value);
+  await assertSweepNoTrap(adapter, {
+    reset: () => setCaret(0),
+    isAtTarget: s => s.focus === value.length,
+    dir: "right",
+    word: true,
+    maxSteps: 12,
+    label: "textarea opposite-script word-right sweep",
+  });
+}, "textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): word ArrowRight sweep");
+
+promise_test(async () => {
+  const value = "abc\n\u05D0\u05D1\u05D2\nabc";
+  setupTextarea("ltr", value);
+  await assertSweepNoTrap(adapter, {
+    reset: () => setCaret(0),
+    isAtTarget: s => s.focus === value.length,
+    dir: "right",
+    maxSteps: 20,
+    mustVisit: [{label: "Hebrew middle line", match: s => s.focus >= 4 && s.focus <= 7}],
+    label: "textarea opposite-script ArrowRight sweep",
+  });
+}, "textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): plain ArrowRight sweep");
+
+promise_test(async () => {
+  const value = "abc\n\u05D0\u05D1\u05D2\nabc";
+  setupTextarea("ltr", value);
+  await assertShiftRoundTrip(adapter, {
+    reset: () => setCaret(0),
+    isAtTarget: s => s.focus === value.length,
+    growDir: "right",
+    maxGrowSteps: 20,
+    mustVisit: [{label: "Hebrew middle line", match: s => s.focus >= 4 && s.focus <= 7}],
+    label: "textarea opposite-script Shift+ArrowRight round-trip",
+  });
+}, "textarea dir=ltr unicode-bidi:plaintext (abc / Hebrew / abc): Shift+ArrowRight round-trip");
+
+promise_test(async () => {
+  const value = "\u05D0\u05D1\u05D2\n\n\u05D0\u05D1\u05D2";
+  setupTextarea("rtl", value);
+  await assertSweepNoTrap(adapter, {
+    reset: () => setCaret(0),
+    isAtTarget: s => s.focus === value.length,
+    dir: "left",
+    maxSteps: 16,
+    mustVisit: [{label: "blank middle line", match: s => s.focus === 4}],
+    label: "textarea RTL blank line ArrowLeft sweep",
+  });
+}, "textarea dir=rtl unicode-bidi:plaintext blank line: plain ArrowLeft sweep");
+
+promise_test(async () => {
+  const value = "\u05D0\u05D1\u05D2\n123\n\u05D0\u05D1\u05D2";
+  setupTextarea("rtl", value);
+  await assertSweepNoTrap(adapter, {
+    reset: () => setCaret(0),
+    isAtTarget: s => s.focus === value.length,
+    dir: "left",
+    maxSteps: 20,
+    mustVisit: [{label: "digit-only middle line", match: s => s.focus >= 4 && s.focus <= 7}],
+    label: "textarea RTL digit-only line ArrowLeft sweep",
+  });
+}, "textarea dir=rtl unicode-bidi:plaintext digit-only line: plain ArrowLeft sweep");
+</script>

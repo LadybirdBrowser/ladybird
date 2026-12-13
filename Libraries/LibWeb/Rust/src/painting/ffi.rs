@@ -7,7 +7,7 @@
 use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::layout::LayoutNodeArena;
 use crate::layout::node_data::{DomPaintFact, NodeSlotId};
-use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge};
+use crate::layout::query::inline_cursor::{CaretPosition, InlineCursor, InlineLine, LineEdge, OppositeRun};
 use crate::layout::script_entries::FfiCaretPosition;
 use crate::layout::svg_formatting_context;
 use crate::layout::used_values::FfiCssPixelPoint;
@@ -593,6 +593,27 @@ pub(crate) fn render_state_text_rendered_edge_line(
     read_arena(host, node_read(), (primary, end), |arena, (primary, end)| {
         FfiInlineLine::of(InlineCursor::new(&arena.paintable_rows()).rendered_text_edge_line(primary, end))
     })
+}
+
+pub(crate) fn render_state_opposite_run(
+    host: &DocumentHost,
+    text: NodeSlotId,
+    offset: usize,
+    downstream: bool,
+    rtl: bool,
+    forward: bool,
+) -> Option<OppositeRun> {
+    let args = (text, offset, downstream, rtl, forward);
+    read_arena(
+        host,
+        node_read(),
+        args,
+        |arena, (text, offset, downstream, rtl, forward)| {
+            let rows = arena.paintable_rows();
+            let cursor = InlineCursor::new(&rows);
+            cursor.opposite_run(cursor.line_of(text, offset, downstream)?, offset, rtl, forward)
+        },
+    )
 }
 
 /// The caret position one grapheme right of (`forward`) or left of `offset` in the DOM text whose layout node is

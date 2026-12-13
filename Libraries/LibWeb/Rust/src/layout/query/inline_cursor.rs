@@ -12,7 +12,7 @@ use crate::css::css_enums::{white_space_collapse, writing_mode};
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
 use crate::layout::RenderedTextBoundary;
 use crate::layout::inline_content::{ClusterGeometry, LineRecord};
-use crate::layout::node_data::{NodeKind, NodeSlotId};
+use crate::layout::node_data::{DomPaintFact, NodeKind, NodeSlotId};
 use crate::layout::node_facts;
 use crate::painting::paint_read::{PaintRead, PaintRow};
 use crate::painting::paintable_data::{FragmentRecord, SELECTION_STATE_START_AND_END};
@@ -26,6 +26,20 @@ use crate::painting::{node_painting, paint_order};
 pub(crate) struct InlineLine {
     pub(crate) root: NodeSlotId,
     pub(crate) index: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunExtent {
+    PartOfLine,
+    Line,
+    Paragraph { block_rtl: bool },
+}
+
+pub(crate) struct OppositeRun {
+    pub(crate) entry: (NodeSlotId, usize),
+    pub(crate) exit: (NodeSlotId, usize),
+    pub(crate) caret: (NodeSlotId, usize),
+    pub(crate) extent: RunExtent,
 }
 
 /// Where on its line a position is: in the fragment with this index in the line root's fragments, or on a line that
@@ -497,6 +511,106 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         });
         side.fragments()[range].iter().filter(move |fragment| {
             !fragment.is_block_ellipsis && !fragment.is_text_overflow_ellipsis && accepts(fragment)
+        })
+    }
+
+    pub(crate) fn opposite_run(
+        &self,
+        position: LinePosition,
+        offset: usize,
+        rtl: bool,
+        forward: bool,
+    ) -> Option<OppositeRun> {
+        let side = self.arena.committed_side_data(position.line.root);
+        let index = position.line.index as usize;
+        let line = &side.lines()[index];
+        let first = line.first_fragment as usize;
+        let fragments = &side.fragments()[first..first + line.fragment_count as usize];
+        let mut caret = (position.fragment? as usize - first, offset);
+        let origin = fragments[caret.0].layout_node;
+        let editable = |node| {
+            self.arena
+                .node_has_dom_paint_fact(node, DomPaintFact::EditableOrEditingHost)
+        };
+        let run_at = |(i, offset): (usize, usize)| {
+            let fragment = &fragments[i];
+            let node = fragment.layout_node;
+            if fragment.is_block_ellipsis
+                || fragment.is_text_overflow_ellipsis
+                || (node != origin && (!self.arena.node_is_dom_backed(node) || editable(node) != editable(origin)))
+            {
+                return None;
+            }
+            let offsets = text_fragment::selection_offsets_for_dom_range(self.arena, fragment, offset, offset)?;
+            let range = fragment
+                .glyph_run
+                .as_ref()?
+                .cluster_geometry()
+                .opposite_run_at(offsets.start, rtl)?;
+            let dom_offset = |offset| {
+                self.arena.dom_offset_for_rendered_text_offset(
+                    node,
+                    fragment.start + offset,
+                    RenderedTextBoundary::Start,
+                )
+            };
+            Some(dom_offset(range.start)..dom_offset(range.end))
+        };
+        let edge = |i: usize, end: bool| {
+            let fragment = &fragments[i];
+            (
+                i,
+                if end {
+                    fragment.dom_end_offset_with_trailing_whitespace
+                } else {
+                    fragment.dom_start_offset_in_node
+                },
+            )
+        };
+        let adjacent = |(i, offset), end| {
+            if (i, offset) != edge(i, end) {
+                return None;
+            }
+            let next = if end { i + 1 } else { i.checked_sub(1)? };
+            (next < fragments.len()).then(|| edge(next, !end))
+        };
+        let run = run_at(caret).or_else(|| {
+            caret = adjacent(caret, forward)?;
+            run_at(caret)
+        })?;
+        let current = caret.0;
+        let mut extend = |end: bool| {
+            let mut boundary = (current, if end { run.end } else { run.start });
+            while let Some(next) = adjacent(boundary, end)
+                && let Some(piece) = run_at(next)
+            {
+                if caret == boundary && end != forward {
+                    caret = next;
+                }
+                boundary = (next.0, if end { piece.end } else { piece.start });
+            }
+            boundary
+        };
+        let start = extend(false);
+        let end = extend(true);
+        let (entry, exit) = if forward { (start, end) } else { (end, start) };
+        let wraps = |line: &LineRecord| line.has_break && !line.has_forced_break;
+        let extent = if start != edge(0, false) || end != edge(fragments.len() - 1, true) {
+            RunExtent::PartOfLine
+        } else if wraps(line) || (index > 0 && wraps(&side.lines()[index - 1])) {
+            RunExtent::Line
+        } else {
+            RunExtent::Paragraph {
+                block_rtl: self.arena.node_style_if_live(position.line.root)?.direction()
+                    == crate::css::css_enums::direction::RTL,
+            }
+        };
+        let point = |(i, offset): (usize, usize)| (fragments[i].layout_node, offset);
+        Some(OppositeRun {
+            entry: point(entry),
+            exit: point(exit),
+            caret: point(caret),
+            extent,
         })
     }
 

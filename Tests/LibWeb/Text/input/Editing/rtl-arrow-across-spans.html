@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable><span>&#1488;&#1489;&#1490;</span><span>xyz</span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.querySelector("div");
+        const hebrew = host.firstChild.firstChild;
+        const latin = host.lastChild.firstChild;
+        host.focus();
+        const selection = getSelection();
+        function sweep(key, start) {
+            selection.collapse(hebrew, start);
+            for (let i = 0; i < hebrew.length + latin.length; ++i)
+                internals.sendKey(host, key);
+            println(`${key}: ${selection.focusNode.data} ${selection.focusOffset}`);
+        }
+        sweep("Right", 0);
+        host.prepend(host.lastChild);
+        sweep("Left", 3);
+    });
+</script>

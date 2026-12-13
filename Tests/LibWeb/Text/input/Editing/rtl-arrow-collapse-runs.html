@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div id="separate" contenteditable dir="ltr">&#1488;&#1489;X&#1490;&#1491;</div>
+<div id="single" contenteditable dir="ltr">a&#1488;&#1489;&#1490;b</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        for (const editor of document.querySelectorAll("div")) {
+            editor.focus();
+            const text = editor.firstChild;
+            for (const [anchor, focus] of [[1, 4], [4, 1]]) {
+                for (const key of ["Left", "Right"]) {
+                    selection.setBaseAndExtent(text, anchor, text, focus);
+                    internals.sendKey(editor, key);
+                    println(`${editor.id} ${anchor} to ${focus} ${key}: ${selection.anchorOffset} ${selection.focusOffset}`);
+                }
+            }
+        }
+    });
+</script>

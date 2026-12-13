@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div id="host" contenteditable dir="ltr"><p id="hp">&#1488;&#1489;&#1490;</p><p contenteditable="false">pre <span id="inner" contenteditable="true">xyz</span> post</p><p>tail</p></div>
+<div id="mixed" contenteditable dir="ltr">x&#1488;&#1489;&#1490; abc &#1491;&#1492;&#1493;y</div>
+<div id="hebrew" contenteditable dir="ltr">&#1488;&#1489;&#1490;&#1491;</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        const host = document.getElementById("host");
+        const paragraph = document.getElementById("hp").firstChild;
+        const mixed = document.getElementById("mixed");
+        const hebrew = document.getElementById("hebrew");
+
+        for (const method of ["sendKey", "modify"]) {
+            function step(editor, key, extend = false) {
+                if (method === "sendKey")
+                    internals.sendKey(editor, key, extend ? internals.MOD_SHIFT : 0);
+                else
+                    selection.modify(extend ? "extend" : "move", key.toLowerCase(), "character");
+            }
+
+            for (const key of ["Right", "Left"]) {
+                for (const offset of [0, paragraph.length]) {
+                    host.focus();
+                    selection.collapse(paragraph, offset);
+                    step(host, key);
+                    const node = selection.focusNode;
+                    const name = node.nodeType === Node.TEXT_NODE ? node.parentNode.id : node.nodeName;
+                    println(`${method} ${key} from ${offset}: ${name}:${selection.focusOffset}`);
+                }
+            }
+
+            mixed.focus();
+            for (const [anchor, focus] of [[2, 11], [11, 2]]) {
+                for (const key of ["Left", "Right"]) {
+                    selection.setBaseAndExtent(mixed.firstChild, anchor, mixed.firstChild, focus);
+                    step(mixed, key);
+                    println(`${method} ${key} from ${anchor} to ${focus}: ${selection.anchorOffset} ${selection.focusOffset}`);
+                }
+            }
+
+            hebrew.focus();
+            for (const key of ["Left", "Right"]) {
+                selection.collapse(hebrew.firstChild, 2);
+                step(hebrew, key, true);
+                println(`${method} extend ${key}: ${selection.anchorOffset} ${selection.focusOffset}`);
+            }
+        }
+    });
+</script>
