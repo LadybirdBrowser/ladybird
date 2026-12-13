@@ -752,7 +752,7 @@ impl Generator<'_> {
     }
 
     pub(super) fn leave_scope_environment(&mut self, environment: ScopeEnvironment) {
-        self.pop_tracked_lexical_environment();
+        self.pop_lexical_environment();
         self.context.scope.scope_environment_depth -= 1;
         if !self.is_stream_dead() {
             let parent = environment.parent;
@@ -790,7 +790,7 @@ impl Generator<'_> {
                 names.push((identifier, value));
             }
         });
-        self.pop_tracked_lexical_environment();
+        self.pop_lexical_environment();
         self.context.scope.scope_environment_depth -= 1;
         self.enter_scope_environment(bindings, false, Some(environment.register));
         for (identifier, value) in names {
@@ -2044,7 +2044,7 @@ impl Generator<'_> {
         let Some(Control::Block { environment: Some(_) }) = self.pop_control() else {
             unreachable!("the scope of a class is what is going on");
         };
-        self.pop_tracked_lexical_environment();
+        self.pop_lexical_environment();
         let scope = &mut self.context.scope;
         scope.scope_environment_depth -= 1;
         scope.block_end();
