@@ -19,7 +19,7 @@ use crate::asm::Scale;
 use crate::ir::NodeId;
 
 impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
-    /// Jumps to `yes` if the property iterator cache `keys` still holds the
+    /// Falls through or jumps to `yes` if the property iterator cache `keys` still holds the
     /// keys of the object `receiver`: the cache has a fast path, the
     /// receiver has the shape (and for dictionaries, its generation) the
     /// keys were taken from, as many packed indexed properties if the keys
@@ -103,7 +103,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             yes,
         );
         self.branch_unless_prototype_chain_valid(scratch, no);
-        self.masm.jump(yes);
     }
 
     /// `LoadPropertyIteratorKeyCount`: the number of keys of a property
