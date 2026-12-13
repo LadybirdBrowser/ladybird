@@ -354,61 +354,16 @@ impl Generator<'_> {
                 tag::ARRAY => self.array(tree.node_list(a).len()),
                 tag::MARK_OBJECT => self.object_begin(a != 0),
                 tag::OBJECT => self.object_end(),
-                tag::PROPERTY | tag::SHORTHAND => {
-                    let key = if row_tag == tag::SHORTHAND {
-                        self.intern_property_key(Name(a))
-                    } else {
-                        let key = NodeId(a);
-                        if is_proto_key(tree, key) {
-                            self.object_prototype_property();
-                            row += 1;
-                            continue;
-                        }
-                        match tree.node_tag(key) {
-                            tag::IDENT_KEY => self.intern_property_key(Name(tree.node_a(key))),
-                            tag::STR_KEY => {
-                                let text = tree.string_literal_text(key);
-                                self.intern_property_key_text(text.view())
-                            }
-                            tag::NUM_KEY => {
-                                self.object_number_property(tree.number_value(key), libjs_abi::PutKind::Own);
-                                row += 1;
-                                continue;
-                            }
-                            _ => {
-                                self.sweep_computed_property(b);
-                                row += 1;
-                                continue;
-                            }
-                        }
-                    };
+                tag::SHORTHAND => {
+                    let key = self.intern_property_key(Name(a));
                     self.object_property(key);
                 }
-                tag::COMPUTED_PROPERTY => self.sweep_computed_property(b),
-                tag::METHOD | tag::GETTER | tag::SETTER => {
-                    let key = NodeId(a);
-                    let kind = put_kind_of_method(row_tag);
-                    let property_key = match tree.node_tag(key) {
-                        tag::IDENT_KEY => self.intern_property_key(Name(tree.node_a(key))),
-                        tag::STR_KEY => {
-                            let text = tree.string_literal_text(key);
-                            self.intern_property_key_text(text.view())
-                        }
-                        tag::NUM_KEY => {
-                            self.object_number_property(tree.number_value(key), kind);
-                            row += 1;
-                            continue;
-                        }
-                        _ => {
-                            self.object_computed_property(kind, true);
-                            row += 1;
-                            continue;
-                        }
-                    };
-                    self.object_put_by_id(property_key, kind);
+                tag::PROPERTY | tag::METHOD | tag::GETTER | tag::SETTER => {
+                    self.sweep_object_property(row_tag, NodeId(a), b);
                 }
+                tag::COMPUTED_PROPERTY => self.sweep_computed_property(b),
                 tag::COMPUTED_METHOD | tag::COMPUTED_GETTER | tag::COMPUTED_SETTER => {
-                    self.object_computed_property(put_kind_of_method(row_tag), true);
+                    self.object_computed_property(put_kind_of_property(row_tag), true);
                 }
                 tag::MARK_COMPUTED_KEY => self.object_computed_key(),
                 tag::FUNCTION => {
@@ -578,6 +533,33 @@ impl Generator<'_> {
         self.value_of_function_with_text_name(function_row, Some(name), Some(object));
     }
 
+    fn sweep_object_property(&mut self, property_tag: u8, key: NodeId, value: u32) {
+        let tree = self.tree;
+        let is_data_property = property_tag == tag::PROPERTY;
+        if is_data_property && is_proto_key(tree, key) {
+            self.object_prototype_property();
+            return;
+        }
+
+        let kind = put_kind_of_property(property_tag);
+        let property_key = match tree.node_tag(key) {
+            tag::IDENT_KEY => self.intern_property_key(Name(tree.node_a(key))),
+            tag::STR_KEY => {
+                let text = tree.string_literal_text(key);
+                self.intern_property_key_text(text.view())
+            }
+            tag::NUM_KEY => return self.object_number_property(tree.number_value(key), kind),
+            _ if is_data_property => return self.sweep_computed_property(value),
+            _ => return self.object_computed_property(kind, true),
+        };
+
+        if is_data_property {
+            self.object_property(property_key);
+        } else {
+            self.object_put_by_id(property_key, kind);
+        }
+    }
+
     /// `key: value` with a key that only has a value once it gets evaluated, and with both on top of the stack.
     fn sweep_computed_property(&mut self, value: u32) {
         let tree = self.tree;
@@ -727,8 +709,8 @@ fn logical_operator_of_assignment(token: u8) -> LogicalOp {
     }
 }
 
-fn put_kind_of_method(method_tag: u8) -> libjs_abi::PutKind {
-    match method_tag {
+fn put_kind_of_property(property_tag: u8) -> libjs_abi::PutKind {
+    match property_tag {
         tag::GETTER | tag::COMPUTED_GETTER => libjs_abi::PutKind::Getter,
         tag::SETTER | tag::COMPUTED_SETTER => libjs_abi::PutKind::Setter,
         _ => libjs_abi::PutKind::Own,
