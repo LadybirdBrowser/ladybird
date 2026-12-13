@@ -36,7 +36,7 @@
     );
     const systemLanguages = await browser.i18n.getPreferredSystemLanguages();
     report(
-        `i18n.getPreferredSystemLanguages(): ${systemLanguages.join() === navigator.languages.join()}, runtime.getVersion(): ${browser.runtime.getVersion()}`
+        `i18n.getPreferredSystemLanguages(): ${JSON.stringify(systemLanguages)}, runtime.getVersion(): ${browser.runtime.getVersion()}`
     );
     const chromeLanguages = await new Promise(resolve => chrome.i18n.getAcceptLanguages(resolve));
     report(`chrome.i18n.getAcceptLanguages(callback): ${chromeLanguages.join() === navigator.languages.join()}`);

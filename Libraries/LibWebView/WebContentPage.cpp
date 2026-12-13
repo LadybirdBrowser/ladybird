@@ -2152,6 +2152,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
     };
     // NB: The Hub refuses a storage area that the extension keeps from its content scripts.
     auto is_content_script_function = (namespace_name == "runtime"sv && function_name.is_one_of("sendMessage"sv, "connect"sv, "postPortMessage"sv, "disconnectPort"sv))
+        || (namespace_name == "i18n"sv && function_name == "getPreferredSystemLanguages"sv)
         || namespace_name.is_one_of("storage.local"sv, "storage.sync"sv, "storage.session"sv);
     if (!is_content_script_function) {
         respond(MUST(String::formatted("{}.{}() is not available to content scripts", namespace_name, function_name)), {});

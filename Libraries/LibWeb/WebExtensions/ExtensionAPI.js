@@ -1526,9 +1526,8 @@
             // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
             getAcceptLanguages: stubFunction(takesCallbacks, acceptLanguages),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getPreferredSystemLanguages
-            // NB: The browser takes its languages from the system until the user sets others, and keeps no other
-            //     list of the languages of the system.
-            getPreferredSystemLanguages: stubFunction(takesCallbacks, acceptLanguages),
+            // NB: The Hub tells the languages of the system only to a script that asks, as a page cannot learn them.
+            getPreferredSystemLanguages: hubFunctions("i18n", takesCallbacks)("getPreferredSystemLanguages", () => []),
         };
         const tabs = {
             TAB_ID_NONE: -1,

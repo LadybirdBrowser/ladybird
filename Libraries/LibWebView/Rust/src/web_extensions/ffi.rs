@@ -1001,16 +1001,18 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     namespace: FfiBytes,
     function: FfiBytes,
     arguments_json: FfiBytes,
+    system_languages: FfiBytes,
     ctx: *mut c_void,
     on_answer: unsafe extern "C" fn(ctx: *mut c_void, kind: FfiAnswerKind, port_id: u64, string: FfiBytes),
 ) {
     abort_on_panic(|| {
         // SAFETY: The caller lends the bytes.
-        let (namespace, function, arguments_json) = unsafe {
+        let (namespace, function, arguments_json, system_languages) = unsafe {
             (
                 namespace.to_string_lossy(),
                 function.to_string_lossy(),
                 arguments_json.to_string_lossy(),
+                system_languages.to_string_lossy(),
             )
         };
         let files = FilesOfExtension {
@@ -1032,6 +1034,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             manifest_version: extension.extension.manifest.manifest_version,
             permissions: &extension.extension.manifest.permissions,
             optional_permissions: &extension.extension.manifest.optional_permissions,
+            system_languages: &system_languages,
         };
         let answer = api::handle_request(context, &namespace, &function, &arguments_json);
         let (kind, port_id, string) = match answer {
