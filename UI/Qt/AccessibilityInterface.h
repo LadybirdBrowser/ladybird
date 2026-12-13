@@ -154,6 +154,9 @@ public:
     // parent's children. Nor does a text leaf, whose text belongs to its parent's object.
     static bool is_exposed(WebView::AccessibilityNodeData const*);
     static bool is_unnamed_container(WebView::AccessibilityNodeData const&);
+#if defined(Q_OS_WIN)
+    static bool is_exposed_text_leaf(WebView::AccessibilityTreeManager const&, WebView::AccessibilityNodeData const&);
+#endif
 
 private:
     enum class TextPosition {
