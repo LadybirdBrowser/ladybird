@@ -15,8 +15,6 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-const FFI_HEADER: &str = "HTMLTokenizerRustFFI.h";
-
 fn main() {
     let manifest_dir = env::var("CARGO_MANIFEST_DIR").unwrap();
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
@@ -26,17 +24,7 @@ fn main() {
         .unwrap()
         / 8;
 
-    println!("cargo:rerun-if-env-changed=FFI_OUTPUT_DIR");
-
-    let ffi_out_dir = env::var("FFI_OUTPUT_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| out_dir.clone());
-
-    if let Some(bindings) = ladybird_build_support::generate_crate_ffi_header(FFI_HEADER)
-        && ffi_out_dir != out_dir
-    {
-        bindings.write_to_file(ffi_out_dir.join(FFI_HEADER));
-    }
+    println!("cargo:rerun-if-changed=build.rs");
 
     let tag_names_header = Path::new(&manifest_dir).join("../../TagNames.h");
     let attr_names_header = Path::new(&manifest_dir).join("../../AttributeNames.h");
