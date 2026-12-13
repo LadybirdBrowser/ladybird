@@ -20,10 +20,10 @@ use crate::dom::rooted_nodes::with_rooted_nodes;
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use crate::editing::algorithms::JustifyAlignment;
 use crate::editing::algorithms::{
-    BoundaryPoint, NodeOrName, active_range, ascii, block_extend_a_range, is_additional_formattable_block_name,
+    NodeOrName, active_range, ascii, block_extend_a_range, has_local_name, is_additional_formattable_block_name,
     is_allowed_child_of_node, is_br, is_formattable_block_name, is_html_element, is_in_same_editing_host,
-    is_non_list_single_line_container, is_prohibited_paragraph_child, is_single_line_container, is_visible_node,
-    local_name, next_in_pre_order, remove_node_preserving_its_descendants, split_the_parent_of_nodes,
+    is_non_list_single_line_container, is_prohibited_paragraph_child, is_single_line_container, local_name,
+    remove_node_preserving_its_descendants, split_the_parent_of_nodes,
 };
 use crate::editing::command_values::Command;
 use crate::editing::commands::{
@@ -33,9 +33,10 @@ use crate::editing::commands::{
 };
 use crate::editing::deletion::{active_range_points, delete_action, forward_delete_action};
 use crate::editing::formatting::{
-    SelectionsListState, fix_disallowed_ancestors_of_node, for_each_contained_node, has_attributes,
-    indent_command_action, is_html_element_named_units, justify_command_action, justify_indeterminate, justify_state,
-    justify_value, outdent_command_action, record_the_values_of_nodes, restore_the_values_of_nodes,
+    SelectionsListState, fix_disallowed_ancestors_of_node, for_each_contained_node,
+    for_each_visible_editable_leaf_in_the_block_extended_active_range, has_attributes, indent_command_action,
+    is_html_element_named_units, justify_command_action, justify_indeterminate, justify_state, justify_value,
+    outdent_command_action, push_children, record_the_values_of_nodes, restore_the_values_of_nodes,
     selections_list_state, toggle_lists, wrap,
 };
 use crate::editing::history::{self, HistoryAction, apply_history_action};
@@ -194,11 +195,6 @@ impl EditingCommand {
     }
 }
 
-/// Whether `node` is an element whose local name is "dd" or "dt".
-fn is_dd_or_dt(node: NodeRef) -> bool {
-    local_name(&node).is_some_and(|name| units_equal_ascii(name, "dd") || units_equal_ascii(name, "dt"))
-}
-
 /// Whether `node` is an HTML element whose local name is a formattable block name.
 fn is_formattable_block(node: NodeRef) -> bool {
     is_html_element(node) && local_name(&node).is_some_and(is_formattable_block_name)
@@ -206,23 +202,7 @@ fn is_formattable_block(node: NodeRef) -> bool {
 
 /// Whether `node` is the ancestor of a prohibited paragraph child.
 fn is_ancestor_of_prohibited_paragraph_child(node: NodeRef) -> bool {
-    let mut descendant = node.first_child();
-    while let Some(current) = descendant {
-        if is_prohibited_paragraph_child(current) {
-            return true;
-        }
-        descendant = next_in_pre_order(current, Some(node));
-    }
-    false
-}
-
-/// The block-extended active range of `document`, if it has an active range.
-fn block_extended_active_range(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-) -> Option<(BoundaryPoint, BoundaryPoint)> {
-    let (start, end) = active_range_points(main_thread, document)?;
-    Some(block_extend_a_range(main_thread, start, end))
+    node.descendants().any(is_prohibited_paragraph_child)
 }
 
 /// The node that formatBlock reads the type of for `node`: while node's parent is editable and in the same editing host
@@ -282,9 +262,10 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
     let tag_name = ak::Utf16FlyString::from_utf16(&lowercased_value);
 
     // 4. Block-extend the active range, and let new range be the result.
-    let Some(new_range) = block_extended_active_range(main_thread, document) else {
+    let Some((start, end)) = active_range_points(main_thread, document) else {
         return true;
     };
+    let new_range = block_extend_a_range(main_thread, start, end);
 
     with_rooted_nodes(main_thread, |main_thread, node_list| {
         // 5. Let node list be an empty list of nodes.
@@ -296,7 +277,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
                 && (node_list.is_empty() || !node_list.last().is_ancestor_of(node))
                 && (is_non_list_single_line_container(node)
                     || is_allowed_child_of_node(main_thread, NodeOrName::Node(node), NodeOrName::Name(ascii("p")))
-                    || is_dd_or_dt(node))
+                    || has_local_name(node, &["dd", "dt"]))
                 && !is_ancestor_of_prohibited_paragraph_child(node)
             {
                 node_list.push(node);
@@ -312,7 +293,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
         //    child, split the parent of the one-node list consisting of node.
         for index in 0..node_list.len() {
             let node = node_list.get(index);
-            while core::iter::successors(node.parent(), |ancestor| ancestor.parent()).any(|ancestor| {
+            while node.ancestors().any(|ancestor| {
                 is_editable(main_thread, ancestor)
                     && is_html_element(ancestor)
                     && is_in_same_editing_host(main_thread, node, ancestor)
@@ -345,11 +326,7 @@ fn format_block_action(main_thread: &mut MainThread<'_>, document: NodeRef, valu
                     }
 
                     // 1. Let sublist be the children of the first member of node list.
-                    let mut child = first_node.first_child();
-                    while let Some(current) = child {
-                        sublist.push(current);
-                        child = current.next_sibling();
-                    }
+                    push_children(sublist, first_node);
 
                     // 2. Record the values of sublist, and let values be the result.
                     let values = record_the_values_of_nodes(main_thread, sublist.as_slice());
@@ -421,10 +398,6 @@ fn format_block_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRe
     // 1. If the active range is null, return the empty string.
     // AD-HOC: We're returning false instead. See https://github.com/w3c/editing/issues/474
     // 2. Block-extend the active range, and let new range be the result.
-    let Some(new_range) = block_extended_active_range(main_thread, document) else {
-        return false;
-    };
-
     // 3. Let node list be all visible editable nodes that are contained in new range and have no children.
     // 4. If node list is empty, return false.
     // 5. Let type be null.
@@ -433,11 +406,7 @@ fn format_block_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRe
     let mut is_indeterminate = false;
 
     // 6. For each node in node list:
-    for_each_contained_node(main_thread, new_range, |main_thread, node| {
-        if !is_visible_node(main_thread, node) || !is_editable(main_thread, node) || node.first_child().is_some() {
-            return ControlFlow::Continue(());
-        }
-
+    for_each_visible_editable_leaf_in_the_block_extended_active_range(main_thread, document, |main_thread, node| {
         // 1. While node's parent is editable and in the same editing host as node, and node is not an HTML element
         //    whose local name is a formattable block name, set node to its parent.
         let node = formattable_block_ancestor(main_thread, node);
@@ -473,19 +442,12 @@ fn format_block_indeterminate(main_thread: &mut MainThread<'_>, document: NodeRe
 fn format_block_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak::Utf16String {
     // 1. If the active range is null, return the empty string.
     // 2. Block-extend the active range, and let new range be the result.
-    let Some(new_range) = block_extended_active_range(main_thread, document) else {
-        return ak::Utf16String::from_ascii(b"");
-    };
-
     // 3. Let node be the first visible editable node that is contained in new range and has no children. If there is no
     //    such node, return the empty string.
     let mut found = None;
-    for_each_contained_node(main_thread, new_range, |main_thread, node| {
-        if is_visible_node(main_thread, node) && is_editable(main_thread, node) && node.first_child().is_none() {
-            found = Some(node);
-            return ControlFlow::Break(());
-        }
-        ControlFlow::Continue(())
+    for_each_visible_editable_leaf_in_the_block_extended_active_range(main_thread, document, |_, node| {
+        found = Some(node);
+        ControlFlow::Break(())
     });
     let Some(node) = found else {
         return ak::Utf16String::from_ascii(b"");
@@ -499,13 +461,9 @@ fn format_block_value(main_thread: &mut MainThread<'_>, document: NodeRef) -> ak
     //    of a prohibited paragraph child, return node's local name, converted to ASCII lowercase.
     if is_editable(main_thread, node) && is_formattable_block(node) && !is_ancestor_of_prohibited_paragraph_child(node)
     {
-        return node
-            .element_core()
-            .map(|element| element.qualified_name().parts().local_name().to_fly_string())
-            .map_or_else(
-                || ak::Utf16String::from_ascii(b""),
-                |name| ak::Utf16String::from_units_concatenation([name.as_units()]).to_ascii_lowercase(),
-            );
+        return local_name(&node).map_or_else(ak::Utf16String::default, |name| {
+            ak::Utf16String::from_units_concatenation([name]).to_ascii_lowercase()
+        });
     }
 
     // 6. Return the empty string.
@@ -678,20 +636,13 @@ pub(super) fn state(main_thread: &mut MainThread<'_>, document: NodeRef, command
 /// The value of `command`. A command without a value has the empty string.
 /// https://w3c.github.io/editing/docs/execCommand/#querycommandvalue()
 pub(super) fn value(main_thread: &mut MainThread<'_>, document: NodeRef, command: EditingCommand) -> ak::Utf16String {
+    if let Some(command) = command.inline_formatting_command() {
+        return query_command_value(main_thread, document, command);
+    }
     if command.justify_alignment().is_some() {
         return ak::Utf16String::from_ascii(justify_value(main_thread, document).as_bytes());
     }
     match command {
-        EditingCommand::BackColor
-        | EditingCommand::FontName
-        | EditingCommand::FontSize
-        | EditingCommand::ForeColor
-        | EditingCommand::HiliteColor => {
-            let command = command
-                .inline_formatting_command()
-                .expect("the command is an inline formatting command");
-            query_command_value(main_thread, document, command)
-        }
         // https://w3c.github.io/editing/docs/execCommand/#the-defaultparagraphseparator-command
         // Return the context object's default single-line container name.
         EditingCommand::DefaultParagraphSeparator => {
