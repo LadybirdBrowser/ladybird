@@ -4428,7 +4428,6 @@ handler ObjectPropertyIteratorNext(
 handler IteratorClose(
     iterator_object: Operand,
     iterator_next: Operand,
-    iterator_done: Operand,
     completion_type: Completion::Type,
     completion_value: Operand,
     cache: PropertyLookupCacheIndex

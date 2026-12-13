@@ -125,7 +125,7 @@ block4:
   [  4d] Return value:outer~0
 
 
-forOfTeardown$dcd945d9 lexical-env-teardown.js:38:9
+forOfTeardown$8cad06c8 lexical-env-teardown.js:38:9
   Registers: 10
   Blocks:    5
   Locals:    outer~0, v~1
@@ -150,11 +150,11 @@ block2:
 
 block3:
   [  39] Catch value_feedback:0, dst:reg9
-  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, iterator_done:reg8, completion_value:reg9
-  [  45] Throw src:reg9
+  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  44] Throw src:reg9
 
 block4:
-  [  47] Return value:outer~0
+  [  46] Return value:outer~0
 
 Exception handlers:
   [  31 ..   39] => handler block3

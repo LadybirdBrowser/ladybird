@@ -1251,9 +1251,8 @@ impl Generator<'_> {
         let iterator = OpenIterator {
             object,
             next,
-            done: iterator_done,
+            done: None,
             outer_handler,
-            may_be_done: false,
             is_async: is_await,
         };
         let iterator_depth = self.control_depth();
@@ -1350,14 +1349,13 @@ impl Generator<'_> {
             self.put(op::Throw { src: error });
             return;
         }
-        if iterator.may_be_done {
-            self.jump_if(iterator.done, rethrow);
+        if let Some(done) = iterator.done {
+            self.jump_if(done, rethrow);
         }
         let cache = self.next_property_lookup_cache();
         self.put(op::IteratorClose {
             iterator_object: iterator.object,
             iterator_next: iterator.next,
-            iterator_done: iterator.done,
             completion_type: libjs_abi::CompletionType::Throw as u8,
             completion_value: error,
             cache,
@@ -1857,9 +1855,8 @@ impl Generator<'_> {
         let iterator = OpenIterator {
             object,
             next,
-            done,
+            done: (!items.is_empty()).then_some(done),
             outer_handler,
-            may_be_done: !items.is_empty(),
             is_async: false,
         };
         self.push_control(Control::Iterator(iterator));
