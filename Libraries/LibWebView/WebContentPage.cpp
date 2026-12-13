@@ -4999,7 +4999,8 @@ bool WebContentPage::has_requested_before_unload_prompt_for_testing(StringView o
 struct HeldBeforeUnloadPrompts {
     u32 count { 0 };
     Vector<Function<void(bool)>> prompts;
-    Function<void()> on_prompt;
+    // NB: Every call that waits for a prompt hears of it, so that a second call does not leave the first one waiting.
+    Vector<Function<void()>> prompt_waiters;
 };
 
 static HashMap<String, HeldBeforeUnloadPrompts>& held_before_unload_prompts_for_testing()
@@ -5027,9 +5028,9 @@ void WebContentPage::answer_before_unload_prompt_for_testing(String const& origi
             answer("The origin has no held prompt"_string);
             return;
         }
-        held->value.on_prompt = [origin, answer = move(answer)]() mutable {
+        held->value.prompt_waiters.append([origin, answer = move(answer)]() mutable {
             answer_before_unload_prompt_for_testing(origin, {}, move(answer));
-        };
+        });
         return;
     }
     if (accepted.has_value())
@@ -5064,8 +5065,9 @@ void WebContentPage::did_request_before_unload(String source)
     if (auto held = held_before_unload_prompts_for_testing().find(source); held != held_before_unload_prompts_for_testing().end()) {
         ++held->value.count;
         held->value.prompts.append(move(close_prompt));
-        if (auto on_prompt = move(held->value.on_prompt))
-            on_prompt();
+        auto prompt_waiters = move(held->value.prompt_waiters);
+        for (auto& prompt_waiter : prompt_waiters)
+            prompt_waiter();
         return;
     }
 
