@@ -9,7 +9,7 @@
         const url = await server.createEcho("GET", `/transferred-large-body-${crypto.randomUUID()}`, {
             status: 200,
             headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
-            body: `<!DOCTYPE html><div id="filler">${"x".repeat(size)}</div>
+            body: `<!DOCTYPE html><div id="filler" hidden>${"x".repeat(size)}</div>
                 <script>parent.postMessage(document.getElementById("filler").textContent.length, "*");<\/script>`,
         });
 
