@@ -193,6 +193,8 @@
 
     // A new frame whose document.open() updates the URL of its initial about:blank document tells of no update before
     // the load of that document.
+    // NB: An earlier frame completed the same URL, so only the events from here on count.
+    const openedFrameStart = events.length;
     const openedFrame = document.createElement("iframe");
     document.body.appendChild(openedFrame);
     openedFrame.contentDocument.open();
@@ -201,9 +203,9 @@
     // NB: The navigation that follows is told of after whatever the Hub told of the document before it.
     openedFrame.src = second;
     await until(() =>
-        events.some(
-            event => event.name === "onCompleted" && event.details.url === second && event.details.frameId !== 0
-        )
+        events
+            .slice(openedFrameStart)
+            .some(event => event.name === "onCompleted" && event.details.url === second && event.details.frameId !== 0)
     );
     report(`opened frame: ${ownURLEvents.map(event => event.name).join(", ") || "nothing"}`);
     openedFrame.remove();
