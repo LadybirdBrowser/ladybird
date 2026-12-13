@@ -68,6 +68,7 @@ pub enum CalcNumericValue {
 
 pub(crate) const BASE_TYPE_COUNT: usize = 7;
 pub(crate) const BASE_TYPE_LENGTH: usize = 0;
+pub(crate) const BASE_TYPE_ANGLE: usize = 1;
 pub(crate) const BASE_TYPE_PERCENT: usize = 6;
 
 /// https://drafts.css-houdini.org/css-typed-om-1/#numeric-typing
@@ -4269,6 +4270,52 @@ pub(crate) fn collapse_absolutized_calculation(
             Some(StyleValueData::Time { value, unit })
         }
     }
+}
+
+/// A calculation of the type of the Calculated style value `value` whose tree is only positive or negative infinity, so
+/// that it resolves and serializes as infinite without a context. Returns None for a type other than a number, an
+/// angle or a percentage.
+pub(crate) fn infinite_calculation_like(
+    value: &crate::css::style_value::StyleValueData,
+    positive: bool,
+) -> Option<crate::css::style_value::StyleValueData> {
+    use crate::css::style_value::StyleValueData;
+    let StyleValueData::Calculated(calculated_payload) = value else {
+        return None;
+    };
+    let payload = &**calculated_payload;
+    let infinity = if positive { f64::INFINITY } else { f64::NEG_INFINITY };
+    let resolve_as = resolve_as_from_fields(
+        payload.has_percentages_resolve_as,
+        payload.resolve_as_is_number,
+        payload.resolve_as_base,
+    );
+    let numeric_type = payload.resolved_type.to_calc();
+    let leaf = if numeric_type.matches_number(resolve_as) {
+        CalcNumericValue::Number {
+            value: infinity,
+            number_type: 0,
+        }
+    } else if numeric_type.matches_dimension(BASE_TYPE_ANGLE, resolve_as) {
+        CalcNumericValue::Angle {
+            value: infinity,
+            unit: canonical_unit_code(&ANGLE_UNIT_CANONICAL_RATIOS),
+        }
+    } else if numeric_type.matches_percentage() {
+        CalcNumericValue::Percentage(infinity)
+    } else {
+        return None;
+    };
+    Some(StyleValueData::Calculated(StyleValueBox::new(CalculatedPayload {
+        rust_calculation: CalcNodeHandle::from_arc(Arc::new(CalcNode::Numeric(leaf))),
+        resolve_as_is_number: payload.resolve_as_is_number,
+        resolve_as_base: payload.resolve_as_base,
+        resolved_type: payload.resolved_type,
+        has_percentages_resolve_as: payload.has_percentages_resolve_as,
+        percentages_resolve_as: payload.percentages_resolve_as,
+        resolve_numbers_as_integers: payload.resolve_numbers_as_integers,
+        accepted_ranges: payload.accepted_ranges.clone(),
+    })))
 }
 
 /// The outcome of a native calc absolutization.

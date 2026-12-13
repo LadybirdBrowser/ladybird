@@ -757,6 +757,24 @@ fn absolutize_color_function(value: &StyleValueData, context: &AbsolutizationCon
         });
     }
 
+    // https://drafts.csswg.org/css-values-4/#calc-serialize
+    // NB: A calculation clamps an infinite result to the range of a float. A channel whose calculation did so stays an
+    //     infinite calculation, so that it still serializes as infinite.
+    let keep_infinite_calculation =
+        |original: &RetainedStyleValueData, absolutized: RetainedStyleValueData| match absolutized.data() {
+            StyleValueData::Number { value } | StyleValueData::Angle { value, .. }
+                if value.abs() >= f64::from(f32::MAX) =>
+            {
+                match crate::css::calc::infinite_calculation_like(original.data(), *value > 0.0) {
+                    Some(infinite) => retain_new(infinite),
+                    None => absolutized,
+                }
+            }
+            _ => absolutized,
+        };
+    let absolutized_c1 = keep_infinite_calculation(channel_0, absolutized_c1);
+    let absolutized_c2 = keep_infinite_calculation(channel_1, absolutized_c2);
+    let absolutized_c3 = keep_infinite_calculation(channel_2, absolutized_c3);
     let descriptor = descriptor_for_color_type(color_base.color_type);
     let rebuilt = StyleValueData::ColorFunction(StyleValueBox::new(ColorFunctionPayload {
         color_base: *color_base,

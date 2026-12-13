@@ -783,6 +783,17 @@ pub(crate) fn resolve_hue(style_value: &StyleValueData, input: &ColorResolutionI
 
         js_modulo(number, 360.0)
     };
+    // NB: Calculations clamp an infinite result to the range of a float, so a calculated hue at either end of that
+    //     range was infinite.
+    let normalized_calculation = |number: f64| {
+        if number >= f64::from(f32::MAX) {
+            normalized(f64::INFINITY)
+        } else if number <= f64::from(f32::MIN) {
+            normalized(f64::NEG_INFINITY)
+        } else {
+            normalized(number)
+        }
+    };
 
     match style_value {
         StyleValueData::Number { value } => Some(normalized(*value)),
@@ -804,11 +815,11 @@ pub(crate) fn resolve_hue(style_value: &StyleValueData, input: &ColorResolutionI
             let numeric_type = resolved_type.to_calc();
             if numeric_type.matches_number(resolve_as) {
                 return resolve_calculated_number_with_channels(style_value, input.channels, input.length)
-                    .map(normalized);
+                    .map(normalized_calculation);
             }
             if numeric_type.matches_dimension(BASE_TYPE_ANGLE, resolve_as) {
                 return resolve_calculated_angle_with_channels(style_value, input.channels, input.length)
-                    .map(normalized);
+                    .map(normalized_calculation);
             }
             Some(0.0)
         }
