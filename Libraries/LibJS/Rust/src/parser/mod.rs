@@ -29,7 +29,6 @@ use crate::ast::Name;
 use crate::ast::NameTable;
 use crate::ast::Position;
 use crate::ast::ProgramType;
-use crate::ast::ScopeTable;
 use crate::ast::SyntaxTree;
 use crate::ast::TreeView;
 use crate::host::RegexError;
@@ -220,9 +219,7 @@ impl ScriptData {
                 has_top_level_await: false,
                 eval_referenced_private_names: &[],
                 resolutions: &[],
-                scopes: ScopeTable::default(),
-                program_scope_row: 0,
-                function_scope_rows: &[],
+                annexb_function_names: &[],
             },
             outer_resolutions: None,
         }
@@ -678,9 +675,7 @@ fn parse_code_units<'z, U: Unit + Default, R>(
         has_top_level_await: options.program_type == ProgramType::Module && parser.has_top_level_await,
         eval_referenced_private_names,
         resolutions: &[],
-        scopes: ScopeTable::default(),
-        program_scope_row: 0,
-        function_scope_rows: &[],
+        annexb_function_names: &[],
     };
     let resolved = resolve::resolve_program(
         zone,
@@ -708,9 +703,7 @@ fn parse_code_units<'z, U: Unit + Default, R>(
         source: source.clone(),
         view: TreeView {
             resolutions: resolved.resolutions,
-            scopes: resolved.scopes,
-            program_scope_row: resolved.program_scope_row,
-            function_scope_rows: resolved.function_scope_rows,
+            annexb_function_names: resolved.annexb_function_names,
             ..view
         },
         outer_resolutions: OuterResolutions::of_entries(resolved.outer_entries),

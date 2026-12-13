@@ -32,13 +32,9 @@ use libjs_parser::token::T;
 pub use libjs_parser::tree::DeclarationKind;
 pub use libjs_parser::tree::LocalBinding;
 pub use libjs_parser::tree::LocalType;
-pub use libjs_parser::tree::LocalVarKind;
-pub use libjs_parser::tree::LocalVariable;
 pub use libjs_parser::tree::Name;
 pub use libjs_parser::tree::PatternMode;
 pub(crate) use libjs_parser::tree::Resolution;
-pub(crate) use libjs_parser::tree::ScopeRow;
-pub(crate) use libjs_parser::tree::ScopeTable;
 pub use libjs_parser::tree::TreeView;
 use libjs_parser::tree::is_optional_link;
 
@@ -450,13 +446,6 @@ impl SyntaxTree<'_> {
 
     pub fn program_type(&self) -> ProgramType {
         self.script.program_type
-    }
-
-    /// The range of the block that declares a local, if a block does.
-    pub fn local_variable_scope_range(&self, variable: &LocalVariable) -> Option<SourceRange> {
-        variable
-            .scope_offsets
-            .map(|(start, end)| self.range_between(start, end))
     }
 
     pub fn is_strict_mode(&self) -> bool {
@@ -1932,7 +1921,7 @@ impl<'a> ListItem<'a> for SwitchCase<'a> {
         SwitchCase {
             tree,
             offset: tree.pos(case),
-            scope: Scope::of_list(tree, tree.b(case)),
+            scope: Scope::List(List::new(tree, tree.b(case), ())),
             test: (test != 0).then(|| Expression::new(tree, test)),
         }
     }
@@ -2075,75 +2064,32 @@ pub struct ProgramData<'a> {
 // Scopes
 // =============================================================================
 
-/// What statements a scope has, which the tree does not always hold as a list.
+/// The statements of a program, a function body, a block or a case of a switch, which the tree does not always hold as a
+/// list.
 #[derive(Clone, Copy)]
-pub enum ScopeChildren<'a> {
+pub enum Scope<'a> {
     List(List<'a, Statement<'a>>),
     One(Statement<'a>),
     None,
 }
 
-impl<'a> Sequence for ScopeChildren<'a> {
+impl<'a> Sequence for Scope<'a> {
     type Item = Statement<'a>;
 
     fn len(&self) -> usize {
         match self {
-            ScopeChildren::List(list) => list.len(),
-            ScopeChildren::One(_) => 1,
-            ScopeChildren::None => 0,
+            Scope::List(list) => list.len(),
+            Scope::One(_) => 1,
+            Scope::None => 0,
         }
     }
 
     fn at(&self, index: usize) -> Statement<'a> {
         match self {
-            ScopeChildren::List(list) => list.at(index),
-            ScopeChildren::One(statement) => *statement,
-            ScopeChildren::None => unreachable!("a scope without children has no child {index}"),
+            Scope::List(list) => list.at(index),
+            Scope::One(statement) => *statement,
+            Scope::None => unreachable!("a scope without children has no child {index}"),
         }
-    }
-}
-
-/// A scope with statements of its own: a program, a function body, a block or a case of a switch.
-#[derive(Clone, Copy)]
-pub struct Scope<'a> {
-    tree: &'a SyntaxTree<'a>,
-    pub children: ScopeChildren<'a>,
-    /// What scope analysis found out if this is the scope of a function, a static block or a program.
-    row: Option<&'a ScopeRow>,
-}
-
-impl<'a> Scope<'a> {
-    fn new(tree: &'a SyntaxTree<'a>, children: ScopeChildren<'a>) -> Self {
-        Self {
-            tree,
-            children,
-            row: None,
-        }
-    }
-
-    fn of_list(tree: &'a SyntaxTree<'a>, list: u32) -> Self {
-        Self::new(tree, ScopeChildren::List(List::new(tree, list, ())))
-    }
-
-    fn of_function(tree: &'a SyntaxTree<'a>, children: ScopeChildren<'a>, row: &'a ScopeRow) -> Self {
-        Self {
-            tree,
-            children,
-            row: Some(row),
-        }
-    }
-
-    pub fn local_variables(&self) -> &'a [LocalVariable] {
-        self.row
-            .map_or(&[], |row| row.local_variables.of(self.tree.scopes.local_variables))
-    }
-
-    /// Function names hoisted from inner blocks via Annex B.3.3. The FDI should create `var` bindings initialized to
-    /// `undefined` for each name.
-    pub fn annexb_function_names(&self) -> &'a [Name] {
-        self.row.map_or(&[], |row| {
-            row.annexb_function_names.of(self.tree.scopes.annexb_function_names)
-        })
     }
 }
 
@@ -2738,16 +2684,6 @@ impl<'a> Statement<'a> {
         }
     }
 
-    fn function_scope(&self, children: ScopeChildren<'a>) -> Scope<'a> {
-        Scope::of_function(self.tree, children, self.tree.function_scope(self.node))
-    }
-
-    fn static_block_scope(&self) -> Scope<'a> {
-        let tree = self.tree;
-        let row = tree.scope_row(tree.resolution(self.node).0);
-        Scope::of_function(tree, ScopeChildren::List(List::new(tree, tree.a(self.node), ())), row)
-    }
-
     fn loop_kind(&self) -> StatementKind<'a> {
         let tree = self.tree;
         let node = self.node;
@@ -2829,13 +2765,13 @@ impl<'a> Statement<'a> {
                 let function_tree = tree.a(node);
                 let body = tree.extra(function_tree + 1);
                 let is_expression = tree.extra(function_tree + 6) != 0;
-                let children = if is_expression {
-                    ScopeChildren::One(Statement::with_form(tree, node, StatementForm::ExpressionBodyReturn))
+                let scope = if is_expression {
+                    Scope::One(Statement::with_form(tree, node, StatementForm::ExpressionBodyReturn))
                 } else {
-                    ScopeChildren::List(List::new(tree, body, ()))
+                    Scope::List(List::new(tree, body, ()))
                 };
                 return StatementKind::FunctionBody {
-                    scope: self.function_scope(children),
+                    scope,
                     in_strict_mode: tree.script.index.flags[tree.b(node) as usize] & function_flag::STRICT != 0,
                 };
             }
@@ -2844,7 +2780,7 @@ impl<'a> Statement<'a> {
             }
             StatementForm::StaticBlockBody { .. } => {
                 return StatementKind::FunctionBody {
-                    scope: self.static_block_scope(),
+                    scope: Scope::List(List::new(tree, tree.a(node), ())),
                     in_strict_mode: true,
                 };
             }
@@ -2866,18 +2802,15 @@ impl<'a> Statement<'a> {
             }
             StatementForm::DefaultConstructorBody => {
                 let has_super_class = tree.extra(tree.b(node)) != 0;
-                return StatementKind::Block(Scope::new(
-                    tree,
-                    if has_super_class {
-                        ScopeChildren::One(Statement::with_form(
-                            tree,
-                            node,
-                            StatementForm::DefaultConstructorReturn,
-                        ))
-                    } else {
-                        ScopeChildren::None
-                    },
-                ));
+                return StatementKind::Block(if has_super_class {
+                    Scope::One(Statement::with_form(
+                        tree,
+                        node,
+                        StatementForm::DefaultConstructorReturn,
+                    ))
+                } else {
+                    Scope::None
+                });
             }
             StatementForm::DefaultConstructorReturn => {
                 return StatementKind::Return(Some(Expression::with_form(
@@ -2890,11 +2823,7 @@ impl<'a> Statement<'a> {
         let (a, b) = (tree.a(node), tree.b(node));
         match tree.tag(node) {
             tag::PROGRAM => StatementKind::Program(ProgramData {
-                scope: Scope::of_function(
-                    tree,
-                    ScopeChildren::List(List::new(tree, a, ())),
-                    tree.scope_row(tree.program_scope_row),
-                ),
+                scope: Scope::List(List::new(tree, a, ())),
                 program_type: tree.program_type(),
                 is_strict_mode: tree.is_strict_mode,
                 has_top_level_await: tree.has_top_level_await,
@@ -2902,12 +2831,10 @@ impl<'a> Statement<'a> {
             tag::EMPTY => StatementKind::Empty,
             tag::DEBUGGER => StatementKind::Debugger,
             tag::EXPR_STMT => StatementKind::Expression(Expression::new(tree, a)),
-            tag::SCOPED => StatementKind::Block(Scope::new(tree, ScopeChildren::One(Statement::new(tree, a)))),
+            tag::SCOPED => StatementKind::Block(Scope::One(Statement::new(tree, a))),
             tag::FOR | tag::FOR_IN | tag::FOR_OF | tag::FOR_AWAIT_OF => self.loop_kind(),
-            tag::IF_FUNCTION_BLOCK => {
-                StatementKind::Block(Scope::new(tree, ScopeChildren::One(Statement::new(tree, a))))
-            }
-            tag::BLOCK => StatementKind::Block(Scope::of_list(tree, a)),
+            tag::IF_FUNCTION_BLOCK => StatementKind::Block(Scope::One(Statement::new(tree, a))),
+            tag::BLOCK => StatementKind::Block(Scope::List(List::new(tree, a, ()))),
             tag::IF => {
                 let (consequent, alternate) = (tree.extra(b), tree.extra(b + 1));
                 StatementKind::If(IfStatementData {
@@ -3007,4 +2934,4 @@ impl<'a> Statement<'a> {
     }
 }
 
-impl_sequence_into_iterator!(FunctionParameters, ClassElements, ScopeChildren, CallArguments);
+impl_sequence_into_iterator!(FunctionParameters, ClassElements, Scope, CallArguments);

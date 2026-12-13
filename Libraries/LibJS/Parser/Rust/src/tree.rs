@@ -30,18 +30,6 @@ pub enum LocalType {
     Variable,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum LocalVarKind {
-    Var = 0,
-    LetOrConst = 1,
-    Function = 2,
-    ArgumentsObject = 3,
-    CatchClauseParameter = 4,
-    /// A parameter that a binding pattern binds.
-    PatternParameter = 5,
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum PatternMode {
     /// The pattern of a declaration, a parameter or a catch clause.
@@ -169,56 +157,11 @@ impl Resolution {
     }
 }
 
-/// A local that scope analysis gave a function, a static block or a program.
-#[derive(Clone, Copy)]
-pub struct LocalVariable {
-    pub name: Name,
-    pub kind: LocalVarKind,
-    pub is_mutable: bool,
-    /// Where the block that declares it starts and ends, if a block does.
-    pub scope_offsets: Option<(u32, u32)>,
-    /// How many loops of its function the scope that declares it is in the body of, which is how often that scope can
-    /// start again.
-    pub enclosing_loops: u32,
-}
-
 /// A resolved local binding: the operand type and index assigned by scope analysis.
 #[derive(Clone, Copy, Debug)]
 pub struct LocalBinding {
     pub local_type: LocalType,
     pub index: u32,
-}
-
-/// A range of one of the columns of scope analysis results.
-#[derive(Clone, Copy, Default)]
-pub struct ColumnRange {
-    pub start: u32,
-    pub end: u32,
-}
-
-impl ColumnRange {
-    pub fn of<T>(self, column: &[T]) -> &[T] {
-        &column[self.start as usize..self.end as usize]
-    }
-}
-
-/// What scope analysis found out about a function, a static block or a program.
-#[derive(Clone, Copy, Default)]
-pub struct ScopeRow {
-    pub local_variables: ColumnRange,
-    pub annexb_function_names: ColumnRange,
-    /// Whether the code of the scope, which is everything but what its declaration instantiation does, can change the
-    /// running environment. The code of nested functions has its own.
-    pub creates_environment: bool,
-}
-
-/// The results of scope analysis, which are the same for the whole life of a tree.
-#[derive(Clone, Copy, Default)]
-pub struct ScopeTable<'t> {
-    /// One per function of the function index, then one per static block, then the program's.
-    pub rows: &'t [ScopeRow],
-    pub local_variables: &'t [LocalVariable],
-    pub annexb_function_names: &'t [Name],
 }
 
 // =============================================================================
@@ -236,11 +179,8 @@ pub struct TreeView<'t> {
     pub eval_referenced_private_names: &'t [Name],
     /// The resolution of the identifier at each node, if there is one.
     pub resolutions: &'t [Resolution],
-    pub scopes: ScopeTable<'t>,
-    /// The row of the program in `scopes`.
-    pub program_scope_row: u32,
-    /// The row in `scopes` of each function node of the tree whose code the tree holds, sorted by node.
-    pub function_scope_rows: &'t [(u32, u32)],
+    /// The names of the functions in blocks that the program has a `var` binding for as well.
+    pub annexb_function_names: &'t [Name],
 }
 
 impl TreeView<'_> {
@@ -291,25 +231,6 @@ impl TreeView<'_> {
     #[inline]
     pub fn resolution(&self, node: u32) -> Resolution {
         self.resolutions[node as usize]
-    }
-
-    #[inline]
-    pub fn scope_row(&self, row: u32) -> &ScopeRow {
-        &self.scopes.rows[row as usize]
-    }
-
-    pub fn function_scope(&self, function: u32) -> &ScopeRow {
-        let index = self
-            .function_scope_rows
-            .binary_search_by_key(&function, |&(node, _)| node)
-            .expect("the tree holds the code of the function");
-        self.scope_row(self.function_scope_rows[index].1)
-    }
-
-    /// What scope analysis found out about the program.
-    #[inline]
-    pub fn program_scope(&self) -> &ScopeRow {
-        self.scope_row(self.program_scope_row)
     }
 
     /// Whether the pattern at `node` has a computed key or an initializer, nested patterns included.

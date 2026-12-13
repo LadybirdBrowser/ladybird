@@ -127,12 +127,10 @@ pub fn compile_program(input: &ProgramInput<'_>) -> Result<ExecutableData, OutOf
     if is_async_module {
         generator.enclosing_function_kind = FunctionKind::Async;
     }
-    generator.context.annexb_function_names.extend_from_slice(
-        parsed
-            .program_scope()
-            .annexb_function_names
-            .of(parsed.scopes.annexb_function_names),
-    );
+    generator
+        .context
+        .annexb_function_names
+        .extend_from_slice(parsed.annexb_function_names);
     generator.begin_program_scope(kind, is_async_module);
     sweep::sweep_program(&mut generator, NodeId(node))?;
     Ok(generator.finish_executable())
