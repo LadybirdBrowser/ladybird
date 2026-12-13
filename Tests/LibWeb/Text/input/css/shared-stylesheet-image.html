@@ -1,0 +1,22 @@
+<!doctype html>
+<link rel="stylesheet" href="resources/shared-background-image.css">
+<script src="../include.js"></script>
+<div class="target"></div>
+<div class="target"></div>
+<script>
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        const url = "../wpt-import/images/anim-gr.gif";
+        const [first, second] = document.querySelectorAll(".target");
+        function report() {
+            internals.dumpLayoutTree(document);
+            const state = internals.imageAnimationStateForURL(url);
+            println(`animating: ${state.isAnimating}, image data clients: ${state.clientCount}`);
+        }
+        report();
+        first.remove();
+        report();
+        second.after(first);
+        report();
+    });
+</script>

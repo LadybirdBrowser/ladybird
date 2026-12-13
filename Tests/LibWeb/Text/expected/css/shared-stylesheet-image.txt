@@ -1,0 +1,3 @@
+animating: true, image data clients: 1
+animating: true, image data clients: 1
+animating: true, image data clients: 1

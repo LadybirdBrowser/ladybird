@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 
 use libjs_rust::api::{EmbedderCell, EmbedderClass, EmbedderValue, Gc, GcRefCell, GcWeak, Trace, Visitor, Vm};
+use libweb_rust::image_resource_key::ImageResourceSource;
 
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::promise::OnceSteps;
@@ -232,6 +233,7 @@ pub(crate) struct CssImageResources {
     /// The slot of the first resource whose key has the hash.
     by_hash: RefCell<HashMap<u64, u32>>,
     hasher_builder: RandomState,
+    last_image: RefCell<Option<(ImageResourceSource, ResourceId)>>,
     /// The resources whose last client left since the rendering was last updated, see note_unused().
     unused: RefCell<Vec<ResourceId>>,
     client_sets: RefCell<Vec<ClientSetSlot>>,
@@ -335,6 +337,14 @@ impl CssImageResources {
     }
 
     fn remove(&self, vm: &Vm, id: ResourceId) {
+        if self
+            .last_image
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, cached)| *cached == id)
+        {
+            self.last_image.take();
+        }
         let mut slots = self.slots.borrow_mut(vm);
         let index = id.index();
         let resource = slots[index as usize].resource.take().expect("the resource is live");
@@ -559,6 +569,17 @@ impl CssImageResources {
     /// The resource of the url() image `image`, which a new client may take: the one there is, or a new one whose image
     /// is fetched now. None where the value names no resource.
     fn resource_for_image(this: ResourcesRef, vm: &Vm, image: NonNull<c_void>) -> ResourceId {
+        // A rule shared by many boxes can name the same image over and over. Avoid parsing both
+        // URLs and hashing the serialized key again, especially for large data URLs.
+        let cached = this.last_image.borrow().as_ref().and_then(|(source, id)| {
+            // SAFETY: The caller lends a live style value.
+            unsafe { source.matches(image) }.then_some(*id)
+        });
+        if let Some(id) = cached
+            && this.for_new_user(vm, id) != ResourceId::NONE
+        {
+            return id;
+        }
         // SAFETY: The resources hold their document, which is live.
         let document = unsafe { CppDocument::from_raw(this.document.as_ptr()) };
         // SAFETY: The caller lends a live style value.
@@ -577,6 +598,7 @@ impl CssImageResources {
         if let Some(id) = this.find(borrowed).map(|id| this.for_new_user(vm, id))
             && id != ResourceId::NONE
         {
+            *this.last_image.borrow_mut() = key.source.map(|source| (source, id));
             return id;
         }
         // SAFETY: The document and the style value are live, and the URL is that many bytes.
@@ -585,6 +607,7 @@ impl CssImageResources {
         // SAFETY: The fetch answers a live request.
         let request = unsafe { request_from_cell(request) };
         let id = this.add(vm, borrowed, request);
+        *this.last_image.borrow_mut() = key.source.map(|source| (source, id));
         let on_finish = OnceSteps::new(
             vm,
             LoadCaptures {
@@ -622,6 +645,7 @@ pub extern "C" fn web_rust_css_image_resources_create(document: &LentCppCell<cpp
         free_slots: RefCell::new(Vec::new()),
         by_hash: RefCell::new(HashMap::new()),
         hasher_builder: RandomState::new(),
+        last_image: RefCell::new(None),
         unused: RefCell::new(Vec::new()),
         client_sets: RefCell::new(Vec::new()),
         free_client_sets: RefCell::new(Vec::new()),
