@@ -940,14 +940,20 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         } else {
             0
         };
-        let saves = (dump + dump_bytes).next_multiple_of(8);
+        let after_dump = (dump + dump_bytes).next_multiple_of(8);
         let saves_bytes = if needs_saves_area {
             8 * slow_path_calls::slow_path_saved_registers::<M>().len() as u32
         } else {
             0
         };
-        let spills = saves + saves_bytes;
-        let size = spills + 8 * self.allocation.spill_slot_count;
+        let spill_bytes = 8 * self.allocation.spill_slot_count;
+        // Put the register saves next to the frame pointer on x86-64. Even in functions with
+        // many spills, the repeated saves and restores then fit signed byte displacements.
+        let (saves, spills) = match M::ARCHITECTURE {
+            Architecture::X86_64 => (after_dump + spill_bytes, after_dump),
+            Architecture::AArch64 => (after_dump, after_dump + saves_bytes),
+        };
+        let size = after_dump + saves_bytes + spill_bytes;
         self.locals = Locals {
             record,
             exit_index,
