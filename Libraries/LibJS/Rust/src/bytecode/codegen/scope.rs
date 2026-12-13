@@ -336,6 +336,31 @@ impl CodeScope {
         index
     }
 
+    fn add_scope_binding(&mut self, binding: ScopeBinding, shadowed: Option<BindingId>) -> BindingId {
+        let location = if binding.is_captured {
+            Location::Environment
+        } else {
+            Location::Local(self.add_local(binding.name, binding.kind))
+        };
+        // NB: Block functions are lexical declarations with plain local slots.
+        let kind = match binding.kind {
+            BindingKind::Const => DeclarationKind::Const,
+            BindingKind::Let | BindingKind::Plain => DeclarationKind::Let,
+        };
+        self.add_binding(Binding {
+            name: binding.name,
+            location,
+            kind: Some(kind),
+            is_global: false,
+            block: self.current_block,
+            shadowed,
+            is_catch_parameter: false,
+            in_parameters: false,
+            is_parameter: false,
+            has_value_from_start: false,
+        })
+    }
+
     pub(super) fn local_count(&self) -> u32 {
         u32_from_usize(self.locals.len())
     }
@@ -616,7 +641,7 @@ impl Generator<'_> {
         while at < end {
             let early = ScopeBinding::from_entry(read_varint(summaries, &mut at));
             if early.kind != BindingKind::Plain {
-                self.add_early_lexical_binding(early);
+                self.add_lexical_binding(early, None);
                 continue;
             }
             let scope = &mut self.context.scope;
@@ -677,29 +702,9 @@ impl Generator<'_> {
     fn declare_scope_bindings(&mut self, bindings: ScopeBindings) {
         self.for_each_scope_binding(bindings, |generator, binding| {
             let scope = &mut generator.context.scope;
-            let location = if binding.is_captured {
-                Location::Environment
-            } else {
-                Location::Local(scope.add_local(binding.name, binding.kind))
-            };
             let shadowed = scope.binding_of(binding.name);
-            let block = scope.current_block;
-            scope.add_binding(Binding {
-                name: binding.name,
-                location,
-                kind: Some(match binding.kind {
-                    BindingKind::Const => DeclarationKind::Const,
-                    _ => DeclarationKind::Let,
-                }),
-                is_global: false,
-                block,
-                shadowed,
-                is_catch_parameter: false,
-                in_parameters: false,
-                is_parameter: false,
-                has_value_from_start: false,
-            });
-            if let Location::Local(index) = location {
+            let id = scope.add_scope_binding(binding, shadowed);
+            if let Location::Local(index) = scope.binding(id).location {
                 let empty = generator.context.constants.add_empty();
                 generator.emit_mov(Operand::local(index), empty);
             }
@@ -740,17 +745,9 @@ impl Generator<'_> {
         self.push_static_lexical_environment(register);
         self.context.scope.scope_environment_depth += 1;
         self.for_each_scope_binding(bindings, |generator, binding| {
-            if !binding.is_captured {
-                return;
+            if binding.is_captured {
+                generator.create_lexical_variable(binding);
             }
-            let identifier = generator.intern_identifier(binding.name);
-            let is_const = binding.kind == BindingKind::Const;
-            generator.put(op::CreateVariable {
-                identifier,
-                mode: libjs_abi::EnvironmentMode::Lexical as u8,
-                is_immutable: is_const,
-                is_strict: is_const,
-            });
         });
         ScopeEnvironment { register, parent, held }
     }
@@ -892,43 +889,24 @@ impl Generator<'_> {
         })
     }
 
-    /// A `let` or `const` of the function that something refers to before its declaration.
-    fn add_early_lexical_binding(&mut self, binding: ScopeBinding) {
+    fn create_lexical_variable(&mut self, binding: ScopeBinding) {
+        let identifier = self.intern_identifier(binding.name);
         let is_const = binding.kind == BindingKind::Const;
-        let name = binding.name;
-        let location = if binding.is_captured {
-            self.in_head(|generator| {
-                let identifier = generator.intern_identifier(name);
-                generator.put(op::CreateVariable {
-                    identifier,
-                    mode: libjs_abi::EnvironmentMode::Lexical as u8,
-                    is_immutable: is_const,
-                    is_strict: is_const,
-                });
-            });
-            self.note_lexical_environment_binding();
-            Location::Environment
-        } else {
-            Location::Local(self.context.scope.add_local(name, binding.kind))
-        };
-        let scope = &mut self.context.scope;
-        let kind = if is_const {
-            DeclarationKind::Const
-        } else {
-            DeclarationKind::Let
-        };
-        scope.add_binding(Binding {
-            name,
-            location,
-            kind: Some(kind),
-            is_global: false,
-            block: BlockId::default(),
-            shadowed: None,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
-            has_value_from_start: false,
+        self.put(op::CreateVariable {
+            identifier,
+            mode: libjs_abi::EnvironmentMode::Lexical as u8,
+            is_immutable: is_const,
+            is_strict: is_const,
         });
+    }
+
+    /// Allocate a lexical binding, either from the early bindings summary or at its declaration.
+    fn add_lexical_binding(&mut self, binding: ScopeBinding, shadowed: Option<BindingId>) -> BindingId {
+        if binding.is_captured {
+            self.in_head(|generator| generator.create_lexical_variable(binding));
+            self.note_lexical_environment_binding();
+        }
+        self.context.scope.add_scope_binding(binding, shadowed)
     }
 
     /// A lexical declaration of the function got a place in an environment, which may be one of their own.
@@ -1419,43 +1397,16 @@ impl Generator<'_> {
                 return self.identifier_of_binding(index);
             }
         }
-        let is_const = kind == DeclarationKind::Const;
-        let is_captured = block == BlockId::default() && self.next_binding_is_captured();
-        let location = if is_captured {
-            self.in_head(|generator| {
-                let identifier = generator.intern_identifier(name);
-                generator.put(op::CreateVariable {
-                    identifier,
-                    mode: libjs_abi::EnvironmentMode::Lexical as u8,
-                    is_immutable: is_const,
-                    is_strict: is_const,
-                });
-            });
-            self.note_lexical_environment_binding();
-            Location::Environment
-        } else {
-            let index = self.context.scope.local_count();
-            self.context.scope.locals.push(LocalSlot {
-                name,
-                is_mutable: !is_const,
-                is_lexical: true,
-                block_range: None,
-            });
-            Location::Local(index)
-        };
-        let scope = &mut self.context.scope;
-        let index = scope.add_binding(Binding {
+        let binding = ScopeBinding {
             name,
-            location,
-            kind: Some(kind),
-            is_global: false,
-            block,
-            shadowed: existing,
-            is_catch_parameter: false,
-            in_parameters: false,
-            is_parameter: false,
-            has_value_from_start: false,
-        });
+            kind: if kind == DeclarationKind::Const {
+                BindingKind::Const
+            } else {
+                BindingKind::Let
+            },
+            is_captured: block == BlockId::default() && self.next_binding_is_captured(),
+        };
+        let index = self.add_lexical_binding(binding, existing);
         self.identifier_of_binding(index)
     }
 
