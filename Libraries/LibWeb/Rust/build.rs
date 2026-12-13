@@ -3156,6 +3156,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "CustomElementRegistryMember",
             "GC::Member<Web::HTML::CustomElementRegistry>",
         ),
+        ("HtmlParserMember", "GC::Member<Web::HTML::HTMLParser>"),
         ("EventCell", "Web::DOM::Event"),
         ("EventRef", "GC::Ref<Web::DOM::Event>"),
         ("EventTargetCell", "Web::DOM::EventTarget"),

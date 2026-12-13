@@ -1135,7 +1135,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_find_in_page_highlighted_matches);
     visitor.visit(m_first_base_element_with_href_in_tree_order);
     visitor.visit(m_first_base_element_with_target_in_tree_order);
-    visitor.visit(m_parser);
     visitor.visit(m_lazy_load_intersection_observer);
     visitor.visit(m_intersection_observers);
     visitor.visit(m_resize_observers);
@@ -1566,9 +1565,9 @@ void Document::erase_all_event_listeners_and_handlers_of_relevant_global_object_
 
 void Document::abort_pending_navigation_parser_for_open()
 {
-    if (!m_navigation_parser_is_pending)
+    if (!has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending))
         return;
-    m_navigation_parser_is_pending = false;
+    set_navigation_parser_is_pending(false);
     m_navigation_parser_was_aborted = true;
     m_deferred_parser_start = nullptr;
     release_service_worker_jobs_waiting_for_dom_content_loaded();
@@ -1600,12 +1599,6 @@ void Document::reset_load_completion_for_open()
     if (auto container_document = this->container_document(); !container_document || container_document->load_event_still_needed())
         set_ready_for_post_load_tasks(false);
     m_opened_contents_still_loading = true;
-}
-
-void Document::create_script_created_parser()
-{
-    m_parser = HTML::HTMLParser::create_for_scripting(*this);
-    m_parser->set_allow_declarative_shadow_roots(allow_declarative_shadow_roots());
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#dom-document-open-window
@@ -5349,18 +5342,6 @@ bool Document::allow_focus() const
     return false;
 }
 
-void Document::set_parser(HTML::HTMLParser& parser)
-{
-    ++m_parser_generation;
-    m_parser = parser;
-    m_navigation_parser_is_pending = false;
-}
-
-void Document::detach_parser()
-{
-    m_parser = nullptr;
-}
-
 void Document::attach_range(Badge<Range>, Range& range)
 {
     m_live_ranges.add(*this, m_document_core.live_ranges, range);
@@ -5454,8 +5435,8 @@ void Document::schedule_html_parser_end_check()
 {
     if (has_html_parser_end_state())
         HTML::Parser::rust_html_the_end_schedule_progress_check(*this);
-    if (m_parser)
-        m_parser->schedule_resume_check();
+    if (auto parser = this->parser())
+        parser->schedule_resume_check();
 
     // NB: Whatever unblocked this document's load event may also have been the last thing delaying the load event of
     //     an ancestor document, since NavigableContainer::currently_delays_the_load_event() considers everything that
@@ -6246,8 +6227,8 @@ void Document::abort()
     }
     // AD-HOC: Abort a navigation's parser that hasn't been created yet too, as step 11 of document.open() does, and
     //         update the document's readiness as aborting it with updateReadiness set to true would.
-    else if (m_navigation_parser_is_pending) {
-        m_navigation_parser_is_pending = false;
+    else if (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending)) {
+        set_navigation_parser_is_pending(false);
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
         m_navigation_parser_was_aborted = true;
         m_deferred_parser_start = nullptr;
@@ -6306,13 +6287,7 @@ void Document::abort_a_document_and_its_descendants()
 // https://html.spec.whatwg.org/multipage/dom.html#active-parser
 GC::Ptr<HTML::HTMLParser> Document::active_parser() const
 {
-    if (!m_parser)
-        return nullptr;
-
-    if (m_parser->aborted() || m_parser->stopped())
-        return nullptr;
-
-    return m_parser;
+    return HTML::Parser::rust_html_active_parser(*this);
 }
 
 void Document::set_browsing_context(GC::Ptr<HTML::BrowsingContext> browsing_context)
@@ -8908,7 +8883,7 @@ Vector<GC::Root<Range>> Document::find_matching_text(Utf16View query, CaseSensit
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
 HTML::HTMLParser::AllowDeclarativeShadowRoots Document::allow_declarative_shadow_roots() const
 {
-    return m_allow_declarative_shadow_roots;
+    return has_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots) ? HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes : HTML::HTMLParser::AllowDeclarativeShadowRoots::No;
 }
 
 bool Document::is_render_blocking_element(GC::Ref<Element> element) const
@@ -9174,7 +9149,7 @@ void Document::unfullscreen_element(GC::Ref<Element> element)
 // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
 void Document::set_allow_declarative_shadow_roots(HTML::HTMLParser::AllowDeclarativeShadowRoots allow)
 {
-    m_allow_declarative_shadow_roots = allow;
+    set_loading_flag(RustFFI::DocumentLoadingFlag::AllowDeclarativeShadowRoots, allow == HTML::HTMLParser::AllowDeclarativeShadowRoots::Yes);
 }
 
 // https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#parse-html-from-a-string
@@ -10733,8 +10708,6 @@ extern "C" {
 u32 web_dom_document_unload_counter(Document const*);
 void web_dom_document_document_write_depth(Document const*, size_t* depth, bool* limit_reached);
 void web_dom_document_set_document_write_depth(Document*, size_t depth, bool limit_reached);
-HTML::HTMLParser* web_dom_document_parser(Document const*);
-HTML::HTMLParser* web_dom_document_active_parser(Document const*);
 Document* web_dom_document_entry_document();
 bool web_dom_document_is_same_origin(Document const*, Document const*);
 HTML::LocalNavigable* web_dom_document_node_navigable(Document const*);
@@ -10750,23 +10723,10 @@ void web_dom_document_set_mute_iframe_load(Document*, bool);
 void web_dom_document_set_no_quirks_mode(Document*);
 void web_dom_document_reset_load_completion_for_open(Document*);
 void web_dom_document_set_page_showing(Document*, bool);
-void web_dom_document_create_script_created_parser(Document*);
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document*);
 void web_html_navigable_inform_the_navigation_api_about_aborting_navigation(HTML::LocalNavigable*);
 bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable const*);
 void web_html_navigable_stop_loading(HTML::LocalNavigable*);
-bool web_html_parser_is_insertion_point_defined(HTML::HTMLParser const*);
-void web_html_parser_update_insertion_point(HTML::HTMLParser*);
-void web_html_parser_insert_input_at_insertion_point(HTML::HTMLParser*, FlatPtr string);
-void web_html_parser_run(HTML::HTMLParser*, bool stop_at_insertion_point);
-size_t web_html_parser_script_nesting_level(HTML::HTMLParser const*);
-bool web_html_parser_is_script_created(HTML::HTMLParser const*);
-bool web_html_parser_is_input_stream_closed(HTML::HTMLParser const*);
-bool web_html_parser_is_paused(HTML::HTMLParser const*);
-void web_html_parser_insert_eof(HTML::HTMLParser*);
-void web_html_parser_abort(HTML::HTMLParser*);
-void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser*);
-void web_html_parser_the_end(Document*, HTML::HTMLParser*);
 }
 
 u32 web_dom_document_unload_counter(Document const* document)
@@ -10783,16 +10743,6 @@ void web_dom_document_document_write_depth(Document const* document, size_t* dep
 void web_dom_document_set_document_write_depth(Document* document, size_t depth, bool limit_reached)
 {
     document->set_document_write_depth(depth, limit_reached);
-}
-
-HTML::HTMLParser* web_dom_document_parser(Document const* document)
-{
-    return document->parser().ptr();
-}
-
-HTML::HTMLParser* web_dom_document_active_parser(Document const* document)
-{
-    return document->active_parser().ptr();
 }
 
 // NB: The entry global object's associated Document. The entry global object is the global object of the entry
@@ -10874,11 +10824,6 @@ void web_dom_document_set_page_showing(Document* document, bool value)
     document->set_page_showing(value);
 }
 
-void web_dom_document_create_script_created_parser(Document* document)
-{
-    document->create_script_created_parser();
-}
-
 void web_dom_document_set_navigation_id_for_webdriver_bidi_for_open(Document* document)
 {
     if (WebDriver::BiDi::is_active())
@@ -10898,67 +10843,6 @@ bool web_html_navigable_ongoing_navigation_is_navigation_id(HTML::LocalNavigable
 void web_html_navigable_stop_loading(HTML::LocalNavigable* navigable)
 {
     navigable->stop_loading();
-}
-
-bool web_html_parser_is_insertion_point_defined(HTML::HTMLParser const* parser)
-{
-    return parser->is_insertion_point_defined();
-}
-
-void web_html_parser_update_insertion_point(HTML::HTMLParser* parser)
-{
-    parser->update_insertion_point();
-}
-
-void web_html_parser_insert_input_at_insertion_point(HTML::HTMLParser* parser, FlatPtr string)
-{
-    auto input = Utf16String::from_raw(string);
-    parser->insert_input_at_insertion_point(input.utf16_view());
-}
-
-void web_html_parser_run(HTML::HTMLParser* parser, bool stop_at_insertion_point)
-{
-    parser->run(stop_at_insertion_point ? HTML::HTMLParser::StopAtInsertionPoint::Yes : HTML::HTMLParser::StopAtInsertionPoint::No);
-}
-
-size_t web_html_parser_script_nesting_level(HTML::HTMLParser const* parser)
-{
-    return parser->script_nesting_level();
-}
-
-bool web_html_parser_is_script_created(HTML::HTMLParser const* parser)
-{
-    return parser->is_script_created();
-}
-
-bool web_html_parser_is_input_stream_closed(HTML::HTMLParser const* parser)
-{
-    return parser->is_input_stream_closed();
-}
-
-bool web_html_parser_is_paused(HTML::HTMLParser const* parser)
-{
-    return parser->is_paused();
-}
-
-void web_html_parser_insert_eof(HTML::HTMLParser* parser)
-{
-    parser->insert_eof();
-}
-
-void web_html_parser_abort(HTML::HTMLParser* parser)
-{
-    parser->abort();
-}
-
-void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser* parser)
-{
-    parser->run_the_end_when_parsing_stops();
-}
-
-void web_html_parser_the_end(Document* document, HTML::HTMLParser* parser)
-{
-    HTML::HTMLParser::the_end(*document, parser);
 }
 
 }

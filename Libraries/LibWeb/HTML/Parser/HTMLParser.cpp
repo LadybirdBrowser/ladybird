@@ -110,28 +110,23 @@ extern "C" {
 bool rust_html_parse_fragment_fast(RustFfiHtmlUtf16View input, DOM::Document const*, FragmentFastPathBuilder*);
 
 // Defined in Rust/src/html/parser.rs.
-// NB: Matches HtmlParserKind in Rust/src/html/parser.rs, which makes the parsers of the fragment parsing algorithm itself.
+// NB: Matches HtmlParserKind in Rust/src/html/parser.rs, which makes parsers of the other kinds itself.
 enum class HtmlParserKind : u8 {
     WithInput,
     WithOpenInputStream,
-    ScriptCreated,
 };
 HTMLParser* rust_html_parser_create(DOM::Document&, HtmlParserKind, ParserScriptingMode, FlatPtr input, EncodingConfidence);
 DOM::DocumentFragment* rust_html_parse_html_fragment(DOM::Node& target, RustFfiHtmlUtf16View input, bool allow_declarative_shadow_roots, ParserScriptingMode, bool allow_fast_path);
 void rust_html_parser_set_sanitizer_configuration(HTMLParser const*, void* configuration);
-void rust_html_parser_run(HTMLParser const*, bool stop_at_insertion_point);
+void rust_html_parser_run(HTMLParser const*);
 void rust_html_parser_run_and_record_source(HTMLParser const*);
 void rust_html_parser_schedule_resume_check(HTMLParser const*);
 void rust_html_parser_run_resume_check(HTMLParser const*);
 void rust_html_parser_abort(HTMLParser const*, bool update_readiness);
 // NB: Matches HtmlParserFlag in Rust/src/html/parser.rs.
 enum class HtmlParserFlag : u8 {
-    InsertionPointIsDefined,
-    InputStreamIsClosed,
     Aborted,
     Stopped,
-    Paused,
-    ScriptCreated,
     StreamingBodyIsExhausted,
 };
 bool rust_html_parser_flag(HTMLParser const*, HtmlParserFlag);
@@ -140,32 +135,23 @@ void rust_html_parser_insert_input_at_insertion_point(HTMLParser const*, RustFfi
 void rust_html_parser_insert_eof(HTMLParser const*);
 void rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(HTMLParser const*);
 void rust_html_parser_set_allow_declarative_shadow_roots(HTMLParser const*, bool);
-void rust_html_parser_run_the_end_when_parsing_stops(HTMLParser const*);
-size_t rust_html_parser_script_nesting_level(HTMLParser const*);
 }
 
 }
 
 static GC::Ref<HTMLParser> create_parser(DOM::Document& document, Parser::HtmlParserKind kind, ParserScriptingMode scripting_mode, Utf16String const& input, EncodingConfidence encoding_confidence)
 {
-    GC::Ref parser = *Parser::rust_html_parser_create(document, kind, scripting_mode, input.raw_identity(), encoding_confidence);
-    document.set_parser(parser);
-    return parser;
+    return *Parser::rust_html_parser_create(document, kind, scripting_mode, input.raw_identity(), encoding_confidence);
 }
 
-void HTMLParser::run(StopAtInsertionPoint stop_at_insertion_point)
+void HTMLParser::run()
 {
-    Parser::rust_html_parser_run(this, stop_at_insertion_point == StopAtInsertionPoint::Yes);
+    Parser::rust_html_parser_run(this);
 }
 
 void HTMLParser::run_and_record_source()
 {
     Parser::rust_html_parser_run_and_record_source(this);
-}
-
-bool HTMLParser::is_insertion_point_defined() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::InsertionPointIsDefined);
 }
 
 void HTMLParser::update_insertion_point()
@@ -176,11 +162,6 @@ void HTMLParser::update_insertion_point()
 void HTMLParser::insert_input_at_insertion_point(Utf16View input)
 {
     Parser::rust_html_parser_insert_input_at_insertion_point(this, utf16_view_to_ffi(input));
-}
-
-bool HTMLParser::is_input_stream_closed() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::InputStreamIsClosed);
 }
 
 void HTMLParser::insert_eof()
@@ -198,11 +179,6 @@ bool HTMLParser::streaming_body_is_exhausted() const
     return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::StreamingBodyIsExhausted);
 }
 
-void HTMLParser::run_the_end_when_parsing_stops()
-{
-    Parser::rust_html_parser_run_the_end_when_parsing_stops(this);
-}
-
 void HTMLParser::set_allow_declarative_shadow_roots(AllowDeclarativeShadowRoots allow)
 {
     Parser::rust_html_parser_set_allow_declarative_shadow_roots(this, allow == AllowDeclarativeShadowRoots::Yes);
@@ -216,21 +192,6 @@ bool HTMLParser::aborted() const
 bool HTMLParser::stopped() const
 {
     return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::Stopped);
-}
-
-bool HTMLParser::is_paused() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::Paused);
-}
-
-bool HTMLParser::is_script_created() const
-{
-    return Parser::rust_html_parser_flag(this, Parser::HtmlParserFlag::ScriptCreated);
-}
-
-size_t HTMLParser::script_nesting_level() const
-{
-    return Parser::rust_html_parser_script_nesting_level(this);
 }
 
 void HTMLParser::schedule_resume_check()
@@ -276,7 +237,6 @@ enum class TheEndOperation : u8 {
     EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
     SetReadyForPostLoadTasks,
-    DetachParser,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     FireLoadEventAtWindow,
@@ -304,7 +264,6 @@ void rust_html_the_end_run_progress_check(DOM::Document&, Platform::Timer&);
 void rust_html_the_end_run_task(DOM::Document&, Platform::Timer&, TheEndTask);
 void rust_html_the_end_timed_out(DOM::Document&);
 
-HTMLParser* web_html_the_end_document_parser(DOM::Document&, u64& parser_generation);
 bool web_html_the_end_query(DOM::Document&, TheEndQuery);
 void web_html_the_end_run(DOM::Document&, TheEndOperation);
 DOM::Element* web_html_the_end_indicated_element(DOM::Document&);
@@ -328,12 +287,6 @@ void HTMLParser::the_end(GC::Ref<DOM::Document> document, ParserlessCompletionTo
 void HTMLParser::the_end(GC::Ref<DOM::Document> document, GC::Ptr<HTMLParser> parser)
 {
     rust_html_the_end(document, parser.ptr(), document->parser_generation());
-}
-
-HTMLParser* web_html_the_end_document_parser(DOM::Document& document, u64& parser_generation)
-{
-    parser_generation = document.parser_generation();
-    return document.parser().ptr();
 }
 
 bool web_html_the_end_query(DOM::Document& document, TheEndQuery query)
@@ -451,9 +404,6 @@ void web_html_the_end_run(DOM::Document& document, TheEndOperation operation)
         return;
     case TheEndOperation::SetReadyForPostLoadTasks:
         document.set_ready_for_post_load_tasks(true);
-        return;
-    case TheEndOperation::DetachParser:
-        document.detach_parser();
         return;
     case TheEndOperation::SetLoadEventStartTime:
         document.load_timing_info().load_event_start_time = current_high_resolution_time_of(relevant_window(document));
@@ -735,12 +685,6 @@ DOM::QuirksMode web_html_parser_document_mode_for_fragment_parsing(DOM::Document
     return document.mode();
 }
 
-GC::Ref<HTMLParser> HTMLParser::create_for_scripting(DOM::Document& document)
-{
-    auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
-    return create_parser(document, Parser::HtmlParserKind::ScriptCreated, scripting_mode, {}, EncodingConfidence::Irrelevant);
-}
-
 GC::Ref<HTMLParser> HTMLParser::create_with_open_input_stream(DOM::Document& document, EncodingConfidence encoding_confidence)
 {
     auto scripting_mode = document.is_scripting_enabled() ? ParserScriptingMode::Normal : ParserScriptingMode::Disabled;
@@ -819,10 +763,9 @@ void web_html_parser_set_document_source(DOM::Document&, FlatPtr source);
 void web_html_parser_defer_resume_check(HTMLParser&);
 }
 
-extern "C" void web_html_parser_did_run(DOM::Document& document, HTMLParser& parser)
+extern "C" void web_html_parser_did_run(DOM::Document& document)
 {
-    if (document.parser().ptr() == &parser)
-        document.schedule_text_fragment_search_after_parser_progress(HTMLParser::badge());
+    document.schedule_text_fragment_search_after_parser_progress(HTMLParser::badge());
 }
 
 extern "C" void web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty()

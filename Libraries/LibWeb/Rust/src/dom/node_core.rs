@@ -9,6 +9,7 @@
 
 use core::cell::Cell;
 use core::num::NonZeroU32;
+use core::ptr::NonNull;
 
 use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
@@ -27,6 +28,8 @@ use crate::css::style::tree::StyleNodeID;
 use crate::css::style::tree::TreeScopeID;
 use crate::editing::document_editing::DocumentEditingField;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::parser::HtmlParser;
+use crate::html::parser::HtmlParserMember;
 use crate::html::the_end::EndStateField;
 use crate::render_state::DocumentHost;
 use crate::stage::MainThread;
@@ -532,6 +535,10 @@ pub enum DocumentLoadingFlag {
     ActiveParserWasAborted = 1 << 3,
     /// https://html.spec.whatwg.org/multipage/browsing-the-web.html#scripts-may-run-for-the-newly-created-document
     ReadyToRunScripts = 1 << 4,
+    /// Whether a navigation that loads the document will create its parser, but hasn't yet.
+    NavigationParserIsPending = 1 << 5,
+    /// https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
+    AllowDeclarativeShadowRoots = 1 << 6,
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#documentreadystate
@@ -625,6 +632,10 @@ pub struct DocumentCore {
     readiness: Cell<DocumentReadyState>,
     /// The flags of DocumentLoadingFlag.
     loading_flags: Cell<u8>,
+    /// The generation of the document's parser, which changes whenever a parser is associated with the document.
+    parser_generation: Cell<u64>,
+    /// The HTML parser associated with the document, or null.
+    parser: HtmlParserMember,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -679,6 +690,8 @@ impl DocumentCore {
             //            or Documents without a browsing context.
             readiness: Cell::new(DocumentReadyState::Complete),
             loading_flags: Cell::new(0),
+            parser_generation: Cell::new(0),
+            parser: HtmlParserMember::null(),
         }
     }
 
@@ -705,7 +718,7 @@ impl DocumentCore {
 
     /// The cell of the selection associated with the document, whatever its browsing context.
     #[inline(always)]
-    pub(crate) fn selection_cell(&self) -> Option<core::ptr::NonNull<core::ffi::c_void>> {
+    pub(crate) fn selection_cell(&self) -> Option<NonNull<core::ffi::c_void>> {
         self.selection.0.get()
     }
 
@@ -719,6 +732,29 @@ impl DocumentCore {
     #[inline(always)]
     pub(crate) fn parser_end_state(&self) -> &EndStateField {
         &self.parser_end_state
+    }
+
+    /// The HTML parser associated with the document.
+    #[inline(always)]
+    pub(crate) fn parser(&self) -> Option<NonNull<HtmlParser>> {
+        self.parser.get()
+    }
+
+    #[inline(always)]
+    pub(crate) fn parser_generation(&self) -> u64 {
+        self.parser_generation.get()
+    }
+
+    /// Associates `parser` with the document.
+    pub(crate) fn associate_parser(&self, parser: NonNull<HtmlParser>) {
+        self.parser_generation.set(self.parser_generation.get() + 1);
+        self.parser.set(Some(parser));
+        self.set_loading_flag(DocumentLoadingFlag::NavigationParserIsPending, false);
+    }
+
+    /// Leaves the document without a parser, and its parser generation as it is.
+    pub(crate) fn detach_parser(&self) {
+        self.parser.set(None);
     }
 
     /// Sets the DOCUMENT_STYLE_* flag `flag`, which Rust keeps, where `value` holds, and clears it otherwise.

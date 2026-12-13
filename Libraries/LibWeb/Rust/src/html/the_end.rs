@@ -97,7 +97,6 @@ enum Operation {
     EnableClientMessageQueue,
     InvokeWebDriverBiDiDOMContentLoaded,
     SetReadyForPostLoadTasks,
-    DetachParser,
     SetLoadEventStartTime,
     LogLoadStatsEvent,
     FireLoadEventAtWindow,
@@ -125,13 +124,6 @@ pub enum Task {
 }
 
 unsafe extern "C" {
-    /// The Document's parser, and in `*parser_generation`, the generation that changes whenever a parser is associated
-    /// with it.
-    #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
-    fn web_html_the_end_document_parser(
-        document: &NodeCell,
-        parser_generation: &mut u64,
-    ) -> Option<NonNull<HtmlParser>>;
     fn web_html_the_end_query(document: &NodeCell, query: Query) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
@@ -266,7 +258,7 @@ pub(crate) fn update_the_current_document_readiness(document: &NodeCell, readine
     run(document, Operation::UpdateRenderingForReadiness);
 
     // 3. If document is associated with an HTML parser:
-    if has_parser(document) {
+    if node_of(document).document_core().parser().is_some() {
         // 1. Let now be the current high resolution time given document's relevant global object.
         // NB: The operations below take the time.
         match readiness {
@@ -362,23 +354,14 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
     }
 }
 
-fn has_parser(document: &NodeCell) -> bool {
-    // SAFETY: The document is live.
-    unsafe { web_html_the_end_document_parser(document, &mut 0) }.is_some()
-}
-
 fn parser_generation(document: &NodeCell) -> u64 {
-    let mut generation = 0;
-    // SAFETY: The document is live.
-    unsafe { web_html_the_end_document_parser(document, &mut generation) };
-    generation
+    node_of(document).document_core().parser_generation()
 }
 
 fn parser_was_replaced(document: &NodeCell, parser: Option<NonNull<HtmlParser>>, generation: u64) -> bool {
-    let mut current_generation = 0;
-    // SAFETY: The document is live.
-    let current_parser = unsafe { web_html_the_end_document_parser(document, &mut current_generation) };
-    current_generation != generation || current_parser != parser
+    let document = node_of(document);
+    let core = document.document_core();
+    core.parser_generation() != generation || core.parser() != parser
 }
 
 fn scroll_to_the_pending_text_directive(document: &NodeCell) {
@@ -684,7 +667,7 @@ impl EndState {
         // AD-HOC: We need to wait until the document ready state is complete before detaching the parser, otherwise the
         //         DOM complete time will not be set correctly.
         if parser.is_some() {
-            run(document, Operation::DetachParser);
+            node_of(document).document_core().detach_parser();
         }
 
         // 2. If the Document object's browsing context is null, then abort these steps.

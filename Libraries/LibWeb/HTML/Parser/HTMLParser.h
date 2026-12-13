@@ -38,12 +38,15 @@ void rust_html_the_end_schedule_progress_check(DOM::Document&);
 void rust_html_the_end_cancel(DOM::Document&);
 // NB: Can run script.
 void rust_html_update_the_current_document_readiness(DOM::Document&, DocumentReadyState);
+
+// Defined in Rust/src/html/parser.rs.
+HTMLParser* rust_html_active_parser(DOM::Document const&);
 }
 
 }
 
 extern "C" {
-void web_html_parser_did_run(DOM::Document&, HTMLParser&);
+void web_html_parser_did_run(DOM::Document&);
 void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool parsing_fragment, bool has_disabled_attribute);
 void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 }
@@ -51,17 +54,12 @@ void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 // An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
 class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
-    static GC::Ref<HTMLParser> create_for_scripting(DOM::Document&);
     static GC::Ref<HTMLParser> create_with_open_input_stream(DOM::Document&, EncodingConfidence = EncodingConfidence::Irrelevant);
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type = {});
     static GC::Ref<HTMLParser> create_from_byte_string(DOM::Document&, StringView input, ParserScriptingMode, StringView encoding, EncodingConfidence = EncodingConfidence::Certain);
     static GC::Ref<HTMLParser> create_for_decoded_string(DOM::Document&, Utf16View input, ParserScriptingMode, Utf16View encoding);
 
-    enum class StopAtInsertionPoint {
-        No,
-        Yes,
-    };
-    void run(StopAtInsertionPoint = StopAtInsertionPoint::No);
+    void run();
     void run_and_record_source();
 
     struct ParserlessCompletionToken {
@@ -89,11 +87,9 @@ public:
     static bool try_parse_document_fast(DOM::Document&, Utf16View);
 
     // https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
-    bool is_insertion_point_defined() const;
     void update_insertion_point();
     void insert_input_at_insertion_point(Utf16View);
 
-    bool is_input_stream_closed() const;
     // Inserts an explicit "EOF" character at the end of the input stream.
     void insert_eof();
 
@@ -116,18 +112,11 @@ public:
 
     bool aborted() const;
     bool stopped() const;
-    bool is_paused() const;
-    bool is_script_created() const;
-
-    size_t script_nesting_level() const;
 
     void schedule_resume_check();
 
-    // Has "the end" run once the parser stops parsing.
-    void run_the_end_when_parsing_stops();
-
 private:
-    friend void web_html_parser_did_run(DOM::Document&, HTMLParser&);
+    friend void web_html_parser_did_run(DOM::Document&);
     friend void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
     friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
 

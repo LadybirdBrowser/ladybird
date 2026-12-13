@@ -57,11 +57,13 @@ use crate::dom::character_data::replace_data;
 use crate::dom::element_factory::ElementRegistry;
 use crate::dom::element_factory::create_an_element;
 use crate::dom::element_factory::with_qualified_name;
+use crate::dom::hooks;
 use crate::dom::insert::insert;
 use crate::dom::insert::parser_insert;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::DocumentLoadingFlag;
 use crate::dom::node_core::DocumentReadyState;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_objects;
@@ -77,6 +79,7 @@ use crate::dom::remove::remove;
 use crate::dom::strings::FlyStringField;
 use crate::dom::strings::units_contain_ascii;
 use crate::dom::strings::units_equal_ascii;
+use crate::dom::trace::WrappableMember;
 use crate::encoding_detection::extract_character_encoding_from_meta_element;
 use crate::encoding_detection::standardized_encoding;
 use crate::html::custom_element_reactions::pop_element_queue_and_invoke_reactions;
@@ -140,9 +143,8 @@ pub enum EncodingConfidence {
 }
 
 unsafe extern "C" {
-    /// Lets the document know the parser made progress, if it is still the document's parser.
-    #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
-    fn web_html_parser_did_run(document: &NodeCell, parser: &HtmlParser);
+    /// Lets `document` know that its parser made progress.
+    fn web_html_parser_did_run(document: &NodeCell);
     fn web_html_parser_perform_a_microtask_checkpoint_if_the_javascript_execution_context_stack_is_empty();
     fn web_html_parser_perform_pre_progress_microtask_checkpoint();
     /// Runs rust_html_parser_run_resume_check() for the parser from a deferred invocation.
@@ -1237,6 +1239,31 @@ pub struct HtmlParser {
     notified_owner_of_parsing_complete: Cell<bool>,
 }
 
+/// A field that holds a parser or null, laid out as C++'s GC::Member<HTML::HTMLParser>, which is what C++ sees it as.
+#[derive(Trace)]
+#[repr(transparent)]
+pub struct HtmlParserMember(WrappableMember);
+
+impl HtmlParserMember {
+    #[inline(always)]
+    pub(crate) const fn null() -> Self {
+        Self(WrappableMember::null())
+    }
+
+    #[inline(always)]
+    pub(crate) fn get(&self) -> Option<NonNull<HtmlParser>> {
+        self.0.get().map(NonNull::cast)
+    }
+
+    #[inline(always)]
+    pub(crate) fn set(&self, parser: Option<NonNull<HtmlParser>>) {
+        match parser {
+            Some(parser) => self.0.set(parser.cast()),
+            None => self.0.clear(),
+        }
+    }
+}
+
 // SAFETY: Visits every cell that the parser keeps alive.
 unsafe impl Trace for HtmlParser {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
@@ -1308,7 +1335,7 @@ fn label_bytes(units: Utf16StringUnits<'_>) -> Vec<u8> {
 
 impl HtmlParser {
     /// A new parser of `document`, as `kind` says, whose input stream holds `input_stream`, and whose document has
-    /// `source` as its source.
+    /// `source` as its source. Associates it with the document, unless it parses a fragment.
     fn create(
         main_thread: &mut MainThread<'_>,
         document: NodeRef,
@@ -1354,13 +1381,17 @@ impl HtmlParser {
         };
         // SAFETY: The heap of the document is that of the main thread, whose token the caller holds, and the allocator
         //         is one of parsers.
-        unsafe {
+        let parser = unsafe {
             allocate_with(
                 document.document_core().heap(),
                 PARSER_ALLOCATOR.get(main_thread),
                 |_| parser,
             )
+        };
+        if kind != HtmlParserKind::Fragment {
+            document.document_core().associate_parser(parser);
         }
+        parser
     }
 
     fn tokenizer(&self) -> *mut HtmlTokenizer {
@@ -1398,6 +1429,42 @@ impl HtmlParser {
             "the parser has no parser sanitizer configuration"
         );
         self.with_tree_construction(|tree_construction| tree_construction.set_sanitizer(true, allows_comments));
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#script-created-parser
+    pub(crate) fn is_script_created(&self) -> bool {
+        self.script_created
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#script-nesting-level
+    pub(crate) fn script_nesting_level(&self) -> usize {
+        self.script_nesting_level.get()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
+    pub(crate) fn is_insertion_point_defined(&self) -> bool {
+        self.with_tokenizer(|tokenizer| tokenizer.is_insertion_point_defined())
+    }
+
+    /// Lets the insertion point of the parser be just before the next input character.
+    pub(crate) fn update_insertion_point(&self) {
+        self.with_tokenizer(HtmlTokenizer::update_insertion_point);
+    }
+
+    /// Inserts `input` into the input stream of the parser just before the insertion point.
+    pub(crate) fn insert_input_at_insertion_point(&self, input: Utf16View<'_>) {
+        self.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
+    }
+
+    /// Inserts an explicit "EOF" character at the end of the input stream of the parser.
+    pub(crate) fn insert_eof(&self) {
+        self.with_tokenizer(HtmlTokenizer::insert_eof);
+    }
+
+    /// Has "the end" run for the parser once it stops parsing, which is once it reaches the explicit "EOF" character if
+    /// the parser is script-created.
+    pub(crate) fn run_the_end_when_parsing_stops(&self) {
+        self.run_the_end_when_parsing_stops.set(true);
     }
 
     /// Whether the parser runs the HTML fragment parsing algorithm.
@@ -1468,19 +1535,16 @@ impl HtmlParser {
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-    #[cfg(not(test))]
     pub(crate) fn is_aborted(&self) -> bool {
         self.aborted.get()
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#stop-parsing
-    #[cfg(not(test))]
     pub(crate) fn is_stopped(&self) -> bool {
         self.stop_parsing.get()
     }
 
     /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
-    #[cfg(not(test))]
     pub(crate) fn is_paused(&self) -> bool {
         self.parser_pause_flag.get()
     }
@@ -1617,8 +1681,10 @@ impl HtmlParser {
             self.invoke_post_parse_action();
         }
 
-        // SAFETY: The parser and its document are live.
-        unsafe { web_html_parser_did_run(self.document().cell(), self) };
+        if self.document().document_core().parser() == Some(NonNull::from(self)) {
+            // SAFETY: The document is live.
+            unsafe { web_html_parser_did_run(self.document().cell()) };
+        }
     }
 
     pub(crate) fn run_until_completion(&self, stop_at_insertion_point: bool) {
@@ -2047,7 +2113,7 @@ impl HtmlParser {
     }
 
     // https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
-    fn abort(&self, update_readiness: bool) {
+    pub(crate) fn abort(&self, update_readiness: bool) {
         // 1. Assert: the parser's aborted is false.
         assert!(!self.aborted.get());
 
@@ -2091,7 +2157,7 @@ impl HtmlParser {
     }
 }
 
-/// Creates a parser of `document`, as `kind` says, whose input stream holds `input`.
+/// Creates a parser of `document`, as `kind` says, whose input stream holds `input`, and associates it with the document.
 ///
 /// # Safety
 ///
@@ -2119,6 +2185,47 @@ pub unsafe extern "C" fn rust_html_parser_create(
         input,
         encoding_confidence,
     )
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#active-parser
+pub(crate) fn active_parser(document: NodeRef) -> Option<NonNull<HtmlParser>> {
+    document.document_core().parser().filter(|parser| {
+        // SAFETY: The document keeps its parser alive.
+        let parser = unsafe { parser.as_ref() };
+        !parser.is_aborted() && !parser.is_stopped()
+    })
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#active-parser
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_html_active_parser(document: &NodeCell) -> Option<NonNull<HtmlParser>> {
+    // SAFETY: The document is live, and this is called on the main thread.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    active_parser(document)
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#script-created-parser
+pub(crate) fn create_script_created_parser(main_thread: &mut MainThread<'_>, document: NodeRef) -> NonNull<HtmlParser> {
+    let scripting_mode = match hooks::scripting_is_disabled(main_thread, document) {
+        true => ParserScriptingMode::Disabled,
+        false => ParserScriptingMode::Normal,
+    };
+    let parser = HtmlParser::create(
+        main_thread,
+        document,
+        HtmlParserKind::ScriptCreated,
+        scripting_mode,
+        CodeUnits::default(),
+        ak::Utf16String::default(),
+        EncodingConfidence::Irrelevant,
+    );
+    // SAFETY: The document keeps its parser alive.
+    unsafe { parser.as_ref() }.allow_declarative_shadow_roots.set(
+        document
+            .document_core()
+            .has_loading_flag(DocumentLoadingFlag::AllowDeclarativeShadowRoots),
+    );
+    parser
 }
 
 /// The namespace of tree construction that `namespace` is.
@@ -2459,10 +2566,10 @@ pub unsafe extern "C" fn rust_html_parse_html_fragment(
     NonNull::from(fragment.cell())
 }
 
-/// Runs the parser until it runs out of input, reaches the insertion point if `stop_at_insertion_point`, or pauses.
+/// Runs the parser until it runs out of input or pauses.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_run(parser: &HtmlParser, stop_at_insertion_point: bool) {
-    parser.run(stop_at_insertion_point);
+pub extern "C" fn rust_html_parser_run(parser: &HtmlParser) {
+    parser.run(false);
 }
 
 /// Records the input the parser was created with as the source of its document, and runs the parser on it, then the
@@ -2499,13 +2606,8 @@ pub extern "C" fn rust_html_parser_abort(parser: &HtmlParser, update_readiness: 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[expect(dead_code, reason = "C++ constructs the variants")]
 pub enum HtmlParserFlag {
-    /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
-    InsertionPointIsDefined,
-    InputStreamIsClosed,
     Aborted,
     Stopped,
-    Paused,
-    ScriptCreated,
     StreamingBodyIsExhausted,
 }
 
@@ -2513,14 +2615,8 @@ pub enum HtmlParserFlag {
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFlag) -> bool {
     match flag {
-        HtmlParserFlag::InsertionPointIsDefined => {
-            parser.with_tokenizer(|tokenizer| tokenizer.is_insertion_point_defined())
-        }
-        HtmlParserFlag::InputStreamIsClosed => parser.is_input_stream_closed(),
         HtmlParserFlag::Aborted => parser.aborted.get(),
         HtmlParserFlag::Stopped => parser.stop_parsing.get(),
-        HtmlParserFlag::Paused => parser.parser_pause_flag.get(),
-        HtmlParserFlag::ScriptCreated => parser.script_created,
         HtmlParserFlag::StreamingBodyIsExhausted => parser.streaming_body_is_exhausted.get(),
     }
 }
@@ -2528,7 +2624,7 @@ pub extern "C" fn rust_html_parser_flag(parser: &HtmlParser, flag: HtmlParserFla
 /// Lets the insertion point of the parser be just before the next input character.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_update_insertion_point(parser: &HtmlParser) {
-    parser.with_tokenizer(HtmlTokenizer::update_insertion_point);
+    parser.update_insertion_point();
 }
 
 /// Inserts `input` into the input stream of the parser just before the insertion point.
@@ -2543,13 +2639,13 @@ pub unsafe extern "C" fn rust_html_parser_insert_input_at_insertion_point(
 ) {
     // SAFETY: Guaranteed by the caller.
     let input = unsafe { utf16_view_from_ffi(input) };
-    parser.with_tokenizer(|tokenizer| tokenizer.insert_input_at_insertion_point(input));
+    parser.insert_input_at_insertion_point(input);
 }
 
 /// Inserts an explicit "EOF" character at the end of the input stream of the parser.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_insert_eof(parser: &HtmlParser) {
-    parser.with_tokenizer(HtmlTokenizer::insert_eof);
+    parser.insert_eof();
 }
 
 #[unsafe(no_mangle)]
@@ -2557,19 +2653,7 @@ pub extern "C" fn rust_html_parser_switch_the_tokenizer_to_the_plaintext_state(p
     parser.with_tokenizer(|tokenizer| tokenizer.switch_to(State::PLAINTEXT));
 }
 
-/// Has "the end" run for the parser once it stops parsing, which is once it reaches the explicit "EOF" character if the
-/// parser is script-created.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_run_the_end_when_parsing_stops(parser: &HtmlParser) {
-    parser.run_the_end_when_parsing_stops.set(true);
-}
-
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_html_parser_set_allow_declarative_shadow_roots(parser: &HtmlParser, allow: bool) {
     parser.allow_declarative_shadow_roots.set(allow);
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_html_parser_script_nesting_level(parser: &HtmlParser) -> usize {
-    parser.script_nesting_level.get()
 }
