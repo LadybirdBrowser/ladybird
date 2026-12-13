@@ -24,8 +24,8 @@ use crate::display_list::nested_records::{holds_nested_records, span_bytes};
 use crate::display_list::placement::{CompositeClipPath, enclosing_int_rect_within_extent_limit, is_finite_rect};
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
-    CanvasAtStart, CompositedContextDraw, IsolatedGroup, PresentedScrollbar, ResolvedFillRect,
-    ResolvedFillRectWithRoundedCorners, SurfaceDraw, TileRaster, VectorImagePlacement,
+    CanvasAtStart, CompositedContextDraw, PresentedScrollbar, ResolvedFillRect, ResolvedFillRectWithRoundedCorners,
+    SurfaceDraw, TileRaster, VectorImagePlacement,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -69,10 +69,6 @@ pub trait ReplayPainter {
     fn fill_rect_with_rounded_corners(&mut self, fill: &ResolvedFillRectWithRoundedCorners);
     fn paint_scrollbar(&mut self, scrollbar: &PresentedScrollbar);
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw);
-    fn begin_isolated_group(&mut self, group: &IsolatedGroup);
-    fn begin_isolated_group_mask(&mut self, kind: MaskKind);
-    fn end_isolated_group_mask(&mut self);
-    fn end_isolated_group(&mut self);
     /// Plays a command that draws with a raster of `tile`: one that repeats the tile, or one that paints a path with a
     /// pattern. A painter that holds no raster of the tile makes one, of the size of the tile scaled by its raster
     /// scale, and has `paint_tile` paint the tile through a painter of that raster.
@@ -322,28 +318,6 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
         self.level.draw_space = None;
         self.painter.push_transform(transform);
     }
-
-    fn begin_isolated_group(&mut self, group: &IsolatedGroup, filter: &[u8]) {
-        self.save();
-        self.clip_to(group.clip_rect);
-        self.grow_by_reach_of(filter);
-        self.painter.begin_isolated_group(group);
-    }
-
-    fn begin_isolated_group_mask(&mut self, kind: MaskKind) {
-        self.save();
-        self.painter.begin_isolated_group_mask(kind);
-    }
-
-    fn end_isolated_group_mask(&mut self) {
-        self.restore();
-        self.painter.end_isolated_group_mask();
-    }
-
-    fn end_isolated_group(&mut self) {
-        self.restore();
-        self.painter.end_isolated_group();
-    }
 }
 
 /// A scrollbar of the page as the frame presents it, which replaces the geometry its display list recorded.
@@ -562,6 +536,16 @@ fn raster_scale_of_repeated_tile(
         scale /= 2;
     }
     scale
+}
+
+/// A clip to a rect whose edges cover in part the pixels that they cross.
+fn anti_aliased_clip_to(rect: FloatRect) -> ReplayClip {
+    ReplayClip {
+        rect,
+        corner_radii: CornerRadii::default(),
+        mode: ClipMode::Intersect,
+        anti_aliased: true,
+    }
 }
 
 /// A clip to a rect whose edges follow whole pixels.
@@ -847,23 +831,22 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
         DisplayListCommandType::DrawIsolatedGroup => {
             let command = read_command::<DrawIsolatedGroup>(payload);
             let filter = span_bytes(payload, command.filter);
-            canvas.begin_isolated_group(
-                &IsolatedGroup {
-                    clip_rect: command.clip_rect,
-                    opacity: command.opacity,
-                    compositing_and_blending_operator: command.compositing_and_blending_operator,
-                    filter_bytes: filter.as_ptr(),
-                    filter_bytes_size: filter.len(),
-                },
-                filter,
-            );
+            canvas.push_clip(&anti_aliased_clip_to(command.clip_rect));
+            canvas.push_layer(&ReplayLayer {
+                opacity: command.opacity,
+                blend_mode: command.compositing_and_blending_operator,
+                filter_bytes: filter.as_ptr(),
+                filter_bytes_size: filter.len(),
+                ..plain_layer_of_bounds(None)
+            });
             replay_records(span_bytes(payload, command.content), context, canvas);
             if command.mask.size != 0 {
-                canvas.begin_isolated_group_mask(command.mask_kind);
+                canvas.push_layer(&layer_masking_the_layer_around_it(command.mask_kind));
                 replay_records(span_bytes(payload, command.mask), context, canvas);
-                canvas.end_isolated_group_mask();
+                canvas.pop();
             }
-            canvas.end_isolated_group();
+            canvas.pop();
+            canvas.pop();
         }
         DisplayListCommandType::DrawRepeatedTile => {
             let command = read_command::<DrawRepeatedTile>(payload);
@@ -1201,6 +1184,19 @@ fn plain_layer_of_bounds(content_bounds: Option<FloatRect>) -> ReplayLayer {
         filter_cache_key: 0,
         content_bounds: OptionalFloatRect::from(content_bounds),
         color_filter: LayerColorFilter::None,
+    }
+}
+
+/// A layer that masks the layer around it: once it is popped, the layer around it keeps what it held only as far as
+/// what was drawn into this one is opaque, or as far as that is light where the mask is one of luminance.
+fn layer_masking_the_layer_around_it(kind: MaskKind) -> ReplayLayer {
+    ReplayLayer {
+        blend_mode: CompositingAndBlendingOperator::DestinationIn,
+        color_filter: match kind {
+            MaskKind::Alpha => LayerColorFilter::None,
+            MaskKind::Luminance => LayerColorFilter::LuminanceToAlpha,
+        },
+        ..plain_layer_of_bounds(None)
     }
 }
 
@@ -2346,7 +2342,6 @@ mod tests {
         masks_drawing_backdrop: Vec<bool>,
         run_record_sizes: Vec<usize>,
         filled_rects: Vec<IntRect>,
-        begun_isolated_groups: usize,
     }
 
     impl RecordingPainter {
@@ -2361,7 +2356,6 @@ mod tests {
                 masks_drawing_backdrop: Vec::new(),
                 run_record_sizes: Vec::new(),
                 filled_rects: Vec::new(),
-                begun_isolated_groups: 0,
             }
         }
 
@@ -2423,12 +2417,6 @@ mod tests {
         fn fill_rect_with_rounded_corners(&mut self, _fill: &ResolvedFillRectWithRoundedCorners) {}
         fn paint_scrollbar(&mut self, _scrollbar: &PresentedScrollbar) {}
         fn draw_composited_context(&mut self, _draw: &CompositedContextDraw) {}
-        fn begin_isolated_group(&mut self, _group: &IsolatedGroup) {
-            self.begun_isolated_groups += 1;
-        }
-        fn begin_isolated_group_mask(&mut self, _kind: MaskKind) {}
-        fn end_isolated_group_mask(&mut self) {}
-        fn end_isolated_group(&mut self) {}
         fn play_command_with_tile(
             &mut self,
             _command_type: DisplayListCommandType,
@@ -2874,7 +2862,12 @@ mod tests {
         append_group_holding_a_fill(&mut builder, visible);
         let mut painter = RecordingPainter::new().clipping_x_999_away();
         replay_test_records(builder.bytes(), &mut painter);
-        assert_eq!(painter.begun_isolated_groups, 1);
+        let layers_pushed_for_groups = painter
+            .events
+            .iter()
+            .filter(|event| matches!(event, PainterEvent::PushLayer(_)))
+            .count();
+        assert_eq!(layers_pushed_for_groups, 1);
         assert_eq!(painter.filled_rects, vec![visible]);
     }
 
