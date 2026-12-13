@@ -42,6 +42,8 @@ struct CookieChange {
         Overwrite,
         // The cookie was removed as it expired.
         Expired,
+        // The cookie was removed as an expired one with its name, domain and path replaced it.
+        ExpiredOverwrite,
     };
 
     bool removed { false };
@@ -98,7 +100,7 @@ private:
         explicit TransientStorage(IsPrivate);
 
         void set_cookies(Cookies);
-        void set_cookie(CookieStorageKey, HTTP::Cookie::Cookie);
+        void set_cookie(CookieStorageKey, HTTP::Cookie::Cookie, CookieChange::Cause cause_of_removal_by_expired_cookie = CookieChange::Cause::Explicit);
         Optional<HTTP::Cookie::Cookie const&> get_cookie(CookieStorageKey const&);
 
         size_t size() const { return m_cookies.size(); }
