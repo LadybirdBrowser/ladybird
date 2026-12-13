@@ -4755,7 +4755,23 @@ impl Object {
     }
 
     pub fn indexed_append(&self, value: Value, attributes: PropertyAttributes) {
-        self.indexed_put(self.indexed_array_like_size(), value, attributes);
+        let index = self.indexed_array_like_size();
+        // Appending a value to packed elements cannot create a gap or fill a hole.
+        // An empty object can start packed too, unless it needs dictionary storage.
+        let packed = match self.indexed_storage_kind() {
+            IndexedStorageKind::Packed => true,
+            IndexedStorageKind::None => index == 0 && !self.is_ecmascript_function_object(),
+            _ => false,
+        };
+        if !packed || attributes != DEFAULT_ATTRIBUTES || value.is_empty() {
+            self.indexed_put(index, value, attributes);
+            return;
+        }
+        let new_size = index.checked_add(1).expect("the new length fits in u32");
+        self.indexed_storage_kind.set(IndexedStorageKind::Packed);
+        self.ensure_indexed_elements(new_size);
+        self.set_indexed_element(index, value);
+        self.set_indexed_array_like_size_field(new_size);
     }
 
     pub fn indexed_append_packed_elements_of(&self, source: &Object) {
