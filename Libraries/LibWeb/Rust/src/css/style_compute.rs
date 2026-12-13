@@ -6468,6 +6468,7 @@ pub(crate) fn compute_animation_keyframe_longhands(
     custom_property_values: &[Option<RetainedStyleValueData>],
     preserve_background_lists: bool,
 ) -> AnimationKeyframeLonghands {
+    use crate::css::animation::{FfiAnimationSpecifiedValueSource, ResolvedAnimationProperty};
     use crate::css::property_metadata::{
         FIRST_LONGHAND_PROPERTY_ID, LAST_LONGHAND_PROPERTY_ID, NUMBER_OF_LONGHAND_PROPERTIES,
     };
@@ -6480,30 +6481,43 @@ pub(crate) fn compute_animation_keyframe_longhands(
         };
     }
     let parent_snapshot = inheritance_parent_record.map(keyframe_parent_snapshot_of_record);
+    let specified_value = |property: &ResolvedAnimationProperty| match property.value_source {
+        FfiAnimationSpecifiedValueSource::Value => property.value.clone(),
+        FfiAnimationSpecifiedValueSource::Initial => initial_value_handle(property.source_longhand_id).clone(),
+        FfiAnimationSpecifiedValueSource::Underlying => underlying_longhands
+            .handle(property.source_longhand_id)
+            .expect("an animated longhand must have an underlying value")
+            .clone_retained(),
+        FfiAnimationSpecifiedValueSource::Inherited => parent_snapshot
+            .as_ref()
+            .and_then(|snapshot| snapshot.value_handle(property.source_longhand_id))
+            .unwrap_or_else(|| initial_value_handle(property.source_longhand_id))
+            .clone(),
+    };
+
+    const LONGHAND_WORD_COUNT: usize = NUMBER_OF_LONGHAND_PROPERTIES.div_ceil(64);
     let mut longhands_by_keyframe = std::collections::BTreeMap::<usize, Vec<usize>>::new();
+    let mut values = Vec::with_capacity(properties.len());
     for (index, property) in properties.iter().enumerate() {
         if property.custom_name_id != 0 {
+            let value = custom_property_values[index]
+                .clone()
+                .expect("a custom property's keyframe has a computed value");
+            values.push(Some(value));
             continue;
         }
         assert!((FIRST_LONGHAND_PROPERTY_ID..=LAST_LONGHAND_PROPERTY_ID).contains(&property.physical_property_id));
+        // OPTIMIZATION: Transition endpoints are already computed. Only group keyframes that
+        //               need a cascaded property store and inputs for the longhand driver.
+        if property.is_transition {
+            values.push(Some(specified_value(property)));
+            continue;
+        }
+        values.push(None);
         longhands_by_keyframe
             .entry(property.keyframe_index)
             .or_default()
             .push(index);
-    }
-
-    const LONGHAND_WORD_COUNT: usize = NUMBER_OF_LONGHAND_PROPERTIES.div_ceil(64);
-    let mut values = std::iter::repeat_with(|| None)
-        .take(properties.len())
-        .collect::<Vec<_>>();
-    for (index, property) in properties.iter().enumerate() {
-        if property.custom_name_id == 0 {
-            continue;
-        }
-        let value = custom_property_values[index]
-            .clone()
-            .expect("a custom property's keyframe has a computed value");
-        values[index] = Some(value);
     }
     let mut depends_on_viewport_metrics = false;
     let mut font_metrics_depend_on_viewport_metrics = false;
@@ -6534,26 +6548,8 @@ pub(crate) fn compute_animation_keyframe_longhands(
         let mut selected_longhands = [0; LONGHAND_WORD_COUNT];
         let mut style_sheet_resource_contexts = Vec::new();
         for &index in indices {
-            use crate::css::animation::FfiAnimationSpecifiedValueSource;
-
             let property = &properties[index];
-            let value = match property.value_source {
-                FfiAnimationSpecifiedValueSource::Value => property.value.clone(),
-                FfiAnimationSpecifiedValueSource::Initial => initial_value_handle(property.source_longhand_id).clone(),
-                FfiAnimationSpecifiedValueSource::Underlying => underlying_longhands
-                    .handle(property.source_longhand_id)
-                    .expect("an animated longhand must have an underlying value")
-                    .clone_retained(),
-                FfiAnimationSpecifiedValueSource::Inherited => parent_snapshot
-                    .as_ref()
-                    .and_then(|snapshot| snapshot.value_handle(property.source_longhand_id))
-                    .unwrap_or_else(|| initial_value_handle(property.source_longhand_id))
-                    .clone(),
-            };
-            if property.is_transition {
-                values[index] = Some(value);
-                continue;
-            }
+            let value = specified_value(property);
             let style_sheet_resource_context =
                 if matches!(property.value_source, FfiAnimationSpecifiedValueSource::Value) {
                     FfiStyleSheetResourceContext {
@@ -6576,9 +6572,6 @@ pub(crate) fn compute_animation_keyframe_longhands(
                 style_sheet_resource_contexts[source_slot] = style_sheet_resource_context;
             }
             set_longhand_bit(&mut selected_longhands, property.physical_property_id);
-        }
-        if selected_longhands.iter().all(|word| *word == 0) {
-            continue;
         }
         let mut environment = *environment;
         environment.style_sheet_resource_contexts = style_sheet_resource_contexts.as_ptr();
@@ -6628,9 +6621,6 @@ pub(crate) fn compute_animation_keyframe_longhands(
             depends_on_viewport_metrics |= results.depends_on_viewport_metrics;
             font_metrics_depend_on_viewport_metrics |= results.font_metrics_depend_on_viewport_metrics;
             for &index in indices {
-                if properties[index].is_transition {
-                    continue;
-                }
                 let value = writer
                     .get(properties[index].physical_property_id)
                     .expect("the keyframe longhand drive must store every selected property");
