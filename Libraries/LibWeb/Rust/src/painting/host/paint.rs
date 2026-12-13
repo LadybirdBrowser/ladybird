@@ -83,27 +83,23 @@ pub struct FfiRecordingInputs {
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct FfiAsyncScrollingMetadata {
-    pub has_document_id: bool,
     pub document_id: i64,
-    pub viewport_rect: IntRect,
-    pub wheel_event_listener_state_generation: u64,
-    pub has_blocking_wheel_event_listeners: bool,
-    pub has_blocking_wheel_event_region_covering_viewport: bool,
     pub viewport_keeps_horizontal_scrolls: bool,
     pub viewport_keeps_vertical_scrolls: bool,
     pub device_pixels_per_css_pixel: f64,
 }
 
 impl FfiAsyncScrollingMetadata {
-    fn to_metadata(self) -> libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata {
+    fn to_metadata(
+        self,
+        inputs: &FfiRecordingInputs,
+    ) -> libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata {
         libcompositing_rust::ipc_types::Compositing_AsyncScrollingMetadata {
-            document_id: self
-                .has_document_id
-                .then_some(crate::painting::display_list::commands::UniqueNodeId(self.document_id)),
-            viewport_rect: self.viewport_rect,
-            wheel_event_listener_state_generation: self.wheel_event_listener_state_generation,
-            has_blocking_wheel_event_listeners: self.has_blocking_wheel_event_listeners,
-            has_blocking_wheel_event_region_covering_viewport: self.has_blocking_wheel_event_region_covering_viewport,
+            document_id: Some(crate::painting::display_list::commands::UniqueNodeId(self.document_id)),
+            viewport_rect: inputs.device_viewport_rect,
+            wheel_event_listener_state_generation: inputs.wheel_event_listener_state_generation,
+            has_blocking_wheel_event_listeners: inputs.has_blocking_wheel_event_region_covering_viewport,
+            has_blocking_wheel_event_region_covering_viewport: inputs.has_blocking_wheel_event_region_covering_viewport,
             viewport_keeps_horizontal_scrolls: self.viewport_keeps_horizontal_scrolls,
             viewport_keeps_vertical_scrolls: self.viewport_keeps_vertical_scrolls,
             device_pixels_per_css_pixel: self.device_pixels_per_css_pixel,
@@ -192,7 +188,7 @@ impl FfiRecordingInputs {
             surface_clear_color: self.surface_clear_color.get(),
             async_scrolling_metadata: self
                 .has_async_scrolling_metadata
-                .then(|| self.async_scrolling_metadata.to_metadata()),
+                .then(|| self.async_scrolling_metadata.to_metadata(self)),
             window_is_focused: self.window_is_focused,
             outline_auto_color: self.outline_auto_color,
             selection_background_from_palette: self.selection_background_from_palette,
