@@ -235,6 +235,7 @@ ffi_entry!(crate::html::custom_element_reactions::MainThreadFfiEntry);
 ffi_entry!(crate::html::custom_element_registry::MainThreadFfiEntry);
 ffi_entry!(crate::html::button::MainThreadFfiEntry);
 ffi_entry!(crate::html::close_watcher::MainThreadFfiEntry);
+ffi_entry!(crate::html::color_well::MainThreadFfiEntry);
 ffi_entry!(crate::html::constraint_validation::MainThreadFfiEntry);
 ffi_entry!(crate::html::focus::MainThreadFfiEntry);
 ffi_entry!(crate::html::image_provider::MainThreadFfiEntry);

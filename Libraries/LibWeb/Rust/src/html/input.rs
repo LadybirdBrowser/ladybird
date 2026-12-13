@@ -36,6 +36,7 @@ use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::editing::algorithms::string;
+use crate::html::color_well;
 use crate::html::date_time_fields;
 use crate::html::dates;
 use crate::html::dates::MAX_TIME_VALUE;
@@ -798,8 +799,8 @@ pub(crate) fn suffering_from_bad_input(main_thread: &mut MainThread<'_>, input: 
         // While the element's value is not the empty string and parsing it returns failure, the control is suffering
         // from bad input.
         INPUT_TYPE_STATE_COLOR => {
-            !text_control::relevant_value(main_thread, input).is_empty()
-                && !hooks::input_step(main_thread, input, InputStep::RelevantValueParsesAsACSSColor, false)
+            let relevant_value = text_control::relevant_value(main_thread, input);
+            !relevant_value.is_empty() && !color_well::parses_as_a_css_color_value(&relevant_value)
         }
 
         _ => false,
