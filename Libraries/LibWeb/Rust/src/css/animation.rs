@@ -5394,6 +5394,15 @@ fn convert_transform_pair_to_common_primitive(
     ) {
         return None;
     }
+    // A pair of one-argument translates or scales already uses the same primitive. Expanding
+    // both would make the sample at progress zero compare unequal to the transition's start
+    // value when the style changes back before the next animation frame.
+    if from_function == to_function
+        && matches!(from_function, TRANSFORM_FUNCTION_TRANSLATE | TRANSFORM_FUNCTION_SCALE)
+        && let ([from], [to]) = (from_arguments.as_slice(), to_arguments.as_slice())
+    {
+        return Some((from_function, vec![from.clone_retained()], vec![to.clone_retained()]));
+    }
     // https://drafts.csswg.org/css-transforms-2/#interpolation-of-transform-functions
     // If both transform functions share a primitive in the two-dimensional space, both transform functions get
     // converted to the two-dimensional primitive. If one or both transform functions are three-dimensional

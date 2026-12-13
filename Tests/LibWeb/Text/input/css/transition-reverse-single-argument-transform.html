@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    #target {
+        transition: all 1s linear;
+    }
+</style>
+<div id="target"></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const target = document.getElementById("target");
+        const style = getComputedStyle(target);
+        function check(start, end) {
+            target.style.transition = "none";
+            target.style.transform = start;
+            const initial = style.transform;
+            target.style.transition = "";
+            for (let i = 0; i < 6; ++i) {
+                target.style.transform = i % 2 === 0 ? end : start;
+                const atStart = style.transform === initial;
+                const properties = target.getAnimations().map(animation => animation.transitionProperty);
+                println(`${start} at start: ${atStart}, transitioning: ${properties.join(", ") || "none"}`);
+            }
+        }
+
+        check("translate(2px) rotate(35deg)", "translate(2px) rotate(-35deg)");
+        check("scale(2)", "scale(3)");
+    });
+</script>
