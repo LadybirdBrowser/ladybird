@@ -23,14 +23,16 @@ use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::units_equal;
 use crate::editing::algorithms::{
     BoundaryPoint, CanonicalizeWhitespaceMode, active_range, block_node_of_node, canonicalize_whitespace,
-    child_at_index, create_html_element, editing_ignores_content, end_boundary_of_node, has_class, has_local_name,
-    has_visible_children, index_of, is_block_node, is_br, is_collapsed_block_prop, is_img, is_inline_node, is_li,
-    is_list, is_modifiable_element, is_non_list_single_line_container, is_prohibited_paragraph_child, is_text,
-    is_void_element, length_of, local_name, move_node_preserving_ranges, next_in_pre_order, offset_u32,
-    previous_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node, unwrap_node_preserving_ranges,
+    child_at_index, child_before_offset, create_html_element, data_consists_of, editing_ignores_content,
+    end_boundary_of_node, first_leaf, has_class, has_local_name, has_visible_children, index_of, is_block_node, is_br,
+    is_collapsed_block_prop, is_heading, is_img, is_inline_node, is_li, is_list, is_modifiable_element,
+    is_non_list_single_line_container, is_prohibited_paragraph_child, is_text, is_void_element, last_leaf, length_of,
+    local_name, move_node_preserving_ranges, next_in_pre_order, offset_u32, previous_in_pre_order,
+    remove_extraneous_line_breaks_at_the_end_of_node, unwrap_node_preserving_ranges,
 };
 use crate::editing::formatting::{
-    boundary_points_of, child_count, fix_disallowed_ancestors_of_node, is_before_in_tree_order, set_range_boundary,
+    boundary_points_of, child_count, fix_disallowed_ancestors_of_node, has_attribute, is_before_in_tree_order,
+    set_range_boundary,
 };
 use crate::editing::history;
 use crate::editing::visible_position::VisiblePosition;
@@ -49,11 +51,6 @@ fn is_space_or_no_break_space(code_unit: u16) -> bool {
     is_ascii_space(code_unit) || code_unit == NO_BREAK_SPACE
 }
 
-fn data_all(main_thread: &MainThread<'_>, text: NodeRef, predicate: impl Fn(u16) -> bool) -> bool {
-    let data = text.read(main_thread).data().units();
-    (0..data.len()).all(|index| predicate(data.code_unit_at(index)))
-}
-
 fn data_any(main_thread: &MainThread<'_>, text: NodeRef, predicate: impl Fn(u16) -> bool) -> bool {
     let data = text.read(main_thread).data().units();
     (0..data.len()).any(|index| predicate(data.code_unit_at(index)))
@@ -67,18 +64,19 @@ fn attribute_count(node: NodeRef) -> usize {
     node.element_core().map_or(0, |element| element.attributes().len())
 }
 
-fn active_range_of(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NonNull<RangeCell>> {
-    active_range(main_thread, node.document())
-}
-
 fn move_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef, new_parent: NodeRef, new_index: u32) {
-    let range = active_range_of(main_thread, node);
+    let range = active_range(main_thread, node.document());
     move_node_preserving_ranges(main_thread, range, node, new_parent, new_index);
 }
 
 fn unwrap_preserving_ranges(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    let range = active_range_of(main_thread, node);
+    let range = active_range(main_thread, node.document());
     unwrap_node_preserving_ranges(main_thread, range, node);
+}
+
+/// The nodes of `nodes` that still have a parent.
+fn connected<'a>(nodes: &'a RootedNodes<'_>) -> impl Iterator<Item = NodeRef> + 'a {
+    nodes.as_slice().iter().copied().filter(|node| node.parent().is_some())
 }
 
 // A live DOM range whose boundary points also participate in editing's preserving-ranges move operation. Script ranges
@@ -122,40 +120,6 @@ impl Drop for TrackedPoint {
 struct ReplacementEndpoints {
     start: TrackedPoint,
     end: TrackedPoint,
-}
-
-impl ReplacementEndpoints {
-    fn relocate_for_merging_left_text_into_right(
-        main_thread: &mut MainThread<'_>,
-        endpoint: &TrackedPoint,
-        left: NodeRef,
-        right: NodeRef,
-        left_length: u32,
-    ) {
-        let mut boundary = endpoint.get(main_thread);
-        // Inserting at offset zero has already shifted live points with nonzero offsets. Offset zero itself stays put
-        // and must be moved explicitly to retain its position relative to the text which used to begin the right node.
-        if boundary.0 == right && boundary.1 == 0 {
-            boundary.1 = left_length;
-        } else if boundary.0 == left {
-            boundary.0 = right;
-        }
-        endpoint.set(main_thread, boundary);
-    }
-
-    fn relocate_for_merging_right_text_into_left(
-        main_thread: &mut MainThread<'_>,
-        endpoint: &TrackedPoint,
-        left: NodeRef,
-        right: NodeRef,
-        left_length: u32,
-    ) {
-        let mut boundary = endpoint.get(main_thread);
-        if boundary.0 == right {
-            boundary = (left, boundary.1 + left_length);
-        }
-        endpoint.set(main_thread, boundary);
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -212,10 +176,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         } else {
             LeadingContentKind::Other
         };
-        let mut last_leaf = last_node;
-        while let Some(last_child) = last_leaf.last_child() {
-            last_leaf = last_child;
-        }
+        let last_leaf = last_leaf(last_node);
         let last_atomic_node = (editing_ignores_content(last_leaf) && !is_br(last_leaf)).then_some(last_leaf);
         Self {
             nodes,
@@ -295,34 +256,16 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
     }
 
     fn end_boundary_after_atomic_content(&self, main_thread: &MainThread<'_>) -> Option<BoundaryPoint> {
-        let last_atomic_node = self.last_atomic_node?;
-        last_atomic_node.parent()?;
-        Some(end_boundary_of_node(main_thread, last_atomic_node))
-    }
-
-    /// Pushes the inserted nodes that still have a parent to `list`.
-    fn push_connected_nodes(&self, list: &mut RootedNodes<'_>) {
-        for &node in self.nodes.as_slice() {
-            if node.parent().is_some() {
-                list.push(node);
-            }
-        }
-    }
-
-    /// Pushes the inserted Text nodes that still have a parent to `list`.
-    fn push_connected_text_nodes(&self, list: &mut RootedNodes<'_>) {
-        for &text in self.text_nodes.as_slice() {
-            if text.parent().is_some() {
-                list.push(text);
-            }
-        }
+        self.last_atomic_node
+            .filter(|node| node.parent().is_some())
+            .map(|node| end_boundary_of_node(main_thread, node))
     }
 
     fn insert_before(&mut self, main_thread: &mut MainThread<'_>, parent: NodeRef, reference_node: Option<NodeRef>) {
         let insertion_offset = reference_node.map_or_else(|| child_count(parent), |node| index_of(main_thread, node));
         self.track_insertion_boundary(main_thread, (parent, insertion_offset));
         with_rooted_nodes(main_thread, |main_thread, nodes| {
-            self.push_connected_nodes(nodes);
+            connected(self.nodes).for_each(|node| nodes.push(node));
             for index in 0..nodes.len() {
                 history::insert_node_before(main_thread, nodes.get(index), parent, reference_node);
             }
@@ -382,16 +325,11 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         //          fragment. This is distinct from both the structural insertion position and the inserted content
         //          range.
         self.replacement_range = Some(TrackedPoint::new(main_thread, boundary));
-        let mut ancestor = Some(boundary.0);
-        while let Some(current) = ancestor
-            && !is_block_node(main_thread, current)
-        {
-            if current.is_element() {
-                self.replacement_was_inside_inline_content = true;
-                break;
-            }
-            ancestor = current.parent();
-        }
+        self.replacement_was_inside_inline_content = boundary
+            .0
+            .inclusive_ancestors()
+            .take_while(|&node| !is_block_node(main_thread, node))
+            .any(|node| node.is_element());
     }
 
     fn begin_tracking_content_boundaries(&mut self, main_thread: &mut MainThread<'_>) {
@@ -400,7 +338,7 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         //          movement tracks these positions through DOM mutations instead of reconstructing the final caret from
         //          nodes.
         assert!(self.endpoints.is_none(), "the content boundaries are tracked once");
-        let start = start_boundary_of(self.first_node);
+        let start = (first_leaf(self.first_node), 0);
         let end = end_boundary_of_node(main_thread, self.last_node);
         let start = TrackedPoint::new(main_thread, start);
         let end = TrackedPoint::new(main_thread, end);
@@ -430,16 +368,14 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
         let document = node.document();
         let (canonical_node, canonical_offset) =
             canonical_location_for_editing(main_thread, document, (node, offset as usize, true));
-        let mut location = (canonical_node, canonical_offset, true);
+        let location = (canonical_node, canonical_offset, true);
 
         // INTEROP: Blink re-establishes the start of inserted content at the most-forward equivalent caret after moving
         //          its first paragraph. The move can unwrap the original boundary container without orphaning its
         //          text.
-        if let Some(canonical_location) =
+        let location =
             canonical_location_for_extension_for_editing(main_thread, document, location, SelectionDirection::Forward)
-        {
-            location = canonical_location;
-        }
+                .unwrap_or(location);
         self.endpoints()
             .start
             .set(main_thread, (location.0, offset_u32(location.1)));
@@ -456,76 +392,9 @@ impl<'a, 'l> InsertedContent<'a, 'l> {
             self.normalize_end_text_seam = true;
         }
     }
-
-    /// Moves both endpoints of the inserted content as merging the Text node `left` into `right`, by prepending its
-    /// data, moves the content they delimit.
-    fn prepare_for_merging_left_text_into_right(
-        &self,
-        main_thread: &mut MainThread<'_>,
-        left: NodeRef,
-        right: NodeRef,
-        left_length: u32,
-    ) {
-        let endpoints = self.endpoints();
-        ReplacementEndpoints::relocate_for_merging_left_text_into_right(
-            main_thread,
-            &endpoints.start,
-            left,
-            right,
-            left_length,
-        );
-        ReplacementEndpoints::relocate_for_merging_left_text_into_right(
-            main_thread,
-            &endpoints.end,
-            left,
-            right,
-            left_length,
-        );
-    }
-
-    /// Moves both endpoints of the inserted content as merging the Text node `right` into `left`, by appending its
-    /// data, moves the content they delimit.
-    fn prepare_for_merging_right_text_into_left(
-        &self,
-        main_thread: &mut MainThread<'_>,
-        left: NodeRef,
-        right: NodeRef,
-        left_length: u32,
-    ) {
-        let endpoints = self.endpoints();
-        ReplacementEndpoints::relocate_for_merging_right_text_into_left(
-            main_thread,
-            &endpoints.start,
-            left,
-            right,
-            left_length,
-        );
-        ReplacementEndpoints::relocate_for_merging_right_text_into_left(
-            main_thread,
-            &endpoints.end,
-            left,
-            right,
-            left_length,
-        );
-    }
-}
-
-fn start_boundary_of(node: NodeRef) -> BoundaryPoint {
-    if is_text(node) {
-        return (node, 0);
-    }
-    if let Some(first_child) = node.first_child() {
-        return start_boundary_of(first_child);
-    }
-    (node, 0)
 }
 
 // --- The fragment ---
-
-/// Whether `node` is a Text node whose data consists of ASCII whitespace only.
-fn is_ascii_whitespace_text(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    is_text(node) && data_all(main_thread, node, is_ascii_space)
-}
 
 /// A token of the whitespace of text for interchange: text, or a protected space.
 pub(crate) enum InterchangeWhitespaceToken {
@@ -608,12 +477,10 @@ struct ReplacementFragment {
 
 fn remove_formatting_whitespace_between_blocks(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, whitespace_nodes| {
-        let mut child = fragment.first_child();
-        while let Some(current) = child {
-            if is_ascii_whitespace_text(main_thread, current) {
-                whitespace_nodes.push(current);
+        for child in fragment.children() {
+            if is_text(child) && data_consists_of(main_thread, child, is_ascii_space) {
+                whitespace_nodes.push(child);
             }
-            child = current.next_sibling();
         }
         for index in 0..whitespace_nodes.len() {
             history::remove_staging_node(main_thread, whitespace_nodes.get(index));
@@ -623,13 +490,10 @@ fn remove_formatting_whitespace_between_blocks(main_thread: &mut MainThread<'_>,
 
 fn make_whitespace_round_trippable(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, text_nodes| {
-        let mut node = next_in_pre_order(fragment, Some(fragment));
-        while let Some(current) = node {
-            if is_text(current) {
-                text_nodes.push(current);
-            }
-            node = next_in_pre_order(current, Some(fragment));
-        }
+        fragment
+            .descendants()
+            .filter(|&node| is_text(node))
+            .for_each(|text| text_nodes.push(text));
 
         let document = fragment.document();
         for index in 0..text_nodes.len() {
@@ -646,12 +510,11 @@ fn make_whitespace_round_trippable(main_thread: &mut MainThread<'_>, fragment: N
             }
 
             for token in rebalance_whitespace_for_interchange(units) {
-                let token_text = match token {
-                    InterchangeWhitespaceToken::Text(text) => history::string_of_units(Utf16StringUnits::Utf16(&text)),
-                    InterchangeWhitespaceToken::ProtectedSpace => {
-                        history::string_of_units(Utf16StringUnits::Utf16(&[NO_BREAK_SPACE]))
-                    }
+                let token_units = match &token {
+                    InterchangeWhitespaceToken::Text(text) => text.as_slice(),
+                    InterchangeWhitespaceToken::ProtectedSpace => &[NO_BREAK_SPACE],
                 };
+                let token_text = history::string_of_units(Utf16StringUnits::Utf16(token_units));
                 let token_node = create_text(main_thread, document, token_text);
                 history::insert_staging_node_before(main_thread, token_node, parent, Some(text));
             }
@@ -662,8 +525,7 @@ fn make_whitespace_round_trippable(main_thread: &mut MainThread<'_>, fragment: N
 
 fn unwrap_interchange_whitespace_spans(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, spans| {
-        let mut node = next_in_pre_order(fragment, Some(fragment));
-        while let Some(current) = node {
+        for current in fragment.descendants() {
             if current.is_element()
                 && has_local_name(current, &["span"])
                 && attribute_count(current) == 0
@@ -676,7 +538,6 @@ fn unwrap_interchange_whitespace_spans(main_thread: &mut MainThread<'_>, fragmen
                     spans.push(current);
                 }
             }
-            node = next_in_pre_order(current, Some(fragment));
         }
         for index in 0..spans.len() {
             let span = spans.get(index);
@@ -692,23 +553,15 @@ fn unwrap_interchange_whitespace_spans(main_thread: &mut MainThread<'_>, fragmen
 }
 
 fn has_renderable_descendant(main_thread: &MainThread<'_>, element: NodeRef) -> bool {
-    let mut node = next_in_pre_order(element, Some(element));
-    while let Some(descendant) = node {
-        if is_text(descendant) && length_of(main_thread, descendant) > 0 {
-            return true;
-        }
-        if descendant.is_element() && is_void_element(descendant) {
-            return true;
-        }
-        node = next_in_pre_order(descendant, Some(element));
-    }
-    false
+    element.descendants().any(|descendant| {
+        (is_text(descendant) && length_of(main_thread, descendant) > 0)
+            || (descendant.is_element() && is_void_element(descendant))
+    })
 }
 
 fn remove_empty_inline_staging_wrappers(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, empty_wrappers| {
-        let mut node = next_in_pre_order(fragment, Some(fragment));
-        while let Some(current) = node {
+        for current in fragment.descendants() {
             if current.is_element()
                 && !is_void_element(current)
                 && !is_prohibited_paragraph_child(current)
@@ -716,7 +569,6 @@ fn remove_empty_inline_staging_wrappers(main_thread: &mut MainThread<'_>, fragme
             {
                 empty_wrappers.push(current);
             }
-            node = next_in_pre_order(current, Some(fragment));
         }
 
         // INTEROP: Blink and WebKit render parsed replacement fragments in a staging container and remove nodes which
@@ -735,14 +587,10 @@ impl ReplacementFragment {
     fn new(main_thread: &mut MainThread<'_>, fragment: NodeRef) -> Self {
         remove_formatting_whitespace_between_blocks(main_thread, fragment);
 
-        let mut first_leaf = fragment.first_child();
-        while let Some(leaf) = first_leaf
-            && let Some(first_child) = leaf.first_child()
-        {
-            first_leaf = Some(first_child);
-        }
-        let has_interchange_newline_at_start =
-            first_leaf.is_some_and(|leaf| is_br(leaf) && has_class(leaf, "Apple-interchange-newline"));
+        let has_interchange_newline_at_start = fragment
+            .first_child()
+            .map(first_leaf)
+            .is_some_and(|leaf| is_br(leaf) && has_class(leaf, "Apple-interchange-newline"));
 
         // INTEROP: Chromium preserves a leading interchange newline as inserted content. A trailing interchange newline
         //          remains transport metadata and is consumed below. Keeping those representations distinct avoids
@@ -768,21 +616,10 @@ impl ReplacementFragment {
         //          external producers which did not protect its edge whitespace while serializing.
         make_whitespace_round_trippable(main_thread, fragment);
 
-        let mut contains_only_text = fragment.first_child().is_some();
-        let mut contains_block_content = false;
-        let mut child = fragment.first_child();
-        while let Some(current) = child {
-            if !is_text(current) {
-                contains_only_text = false;
-            }
-            // INTEROP: Detached fragments have no computed display. Blink classifies block paste content using the HTML
-            //          elements which cannot be paragraph children instead of consulting layout.
-            if is_prohibited_paragraph_child(current) {
-                contains_block_content = true;
-                break;
-            }
-            child = current.next_sibling();
-        }
+        let contains_only_text = fragment.first_child().is_some() && fragment.children().all(is_text);
+        // INTEROP: Detached fragments have no computed display. Blink classifies block paste content using the HTML
+        //          elements which cannot be paragraph children instead of consulting layout.
+        let contains_block_content = fragment.children().any(is_prohibited_paragraph_child);
 
         Self {
             fragment,
@@ -845,8 +682,7 @@ fn split_inline_ancestors_at_boundary(
         let container_clone = history::clone_node(main_thread, container);
         history::insert_node_before(main_thread, container_clone, parent, container.next_sibling());
         while let Some(child) = child_at_index(container, boundary.1 as usize) {
-            let new_index = child_count(container_clone);
-            move_preserving_ranges(main_thread, child, container_clone, new_index);
+            move_preserving_ranges(main_thread, child, container_clone, child_count(container_clone));
         }
         boundary = (parent, index_of(main_thread, container_clone));
     }
@@ -866,8 +702,7 @@ fn split_containing_block_at_boundary(
         .expect("a containing block below the editing host has a parent");
     history::insert_node_before(main_thread, right_block, parent, containing_block.next_sibling());
     while let Some(child) = child_at_index(containing_block, boundary.1 as usize) {
-        let new_index = child_count(right_block);
-        move_preserving_ranges(main_thread, child, right_block, new_index);
+        move_preserving_ranges(main_thread, child, right_block, child_count(right_block));
     }
     right_block
 }
@@ -890,34 +725,28 @@ fn prepare_inline_insertion_boundary(
     // INTEROP: Blink first advances through preceding inline nodes while the resulting DOM boundary represents the
     //          same caret. Inserting after a styled run then occurs beside that run instead of creating an empty style
     //          clone on its trailing edge.
-    while boundary.0 != containing_block {
-        let node = boundary.0;
-        let Some(parent) = node.parent() else {
-            break;
-        };
-        if boundary.1 != length_of(main_thread, node) {
-            break;
-        }
-        boundary = (parent, index_of(main_thread, node) + 1);
+    while boundary.0 != containing_block
+        && let Some(parent) = boundary.0.parent()
+        && boundary.1 == length_of(main_thread, boundary.0)
+    {
+        boundary = (parent, index_of(main_thread, boundary.0) + 1);
     }
 
     let mut highest_styled_inline_ancestor = None;
-    let mut ancestor = Some(boundary.0);
-    while let Some(current) = ancestor
-        && current != containing_block
+    for current in boundary
+        .0
+        .inclusive_ancestors()
+        .take_while(|&node| node != containing_block)
     {
         // INTEROP: Blink leaves list insertion to its dedicated list-item path instead of splitting the list's inline
         //          destination style here.
         if is_li(current) || is_list(current) {
-            return InlineInsertionBoundary {
-                boundary,
-                split_destination_style: false,
-            };
+            highest_styled_inline_ancestor = None;
+            break;
         }
         if is_inline_node(main_thread, current) && is_modifiable_element(main_thread, current) {
             highest_styled_inline_ancestor = Some(current);
         }
-        ancestor = current.parent();
     }
     let Some(parent) = highest_styled_inline_ancestor.and_then(|ancestor| ancestor.parent()) else {
         return InlineInsertionBoundary {
@@ -947,12 +776,6 @@ pub(crate) fn single_legacy_font_run(node: NodeRef) -> Option<NodeRef> {
         .filter(|child| child.class_id().is_a(NodeClassId::HTMLFontElement))
 }
 
-fn remove_single_run_legacy_font_style(main_thread: &mut MainThread<'_>, node: NodeRef) {
-    if let Some(font) = single_legacy_font_run(node) {
-        unwrap_preserving_ranges(main_thread, font);
-    }
-}
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChildRunMaterialization {
     PreserveTextNodeSeams,
@@ -977,16 +800,9 @@ fn materialize_legacy_font_run(
     // INTEROP: Serialized paragraph moves protect trailing collapsible whitespace as a separate text run. Blink and
     //          WebKit materialize each resulting run in its own style span, and later whitespace cleanup decides
     //          whether the protected space becomes ordinary without erasing that observable node seam.
-    let mut preserve_child_runs = child_count(font) > 1;
-    if child_run_materialization == ChildRunMaterialization::PreserveTextNodeSeams {
-        let mut child = font.first_child();
-        while let Some(current) = child
-            && preserve_child_runs
-        {
-            preserve_child_runs = is_text(current);
-            child = current.next_sibling();
-        }
-    }
+    let mut preserve_child_runs = child_count(font) > 1
+        && (child_run_materialization != ChildRunMaterialization::PreserveTextNodeSeams
+            || font.children().all(is_text));
 
     if let Some(text) = font.first_child()
         && is_text(text)
@@ -994,12 +810,9 @@ fn materialize_legacy_font_run(
     {
         let data = text.read(main_thread).data().units();
         let length = data.len();
-        let mut trailing_whitespace_start = length;
-        while trailing_whitespace_start > 0
-            && is_space_or_no_break_space(data.code_unit_at(trailing_whitespace_start - 1))
-        {
-            trailing_whitespace_start -= 1;
-        }
+        let trailing_whitespace_start = (0..length)
+            .rposition(|index| !is_space_or_no_break_space(data.code_unit_at(index)))
+            .map_or(0, |index| index + 1);
         if trailing_whitespace_start > 0 && trailing_whitespace_start < length {
             history::split_text(main_thread, text, trailing_whitespace_start);
             preserve_child_runs = true;
@@ -1017,8 +830,7 @@ fn materialize_legacy_font_run(
         move_preserving_ranges(main_thread, first_child, span, 0);
         if !preserve_child_runs {
             while let Some(child) = font.first_child() {
-                let new_index = child_count(span);
-                move_preserving_ranges(main_thread, child, span, new_index);
+                move_preserving_ranges(main_thread, child, span, child_count(span));
             }
         }
         if font.first_child().is_none() {
@@ -1129,7 +941,11 @@ fn transfer_paragraph_contents(
         // INTEROP: Blink's nested replacement for a paragraph move applies the destination paragraph's style when
         //          moving a single partial presentational run into a list item. Model that as an explicit transfer
         //          policy instead of coupling paragraph movement to legacy font markup.
-        ParagraphTransferStyle::MatchDestination => remove_single_run_legacy_font_style(main_thread, source_paragraph),
+        ParagraphTransferStyle::MatchDestination => {
+            if let Some(font) = single_legacy_font_run(source_paragraph) {
+                unwrap_preserving_ranges(main_thread, font);
+            }
+        }
         ParagraphTransferStyle::PreserveVisualAppearance => {
             materialize_single_run_legacy_font_style(main_thread, source_paragraph);
         }
@@ -1198,17 +1014,9 @@ fn transfer_paragraph_contents(
 
 // --- Paragraph integration ---
 
-struct ParagraphIntegrationDecision {
-    merge_start: bool,
-    merge_end: bool,
-}
-
 fn nearest_inclusive_ancestor_with_local_name(node: NodeRef, names: &[&str]) -> Option<NodeRef> {
-    core::iter::successors(Some(node), |ancestor| ancestor.parent()).find(|&ancestor| has_local_name(ancestor, names))
-}
-
-fn is_heading(node: NodeRef) -> bool {
-    has_local_name(node, &["h1", "h2", "h3", "h4", "h5", "h6"])
+    node.inclusive_ancestors()
+        .find(|&ancestor| has_local_name(ancestor, names))
 }
 
 fn can_merge_paragraphs(
@@ -1243,10 +1051,9 @@ fn can_merge_paragraphs(
         return false;
     }
 
-    if is_heading(source_block)
-        && !local_name(&source_block)
-            .zip(local_name(&destination_block))
-            .is_some_and(|(source_name, destination_name)| units_equal(source_name, destination_name))
+    if let Some(source_name) = local_name(&source_block)
+        && is_heading(source_name)
+        && !local_name(&destination_block).is_some_and(|destination_name| units_equal(source_name, destination_name))
     {
         return false;
     }
@@ -1260,18 +1067,9 @@ fn can_merge_paragraphs(
 // Decide how an inserted paragraph range joins the surrounding document after insertion. This deliberately consumes
 // rendered positions derived from the mutation-tracked range: wrapper cleanup and list integration may have changed the
 // DOM representation, while the logical first and last inserted paragraphs remain stable.
-fn should_merge_start(
-    main_thread: &mut MainThread<'_>,
-    inserted_content: &InsertedContent<'_, '_>,
-    selection_start_was_start_of_paragraph: bool,
-) -> bool {
-    if selection_start_was_start_of_paragraph {
-        return false;
-    }
-
+fn should_merge_start(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
     let start = VisiblePosition::create(main_thread, inserted_content.start_boundary(main_thread));
-    let previous = start.move_by_character(main_thread, SelectionDirection::Backward);
-    let Some(previous) = previous else {
+    let Some(previous) = start.move_by_character(main_thread, SelectionDirection::Backward) else {
         return false;
     };
     if !start.is_start_of_paragraph(main_thread) {
@@ -1295,18 +1093,9 @@ fn should_merge_start(
     can_merge_paragraphs(main_thread, &start, &previous)
 }
 
-fn should_merge_end(
-    main_thread: &mut MainThread<'_>,
-    inserted_content: &InsertedContent<'_, '_>,
-    selection_end_was_end_of_paragraph: bool,
-) -> bool {
-    if selection_end_was_end_of_paragraph {
-        return false;
-    }
-
+fn should_merge_end(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) -> bool {
     let end = VisiblePosition::create(main_thread, inserted_content.end_boundary(main_thread));
-    let next = end.move_by_character(main_thread, SelectionDirection::Forward);
-    let Some(next) = next else {
+    let Some(next) = end.move_by_character(main_thread, SelectionDirection::Forward) else {
         return false;
     };
     if !end.is_end_of_paragraph(main_thread) {
@@ -1316,23 +1105,6 @@ fn should_merge_end(
         return false;
     }
     can_merge_paragraphs(main_thread, &end, &next)
-}
-
-fn decide_paragraph_integration(
-    main_thread: &mut MainThread<'_>,
-    inserted_content: &InsertedContent<'_, '_>,
-    plan: &BlockReplacementPlan,
-) -> ParagraphIntegrationDecision {
-    // INTEROP: Determine both seams before moving either paragraph. A start merge can change the visible block at the
-    //          other end of a one-paragraph insertion, but it must not change whether the original end seam merges.
-    ParagraphIntegrationDecision {
-        merge_start: should_merge_start(
-            main_thread,
-            inserted_content,
-            plan.selection_start_was_start_of_paragraph,
-        ),
-        merge_end: should_merge_end(main_thread, inserted_content, plan.selection_end_was_end_of_paragraph),
-    }
 }
 
 // --- Completion of the inserted range ---
@@ -1349,7 +1121,18 @@ fn merge_left_into_right(
     let left_length = length_of(main_thread, left);
     let left_data = data_of(main_thread, left);
     history::replace_data(main_thread, right, 0, 0, left_data.as_units());
-    inserted_content.prepare_for_merging_left_text_into_right(main_thread, left, right, left_length);
+    let endpoints = inserted_content.endpoints();
+    for endpoint in [&endpoints.start, &endpoints.end] {
+        let mut boundary = endpoint.get(main_thread);
+        // Inserting at offset zero has already shifted live points with nonzero offsets. Offset zero itself stays put
+        // and must be moved explicitly to retain its position relative to the text which used to begin the right node.
+        if boundary.0 == right && boundary.1 == 0 {
+            boundary.1 = left_length;
+        } else if boundary.0 == left {
+            boundary.0 = right;
+        }
+        endpoint.set(main_thread, boundary);
+    }
     history::remove_node(main_thread, left);
 }
 
@@ -1362,7 +1145,14 @@ fn merge_right_into_left(
     let left_length = length_of(main_thread, left);
     let right_data = data_of(main_thread, right);
     history::replace_data(main_thread, left, left_length as usize, 0, right_data.as_units());
-    inserted_content.prepare_for_merging_right_text_into_left(main_thread, left, right, left_length);
+    let endpoints = inserted_content.endpoints();
+    for endpoint in [&endpoints.start, &endpoints.end] {
+        let mut boundary = endpoint.get(main_thread);
+        if boundary.0 == right {
+            boundary = (left, boundary.1 + left_length);
+        }
+        endpoint.set(main_thread, boundary);
+    }
     history::remove_node(main_thread, right);
 }
 
@@ -1418,7 +1208,7 @@ fn normalize_inserted_nbsp(
 ) {
     // INTEROP: Chromium normalizes protected clipboard spaces only when ordinary text surrounds them on both sides.
     with_rooted_nodes(main_thread, |main_thread, text_nodes| {
-        inserted_content.push_connected_text_nodes(text_nodes);
+        connected(inserted_content.text_nodes).for_each(|text| text_nodes.push(text));
         for index in 0..text_nodes.len() {
             let text = text_nodes.get(index);
             if !data_any(main_thread, text, |code_unit| code_unit == NO_BREAK_SPACE) {
@@ -1445,7 +1235,7 @@ fn normalize_inserted_nbsp(
             }
             if changed {
                 history::replace_data(main_thread, text, 0, length, Utf16StringUnits::Utf16(&replacement));
-                if data_all(main_thread, text, is_ascii_space) {
+                if data_consists_of(main_thread, text, is_ascii_space) {
                     normalized_whitespace.push(text);
                 }
             }
@@ -1496,14 +1286,12 @@ fn merge_text_nodes_at_start_of_inserted_content(
     //          the inserted range's start, then merging its adjacent text siblings into it. Both replacement endpoints
     //          are relocated by each join so the final selection continues to delimit the inserted content.
     let start = inserted_content.endpoints().start.get(main_thread);
-    let mut start_text = Some(start.0).filter(|&node| is_text(node));
-    if start_text.is_none() && start.1 > 0 {
-        start_text = child_at_index(start.0, start.1 as usize - 1).filter(|&node| is_text(node));
-    }
-    if start_text.is_none() {
-        start_text = child_at_index(start.0, start.1 as usize).filter(|&node| is_text(node));
-    }
-    let Some(mut start_text) = start_text else {
+    let candidates = [
+        Some(start.0),
+        child_before_offset(start.0, start.1),
+        child_at_index(start.0, start.1 as usize),
+    ];
+    let Some(mut start_text) = candidates.into_iter().flatten().find(|&node| is_text(node)) else {
         return;
     };
 
@@ -1512,7 +1300,7 @@ fn merge_text_nodes_at_start_of_inserted_content(
     // protected-space node into it. At a paragraph boundary the positions are distinct and the space stays put.
     let start_is_interior_protected_whitespace = inserted_content.contains(start_text)
         && !VisiblePosition::create(main_thread, start).is_start_of_paragraph(main_thread)
-        && data_all(main_thread, start_text, is_space_or_no_break_space);
+        && data_consists_of(main_thread, start_text, is_space_or_no_break_space);
     if !start_text.previous_sibling().is_some_and(is_text)
         && start_is_interior_protected_whitespace
         && let Some(next_text) = start_text.next_sibling()
@@ -1533,19 +1321,15 @@ fn merge_text_nodes_at_start_of_inserted_content(
         let following_atomic_content = next_text
             .next_sibling()
             .filter(|&sibling| editing_ignores_content(sibling));
-        let mut atomic_run_has_following_inserted_text = false;
-        if let Some(following_atomic_content) = following_atomic_content {
-            atomic_run_has_following_inserted_text = with_rooted_nodes(main_thread, |main_thread, text_nodes| {
-                inserted_content.push_connected_text_nodes(text_nodes);
-                text_nodes.as_slice().iter().any(|&text| {
-                    is_before_in_tree_order(main_thread, following_atomic_content, text)
-                        && data_any(main_thread, text, |code_unit| !is_space_or_no_break_space(code_unit))
-                })
-            });
-        }
+        let atomic_run_has_following_inserted_text = following_atomic_content.is_some_and(|following_atomic_content| {
+            connected(inserted_content.text_nodes).any(|text| {
+                is_before_in_tree_order(main_thread, following_atomic_content, text)
+                    && data_any(main_thread, text, |code_unit| !is_space_or_no_break_space(code_unit))
+            })
+        });
         let next_text_is_protected_inserted_whitespace = inserted_content.contains(next_text)
             && inserted_content.replacement_topology == Some(ReplacementTopology::Inline)
-            && data_all(main_thread, next_text, is_space_or_no_break_space)
+            && data_consists_of(main_thread, next_text, is_space_or_no_break_space)
             && following_atomic_content.is_some()
             && !atomic_run_has_following_inserted_text
             && inserted_content.insertion_was_inside_paragraph
@@ -1560,11 +1344,7 @@ fn merge_text_nodes_at_end_of_inserted_content(
     main_thread: &mut MainThread<'_>,
     inserted_content: &InsertedContent<'_, '_>,
 ) {
-    let last_text = with_rooted_nodes(main_thread, |_, text_nodes| {
-        inserted_content.push_connected_text_nodes(text_nodes);
-        (!text_nodes.is_empty()).then(|| text_nodes.last())
-    });
-    let Some(last_text) = last_text else {
+    let Some(last_text) = connected(inserted_content.text_nodes).last() else {
         return;
     };
     let Some(next_text) = last_text.next_sibling().filter(|&sibling| is_text(sibling)) else {
@@ -1587,22 +1367,11 @@ fn merge_text_nodes_at_end_of_inserted_content(
 
 fn remove_empty_modifiable_containers(main_thread: &mut MainThread<'_>, inserted_content: &InsertedContent<'_, '_>) {
     with_rooted_nodes(main_thread, |main_thread, empty_containers| {
-        with_rooted_nodes(main_thread, |main_thread, inserted_nodes| {
-            inserted_content.push_connected_nodes(inserted_nodes);
-            for index in 0..inserted_nodes.len() {
-                let inserted_node = inserted_nodes.get(index);
-                let mut node = Some(inserted_node);
-                while let Some(current) = node {
-                    if current.is_element()
-                        && current.first_child().is_none()
-                        && is_modifiable_element(main_thread, current)
-                    {
-                        empty_containers.push(current);
-                    }
-                    node = next_in_pre_order(current, Some(inserted_node));
-                }
+        for current in connected(inserted_content.nodes).flat_map(NodeRef::inclusive_descendants) {
+            if current.is_element() && current.first_child().is_none() && is_modifiable_element(main_thread, current) {
+                empty_containers.push(current);
             }
-        });
+        }
 
         // INTEROP: Paragraph integration can move every selected child out of a partial formatting ancestor. Blink and
         //          WebKit do not retain those now-unrendered wrappers after replacement completion; block containers
@@ -1693,19 +1462,11 @@ fn remove_redundant_styles_from_inserted_content(
 ) {
     let style = Utf16FlyString::from_utf8("style");
     with_rooted_nodes(main_thread, |main_thread, styled_elements| {
-        with_rooted_nodes(main_thread, |main_thread, inserted_nodes| {
-            inserted_content.push_connected_nodes(inserted_nodes);
-            for index in 0..inserted_nodes.len() {
-                let inserted_node = inserted_nodes.get(index);
-                let mut node = Some(inserted_node);
-                while let Some(current) = node {
-                    if current.is_element() && crate::editing::formatting::has_attribute(main_thread, current, &style) {
-                        styled_elements.push(current);
-                    }
-                    node = next_in_pre_order(current, Some(inserted_node));
-                }
+        for current in connected(inserted_content.nodes).flat_map(NodeRef::inclusive_descendants) {
+            if current.is_element() && has_attribute(main_thread, current, &style) {
+                styled_elements.push(current);
             }
-        });
+        }
 
         // INTEROP: Blink and WebKit remove styles supplied by matched rules and the insertion context after inserting
         //          the fragment. Comparing the two cascades directly gives us the same property-level decision without
@@ -1742,10 +1503,7 @@ fn remove_redundant_styles_from_inserted_content(
 // --- The replacement ---
 
 fn begins_with_list_content(node: NodeRef) -> bool {
-    if is_li(node) || is_list(node) {
-        return true;
-    }
-    node.first_child().is_some_and(is_list)
+    is_li(node) || is_list(node) || node.first_child().is_some_and(is_list)
 }
 
 fn can_merge_paragraph_contents(node: NodeRef) -> bool {
@@ -1788,19 +1546,15 @@ fn integrate_first_pasted_list(
 }
 
 fn is_at_end_of(main_thread: &MainThread<'_>, (node, offset): BoundaryPoint, ancestor: NodeRef) -> bool {
-    if is_text(node) {
-        if offset != length_of(main_thread, node) {
-            return false;
-        }
+    let only_line_breaks_from = |first| core::iter::successors(first, |node: &NodeRef| node.next_sibling()).all(is_br);
+    let is_at_end_of_node = if is_text(node) {
+        offset == length_of(main_thread, node)
     } else {
         // INTEROP: A trailing br is a placeholder for the caret, not content after the rendered paragraph.
-        let mut child = child_at_index(node, offset as usize);
-        while let Some(current) = child {
-            if !is_br(current) {
-                return false;
-            }
-            child = current.next_sibling();
-        }
+        only_line_breaks_from(child_at_index(node, offset as usize))
+    };
+    if !is_at_end_of_node {
+        return false;
     }
 
     let mut current = node;
@@ -1808,12 +1562,8 @@ fn is_at_end_of(main_thread: &MainThread<'_>, (node, offset): BoundaryPoint, anc
         let Some(parent) = current.parent() else {
             return false;
         };
-        let mut sibling = current.next_sibling();
-        while let Some(next) = sibling {
-            if !is_br(next) {
-                return false;
-            }
-            sibling = next.next_sibling();
+        if !only_line_breaks_from(current.next_sibling()) {
+            return false;
         }
         current = parent;
     }
@@ -1832,22 +1582,10 @@ fn restore_trailing_break(main_thread: &mut MainThread<'_>, block: NodeRef, trai
         return;
     }
     if trailing_break.parent().is_some() {
-        let new_index = child_count(block);
-        move_preserving_ranges(main_thread, trailing_break, block, new_index);
+        move_preserving_ranges(main_thread, trailing_break, block, child_count(block));
     } else {
         history::insert_node_before(main_thread, trailing_break, block, None);
     }
-}
-
-fn first_text_descendant(node: NodeRef) -> Option<NodeRef> {
-    let mut current = Some(node);
-    while let Some(descendant) = current {
-        if is_text(descendant) {
-            return Some(descendant);
-        }
-        current = next_in_pre_order(descendant, Some(node));
-    }
-    None
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1964,21 +1702,16 @@ fn canonicalize_inserted_content_end(
         traversal_start = block;
     }
 
-    let mut ancestor = Some(traversal_start);
-    while let Some(current) = ancestor
-        && current.parent().is_some()
+    for current in traversal_start
+        .inclusive_ancestors()
+        .take_while(|&node| node.parent().is_some() && !is_editing_host(main_thread, node))
     {
-        if is_editing_host(main_thread, current) {
-            break;
+        if let Some(text) = core::iter::successors(current.next_sibling(), |node| node.next_sibling())
+            .flat_map(NodeRef::inclusive_descendants)
+            .find(|&node| is_text(node))
+        {
+            return (text, 0);
         }
-        let mut sibling = current.next_sibling();
-        while let Some(next_sibling) = sibling {
-            if let Some(text) = first_text_descendant(next_sibling) {
-                return (text, 0);
-            }
-            sibling = next_sibling.next_sibling();
-        }
-        ancestor = current.parent();
     }
     boundary
 }
@@ -2034,7 +1767,10 @@ fn replace_selection_with_block_fragment(
     //          place would create a nested list between the two halves of the destination list item.
     integrate_first_pasted_list(main_thread, inserted_content, destination_block);
     inserted_content.begin_tracking_content_boundaries(main_thread);
-    let paragraph_integration = decide_paragraph_integration(main_thread, inserted_content, &plan);
+    // INTEROP: Determine both seams before moving either paragraph. A start merge can change the visible block at the
+    //          other end of a one-paragraph insertion, but it must not change whether the original end seam merges.
+    let merge_start = !plan.selection_start_was_start_of_paragraph && should_merge_start(main_thread, inserted_content);
+    let merge_end = !plan.selection_end_was_end_of_paragraph && should_merge_end(main_thread, inserted_content);
     // INTEROP: A trailing br remains a list-item terminator when insertion splits an existing paragraph. At the
     //          paragraph's visible end it is only a caret placeholder, and the inserted block content supersedes it.
     if plan.insertion_mode == BlockInsertionMode::InsertInsideListItem
@@ -2045,18 +1781,7 @@ fn replace_selection_with_block_fragment(
         history::remove_node(main_thread, trailing_break);
     }
     let first_inserted = inserted_content.first_node;
-    if !paragraph_integration.merge_start {
-        // INTEROP: Splitting a block before a fragment whose first paragraph cannot merge can leave collapsible
-        //          whitespace at the end of the destination prefix. Blink protects that rendered space.
-        let insertion_boundary = inserted_content.insertion_boundary(main_thread);
-        canonicalize_whitespace(
-            main_thread,
-            insertion_boundary,
-            CanonicalizeWhitespaceMode::AfterNodeInsertion,
-        );
-    }
-
-    if paragraph_integration.merge_start {
+    if merge_start {
         if plan.insertion_mode == BlockInsertionMode::InsertAfterContainingBlock
             && let Some(trailing_break) = destination_trailing_break
         {
@@ -2094,8 +1819,18 @@ fn replace_selection_with_block_fragment(
         {
             restore_trailing_break(main_thread, destination_block, trailing_break);
         }
-    } else if !has_visible_children(main_thread, destination_block) {
-        history::remove_node(main_thread, destination_block);
+    } else {
+        // INTEROP: Splitting a block before a fragment whose first paragraph cannot merge can leave collapsible
+        //          whitespace at the end of the destination prefix. Blink protects that rendered space.
+        let insertion_boundary = inserted_content.insertion_boundary(main_thread);
+        canonicalize_whitespace(
+            main_thread,
+            insertion_boundary,
+            CanonicalizeWhitespaceMode::AfterNodeInsertion,
+        );
+        if !has_visible_children(main_thread, destination_block) {
+            history::remove_node(main_thread, destination_block);
+        }
     }
 
     let last_inserted = inserted_content.last_node;
@@ -2109,7 +1844,7 @@ fn replace_selection_with_block_fragment(
             && has_mergeable_visible_children(main_thread, last_inserted)
     };
     if plan.insertion_mode == BlockInsertionMode::InsertInsideListItem
-        && paragraph_integration.merge_end
+        && merge_end
         && can_merge_last_inserted(main_thread)
     {
         if has_visible_children(main_thread, destination_block) {
@@ -2129,16 +1864,12 @@ fn replace_selection_with_block_fragment(
             restore_trailing_break(main_thread, destination_block, trailing_break);
         }
         selection_core::collapse_selection(main_thread, document, caret);
-    } else if can_merge_end_with_destination_suffix
-        && paragraph_integration.merge_end
-        && can_merge_last_inserted(main_thread)
-    {
+    } else if can_merge_end_with_destination_suffix && merge_end && can_merge_last_inserted(main_thread) {
+        let last_inserted_is_single_text =
+            child_count(last_inserted) == 1 && last_inserted.first_child().is_some_and(is_text);
         // INTEROP: Blink also coalesces the end seam when list-leading content ends in a plain single-text paragraph.
         //          More complex final paragraphs retain their source and destination text-node boundary.
-        let merge_end_text_seam = plan.fragment_begins_with_list
-            && child_count(last_inserted) == 1
-            && last_inserted.first_child().is_some_and(is_text);
-        if merge_end_text_seam {
+        if plan.fragment_begins_with_list && last_inserted_is_single_text {
             inserted_content.normalize_end_text_seam = true;
         }
         let mut caret = inserted_content.end_boundary(main_thread);
@@ -2165,14 +1896,13 @@ fn replace_selection_with_block_fragment(
             caret = transferred_paragraph.end;
             whitespace_boundary = Some((destination_block, insertion_offset + merge_offset));
         } else {
-            let transfer_seam = if child_count(last_inserted) == 1 && last_inserted.first_child().is_some_and(is_text) {
-                ParagraphTransferSeam::CoalesceDestinationText
-            } else {
-                ParagraphTransferSeam::Preserve
-            };
             let transfer_options = ParagraphTransferOptions {
                 destination_style: ParagraphTransferStyle::PreserveVisualAppearance,
-                seam: transfer_seam,
+                seam: if last_inserted_is_single_text {
+                    ParagraphTransferSeam::CoalesceDestinationText
+                } else {
+                    ParagraphTransferSeam::Preserve
+                },
                 ..ParagraphTransferOptions::default()
             };
             let right_block = right_block.expect("splitting the destination made a right block");
@@ -2197,22 +1927,16 @@ fn replace_selection_with_block_fragment(
         selection_core::collapse_selection(main_thread, document, caret);
     } else {
         let caret = inserted_content.end_boundary(main_thread);
-        if plan.insertion_mode != BlockInsertionMode::SplitDestination {
-            // The insertion remained inside its destination block, so there is no separate right block to merge.
-        } else if let Some(right_block) = right_block {
+        if let Some(right_block) = right_block {
             if !has_visible_children(main_thread, right_block) {
                 history::remove_node(main_thread, right_block);
-            } else if let Some(leading_text) = first_text_descendant(right_block)
+            } else if let Some(leading_text) = right_block.inclusive_descendants().find(|&node| is_text(node))
                 && length_of(main_thread, leading_text) > 0
                 && is_ascii_space(leading_text.read(main_thread).data().units().code_unit_at(0))
             {
                 // INTEROP: Chromium protects an ordinary leading space in place. If the split leaves a whitespace-only
                 //          text node before inline content, it instead adds a protected space and retains that node.
-                let count = if data_all(main_thread, leading_text, is_ascii_space) {
-                    0
-                } else {
-                    1
-                };
+                let count = usize::from(!data_consists_of(main_thread, leading_text, is_ascii_space));
                 history::replace_data(
                     main_thread,
                     leading_text,
@@ -2244,27 +1968,23 @@ fn replace_selection_with_inline_fragment(
     let (range_start, _) = boundary_points_of(main_thread, range);
     inserted_content.track_replacement_boundary(main_thread, range_start, ReplacementTopology::Inline);
 
-    with_rooted_nodes(main_thread, |main_thread, descendants| {
+    with_rooted_nodes(main_thread, |main_thread, fragment_descendants| {
         let fragment = replacement_fragment.fragment;
-        let mut node = next_in_pre_order(fragment, Some(fragment));
-        while let Some(descendant) = node {
-            descendants.push(descendant);
-            node = next_in_pre_order(descendant, Some(fragment));
-        }
+        fragment
+            .descendants()
+            .for_each(|descendant| fragment_descendants.push(descendant));
 
         let (range_start, _) = boundary_points_of(main_thread, range);
         let start_container = range_start.0;
         if is_block_node(main_thread, start_container) {
             with_rooted_nodes(main_thread, |main_thread, collapsed_block_props| {
-                let mut child = start_container.first_child();
-                while let Some(current) = child {
-                    if is_editable(main_thread, current)
-                        && is_collapsed_block_prop(main_thread, current)
-                        && index_of(main_thread, current) >= range_start.1
+                for child in start_container.children() {
+                    if is_editable(main_thread, child)
+                        && is_collapsed_block_prop(main_thread, child)
+                        && index_of(main_thread, child) >= range_start.1
                     {
-                        collapsed_block_props.push(current);
+                        collapsed_block_props.push(child);
                     }
-                    child = current.next_sibling();
                 }
                 for index in 0..collapsed_block_props.len() {
                     history::remove_node(main_thread, collapsed_block_props.get(index));
@@ -2314,7 +2034,7 @@ fn replace_selection_with_inline_fragment(
         let caret = inserted_content.end_boundary(main_thread);
         let last_inserted = inserted_content.last_node;
         if is_text(last_inserted) && !replacement_fragment.has_interchange_newline_at_start {
-            let ends_in_protected_whitespace = data_all(main_thread, last_inserted, is_space_or_no_break_space);
+            let ends_in_protected_whitespace = data_consists_of(main_thread, last_inserted, is_space_or_no_break_space);
             if !ends_in_protected_whitespace || replacement_fragment.contains_only_text {
                 inserted_content.normalize_end_text_seam = true;
             }
@@ -2330,8 +2050,8 @@ fn replace_selection_with_inline_fragment(
         }
 
         selection_core::collapse_selection(main_thread, document, caret);
-        for index in 0..descendants.len() {
-            fix_disallowed_ancestors_of_node(main_thread, descendants.get(index));
+        for index in 0..fragment_descendants.len() {
+            fix_disallowed_ancestors_of_node(main_thread, fragment_descendants.get(index));
         }
     });
 }
@@ -2345,33 +2065,22 @@ pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, 
     let (range_start, range_end) = boundary_points_of(main_thread, range);
     assert!(range_start == range_end, "the active range is collapsed");
 
-    with_rooted_nodes(main_thread, |main_thread, nodes| {
+    with_rooted_nodes(main_thread, |main_thread, fragment_root| {
         // NB: The fragment stays alive for as long as the list holds it.
-        nodes.push(fragment);
+        fragment_root.push(fragment);
         let replacement_fragment = ReplacementFragment::new(main_thread, fragment);
-        let mut child = fragment.first_child();
-        while let Some(current) = child {
-            nodes.push(current);
-            child = current.next_sibling();
-        }
-        if nodes.len() == 1 {
+        if fragment.first_child().is_none() {
             return;
         }
 
         with_rooted_nodes(main_thread, |main_thread, children| {
-            for index in 1..nodes.len() {
-                children.push(nodes.get(index));
-            }
+            fragment.children().for_each(|child| children.push(child));
             with_rooted_nodes(main_thread, |main_thread, text_nodes| {
-                for index in 0..children.len() {
-                    let child = children.get(index);
-                    let mut node = Some(child);
-                    while let Some(current) = node {
-                        if is_text(current) {
-                            text_nodes.push(current);
-                        }
-                        node = next_in_pre_order(current, Some(child));
-                    }
+                for &child in children.as_slice() {
+                    child
+                        .inclusive_descendants()
+                        .filter(|&node| is_text(node))
+                        .for_each(|text| text_nodes.push(text));
                 }
                 let mut inserted_content = InsertedContent::new(children, text_nodes);
 
@@ -2389,16 +2098,15 @@ pub(crate) fn replace_selection_with_fragment(main_thread: &mut MainThread<'_>, 
                         &replacement_fragment,
                         &mut inserted_content,
                     );
-                    return;
+                } else {
+                    replace_selection_with_inline_fragment(
+                        main_thread,
+                        document,
+                        range,
+                        &replacement_fragment,
+                        &mut inserted_content,
+                    );
                 }
-
-                replace_selection_with_inline_fragment(
-                    main_thread,
-                    document,
-                    range,
-                    &replacement_fragment,
-                    &mut inserted_content,
-                );
             });
         });
     });

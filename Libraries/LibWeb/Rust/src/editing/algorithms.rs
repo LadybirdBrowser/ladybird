@@ -70,6 +70,22 @@ pub(crate) fn child_before_offset(node: NodeRef, offset: u32) -> Option<NodeRef>
     child_at_index(node, offset.checked_sub(1)? as usize)
 }
 
+/// The node that following first children down from `node` ends at.
+pub(crate) fn first_leaf(mut node: NodeRef) -> NodeRef {
+    while let Some(first_child) = node.first_child() {
+        node = first_child;
+    }
+    node
+}
+
+/// The node that following last children down from `node` ends at.
+pub(crate) fn last_leaf(mut node: NodeRef) -> NodeRef {
+    while let Some(last_child) = node.last_child() {
+        node = last_child;
+    }
+    node
+}
+
 /// The node after `node` in tree order, within the inclusive descendants of `stay_within` where one is given.
 pub(crate) fn next_in_pre_order(node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
     if let Some(first_child) = node.first_child() {
