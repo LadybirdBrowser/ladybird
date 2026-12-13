@@ -33,6 +33,13 @@
         return true;
     }
 
+    function countChildren(parent) {
+        let count = 0;
+        for (let node = parent.firstChild; node; node = node.nextSibling)
+            ++count;
+        return count;
+    }
+
     test(() => {
         const parent = document.createElement("div");
         const first = document.createElement("span");
@@ -61,5 +68,17 @@
             + countTypeErrors(() => invalidReceiver.previousSibling)
             + countTypeErrors(() => invalidReceiver.nextSibling);
         println(`invalid receivers throw every time: ${typeErrors === 50}`);
+
+        parent.prepend(first);
+        for (let i = 0; i < 1000; ++i)
+            countChildren(parent);
+        const counts = [countChildren(parent)];
+        for (const value of ["text", 0n, NaN, document.all]) {
+            Object.defineProperty(first, "nextSibling", { configurable: true, value });
+            counts.push(countChildren(parent));
+        }
+        delete first.nextSibling;
+        counts.push(countChildren(parent));
+        println(`traversal across nextSibling overrides: ${counts.join(", ")}`);
     });
 </script>

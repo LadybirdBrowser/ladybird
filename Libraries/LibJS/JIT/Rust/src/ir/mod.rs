@@ -503,7 +503,7 @@ macro_rules! define_ops {
 define_ops! {
     /// What a node does.
     ///
-    /// Refinements: a check that exits unless its input 0 passes it (`CheckObject`,
+    /// Refinements: a check that exits unless its input 0 passes it (`CheckObject`, `CheckObjectOrNull`,
     /// `CheckShape`, `CheckValue`, `CheckClosure`, `CheckAccessorFunction`,
     /// `CheckElements`, `CheckTypedArray`, `CheckArray`, `CheckNonNegativeInt32`, `CheckUint32IsInt32`,
     /// `CheckIdentityComparable`, `CheckAppendableArray`, `CheckBounds`,
@@ -924,6 +924,8 @@ define_ops! {
         CheckIdentityComparable,
         /// Exits unless input 0 is an object.
         CheckObject,
+        /// Exits unless input 0 is an object or null, as for a wrapper link at an OSR entry.
+        CheckObjectOrNull,
         /// Exits with `ExitKind::BadCallTarget` unless input 0 is an ECMAScript
         /// function object with the `SharedFunctionInstanceData` `shared_data`:
         /// a closure of the function the code inlines.
@@ -1023,6 +1025,7 @@ define_ops! {
         },
         /// The value of a direct getter that checks its receiver's class or
         /// ran for every checked shape. Input 0 is the receiver's CellAddress.
+        /// A tagged result is always an object or null. Scalar loads produce unboxed values.
         /// Exits before the access if the native getter needs to run.
         LoadDirectGetter {
             getter: CellId,
