@@ -40,7 +40,8 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
-        Intrinsic::ObjectKeys => jit_function_address!(object_keys_length),
+        Intrinsic::ObjectKeys => jit_function_address!(object_keys),
+        Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
         Intrinsic::MapPrototypeHas => jit_function_address!(map_has),
         Intrinsic::FunctionPrototypeApply
         | Intrinsic::FunctionPrototypeCall
@@ -59,6 +60,20 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMin
         | Intrinsic::MathImul => 0,
     }
+}
+
+/// Object.keys(argument) when enumeration only needs the shape. The builder checks
+/// that the builtin belongs to the calling realm, which supplies the array prototype.
+#[jit_abi]
+extern "C" fn object_keys(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    let argument = Value::from_bits(argument);
+    if !argument.is_object() {
+        return Value::EMPTY.0;
+    }
+    let realm = vm.current_realm().expect("JIT code runs in a realm");
+    crate::runtime::object_constructor::try_keys_from_shape(vm, realm, argument.as_object())
+        .unwrap_or(Value::EMPTY)
+        .0
 }
 
 /// Object.keys(argument).length, or -1 to resume at the call without running any user code.

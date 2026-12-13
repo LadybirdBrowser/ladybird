@@ -8,7 +8,7 @@ jit.compile(sameLength);
 
 // CHECK-FUNCTION: sameLength
 // CHECK-PASS: dead code elimination
-// CHECK: [[COUNT:v[0-9]+]]:int32 = CallIntrinsic ObjectKeys
+// CHECK: [[COUNT:v[0-9]+]]:int32 = CallIntrinsic ObjectKeysLength
 // CHECK: CheckNonNegativeInt32 ([[COUNT]])
 // CHECK: CheckArray
 // CHECK: LoadElementsLength

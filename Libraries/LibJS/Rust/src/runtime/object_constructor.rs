@@ -571,14 +571,8 @@ impl ObjectConstructor {
         let object = vm.argument(0).to_object(vm)?;
 
         // 2. Let keyList be ? EnumerableOwnProperties(obj, key).
-        // OPTIMIZATION: The enumerable own keys of an object whose own keys are those of its shape are the enumerable
-        //               string keys of the shape, which the shape keeps as strings.
-        if object.own_property_keys_are_those_of_its_shape() {
-            let array = Array::create(vm, realm, 0, None).must();
-            object.shape().with_own_string_keys(vm, |_, enumerable_keys| {
-                array.set_indexed_property_elements(enumerable_keys);
-            });
-            return Ok(Value::from_object(array));
+        if let Some(keys) = try_keys_from_shape(vm, realm, object) {
+            return Ok(keys);
         }
         let name_list = object.enumerable_own_property_names(vm, PropertyKind::Key)?;
 
@@ -716,4 +710,17 @@ fn get_own_property_keys(
 
     // 5. Return nameList.
     Ok(name_list)
+}
+
+/// Returns a fresh array of enumerable string keys when the shape supplies all own keys.
+/// This path can also run without a native frame in JIT code since it never calls user code.
+pub(crate) fn try_keys_from_shape(vm: &Vm, realm: Gc<Realm>, object: Gc<Object>) -> Option<Value> {
+    if !object.own_property_keys_are_those_of_its_shape() {
+        return None;
+    }
+    let array = Array::create(vm, realm, 0, None).must();
+    object.shape().with_own_string_keys(vm, |_, enumerable_keys| {
+        array.set_indexed_property_elements(enumerable_keys);
+    });
+    Some(Value::from_object(array))
 }
