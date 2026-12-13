@@ -213,7 +213,6 @@ public:
 
     GC::Ref<DOMTokenList> class_list();
     GC::Ref<DOMTokenList> part_list();
-    ReadonlySpan<Utf16FlyString> part_names() const;
 
     // https://dom.spec.whatwg.org/#dictdef-shadowrootinit
     struct ShadowRootOptions {

@@ -60,8 +60,8 @@ unsafe extern "C" {
         push_custom_state: unsafe extern "C" fn(context: *mut c_void, raw: usize),
         context: *mut c_void,
     );
-    /// Publishes what is published of `element` beside its row: its parts and inline style, and the hints and replaced
-    /// content input `publishes` names.
+    /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
+    /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
     fn web_css_record_slot_assignment_changed(slot: &NodeCell);
     /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
@@ -93,7 +93,7 @@ pub const ARRIVAL_ASKS_IS_IN_USER_AGENT_SHADOW_TREE: u8 = 1 << 6;
 pub const ARRIVAL_ANSWERS_NEEDS_PREPARATION: u16 = 1 << 0;
 pub const ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX: u16 = 1 << 1;
 pub const ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT: u16 = 1 << 2;
-pub const ARRIVAL_ANSWERS_MAY_HAVE_PARTS_OR_INLINE_STYLE: u16 = 1 << 3;
+pub const ARRIVAL_ANSWERS_HAS_INLINE_STYLE: u16 = 1 << 3;
 pub const ARRIVAL_ANSWERS_HEADING: u16 = 1 << 4;
 pub const ARRIVAL_ANSWERS_REPLACED_CONTENT: u16 = 1 << 5;
 pub const ARRIVAL_ANSWERS_OWN_DIRECTIONALITY: u16 = 1 << 6;
@@ -706,7 +706,9 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
         if facts.answers & ARRIVAL_ANSWERS_REPLACED_CONTENT != 0 {
             beside_row |= BESIDE_ROW_REPLACED_CONTENT;
         }
-        if facts.answers & ARRIVAL_ANSWERS_MAY_HAVE_PARTS_OR_INLINE_STYLE != 0 {
+        if facts.answers & ARRIVAL_ANSWERS_HAS_INLINE_STYLE != 0
+            || !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
+        {
             beside_row |= BESIDE_ROW_PARTS_AND_INLINE_STYLE;
         }
 
@@ -734,7 +736,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
     }
 
     /// Writes the block of rows gathered, and what is published of their elements beside their rows.
-    fn finish_block(&mut self, main_thread: &MainThread<'_>) {
+    fn finish_block(&mut self, main_thread: &mut MainThread<'_>) {
         if !self.rows.is_empty() {
             let arrivals = &self.host.engine_memo().arrivals;
             arrivals.request_frame_for_first_recorded_input(self.host, self.document, true);
@@ -755,6 +757,11 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
                 record_hover(self.host, self.document, element.style_node_id());
             }
             let beside_row = self.beside_row[index];
+            if beside_row & BESIDE_ROW_PARTS_AND_INLINE_STYLE != 0
+                && !super::element_parts::with_part_names(element, <[ak::Utf16FlyString]>::is_empty)
+            {
+                super::element_parts::record_element_parts_changed(main_thread, element);
+            }
             if beside_row != 0 {
                 // SAFETY: The element is live, and the list roots it.
                 unsafe { web_css_publish_element_beside_row(element.cell(), beside_row) };

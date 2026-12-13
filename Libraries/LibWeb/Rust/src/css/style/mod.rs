@@ -61,6 +61,7 @@ mod dom_tree_relations;
 pub(crate) mod drag_selection;
 pub(crate) mod effect_descriptions;
 mod element_declarations;
+pub(crate) mod element_parts;
 mod element_host_facts;
 mod engine;
 pub mod engine_calls;

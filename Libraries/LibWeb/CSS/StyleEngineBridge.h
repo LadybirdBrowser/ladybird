@@ -55,7 +55,6 @@ void style_engine_detach_sheet(DocumentHost const*, SheetID sheet, TreeScopeID t
 void style_engine_attach_sheet_occurrence(DocumentHost const*, SheetID sheet, TreeScopeID tree_scope, u64 identity, u64 before, bool conditions_hold);
 void style_engine_detach_sheet_occurrence(DocumentHost const*, TreeScopeID tree_scope, u64 identity);
 void style_engine_set_sheet_occurrence_conditions(DocumentHost const*, TreeScopeID tree_scope, u64 identity, bool conditions_hold);
-void style_engine_set_element_part_exposure(DocumentHost const*, StyleNodeID node, StyleAtomID exposure);
 void style_engine_set_element_directionality(DocumentHost const*, StyleNodeID node, StyleAtomID directionality);
 void style_engine_set_element_custom_states(DocumentHost const*, StyleNodeID node, ReadonlySpan<StyleAtomID> states);
 void style_engine_end_deferred_geometry_transaction_flush(DocumentHost const*);
@@ -171,7 +170,6 @@ public:
     [[nodiscard]] bool has_elements_awaiting_initial_style_work() const { return StyleEngineFFI::style_engine_has_elements_awaiting_initial_style_work(host()); }
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
 
-    void set_element_parts(StyleNodeID node, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleNodeID> hosts);
     // Which longhand properties one of an element's own declarations covers, their canonical
     // specified values and their authored aliases, and whether the inventory has complete
     // continuation semantics.

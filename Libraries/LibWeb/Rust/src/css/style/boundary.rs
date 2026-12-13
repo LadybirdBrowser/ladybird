@@ -439,8 +439,6 @@ style_boundary! {
             host.publish_element_writes();
             host.queue_change(ArenaChange::Engine(EngineWrite::SlotAssignedNodes));
         };
-        set_element_part_exposure { node: StyleNodeID, exposure: StyleAtomID } =>
-            host.engine_memo().projection.borrow_mut().writes().set_element_part_exposure(node, exposure);
         set_element_directionality { node: StyleNodeID, directionality: StyleAtomID } =>
             host.engine_memo().projection.borrow_mut().writes().set_element_directionality(node, directionality);
         set_element_custom_states { node: StyleNodeID, states: Box<[StyleAtomID]> } =>

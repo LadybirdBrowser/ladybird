@@ -40,7 +40,6 @@
 #include <LibWeb/CSS/Invalidation/CustomElementInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
-#include <LibWeb/CSS/Invalidation/PartInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/MainEffects.h>
 #include <LibWeb/CSS/Parser/Parser.h>
@@ -1771,14 +1770,6 @@ GC::Ref<DOMTokenList> Element::part_list()
     if (!rare_data.part_list)
         rare_data.part_list = DOMTokenList::create(*this, HTML::AttributeNames::part);
     return *rare_data.part_list;
-}
-
-ReadonlySpan<Utf16FlyString> Element::part_names() const
-{
-    auto const* rare_data = element_rare_data();
-    if (!rare_data)
-        return {};
-    return rare_data->parts;
 }
 
 // https://dom.spec.whatwg.org/#concept-attach-a-shadow-root
@@ -4671,29 +4662,13 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         else
             CSS::Invalidation::invalidate_style_after_language_change(*this);
     } else if (local_name == HTML::AttributeNames::part) {
-        if (auto* rare_data = element_rare_data())
-            rare_data->parts.clear();
-        if (!value_or_empty.is_empty()) {
-            auto& parts = ensure_element_rare_data().parts;
-            auto new_parts = value_or_empty;
-            auto append_part = [&](Utf16View new_part) {
-                if (!parts.contains_slow(new_part))
-                    parts.append(Utf16FlyString::from_utf16(new_part));
-            };
-            size_t start = 0;
-            for (size_t i = 0; i <= new_parts.length_in_code_units(); ++i) {
-                if (i != new_parts.length_in_code_units() && !Infra::is_ascii_whitespace(new_parts.code_unit_at(i)))
-                    continue;
-                if (i > start)
-                    append_part(new_parts.substring_view(start, i - start));
-                start = i + 1;
-            }
-        }
         if (auto* rare_data = element_rare_data(); rare_data && rare_data->part_list)
             rare_data->part_list->associated_attribute_changed();
-        CSS::record_element_parts_changed(*this);
+        // NB: libweb_rust parses the part names of the element before it publishes them, see
+        //     Rust/src/css/style/element_parts.rs.
+        CSS::StyleEngineFFI::style_engine_record_element_parts_changed(this);
     } else if (local_name == HTML::AttributeNames::exportparts) {
-        CSS::Invalidation::invalidate_style_after_exportparts_attribute_change(*this);
+        CSS::StyleEngineFFI::style_engine_record_exportparts_changed(this);
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext

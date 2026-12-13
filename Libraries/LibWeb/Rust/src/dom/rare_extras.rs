@@ -32,6 +32,7 @@ use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
 use super::top_layer::TopLayerField;
+use crate::css::style::element_parts::PartNamesField;
 use crate::html::attr_associated::ExplicitlySetAttrElements;
 use crate::html::constraint_validation::ConstraintValidationState;
 use crate::html::custom_element_reactions::CustomElementReactionQueueField;
@@ -117,6 +118,8 @@ pub(crate) struct RarerExtras {
     pub(crate) smil: SmilField,
     /// The state of an SVG script element.
     pub(crate) svg_script_core: SvgScriptCoreField,
+    /// The part names of an element.
+    pub(crate) part_names: PartNamesField,
     /// The scripts that a document is going to execute, and its ignore-destructive-writes counter.
     pub(crate) document_scripts: DocumentScriptsField,
     /// The autofocus candidates of a document, and whether its focused container was focused itself.

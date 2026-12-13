@@ -109,12 +109,6 @@ Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_co
     return nodes;
 }
 
-void StyleEngine::set_element_parts(StyleNodeID node, ReadonlySpan<StyleAtomID> names, ReadonlySpan<StyleNodeID> hosts)
-{
-    VERIFY(names.size() == hosts.size());
-    StyleEngineFFI::style_engine_set_element_parts(m_render_document->host(), node.value(), reinterpret_cast<u32 const*>(names.data()), reinterpret_cast<u32 const*>(hosts.data()), names.size());
-}
-
 SheetID StyleEngine::add_sheet(StyleEngineFFI::FfiCascadeOrigin origin)
 {
     return SheetID { StyleEngineFFI::style_engine_add_sheet(m_render_document->host(), origin) };

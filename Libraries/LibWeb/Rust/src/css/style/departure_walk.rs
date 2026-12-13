@@ -14,6 +14,7 @@ use super::boundary::{self, StyleChange};
 use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta};
 use super::dom_inputs::{self, OldPlace};
 use super::dom_tree_relations::PreviousSiblings;
+use super::element_parts;
 use super::engine_calls::EngineWrite;
 use super::tree::StyleNodeID;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
@@ -37,8 +38,6 @@ unsafe extern "C" {
     /// descendants: its language and directionality, the adjustment facts and box kinds of SVG elements, the hints of
     /// table cells, and its inherited input.
     fn web_css_republish_context_of_moved_subtree(element: &NodeCell);
-    /// Republishes the parts of `element` and of its shadow-including descendants, which moved to another tree.
-    fn web_css_republish_parts_of_subtree(element: &NodeCell);
 }
 
 fn is_text(node: NodeRef) -> bool {
@@ -134,7 +133,7 @@ enum Departing<'n> {
 }
 
 /// The node after `node` in shadow-including tree order among the shadow-including inclusive descendants of `root`.
-fn next_shadow_including(node: NodeRef, root: NodeRef) -> Option<NodeRef> {
+pub(super) fn next_shadow_including(node: NodeRef, root: NodeRef) -> Option<NodeRef> {
     if node.is_element()
         && let Some(shadow_root) = node.shadow_root()
     {
@@ -429,7 +428,7 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
     old_assigned_slot: Option<&NodeCell>,
 ) {
     // SAFETY: Guaranteed by the caller.
-    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
     let Some(host) = arrival_walk::identified_host(&element) else {
         return;
     };
@@ -480,8 +479,8 @@ pub unsafe extern "C" fn style_engine_record_element_moved(
                     .expect("the node is an element");
                 dom_inputs::stage_element_relinked(host, read, assigned_slot, assigned_slot, Some(previous.tree_scope));
             }
-            // SAFETY: The element is live.
-            unsafe { web_css_republish_parts_of_subtree(element.cell()) };
+            // The hosts an element and those below it are exposed to as parts are those of the tree it stands in.
+            element_parts::record_parts_of_subtree_changed(&mut main_thread, element);
         }
     }
 
