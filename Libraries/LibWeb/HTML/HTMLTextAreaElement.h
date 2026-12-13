@@ -43,7 +43,6 @@ public:
 
     // NB: libweb_rust keeps the raw value and the API value, see Rust/src/html/text_area.rs.
     Utf16String value() const { return api_value(); }
-    virtual Utf16String form_value() const override;
 
     // https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:concept-fe-api-value-3
     Utf16String api_value() const;

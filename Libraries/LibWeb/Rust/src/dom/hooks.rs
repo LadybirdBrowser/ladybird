@@ -1431,6 +1431,9 @@ pub enum TextAreaStep {
     FireClearInputEvent,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
+    /// Updates the layout of the text node of the target, where the rendering wraps the text that the target's value
+    /// wraps at hard.
+    UpdateLayoutForHardWrap,
 }
 
 /// Runs `step` for `text_area`.
