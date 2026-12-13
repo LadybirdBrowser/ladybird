@@ -685,18 +685,15 @@ fn wrap_steps(
         //    of node list are both inline nodes, and the last member of node list is not a br, call createElement("br")
         //    on the ownerDocument of new parent and insert the result as the first child of new parent.
         if !is_inline_node(main_thread, new_parent) {
-            let first_visible_child = new_parent
-                .children()
-                .find(|&child| is_visible_node(main_thread, child))
-                .expect("new parent has a visible child");
+            let first_visible_child = new_parent.children().find(|&child| is_visible_node(main_thread, child));
             let last_visible_member = list
                 .as_slice()
                 .iter()
                 .rev()
                 .copied()
-                .find(|&member| is_visible_node(main_thread, member))
-                .expect("the node list has a visible member");
-            if is_inline_node(main_thread, first_visible_child)
+                .find(|&member| is_visible_node(main_thread, member));
+            if let (Some(first_visible_child), Some(last_visible_member)) = (first_visible_child, last_visible_member)
+                && is_inline_node(main_thread, first_visible_child)
                 && is_inline_node(main_thread, last_visible_member)
                 && !is_br(list.last())
             {

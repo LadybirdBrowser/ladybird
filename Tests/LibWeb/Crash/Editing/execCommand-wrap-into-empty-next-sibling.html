@@ -1,0 +1,17 @@
+<div id="list" contenteditable>a<ul></ul></div>
+<div id="ordered" contenteditable>a<ol></ol></div>
+<div id="quote" contenteditable>a<blockquote></blockquote></div>
+<div id="heading" contenteditable>a<h1></h1></div>
+<script>
+    for (const [id, command, value] of [
+        ["list", "insertUnorderedList"],
+        ["ordered", "insertOrderedList"],
+        ["quote", "indent"],
+        ["heading", "formatBlock", "h1"],
+    ]) {
+        const editor = document.getElementById(id);
+        editor.focus();
+        getSelection().collapse(editor.firstChild, 1);
+        document.execCommand(command, false, value);
+    }
+</script>
