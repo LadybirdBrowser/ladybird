@@ -459,31 +459,22 @@ enum LoadAttempt {
 }
 
 impl Extension {
-    /// Loads the extension in the directory or in the packed file, which gets its UUID from the UUIDs given. The messages of the extension
-    /// are those of the user's locale, such as "en-US", as far as the extension has them.
+    /// Loads the extension in the directory or in the packed file, which gets its UUID from the UUIDs given. The
+    /// messages of the extension are those of the user's locale, such as "en-US", as far as the extension has them. With
+    /// an expected ID, as for an extension that loads again, an extension with another ID is refused.
     pub fn load(
         directory: &Path,
         uuids: &mut ExtensionUuids,
         ui_locale: &str,
         undeclared_id: UndeclaredId,
-    ) -> Result<Self, LoadError> {
-        Self::load_attempt(directory, uuids, ui_locale, undeclared_id, None, LoadAttempt::First)
-    }
-
-    /// Loads the extension as load() does, but only if it has the ID given, as for an extension that loads again.
-    pub fn load_expecting_id(
-        directory: &Path,
-        uuids: &mut ExtensionUuids,
-        ui_locale: &str,
-        undeclared_id: UndeclaredId,
-        expected_id: &str,
+        expected_id: Option<&str>,
     ) -> Result<Self, LoadError> {
         Self::load_attempt(
             directory,
             uuids,
             ui_locale,
             undeclared_id,
-            Some(expected_id),
+            expected_id,
             LoadAttempt::First,
         )
     }
@@ -1006,12 +997,7 @@ impl ExtensionRegistry {
         expected_id: Option<&str>,
     ) -> Result<Extension, LoadError> {
         let uuids = self.uuids.as_mut().map_err(|error| LoadError::Uuid(error.clone()))?;
-        let extension = match expected_id {
-            Some(expected_id) => {
-                Extension::load_expecting_id(directory, uuids, &self.ui_locale, undeclared_id, expected_id)?
-            }
-            None => Extension::load(directory, uuids, &self.ui_locale, undeclared_id)?,
-        };
+        let extension = Extension::load(directory, uuids, &self.ui_locale, undeclared_id, expected_id)?;
         if self.loaded_versions.contains_key(&extension.id) {
             return Err(LoadError::AlreadyLoaded(extension.id));
         }
@@ -1254,6 +1240,7 @@ impl ExtensionRegistry {
                 &mut uuids_in_memory,
                 &self.ui_locale,
                 UndeclaredId::Given(&given_id),
+                None,
             )?)
         };
         let id = load_staged(None)?.id;
@@ -1338,6 +1325,7 @@ impl ExtensionRegistry {
             &mut uuids_in_memory,
             &self.ui_locale,
             UndeclaredId::Installed(&installed.id),
+            None,
         )
         .map_err(|error| error.to_string())?;
         let grants = Grants::of_manifest(&extension.manifest);
