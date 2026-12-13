@@ -31,7 +31,7 @@ use crate::painting::paintable_data::{
     FfiCustomHighlightReplacedEntry, FfiCustomHighlightTextEntry, FfiSearchTextRange, FfiSelectionEntry,
     FfiSpellingError, SELECTION_STATE_END, SELECTION_STATE_FULL, SELECTION_STATE_START, SELECTION_STATE_START_AND_END,
 };
-use crate::painting::record::inputs::FocusedTextControlSelection;
+use crate::painting::record::inputs::{FocusedAreaOutline, FocusedTextControlSelection};
 use crate::render_state::{BegunRead, DocumentHost};
 use crate::stage::MainThread;
 use std::rc::Rc;
@@ -446,10 +446,11 @@ pub unsafe extern "C" fn rust_paint_custom_highlight_states(
     );
 }
 
-/// What a recording of `document` paints of its focused text control's selection and of its text fragment directives,
-/// which it reads off the document rather than the boxes.
+/// What a recording of `document` paints of its focused text control's selection, of its focused area element and of
+/// its text fragment directives, which it reads off the document rather than the boxes.
 pub(crate) struct DocumentRecordingFacts {
     pub focused_text_control: Option<FocusedTextControlSelection>,
+    pub focused_area_outline: Option<FocusedAreaOutline>,
     pub text_fragment_indications: Box<[FfiTextFragmentIndicationRange]>,
 }
 
@@ -484,6 +485,33 @@ pub(crate) fn document_recording_facts(
             end: end as usize,
         })
     });
+    // The shapes of area elements in an image map associated with an img element that is being rendered and is not
+    // inert. Focused area elements have no box of their own, so the image whose rendering makes the area's shape a
+    // focusable area paints the focus outline along that shape, where the area's outline-style is auto.
+    // https://html.spec.whatwg.org/multipage/interaction.html#focusable-area
+    let focused_area_outline = focused_area
+        .filter(|area| area.class_id() == NodeClassId::HTMLAreaElement)
+        .and_then(|area| {
+            let main_thread = &*reads.main_thread;
+            let area_element = area.read(main_thread);
+            let style = area_element.as_element()?.installed_style()?;
+            if style.computed_values().misc_layout().outline_style != crate::css::css_enums::outline_style::AUTO {
+                return None;
+            }
+            let image_row = |img| {
+                reads
+                    .row_of(img)
+                    .filter(|&row| render_state_has_paintable_row(host, row))
+            };
+            let image = crate::html::image::first_image_associated_with_area(main_thread, area, |img| {
+                image_row(img).is_some() && !is_inert(img)
+            })
+            .and_then(image_row)?;
+            Some(FocusedAreaOutline {
+                image,
+                area: area_element.core().style_node_id()?.raw(),
+            })
+        });
     let mut text_fragment_indications = Vec::new();
     if !text_fragment_ranges.is_empty() {
         for_each_shadow_including_inclusive_descendant(document, &mut |node| {
@@ -515,6 +543,7 @@ pub(crate) fn document_recording_facts(
     }
     DocumentRecordingFacts {
         focused_text_control,
+        focused_area_outline,
         text_fragment_indications: text_fragment_indications.into(),
     }
 }
