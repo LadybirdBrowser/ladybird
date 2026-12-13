@@ -582,12 +582,7 @@ static void fill_recording_inputs(RecordingInputsStorage& storage, Layout::Begun
         }
         inputs.has_async_scrolling_metadata = true;
         inputs.async_scrolling_metadata = {
-            .has_document_id = true,
             .document_id = document.unique_id().value(),
-            .viewport_rect = device_viewport_rect,
-            .wheel_event_listener_state_generation = navigable->page().wheel_event_listener_state_generation(),
-            .has_blocking_wheel_event_listeners = has_root_blocking_wheel_event_listener,
-            .has_blocking_wheel_event_region_covering_viewport = has_root_blocking_wheel_event_listener,
             .viewport_keeps_horizontal_scrolls = viewport_keeps_horizontal_scrolls,
             .viewport_keeps_vertical_scrolls = viewport_keeps_vertical_scrolls,
             .device_pixels_per_css_pixel = device_pixels_per_css_pixel,
