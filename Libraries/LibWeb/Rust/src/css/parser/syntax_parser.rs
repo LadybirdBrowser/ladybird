@@ -4129,12 +4129,16 @@ pub extern "C" fn rust_css_syntax_parse_declaration_block(
     Box::into_raw(Box::new(DeclarationBlock::new(declarations)))
 }
 
-/// Retains parsed descriptor lists from block contents, ignoring rules.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_css_syntax_parse_descriptor_block(
-    parsed: &ParsedStyleSheet,
-) -> *mut crate::css::descriptor_block::FfiDescriptorBlock {
-    use crate::css::descriptor_block::FfiDescriptorBlock;
+/// The descriptors that the text parses to as the block of an at-rule, in an empty context.
+pub(crate) fn parse_descriptor_block_text(at_rule: u8, text: &[u16]) -> Arc<DescriptorBlockData> {
+    let context = match at_rule {
+        0 => RuleContext::AtFontFace,
+        1 => RuleContext::AtPage,
+        2 => RuleContext::AtProperty,
+        4 => RuleContext::AtFunction,
+        _ => unreachable!("only these at-rules have a CSSOM block of descriptors"),
+    };
+    let parsed = parse_shared_block(text.into(), vec![context], Some(&ParseContext::default()), false);
     // https://drafts.csswg.org/cssom/#parse-a-css-declaration-block
     // 2. Let parsed declarations be a new empty list.
     let mut descriptors: Option<Arc<DescriptorBlockData>> = None;
@@ -4159,7 +4163,7 @@ pub extern "C" fn rust_css_syntax_parse_descriptor_block(
         }
     }
     // 4. Return parsed declarations.
-    Box::into_raw(Box::new(FfiDescriptorBlock::new(descriptors.unwrap_or_default())))
+    descriptors.unwrap_or_default()
 }
 
 /// Parses block contents into a Rust-owned arena.

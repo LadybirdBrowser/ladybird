@@ -10,7 +10,6 @@ use super::css_descriptors::descriptors_interface;
 
 descriptors_interface!(
     CSSFontFaceDescriptors,
-    web_css_font_face_descriptors_create,
     (src, set_src, "src"),
     (font_family, set_font_family, "font-family"),
     (font_style, set_font_style, "font-style"),

@@ -8,8 +8,4 @@
 
 use super::css_descriptors::descriptors_interface;
 
-descriptors_interface!(
-    CSSFunctionDescriptors,
-    web_css_function_descriptors_create,
-    (result, set_result, "result"),
-);
+descriptors_interface!(CSSFunctionDescriptors, (result, set_result, "result"),);

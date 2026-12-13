@@ -242,7 +242,6 @@ class ColorStyleValue;
 class ComputedStyleWorkingSet;
 class ComputedValues;
 class ComputedStyleRecordView;
-class CSSDescriptors;
 class CSSFontFaceRule;
 class CSSFontFeatureValuesRule;
 class CSSFunctionRule;

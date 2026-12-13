@@ -170,6 +170,18 @@ impl CSSRule {
         declarations
     }
 
+    /// The object of the descriptors of the rule, which the first call creates.
+    pub(crate) fn descriptors_object<T: Interface>(&self, vm: &Vm, create: fn(&Vm, AnyCSSRule) -> Ref<T>) -> Ref<T> {
+        if let Some(descriptors) = self.declarations.borrow().as_ref() {
+            // SAFETY: The cell is that of the object that an earlier call created.
+            return unsafe { cell_from_abi(descriptors.as_ptr()) };
+        }
+        let descriptors = create(vm, self.object());
+        // SAFETY: The cell is live.
+        *self.declarations.borrow_mut(vm) = Some(unsafe { CppCell::from_raw(cell_into_abi(descriptors)) });
+        descriptors
+    }
+
     /// The text of the declarations of the rule, which is what the CSSStyleDeclaration of the rule serializes to.
     pub(crate) fn serialized_declarations(&self, vm: &Vm) -> Utf16String {
         let declarations = self.declarations(vm);

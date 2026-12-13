@@ -10,7 +10,6 @@ use super::css_descriptors::descriptors_interface;
 
 descriptors_interface!(
     CSSPageDescriptors,
-    web_css_page_descriptors_create,
     (margin, set_margin, "margin"),
     (margin_top, set_margin_top, "margin-top"),
     (margin_right, set_margin_right, "margin-right"),
