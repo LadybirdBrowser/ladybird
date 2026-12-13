@@ -502,7 +502,7 @@ fn typed_array_storage_offsets_are_reused_across_stores_but_not_calls() {
 }
 
 #[test]
-fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
+fn typed_array_storage_metadata_moves_out_of_loops_that_also_grow_an_array() {
     use crate::ir::{Comparison, ElementsKind, TypedArrayElement};
     let mut graph = Graph::default();
     for predecessors in [vec![], vec![BlockId(0), BlockId(1)], vec![BlockId(1)]] {
@@ -515,7 +515,8 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
     let address = node(&mut graph, Op::CellAddress, vec![object], Some(Repr::Pointer));
     let zero = node(&mut graph, Op::Constant(0), vec![], Some(Repr::Int32));
     let enter = node(&mut graph, Op::Jump { target: BlockId(1) }, vec![], None);
-    graph.blocks[0].body.extend([object, address]);
+    let array = node(&mut graph, Op::LoadSlot { slot: 1 }, vec![], Some(Repr::Tagged));
+    graph.blocks[0].body.extend([object, address, array]);
     graph.blocks[0].control = Some(enter);
     let length = node(&mut graph, Op::LoadTypedArrayLength, vec![address], Some(Repr::Int32));
     let offset = node(
@@ -533,6 +534,7 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
         vec![data, zero, zero, address],
         None,
     );
+    let push = node(&mut graph, Op::CallArrayPush, vec![array, array], Some(Repr::Tagged));
     let more = node(
         &mut graph,
         Op::Branch {
@@ -544,7 +546,7 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
         None,
     );
     graph.blocks[1].is_loop_header = true;
-    graph.blocks[1].body.extend([length, offset, data, store]);
+    graph.blocks[1].body.extend([length, offset, data, store, push]);
     graph.blocks[1].control = Some(more);
     let ret = node(&mut graph, Op::Return, vec![object], None);
     graph.blocks[2].control = Some(ret);
@@ -553,7 +555,7 @@ fn typed_array_storage_metadata_moves_out_of_loops_that_only_store_elements() {
     for metadata in [length, offset, data] {
         assert!(graph.blocks[0].body.contains(&metadata));
     }
-    assert_eq!(graph.blocks[1].body, vec![store]);
+    assert_eq!(graph.blocks[1].body, vec![store, push]);
     // NB: The data address is all that is left of the typed array in the loop, and the garbage collector knows no
     //     such address: the store itself keeps the typed array alive.
     assert_eq!(graph.node(store).inputs.last(), Some(&address));
