@@ -1156,10 +1156,6 @@ impl Generator<'_> {
             }
         }
         match exit {
-            // A continue to an already bound loop header is also a tier-up point.
-            Exit::Jump { target, .. } if self.context.stream.labels[target.0 as usize] != UNBOUND => {
-                self.jump_back(target);
-            }
             Exit::Jump { target, .. } => self.jump(target),
             Exit::Return => self.put_return(value),
         }
@@ -1646,8 +1642,18 @@ impl Generator<'_> {
     }
 
     #[inline(always)]
+    fn is_label_bound(&self, label: Label) -> bool {
+        self.context.stream.labels[label.0 as usize] != UNBOUND
+    }
+
+    /// Goes to `target`, around a loop if that is already bound.
+    #[inline(always)]
     pub(super) fn jump(&mut self, target: Label) {
         if self.context.stream.current.dead {
+            return;
+        }
+        if self.is_label_bound(target) {
+            self.put(op::JumpLoop { target });
             return;
         }
         let stream = &self.context.stream;
@@ -1661,13 +1667,6 @@ impl Generator<'_> {
             target,
             label_position_count,
         });
-    }
-
-    pub(super) fn jump_back(&mut self, target: Label) {
-        if self.context.stream.current.dead {
-            return;
-        }
-        self.put(op::JumpLoop { target });
     }
 
     /// Takes the comparison that made `condition` back, if that is what the code just did.
@@ -1697,54 +1696,41 @@ impl Generator<'_> {
     }
 
     /// Falls through if `condition` holds, and otherwise goes to `target`.
+    #[inline(always)]
     pub(super) fn jump_unless(&mut self, condition: Operand, target: Label) {
-        if let Some(is_truthy) = self.constant_truthiness(condition) {
-            if !is_truthy {
-                self.jump(target);
-            }
-            return;
-        }
-        if let Some(comparison) = self.take_last_comparison(condition) {
-            let next = self.new_label();
-            self.put_fused_jump(comparison, next, target, false);
-            self.bind_label(next);
-            return;
-        }
-        self.put(op::JumpFalse { condition, target });
+        self.branch(condition, false, target);
     }
 
     /// Goes to `target` if `condition` holds, and otherwise falls through.
+    #[inline(always)]
     pub(super) fn jump_if(&mut self, condition: Operand, target: Label) {
+        self.branch(condition, true, target);
+    }
+
+    /// Goes to `target` if the truthiness of `condition` is `expected`, and otherwise falls through.
+    fn branch(&mut self, condition: Operand, expected: bool, target: Label) {
         if let Some(is_truthy) = self.constant_truthiness(condition) {
-            if is_truthy {
+            if is_truthy == expected {
                 self.jump(target);
             }
             return;
         }
         if let Some(comparison) = self.take_last_comparison(condition) {
             let next = self.new_label();
-            self.put_fused_jump(comparison, target, next, false);
-            self.bind_label(next);
-            return;
-        }
-        self.put(op::JumpTrue { condition, target });
-    }
-
-    /// Goes back to `target` if `condition` holds, and otherwise falls through.
-    pub(super) fn jump_back_if(&mut self, condition: Operand, target: Label) {
-        if let Some(is_truthy) = self.constant_truthiness(condition) {
-            if is_truthy {
-                self.jump_back(target);
+            if expected {
+                self.put_fused_jump(comparison, target, next);
+            } else {
+                self.put_fused_jump(comparison, next, target);
             }
-            return;
-        }
-        if let Some(comparison) = self.take_last_comparison(condition) {
-            let next = self.new_label();
-            self.put_fused_jump(comparison, target, next, true);
             self.bind_label(next);
             return;
         }
-        self.put(op::JumpTrueLoop { condition, target });
+        match (expected, self.is_label_bound(target)) {
+            (true, false) => self.put(op::JumpTrue { condition, target }),
+            (true, true) => self.put(op::JumpTrueLoop { condition, target }),
+            (false, false) => self.put(op::JumpFalse { condition, target }),
+            (false, true) => self.put(op::JumpFalseLoop { condition, target }),
+        }
     }
 
     /// Branches on a comparison without materializing its boolean result.
@@ -1756,9 +1742,6 @@ impl Generator<'_> {
         true_target: Label,
         false_target: Label,
     ) {
-        if self.is_stream_dead() {
-            return;
-        }
         let arith_feedback = self.next_arith_feedback();
         let comparison = Comparison {
             operator,
@@ -1766,10 +1749,11 @@ impl Generator<'_> {
             lhs,
             rhs,
         };
-        self.put_fused_jump(comparison, true_target, false_target, false);
+        self.put_fused_jump(comparison, true_target, false_target);
     }
 
-    fn put_fused_jump(&mut self, comparison: Comparison, true_target: Label, false_target: Label, back_edge: bool) {
+    fn put_fused_jump(&mut self, comparison: Comparison, true_target: Label, false_target: Label) {
+        let is_back_edge = self.is_label_bound(true_target) || self.is_label_bound(false_target);
         let Comparison {
             operator,
             arith_feedback,
@@ -1780,7 +1764,7 @@ impl Generator<'_> {
             ($($operator:ident => $jump:ident, $jump_loop:ident;)*) => {
                 match operator {
                     $(BinaryOp::$operator => {
-                        if back_edge {
+                        if is_back_edge {
                             self.put(op::$jump_loop { arith_feedback, lhs, rhs, true_target, false_target });
                         } else {
                             self.put(op::$jump { arith_feedback, lhs, rhs, true_target, false_target });
@@ -3722,7 +3706,7 @@ impl Generator<'_> {
         else {
             unreachable!("a loop is what is going on")
         };
-        self.jump_back(continue_label);
+        self.jump(continue_label);
         self.bind_label(break_label);
     }
 
@@ -3756,7 +3740,7 @@ impl Generator<'_> {
         };
         let (test, _) = self.pop_operand();
         self.end_of_statement();
-        self.jump_back_if(test, head);
+        self.jump_if(test, head);
         self.bind_label(break_label);
     }
 

@@ -51,7 +51,7 @@ block7:
 
 block8:
   [  5e] Call call_feedback:1, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
-  [  66] Jump target:block3
+  [  66] JumpLoop target:block3
 
 block9:
   [  6b] IteratorClose iterator_object:reg7, iterator_next:reg8, completion_value:Undefined
@@ -69,7 +69,7 @@ block12:
   [  90] Call call_feedback:2, dst:reg9, callee:reg12, this_value:reg7, arguments:[reg6]
   [  98] ThrowIfNotObject src:reg9
   [  9a] GetById dst:reg10, base:reg9, `done`
-  [  a1] JumpFalse condition:reg10, target:block5
+  [  a1] JumpFalseLoop condition:reg10, target:block5
 
 block13:
   [  a7] GetById dst:reg13, base:reg9, `value`
@@ -77,7 +77,7 @@ block13:
 
 block14:
   [  b5] GetCompletionFields type_dst:reg5, value_dst:reg6, completion:reg0
-  [  b9] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
+  [  b9] JumpStrictlyEqualsLoopRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block6
 
 block15:
   [  c9] Mov dst:reg5, src:reg11

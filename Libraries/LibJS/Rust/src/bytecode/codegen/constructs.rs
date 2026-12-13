@@ -716,9 +716,9 @@ impl Generator<'_> {
             self.bind_reachable_label(test_label);
             let value = self.sweep_value(test_first_row, NodeId(test))?;
             self.end_of_statement();
-            self.jump_back_if(value, body_label);
+            self.jump_if(value, body_label);
         } else {
-            self.jump_back(body_label);
+            self.jump(body_label);
         }
         self.bind_label(end_label);
 
@@ -1108,7 +1108,7 @@ impl Generator<'_> {
         });
         self.sweep_loop_body(statement, target, bindings, value)?;
         self.pop_control();
-        self.jump_back(update_label);
+        self.jump(update_label);
         self.bind_label(end_label);
 
         self.context.scope.block_end();
@@ -1206,7 +1206,7 @@ impl Generator<'_> {
         // NB: What goes wrong in the iterator itself is no reason to close it.
         self.set_handler(Some(close_handler));
         self.sweep_loop_body(statement, target, bindings, value)?;
-        self.jump_back(update_label);
+        self.jump(update_label);
         self.pop_control();
         self.set_handler(outer_handler);
 
