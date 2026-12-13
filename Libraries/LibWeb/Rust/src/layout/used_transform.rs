@@ -7,7 +7,7 @@
 use crate::css::computed_value_types::ComputedStyleValueHandle;
 use crate::css::computed_value_views::ComputedValuesView;
 use crate::css::css_enums;
-use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels};
+use crate::css::css_pixels::{CssPixelRect, CssPixels};
 use crate::css::transform_functions::multiply_transform_functions;
 use crate::layout::svg_formatting_context::{SvgGeometry, css_pixel_rect_of};
 use libgfx_rust::{
@@ -64,15 +64,15 @@ pub(crate) struct UsedTransform {
     /// The matrix in the coordinate space whose origin is the transform origin.
     pub(crate) matrix: FloatMatrix4x4,
     /// The transform origin, in the coordinate space of the reference box.
-    pub(crate) origin: CssPixelPoint,
+    pub(crate) origin: FloatPoint,
 }
 
 impl UsedTransform {
     /// The transform reduced to the 2D affine transform SVG geometry works in, in the coordinate space of the
     /// reference box.
     pub(crate) fn to_affine(&self) -> AffineTransform {
-        let (x, y) = (self.origin.x.to_float(), self.origin.y.to_float());
-        translated_then_multiplied(FloatPoint { x, y }, self.matrix.extract_2d_affine()).translated(-x, -y)
+        translated_then_multiplied(self.origin, self.matrix.extract_2d_affine())
+            .translated(-self.origin.x, -self.origin.y)
     }
 }
 
@@ -94,8 +94,18 @@ pub(crate) fn transform_about_origin(
             .length_percentage()
             .expect("computed transform-origin lost its style value")
     };
-    let origin_x = origin_lp(&transform_values.transform_origin_x).to_px(reference_box.width);
-    let origin_y = origin_lp(&transform_values.transform_origin_y).to_px(reference_box.height);
+    // NB: The transform origin keeps its full precision, rather than that of CssPixels, as the transform functions do.
+    //     But it stays within the range of CssPixels, so that a huge origin doesn't cancel out the translation that
+    //     the origin is composed around.
+    let range =
+        f64::from(crate::css::css_pixels::MIN_INTEGER_VALUE)..=f64::from(crate::css::css_pixels::MAX_INTEGER_VALUE);
+    let resolve_origin = |handle: &ComputedStyleValueHandle, reference: CssPixels| {
+        origin_lp(handle)
+            .to_px_without_rounding(reference)
+            .clamp(*range.start(), *range.end())
+    };
+    let origin_x = resolve_origin(&transform_values.transform_origin_x, reference_box.width);
+    let origin_y = resolve_origin(&transform_values.transform_origin_y, reference_box.height);
     let origin_z = origin_lp(&transform_values.transform_origin_z)
         .to_px(CssPixels::from_raw(0))
         .to_float();
@@ -122,7 +132,7 @@ pub(crate) fn transform_about_origin(
         .count();
         let (individual_transforms, transform_functions) = resolved_transforms.split_at(individual_transform_count);
         matrix = multiply_transform_functions(matrix, individual_transforms, reference_box);
-        if let Some(offset_transform) = offset_transform((origin_x.to_double(), origin_y.to_double())) {
+        if let Some(offset_transform) = offset_transform((origin_x, origin_y)) {
             matrix = matrix.multiplied(offset_transform);
         }
         matrix = multiply_transform_functions(matrix, transform_functions, reference_box);
@@ -140,9 +150,9 @@ pub(crate) fn transform_about_origin(
     matrix = matrix.multiplied(translation_matrix(0.0, 0.0, -origin_z));
     UsedTransform {
         matrix,
-        origin: CssPixelPoint {
-            x: reference_box.x + origin_x,
-            y: reference_box.y + origin_y,
+        origin: FloatPoint {
+            x: (reference_box.x.to_double() + origin_x) as f32,
+            y: (reference_box.y.to_double() + origin_y) as f32,
         },
     }
 }
