@@ -1,0 +1,5 @@
+Above base: true
+Fallback hidden: true
+Base inset 0, reading inset 5, advance 20, rise 10
+Base inset 10, reading inset -10, advance 30, rise 10
+Base inset 0, reading inset 20, advance 60, rise -8

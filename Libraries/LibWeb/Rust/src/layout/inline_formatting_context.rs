@@ -885,7 +885,7 @@ pub(crate) fn apply_to_fragments(
     let mut excess_inline_space_including_whitespace = excess_inline_space;
     let mut whitespace_count = 0usize;
     for fragment in &line.fragments {
-        if !fragment.is_fully_truncated && fragment.is_justifiable_whitespace() {
+        if !fragment.is_fully_truncated && !fragment.is_ruby_annotation && fragment.is_justifiable_whitespace() {
             whitespace_count += 1;
             excess_inline_space_including_whitespace += fragment.inline_length;
         }
@@ -917,7 +917,10 @@ pub(crate) fn apply_to_fragments(
             continue;
         }
         fragment.inline_offset += running_diff;
-        if fragment.is_justifiable_whitespace() && fragment.inline_length != justified_space_inline_size {
+        if !fragment.is_ruby_annotation
+            && fragment.is_justifiable_whitespace()
+            && fragment.inline_length != justified_space_inline_size
+        {
             let diff = justified_space_inline_size - fragment.inline_length;
             running_diff += diff;
             for marker in &mut line.static_position_markers {
@@ -3138,6 +3141,7 @@ impl<'context> InlineFormattingContext<'context> {
         //     stretch inline size avoids those floats.
         iterator.items().iter().all(|item| {
             item.type_.stays_on_lines()
+                || item.type_ == inline_level_iterator::ItemType::Ruby
                 || (item.type_ == inline_level_iterator::ItemType::FloatingElement
                     && !self.style(item.node).width().is_stretch())
         })
@@ -3656,6 +3660,32 @@ impl<'context> InlineFormattingContext<'context> {
                         self.reset_parent_margin_state();
                     }
                 }
+                inline_level_iterator::ItemType::Ruby => {
+                    line_builder.prepare_to_append_inline_content();
+                    // https://drafts.csswg.org/css-ruby-1/#line-breaks
+                    // Whenever ruby breaks across lines, ruby annotations must stay with their respective ruby bases.
+                    // AD-HOC: Keep each pair intact until both levels can be fragmented at matching break points.
+                    if item.can_break_before
+                        || self
+                            .line_data()
+                            .line_boxes
+                            .last()
+                            .is_none_or(|line| self.line_is_empty_or_ends_in_whitespace_that_wraps(line))
+                    {
+                        line_builder.break_if_needed(iterator.unbreakable_run_inline_size(self, &item, false));
+                        line_builder.note_soft_wrap_opportunity();
+                    }
+                    if self.stops_at_line_clamp_point(line_builder, &mut state_at_clamp_point) {
+                        break;
+                    }
+                    if !line_builder.only_finds_line_breaks() {
+                        item.for_each_atomic_inline(&mut |node| {
+                            let insets = self.compute_inset(node);
+                            self.update_placed_atomic_inline(node, |placed| placed.with_in_flow_box_insets(insets));
+                        });
+                    }
+                    line_builder.append_ruby(item.take_ruby_column(), &item, iterator.prepared_content());
+                }
                 inline_level_iterator::ItemType::Element => {
                     line_builder.prepare_to_append_inline_content();
                     if shares_items || float_fit_trial {
@@ -4052,12 +4082,15 @@ impl<'context> InlineFormattingContext<'context> {
         let item_count = iterator.items().len();
         let start_item_index = resume.map_or(reused_item_count, |resume| resume.item_index.min(item_count));
         let shares_items = iterator.shares_items();
-        let skipped_atomic_inlines: Vec<Node> = if resume.is_some() && !shares_items {
-            iterator.items()[..start_item_index]
-                .iter()
-                .filter(|item| item.type_ == inline_level_iterator::ItemType::Element)
-                .map(|item| item.node)
-                .collect()
+        let atomic_inlines = |items: &[inline_level_iterator::Item]| {
+            let mut nodes = Vec::new();
+            for item in items {
+                item.for_each_atomic_inline(&mut |node| nodes.push(node));
+            }
+            nodes
+        };
+        let skipped_atomic_inlines = if resume.is_some() && !shares_items {
+            atomic_inlines(&iterator.items()[..start_item_index])
         } else {
             Vec::new()
         };
@@ -4333,12 +4366,7 @@ impl<'context> InlineFormattingContext<'context> {
                 Vec::new()
             };
             let unconsumed_atomic_inlines: Vec<Node> = if stopped_at_line_limit && !shares_items {
-                iterator
-                    .items()
-                    .iter()
-                    .filter(|item| item.type_ == inline_level_iterator::ItemType::Element)
-                    .map(|item| item.node)
-                    .collect()
+                atomic_inlines(iterator.items())
             } else {
                 Vec::new()
             };
@@ -5284,7 +5312,7 @@ impl ContentSizingLines {
                     self.lines.append(border_box_inline_size, false, CssPixels::default());
                 }
             }
-            inline_level_iterator::ItemType::Element => {
+            inline_level_iterator::ItemType::Element | inline_level_iterator::ItemType::Ruby => {
                 self.lines
                     .append_atomic_inline(border_box_inline_size, item.can_break_before);
             }
@@ -5328,9 +5356,9 @@ impl ContentSizingLines {
                     )
                 });
                 let breaks_after_item = next_content.is_some_and(|next| match next.type_ {
-                    inline_level_iterator::ItemType::Text | inline_level_iterator::ItemType::Element => {
-                        next.can_break_before
-                    }
+                    inline_level_iterator::ItemType::Text
+                    | inline_level_iterator::ItemType::Element
+                    | inline_level_iterator::ItemType::Ruby => next.can_break_before,
                     _ => false,
                 });
                 if style.text_wrap_mode() == text_wrap_mode::WRAP {

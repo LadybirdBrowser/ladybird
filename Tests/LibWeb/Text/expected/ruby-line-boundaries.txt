@@ -1,0 +1,10 @@
+direct next line 20
+descendant next line 20
+nested next line 20
+normal wrapped false first at 10
+annotation wrapped false first at 10
+base wrapped true first at 10
+break-all wrapped true first at 10
+none wrapped false first at 10
+manual wrapped true first at 10
+empty wrapped true first at 10
