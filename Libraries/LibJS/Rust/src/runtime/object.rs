@@ -174,6 +174,38 @@ pub enum PropertyLookupPhase {
     PrototypeChain,
 }
 
+/// Keep visited objects rooted so that running a getter or proxy trap cannot recycle their addresses.
+pub(crate) struct SeenObjects<'vm> {
+    objects: MarkedVec<'vm, Gc<Object>>,
+    addresses: HashSet<usize>,
+}
+
+impl<'vm> SeenObjects<'vm> {
+    pub(crate) fn new(vm: &'vm Vm) -> Self {
+        Self {
+            objects: MarkedVec::new(vm),
+            addresses: HashSet::new(),
+        }
+    }
+
+    pub(crate) fn insert(&mut self, object: Gc<Object>) -> bool {
+        if !self.addresses.insert(object.as_ptr().addr()) {
+            return false;
+        }
+        self.objects.push(object);
+        true
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.addresses.len()
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.addresses.clear();
+        self.objects.clear();
+    }
+}
+
 /// What FunctionObject::get_stack_frame_info reports: the frame a call to the function needs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StackFrameInfo {
