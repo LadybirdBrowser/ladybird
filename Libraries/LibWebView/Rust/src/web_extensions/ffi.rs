@@ -23,7 +23,7 @@ use super::manifest::{ContentScriptWorld, RunAt};
 use super::parse_url;
 use super::permission_text;
 use super::popup;
-use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
+use super::registered_content_scripts::{self, ExtensionFileSource, RegisteredContentScripts};
 use super::registry::{
     self, ContentScriptFile, Extension, ExtensionRegistry, InstallError, InstalledChange, ProfileOwnership,
     ResourceAccess, ResourceSource, UndeclaredId, new_undeclared_id,
@@ -246,6 +246,14 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
     // NB: The scripting API keeps the content scripts that persist across sessions. Those of contentScripts, of
     //     Manifest V2, go away with their pages.
     let has_scripting_permission = api::has_permission(&extension, "scripting");
+    // NB: A version that keeps no content scripts still makes those of other versions go away.
+    if !has_scripting_permission && let Some(directory) = registry.storage_directory(&extension.uuid) {
+        registered_content_scripts::forget_other_versions(
+            &directory,
+            &extension.manifest.version,
+            registry.ownership(),
+        );
+    }
     let registered_content_scripts =
         (has_scripting_permission || extension.manifest.manifest_version == 2).then(|| {
             RegisteredContentScripts::load(
