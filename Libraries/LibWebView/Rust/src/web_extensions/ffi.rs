@@ -2151,8 +2151,9 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
 }
 
 /// Runs a request of the tabs API, or of the windows API under its qualified name, of a page of the extension, see
-/// tabs::TabAccess::handle(), given the tabs in the order of their windows and places, the windows of the model, and the
-/// ID of the page's tab, or 0, and calls `on_action` with what to do.
+/// tabs::TabAccess::handle(), given the tabs in the order of their windows and places, the windows of the model, the ID
+/// of the page's tab, or 0, and for a page in no tab, the window that it acts from, or 0, and calls `on_action` with what
+/// to do.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `tabs` must point to `tab_count` tabs that
@@ -2166,6 +2167,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
     tab_count: usize,
     model: &WindowModel,
     sender_tab_id: u64,
+    sender_window_id: u64,
     ctx: *mut c_void,
     on_action: unsafe extern "C" fn(ctx: *mut c_void, action: &FfiTabsAction),
 ) {
@@ -2181,10 +2183,13 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
         // SAFETY: The caller lends the bytes of each tab.
         let strings = unsafe { strings_of(ffi_tabs) };
         let tabs = tabs_of(ffi_tabs, &strings);
-        let sender_tab = (sender_tab_id != 0).then_some(sender_tab_id);
+        let caller = tabs::Caller {
+            tab: (sender_tab_id != 0).then_some(sender_tab_id),
+            window: (sender_window_id != 0).then_some(sender_window_id),
+        };
         let mut answer = extension
             .tabs
-            .handle_request(&function, &arguments_json, &tabs, model.windows(), sender_tab);
+            .handle_request(&function, &arguments_json, &tabs, model.windows(), caller);
         if let Ok(tabs::Action::Ui(tabs::UiRequest::MoveTabs(moves))) = &mut answer {
             model.to_strip_positions(moves);
         }
