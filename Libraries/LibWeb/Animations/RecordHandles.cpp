@@ -331,21 +331,21 @@ enum class StyleUpdateScope : u8 {
     Element,
     Document,
 };
-void web_animation_update_style_of_element(DOM::Element*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
+void web_animation_update_style_of_element(DOM::Node*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
 void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
 void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 }
 
 // NB: Script observes a CSS animation or transition with the style of its owning element computed, and the play state
-//     of an animation with the style of the document of its owning element computed.
-void web_animation_update_style_of_element(DOM::Element* element, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope scope)
+//     of an animation, or the animations of a node, with the style of the node document computed.
+void web_animation_update_style_of_element(DOM::Node* node, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope scope)
 {
     if (scope == StyleUpdateScope::Document) {
-        element->document().update_style();
+        node->document().update_style();
         return;
     }
-    DOM::AbstractElement owning_element { *element, has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
-    element->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
+    DOM::AbstractElement owning_element { as<DOM::Element>(*node), has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
+    node->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
 }
 
 void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp)

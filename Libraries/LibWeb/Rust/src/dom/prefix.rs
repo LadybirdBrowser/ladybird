@@ -377,7 +377,8 @@ pub struct DocumentPrefix {
 #[repr(C)]
 pub struct ElementPrefix {
     pub(super) parent_node: ParentNodePrefix,
-    animations: OpaqueCxx<u64, 1>,
+    /// Animations::Animatable::m_animations, the element's lists of its animations, or null.
+    pub(super) animations: OpaqueCxx<u64, 1>,
     pub(super) core: ElementCore,
     installed_style: OpaqueCxx<u64, 1>,
     animation_subtree_style_generation: OpaqueCxx<u64, 1>,

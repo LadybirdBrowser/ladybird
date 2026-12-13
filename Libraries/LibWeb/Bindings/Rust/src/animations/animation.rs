@@ -53,7 +53,7 @@ unsafe extern "C" {
     /// The WindowProxy of the relevant Window of the node, which it writes to `window` if that is not null.
     fn web_html_relevant_window_proxy(node: *mut c_void, window: *mut *mut c_void) -> *mut c_void;
     fn web_animation_update_style_of_element(
-        element: *mut c_void,
+        node: *mut c_void,
         has_pseudo_element: bool,
         pseudo_element: u8,
         scope: StyleUpdateScope,
@@ -139,6 +139,12 @@ fn update_style_of_owning_element(animation: &AnimationRecordRef, scope: StyleUp
             scope,
         );
     }
+}
+
+/// Has the node document of the host's `DOM::Node` `node`, which the caller keeps alive, compute its style.
+pub(super) fn update_style_of_node_document(node: *mut c_void) {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { web_animation_update_style_of_element(node, false, 0, StyleUpdateScope::Document) };
 }
 
 /// Has the owning element of a CSS animation or transition compute its style, where the style changed.
