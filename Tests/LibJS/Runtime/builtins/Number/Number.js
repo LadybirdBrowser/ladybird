@@ -149,3 +149,14 @@ test("constructor with new", () => {
     expect(new Number("0x1e-10").valueOf()).toBeNaN();
     expect(new Number("0x1_1").valueOf()).toBeNaN();
 });
+
+test("short decimal strings and the boundary of exact integer conversion", () => {
+    expect(Number(" \t999999999999999\n")).toBe(999999999999999);
+    expect(+"000000000000012").toBe(12);
+    expect(Number("9007199254740993")).toBe(9007199254740992);
+    expect(Number("12345678901234.5")).toBe(12345678901234.5);
+    expect(Number("123\u0134")).toBeNaN();
+    expect(Number("12/")).toBeNaN();
+    expect(Number("12:")).toBeNaN();
+    expect(Object.is(Number("-0"), -0)).toBeTrue();
+});

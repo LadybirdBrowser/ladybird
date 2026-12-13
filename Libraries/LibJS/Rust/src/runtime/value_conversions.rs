@@ -163,6 +163,16 @@ pub fn string_to_number(string: &[u16]) -> f64 {
     if text.is_empty() {
         return 0.0;
     }
+    // Short decimal integers are common in form fields and tabular data. Up to 15 digits fit
+    // exactly in a double, so we can validate and accumulate them together without rounding.
+    if text.len() <= 15
+        && let Some(integer) = text.iter().try_fold(0i64, |value, &unit| {
+            let digit = unit.wrapping_sub(u16::from(b'0'));
+            (digit <= 9).then_some(value * 10 + i64::from(digit))
+        })
+    {
+        return integer as f64;
+    }
     if equals_ascii(text, "Infinity") || equals_ascii(text, "+Infinity") {
         return f64::INFINITY;
     }
