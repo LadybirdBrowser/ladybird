@@ -1,0 +1,8 @@
+Ladybird pastes on Shift+Insert, copies on Ctrl+Insert, and cuts on
+Shift+Delete, on every platform. Shift+Delete at a caret deletes
+forward instead. Blink’s editing_behavior.cc maps the same three keys
+to Paste, Copy, and Cut on every platform. Gecko’s
+ShortcutKeyDefinitions.cpp maps them for Windows and Linux, with
+Shift+Delete as cmd_cutOrDelete: a cut where there’s a selection, and
+otherwise a forward delete, as here. From source only: A page can’t
+press trusted keys, so engine-compare.mjs couldn’t run these.
