@@ -2984,6 +2984,26 @@ fn dump_bitwise_or(feedback: u8) -> String {
 }
 
 #[test]
+fn subtract_boolean_operands_as_integers() {
+    let program = assemble(|_| {
+        vec![
+            Instruction::Sub {
+                dst: r(5),
+                lhs: a(0),
+                rhs: r(6),
+                arith_feedback: 0,
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let mut snapshot = snapshot_for(&program, test_layout());
+    snapshot.executables[0].feedback.arith = snapshot.add(&[crate::snapshot::arith_feedback::BOOLEAN]);
+    let text = dump(&optimized_graph(&snapshot), &test_layout());
+    assert_eq!(text.matches("BranchInt32OrBoolean").count(), 2, "{text}");
+    assert!(text.contains("Int32Sub") && !text.contains("CallSlowPath"), "{text}");
+}
+
+#[test]
 fn bitwise_operands_that_were_booleans_are_read_as_int32s() {
     use crate::snapshot::arith_feedback::{BOOLEAN, INT32, OTHER, STRING};
     let text = dump_bitwise_or(INT32 | BOOLEAN);

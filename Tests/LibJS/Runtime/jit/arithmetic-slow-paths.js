@@ -63,3 +63,32 @@ test("loops whose values turn into bigints", () => {
     expect(sumOfSquares([1n, 2n, 3n], 0n)).toBe(14n);
     expect(sumOfSquares(numbers, 0)).toBe(8.75);
 });
+
+test("addition and subtraction after boolean operands", () => {
+    function add(a, b) {
+        return a + b;
+    }
+    function subtract(a, b) {
+        return a - b;
+    }
+    for (let i = 0; i < iterations; ++i) {
+        const a = i % 2 === 0;
+        const b = i % 3 === 0;
+        expect(add(a, b)).toBe(Number(a) + Number(b));
+        expect(subtract(a, b)).toBe(Number(a) - Number(b));
+    }
+    expect(add(2147483647, true)).toBe(2147483648);
+    expect(subtract(-2147483648, true)).toBe(-2147483649);
+    expect(add(true, "x")).toBe("truex");
+    expect(subtract(false, 0.25)).toBe(-0.25);
+    expect(subtract(10n, 3n)).toBe(7n);
+    let order = "";
+    const operand = name => ({
+        valueOf() {
+            order += name;
+            return true;
+        },
+    });
+    expect(subtract(operand("a"), operand("b"))).toBe(0);
+    expect(order).toBe("ab");
+});
