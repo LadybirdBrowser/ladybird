@@ -413,11 +413,7 @@ impl GridFormattingContext<'_> {
             };
             let shim = shared - row_baseline.baseline;
             if row_baseline.takes_shim && shim > CssPixels::default() {
-                contribution.minimum += shim;
-                contribution.min_content += shim;
-                contribution.limited_min_content += shim;
-                contribution.max_content += shim;
-                contribution.limited_max_content += shim;
+                contribution.add_baseline_shim(shim);
             }
         }
         result.extend(subgrid_contributions);
@@ -531,6 +527,7 @@ impl GridFormattingContext<'_> {
                 max_content: CssPixels::default(),
                 limited_max_content: CssPixels::default(),
                 row_baseline: Some(row_baseline),
+                automatic_minimum_clamp: None,
             });
         }
         *self.row_baselines_of_subgrid_items.borrow_mut() = SharedRowBaselines::of(&contributions, true);
