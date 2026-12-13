@@ -6,6 +6,7 @@
         border: 2px solid currentcolor;
         outline: 1px solid currentcolor;
         text-decoration: underline currentcolor;
+        row-rule-color: currentcolor;
         caret-color: currentcolor;
         background-color: color-mix(in srgb, currentcolor, black);
     }
@@ -23,7 +24,15 @@
             animation.currentTime = time;
             reference.style.color = `rgb(${time / 5}, 0, 0)`;
             const expected = getComputedStyle(reference);
-            for (const name of ["color", "borderTopColor", "outlineColor", "textDecorationColor", "caretColor", "backgroundColor"])
+            for (const name of [
+                "color",
+                "borderTopColor",
+                "outlineColor",
+                "textDecorationColor",
+                "rowRuleColor",
+                "caretColor",
+                "backgroundColor",
+            ])
                 println(`${time} ${name}: ${style[name] === expected[name] ? "PASS" : style[name]}`);
         }
     });

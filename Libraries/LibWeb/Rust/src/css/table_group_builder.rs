@@ -343,6 +343,7 @@ pub(crate) fn group_holds_current_color_for_its_reader(property: u16, data: Opti
             | property_id::BORDER_LEFT_COLOR
             | property_id::OUTLINE_COLOR
             | property_id::COLUMN_RULE_COLOR
+            | property_id::ROW_RULE_COLOR
             | property_id::TEXT_DECORATION_COLOR
             | property_id::BACKGROUND_COLOR
             | property_id::STOP_COLOR
