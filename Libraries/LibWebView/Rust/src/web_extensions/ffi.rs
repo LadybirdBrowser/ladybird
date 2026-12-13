@@ -16,6 +16,7 @@ use super::action::{self, ActionState};
 use super::alarms::{self, ExtensionAlarms};
 use super::api;
 use super::content_scripts::{ContentScriptInjection, ContentScripts};
+use super::dns;
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::{ContentScriptWorld, RunAt};
@@ -62,6 +63,8 @@ pub struct FfiExtension {
     registered_content_scripts: Option<RegisteredContentScripts>,
     /// What the extension's toolbar button shows, if it has one.
     action: Option<ActionState>,
+    /// The lookups of dns.resolve() that wait for their answer.
+    pending_dns_lookups: usize,
 }
 
 /// Text that an extension controls, as the browser prints it to the terminal: on one line, without control characters.
@@ -272,6 +275,7 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         content_scripts,
         registered_content_scripts,
         action,
+        pending_dns_lookups: 0,
     }))
 }
 
@@ -1002,6 +1006,7 @@ pub enum FfiAnswerKind {
     PostPortMessage,
     DisconnectPort,
     Reload,
+    ResolveHost,
 }
 
 /// Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
@@ -1087,9 +1092,44 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
             }
             api::Answer::DisconnectPort(port_id) => (FfiAnswerKind::DisconnectPort, port_id, String::new()),
             api::Answer::Reload => (FfiAnswerKind::Reload, 0, String::new()),
+            // NB: Each lookup that starts ends with a call of web_extensions_extension_dns_record().
+            api::Answer::ResolveHost(_) if extension.pending_dns_lookups >= dns::MAX_PENDING_LOOKUPS => (
+                FfiAnswerKind::Error,
+                0,
+                "Too many lookups of dns.resolve() wait for their answer".to_owned(),
+            ),
+            api::Answer::ResolveHost(host) => {
+                extension.pending_dns_lookups += 1;
+                (FfiAnswerKind::ResolveHost, 0, host)
+            }
         };
         // SAFETY: The caller passes a callback for `ctx`.
         unsafe { on_answer(ctx, kind, port_id, FfiBytes::from_slice(string.as_bytes())) };
+    });
+}
+
+/// Ends a lookup of dns.resolve() with the arguments, as JSON, and calls `on_answer` with the JSON of the record of the
+/// addresses that were found, one on each line, or with the error, see dns::record().
+///
+/// # Safety
+/// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
+/// `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_dns_record(
+    extension: &mut FfiExtension,
+    arguments_json: FfiBytes,
+    addresses: FfiBytes,
+    ctx: *mut c_void,
+    on_answer: unsafe extern "C" fn(ctx: *mut c_void, is_error: bool, string: FfiBytes),
+) {
+    abort_on_panic(|| {
+        extension.pending_dns_lookups = extension.pending_dns_lookups.saturating_sub(1);
+        // SAFETY: The caller lends the bytes.
+        let (arguments_json, addresses) = unsafe { (arguments_json.to_string_lossy(), addresses.to_string_lossy()) };
+        let answer = dns::record(&arguments_json, &addresses);
+        let (Ok(string) | Err(string)) = &answer;
+        // SAFETY: The caller passes a callback for `ctx`.
+        unsafe { on_answer(ctx, answer.is_err(), FfiBytes::from_slice(string.as_bytes())) };
     });
 }
 

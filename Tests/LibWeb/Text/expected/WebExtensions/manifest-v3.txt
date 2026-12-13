@@ -3,7 +3,7 @@ action popup closed
 manifest_version: 3
 host_permissions: ["http://localhost/*"]
 action popup: popup.html
-background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true}
+background: {"importedValue":"imported by the background module","hasImportMeta":true,"popupRan":true,"dns":"undefined"}
 page on localhost: loaded, ran: true
 srcdoc document of a page on localhost: loaded, ran: true
 page on another host: error, ran: false

@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::action;
 use super::alarms::{self, ExtensionAlarms};
+use super::dns;
 use super::manifest::Permissions;
 use super::permissions;
 use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentScripts};
@@ -118,6 +119,8 @@ pub enum Answer {
     DisconnectPort(u64),
     /// runtime.reload()
     Reload,
+    /// dns.resolve(): the browser looks up the hostname, and the call resolves with dns::record() of what it finds.
+    ResolveHost(String),
 }
 
 /// The error of a message that nothing receives.
@@ -240,6 +243,13 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "connectNative" | "sendNativeMessage") => {
             native_application(context.permissions, &arguments).map(|never| match never {})
         }
+        ("dns", "resolve") if !context.permissions.api.iter().any(|name| name == "dns") => {
+            Err("The extension does not have the dns permission".to_owned())
+        }
+        ("dns", "resolve") => dns::resolve(&arguments).map(|resolution| match resolution {
+            dns::Resolution::Record(json) => Answer::Result(json),
+            dns::Resolution::LookUp(host) => Answer::ResolveHost(host),
+        }),
         _ => Err(format!("{namespace}.{function}() is not supported")),
     };
     answer.unwrap_or_else(Answer::Error)
@@ -276,6 +286,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         // NB: The origins of a permissions object may be many URL patterns.
         ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("scripting", "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),

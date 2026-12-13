@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An extension with the dns permission looks up the addresses of hostnames.
+    promiseTest(async () => {
+        const report = uuid =>
+            new Promise(resolve => {
+                const iframe = document.createElement("iframe");
+                addEventListener("message", function listener(event) {
+                    if (event.source !== iframe.contentWindow) return;
+                    removeEventListener("message", listener);
+                    iframe.remove();
+                    resolve(event.data);
+                });
+                iframe.src = `moz-extension://${uuid}/war/dns-page.html`;
+                document.body.appendChild(iframe);
+            });
+        for (const line of await report("c0ffee00-0000-4000-8000-000000000001")) println(line);
+    });
+</script>

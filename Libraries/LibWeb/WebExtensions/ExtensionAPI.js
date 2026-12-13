@@ -1590,6 +1590,12 @@
         // NB: Only an extension with the scripting permission has the scripting API.
         if (hasPermission("scripting")) api.scripting = buildScripting(takesCallbacks);
         if (bootstrap.manifest.manifest_version === 2) api.contentScripts = buildContentScripts(takesCallbacks);
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/dns/resolve
+        if (hasPermission("dns")) {
+            api.dns = {
+                resolve: asyncFunction("dns", "resolve", takesCallbacks, args => [args[0], args[1] ?? []]),
+            };
+        }
         addStubs(api, takesCallbacks);
         // NB: Only an extension with the webNavigation permission has the webNavigation API.
         if (bootstrap.webNavigation === true) {

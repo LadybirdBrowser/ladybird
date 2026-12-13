@@ -1,0 +1,19 @@
+chrome.dns.resolve: function
+resolve("127.0.0.1"): {"addresses":["127.0.0.1"],"isTRR":false}
+resolve("::1",["canonical_name"]): {"addresses":["::1"],"isTRR":false}
+resolve("[::1]",[]): {"addresses":["::1"],"isTRR":false}
+resolve("127.0.0.1",["disable_ipv4"]): error: NS_ERROR_UNKNOWN_HOST
+resolve("name.dns.localhost",["disable_ipv6"]): {"addresses":["127.0.0.1"],"isTRR":false}
+resolve("name.dns.localhost",["disable_ipv4"]): {"addresses":["::1"],"isTRR":false}
+resolve("name.dns.localhost",["disable_ipv4","disable_ipv6"]): error: NS_ERROR_UNKNOWN_HOST
+resolve("name.dns.localhost",["offline"]): error: NS_ERROR_OFFLINE
+resolve("name.dns.localhost",["nothing"]): error: "nothing" is not a flag of dns.resolve()
+resolve("name.dns.localhost","bypass_cache"): error: dns.resolve() takes a hostname and a list of flags
+resolve("user@name.dns.localhost"): error: NS_ERROR_UNKNOWN_HOST
+resolve("name.dns.localhost:8080"): error: NS_ERROR_UNKNOWN_HOST
+resolve("a b"): error: NS_ERROR_UNKNOWN_HOST
+resolve(""): error: The hostname is not one of 1 to 253 bytes
+a name of 254 bytes: error: The hostname is not one of 1 to 253 bytes
+resolve(1): error: dns.resolve() takes a hostname and a list of flags
+resolve(): error: dns.resolve() takes a hostname and a list of flags
+with a callback: {"addresses":["127.0.0.1"],"isTRR":false}

@@ -10,6 +10,7 @@ pub mod action;
 pub mod alarms;
 pub mod api;
 pub mod content_scripts;
+pub mod dns;
 pub mod extension_files;
 pub mod extension_uuids;
 pub mod ffi;
