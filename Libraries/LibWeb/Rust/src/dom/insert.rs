@@ -36,6 +36,7 @@ use super::steps::ConnectingSubtreeFacts;
 use super::steps::connecting_element_insertion_steps_do_nothing;
 use super::steps::connecting_text_insertion_steps_do_nothing;
 use super::steps::insertion_steps_do_nothing;
+use super::steps::note_connected_auto_directionality;
 use super::tree::for_each_shadow_including_inclusive_descendant;
 use super::tree_version::bump_dom_tree_version;
 use crate::editing::algorithms::is_li;
@@ -443,6 +444,7 @@ fn run_insertion_steps_for_subtree<I: Inserter>(
             links::settle_root(inclusive_descendant, old_root, root);
             inclusive_descendant.core().set_connected_by_insertion();
             id_map::element_connected(main_thread, inclusive_descendant);
+            note_connected_auto_directionality(main_thread, inclusive_descendant);
         });
     }
     // OPTIMIZATION: What the tests for a subtree that connects inside the scope read that is the same for every node of

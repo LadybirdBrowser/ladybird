@@ -9,7 +9,6 @@
 #include <LibJS/Runtime/ExternalMemory.h>
 #include <LibUnicode/Segmenter.h>
 #include <LibWeb/CSS/ComputedValues.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/PseudoClass.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/CharacterData.h>
@@ -200,9 +199,9 @@ void CharacterData::did_replace_data(Utf16String const& old_data)
             rare_data->word_segmenter->set_segmented_text(text_for_word_segmentation(*this));
     }
 
-    if (is<Text>(*this)) {
+    if (is<Text>(*this) && document().has_element_with_auto_directionality()) {
         if (auto parent = parent_element())
-            CSS::Invalidation::invalidate_style_after_text_change_under(*parent);
+            CSS::StyleEngineFFI::style_engine_record_language_input_changed(parent.ptr(), CSS::StyleEngineFFI::LanguageInputChange::TextUnder);
     }
 }
 

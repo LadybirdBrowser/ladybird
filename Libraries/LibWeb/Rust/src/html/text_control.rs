@@ -17,6 +17,7 @@
 use core::cell::Cell;
 use core::ptr::NonNull;
 
+use crate::css::style::language_inputs;
 use crate::dom::character_data;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
 use crate::dom::hooks;
@@ -342,13 +343,7 @@ pub(crate) fn relevant_value_was_changed(main_thread: &mut MainThread<'_>, text_
         .and_then(|element| attribute_in_no_namespace(element, "dir"))
         .is_some_and(|dir| equals_ignoring_case(dir.units(), "auto"));
     if has_auto_dir {
-        hooks::text_control_step(
-            main_thread,
-            text_control,
-            TextControlStep::InvalidateStyleAfterDirectionalityChange,
-            false,
-            SelectionSource::ValueChange,
-        );
+        language_inputs::invalidate_style_after_directionality_change(main_thread, text_control);
     }
 
     let core = text_control_core(&text_control);

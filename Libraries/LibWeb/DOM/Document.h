@@ -757,7 +757,6 @@ public:
     // held one can skip the removal-time bookkeeping that only such an element makes necessary.
     // NB: The flag is in the document's core, where libweb_rust reads it.
     bool has_element_with_auto_directionality() const { return m_document_core.style_flags & RustFFI::DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY; }
-    void set_has_element_with_auto_directionality() { m_document_core.style_flags |= RustFFI::DOCUMENT_STYLE_HAS_ELEMENT_WITH_AUTO_DIRECTIONALITY; }
     bool has_form_or_fieldset_element() const { return m_has_form_or_fieldset_element; }
     void set_has_form_or_fieldset_element() { m_has_form_or_fieldset_element = true; }
 
@@ -884,10 +883,6 @@ public:
 
     Utf16FlyString const& content_type() const { return m_content_type; }
     void set_content_type(Utf16FlyString content_type) { m_content_type = move(content_type); }
-
-    Optional<Utf16String> const& pragma_set_default_language() const { return m_pragma_set_default_language; }
-    void set_pragma_set_default_language(Utf16String language) { m_pragma_set_default_language = move(language); }
-    Optional<Utf16String> const& http_content_language() const { return m_http_content_language; }
 
     bool has_encoding() const { return m_encoding.has_value(); }
     Optional<Utf16String> const& encoding() const { return m_encoding; }
@@ -2052,8 +2047,6 @@ private:
 
     bool m_has_service_worker_jobs_waiting_for_dom_content_loaded { false };
     Utf16FlyString m_content_type { "application/xml"_utf16_fly_string };
-    Optional<Utf16String> m_pragma_set_default_language;
-    Optional<Utf16String> m_http_content_language;
     Optional<Utf16String> m_encoding;
 
     bool m_ready_for_post_load_tasks { false };

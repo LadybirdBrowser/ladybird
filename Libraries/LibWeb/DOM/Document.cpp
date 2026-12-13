@@ -628,7 +628,7 @@ WebIDL::ExceptionOr<GC::Ref<Document>> Document::create_and_initialize(Type type
     // NOTE: Non-standard: Pull out the Content-Language header to determine the document's language.
     if (auto maybe_http_content_language = navigation_params.response->header_list()->get("Content-Language"sv); maybe_http_content_language.has_value()) {
         if (auto maybe_content_language = Utf16String::try_from_utf8(maybe_http_content_language->view()); !maybe_content_language.is_error())
-            document->m_http_content_language = maybe_content_language.release_value();
+            document->m_document_core.http_content_language = maybe_content_language.release_value();
     }
 
     // 14. Set window's associated Document to document.
@@ -4138,11 +4138,9 @@ GC::RootVector<GC::Ref<Range>> Document::invoke_text_directives(String const& fr
     GC::RootVector<GC::Ref<Range>> ranges;
     update_layout(UpdateLayoutReason::DocumentFindMatchingText);
     Layout::ForcedReadScope read { *this };
-    auto const& language = pragma_set_default_language().has_value() ? pragma_set_default_language() : http_content_language();
     RustFFI::rust_html_invoke_text_directives(
         this, layout_node_arena().host(), read,
-        fragment_directive.bytes().data(), fragment_directive.bytes().size(),
-        language.has_value() ? language->raw_identity() : 0, &ranges,
+        fragment_directive.bytes().data(), fragment_directive.bytes().size(), &ranges,
         [](void* context, Node const* start_node, u32 start_offset, Node const* end_node, u32 end_offset) {
             static_cast<GC::RootVector<GC::Ref<Range>>*>(context)->append(Range::create(const_cast<Node&>(*start_node), start_offset, const_cast<Node&>(*end_node), end_offset));
         });
@@ -4185,12 +4183,10 @@ Optional<URL::URL> Document::generate_text_fragment_url(Range const& range, URL:
 
     update_layout(UpdateLayoutReason::DocumentFindMatchingText);
     Layout::ForcedReadScope read { *this };
-    auto const& language = pragma_set_default_language().has_value() ? pragma_set_default_language() : http_content_language();
     auto const& fragment = current_url.fragment();
     auto result = current_url;
     auto generated = RustFFI::rust_html_generate_text_fragment(
         this, layout_node_arena().host(), read, &range,
-        language.has_value() ? language->raw_identity() : 0,
         fragment.has_value() ? fragment->bytes().data() : nullptr, fragment.has_value() ? fragment->bytes().size() : 0,
         fragment.has_value(), &result,
         [](void* context, u8 const* bytes, size_t length) {

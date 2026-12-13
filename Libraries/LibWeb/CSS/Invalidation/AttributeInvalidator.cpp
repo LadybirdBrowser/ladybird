@@ -11,7 +11,6 @@
 #include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/SelectorMatching.h>
 #include <LibWeb/CSS/StyleComputer.h>
@@ -73,7 +72,7 @@ static void record_pseudo_classes_implied_by_attribute(DOM::Element& element, Ut
             record_element_state_changed(element, PseudoClass::PlaceholderShown, element.matches_placeholder_shown_pseudo_class());
             record_element_state_changed(element, PseudoClass::Indeterminate, SelectorMatching::element_matches_state(element, PseudoClass::Indeterminate));
             if (is<HTML::HTMLInputElement>(element))
-                invalidate_style_after_directionality_change(element);
+                StyleEngineFFI::style_engine_record_language_input_changed(&element, StyleEngineFFI::LanguageInputChange::Directionality);
         }
     } else if (attribute_name == HTML::AttributeNames::readonly) {
         auto can_be_read_write = (is<HTML::HTMLInputElement>(element) && as<HTML::HTMLInputElement>(element).is_allowed_to_be_readonly())

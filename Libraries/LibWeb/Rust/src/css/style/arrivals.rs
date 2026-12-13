@@ -950,18 +950,6 @@ pub unsafe extern "C" fn style_engine_record_element_emptiness(element: &NodeCel
     super::dom_inputs::record_element_emptiness(element, is_empty);
 }
 
-/// Records the directionality `element` now has.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_directionality(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    super::dom_inputs::record_element_directionality(&mut main_thread, element);
-}
-
 /// Records that `element` took the value `new_value` of the state `fact`.
 ///
 /// # Safety

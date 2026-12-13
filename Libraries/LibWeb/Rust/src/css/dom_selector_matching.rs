@@ -28,16 +28,18 @@ use crate::dom::child_index::child_index;
 use crate::dom::child_index::child_index_from_end;
 use crate::dom::element::Element;
 use crate::dom::element_core::Attribute;
+use crate::dom::language;
 use crate::dom::node::Node;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeType;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::FlyStringField;
+use crate::dom::strings::StringField;
 use crate::stage::MainThread;
 
 use smallvec::SmallVec;
 
 use super::css_tokenizer::TokenizerInput;
-use super::ffi_support::FfiUtf16View;
 use super::selector::RustSelector;
 use super::selector::SimpleSelector;
 use super::style::fast_hash::FastMap as HashMap;
@@ -63,9 +65,6 @@ pub struct FfiDomSelectorCallbacks {
     pub name_filter_bit: unsafe extern "C" fn(local_name: usize) -> u64,
     /// Whether the element is in a state, by the state's `StateFact` value.
     pub matches_state: unsafe extern "C" fn(element: &NodeCell, state: u8) -> bool,
-    /// The element's resolved language tag, or an empty view when it has none. Only valid until the next callback, which
-    /// the caller ensures, as no Rust lifetime names that.
-    pub language: unsafe extern "C" fn(element: &NodeCell) -> FfiUtf16View<'static>,
     /// The interned identity of the element's directionality: `ltr` or `rtl`.
     pub directionality: unsafe extern "C" fn(element: &NodeCell) -> usize,
     /// The element's heading level, or zero when it is not a heading.
@@ -672,6 +671,7 @@ impl<'q> SelectorTree for DomTree<'q> {
 /// The live DOM as a subject of one query.
 struct DomSubject<'q> {
     dom: &'q FfiDomSelectorCallbacks,
+    main_thread: &'q MainThread<'static>,
     query: &'q DomSelectorProgram,
     ids_and_classes_ignore_case: bool,
     /// Whether the query remembers answers, which a query matching one element does only if it can ask a question
@@ -951,7 +951,13 @@ impl<'q> SelectorSubject for DomSubject<'q> {
 
     #[inline]
     fn language_tag(&self, element: Element<'q>) -> TokenizerInput<'_> {
-        unsafe { (self.dom.language)(element.node().cell()).units() }.unwrap_or_default()
+        match language::language(self.main_thread, NodeRef::from(element.node())).map(StringField::units) {
+            Some(ak::Utf16StringUnits::Ascii(units) | ak::Utf16StringUnits::Latin1(units)) => {
+                TokenizerInput::Latin1(units)
+            }
+            Some(ak::Utf16StringUnits::Utf16(units)) => TokenizerInput::Utf16(units),
+            None => TokenizerInput::default(),
+        }
     }
 
     #[inline]
@@ -1203,6 +1209,7 @@ impl<'q> DomQuery<'q> {
             evaluator: SelectorEvaluator {
                 subject: DomSubject {
                     dom: unsafe { &*query.callbacks },
+                    main_thread,
                     query: program,
                     ids_and_classes_ignore_case: query.ids_and_classes_ignore_case,
                     remembers_answers: !matches_one_element || program.lone_match_repeats_questions,

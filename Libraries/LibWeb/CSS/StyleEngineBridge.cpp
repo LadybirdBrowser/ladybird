@@ -224,11 +224,6 @@ StyleAtomID StyleEngine::intern_atom(Utf16FlyString const& name)
     return StyleAtomID { StyleEngineFFI::document_host_intern_atom(host(), name.raw_identity()) };
 }
 
-StyleAtomID StyleEngine::intern_text_atom(Utf16View text)
-{
-    return intern_atom(Utf16FlyString::from_utf16(text).to_ascii_lowercase());
-}
-
 void StyleEngine::publish_html_element_namespace(StyleAtomID namespace_atom)
 {
     // NB: The engine keeps the atom it was told alive, so an equal one names the same namespace.

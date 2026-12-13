@@ -12,7 +12,6 @@
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Invalidation/LanguageInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
 #include <LibWeb/CSS/SelectorMatching.h>
@@ -50,8 +49,10 @@
 #include <LibWeb/HTML/LocalNavigable.h>
 #include <LibWeb/HTML/NavigableContainer.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
+#include <LibWeb/Layout/Node.h>
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/MathML/TagNames.h>
+#include <LibWeb/Painting/BoxViews.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
@@ -392,16 +393,8 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
     }
 }
 
-DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* elements, size_t count, bool publishes)
+DOM::Node const* StyleEngineFFI::web_css_begin_subtree_arrivals(DOM::Node const* document_node)
 {
-    // NB: An arrival reads its language through its parent, which may arrive after it, and whose answer an earlier read
-    //     left cached from where the subtree stood.
-    for (size_t i = 0; i < count; ++i) {
-        if (auto* element = as_if<DOM::Element>(*elements[i]))
-            element->invalidate_lang_value();
-    }
-    if (!publishes)
-        return nullptr;
     auto const& document = as<DOM::Document>(*document_node);
     // The elements `:focus-within` holds on are marked one walk up from the focused area, which nothing moves while the
     // publication lives, and an element asks its mark rather than walking the chain.
@@ -469,24 +462,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
             facts->states |= static_cast<u64>(1) << to_underlying(*fact);
     });
 
-    // The tag is computed afresh. One cached where the element used to be says nothing about where it arrives, as a
-    // subtree that moves while detached is never reached by the walk a `lang` change runs.
-    if (asks & ARRIVAL_ASKS_PARENT_LANGUAGE) {
-        auto& parent = *element.parent_or_shadow_host_element();
-        parent.invalidate_lang_value();
-        if (auto language = parent.lang_view(); language.has_value()) {
-            facts->parent_language = ffi_utf16_view(*language);
-            facts->answers |= ARRIVAL_ANSWERS_PARENT_LANGUAGE;
-        }
-    }
-    if (asks & ARRIVAL_ASKS_OWN_LANGUAGE) {
-        element.invalidate_lang_value();
-        if (auto language = element.lang_view(); language.has_value()) {
-            facts->own_language = ffi_utf16_view(*language);
-            facts->answers |= ARRIVAL_ANSWERS_OWN_LANGUAGE;
-        }
-    }
-
     facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
     // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
     if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
@@ -527,7 +502,7 @@ void StyleEngineFFI::web_css_publish_dom_paint_facts_of_arrivals(DOM::Node const
     }
 }
 
-void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, GC::Ref<DOM::Node> const* asked, size_t asked_count, bool publishes, bool took_in)
+void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_node, GC::Ref<DOM::Node> const* roots, size_t root_count, bool publishes, bool took_in)
 {
     auto& document = const_cast<DOM::Document&>(as<DOM::Document>(*document_node));
     // The insertion that connected a subtree marked it for the layout tree build under the identity it did not have
@@ -538,12 +513,8 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
             continue;
         roots[i]->set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::NodeInsertBefore);
     }
-    if (publishes) {
-        // NB: A tag read now may not be final, as an XML parser sets attributes after insertion, so none is left cached.
-        for (size_t i = 0; i < asked_count; ++i)
-            as<DOM::Element>(*asked[i]).invalidate_lang_value_of_inclusive_ancestors();
+    if (publishes)
         DOM::Element::set_marks_on_focus_within_chain(document, false);
-    }
     if (!took_in)
         return;
     // NB: An element shows a highlight only once it has an identity to be named by, which a hidden child can take
@@ -557,10 +528,6 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
 {
     auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
     auto& style_engine = element.document().style_computer().style_engine();
-
-    // Language and directionality resolve through the parent chain, but are published facts
-    // rather than computed values. Republish them for the moved subtree from its new place.
-    Invalidation::invalidate_style_after_language_change(element);
 
     // Whether an SVG element's position must become static, and whether it gets a box at all, depends on the
     // elements above it. A preserved move changes that chain without giving the moved subtree another arrival
@@ -581,6 +548,21 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
     // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
     // propagation carry any change through its light and shadow subtrees.
     style_engine.record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
+}
+
+void StyleEngineFFI::web_css_mark_boxes_after_language_change(DOM::Node const* node)
+{
+    Layout::RustFFI::FfiBoxMarks marks {};
+    marks.language_changed = true;
+    if (auto const* document = as_if<DOM::Document>(*node)) {
+        Painting::request_document_repaint(*document, Painting::display_list_invalidation_of(marks));
+        return;
+    }
+    auto const& element = as<DOM::Element>(*node);
+    auto const* arena = element.document().layout_node_arena_if_created();
+    element.for_each_synthetic_pseudo_element([&](PseudoElement pseudo_element, DOM::SyntheticPseudoElement const&) {
+        Layout::RustFFI::render_state_mark_pseudo_element_box(arena->host(), element.style_node_id().value(), Layout::Node::encode_generated_for(pseudo_element), marks);
+    });
 }
 
 void record_element_assigned_slot_changed(DOM::Element& element, DOM::Element* old_slot)
@@ -605,29 +587,6 @@ void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::Rust
     //     animation were noted as their rule was published.
     if (reads_more_attributes)
         style_engine->flush();
-}
-
-void record_element_language_and_directionality(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    auto const language = element.lang_view();
-    // A language range is not a name, so `:lang()` compares against the tag itself rather than against the atom. The
-    // engine is given the tag once per language, not once per element.
-    StyleEngineFFI::style_engine_set_element_language(style_engine->host(), element.style_node_id().value(),
-        language.has_value() ? style_engine->intern_text_atom(*language).value() : 0,
-        StyleEngineFFI::ffi_utf16_view(language.value_or({})));
-
-    StyleEngineFFI::style_engine_record_element_directionality(&element);
-
-    // Reading the tag caches it, and this can run while the element is still being built - an XML
-    // parser sets attributes after insertion, so the tag read here may not be the one it ends up
-    // with. Drop the cache so the next read computes it from the finished element. The published
-    // fact is not wrong for having been early: what a `:lang()` rule is routed by is that the tag
-    // moved, and the move to its real value is published like any other.
-    element.invalidate_lang_value();
 }
 
 void record_element_custom_states_changed(DOM::Element& element)

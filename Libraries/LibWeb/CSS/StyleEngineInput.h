@@ -69,11 +69,6 @@ WEB_API void record_element_assigned_slot_changed(DOM::Element&, DOM::Element* o
 // element like a class is, so it is published as a set and the engine journals what moved.
 WEB_API void record_element_custom_states_changed(DOM::Element&);
 
-// The element's resolved language and directionality, which `:lang()` and `:dir()` test. Both
-// inherit, so a change on one element is a change for its whole subtree, and each descendant
-// publishes the value it now resolves to.
-WEB_API void record_element_language_and_directionality(DOM::Element&);
-
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
