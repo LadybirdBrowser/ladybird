@@ -116,6 +116,12 @@ static u64 now_in_milliseconds()
     return static_cast<u64>(MonotonicTime::now().milliseconds());
 }
 
+static Optional<u64> last_focused_window()
+{
+    auto window_id = FFI::web_extensions_window_model_last_focused_window(&window_model());
+    return window_id != 0 ? Optional<u64> { window_id } : Optional<u64> {};
+}
+
 static Optional<FFI::FfiPlacement> placement_of(ViewImplementation const& view)
 {
     FFI::FfiPlacement placement {};
@@ -218,11 +224,11 @@ static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement pla
         .window_id = placement.window_id,
         .active = placement.active,
         .focused = placement.active && placement.window_id == FFI::web_extensions_window_model_focused_window(&window_model()),
-        .pinned = view.is_pinned(),
-        .audible = view.is_playing_audio(),
-        .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .pinned = state.pinned,
+        .audible = state.audible,
+        .muted = state.muted,
         .loading = state.loading,
-        .zoom = view.zoom_level(),
+        .zoom = state.zoom,
         .default_zoom = Application::settings().zoom_for_host({}, IsPrivate::No),
         .url = move(state.url),
         .title = move(state.title),
@@ -352,8 +358,7 @@ static void deliver_undelivered_events()
 static void send_window_to_background_pages()
 {
     static Optional<u64> s_sent_window_id;
-    auto window_id = FFI::web_extensions_window_model_last_focused_window(&window_model());
-    auto current = window_id != 0 ? Optional<u64> { window_id } : Optional<u64> {};
+    auto current = last_focused_window();
     if (current == s_sent_window_id)
         return;
     s_sent_window_id = current;
@@ -506,12 +511,6 @@ static HashMap<u64, TestUi>& test_uis()
     return *uis;
 }
 
-// Who does the requests for the window with the key: the page of the test that reported it, or else the UI.
-static Optional<u64> test_view_owning(u64 window_key)
-{
-    return test_window_owners().get(window_key);
-}
-
 static String window_request_json(WindowRequest const& request)
 {
     static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv };
@@ -566,9 +565,10 @@ static void send_to_test_ui(u64 test_view_id, String request_json)
 // Asks whoever does the requests for the window with the key to do the request, and calls `on_done` once it answered.
 // NB: The answer comes after the reports of the change, but a tab that the UI opened for it may be one that extensions
 //     hear of only once the event loop runs, so the call settles after that.
+// NB: The page of the test that reported the window does its requests, or else the UI.
 static void send_window_request(u64 window_key, WindowRequest request, WindowRequestCallback on_done)
 {
-    auto test_view_id = test_view_owning(window_key);
+    auto test_view_id = test_window_owners().get(window_key);
     if (!test_view_id.has_value() && !ui_window_request_handler()) {
         on_done("The window cannot be changed"_string, {});
         return;
@@ -593,18 +593,23 @@ static void finish_window_request(u64 request_id, Optional<u64> test_view_id, Op
     });
 }
 
-void set_ui_window_request_handler(Function<void(WindowRequest const&)> handler)
+// Fails the requests that the page of the test, or else the UI, did not answer, as it is gone.
+static void fail_unanswered_window_requests(Optional<u64> test_view_id)
 {
-    ui_window_request_handler() = move(handler);
-    if (ui_window_request_handler())
-        return;
     Vector<u64> unanswered;
     for (auto const& [id, pending] : pending_window_requests()) {
-        if (!pending.test_view_id.has_value())
+        if (pending.test_view_id == test_view_id)
             unanswered.append(id);
     }
     for (auto id : unanswered)
-        finish_window_request(id, {}, "The browser window is gone"_string, {});
+        finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
+}
+
+void set_ui_window_request_handler(Function<void(WindowRequest const&)> handler)
+{
+    ui_window_request_handler() = move(handler);
+    if (!ui_window_request_handler())
+        fail_unanswered_window_requests({});
 }
 
 void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)
@@ -627,13 +632,7 @@ static void test_ui_did_close(u64 test_view_id)
         FFI::web_extensions_window_model_forget_window(&window_model(), key, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
     }
     placement_did_change(move(events), DeliverEvents::Later);
-    Vector<u64> unanswered;
-    for (auto const& [id, pending] : pending_window_requests()) {
-        if (pending.test_view_id == test_view_id)
-            unanswered.append(id);
-    }
-    for (auto id : unanswered)
-        finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
+    fail_unanswered_window_requests(test_view_id);
 }
 
 // The page of a test owns a window from the first report of it that the browser takes. A report holds the window for its
@@ -664,7 +663,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
     report.window_key = object.get_u64("window"sv).value_or(0);
     if (report.window_key == 0)
         report.window_key = s_next_window_key++;
-    if (auto owner = test_view_owning(report.window_key); owner.has_value() && *owner != view.view_id()) {
+    if (auto owner = test_window_owners().get(report.window_key); owner.has_value() && *owner != view.view_id()) {
         answer("The window belongs to another test"_string);
         return;
     }
@@ -800,10 +799,8 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
 
 Optional<u64> window_id_of(ViewImplementation const& view)
 {
-    if (view.is_extension_background_page()) {
-        auto window_id = FFI::web_extensions_window_model_last_focused_window(&window_model());
-        return window_id != 0 ? Optional<u64> { window_id } : Optional<u64> {};
-    }
+    if (view.is_extension_background_page())
+        return last_focused_window();
     // NB: A popup is in the window of the tab that it opened for.
     if (view.is_extension_popup()) {
         auto owner = view.owner_view_id().has_value() ? ViewImplementation::find_view_by_id(*view.owner_view_id()) : Optional<ViewImplementation&> {};
@@ -938,13 +935,13 @@ void view_did_become_active(ViewImplementation const& view)
         ExtensionActions::tab_did_become_shown(view.view_id());
 }
 
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
-// NB: The tab was where extensions last heard it was, which the window model keeps for it.
 void reset_test_ui_for_testing(ViewImplementation const& view)
 {
     test_ui_did_close(view.view_id());
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
+// NB: The tab was where extensions last heard it was, which the window model keeps for it.
 void view_will_close(ViewImplementation const& view)
 {
     // NB: Only a tab has grants, and the views that close as the extensions unload are none.
@@ -1433,7 +1430,7 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             window_key = action.moves.first().to_key;
             // NB: Whoever does the requests for the windows that the tabs move between does all of the moves.
             for (auto const& step : action.moves) {
-                if (test_view_owning(step.from_key) != test_view_owning(window_key) || test_view_owning(step.to_key) != test_view_owning(window_key)) {
+                if (test_window_owners().get(step.from_key) != test_window_owners().get(window_key) || test_window_owners().get(step.to_key) != test_window_owners().get(window_key)) {
                     reject("The tabs cannot move between these windows"_string);
                     return;
                 }
