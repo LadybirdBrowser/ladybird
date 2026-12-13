@@ -35,6 +35,9 @@ public:
     virtual QAccessibleInterface* focusChild() const override;
     virtual int indexOfChild(QAccessibleInterface const*) const override;
     virtual QAccessible::Role role() const override;
+#if defined(Q_OS_WIN)
+    virtual QAccessibleInterface* childAt(int x, int y) const override;
+#endif
 };
 
 class AccessibilityInterface
