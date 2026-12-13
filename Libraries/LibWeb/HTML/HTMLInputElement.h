@@ -132,8 +132,6 @@ public:
 
     bool should_apply_middle_ellipsis() const;
 
-    FileFilter parse_accept_attribute() const;
-
     WebIDL::UnsignedLong size() const;
     Optional<u32> number_input_size_in_characters() const;
 

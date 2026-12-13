@@ -11,6 +11,7 @@
 //! asking the page to show pickers stay in C++, which the steps here reach through hooks::input_step().
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPUT, fire_an_event};
+use crate::dom::element::as_element;
 use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
 use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
@@ -25,6 +26,7 @@ use crate::dom::hooks::InputStep;
 use crate::dom::hooks::SelectStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::strings::equals_ignoring_ascii_case;
 use crate::html::button::popover_target_attribute_activation_behavior;
 use crate::html::button::popover_target_element;
 use crate::html::form::reset_form;
@@ -37,12 +39,16 @@ use crate::html::input_state::INPUT_FACT_SUPPORTS_A_PICKER;
 use crate::html::input_state::facts;
 use crate::html::input_state::is_mutable;
 use crate::html::input_state::type_state;
+use crate::html::presentational_hints::attribute;
 use crate::html::radio_button_group::forget_legacy_pre_activation_state;
 use crate::html::select_rendering::ShowPickerException;
 use crate::html::text_control::INPUT_CHECKED_BEFORE_LEGACY_PRE_ACTIVATION_BEHAVIOR;
 use crate::html::text_control::set_user_validity;
 use crate::html::text_control::text_control_core;
 use crate::stage::MainThread;
+use ak::Utf16StringUnits;
+use core::ffi::c_void;
+use libwebcommon_rust::mime_sniff::mime_type::MimeType;
 
 crate::stage::main_thread_ffi_entries!(without_host);
 
@@ -288,4 +294,102 @@ pub unsafe extern "C" fn rust_html_input_show_the_picker_if_applicable(input: &N
     // SAFETY: Guaranteed by the caller.
     let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
     show_the_picker_if_applicable(&mut main_thread, input);
+}
+
+/// A token of the accept attribute of an input element, which says which files the file picker of the element offers.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AcceptedFileType {
+    /// Sound files.
+    Audio,
+    /// Image files.
+    Image,
+    /// Video files.
+    Video,
+    /// Files of the MIME type that the string is the essence of.
+    MimeType,
+    /// Files with the file extension that the string is.
+    Extension,
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#attr-input-accept
+/// Hands `push` each token of the accept attribute of `input` that says which files are accepted, in order, with the
+/// string of a MIME type or of a file extension.
+fn for_each_accepted_file_type(
+    main_thread: &MainThread<'_>,
+    input: NodeRef,
+    mut push: impl FnMut(AcceptedFileType, Option<ak::Utf16String>),
+) {
+    let Some(accept) = attribute(as_element(main_thread, input), "accept").map(|accept| accept.to_utf16_string())
+    else {
+        return;
+    };
+
+    // If specified, the attribute must consist of a set of comma-separated tokens, each of which must be an ASCII
+    // case-insensitive match for one of the following:
+    for value in accept.to_utf16().split(|&code_unit| code_unit == u16::from(b',')) {
+        let equals =
+            |string: &[u8]| equals_ignoring_ascii_case(Utf16StringUnits::Utf16(value), Utf16StringUnits::Ascii(string));
+
+        // The string "audio/*"
+        //     Indicates that sound files are accepted.
+        if equals(b"audio/*") {
+            push(AcceptedFileType::Audio, None);
+        }
+        // The string "video/*"
+        //     Indicates that video files are accepted.
+        else if equals(b"video/*") {
+            push(AcceptedFileType::Video, None);
+        }
+        // The string "image/*"
+        //     Indicates that image files are accepted.
+        else if equals(b"image/*") {
+            push(AcceptedFileType::Image, None);
+        }
+        // A valid MIME type string with no parameters
+        //     Indicates that files of the specified type are accepted.
+        else if let Some(mime_type) = MimeType::parse(
+            &char::decode_utf16(value.iter().copied())
+                .map(|code_point| code_point.unwrap_or(char::REPLACEMENT_CHARACTER))
+                .collect::<Vec<_>>(),
+        ) && mime_type.parameters().next().is_none()
+        {
+            let essence = mime_type.essence();
+            let essence = format!("{}/{}", essence.type_, essence.subtype);
+            push(
+                AcceptedFileType::MimeType,
+                Some(ak::Utf16String::from_ascii(essence.as_bytes())),
+            );
+        }
+        // A string whose first character is a U+002E FULL STOP character (.)
+        //     Indicates that files with the specified file extension are accepted.
+        else if value.first() == Some(&u16::from(b'.')) {
+            push(
+                AcceptedFileType::Extension,
+                Some(ak::Utf16String::from_utf16(&value[1..])),
+            );
+        }
+    }
+}
+
+/// Hands `push` each token of the accept attribute of `input`, an input element, that says which files are accepted,
+/// in order, with the raw word of a reference to the string of a MIME type or of a file extension, which passes to
+/// `push`, or 0, for C++, which asks the page to show the file picker.
+///
+/// # Safety
+///
+/// The element must be a live input element, the call must be made on the main thread, and the callback must be sound
+/// to call with `context`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_accepted_file_types(
+    input: &NodeCell,
+    context: *mut c_void,
+    push: unsafe extern "C" fn(*mut c_void, AcceptedFileType, usize),
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+    for_each_accepted_file_type(&main_thread, input, |file_type, value| {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { push(context, file_type, value.map_or(0, ak::Utf16String::into_raw)) };
+    });
 }

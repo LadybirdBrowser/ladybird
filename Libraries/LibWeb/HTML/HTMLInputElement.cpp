@@ -65,7 +65,6 @@
 #include <LibWeb/WebIDL/ExceptionOr.h>
 #include <LibWebCommon/HTML/SelectedFile.h>
 #include <LibWebCommon/Infra/CharacterTypes.h>
-#include <LibWebCommon/MimeSniff/MimeType.h>
 
 namespace Web::HTML {
 
@@ -314,47 +313,6 @@ void HTMLInputElement::set_files(GC::Ptr<FileAPI::FileList> files)
     DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::UpdateFileInputShadowTree, false);
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-accept
-FileFilter HTMLInputElement::parse_accept_attribute() const
-{
-    FileFilter filter;
-
-    // If specified, the attribute must consist of a set of comma-separated tokens, each of which must be an ASCII
-    // case-insensitive match for one of the following:
-    auto accept = attribute(HTML::AttributeNames::accept).value_or({});
-
-    accept.for_each_split_view(',', SplitBehavior::Nothing, [&](Utf16View value) {
-        // The string "audio/*"
-        //     Indicates that sound files are accepted.
-        if (value.equals_ignoring_ascii_case(u"audio/*"sv))
-            filter.add_filter(FileFilter::FileType::Audio);
-
-        // The string "video/*"
-        //     Indicates that video files are accepted.
-        else if (value.equals_ignoring_ascii_case(u"video/*"sv))
-            filter.add_filter(FileFilter::FileType::Video);
-
-        // The string "image/*"
-        //     Indicates that image files are accepted.
-        else if (value.equals_ignoring_ascii_case(u"image/*"sv))
-            filter.add_filter(FileFilter::FileType::Image);
-
-        // A valid MIME type string with no parameters
-        //     Indicates that files of the specified type are accepted.
-        else if (auto mime_type = MimeSniff::MimeType::parse(value); mime_type.has_value() && mime_type->parameters().is_empty())
-            filter.add_filter(FileFilter::MimeType { Utf16String::from_ascii_without_validation(mime_type->essence().bytes()) });
-
-        // A string whose first character is a U+002E FULL STOP character (.)
-        //     Indicates that files with the specified file extension are accepted.
-        else if (value.starts_with('.'))
-            filter.add_filter(FileFilter::Extension { Utf16String::from_utf16(value.substring_view(1)) });
-
-        return IterationDecision::Continue;
-    });
-
-    return filter;
-}
-
 // NB: libweb_rust runs the steps before these, see Rust/src/html/input_activation.rs.
 // https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
 void HTMLInputElement::show_picker_of_supported_type()
@@ -375,7 +333,28 @@ void HTMLInputElement::show_picker_of_supported_type()
             //    Files can be from the filesystem or created on the fly, e.g., a picture taken from a camera connected
             //    to the user's device.
             // 2. Wait for the user to have made their selection.
-            auto accepted_file_types = parse_accept_attribute();
+            FileFilter accepted_file_types;
+            DOM::RustFFI::rust_html_input_accepted_file_types(this, &accepted_file_types, [](void* context, DOM::RustFFI::AcceptedFileType type, size_t value) {
+                auto& filter = *static_cast<FileFilter*>(context);
+                switch (type) {
+                case DOM::RustFFI::AcceptedFileType::Audio:
+                    filter.add_filter(FileFilter::FileType::Audio);
+                    return;
+                case DOM::RustFFI::AcceptedFileType::Image:
+                    filter.add_filter(FileFilter::FileType::Image);
+                    return;
+                case DOM::RustFFI::AcceptedFileType::Video:
+                    filter.add_filter(FileFilter::FileType::Video);
+                    return;
+                case DOM::RustFFI::AcceptedFileType::MimeType:
+                    filter.add_filter(FileFilter::MimeType { Utf16String::adopt_raw(value) });
+                    return;
+                case DOM::RustFFI::AcceptedFileType::Extension:
+                    filter.add_filter(FileFilter::Extension { Utf16String::adopt_raw(value) });
+                    return;
+                }
+                VERIFY_NOT_REACHED();
+            });
             auto allow_multiple_files = has_attribute(HTML::AttributeNames::multiple) ? AllowMultipleFiles::Yes : AllowMultipleFiles::No;
             auto weak_element = GC::Weak<HTMLInputElement> { *this };
 
