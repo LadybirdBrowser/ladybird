@@ -1,0 +1,10 @@
+A file entry from webkitGetAsEntry() now has the full path “/”
+followed by the file’s name. Run on a script-created DataTransfer,
+Firefox 151 and WebKit 26.5 both give “/script-created.txt” for a
+file named script-created.txt. Chrome 159 returns no entry there at
+all, as its DataTransferItemFileSystem::webkitGetAsEntry() makes one
+only for a file with a native path; for a dropped file, it builds the
+path with DOMFilePath::Append("/", name), read from source. WebKit’s
+DOMFileSystem::fileAsEntry() makes it makeString('/', name), and
+Gecko’s FileSystemFileEntry::GetFullPath() prepends the separator to
+the name of a file under the root directory.
