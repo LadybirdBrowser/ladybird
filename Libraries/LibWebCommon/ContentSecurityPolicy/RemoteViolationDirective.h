@@ -6,7 +6,10 @@
 
 #pragma once
 
+#include <AK/Optional.h>
 #include <AK/Types.h>
+#include <AK/Utf16FlyString.h>
+#include <LibWebCommon/Export.h>
 
 namespace Web::ContentSecurityPolicy {
 
@@ -17,7 +20,12 @@ enum class RemoteViolationDirective : u8 {
     FormAction,
     ConnectSrc,
     WorkerSrc,
+    ImgSrc,
+    MediaSrc,
 };
+
+[[nodiscard]] WEBCOMMON_API Optional<RemoteViolationDirective> remote_violation_directive_from_name(Utf16FlyString const&);
+[[nodiscard]] WEBCOMMON_API Utf16FlyString const& remote_violation_directive_name(RemoteViolationDirective);
 
 }
 

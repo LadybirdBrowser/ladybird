@@ -40,6 +40,7 @@ GENERATED_HEADERS = {
     "LibWebCommon/Bindings/SecurityPolicyViolationEvent.h",
     "LibWebCommon/Bindings/ServiceWorker.h",
     "LibWebCommon/Export.h",
+    "LibWebCommon/HTML/CORSSettingAttributeCodecs.h",
     "LibWebCommon/MixedContent/ProhibitsMixedSecurityContextsCodecs.h",
     "LibWebCommon/UpgradeInsecureRequests/InsecureRequestsPolicyCodecs.h",
     "LibWebCommon/WebDriver/BiDiCodecs.h",

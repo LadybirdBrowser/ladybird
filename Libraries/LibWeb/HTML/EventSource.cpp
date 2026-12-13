@@ -6,6 +6,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibGC/Heap.h>
 #include <LibURL/URL.h>
 #include <LibWeb/Fetch/Fetching/Fetching.h>
@@ -14,7 +15,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/CORSSettingAttribute.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 
 namespace Web::HTML {

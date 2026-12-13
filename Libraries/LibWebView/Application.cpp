@@ -1480,7 +1480,7 @@ void Application::read_clipboard_item(Function<void(Web::Clipboard::SystemClipbo
     on_read(clipboard_item());
 }
 
-void Application::open_navigation_in_new_tab(Web::HTML::PreparedNavigationDescriptor navigation, Web::HTML::ActivateTab activate_tab, ViewImplementation const* source_view) const
+void Application::open_navigation_in_new_tab(WebContentPage::NavigationFromPage navigation, Web::HTML::ActivateTab activate_tab, ViewImplementation const* source_view) const
 {
     if (auto view = open_blank_new_tab(activate_tab, source_view); view.has_value())
         view->load(move(navigation));

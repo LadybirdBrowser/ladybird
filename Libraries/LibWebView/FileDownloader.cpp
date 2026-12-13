@@ -286,14 +286,14 @@ void FileDownloader::follow_download_redirect(u64 download_id, HTTP::HeaderList 
     start_download_request(download_id, redirect_url.release_value());
 }
 
-u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, ResponseFinished on_response_finished)
+u64 FileDownloader::adopt_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, Optional<u64> total_size, HTTP::Cookie::SameSiteContext same_site_context, int request_server_client_id, u64 request_server_request_id, int owner_client_id, MayIssueOwnRequests may_issue_own_requests, ResponseFinished on_response_finished, MayReplaceDestination may_replace_destination)
 {
     ScopeGuard report_failure = [&] {
         if (on_response_finished)
             on_response_finished(0, nullptr,
                 "Unable to adopt the download response"sv);
     };
-    auto download_id = start_download(is_private, url, move(destination), total_size);
+    auto download_id = start_download(is_private, url, move(destination), total_size, may_replace_destination);
     auto* active = active_download(download_id);
     if (!active)
         return download_id;
@@ -975,6 +975,26 @@ u64 FileDownloader::start_download(IsPrivate is_private, URL::URL const& url, Le
     //     rather than when the browser starts.
     if (m_download_store)
         remove_orphaned_temporary_files_once(temporary_destination.dirname());
+
+    return download_id;
+}
+
+u64 FileDownloader::add_failed_download(IsPrivate is_private, URL::URL const& url, LexicalPath destination, String error)
+{
+    auto download_id = m_next_download_id++;
+
+    m_downloads.append(Download {
+        .id = download_id,
+        .is_private = is_private,
+        .url = url,
+        .destination = move(destination),
+        .total_size = {},
+        .error = {},
+        .bytes_per_second = {},
+        .created_time = UnixDateTime::now(),
+    });
+    notify_download_added(m_downloads.last());
+    fail_download(download_id, move(error));
 
     return download_id;
 }

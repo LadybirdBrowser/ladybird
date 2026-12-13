@@ -12,6 +12,7 @@
 #include <LibCore/ImmutableBytes.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
+#include <LibFetch/HTML/PotentialCORSRequest.h>
 #include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Function.h>
 #include <LibGC/Heap.h>
@@ -28,7 +29,6 @@
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/HTMLScriptElement.h>
-#include <LibWeb/HTML/PotentialCORSRequest.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/Fetching.h>

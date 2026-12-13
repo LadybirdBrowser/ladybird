@@ -11,7 +11,7 @@
 #include <AK/Utf16String.h>
 #include <AK/Vector.h>
 #include <LibGfx/Point.h>
-#include <LibWebCommon/HTML/PreparedNavigationDescriptor.h>
+#include <LibURL/URL.h>
 #include <LibWebCommon/Page/MediaContextMenu.h>
 #include <LibWebCommon/WebView/DictionaryLookup.h>
 
@@ -26,6 +26,7 @@ enum class ContextMenuKind : u8 {
 
 // What the user asked for a context menu on. The view finds this out, and the application decides what to offer.
 struct ContextMenuRequest {
+    u64 id { 0 };
     ContextMenuKind kind { ContextMenuKind::Page };
     Gfx::IntPoint widget_position;
 
@@ -40,12 +41,25 @@ struct ContextMenuRequest {
     bool makes_link_to_highlight { false };
     bool can_inspect_element { false };
 
-    Optional<Web::HTML::PreparedNavigationDescriptor> link_navigation;
-    Optional<Web::HTML::PreparedNavigationDescriptor> navigation;
+    Optional<URL::URL> link_url;
+    Optional<URL::URL> resource_url;
     // The image has pixels, which the page copies when asked to.
     bool image_can_be_copied { false };
-    Optional<String> image_mime_type;
     Optional<Web::MediaContextMenu> media;
+};
+
+enum class ContextMenuNavigationTarget : u8 {
+    Link,
+    Resource,
+};
+
+enum class ContextMenuNavigationAction : u8 {
+    Open,
+    OpenInNewTab,
+    OpenInNewWindow,
+    OpenInPrivateWindow,
+    Download,
+    SaveAs,
 };
 
 enum class ContextMenuMediaAction : u8 {

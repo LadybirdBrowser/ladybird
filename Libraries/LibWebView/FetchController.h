@@ -79,6 +79,8 @@ public:
     };
 
     static NonnullRefPtr<NetworkLoader> create(ClientProvider, ContentBlocking, MayReadLocalFile);
+    // A loader whose network use counts towards the view's, if there is one.
+    static NonnullRefPtr<NetworkLoader> create(BrowsingSession&, ViewImplementation const*, MayReadLocalFile);
 
     static ClientProvider client_provider_for(BrowsingSession&, Optional<u64> performance_owner);
 

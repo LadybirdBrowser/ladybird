@@ -225,7 +225,7 @@ bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const
     return view.has_value() && view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
 }
 
-void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, RefPtr<WebContentPage> source_page, Optional<WebContentPage::SourceOfNavigation> held_source, StartedInBrowserUI started_in_browser_ui)
+void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescriptor navigation, Optional<WebContentPage::SourceOfNavigation> source, StartedInBrowserUI started_in_browser_ui)
 {
     auto& traversable = top_level_traversable();
     auto const& url = navigation.url;
@@ -241,7 +241,8 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // AD-HOC: Step 8 continues these steps given navigable's active window, which no page holds while the navigable is
     //         handed to another page. They continue against the document activated next.
     if (m_handoff.has_value()) {
-        m_handoff->waiting_navigations.append({ move(navigation), move(source_page), move(held_source), started_in_browser_ui });
+        auto blob_url = BlobURLHandle::for_url(blob_url_store(), url);
+        m_handoff->waiting_navigations.append({ move(navigation), move(source), started_in_browser_ui, move(blob_url) });
         return;
     }
 
@@ -357,12 +358,6 @@ void CanonicalNavigable::begin_navigation(Web::HTML::PreparedNavigationDescripto
     // NB: The page hosting navigable's active document, or standing in for it, runs the unload check and population's
     //     first steps.
     auto worker = traversable.page_hosting(*this);
-    // NB: The source of a navigation another page requested is in the process of that page. A navigation that the
-    //     browser's UI held on to before loading it keeps the source found as it was held, as if it had begun then. A
-    //     navigation that fetches without a source the UI process found makes no request.
-    Optional<WebContentPage::SourceOfNavigation> source = move(held_source);
-    if (auto const& fetch_client = navigation.source_snapshot_params.fetch_client; fetch_client.has_value() && worker && !source.has_value())
-        source = WebContentPage::find_source_of_navigation(source_page ? source_page->client() : worker->client(), *fetch_client);
     if (!worker || !worker->is_open()) {
         clear_ongoing_navigation();
         if (auto* webdriver_bidi = WebDriverBiDi::the())
@@ -392,7 +387,7 @@ void CanonicalNavigable::admit_navigation(Web::HTML::NavigationStartRequest star
 {
     auto retry = prepare_navigation_to_retry(start_request);
     if (source.has_value())
-        retry.source_page_id = source->page->id();
+        retry.source_page_id = source->page_id;
     auto url = start_request.url;
     auto navigation_id = start_request.navigation_id;
 
@@ -2141,8 +2136,8 @@ void CanonicalNavigable::end_navigation(CanonicalNavigation& navigation)
 
 BlobURLStore* CanonicalNavigable::blob_url_store() const
 {
-    auto page = reporting_page();
-    return page ? page->client().session().blob_url_store.ptr() : nullptr;
+    auto view = top_level_traversable().view();
+    return view.has_value() ? view->session().blob_url_store.ptr() : nullptr;
 }
 
 void CanonicalNavigable::retain_blob_url_token(URL::BlobURLEntry::Token token)
@@ -2201,7 +2196,7 @@ void CanonicalNavigable::end_handoff(Web::HTML::CrossProcessId operation_id)
         for (auto& waiting : handoff.waiting_navigations) {
             if (!weak_this)
                 return;
-            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source_page), move(waiting.held_source), waiting.started_in_browser_ui);
+            weak_this->begin_navigation(move(waiting.navigation), move(waiting.source), waiting.started_in_browser_ui);
         }
         if (weak_this)
             weak_this->top_level_traversable().run_webdriver_commands_waiting_for_a_document();

@@ -1,0 +1,10 @@
+// Copyright (c) 2026-present, the Ladybird developers.
+
+#include <LibWebCommon/HTML/CORSSettingAttribute.h>
+
+[ExistingCpp]
+enum Web::HTML::CORSSettingAttribute : u8 {
+    NoCORS,
+    Anonymous,
+    UseCredentials,
+}

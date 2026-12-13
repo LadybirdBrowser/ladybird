@@ -1,2 +1,4 @@
 navigated then revoked: loaded
 reloaded after revoke: loaded
+opened in a window then revoked: loaded
+window reloaded after revoke: loaded

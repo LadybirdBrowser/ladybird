@@ -9,15 +9,18 @@
 #include <AK/AnyOf.h>
 #include <AK/LexicalPath.h>
 #include <AK/StringBuilder.h>
+#include <LibCore/AnonymousBuffer.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibGfx/SystemTheme.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/FileAPI/SerializedBlobURLEntry.h>
 #include <LibWebCommon/Page/InputEvent.h>
 #include <LibWebCommon/UIEvents/MouseButton.h>
 #include <LibWebCommon/WebView/ConsoleOutput.h>
 #include <LibWebView/Application.h>
+#include <LibWebView/BlobURLStore.h>
 #include <LibWebView/CanonicalNavigation.h>
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/HeadlessWebView.h>
@@ -373,6 +376,47 @@ TEST_CASE(a_browser_navigation_before_a_cross_site_handoff_continues_after_it)
 
     EXPECT_EQ(activated_urls, (Vector { b, a }));
     EXPECT_EQ(view->traversable().session_history().current_step(), step_of_a + 1);
+}
+
+TEST_CASE(a_navigation_waiting_for_a_handoff_keeps_its_revoked_blob)
+{
+    TestFixture fixture { "TestBlobNavigationDuringHandoff"sv };
+    Test::PageServer server { [](StringView path) {
+        if (path == "/a"sv)
+            return Test::PageResponse { .body = R"(<script>onpagehide = () => console.log("leaving A");</script>)"sv };
+        return Test::PageResponse { .body = "<title>B</title>"sv };
+    } };
+    auto view = fixture.create_view();
+    load_page(*view, server.url("127.0.0.1"sv, "/a"sv));
+
+    auto& store = *view->session().blob_url_store;
+    auto body = "<title>Blob</title>"sv;
+    auto data = MUST(Core::AnonymousBuffer::create_with_size(body.length()));
+    body.bytes().copy_to(Bytes { data.data<u8>(), data.size() });
+    auto url = URL::Parser::basic_parse("blob:http://a.test/0e2c6c0e-4c55-4c1b-9a43-6c8d0f1c5e2b"sv).release_value();
+    auto origin = URL::Parser::basic_parse("http://a.test/"sv)->origin();
+    auto url_in_store = Utf16String::from_utf8(url.serialize());
+    auto token = store.add_entry(url_in_store, { .object = Web::FileAPI::SerializedBlobURLEntry::Blob { .token = 0, .type = "text/html"_string, .data = move(data) }, .origin = origin, .environment_policy_container = {} }, WeakPtr<WebView::WebContentClient> {});
+    url.set_blob_url_entry(URL::BlobURLEntry { .object = URL::BlobURLEntry::Blob { .token = token, .object = nullptr }, .environment = { .origin = origin } });
+
+    // The caller's handle is the last one on the entry, and is dropped once the navigation is waiting.
+    auto handle = WebView::BlobURLHandle::for_url(&store, url);
+    store.remove_entries_added_by({ url_in_store }, WeakPtr<WebView::WebContentClient> {});
+
+    IGNORE_USE_IN_ESCAPING_LAMBDA bool started = false;
+    view->on_console_message = [&](WebView::ConsoleOutput output) {
+        auto const* log = output.output.get_pointer<WebView::ConsoleLog>();
+        if (started || !log || log->arguments.size() != 1 || !log->arguments[0].is_string() || log->arguments[0].as_string() != "leaving A"sv)
+            return;
+        EXPECT(view->traversable().is_being_handed_over());
+        started = true;
+        view->load(view->traversable().prepare_navigation(url));
+        handle = {};
+    };
+    view->start_sending_console_output(true, false);
+    view->load_from_browser_ui(server.url("localhost"sv, "/b"sv));
+    spin_until("the blob loading"sv, [&] { return view->title() == "Blob"sv; });
+    view->on_console_message = nullptr;
 }
 
 TEST_CASE(a_stop_during_a_cross_site_handoff_cancels_a_waiting_browser_navigation)
