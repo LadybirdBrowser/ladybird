@@ -393,6 +393,9 @@ impl ContextPresenting {
                         values: [1.0, 0.0, 0.0, 1.0, offset.x as f32, offset.y as f32],
                     },
                     SpaceToFrame::Transform(transform) => transform,
+                    SpaceToFrame::Projective(_) => {
+                        unreachable!("the frame holds the layers of spaces it composites in perspective")
+                    }
                 },
                 ..Group::default()
             },
@@ -404,6 +407,7 @@ impl ContextPresenting {
             && match compositing.space_to_frame {
                 SpaceToFrame::Offset(_) => true,
                 SpaceToFrame::Transform(transform) => AffineTransform::is_whole_pixel_translation(transform),
+                SpaceToFrame::Projective(_) => false,
             };
         let mut ordinal_of_fill = 0;
         for draw in draws {

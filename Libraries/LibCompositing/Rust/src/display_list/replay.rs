@@ -28,7 +28,7 @@ use crate::host::{
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
 use crate::visual_context::{
-    ClipNodeData, ContextRef, EffectNodeData, EntriesWorkedOutAsRead, RasterRoot, SpatialNodeTransforms,
+    ClipNodeData, ContextRef, EffectNodeData, EntriesWorkedOutAsRead, RasterRoot, RectMapping, SpatialNodeTransforms,
     VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
     matrix_translates_by_whole_device_pixels, resolve_leaf_to_context_matrices,
 };
@@ -1965,7 +1965,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         source_rect: IntRect,
         target_rect: IntRect,
         clips: CompositeClipsOfRaster<'_>,
-        target_to_surface: Option<AffineTransform>,
+        target_to_surface: Option<FloatMatrix4x4>,
     ) {
         let filtered = target_to_surface.is_some()
             || !matrix_translates_by_whole_device_pixels(&self.canvas_matrix_of_raster_pixels);
@@ -1986,7 +1986,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         rect: IntRect,
         color: Color,
         clips: CompositeClipsOfRaster<'_>,
-        rect_to_surface: Option<AffineTransform>,
+        rect_to_surface: Option<FloatMatrix4x4>,
     ) {
         self.draw_at_raster_pixels_inside_innermost_effect(clips, rect, rect_to_surface, |painter| {
             painter.fill_rect(&ResolvedFillRect {
@@ -2003,7 +2003,7 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         &mut self,
         clips: CompositeClipsOfRaster<'_>,
         drawn_rect: IntRect,
-        drawn_to_raster_pixels: Option<AffineTransform>,
+        drawn_to_raster_pixels: Option<FloatMatrix4x4>,
         draw: impl FnOnce(&mut Painter),
     ) {
         self.return_to_innermost_entered_effect();
@@ -2027,7 +2027,8 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
         // Clipping to a path costs more than clipping to a rect, and most rasters under a path lie well inside it.
         let raster_pixels_drawn_into = {
             let drawn_rect = drawn_rect.to_float();
-            let drawn = drawn_to_raster_pixels.map_or(drawn_rect, |transform| transform.map_rect(drawn_rect));
+            let drawn =
+                drawn_to_raster_pixels.map_or(drawn_rect, |matrix| RectMapping::new(matrix).map_rect(drawn_rect));
             clips
                 .rect
                 .map_or(drawn, |clip_rect| drawn.intersected(clip_rect.to_float()))
@@ -2047,9 +2048,8 @@ impl<Painter: ReplayPainter + ?Sized> CompositingInsideEffects<'_, '_, Painter> 
             canvas_matrix_is_of_raster_pixels = false;
         }
         if drawn_to_raster_pixels.is_some() || !canvas_matrix_is_of_raster_pixels {
-            let matrix = drawn_to_raster_pixels.map_or(self.canvas_matrix_of_raster_pixels, |transform| {
-                self.canvas_matrix_of_raster_pixels
-                    .multiplied(affine_to_matrix(transform))
+            let matrix = drawn_to_raster_pixels.map_or(self.canvas_matrix_of_raster_pixels, |matrix| {
+                self.canvas_matrix_of_raster_pixels.multiplied(matrix)
             });
             self.driver.canvas.set_matrix(&matrix, None);
         }

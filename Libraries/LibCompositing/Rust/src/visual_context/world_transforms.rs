@@ -374,8 +374,7 @@ pub trait SpatialNodeTransforms {
     }
 
     fn bounds_in_space_of_root_rect(&self, space: SpatialNodeIndex, rect: FloatRect) -> Option<FloatRect> {
-        let corners = corners_on_plane_projecting_onto(self.draw_matrix(space), corners_of(rect))?;
-        Some(bounds_of_corners(corners)).filter(|bounds| is_finite_rect(*bounds))
+        bounds_on_plane_of_rect_it_projects_onto(self.draw_matrix(space), rect)
     }
 }
 
@@ -626,6 +625,13 @@ pub(crate) fn bounds_of_projected_rect_if_corners_in_front_of_eye(
     rect: FloatRect,
 ) -> Option<FloatRect> {
     corners_projected_if_in_front_of_eye(matrix, corners_of(rect)).map(bounds_of_corners)
+}
+
+/// The bounds of the points of the z = 0 plane that `matrix` projects into `rect`, if each corner of the rect is where a
+/// point of the plane in front of the eye projects.
+pub(crate) fn bounds_on_plane_of_rect_it_projects_onto(matrix: FloatMatrix4x4, rect: FloatRect) -> Option<FloatRect> {
+    let corners = corners_on_plane_projecting_onto(matrix, corners_of(rect))?;
+    Some(bounds_of_corners(corners)).filter(|bounds| is_finite_rect(*bounds))
 }
 
 /// The points of the z = 0 plane that project through `matrix` onto `points`, if each is where a point in front of the

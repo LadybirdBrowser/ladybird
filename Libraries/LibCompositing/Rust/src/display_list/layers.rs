@@ -14,11 +14,15 @@ pub use crate::display_list::placement::{
     CompositeClip, CompositeClipPath, RasterSpace, RasterSpaceAnchorKind, RasterSpaceIndex,
 };
 use crate::display_list::placement::{
-    EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, space_and_ancestors_below_viewport,
+    EXTENT_LIMIT_IN_DEVICE_PIXELS, enclosing_int_rect_within_extent_limit, extent_limit_rect, is_finite_rect,
+    space_and_ancestors_below_viewport,
 };
 use crate::display_list::reach::Reach;
 use crate::display_list::storage::DisplayListStorage;
 use crate::display_list::summary::LiveContent;
+use crate::visual_context::world_transforms::{
+    bounds_of_projected_rect_if_corners_in_front_of_eye, bounds_on_plane_of_rect_it_projects_onto,
+};
 
 use crate::display_list::window_server_placement::{
     WhyWindowServerCannotCompositeEffect, WhyWindowServerCannotShowMedia, WindowServerPlacement,
@@ -28,7 +32,7 @@ use crate::visual_context::queries::backdrop_reader_by_reading_effect_index;
 use crate::visual_context::{
     EntriesWorkedOutAsRead, VisualContextTree, WorldTransformsWorkedOutAsRead, device_offset_for_index,
 };
-use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect};
+use libgfx_rust::{AffineTransform, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, affine_to_matrix};
 use std::collections::HashMap;
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::ops::Range;
@@ -183,6 +187,8 @@ pub enum SpaceToFrame {
     /// Through a transform from the space's raster pixels to the frame's, for a space whose anchor the compositor
     /// animates.
     Transform(AffineTransform),
+    /// Through a matrix with perspective from the space's raster pixels, the plane z = 0, to the frame's.
+    Projective(FloatMatrix4x4),
 }
 
 impl Eq for SpaceToFrame {}
@@ -190,27 +196,47 @@ impl Eq for SpaceToFrame {}
 // A rect that a transform maps past the extent limit shows nothing there, and is kept within the limit so that the
 // arithmetic of the rect does not overflow.
 impl SpaceToFrame {
-    /// The frame's pixels that `rect_in_space` covers, or the bounds of them.
+    /// The frame's pixels that `rect_in_space` covers, or the bounds of them. Where a matrix puts part of the rect
+    /// behind the eye, the rest of it can show anywhere.
     pub fn rect_in_frame(self, rect_in_space: IntRect) -> IntRect {
         match self {
             SpaceToFrame::Offset(offset) => rect_in_space.translated(offset.x, offset.y),
-            SpaceToFrame::Transform(_) if rect_in_space.is_empty() => IntRect::default(),
+            SpaceToFrame::Transform(_) | SpaceToFrame::Projective(_) if rect_in_space.is_empty() => IntRect::default(),
             SpaceToFrame::Transform(transform) => transform_and_inverse_that_show_space(transform)
                 .map_or(IntRect::default(), |(transform, _)| {
                     enclosing_int_rect_within_extent_limit(transform.map_rect(rect_in_space.to_float()))
                 }),
+            SpaceToFrame::Projective(matrix) => enclosing_int_rect_within_extent_limit(
+                bounds_of_projected_rect_if_corners_in_front_of_eye(matrix, rect_in_space.to_float())
+                    .filter(|bounds| is_finite_rect(*bounds))
+                    .unwrap_or_else(extent_limit_rect),
+            ),
         }
     }
 
-    /// The space's pixels that `rect_in_frame` covers, or the bounds of them.
+    /// The space's pixels that `rect_in_frame` covers, or the bounds of them. Where a corner of the rect is not where
+    /// a point of the plane in front of the eye projects, that can be anywhere.
     pub fn rect_in_space(self, rect_in_frame: IntRect) -> IntRect {
         match self {
             SpaceToFrame::Offset(offset) => rect_in_frame.translated(-offset.x, -offset.y),
-            SpaceToFrame::Transform(_) if rect_in_frame.is_empty() => IntRect::default(),
+            SpaceToFrame::Transform(_) | SpaceToFrame::Projective(_) if rect_in_frame.is_empty() => IntRect::default(),
             SpaceToFrame::Transform(transform) => transform_and_inverse_that_show_space(transform)
                 .map_or(IntRect::default(), |(_, inverse)| {
                     enclosing_int_rect_within_extent_limit(inverse.map_rect(rect_in_frame.to_float()))
                 }),
+            SpaceToFrame::Projective(matrix) => enclosing_int_rect_within_extent_limit(
+                bounds_on_plane_of_rect_it_projects_onto(matrix, rect_in_frame.to_float())
+                    .unwrap_or_else(extent_limit_rect),
+            ),
+        }
+    }
+
+    /// The matrix from the space's raster pixels to the frame's, or none for a space moved by whole pixels alone.
+    pub fn matrix(self) -> Option<FloatMatrix4x4> {
+        match self {
+            SpaceToFrame::Offset(_) => None,
+            SpaceToFrame::Transform(transform) => Some(affine_to_matrix(transform)),
+            SpaceToFrame::Projective(matrix) => Some(matrix),
         }
     }
 }
