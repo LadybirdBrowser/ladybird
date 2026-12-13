@@ -12,12 +12,13 @@
 //! permission for the tab's URL.
 
 use liburl_rust::url::ExtensionFlavor;
-use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use liburl_rust::{BasicParseOptions, basic_parse};
 use libwebcommon_rust::web_extensions::match_pattern::MatchPatternSet;
 use serde_json::{Map, Value, json};
 
 use super::api::{self, MAX_ARGUMENTS_LENGTH};
 use super::manifest::{ContentScriptWorld, Manifest, RunAt};
+use super::parse_url;
 
 /// The ID of the window that a tab is in, as extensions name it with windowId.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/WINDOW_ID_CURRENT
@@ -159,10 +160,6 @@ pub struct TabAccess {
     uuid: String,
     flavor: ExtensionFlavor,
     own_base_url: String,
-}
-
-pub(super) fn parse_url(text: &str) -> Option<Url> {
-    basic_parse(text, BasicParseOptions::new())
 }
 
 pub(super) fn optional_bool(object: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {

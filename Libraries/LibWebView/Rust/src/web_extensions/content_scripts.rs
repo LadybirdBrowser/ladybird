@@ -8,10 +8,11 @@
 //! it creates.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/content_scripts
 
-use liburl_rust::{BasicParseOptions, Url, basic_parse};
+use liburl_rust::Url;
 use libwebcommon_rust::web_extensions::content_script::{ContentScriptMatcher, ContentScriptMatcherInit, DocumentInfo};
 
 use super::manifest::{ContentScriptEntry, ContentScriptWorld, RunAt};
+use super::parse_url;
 use super::registry::{ContentScript, ContentScriptFile};
 
 /// When a file of a content script goes into a document.
@@ -95,11 +96,10 @@ impl ContentScripts {
 
     /// Whether each entry goes into the document with the URL.
     pub(super) fn matching_entries(&self, url: &str, principal_url: Option<&str>, is_top_level: bool) -> Vec<bool> {
-        let parse = |text: &str| -> Option<Url> { basic_parse(text, BasicParseOptions::new()) };
-        let Some(url) = parse(url) else {
+        let Some(url) = parse_url(url) else {
             return vec![false; self.matchers.len()];
         };
-        let principal_url = principal_url.and_then(parse);
+        let principal_url = principal_url.and_then(parse_url);
         let document = DocumentInfo {
             url: url.as_url_ref(),
             principal_url: principal_url.as_ref().map(Url::as_url_ref),
