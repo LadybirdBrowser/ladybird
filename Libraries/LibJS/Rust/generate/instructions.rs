@@ -54,7 +54,6 @@ fn generate_rust_code(
     generate_instruction_impl(&mut w, ops)?;
     generate_instruction_length_from_bytes(&mut w, ops, "super::operand::InstructionLengthError")?;
     generate_instruction_name_from_opcode(&mut w, ops)?;
-    generate_instruction_feedback_slots_from_bytes(&mut w, ops)?;
     generate_instruction_dump_from_bytes(&mut w, ops)?;
     generate_visit_labels_from_bytes(&mut w, ops)?;
     generate_visit_operands_from_bytes(&mut w, ops)?;
@@ -85,54 +84,6 @@ fn specializable_operands(name: &str, specializations: &[Specialization]) -> Vec
         }
     }
     operands
-}
-
-/// Emits `instruction_feedback_slots_from_bytes()`, which reads the feedback slot indices of the instruction at
-/// `bytes[at..]`, one per feedback kind it records.
-fn generate_instruction_feedback_slots_from_bytes(
-    mut w: impl Write,
-    ops: &[InstructionDefinition],
-) -> Result<(), Box<dyn std::error::Error>> {
-    const KINDS: [&str; 5] = [
-        "ArithFeedbackIndex",
-        "ValueFeedbackIndex",
-        "CallFeedbackIndex",
-        "KeyedFeedbackIndex",
-        "ProfiledPropertyLookupCacheIndex",
-    ];
-    writeln!(
-        w,
-        "/// The feedback slot indices of the instruction at `bytes[at..]`: arith, value, call, keyed and the property"
-    )?;
-    writeln!(w, "/// lookup cache whose site's value feedback it records.")?;
-    writeln!(
-        w,
-        "pub fn instruction_feedback_slots_from_bytes(opcode: u8, bytes: &[u8], at: usize) -> [Option<u16>; 5] {{"
-    )?;
-    writeln!(w, "    match opcode {{")?;
-    for (i, op) in ops.iter().enumerate() {
-        let slots = KINDS
-            .iter()
-            .map(|kind| {
-                op.fields.iter().find(|field| field.ty == *kind).map_or_else(
-                    || "None".to_string(),
-                    |field| {
-                        let offset = op.layout.field_offsets[&field.name];
-                        format!("Some({READER}read_u16(bytes, at + {offset}))")
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        if slots.iter().all(|slot| slot == "None") {
-            continue;
-        }
-        writeln!(w, "        {i} => [{}], // {}", slots.join(", "), op.name)?;
-    }
-    writeln!(w, "        _ => [None; 5],")?;
-    writeln!(w, "    }}")?;
-    writeln!(w, "}}")?;
-    writeln!(w)?;
-    Ok(())
 }
 
 fn generate_specialization_selector(

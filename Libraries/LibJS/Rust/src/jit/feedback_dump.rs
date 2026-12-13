@@ -8,15 +8,14 @@
 //! what they recorded, for LIBJS_JIT=dump-feedback and the `jit` testing object.
 
 use core::fmt::Write;
+use libjs_jit::bytecode::{FeedbackSlots, feedback_slots_and_length_at};
 
 use crate::bytecode::executable::Executable;
 use crate::bytecode::feedback::{
     CallFeedback, CallFeedbackForwarding, KeyedFeedback, arith_feedback, call_feedback_flags, keyed_feedback_bits,
     value_feedback,
 };
-use crate::bytecode::instruction::{
-    instruction_feedback_slots_from_bytes, instruction_length_from_bytes, instruction_name_from_opcode,
-};
+use crate::bytecode::instruction::instruction_name_from_opcode;
 use crate::gc::class::class_of;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::NativeFunction;
@@ -202,13 +201,11 @@ pub fn describe_feedback(executable: &Executable) -> Option<String> {
 
     let bytecode = executable.bytecode();
     let mut at = 0;
-    while at < bytecode.len() {
-        let opcode = bytecode[at];
-        let slots = instruction_feedback_slots_from_bytes(opcode, bytecode, at);
-        let [arith, value, call, keyed, cache_value] = slots;
-        if slots.iter().any(Option::is_some) {
+    while let Some((slots, length)) = feedback_slots_and_length_at(bytecode, at) {
+        if slots != FeedbackSlots::default() {
+            let opcode = bytecode[at as usize];
             let _ = write!(out, "  [{at:4x}] {}", instruction_name_from_opcode(opcode));
-            if let Some(slot) = arith {
+            if let Some(slot) = slots.arith {
                 let _ = write!(out, " arith#{slot}: ");
                 append_bits(
                     &mut out,
@@ -225,30 +222,27 @@ pub fn describe_feedback(executable: &Executable) -> Option<String> {
                     ],
                 );
             }
-            if let Some(slot) = value {
+            if let Some(slot) = slots.value {
                 let _ = write!(out, " value#{slot}: ");
                 append_value_feedback(&mut out, feedback.value()[usize::from(slot)].get());
             }
-            if let Some(cache) = cache_value {
+            if let Some(cache) = slots.cache_value {
                 let _ = write!(out, " value of cache#{cache}: ");
                 append_value_feedback(&mut out, feedback.cache_value()[usize::from(cache)].get());
             }
-            if let Some(slot) = call {
+            if let Some(slot) = slots.call {
                 let _ = write!(out, " call#{slot}: ");
                 let call = &feedback.call()[usize::from(slot)];
                 append_call_feedback(&mut out, call);
                 out.push_str(" returned: ");
                 append_value_feedback(&mut out, call.value.get());
             }
-            if let Some(slot) = keyed {
+            if let Some(slot) = slots.keyed {
                 let _ = write!(out, " keyed#{slot}: ");
                 append_keyed_feedback(&mut out, &feedback.keyed()[usize::from(slot)]);
             }
             out.push('\n');
         }
-        let Ok(length) = instruction_length_from_bytes(opcode, bytecode, at) else {
-            break;
-        };
         at += length;
     }
     Some(out)
