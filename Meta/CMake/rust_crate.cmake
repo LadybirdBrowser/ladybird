@@ -41,7 +41,6 @@ function(import_rust_crate)
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
-        FFI_OUTPUT_DIR "${ARG_FFI_OUTPUT_DIR}"
     )
 
     # Rust's release profile normally aborts on panic. Crates that parse untrusted input may opt
@@ -176,12 +175,12 @@ function(_rust_crate_link_runtime_libraries target)
 endfunction()
 
 # _rust_crate_sync_ffi_headers(CRATE_NAME name CARGO_OUTPUT path FFI_OUTPUT_DIR dir FFI_HEADERS header...
-#                              OUTPUT_VAR var [DEPENDS target...])
+#                              OUTPUT_VAR var)
 #
 # Copies the FFI headers that the build script of CRATE_NAME writes into FFI_OUTPUT_DIR once CARGO_OUTPUT, the library
 # of the cargo invocation that runs the build script, is built, and returns the copies in OUTPUT_VAR.
 function(_rust_crate_sync_ffi_headers)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "CRATE_NAME;CARGO_OUTPUT;FFI_OUTPUT_DIR;OUTPUT_VAR" "FFI_HEADERS;DEPENDS")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "CRATE_NAME;CARGO_OUTPUT;FFI_OUTPUT_DIR;OUTPUT_VAR" "FFI_HEADERS")
 
     get_filename_component(cargo_output_dir "${ARG_CARGO_OUTPUT}" DIRECTORY)
     set(ffi_output "")
@@ -205,31 +204,10 @@ function(_rust_crate_sync_ffi_headers)
     add_custom_command(
         OUTPUT ${ffi_output}
         ${sync_ffi_header_commands}
-        DEPENDS "${ARG_CARGO_OUTPUT}" ${ARG_DEPENDS}
+        DEPENDS "${ARG_CARGO_OUTPUT}"
         COMMAND_EXPAND_LISTS
     )
     set(${ARG_OUTPUT_VAR} ${ffi_output} PARENT_SCOPE)
-endfunction()
-
-# sync_rust_crate_ffi_headers(CRATE_NAME name PRODUCED_BY crate FFI_OUTPUT_DIR dir FFI_HEADERS header...)
-#
-# Copies the FFI headers that the build script of CRATE_NAME writes into FFI_OUTPUT_DIR, for a crate that is built as a
-# dependency of PRODUCED_BY, a crate import_rust_crate() imported, rather than imported itself. The copies are made once
-# the import's archive is, by the target <CRATE_NAME>-ffi-headers, which whatever compiles against the headers depends
-# on.
-function(sync_rust_crate_ffi_headers)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "CRATE_NAME;PRODUCED_BY;FFI_OUTPUT_DIR" "FFI_HEADERS")
-
-    get_target_property(producer_archive ${ARG_PRODUCED_BY} IMPORTED_LOCATION)
-    _rust_crate_sync_ffi_headers(
-        CRATE_NAME ${ARG_CRATE_NAME}
-        CARGO_OUTPUT "${producer_archive}"
-        DEPENDS ${ARG_PRODUCED_BY}-build
-        FFI_OUTPUT_DIR "${ARG_FFI_OUTPUT_DIR}"
-        FFI_HEADERS ${ARG_FFI_HEADERS}
-        OUTPUT_VAR ffi_output
-    )
-    add_custom_target(${ARG_CRATE_NAME}-ffi-headers DEPENDS ${ffi_output})
 endfunction()
 
 # generate_rust_ffi_headers(MANIFEST_PATH path/to/Cargo.toml CRATE_NAME name FFI_OUTPUT_DIR dir FFI_HEADERS header...)
@@ -263,7 +241,7 @@ endfunction()
 #
 # Builds a Rust binary crate target using cargo and exposes the copied binary path through OUTPUT_PATH_VAR.
 function(build_rust_binary)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;BINARY_NAME;OUTPUT_NAME;OUTPUT_PATH_VAR;FFI_OUTPUT_DIR" "FEATURES")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;BINARY_NAME;OUTPUT_NAME;OUTPUT_PATH_VAR" "FEATURES")
 
     if (NOT ARG_OUTPUT_NAME)
         set(ARG_OUTPUT_NAME "${ARG_BINARY_NAME}")
@@ -272,7 +250,6 @@ function(build_rust_binary)
     _rust_crate_common_setup(
         MANIFEST_PATH "${ARG_MANIFEST_PATH}"
         CRATE_NAME ${ARG_CRATE_NAME}
-        FFI_OUTPUT_DIR "${ARG_FFI_OUTPUT_DIR}"
         TARGET_DIR "${CMAKE_BINARY_DIR}/cargo/binaries/${ARG_BINARY_NAME}"
     )
 
@@ -359,7 +336,7 @@ endfunction()
 
 # Shared cargo setup for Rust build and test targets.
 function(_rust_crate_common_setup)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;FFI_OUTPUT_DIR;TARGET_DIR" "")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "MANIFEST_PATH;CRATE_NAME;TARGET_DIR" "")
 
     set(manifest_path "${CMAKE_CURRENT_SOURCE_DIR}/${ARG_MANIFEST_PATH}")
 
@@ -424,10 +401,6 @@ function(_rust_crate_common_setup)
             "RUSTC_WRAPPER=${RUSTC_WRAPPER}"
             "CARGO_INCREMENTAL=0"
         )
-    endif()
-
-    if (ARG_FFI_OUTPUT_DIR)
-        list(APPEND cargo_env "FFI_OUTPUT_DIR=${ARG_FFI_OUTPUT_DIR}")
     endif()
 
     # The crates of the shared target directory link into libraries that link AK, so the ak crate leaves the math

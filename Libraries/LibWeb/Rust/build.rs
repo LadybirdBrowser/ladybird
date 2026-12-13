@@ -9,7 +9,7 @@ use std::error::Error;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
-use ladybird_build_support::{generate_ffi_header, generate_ffi_header_strict};
+use ladybird_build_support::{generate_ffi_header, generate_ffi_header_strict, rerun_if_changed_recursively};
 
 // Mirrors title_casify() in Meta/Utils/utils.py.
 fn title_casify(dashy_name: &str) -> String {
@@ -2920,23 +2920,26 @@ fn generate_element_shells(classes: &[NodeClass], out_dir: &Path) -> Result<(), 
 fn main() -> Result<(), Box<dyn Error>> {
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
     let out_dir = PathBuf::from(env::var("OUT_DIR")?);
+    generate(&manifest_dir, &out_dir)
+}
 
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=cbindgen.toml");
-    println!("cargo:rerun-if-changed=src");
+pub fn generate(manifest_dir: &Path, out_dir: &Path) -> Result<(), Box<dyn Error>> {
+    for input in ["build.rs", "cbindgen.toml", "src"] {
+        rerun_if_changed_recursively(&manifest_dir.join(input));
+    }
 
-    generate_selector_pseudo_types(&manifest_dir, &out_dir)?;
-    generate_property_metadata(&manifest_dir, &out_dir)?;
-    generate_descriptor_metadata(&manifest_dir, &out_dir)?;
-    generate_math_functions(&manifest_dir, &out_dir)?;
-    generate_media_features(&manifest_dir, &out_dir)?;
-    generate_named_colors(&manifest_dir, &out_dir)?;
-    generate_length_units(&manifest_dir, &out_dir)?;
-    generate_environment_variables(&manifest_dir, &out_dir)?;
-    generate_keywords(&manifest_dir, &out_dir)?;
-    generate_css_enums(&manifest_dir, &out_dir)?;
-    generate_transform_functions(&manifest_dir, &out_dir)?;
-    generate_node_classes(&manifest_dir, &out_dir)?;
+    generate_selector_pseudo_types(manifest_dir, out_dir)?;
+    generate_property_metadata(manifest_dir, out_dir)?;
+    generate_descriptor_metadata(manifest_dir, out_dir)?;
+    generate_math_functions(manifest_dir, out_dir)?;
+    generate_media_features(manifest_dir, out_dir)?;
+    generate_named_colors(manifest_dir, out_dir)?;
+    generate_length_units(manifest_dir, out_dir)?;
+    generate_environment_variables(manifest_dir, out_dir)?;
+    generate_keywords(manifest_dir, out_dir)?;
+    generate_css_enums(manifest_dir, out_dir)?;
+    generate_transform_functions(manifest_dir, out_dir)?;
+    generate_node_classes(manifest_dir, out_dir)?;
 
     let base_config = cbindgen::Config::from_file(manifest_dir.join("cbindgen.toml"))?;
 
@@ -2975,7 +2978,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/web_audio/control_message.rs"),
             manifest_dir.join("src/web_audio/control_thread.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("WebAudio/RustFFI.h"),
     );
 
@@ -3001,7 +3004,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/css_tokenizer.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("RustFFI.h"),
     );
 
@@ -3017,7 +3020,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/svg/attribute_parser.rs"),
             manifest_dir.join("src/svg/path_parser.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("SVG/ParserRustFFI.h"),
     );
 
@@ -3369,7 +3372,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/editing/spelling.rs"),
             manifest_dir.join("src/editing/writing_suggestions.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("DOM/RustFFI.h"),
     );
 
@@ -3422,7 +3425,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/dom_selector_matching.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("SelectorRustFFI.h"),
     );
 
@@ -3489,7 +3492,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/absolutize.rs"),
             manifest_dir.join("src/css/ffi_stats.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("StyleValueRustFFI.h"),
     );
 
@@ -3590,7 +3593,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style/shared_sheets.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("ValueParserRustFFI.h"),
     );
 
@@ -3763,7 +3766,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/state_invalidation.rs"),
             out_dir.join("ffi_state_fact_generated.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("StyleEngineRustFFI.h"),
     );
 
@@ -3927,7 +3930,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/ffi_support.rs"),
             manifest_dir.join("src/css/table_group_builder.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("ComputedValuesRustFFI.h"),
     );
 
@@ -3941,7 +3944,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     generate_ffi_header(
         html_config,
         &[manifest_dir.join("src/encoding_detection.rs")],
-        &out_dir,
+        out_dir,
         Path::new("HTML/Parser/RustFFI.h"),
     );
 
@@ -3993,7 +3996,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/render_state/wait.rs"),
             manifest_dir.join("src/stage_thread.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("Layout/TreeBuilderRustFFI.h"),
     );
 
@@ -4131,7 +4134,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .map(String::from),
     );
     let animation_timing_dir = manifest_dir.join("../../LibCompositing/Rust/src/animation_timing");
-    println!("cargo:rerun-if-changed={}", animation_timing_dir.display());
+    rerun_if_changed_recursively(&animation_timing_dir);
     generate_ffi_header(
         animations_config,
         &[
@@ -4157,7 +4160,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/animations/transitions.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("Animations/RustFFI.h"),
     );
 
@@ -4187,7 +4190,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     generate_ffi_header(
         render_clock_config,
         &[manifest_dir.join("src/render_state/clock/render_clock.rs")],
-        &out_dir,
+        out_dir,
         Path::new("Compositor/RenderClockRustFFI.h"),
     );
 
@@ -4350,7 +4353,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/svg/style_references.rs"),
             manifest_dir.join("src/svg/view_box.rs"),
         ],
-        &out_dir,
+        out_dir,
         Path::new("Layout/LayoutRustFFI.h"),
     );
 

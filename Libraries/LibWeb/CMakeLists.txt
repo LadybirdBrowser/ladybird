@@ -616,12 +616,14 @@ import_rust_crate(
     # The bindings of the interfaces implemented in Rust, which generating the bindings writes and the crate includes.
     ENVIRONMENT "LIBWEB_RUST_BINDINGS=${CMAKE_CURRENT_BINARY_DIR}/Bindings/RustBindings.rs"
 )
-# The headers that the build script of libweb_rust, which the archive bundles, writes.
-sync_rust_crate_ffi_headers(
-    CRATE_NAME libweb_rust
-    PRODUCED_BY libweb_bindings_rust
+# Rust/ffi_headers runs the build script of libweb_rust to generate these headers.
+generate_rust_ffi_headers(
+    MANIFEST_PATH Rust/ffi_headers/Cargo.toml
+    CRATE_NAME libweb_rust_ffi_headers
     FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}"
     FFI_HEADERS
+        HTMLTokenizerRustFFI.h
+        MediaClient/RustFFI.h
         HTML/Parser/RustFFI.h
         RustFFI.h
         WebAudio/RustFFI.h
@@ -754,15 +756,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGTextPathElement.h
         SVG/SVGTitleElement.h
 )
-add_dependencies(LibWeb libweb_rust-ffi-headers)
-# The header of the media client's C ABI, which the build script of libmediaclient_rust, in the archive, writes.
-sync_rust_crate_ffi_headers(
-    CRATE_NAME libmediaclient_rust
-    PRODUCED_BY libweb_bindings_rust
-    FFI_OUTPUT_DIR "${CMAKE_CURRENT_BINARY_DIR}"
-    FFI_HEADERS MediaClient/RustFFI.h
-)
-add_dependencies(LibWeb libmediaclient_rust-ffi-headers)
+add_dependencies(LibWeb libweb_rust_ffi_headers-ffi-headers)
 target_link_libraries(libweb_bindings_rust INTERFACE LibGfx LibGC LibUnicode)
 # The copy of libgfx_rust in the archive calls HarfBuzz, which it leaves to its users to link.
 target_link_libraries(libweb_bindings_rust INTERFACE $<LINK_ONLY:harfbuzz>)
@@ -771,7 +765,6 @@ test_rust_crate(MANIFEST_PATH Rust/Cargo.toml CRATE_NAME libweb_rust)
 
 target_link_libraries(LibWeb PRIVATE libweb_bindings_rust)
 get_target_property(_libweb_rust_lib libweb_bindings_rust IMPORTED_LOCATION)
-set_property(SOURCE HTML/Parser/HTMLParser.cpp APPEND PROPERTY OBJECT_DEPENDS ${_libweb_rust_lib})
 if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
     target_link_options(LibWeb INTERFACE LINKER:--allow-multiple-definition)
 endif()

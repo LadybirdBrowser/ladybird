@@ -299,6 +299,17 @@ fn reject_cell_handles_in_signatures(header: &Path) {
     }
 }
 
+/// Reruns the build script when `path`, or any file or directory below it, changes.
+pub fn rerun_if_changed_recursively(path: &Path) {
+    println!("cargo:rerun-if-changed={}", path.display());
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        rerun_if_changed_recursively(&entry.path());
+    }
+}
+
 /// Whether a header's sources failing to parse fails the build here, or is left for rustc to report.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SyntaxErrors {
@@ -308,15 +319,21 @@ enum SyntaxErrors {
 
 /// Writes the C++ header of the crate's sources to `header` in OUT_DIR, leaving syntax errors for rustc to report.
 pub fn generate_crate_ffi_header(header: &str) -> Option<cbindgen::Bindings> {
-    println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-changed=cbindgen.toml");
-    println!("cargo:rerun-if-changed=src");
-
     let crate_directory = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
+    generate_ffi_header_of_crate(&crate_directory, header)
+}
+
+/// Writes the C++ header of the sources of the crate in `crate_directory` to `header` in OUT_DIR, leaving syntax errors
+/// for rustc to report.
+pub fn generate_ffi_header_of_crate(crate_directory: &Path, header: &str) -> Option<cbindgen::Bindings> {
+    for input in ["build.rs", "cbindgen.toml", "src"] {
+        rerun_if_changed_recursively(&crate_directory.join(input));
+    }
+
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("OUT_DIR"));
     let builder = cbindgen::Builder::new()
-        .with_config(cbindgen::Config::from_root_or_default(&crate_directory))
-        .with_crate(&crate_directory);
+        .with_config(cbindgen::Config::from_root_or_default(crate_directory))
+        .with_crate(crate_directory);
     write_ffi_header(builder, &out_dir.join(header), SyntaxErrors::LeaveToRustc)
 }
 
