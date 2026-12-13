@@ -1517,9 +1517,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     // Instructions.
 
     fn build_instruction(&mut self) -> Result<Flow, CompileFailure> {
-        // NB: An instruction that never ran exits, unless that already happened here.
-        let has_run = self.instruction_has_run(self.function.pc);
-        if !has_run && self.may_speculate(ExitKind::NoFeedback) {
+        let instructions = self.function.instructions;
+        let instruction = &instructions[self.function.instruction_index].instruction;
+        // A short-circuiting builtin like Array.prototype.every may have returned from the first
+        // iteration on every call so far. Still build the loop counter update with int32 checks.
+        if !self.instruction_has_run(self.function.pc)
+            && !self.is_builtin_counter_update(instruction)
+            && self.may_speculate(ExitKind::NoFeedback)
+        {
             let frame_state = self.eager_frame_state();
             let exit = self.set_control(
                 Op::Exit {
@@ -1531,8 +1536,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             return Ok(Flow::Ended);
         }
 
-        let instructions = self.function.instructions;
-        let instruction = &instructions[self.function.instruction_index].instruction;
         if osr::is_loop_back_edge(instruction.opcode()) {
             self.emit_checked(Op::CheckInterrupt, &[], None);
         }

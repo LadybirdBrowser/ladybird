@@ -237,6 +237,14 @@ impl Operation {
 }
 
 impl<'a> GraphBuilder<'a, '_> {
+    pub(super) fn is_builtin_counter_update(&self, instruction: &Instruction) -> bool {
+        self.function.executable.builtin
+            && matches!(
+                instruction,
+                Instruction::Increment { .. } | Instruction::Decrement { .. }
+            )
+    }
+
     /// The arithmetic feedback of the instruction being built.
     fn arith_feedback(&self, instruction: &Instruction) -> Option<u8> {
         let slot = instruction.feedback_slots().arith?;
@@ -524,7 +532,9 @@ impl<'a> GraphBuilder<'a, '_> {
     /// Whether the instruction being built may speculate that its operands
     /// are int32 values, and its result too if `can_overflow`.
     fn may_speculate_int32(&self, instruction: &Instruction, can_overflow: bool) -> bool {
-        self.arith_feedback(instruction) == Some(arith_feedback::INT32)
+        let feedback = self.arith_feedback(instruction);
+        (feedback == Some(arith_feedback::INT32)
+            || (feedback == Some(0) && self.is_builtin_counter_update(instruction)))
             && self.may_speculate(ExitKind::NotInt32)
             && (!can_overflow || self.may_speculate(ExitKind::Overflow))
     }
