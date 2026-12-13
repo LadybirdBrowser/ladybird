@@ -1174,7 +1174,7 @@ void BrowserWindow::uninitialize_tab(Tab* tab)
         QObject::disconnect(&tab->view(), nullptr, this, nullptr);
 }
 
-void BrowserWindow::adopt_tab(Tab& tab, int index)
+void BrowserWindow::adopt_tab(Tab& tab, int index, Web::HTML::ActivateTab activate_tab)
 {
     auto batch = batch_reports_to_hub();
     cancel_window_close_preflight();
@@ -1214,10 +1214,11 @@ void BrowserWindow::adopt_tab(Tab& tab, int index)
         tab.view().set_display_metadata(m_screen_observer->display_id(), m_screen_observer->refresh_rate(), m_screen_observer->high_dynamic_range_headroom());
     }
 
-    m_tabs_container->set_current_tab(&tab);
+    if (activate_tab == Web::HTML::ActivateTab::Yes || !m_current_tab)
+        m_tabs_container->set_current_tab(&tab);
 }
 
-void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, int target_index)
+void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, int target_index, Web::HTML::ActivateTab activate_tab)
 {
     if (index < 0 || index >= m_tabs_container->count())
         return;
@@ -1246,7 +1247,7 @@ void BrowserWindow::move_tab_to_window(int index, BrowserWindow& target_window, 
             set_current_tab(m_tabs_container->count() > 0 ? m_tabs_container->tab(m_tabs_container->current_index()) : nullptr);
     }
 
-    target_window.adopt_tab(*tab, target_index);
+    target_window.adopt_tab(*tab, target_index, activate_tab);
     sync_session_tab_order();
 
     if (m_tabs_container->count() == 0)
