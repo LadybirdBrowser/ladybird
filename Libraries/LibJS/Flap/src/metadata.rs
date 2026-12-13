@@ -805,11 +805,6 @@ pub struct OpLayout {
     pub minimum_size: usize,
 }
 
-/// Compute field offsets and total sizes for all opcodes.
-pub fn compute_layouts(ops: &[InstructionDefinition]) -> HashMap<String, OpLayout> {
-    ops.iter().map(|op| (op.name.clone(), op.layout.clone())).collect()
-}
-
 pub fn derive_specialized_instructions(
     ops: &[InstructionDefinition],
     specializations: &[Specialization],
