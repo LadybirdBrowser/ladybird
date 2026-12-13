@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+.lanes {
+    display: grid-lanes;
+    grid-template-rows: 100px 100px;
+    align-items: baseline;
+    font: 20px/1 serif;
+}
+.subgrid {
+    display: grid;
+    grid-template-rows: subgrid;
+}
+</style>
+<div class="lanes" id="lanes">
+    <div class="subgrid"><div style="padding-top: 40px">leaf</div></div>
+    <div id="item" style="grid-row: 2">item</div>
+</div>
+<script>
+    test(() => {
+        const lanes = document.getElementById("lanes").getBoundingClientRect();
+        const item = document.getElementById("item").getBoundingClientRect();
+        println(`item top: ${item.top - lanes.top}`);
+    });
+</script>

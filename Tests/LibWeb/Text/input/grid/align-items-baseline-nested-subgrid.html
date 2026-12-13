@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .grid {
+        display: grid;
+        grid-template-columns: auto auto;
+        align-items: baseline;
+        font: 20px/1 serif;
+    }
+
+    .subgrid {
+        display: grid;
+        grid-template-rows: subgrid;
+        align-items: baseline;
+    }
+
+    #big {
+        font-size: 60px;
+    }
+</style>
+<div class="grid" id="grid">
+    <div id="big">X</div>
+    <div class="subgrid">
+        <div class="subgrid">
+            <div id="leaf">X</div>
+        </div>
+    </div>
+</div>
+<script>
+    test(() => {
+        // The leaf of the inner subgrid shares its baseline with the root grid's larger item, so it moves down from the
+        // top of its row.
+        const top = document.getElementById("grid").getBoundingClientRect().top;
+        const big = document.getElementById("big").getBoundingClientRect();
+        const leaf = document.getElementById("leaf").getBoundingClientRect();
+        println(`big: ${big.top - top}..${big.bottom - top}`);
+        println(`leaf moved below the top: ${leaf.top - top > 0}`);
+    });
+</script>
