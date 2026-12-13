@@ -477,7 +477,6 @@ set(SOURCES
     SVG/Path.cpp
     SVG/SMILTimeContainer.cpp
     SVG/SVGAElement.cpp
-    SVG/SVGAngle.cpp
     SVG/SVGAnimateElement.cpp
     SVG/SVGAnimateMotionElement.cpp
     SVG/SVGAnimationElement.cpp
