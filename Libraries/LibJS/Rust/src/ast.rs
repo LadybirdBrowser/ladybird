@@ -105,11 +105,36 @@ pub enum UnaryOp {
     Delete = 6,
 }
 
+impl UnaryOp {
+    pub(crate) fn from_token(token: u32) -> Self {
+        match token {
+            token if token == T::Not as u32 => Self::Not,
+            token if token == T::Tilde as u32 => Self::BitwiseNot,
+            token if token == T::Plus as u32 => Self::Plus,
+            token if token == T::Minus as u32 => Self::Minus,
+            token if token == T::KTypeof as u32 => Self::Typeof,
+            token if token == T::KVoid as u32 => Self::Void,
+            token if token == T::KDelete as u32 => Self::Delete,
+            _ => unreachable!("invalid unary operator token {token}"),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 #[repr(u8)]
 pub enum UpdateOp {
     Increment = 0,
     Decrement = 1,
+}
+
+impl UpdateOp {
+    pub(crate) fn from_token(token: u32) -> Self {
+        match token {
+            token if token == T::Inc as u32 => Self::Increment,
+            token if token == T::Dec as u32 => Self::Decrement,
+            _ => unreachable!("invalid update operator token {token}"),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2325,24 +2350,29 @@ impl BinaryOrLogical {
     }
 }
 
-pub(crate) const ASSIGNMENT_OPERATORS: [AssignmentOp; 16] = [
-    AssignmentOp::Assignment,
-    AssignmentOp::AdditionAssignment,
-    AssignmentOp::SubtractionAssignment,
-    AssignmentOp::MultiplicationAssignment,
-    AssignmentOp::DivisionAssignment,
-    AssignmentOp::ModuloAssignment,
-    AssignmentOp::ExponentiationAssignment,
-    AssignmentOp::LeftShiftAssignment,
-    AssignmentOp::RightShiftAssignment,
-    AssignmentOp::UnsignedRightShiftAssignment,
-    AssignmentOp::BitwiseAndAssignment,
-    AssignmentOp::BitwiseOrAssignment,
-    AssignmentOp::BitwiseXorAssignment,
-    AssignmentOp::AndAssignment,
-    AssignmentOp::OrAssignment,
-    AssignmentOp::NullishAssignment,
-];
+impl AssignmentOp {
+    pub(crate) fn from_tag(node_tag: u8) -> Self {
+        const OPERATORS: [AssignmentOp; 16] = [
+            AssignmentOp::Assignment,
+            AssignmentOp::AdditionAssignment,
+            AssignmentOp::SubtractionAssignment,
+            AssignmentOp::MultiplicationAssignment,
+            AssignmentOp::DivisionAssignment,
+            AssignmentOp::ModuloAssignment,
+            AssignmentOp::ExponentiationAssignment,
+            AssignmentOp::LeftShiftAssignment,
+            AssignmentOp::RightShiftAssignment,
+            AssignmentOp::UnsignedRightShiftAssignment,
+            AssignmentOp::BitwiseAndAssignment,
+            AssignmentOp::BitwiseOrAssignment,
+            AssignmentOp::BitwiseXorAssignment,
+            AssignmentOp::AndAssignment,
+            AssignmentOp::OrAssignment,
+            AssignmentOp::NullishAssignment,
+        ];
+        OPERATORS[(node_tag - tag::ASSIGN_BASE) as usize]
+    }
+}
 
 impl<'a> Expression<'a> {
     /// The expression at `node`, which a pair of parentheses leaves as it is.
@@ -2503,27 +2533,12 @@ impl<'a> Expression<'a> {
                 consequent: Expression::new(tree, tree.extra(b)),
                 alternate: Expression::new(tree, tree.extra(b + 1)),
             }),
-            tag::UNARY => {
-                let op = match b {
-                    token if token == T::Not as u32 => UnaryOp::Not,
-                    token if token == T::Tilde as u32 => UnaryOp::BitwiseNot,
-                    token if token == T::Plus as u32 => UnaryOp::Plus,
-                    token if token == T::Minus as u32 => UnaryOp::Minus,
-                    token if token == T::KTypeof as u32 => UnaryOp::Typeof,
-                    token if token == T::KVoid as u32 => UnaryOp::Void,
-                    _ => UnaryOp::Delete,
-                };
-                ExpressionKind::Unary {
-                    op,
-                    operand: Expression::new(tree, a),
-                }
-            }
+            tag::UNARY => ExpressionKind::Unary {
+                op: UnaryOp::from_token(b),
+                operand: Expression::new(tree, a),
+            },
             tag::PREFIX_UPDATE | tag::POSTFIX_UPDATE => ExpressionKind::Update(UpdateExpressionData {
-                op: if b == T::Inc as u32 {
-                    UpdateOp::Increment
-                } else {
-                    UpdateOp::Decrement
-                },
+                op: UpdateOp::from_token(b),
                 argument: Expression::new(tree, a),
                 prefixed: node_tag == tag::PREFIX_UPDATE,
             }),
@@ -2555,9 +2570,10 @@ impl<'a> Expression<'a> {
             tag::SEQUENCE => ExpressionKind::Sequence(List::new(tree, a, ())),
             tag::TEMPLATE => ExpressionKind::TemplateLiteral(self.template(false)),
             tag::CLASS => ExpressionKind::Class(tree.class(node)),
-            tag::ASSIGN_PATTERN => self.assignment(0, a, b),
+            // A pattern default in expression position is a plain assignment.
+            tag::ASSIGN_PATTERN => self.assignment(AssignmentOp::Assignment, a, b),
             _ if node_tag >= tag::BINARY_BASE => self.binary(node_tag, a, b),
-            _ if node_tag >= tag::ASSIGN_BASE => self.assignment(node_tag - tag::ASSIGN_BASE, a, b),
+            _ if node_tag >= tag::ASSIGN_BASE => self.assignment(AssignmentOp::from_tag(node_tag), a, b),
             other => unreachable!("tag {other} is no expression"),
         }
     }
@@ -2571,7 +2587,7 @@ impl<'a> Expression<'a> {
         }
     }
 
-    fn assignment(&self, operator: u8, a: u32, b: u32) -> ExpressionKind<'a> {
+    fn assignment(&self, op: AssignmentOp, a: u32, b: u32) -> ExpressionKind<'a> {
         let tree = self.tree;
         let lhs = if matches!(tree.tag(a), tag::ARRAY_PATTERN | tag::OBJECT_PATTERN) {
             AssignmentLhs::Pattern(BindingPattern::new(tree, a, PatternMode::Assignment))
@@ -2579,7 +2595,7 @@ impl<'a> Expression<'a> {
             AssignmentLhs::Expression(Expression::new(tree, a))
         };
         ExpressionKind::Assignment(AssignmentExpressionData {
-            op: ASSIGNMENT_OPERATORS[operator as usize],
+            op,
             lhs,
             rhs: Expression::new(tree, b),
             lhs_is_parenthesized: tree.tag(a) == tag::PAREN,

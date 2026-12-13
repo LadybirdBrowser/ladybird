@@ -1864,7 +1864,7 @@ fn literal_initializer(generator: &Generator<'_>, initializer: NodeId) -> Option
         tag::FALSE => Some(PendingLiteralValue::Boolean(false)),
         tag::NULL => Some(PendingLiteralValue::Null),
         tag::STR => Some(PendingLiteralValue::String(tree.string_literal_value(initializer))),
-        tag::UNARY if tree.unary_operator(initializer) == UnaryOp::Minus => {
+        tag::UNARY if UnaryOp::from_token(tree.node_b(initializer)) == UnaryOp::Minus => {
             let operand = tree.expression_a(initializer);
             (tree.node_tag(operand) == tag::NUM).then(|| PendingLiteralValue::Number(-tree.number_value(operand)))
         }
