@@ -104,10 +104,6 @@ struct SkiaPainter::PainterCallbacks {
             .fill_rect_with_rounded_corners = [](void* context, RustFFI::ResolvedFillRectWithRoundedCorners const* fill) { PainterCallbacks::painter(context).fill_rect_with_rounded_corners(*fill); },
             .paint_scrollbar = [](void* context, PresentedScrollbar const* scrollbar) { PainterCallbacks::painter(context).paint_scrollbar(*scrollbar); },
             .draw_composited_context = [](void* context, RustFFI::CompositedContextDraw const* draw) { PainterCallbacks::painter(context).draw_composited_context(*draw); },
-            .begin_isolated_group = [](void* context, RustFFI::IsolatedGroup const* group) { PainterCallbacks::painter(context).begin_isolated_group(*group); },
-            .begin_isolated_group_mask = [](void* context, Gfx::MaskKind kind) { PainterCallbacks::painter(context).begin_isolated_group_mask(kind); },
-            .end_isolated_group_mask = [](void* context) { PainterCallbacks::painter(context).end_isolated_group_mask(); },
-            .end_isolated_group = [](void* context) { PainterCallbacks::painter(context).end_isolated_group(); },
             .play_command_with_tile = [](void* context, DisplayListCommandType command_type, u8 const* payload, size_t payload_size, RustFFI::TileRaster const* tile, void (*paint_tile)(void*, RustFFI::FfiRasterPainter*), void* paint_tile_context) { PainterCallbacks::painter(context).play_command_with_tile(command_type, { payload, payload_size }, *tile, { paint_tile, paint_tile_context }); },
             .draw_vector_image_from_raster = [](void* context, RustFFI::VectorImagePlacement const* placement, bool may_make_raster, void (*paint_image)(void*, RustFFI::FfiRasterPainter*), void* paint_image_context) { return PainterCallbacks::painter(context).draw_vector_image_from_raster(*placement, may_make_raster, { paint_image, paint_image_context }); },
             .draw_surface = [](void* context, RustFFI::SurfaceDraw const* draw) { PainterCallbacks::painter(context).draw_surface(*draw); },
@@ -1384,42 +1380,6 @@ void SkiaPainter::play_command(PaintConicGradient const& command)
     surface().canvas().drawRect(to_skia_rect(rect), paint);
 }
 
-void SkiaPainter::begin_isolated_group(RustFFI::IsolatedGroup const& group)
-{
-    auto& canvas = surface().canvas();
-    canvas.save();
-    canvas.clipRect(to_skia_rect(group.clip_rect), true);
-    SkPaint group_paint;
-    if (group.opacity < 1.0f)
-        group_paint.setAlphaf(group.opacity);
-    if (group.compositing_and_blending_operator != Gfx::CompositingAndBlendingOperator::Normal)
-        group_paint.setBlender(Gfx::to_skia_blender(group.compositing_and_blending_operator));
-    if (group.filter_bytes_size != 0)
-        group_paint.setImageFilter(image_filter_from_bytes({ group.filter_bytes, group.filter_bytes_size }));
-    canvas.saveLayer(nullptr, &group_paint);
-}
-
-void SkiaPainter::begin_isolated_group_mask(Gfx::MaskKind mask_kind)
-{
-    SkPaint mask_paint;
-    mask_paint.setBlender(Gfx::to_skia_blender(Gfx::CompositingAndBlendingOperator::DestinationIn));
-    if (mask_kind == Gfx::MaskKind::Luminance)
-        mask_paint.setColorFilter(SkLumaColorFilter::Make());
-    surface().canvas().saveLayer(nullptr, &mask_paint);
-}
-
-void SkiaPainter::end_isolated_group_mask()
-{
-    surface().canvas().restore();
-}
-
-void SkiaPainter::end_isolated_group()
-{
-    auto& canvas = surface().canvas();
-    canvas.restore();
-    canvas.restore();
-}
-
 // Rasterize the records of SVG images, which stay the same for as long as the image's id does, at the resolution they
 // were recorded at times the raster scale the replay gives, and reuse the snapshots.
 // The first paint of an image rasterizes only the visible portion, so images replaced every frame do not paint
@@ -1580,9 +1540,17 @@ void SkiaPainter::push_layer(ReplayLayer const& layer)
         paint_has_effects = true;
     }
 
-    if (layer.color_filter == LayerColorFilter::ForceDarkImage) {
+    switch (layer.color_filter) {
+    case LayerColorFilter::None:
+        break;
+    case LayerColorFilter::ForceDarkImage:
         paint.setColorFilter(force_dark_image_color_filter());
         paint_has_effects = true;
+        break;
+    case LayerColorFilter::LuminanceToAlpha:
+        paint.setColorFilter(SkLumaColorFilter::Make());
+        paint_has_effects = true;
+        break;
     }
 
     if (!layer.backdrop_filter_bytes_size) {
@@ -1672,6 +1640,9 @@ sk_sp<SkImageFilter> SkiaPainter::backdrop_image_filter(ReplayLayer const& layer
 sk_sp<SkImageFilter> SkiaPainter::layer_image_filter(ReplayLayer const& layer)
 {
     ReadonlyBytes filter_bytes { layer.filter_bytes, layer.filter_bytes_size };
+    bool filter_has_no_cache_key = layer.filter_cache_key == 0;
+    if (filter_has_no_cache_key)
+        return image_filter_from_bytes(filter_bytes);
     return raster_cache().layer_image_filter(layer, [&] {
         return image_filter_from_bytes(filter_bytes);
     });

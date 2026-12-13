@@ -118,10 +118,6 @@ private:
     void fill_rect_with_rounded_corners(Compositing::RustFFI::ResolvedFillRectWithRoundedCorners const&);
     void paint_scrollbar(PresentedScrollbar const&);
     void draw_composited_context(Compositing::RustFFI::CompositedContextDraw const&);
-    void begin_isolated_group(Compositing::RustFFI::IsolatedGroup const&);
-    void begin_isolated_group_mask(Gfx::MaskKind);
-    void end_isolated_group_mask();
-    void end_isolated_group();
     // Has the Rust replay paint a raster, through the painter that is made for the raster.
     struct RasterContent {
         void (*paint)(void* context, Compositing::RustFFI::FfiRasterPainter*);

@@ -10,7 +10,7 @@ use libgfx_rust::path::Path;
 use libgfx_rust::path::ffi::PathGeometryData;
 use libgfx_rust::{
     AffineTransform, Color, CompositingAndBlendingOperator, CornerRadii, FloatMatrix4x4, FloatRect, FloatVector3,
-    IntRect, IntSize, MaskKind, ScalingMode, WindingRule,
+    IntRect, IntSize, ScalingMode, WindingRule,
 };
 use std::ffi::c_void;
 
@@ -81,17 +81,6 @@ pub struct SurfaceDraw {
     pub filtered: bool,
 }
 
-/// A group of records that is composited as one: inside `clip_rect`, with the opacity, the blend mode and the filter.
-#[derive(Clone, Copy, Debug)]
-#[repr(C)]
-pub struct IsolatedGroup {
-    pub clip_rect: FloatRect,
-    pub opacity: f32,
-    pub compositing_and_blending_operator: CompositingAndBlendingOperator,
-    pub filter_bytes: *const u8,
-    pub filter_bytes_size: usize,
-}
-
 /// A raster of tile records that a command repeats, or that a pattern paints with. A cacheable raster stays the same
 /// for as long as its key does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,10 +147,6 @@ pub struct FfiRasterPainter {
     pub fill_rect_with_rounded_corners: unsafe extern "C" fn(*mut c_void, *const ResolvedFillRectWithRoundedCorners),
     pub paint_scrollbar: unsafe extern "C" fn(*mut c_void, *const PresentedScrollbar),
     pub draw_composited_context: unsafe extern "C" fn(*mut c_void, *const CompositedContextDraw),
-    pub begin_isolated_group: unsafe extern "C" fn(*mut c_void, *const IsolatedGroup),
-    pub begin_isolated_group_mask: unsafe extern "C" fn(*mut c_void, MaskKind),
-    pub end_isolated_group_mask: unsafe extern "C" fn(*mut c_void),
-    pub end_isolated_group: unsafe extern "C" fn(*mut c_void),
     /// Plays a command that draws with a raster of a tile. Arguments: the command type, the payload with its size, the
     /// tile, and what paints the tile with the context that it takes. A painter that holds no raster of the tile makes
     /// one, and calls that with a painter of the raster, which it made for the call.
@@ -287,26 +272,6 @@ impl ReplayPainter for FfiRasterPainter {
     fn draw_composited_context(&mut self, draw: &CompositedContextDraw) {
         // SAFETY: The C++ painter reads the draw synchronously.
         unsafe { (self.draw_composited_context)(self.context, draw) };
-    }
-
-    fn begin_isolated_group(&mut self, group: &IsolatedGroup) {
-        // SAFETY: The C++ painter reads the group and its filter bytes synchronously; the tape keeps them alive.
-        unsafe { (self.begin_isolated_group)(self.context, group) };
-    }
-
-    fn begin_isolated_group_mask(&mut self, kind: MaskKind) {
-        // SAFETY: The C++ painter starts the mask synchronously.
-        unsafe { (self.begin_isolated_group_mask)(self.context, kind) };
-    }
-
-    fn end_isolated_group_mask(&mut self) {
-        // SAFETY: The C++ painter ends the mask synchronously.
-        unsafe { (self.end_isolated_group_mask)(self.context) };
-    }
-
-    fn end_isolated_group(&mut self) {
-        // SAFETY: The C++ painter ends the group synchronously.
-        unsafe { (self.end_isolated_group)(self.context) };
     }
 
     fn play_command_with_tile(
