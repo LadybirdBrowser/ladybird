@@ -37,11 +37,13 @@ use crate::dom::node_ref::{NodeRef, RawNodeRef};
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{units_equal, units_slice};
-use crate::editing::algorithms::{is_character_data, is_html_element, is_text, paragraph_bounds_containing};
+use crate::editing::algorithms::{
+    child_at_index, is_character_data, is_html_element, is_text, paragraph_bounds_containing,
+};
 use crate::editing::document_editing::{
     CaretTextPosition, EDITING_SERVICE_INPUT_METHOD_COMPOSING, EDITING_SERVICE_SPELL_CHECKING,
     EDITING_SERVICE_TRANSIENT_ACTIVATION, EDITING_TASK_SPELL_EXEMPT_WORD_CHECK, EDITING_TASK_SPELL_TYPING_CHECK,
-    WeakNode, caret_text_position, editing_of, ensure_editing,
+    WeakNode, caret_text_position, editing_of, ensure_editing, host_outside_user_agent_shadow_trees, schedule_task,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::history::HeldNode;
@@ -146,11 +148,10 @@ impl Markers {
             );
         }
         let markers = &mut self.entries.get_mut(&key).expect("the entry was made").markers;
-        let index = markers
-            .iter()
-            .position(|marker| marker.start >= start)
-            .unwrap_or(markers.len());
-        markers.insert(index, SpellingMarker { start, end });
+        markers.insert(
+            markers.partition_point(|marker| marker.start < start),
+            SpellingMarker { start, end },
+        );
         self.did_change(document, text);
     }
 
@@ -182,14 +183,6 @@ impl Markers {
 /// The word-like segment of a text node's data, as the spellchecker tracks the word the user is typing.
 struct WordRange {
     text: HeldNode,
-    start: usize,
-    end: usize,
-}
-
-/// A word-like segment found on the stack.
-#[derive(Clone, Copy)]
-struct FoundWord {
-    text: NodeRef,
     start: usize,
     end: usize,
 }
@@ -277,6 +270,7 @@ unsafe impl Trace for Controller {
 
 /// The spelling markers and the spellchecker of a document, which only the functions below borrow, and never across a
 /// call into C++.
+#[derive(Default)]
 pub(crate) struct Spelling {
     markers: RefCell<Markers>,
     controller: RefCell<Controller>,
@@ -284,10 +278,7 @@ pub(crate) struct Spelling {
 
 impl Spelling {
     pub(crate) fn new() -> Self {
-        Self {
-            markers: RefCell::new(Markers::default()),
-            controller: RefCell::new(Controller::default()),
-        }
+        Self::default()
     }
 
     /// Visits the nodes of the spellchecker in place, in the allocation the document owns.
@@ -317,35 +308,24 @@ fn is_input(node: NodeRef) -> bool {
 // https://html.spec.whatwg.org/multipage/interaction.html#spelling-and-grammar-checking
 fn is_checkable_text_control(main_thread: &mut MainThread<'_>, element: NodeRef) -> bool {
     // User agents should only consider the following pieces of text as checkable for the purposes of this feature:
-    // - The value of input elements whose type attributes are in the Text, Search, URL, or Email states and that are
-    //   mutable (i.e. that do not have the readonly attribute specified and that are not disabled).
-    if is_input(element) {
-        if !matches!(
+    let is_checkable_control = if is_input(element) {
+        // - The value of input elements whose type attributes are in the Text, Search, URL, or Email states and that
+        //   are mutable (i.e. that do not have the readonly attribute specified and that are not disabled).
+        matches!(
             input_state::type_state(element),
             INPUT_TYPE_STATE_TEXT | INPUT_TYPE_STATE_SEARCH | INPUT_TYPE_STATE_URL | INPUT_TYPE_STATE_EMAIL
-        ) {
-            return false;
-        }
-        return is_mutable(main_thread, element) && html_element::spellcheck(main_thread, element);
-    }
-    // - The value of textarea elements that do not have a readonly attribute and that are not disabled.
-    if element.class_id() == NodeClassId::HTMLTextAreaElement {
-        return is_mutable(main_thread, element) && html_element::spellcheck(main_thread, element);
-    }
-    false
+        )
+    } else {
+        // - The value of textarea elements that do not have a readonly attribute and that are not disabled.
+        element.class_id() == NodeClassId::HTMLTextAreaElement
+    };
+    is_checkable_control && is_mutable(main_thread, element) && html_element::spellcheck(main_thread, element)
 }
 
 /// The editable a node's text belongs to for spellchecking: a checkable text control, for text in its user-agent shadow
 /// tree, or else the node's editing host.
 fn checkable_editable_for(main_thread: &mut MainThread<'_>, node: NodeRef) -> Option<NodeRef> {
-    let mut current = node;
-    loop {
-        let root = current.root();
-        if !root.is_user_agent_internal_shadow_root() {
-            break;
-        }
-        current = root.host().expect("a shadow root has a host");
-    }
+    let current = host_outside_user_agent_shadow_trees(node);
     if is_html_element(current) && text_control::is_text_control(&current) {
         return is_checkable_text_control(main_thread, current).then_some(current);
     }
@@ -399,30 +379,23 @@ fn is_separator(code_unit: u16) -> bool {
     matches!(code_unit, 0x20 | 0x09 | 0x0a | 0x0d | 0xa0)
 }
 
-fn data_length(main_thread: &MainThread<'_>, text: NodeRef) -> usize {
-    text.read(main_thread).length()
-}
-
-/// The word-like segment containing offset, or ending or starting at it.
-fn word_touching(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) -> Option<FoundWord> {
+/// The start and end of the word-like segment of the data of `text` containing offset, or ending or starting at it.
+fn word_touching(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) -> Option<(usize, usize)> {
     let segmenter = hooks::cached_text_segmenter(main_thread, text, TextSegmenterGranularity::Word);
     // SAFETY: The segmenter is the one the text node keeps, which is live.
     let segmenter = unsafe { CachedSegmenter::new(segmenter, main_thread) };
     for start in [
         segmenter.previous_boundary(offset, true),
         segmenter.previous_boundary(offset, false),
-    ] {
-        let Some(start) = start else {
-            continue;
-        };
-        let Some(end) = segmenter.next_boundary(start, false) else {
-            continue;
-        };
-        if end < offset {
-            continue;
-        }
-        if segmenter.is_current_boundary_word_like() {
-            return Some(FoundWord { text, start, end });
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if let Some(end) = segmenter.next_boundary(start, false)
+            && end >= offset
+            && segmenter.is_current_boundary_word_like()
+        {
+            return Some((start, end));
         }
     }
     None
@@ -433,10 +406,7 @@ fn node_at_boundary(container: NodeRef, offset: usize) -> Option<NodeRef> {
     if is_character_data(container) {
         return Some(container);
     }
-    if let Some(child) = crate::editing::algorithms::child_at_index(container, offset) {
-        return Some(child);
-    }
-    next_after_subtree(container)
+    child_at_index(container, offset).or_else(|| next_after_subtree(container))
 }
 
 /// Text the document still holds. A node that left it, for another document or for none, gets no checks or answers here.
@@ -445,20 +415,18 @@ fn owns(document: NodeRef, text: NodeRef) -> bool {
 }
 
 fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) -> Vec<ParagraphPiece> {
-    let mut paragraph = Vec::new();
     let Some(editable) = checkable_editable_for(main_thread, text) else {
-        return paragraph;
+        return Vec::new();
     };
 
     // A text control's value is one text node.
     if text_control::is_text_control(&editable) {
-        paragraph.push(ParagraphPiece {
+        return vec![ParagraphPiece {
             text,
             node_start: 0,
-            node_end: data_length(main_thread, text),
+            node_end: text.read(main_thread).length(),
             checked: true,
-        });
-        return paragraph;
+        }];
     }
 
     // Visit only the nodes between the paragraph's boundary points.
@@ -470,6 +438,7 @@ fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset:
     } else {
         node_at_boundary(end_node, end_offset)
     };
+    let mut paragraph = Vec::new();
     let mut node = node_at_boundary(start_node, start_offset);
     while let Some(current) = node
         && Some(current) != stop
@@ -482,7 +451,7 @@ fn paragraph_containing(main_thread: &mut MainThread<'_>, text: NodeRef, offset:
         let node_end = if current == end_node {
             end_offset
         } else {
-            data_length(main_thread, current)
+            current.read(main_thread).length()
         };
         if node_start < node_end {
             let checked = text_is_checkable(main_thread, current);
@@ -556,9 +525,9 @@ fn make_request(
         window_end += 1;
     }
 
+    let blank = vec![b' '; window_end.saturating_sub(window_start)];
     let mut pieces = Vec::new();
-    let mut text: Vec<Utf16StringUnits<'_>> = Vec::new();
-    let mut spaces = Vec::new();
+    let mut text = Vec::new();
     let mut text_length = 0;
     let mut paragraph_offset = 0;
     for piece in paragraph {
@@ -577,19 +546,14 @@ fn make_request(
                 offset: text_length,
                 checked: piece.checked,
             });
-            if piece.checked {
-                text.push(data);
+            text.push(if piece.checked {
+                data
             } else {
-                spaces.push((text.len(), node_end - node_start));
-                text.push(Utf16StringUnits::Ascii(&[]));
-            }
+                Utf16StringUnits::Ascii(&blank[..node_end - node_start])
+            });
             text_length += node_end - node_start;
         }
         paragraph_offset += piece_length;
-    }
-    let blank: Vec<Vec<u8>> = spaces.iter().map(|&(_, length)| vec![b' '; length]).collect();
-    for (&(index, _), blank) in spaces.iter().zip(&blank) {
-        text[index] = Utf16StringUnits::Ascii(blank);
     }
     Request {
         kind,
@@ -617,23 +581,21 @@ fn send_window_around(
     if !owns(document, text) {
         return;
     }
-    let request = {
-        let paragraph = paragraph_containing(main_thread, text, offset);
-        let mut paragraph_offset = 0;
-        let mut caret = None;
-        for piece in &paragraph {
-            if piece.text == text && piece.node_start <= offset && offset <= piece.node_end {
-                caret = Some(paragraph_offset + (offset - piece.node_start));
-                break;
-            }
-            paragraph_offset += piece.node_end - piece.node_start;
+    let paragraph = paragraph_containing(main_thread, text, offset);
+    let mut paragraph_offset = 0;
+    let mut caret = None;
+    for piece in &paragraph {
+        if piece.text == text && piece.node_start <= offset && offset <= piece.node_end {
+            caret = Some(paragraph_offset + (offset - piece.node_start));
+            break;
         }
-        let Some(caret) = caret else {
-            return;
-        };
-        let half = TYPING_WINDOW_SIZE / 2;
-        make_request(main_thread, &paragraph, caret.saturating_sub(half), caret + half, kind)
+        paragraph_offset += piece.node_end - piece.node_start;
+    }
+    let Some(caret) = caret else {
+        return;
     };
+    let half = TYPING_WINDOW_SIZE / 2;
+    let request = make_request(main_thread, &paragraph, caret.saturating_sub(half), caret + half, kind);
     send(main_thread, document, request);
 }
 
@@ -678,11 +640,7 @@ pub(crate) fn did_end_input_method_composition(document: NodeRef, services: u8) 
 
 fn schedule_typing_check(document: NodeRef) -> u8 {
     let mut controller = ensure_spelling(&document).controller.borrow_mut();
-    if controller.typing_check_scheduled {
-        return 0;
-    }
-    controller.typing_check_scheduled = true;
-    EDITING_TASK_SPELL_TYPING_CHECK
+    schedule_task(&mut controller.typing_check_scheduled, EDITING_TASK_SPELL_TYPING_CHECK)
 }
 
 pub(crate) fn run_typing_check(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
@@ -708,16 +666,16 @@ pub(crate) fn run_typing_check(main_thread: &mut MainThread<'_>, document: NodeR
     // Right after an edit, the word touching the caret is still being typed. Its markers come off, and no answer flags
     // it until the caret leaves it.
     let word = word_touching(main_thread, text, offset);
-    spelling.controller.borrow_mut().exempt_word = word.map(|word| WordRange {
-        text: HeldNode::new(Some(word.text)),
-        start: word.start,
-        end: word.end,
+    spelling.controller.borrow_mut().exempt_word = word.map(|(start, end)| WordRange {
+        text: HeldNode::new(Some(text)),
+        start,
+        end,
     });
-    if let Some(word) = word
+    if let Some((start, end)) = word
         && spelling
             .markers
             .borrow_mut()
-            .remove_overlapping(document, text, word.start, word.end)
+            .remove_overlapping(document, text, start, end)
     {
         hooks::spelling_markers_changed(main_thread, document);
     }
@@ -730,11 +688,13 @@ pub(crate) fn did_change_selection(document: NodeRef) -> u8 {
         return 0;
     };
     let mut controller = spelling.controller.borrow_mut();
-    if controller.exempt_word.is_none() || controller.exempt_word_check_scheduled {
+    if controller.exempt_word.is_none() {
         return 0;
     }
-    controller.exempt_word_check_scheduled = true;
-    EDITING_TASK_SPELL_EXEMPT_WORD_CHECK
+    schedule_task(
+        &mut controller.exempt_word_check_scheduled,
+        EDITING_TASK_SPELL_EXEMPT_WORD_CHECK,
+    )
 }
 
 pub(crate) fn run_exempt_word_check(main_thread: &mut MainThread<'_>, document: NodeRef) -> u8 {
@@ -758,19 +718,19 @@ pub(crate) fn run_exempt_word_check(main_thread: &mut MainThread<'_>, document: 
     // A caret still inside the same word, which typing may have lengthened, keeps it exempt.
     if let Some(caret) = caret_text_position(main_thread, document)
         && caret.text == text
-        && let Some(word) = word_touching(main_thread, text, caret.offset)
-        && word.start <= exempt_start
-        && exempt_start <= word.end
+        && let Some((start, end)) = word_touching(main_thread, text, caret.offset)
+        && start <= exempt_start
+        && exempt_start <= end
     {
         spelling.controller.borrow_mut().exempt_word = Some(WordRange {
-            text: HeldNode::new(Some(word.text)),
-            start: word.start,
-            end: word.end,
+            text: HeldNode::new(Some(text)),
+            start,
+            end,
         });
         return 0;
     }
     spelling.controller.borrow_mut().exempt_word = None;
-    let offset = exempt_start.min(data_length(main_thread, text));
+    let offset = exempt_start.min(text.read(main_thread).length());
     send_window_around(main_thread, document, text, offset, RequestKind::Other);
     0
 }
@@ -932,23 +892,18 @@ fn apply(main_thread: &mut MainThread<'_>, document: NodeRef, request: &Request,
     // NB: An answer can come back after the user told the spellchecker to ignore or learn one of its words, since the
     //     check ran before that. So, no answer marks a word the user accepted.
     let request_text = request.text.as_units();
-    let request_length = request_text.len();
-    let mut misspellings = Vec::new();
-    for error in errors {
-        let in_range = error.offset as usize + error.length as usize <= request_length;
-        if !in_range {
-            misspellings.push(*error);
-            continue;
-        }
-        let word = Utf16String::from_units_concatenation([units_slice(
-            request_text,
-            error.offset as usize,
-            error.offset as usize + error.length as usize,
-        )]);
-        if !hooks::is_accepted_spelling_word(main_thread, document, &word) {
-            misspellings.push(*error);
-        }
-    }
+    let misspellings: Vec<SpellingError> = errors
+        .iter()
+        .copied()
+        .filter(|error| {
+            let (start, end) = (error.offset as usize, error.offset as usize + error.length as usize);
+            if end > request_text.len() {
+                return true;
+            }
+            let word = Utf16String::from_units_concatenation([units_slice(request_text, start, end)]);
+            !hooks::is_accepted_spelling_word(main_thread, document, &word)
+        })
+        .collect();
 
     let mut changed = false;
     for piece in &request.pieces {
@@ -1011,7 +966,7 @@ pub(crate) fn did_focus(main_thread: &mut MainThread<'_>, document: NodeRef, nod
         && is_checked_now(main_thread, text)
         && spell_checking_available(services)
     {
-        let offset = start.min(data_length(main_thread, text));
+        let offset = start.min(text.read(main_thread).length());
         send_window_around(main_thread, document, text, offset, RequestKind::Other);
     }
 
@@ -1372,18 +1327,19 @@ pub unsafe extern "C" fn rust_editing_add_spelling_marker_for_testing(text: &Nod
 pub unsafe extern "C" fn rust_editing_spelling_marker_ranges_for_testing(text: &NodeCell) -> usize {
     // SAFETY: Guaranteed by the caller.
     let (_, text) = unsafe { main_thread_and_node(text) };
-    let mut ranges = String::new();
     let document = text.document();
-    if text.has_spelling_markers()
+    let ranges = if text.has_spelling_markers()
         && let Some(spelling) = spelling_of(&document)
         && let Some(entry) = spelling.markers.borrow().entry(text)
     {
-        for marker in &entry.markers {
-            if !ranges.is_empty() {
-                ranges.push(' ');
-            }
-            ranges.push_str(&format!("{}-{}", marker.start, marker.end));
-        }
-    }
+        let ranges: Vec<String> = entry
+            .markers
+            .iter()
+            .map(|marker| format!("{}-{}", marker.start, marker.end))
+            .collect();
+        ranges.join(" ")
+    } else {
+        String::new()
+    };
     Utf16String::from_utf8(&ranges).into_raw()
 }

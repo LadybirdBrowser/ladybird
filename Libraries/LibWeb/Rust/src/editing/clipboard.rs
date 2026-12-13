@@ -26,11 +26,12 @@ use crate::dom::range::{
     RangeCell, RelativeBoundaryPointPosition, position_of_boundary_point, range_boundary_points, range_common_ancestor,
 };
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
+use crate::dom::strings::push_units;
 use crate::dom::xml_serialization::xml_serialization_of_children;
 use crate::editing::algorithms::{
-    BoundaryPoint, child_at_index, create_html_element, has_class, has_local_name, is_br, is_character_data,
-    is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text, is_void_element,
-    resolved_keyword, resolved_value,
+    BoundaryPoint, child_at_index, create_html_element, data_consists_of, has_class, has_local_name, is_br,
+    is_character_data, is_html_element, is_inline_node, is_li, is_list, is_prohibited_paragraph_child, is_text,
+    is_void_element, resolved_keyword, resolved_value,
 };
 use crate::editing::exec_command::is_mutable;
 use crate::editing::formatting::child_count;
@@ -59,16 +60,8 @@ const TAB: u16 = b'\t' as u16;
 const LINE_FEED: u16 = b'\n' as u16;
 const CARRIAGE_RETURN: u16 = b'\r' as u16;
 
-fn units_all(units: Utf16StringUnits<'_>, predicate: impl Fn(u16) -> bool) -> bool {
-    (0..units.len()).all(|index| predicate(units.code_unit_at(index)))
-}
-
 fn length_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
     node.read(main_thread).length()
-}
-
-fn index_of(main_thread: &MainThread<'_>, node: NodeRef) -> usize {
-    node.read(main_thread).index()
 }
 
 /// The serialization of the resolved value `value` of a property, as CSS::StyleValue::to_string() makes it in the
@@ -107,17 +100,14 @@ pub(crate) fn used_user_select_of_node(main_thread: &MainThread<'_>, node: NodeR
 
     let element = if node.is_element() {
         Some(node)
-    } else {
-        if !is_text(node) {
-            return user_select::TEXT;
-        }
+    } else if is_text(node) {
         flat_tree_parent_element(node)
+    } else {
+        return user_select::TEXT;
     };
-
-    match element {
-        Some(element) => used_user_select_for_element(main_thread, element, UsedUserSelect::default()),
-        None => user_select::NONE,
-    }
+    element.map_or(user_select::NONE, |element| {
+        used_user_select_for_element(main_thread, element, UsedUserSelect::default())
+    })
 }
 
 /// The used value of 'user-select' of `element`, where the used value of `inherited.element`, if any, is
@@ -273,7 +263,9 @@ impl Iterator for ChildrenIntersectingRange {
 }
 
 fn child_on_path_to(ancestor: NodeRef, descendant: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(Some(descendant), |node| node.parent()).find(|node| node.parent() == Some(ancestor))
+    descendant
+        .inclusive_ancestors()
+        .find(|node| node.parent() == Some(ancestor))
 }
 
 impl RangeTextSerializer<'_, '_> {
@@ -305,23 +297,17 @@ impl RangeTextSerializer<'_, '_> {
         let child_on_path_to_start = child_on_path_to(node, start_node);
         let child_on_path_to_end = child_on_path_to(node, end_node);
 
-        let mut first_child = node.first_child();
-        if node == start_node {
-            first_child = child_at_index(node, start_offset as usize);
-        } else if child_on_path_to_start.is_some() {
-            first_child = child_on_path_to_start;
-        }
-
-        let mut child_to_stop_at = None;
-        if node == end_node {
-            child_to_stop_at = child_at_index(node, end_offset as usize);
-        } else if let Some(child) = child_on_path_to_end {
-            child_to_stop_at = child.next_sibling();
-        }
-
         ChildrenIntersectingRange {
-            next: first_child,
-            stop_at: child_to_stop_at,
+            next: if node == start_node {
+                child_at_index(node, start_offset as usize)
+            } else {
+                child_on_path_to_start.or_else(|| node.first_child())
+            },
+            stop_at: if node == end_node {
+                child_at_index(node, end_offset as usize)
+            } else {
+                child_on_path_to_end.and_then(|child| child.next_sibling())
+            },
             child_on_path_to_start,
             child_on_path_to_end,
             all_fully_contained: false,
@@ -379,11 +365,8 @@ impl RangeTextSerializer<'_, '_> {
         {
             return true;
         }
-        let mut visible = false;
-        for (child, fully_contained) in self.children_intersecting_range(node, node_is_fully_contained) {
-            visible = visible || self.has_visible_table_content(child, fully_contained);
-        }
-        visible
+        self.children_intersecting_range(node, node_is_fully_contained)
+            .any(|(child, fully_contained)| self.has_visible_table_content(child, fully_contained))
     }
 
     fn append_selected_text(&mut self, layout_text: NodeSlotId, text: NodeRef) {
@@ -482,18 +465,16 @@ impl RangeTextSerializer<'_, '_> {
             return;
         }
 
-        let rendered = if start == 0 && end == length {
+        let mut rendered = if start == 0 && end == length {
             rendered_text_of_text_row(self.host, layout_text)
         } else {
             let (text, offset_mapping) = rendered_text_with_dom_offsets_of_text_row(self.host, layout_text);
-            let mut from = 0;
-            while from < offset_mapping.len() && offset_mapping[from].1 <= start {
-                from += 1;
-            }
-            let mut to = from;
-            while to < offset_mapping.len() && offset_mapping[to].0 < end {
-                to += 1;
-            }
+            let from = offset_mapping.iter().take_while(|offsets| offsets.1 <= start).count();
+            let to = from
+                + offset_mapping[from..]
+                    .iter()
+                    .take_while(|offsets| offsets.0 < end)
+                    .count();
             text[from..to].to_vec()
         };
 
@@ -507,28 +488,10 @@ impl RangeTextSerializer<'_, '_> {
         }
         self.out.pending_space = ends_in_trimmed_space;
         self.out.flush_pending_breaks();
-        if !collapses_spaces {
-            self.out.text.extend_from_slice(&rendered);
-            return;
+        if collapses_spaces {
+            rendered.dedup_by(|unit, previous| *unit == SPACE && *previous == SPACE);
         }
-
-        let mut run_start = 0;
-        let mut index = 1;
-        while index < rendered.len() {
-            if rendered[index] != SPACE || rendered[index - 1] != SPACE {
-                index += 1;
-                continue;
-            }
-            self.out.text.extend_from_slice(&rendered[run_start..index]);
-            while index + 1 < rendered.len() && rendered[index + 1] == SPACE {
-                index += 1;
-            }
-            run_start = index + 1;
-            index += 1;
-        }
-        self.out
-            .text
-            .extend_from_slice(&rendered[run_start.min(rendered.len())..]);
+        self.out.text.extend_from_slice(&rendered);
     }
 
     fn collect(
@@ -629,18 +592,16 @@ impl RangeTextSerializer<'_, '_> {
             // it's rendered, and nothing from text that isn't visible.
             self.append_selected_text(row, node);
         } else if is_br(node) {
-            let has_box = layout_row.is_some_and(|row| self.row_style(row).is_some());
-            let selectable = layout_row.is_some_and(|row| {
-                self.row_style(row)
-                    .is_some_and(|style| style.visibility() == visibility::VISIBLE)
-                    && self.layout_user_select(row, node) != user_select::NONE
-            });
             // A line break that's laid out breaks the copied text even where it's hidden, but one with no box (as for
             // display: none) breaks nothing.
-            let breaks_line = match self.destination {
-                TextDestination::Clipboard => has_box,
-                TextDestination::Selection => selectable,
-            };
+            let breaks_line = layout_row.is_some_and(|row| match self.destination {
+                TextDestination::Clipboard => self.row_style(row).is_some(),
+                TextDestination::Selection => {
+                    self.row_style(row)
+                        .is_some_and(|style| style.visibility() == visibility::VISIBLE)
+                        && self.layout_user_select(row, node) != user_select::NONE
+                }
+            });
             if node_is_fully_contained && breaks_line {
                 self.out.request_explicit_line_break();
             }
@@ -650,16 +611,14 @@ impl RangeTextSerializer<'_, '_> {
                 && let Some(row) = layout_row
                 && self.layout_user_select(row, node) != user_select::NONE
             {
-                let element = node.read(self.main_thread).as_element();
-                let alt = element
+                let mut alt = Vec::new();
+                if let Some(value) = node
+                    .read(self.main_thread)
+                    .as_element()
                     .and_then(|element| attribute(element, "alt"))
-                    .map(|alt| {
-                        let units = alt.units();
-                        (0..units.len())
-                            .map(|index| units.code_unit_at(index))
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
+                {
+                    push_units(&mut alt, value.units());
+                }
                 self.out.append_after_text(&alt);
             }
         } else {
@@ -736,7 +695,7 @@ pub(crate) fn serialize_selection_as_plain_text(main_thread: &mut MainThread<'_>
 // --- Styled markup ---
 
 fn is_ascii_whitespace_text(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    is_text(node) && units_all(node.read(main_thread).data().units(), is_ascii_space)
+    is_text(node) && data_consists_of(main_thread, node, is_ascii_space)
 }
 
 fn is_inter_block_formatting_whitespace(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
@@ -761,20 +720,18 @@ fn is_empty_or_clipped_paragraph(main_thread: &MainThread<'_>, node: NodeRef) ->
 
     // INTEROP: Range cloning can leave empty text nodes or inline ancestors in a clipped list item. Blink treats the
     //          item as an interchange paragraph boundary unless a descendant can produce rendered content.
-    let mut descendant = node.first_child();
-    while let Some(current) = descendant {
-        if is_text(current) && length_of(main_thread, current) != 0 {
-            return false;
-        }
-        if current.is_element() && is_void_element(current) && !is_br(current) {
-            return false;
-        }
-        descendant = current.next_in_subtree(node);
-    }
-    true
+    !node.descendants().any(|current| {
+        (is_text(current) && length_of(main_thread, current) != 0)
+            || (current.is_element() && is_void_element(current) && !is_br(current))
+    })
 }
 
-fn create_interchange_newline(main_thread: &mut MainThread<'_>, document: NodeRef) -> NodeRef {
+fn insert_interchange_newline(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    parent: NodeRef,
+    child: Option<NodeRef>,
+) {
     let line_break = create_html_element(main_thread, document, "br");
     history::set_staging_attribute_value(
         main_thread,
@@ -782,13 +739,12 @@ fn create_interchange_newline(main_thread: &mut MainThread<'_>, document: NodeRe
         &Utf16FlyString::from_utf8("class"),
         Utf16String::from_utf8("Apple-interchange-newline"),
     );
-    line_break
+    history::insert_staging_node_before(main_thread, line_break, parent, child);
 }
 
 fn replace_with_interchange_newline(main_thread: &mut MainThread<'_>, document: NodeRef, node: NodeRef) {
-    let line_break = create_interchange_newline(main_thread, document);
     let parent = node.parent().expect("the node has a parent");
-    history::insert_staging_node_before(main_thread, line_break, parent, Some(node));
+    insert_interchange_newline(main_thread, document, parent, Some(node));
     history::remove_staging_node(main_thread, node);
 }
 
@@ -807,11 +763,11 @@ struct SerializationRange {
 impl SerializationRange {
     /// https://dom.spec.whatwg.org/#concept-range-common-ancestor
     fn common_ancestor(&self) -> NodeRef {
-        let mut container = self.start.0;
-        while !container.is_inclusive_ancestor_of(self.end.0) {
-            container = container.parent().expect("the start and end of a range share a root");
-        }
-        container
+        self.start
+            .0
+            .inclusive_ancestors()
+            .find(|container| container.is_inclusive_ancestor_of(self.end.0))
+            .expect("the start and end of a range share a root")
     }
 
     /// https://dom.spec.whatwg.org/#contained
@@ -838,12 +794,11 @@ fn normalize_content_after_interchange_newline(
     fragment: NodeRef,
 ) {
     with_rooted_nodes(main_thread, |main_thread, fonts| {
-        let mut node = fragment.first_child();
-        while let Some(current) = node {
-            if current.class_id().is_a(NodeClassId::HTMLFontElement) {
-                fonts.push(current);
-            }
-            node = current.next_in_subtree(fragment);
+        for node in fragment
+            .descendants()
+            .filter(|node| node.class_id().is_a(NodeClassId::HTMLFontElement))
+        {
+            fonts.push(node);
         }
         let mut selected_font = None;
         for index in 0..fonts.len() {
@@ -909,14 +864,8 @@ fn normalize_content_after_interchange_newline(
 
 /// Whether a Text descendant of `node` has data, which DOM::Node::descendant_text_content() then is not empty for.
 fn has_descendant_text(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    let mut descendant = node.first_child();
-    while let Some(current) = descendant {
-        if is_text(current) && length_of(main_thread, current) != 0 {
-            return true;
-        }
-        descendant = current.next_in_subtree(node);
-    }
-    false
+    node.descendants()
+        .any(|current| is_text(current) && length_of(main_thread, current) != 0)
 }
 
 #[derive(Clone, Copy, Default)]
@@ -935,8 +884,7 @@ struct StyledMarkupSelection {
 }
 
 fn needs_interchange_newline_after(main_thread: &mut MainThread<'_>, position: &VisiblePosition) -> bool {
-    let next = position.next(main_thread);
-    let Some(next) = next else {
+    let Some(next) = position.next(main_thread) else {
         return false;
     };
     if !position.is_end_of_paragraph(main_thread) || !next.is_start_of_paragraph(main_thread) {
@@ -948,44 +896,31 @@ fn needs_interchange_newline_after(main_thread: &mut MainThread<'_>, position: &
     !is_br(upstream_node) || upstream_node != downstream_node
 }
 
-fn create_serialization_range(
-    source_start: BoundaryPoint,
-    source_end: BoundaryPoint,
-    visible_end: &VisiblePosition,
-) -> SerializationRange {
-    let start = source_start;
-    let mut end = source_end;
-    let rendered_end = visible_end.deep_equivalent();
-    // INTEROP: Blink and WebKit serialize an element boundary through the DOM position which represents the visible
-    //          end of the selection. This includes structurally empty containers reached by the rendered selection,
-    //          even when the raw Range ends at a child offset before them. Keep CharacterData endpoints exact because
-    //          canonicalizing a text offset can cross into an adjacent formatting ancestor at the same visual point.
-    if !is_character_data(end.0) {
-        end = rendered_end;
-    }
-    // INTEROP: A visible selection which reaches the start of an empty paragraph includes the paragraph break.
-    //          Keep its placeholder br inside the traversal range so serializing and reinserting the selection
-    //          recreates an empty paragraph instead of an empty block with no caret position.
-    if rendered_end.1 == 0
-        && is_prohibited_paragraph_child(rendered_end.0)
-        && child_count(rendered_end.0) == 1
-        && rendered_end.0.first_child().is_some_and(is_br)
-    {
-        end = (rendered_end.0, 1);
-    }
-    SerializationRange { start, end }
-}
-
 impl StyledMarkupSelection {
     fn new(main_thread: &mut MainThread<'_>, start: BoundaryPoint, end: BoundaryPoint) -> Self {
         let visible_start = VisiblePosition::create(main_thread, start);
         let visible_end = VisiblePosition::create(main_thread, end);
         let previous_visible_end = visible_end.previous(main_thread);
-        let serialization_range = create_serialization_range(start, end, &visible_end);
+        let rendered_end = visible_end.deep_equivalent();
+        // INTEROP: Blink and WebKit serialize an element boundary through the DOM position which represents the
+        //          visible end of the selection. This includes structurally empty containers reached by the rendered
+        //          selection, even when the raw Range ends at a child offset before them. Keep CharacterData endpoints
+        //          exact because canonicalizing a text offset can cross into an adjacent formatting ancestor at the
+        //          same visual point.
+        let mut serialization_end = if is_character_data(end.0) { end } else { rendered_end };
+        // INTEROP: A visible selection which reaches the start of an empty paragraph includes the paragraph break.
+        //          Keep its placeholder br inside the traversal range so serializing and reinserting the selection
+        //          recreates an empty paragraph instead of an empty block with no caret position.
+        if rendered_end.1 == 0 && is_empty_paragraph(rendered_end.0) {
+            serialization_end = (rendered_end.0, 1);
+        }
         Self {
             visible_start,
             previous_visible_end,
-            serialization_range,
+            serialization_range: SerializationRange {
+                start,
+                end: serialization_end,
+            },
         }
     }
 
@@ -1009,12 +944,6 @@ impl StyledMarkupSelection {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum SelectionCoverage {
-    Partial,
-    Full,
-}
-
 // Builds the structural clipboard fragment by traversing the selected source subtrees. Keeping this distinct from DOM
 // Range cloning gives styled serialization one place to decide which selection-edge ancestors carry structure or
 // presentation and to associate emitted content with its source as those policies are applied.
@@ -1032,7 +961,7 @@ fn should_serialize_node(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
 
     // White space that renders nothing has no box, but it is part of the markup of the element around it like the
     // rest of the element's text. Text that renders nothing is dropped once the fragment is built.
-    if is_text(node) && units_all(node.read(main_thread).data().units(), is_ascii_space) {
+    if is_ascii_whitespace_text(main_thread, node) {
         return node
             .parent()
             .filter(|parent| parent.is_element())
@@ -1049,22 +978,9 @@ impl StyledMarkupAccumulator<'_, '_> {
     fn build(&mut self, main_thread: &mut MainThread<'_>) {
         let common_ancestor = self.range.common_ancestor();
         if is_character_data(common_ancestor) {
-            self.append_selected_node(main_thread, common_ancestor, self.fragment, SelectionCoverage::Partial);
-            return;
-        }
-
-        let mut child = common_ancestor.first_child();
-        while let Some(current) = child {
-            child = current.next_sibling();
-            if !self.participates_in_selection(main_thread, current) {
-                continue;
-            }
-            let coverage = if self.range.contains_node(main_thread, current) {
-                SelectionCoverage::Full
-            } else {
-                SelectionCoverage::Partial
-            };
-            self.append_selected_node(main_thread, current, self.fragment, coverage);
+            self.append_selected_node(main_thread, common_ancestor, self.fragment, false);
+        } else {
+            self.append_selected_children(main_thread, common_ancestor, self.fragment, false);
         }
     }
 
@@ -1079,7 +995,7 @@ impl StyledMarkupAccumulator<'_, '_> {
         main_thread: &mut MainThread<'_>,
         source: NodeRef,
         destination_parent: NodeRef,
-        coverage: SelectionCoverage,
+        fully_selected: bool,
     ) -> bool {
         // INTEROP: Blink and WebKit traverse the rendered tree when producing clipboard markup. Skip an unrendered node
         //          and its entire subtree so display:none content cannot enter the clipboard. A display:contents element
@@ -1107,31 +1023,23 @@ impl StyledMarkupAccumulator<'_, '_> {
                 selected_branch = parent;
             }
             if selected_branch.parent() == Some(end_container)
-                && end_offset as usize == index_of(main_thread, selected_branch) + 1
+                && end_offset as usize == selected_branch.read(main_thread).index() + 1
             {
                 return false;
             }
         }
 
-        let fully_selected = coverage == SelectionCoverage::Full;
         let clone = history::clone_node(main_thread, source);
         append_staging_child(main_thread, destination_parent, clone);
 
         if is_character_data(source) {
             let length = length_of(main_thread, source);
-            let mut start_offset = if source == self.range.start.0 {
-                self.range.start.1 as usize
-            } else {
-                0
-            };
-            let mut end_offset = if source == self.range.end.0 {
-                self.range.end.1 as usize
-            } else {
-                length
-            };
-            if fully_selected {
-                start_offset = 0;
-                end_offset = length;
+            let (mut start_offset, mut end_offset) = (0, length);
+            if !fully_selected && source == self.range.start.0 {
+                start_offset = self.range.start.1 as usize;
+            }
+            if !fully_selected && source == self.range.end.0 {
+                end_offset = self.range.end.1 as usize;
             }
             // NB: As substringData() does, a count past the end of the data takes the rest of it.
             let count = end_offset.checked_sub(start_offset).unwrap_or(usize::MAX);
@@ -1147,21 +1055,7 @@ impl StyledMarkupAccumulator<'_, '_> {
             return emitted_content;
         }
 
-        let mut emitted_content = false;
-        let mut child = source.first_child();
-        while let Some(current) = child {
-            child = current.next_sibling();
-            if !fully_selected && !self.participates_in_selection(main_thread, current) {
-                continue;
-            }
-            let child_coverage = if fully_selected || self.range.contains_node(main_thread, current) {
-                SelectionCoverage::Full
-            } else {
-                SelectionCoverage::Partial
-            };
-            emitted_content |= self.append_selected_node(main_thread, current, clone, child_coverage);
-        }
-
+        let emitted_content = self.append_selected_children(main_thread, source, clone, fully_selected);
         let is_element = source.is_element();
         let is_atomic_content = is_element && is_void_element(source);
         // INTEROP: Blink and WebKit open ancestors while traversing selected nodes, so an inline ancestor reached only
@@ -1175,7 +1069,7 @@ impl StyledMarkupAccumulator<'_, '_> {
             && is_character_data(self.range.end.0)
             && is_element
             && has_local_name(source, &["div"]);
-        if coverage == SelectionCoverage::Partial
+        if !fully_selected
             && is_element
             && !is_atomic_content
             && !emitted_content
@@ -1187,15 +1081,33 @@ impl StyledMarkupAccumulator<'_, '_> {
         emitted_content || is_atomic_content || is_prohibited_paragraph_child(source)
     }
 
+    /// Appends copies of the children of `source` that the selection reaches to `destination_parent`, all of them in
+    /// full where `fully_selected` says so, and answers whether that emitted content.
+    fn append_selected_children(
+        &mut self,
+        main_thread: &mut MainThread<'_>,
+        source: NodeRef,
+        destination_parent: NodeRef,
+        fully_selected: bool,
+    ) -> bool {
+        let mut emitted_content = false;
+        for child in source.children() {
+            if !fully_selected && !self.participates_in_selection(main_thread, child) {
+                continue;
+            }
+            let child_fully_selected = fully_selected || self.range.contains_node(main_thread, child);
+            emitted_content |= self.append_selected_node(main_thread, child, destination_parent, child_fully_selected);
+        }
+        emitted_content
+    }
+
     fn remove_partial_block_transport_wrapper(&self, main_thread: &mut MainThread<'_>) {
         let fragment = self.fragment;
-        let first_child = fragment.first_child();
-        let mut block = first_child.filter(|child| child.is_element());
-        if let Some(first_child) = first_child
-            && is_interchange_newline(first_child)
-        {
-            block = first_child.next_sibling().filter(|sibling| sibling.is_element());
+        let mut block = fragment.first_child();
+        if block.is_some_and(is_interchange_newline) {
+            block = block.and_then(|newline| newline.next_sibling());
         }
+        let block = block.filter(|block| block.is_element());
         let visible_start = VisiblePosition::create(main_thread, self.range.start);
         let visible_end = VisiblePosition::create(main_thread, self.range.end);
         if let Some(block) = block
@@ -1213,13 +1125,16 @@ impl StyledMarkupAccumulator<'_, '_> {
                 return;
             }
 
-            let source_block = core::iter::successors(Some(self.range.end.0), |node| node.parent())
+            let source_block = self
+                .range
+                .end
+                .0
+                .inclusive_ancestors()
                 .find(|&node| node.is_element() && has_local_name(node, &["div"]));
-            let start_text = Some(self.range.start.0).filter(|&node| is_text(node));
+            let start_text = self.range.start.0;
             if let Some(source_block) = source_block
-                && let Some(start_text) = start_text
                 && start_text.next_sibling() == Some(source_block)
-                && units_all(start_text.read(main_thread).data().units(), is_ascii_space)
+                && is_ascii_whitespace_text(main_thread, start_text)
             {
                 // INTEROP: Formatting whitespace before a partially selected block is not serialized, but the range still
                 //          crosses into that block. Keep its transport wrapper so replacement retains the paragraph seam.
@@ -1242,9 +1157,7 @@ impl StyledMarkupAccumulator<'_, '_> {
             return;
         }
 
-        let source_list_item =
-            core::iter::successors(Some(self.range.end.0), |node| node.parent()).find(|&node| is_li(node));
-        let Some(source_list_item) = source_list_item else {
+        let Some(source_list_item) = self.range.end.0.inclusive_ancestors().find(|&node| is_li(node)) else {
             return;
         };
         if source_list_item.is_inclusive_ancestor_of(self.range.start.0)
@@ -1268,30 +1181,28 @@ fn is_interchange_newline(node: NodeRef) -> bool {
 }
 
 fn is_list_transport_sibling(main_thread: &MainThread<'_>, node: NodeRef) -> bool {
-    if is_text(node) {
-        return units_all(node.read(main_thread).data().units(), is_ascii_space);
-    }
-    if is_interchange_newline(node) {
-        return true;
-    }
-    node.is_element() && child_count(node) == 1 && node.first_child().is_some_and(is_br)
+    is_ascii_whitespace_text(main_thread, node)
+        || is_interchange_newline(node)
+        || (node.is_element() && child_count(node) == 1 && node.first_child().is_some_and(is_br))
 }
 
 fn single_list_transport_wrapper(main_thread: &MainThread<'_>, fragment: NodeRef) -> Option<NodeRef> {
     let mut list = None;
-    let mut child = fragment.first_child();
-    while let Some(current) = child {
-        if current.is_element() && (has_local_name(current, &["ul"]) || has_local_name(current, &["ol"])) {
-            if list.is_some() {
+    for child in fragment.children() {
+        if has_local_name(child, &["ul", "ol"]) {
+            if list.replace(child).is_some() {
                 return None;
             }
-            list = Some(current);
-        } else if !is_list_transport_sibling(main_thread, current) {
+        } else if !is_list_transport_sibling(main_thread, child) {
             return None;
         }
-        child = current.next_sibling();
     }
     list
+}
+
+/// The first of `node` and its following siblings that is not a Text node of ASCII whitespace only.
+fn skip_whitespace_text(main_thread: &MainThread<'_>, node: Option<NodeRef>) -> Option<NodeRef> {
+    core::iter::successors(node, |node| node.next_sibling()).find(|&node| !is_ascii_whitespace_text(main_thread, node))
 }
 
 fn annotate_interchange_newlines(
@@ -1308,31 +1219,16 @@ fn annotate_interchange_newlines(
     // INTEROP: A selected empty paragraph before block content is represented at the start of the first content block.
     //          Blink and WebKit descend through its leading formatting wrappers, or into the first item of a list, so
     //          the receiving replacement command preserves the boundary while still recognizing the block fragment.
-    let mut leading_paragraph = fragment.first_child();
+    let leading_paragraph = skip_whitespace_text(main_thread, fragment.first_child());
     let mut placed_leading_marker = false;
-    let mut skipped_fragment_edge_whitespace = skipped_unrendered_text.leading;
-    while let Some(paragraph) = leading_paragraph
-        && is_ascii_whitespace_text(main_thread, paragraph)
-    {
-        skipped_fragment_edge_whitespace = true;
-        leading_paragraph = paragraph.next_sibling();
-    }
+    let skipped_fragment_edge_whitespace =
+        skipped_unrendered_text.leading || leading_paragraph != fragment.first_child();
     if let Some(leading_paragraph) = leading_paragraph
         && is_empty_or_clipped_paragraph(main_thread, leading_paragraph)
     {
-        let mut content = leading_paragraph.next_sibling();
-        while let Some(current) = content
-            && is_ascii_whitespace_text(main_thread, current)
-        {
-            content = current.next_sibling();
-        }
+        let content = skip_whitespace_text(main_thread, leading_paragraph.next_sibling());
         let mut marker_parent = content;
-        let mut following_content = content.and_then(|content| content.next_sibling());
-        while let Some(current) = following_content
-            && is_ascii_whitespace_text(main_thread, current)
-        {
-            following_content = current.next_sibling();
-        }
+        let following_content = skip_whitespace_text(main_thread, content.and_then(|content| content.next_sibling()));
         if skipped_fragment_edge_whitespace && following_content.is_none() {
             // INTEROP: When a range starts in source formatting whitespace and ends inside the first content block,
             //          Blink emits a top-level boundary followed by inline content. Leave that case to the range-edge
@@ -1354,8 +1250,7 @@ fn annotate_interchange_newlines(
             {
                 marker_parent = first_child;
             }
-            let marker = create_interchange_newline(main_thread, document);
-            history::insert_staging_node_before(main_thread, marker, marker_parent, marker_parent.first_child());
+            insert_interchange_newline(main_thread, document, marker_parent, marker_parent.first_child());
             placed_leading_marker = true;
             while fragment.first_child() != content {
                 let first_child = fragment.first_child().expect("the content is a child of the fragment");
@@ -1371,15 +1266,15 @@ fn annotate_interchange_newlines(
         && selection.has_leading_interchange_newline(main_thread)
         && let Some(first_child) = fragment.first_child()
     {
-        let mut inserted_marker = false;
-        if is_text(first_child) {
+        let inserted_marker = if is_text(first_child) {
             replace_with_interchange_newline(main_thread, document, first_child);
-            inserted_marker = true;
+            true
         } else if skipped_unrendered_text.leading {
-            let marker = create_interchange_newline(main_thread, document);
-            history::insert_staging_node_before(main_thread, marker, fragment, Some(first_child));
-            inserted_marker = true;
-        }
+            insert_interchange_newline(main_thread, document, fragment, Some(first_child));
+            true
+        } else {
+            false
+        };
         if inserted_marker {
             if let Some(next) = fragment.first_child().and_then(|first| first.next_sibling())
                 && is_empty_paragraph(next)
@@ -1398,8 +1293,7 @@ fn annotate_interchange_newlines(
         } else if skipped_unrendered_text.trailing {
             // INTEROP: Blink and WebKit append the trailing marker from the rendered selection after traversal. It
             //          must not depend on skipped source indentation surviving as a text node at the fragment edge.
-            let marker = create_interchange_newline(main_thread, document);
-            append_staging_child(main_thread, fragment, marker);
+            insert_interchange_newline(main_thread, document, fragment, None);
         }
     } else if !is_text(range.end.0) && range.end.1 > 0 {
         let source_before_end = child_at_index(range.end.0, range.end.1 as usize - 1);
@@ -1410,20 +1304,16 @@ fn annotate_interchange_newlines(
         {
             replace_with_interchange_newline(main_thread, document, last_child);
         } else if source_before_end.is_some_and(is_empty_paragraph) {
-            let marker = create_interchange_newline(main_thread, document);
-            append_staging_child(main_thread, fragment, marker);
+            insert_interchange_newline(main_thread, document, fragment, None);
         }
     }
 }
 
 fn restore_leading_interchange_newline_ancestry(main_thread: &mut MainThread<'_>, fragment: NodeRef) {
-    let mut leading_node = fragment.first_child();
-    while let Some(node) = leading_node
-        && !is_br(node)
-    {
-        leading_node = node.first_child();
-    }
-    let Some(marker) = leading_node.filter(|&node| has_class(node, "Apple-interchange-newline")) else {
+    let Some(marker) = core::iter::successors(fragment.first_child(), |node| node.first_child())
+        .find(|&node| is_br(node))
+        .filter(|&node| has_class(node, "Apple-interchange-newline"))
+    else {
         return;
     };
 
@@ -1441,17 +1331,11 @@ fn restore_leading_interchange_newline_ancestry(main_thread: &mut MainThread<'_>
 }
 
 fn wrap_cloned_list_items(main_thread: &mut MainThread<'_>, common_ancestor: NodeRef, fragment: NodeRef) {
-    if fragment.first_child().is_none() {
-        return;
-    }
-    let contains_only_list_items = fragment.children().all(is_li);
-    if !contains_only_list_items {
+    if fragment.first_child().is_none() || !fragment.children().all(is_li) {
         return;
     }
 
-    let Some(source_list) =
-        core::iter::successors(Some(common_ancestor), |node| node.parent()).find(|&node| is_list(node))
-    else {
+    let Some(source_list) = common_ancestor.inclusive_ancestors().find(|&node| is_list(node)) else {
         return;
     };
 
@@ -1466,12 +1350,8 @@ fn wrap_cloned_list_items(main_thread: &mut MainThread<'_>, common_ancestor: Nod
 
 fn encode_empty_list_item_boundaries(main_thread: &mut MainThread<'_>, document: NodeRef, fragment: NodeRef) {
     with_rooted_nodes(main_thread, |main_thread, lists| {
-        let mut child = fragment.first_child();
-        while let Some(current) = child {
-            if is_list(current) {
-                lists.push(current);
-            }
-            child = current.next_sibling();
+        for list in fragment.children().filter(|&child| is_list(child)) {
+            lists.push(list);
         }
 
         for index in 0..lists.len() {
@@ -1485,8 +1365,7 @@ fn encode_empty_list_item_boundaries(main_thread: &mut MainThread<'_>, document:
             {
                 // INTEROP: A selected leading list-item boundary is carried inside the following item. Keeping it within
                 //          the list lets replacement distinguish a new rendered paragraph from an empty list item.
-                let marker = create_interchange_newline(main_thread, document);
-                history::insert_staging_node_before(main_thread, marker, following_item, following_item.first_child());
+                insert_interchange_newline(main_thread, document, following_item, following_item.first_child());
                 history::remove_staging_node(main_thread, first_item);
             }
 
@@ -1499,8 +1378,7 @@ fn encode_empty_list_item_boundaries(main_thread: &mut MainThread<'_>, document:
 
             // INTEROP: A selected trailing list-item boundary is serialized after the list. The empty item itself is
             //          transport structure, including when it is the list's only selected child.
-            let marker = create_interchange_newline(main_thread, document);
-            history::insert_staging_node_before(main_thread, marker, fragment, list.next_sibling());
+            insert_interchange_newline(main_thread, document, fragment, list.next_sibling());
             history::remove_staging_node(main_thread, last_item);
         }
     });
@@ -1548,12 +1426,8 @@ fn protect_collapsible_whitespace_for_interchange(
     let preserves_breaks: HashSet<NodeRef> = text_with_preserved_breaks.as_slice().iter().copied().collect();
     let document = fragment.document();
     with_rooted_nodes(main_thread, |main_thread, text_nodes| {
-        let mut node = fragment.first_child();
-        while let Some(current) = node {
-            if is_text(current) {
-                text_nodes.push(current);
-            }
-            node = current.next_in_subtree(fragment);
+        for text in fragment.descendants().filter(|&node| is_text(node)) {
+            text_nodes.push(text);
         }
 
         for index in 0..text_nodes.len() {
@@ -1561,10 +1435,10 @@ fn protect_collapsible_whitespace_for_interchange(
             let Some(parent) = text.parent() else {
                 continue;
             };
-            if preserves_breaks.contains(&text) || is_inter_block_formatting_whitespace(main_thread, text) {
-                continue;
-            }
-            if length_of(main_thread, text) == 0 {
+            if preserves_breaks.contains(&text)
+                || is_inter_block_formatting_whitespace(main_thread, text)
+                || length_of(main_thread, text) == 0
+            {
                 continue;
             }
 
