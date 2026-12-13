@@ -59,6 +59,8 @@
                 println(`onclick: ${onclick === -1 ? "none" : messages.splice(onclick, 1)[0].onclick}`);
                 println(`pageUrl is this page: ${clicked.pageUrl === location.href}, tab: ${tabIsNumber}`);
                 delete clicked.pageUrl;
+                // NB: The IDs of frames are not the same from run to run.
+                if (clicked.frameId !== 0) clicked.frameId = typeof clicked.frameId;
                 println(`onClicked: ${JSON.stringify(clicked)}`);
             };
 

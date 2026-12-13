@@ -105,6 +105,10 @@ struct Item {
 #[derive(Debug, Default)]
 pub struct MenuContext<'a> {
     pub page_url: &'a str,
+    /// The URL of the document in a frame that the menu is for, and the ID of the frame. The menu of the page itself
+    /// has none, and frame ID 0.
+    pub frame_url: Option<&'a str>,
+    pub frame_id: u64,
     pub link_url: Option<&'a str>,
     /// The URL of the image, video or audio.
     pub src_url: Option<&'a str>,
@@ -143,6 +147,9 @@ impl MenuContext<'_> {
         }
         if self.editable {
             contexts |= bit("editable");
+        }
+        if self.frame_url.is_some() {
+            contexts |= bit("frame");
         }
         // NB: As in the other browser, "page" is for a menu that is for nothing more specific.
         if contexts == 0 {
@@ -467,7 +474,8 @@ impl ExtensionMenus {
     /// The items that a context menu for the context shows, each before the items under it, which keep their order.
     fn shown_order(&self, context: &MenuContext) -> Vec<usize> {
         let contexts = context.contexts();
-        let page_url = parse_url(context.page_url);
+        // NB: As in other browsers, the patterns of documents match the document that the menu is for.
+        let document_url = parse_url(context.frame_url.unwrap_or(context.page_url));
         let target_urls: Vec<_> = [context.link_url, context.src_url]
             .into_iter()
             .flatten()
@@ -479,7 +487,7 @@ impl ExtensionMenus {
                 && item
                     .document_patterns
                     .as_ref()
-                    .is_none_or(|patterns| page_url.as_ref().is_some_and(|url| patterns.matches(url)))
+                    .is_none_or(|patterns| document_url.as_ref().is_some_and(|url| patterns.matches(url)))
                 && item
                     .target_patterns
                     .as_ref()
@@ -566,12 +574,14 @@ impl ExtensionMenus {
             info.insert("mediaType".to_owned(), json!(media_type));
         }
         info.insert("editable".to_owned(), json!(context.editable));
-        // NB: The browser does not tell which frame the menu is for, so it is the top one.
-        info.insert("frameId".to_owned(), json!(0));
+        info.insert("frameId".to_owned(), json!(context.frame_id));
         if access.page {
             info.insert("pageUrl".to_owned(), json!(context.page_url));
         }
         if access.documents {
+            if let Some(frame_url) = context.frame_url {
+                info.insert("frameUrl".to_owned(), json!(frame_url));
+            }
             if let Some(link_url) = context.link_url {
                 info.insert("linkUrl".to_owned(), json!(link_url));
             }
@@ -609,6 +619,8 @@ mod tests {
 
     const PAGE: MenuContext = MenuContext {
         page_url: "https://a.example/",
+        frame_url: None,
+        frame_id: 0,
         link_url: None,
         src_url: None,
         media_type: None,
@@ -706,6 +718,36 @@ mod tests {
         let shown = menus.shown_items(&selection);
         assert_eq!(ids(&shown), [json!("sel"), json!("b")]);
         assert_eq!(shown[0]["title"], "Find word");
+    }
+
+    #[test]
+    fn menus_of_frames_match_the_document_of_the_frame() {
+        let mut menus = ExtensionMenus::default();
+        create(&mut menus, json!({ "id": "page", "title": "Page" })).unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "frame", "title": "Frame", "contexts": ["frame"] }),
+        )
+        .unwrap();
+        create(
+            &mut menus,
+            json!({ "id": "b", "title": "B", "contexts": ["all"], "documentUrlPatterns": ["https://b.example/*"] }),
+        )
+        .unwrap();
+        let frame = MenuContext {
+            frame_url: Some("https://b.example/frame"),
+            frame_id: 7,
+            ..PAGE
+        };
+        assert_eq!(ids(&menus.shown_items(&frame)), [json!("frame"), json!("b")]);
+        let info = menus.click(&json!("frame"), &frame, SEES).unwrap();
+        assert_eq!(
+            (info["frameId"].clone(), info["frameUrl"].clone()),
+            (json!(7), json!("https://b.example/frame"))
+        );
+        let info = menus.click(&json!("frame"), &frame, PageAccess::default()).unwrap();
+        assert_eq!(info["frameId"], 7);
+        assert!(!info.contains_key("frameUrl"));
     }
 
     #[test]

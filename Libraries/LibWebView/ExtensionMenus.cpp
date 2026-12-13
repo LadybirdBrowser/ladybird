@@ -39,16 +39,32 @@ static HashMap<u64, ShownMenu>& shown_menus()
     return *menus;
 }
 
-// The page that last asked for a context menu of each view.
-static HashMap<u64, Web::PageId>& requesting_pages()
+// The page that last asked for a context menu of each view, and the document that the menu is for, which that page
+// hosts. The frame is there for a document in a frame.
+struct RequestingDocument {
+    Web::PageId page_id;
+    URL::URL url;
+    Optional<u64> frame_id;
+};
+
+static HashMap<u64, RequestingDocument>& requesting_documents()
 {
-    static NeverDestroyed<HashMap<u64, Web::PageId>> pages;
-    return *pages;
+    static NeverDestroyed<HashMap<u64, RequestingDocument>> documents;
+    return *documents;
 }
 
-void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page)
+void page_will_request_context_menu(ViewImplementation& view, WebContentPage const& page, Web::HTML::CrossProcessId navigable_id)
 {
-    requesting_pages().set(view.view_id(), page.id());
+    // NB: A page names only a document it hosts, so the menu is for one of its own documents, or for none.
+    auto navigable = page.hosted_navigable(navigable_id);
+    if (!navigable.has_value() || !page.hosts_active_document_of(*navigable)) {
+        requesting_documents().remove(view.view_id());
+        return;
+    }
+    Optional<u64> frame_id;
+    if (!navigable->is_top_level_traversable())
+        frame_id = navigable->extension_frame_id();
+    requesting_documents().set(view.view_id(), { .page_id = page.id(), .url = navigable->active_document_url(), .frame_id = frame_id });
 }
 
 // The URLs of the documents of the view's tab that the page hosts.
@@ -117,15 +133,26 @@ static bool shows_extension_items(ViewImplementation const& view)
 Vector<ExtensionMenu> menus_for(ViewImplementation& view, ContextMenuRequest const& request, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     shown_menus().remove(view.view_id());
-    auto requesting_page_id = requesting_pages().take(view.view_id());
+    auto requesting_document = requesting_documents().take(view.view_id());
     if (!shows_extension_items(view))
         return {};
+    Optional<Web::PageId> requesting_page_id;
     JsonObject context;
     context.set("pageUrl"sv, view.url().serialize());
+    if (requesting_document.has_value()) {
+        requesting_page_id = requesting_document->page_id;
+        if (requesting_document->frame_id.has_value()) {
+            context.set("frameUrl"sv, requesting_document->url.serialize());
+            context.set("frameId"sv, *requesting_document->frame_id);
+        }
+    }
     // NB: The link and the media come from a document that the requesting page hosts, and the selected text from one
     //     that the page that answered for it hosts. The Hub knows which pages those are, but not which of their
     //     documents, so a click tells what they hold only to an extension that sees them all.
     JsonArray document_urls;
+    // NB: The frame may be gone by now, but a click still tells its URL, so access to it is part of the check.
+    if (context.has("frameUrl"sv))
+        document_urls.must_append(requesting_document->url.serialize());
     if (auto page = requesting_page_id.has_value() ? WebContentPage::page_with_id(*requesting_page_id) : nullptr; page && view.has_traversable())
         append_document_urls(view, *page, document_urls);
     auto selection_host = selection_page.has_value() ? WebContentPage::page_with_id(*selection_page) : nullptr;
@@ -248,7 +275,7 @@ String click_for_testing(ViewImplementation& view, StringView item_id)
 void view_will_close(ViewImplementation const& view)
 {
     shown_menus().remove(view.view_id());
-    requesting_pages().remove(view.view_id());
+    requesting_documents().remove(view.view_id());
 }
 
 }

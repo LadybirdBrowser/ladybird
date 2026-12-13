@@ -28,6 +28,12 @@ const commands = {
         report(`separator ID: ${typeof browser.menus.create({ type: "separator", contexts: ["selection"] })}`);
         browser.menus.create({ id: "other", title: "Other site", documentUrlPatterns: ["https://other.example/*"] });
         browser.menus.create({ id: "hidden", title: "Hidden", visible: false });
+        browser.menus.create({
+            id: "framed",
+            title: "In a frame",
+            contexts: ["frame"],
+            documentUrlPatterns: ["*://other.localhost/*"],
+        });
         report(
             `duplicate: ${await new Promise(resolve => chrome.contextMenus.create({ id: "page", title: "Again" }, () => resolve(chrome.runtime.lastError?.message)))}`
         );

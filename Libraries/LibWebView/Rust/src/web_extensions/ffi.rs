@@ -1022,13 +1022,16 @@ pub unsafe extern "C" fn web_extensions_extension_storage_area_is_open_to_conten
 const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
 
 /// Reads the JSON of a context menu that the Hub describes: the URL of the page, and if they are there, the URL of the
-/// link, the URL and the type of the media, the selected text, and whether the menu is for an editable field. It also
+/// link, the URL and the type of the media, the selected text, whether the menu is for an editable field, and the URL
+/// and the ID of the frame of the document that the menu is for, if that is not the page. It also
 /// has "documentUrls", the URLs of the documents that the link, the media and the selected text may come from, and
 /// "tabId", the ID of the tab of the menu.
 fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
     let string = |key: &str| json.get(key).and_then(Value::as_str);
     Some(MenuContext {
         page_url: string("pageUrl")?,
+        frame_url: string("frameUrl"),
+        frame_id: json.get("frameId").and_then(Value::as_u64).unwrap_or(0),
         link_url: string("linkUrl"),
         src_url: string("srcUrl"),
         media_type: string("mediaType").filter(|media_type| ["image", "video", "audio"].contains(media_type)),
