@@ -1,0 +1,1038 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The internal shadow tree of input elements: the editor of a text input with its placeholder, the clear button of a
+//! search field, the stepper buttons of a number input, the date and time fields with their picker indicator, the label
+//! of a button, the swatch of a color input, and the track, the thumb and the ticks of a range input. C++ keeps the
+//! shadow trees of image buttons and file inputs, and the event listeners of the buttons.
+//!
+//! The element keeps the parts of these trees in a TextInputParts, which C++ allocates the first time the element makes
+//! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
+//! ImageProviderCore. C++ traces both.
+
+use core::ptr::NonNull;
+
+use crate::css::property_metadata::property_id;
+use crate::dom::element::as_element;
+use crate::dom::element_core::INPUT_TYPE_STATE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_CHECKBOX;
+use crate::dom::element_core::INPUT_TYPE_STATE_COLOR;
+use crate::dom::element_core::INPUT_TYPE_STATE_FILE_UPLOAD;
+use crate::dom::element_core::INPUT_TYPE_STATE_HIDDEN;
+use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_NUMBER;
+use crate::dom::element_core::INPUT_TYPE_STATE_PASSWORD;
+use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_RANGE;
+use crate::dom::element_core::INPUT_TYPE_STATE_RESET_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_SEARCH;
+use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
+use crate::dom::element_core::INPUT_TYPE_STATE_TIME;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
+use crate::dom::hooks;
+use crate::dom::hooks::InputStep;
+use crate::dom::hooks::ShadowHostPseudoElement;
+use crate::dom::node::NodeCell;
+use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
+use crate::dom::node_objects::create_text;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::pre_insert::PreInsertValidity;
+use crate::dom::pre_insert::pre_insert;
+use crate::dom::remove::remove;
+use crate::dom::replace::replace_all_collecting;
+use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::strings::units_equal;
+use crate::dom::strings::units_equal_ascii;
+use crate::html::date_time_fields;
+use crate::html::focus::focused_area;
+use crate::html::form_controls::is_disabled_form_control;
+use crate::html::html_element::remove_attribute;
+use crate::html::html_element::set_attribute_value;
+use crate::html::input;
+use crate::html::input_extras::ensure_input_extras;
+use crate::html::input_extras::input_extras;
+use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
+use crate::html::input_state::INPUT_FACT_MAXLENGTH_APPLIES;
+use crate::html::input_state::INPUT_FACT_PLACEHOLDER_APPLIES;
+use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
+use crate::html::input_state::facts;
+use crate::html::input_state::non_negative_attribute;
+use crate::html::input_state::sanitize_value;
+use crate::html::input_state::type_state;
+use crate::html::input_state::value;
+use crate::html::option;
+use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::has_attribute;
+use crate::html::text_control::SELECTION_DIRECTION_NONE;
+use crate::html::text_control::SelectionSource;
+use crate::html::text_control::relevant_value_length;
+use crate::html::text_control::relevant_value_was_changed;
+use crate::html::text_control::set_text_node;
+use crate::html::text_control::set_text_node_data;
+use crate::html::text_control::set_the_selection_range;
+use crate::html::text_control::text_control_core;
+use crate::html::text_control::text_node;
+use crate::stage::MainThread;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+/// The parts of the shadow tree of a text input, which C++ allocates in HTMLInputElement::TextInputParts.
+#[repr(C)]
+pub struct TextInputParts {
+    pub inner_text_element: NodeMember,
+    pub placeholder_element: NodeMember,
+    pub placeholder_text_node: NodeMember,
+}
+
+/// The parts of the shadow tree of an input of another type than a text input, which C++ allocates at
+/// INPUT_SHADOW_PARTS_OFFSET in the type specific state of HTMLInputElement.
+#[repr(C)]
+pub struct InputShadowParts {
+    pub slider_runnable_track: NodeMember,
+    pub slider_progress_element: NodeMember,
+    pub slider_thumb_container: NodeMember,
+    pub slider_thumb: NodeMember,
+    pub slider_ticks_element: NodeMember,
+    pub color_well_element: NodeMember,
+    pub search_clear_button: NodeMember,
+    pub up_button_element: NodeMember,
+    pub down_button_element: NodeMember,
+}
+
+/// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
+pub const HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET: usize = 240;
+/// Where the type specific state of HTMLInputElement holds its InputShadowParts, right after its ImageProviderCore, as
+/// HTML/HTMLInputElement.cpp asserts.
+pub const INPUT_SHADOW_PARTS_OFFSET: usize = 16;
+
+/// What C++ asks of the shadow tree of an input element, see rust_html_input_shadow_tree_step().
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[expect(dead_code, reason = "C++ constructs the variants")]
+pub enum InputShadowTreeStep {
+    CreateIfNeeded,
+    ComputedPropertiesChanged,
+    EnsureTextNode,
+}
+
+/// The pointer to an allocation of C++ at `offset` in `input`, or none while it is null.
+fn allocation_at(input: NodeRef, offset: usize) -> Option<NonNull<u8>> {
+    assert_eq!(input.class_id(), NodeClassId::HTMLInputElement);
+    // SAFETY: HTMLInputElement holds the pointers to its TextInputParts and its type specific state at these offsets,
+    //         which are null until it allocates them, and then point at them until the element dies.
+    NonNull::new(unsafe {
+        NonNull::from(input.cell())
+            .cast::<u8>()
+            .add(offset)
+            .cast::<*mut u8>()
+            .read()
+    })
+}
+
+fn text_input_parts<'a>(input: NodeRef) -> Option<&'a TextInputParts> {
+    // SAFETY: The parts start their allocation, which lives as long as the element.
+    allocation_at(input, HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET).map(|parts| unsafe { parts.cast().as_ref() })
+}
+
+fn ensure_text_input_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a TextInputParts {
+    if text_input_parts(input).is_none() {
+        hooks::input_step(main_thread, input, InputStep::EnsureTextInputParts, false);
+    }
+    text_input_parts(input).expect("C++ allocated the parts")
+}
+
+fn shadow_parts<'a>(input: NodeRef) -> Option<&'a InputShadowParts> {
+    // SAFETY: The parts live at the offset in the type specific state, which lives as long as the element.
+    allocation_at(
+        input,
+        crate::html::image_provider::HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET,
+    )
+    .map(|state| unsafe { state.add(INPUT_SHADOW_PARTS_OFFSET).cast().as_ref() })
+}
+
+fn ensure_shadow_parts<'a>(main_thread: &mut MainThread<'_>, input: NodeRef) -> &'a InputShadowParts {
+    if shadow_parts(input).is_none() {
+        hooks::input_step(main_thread, input, InputStep::EnsureTypeSpecificState, false);
+    }
+    shadow_parts(input).expect("C++ allocated the type specific state")
+}
+
+fn part(member: &NodeMember) -> Option<NodeRef> {
+    // SAFETY: The input traces the parts of its shadow tree, which keeps them alive.
+    unsafe { NodeRef::from_member(member) }
+}
+
+fn set_part(member: &NodeMember, node: Option<NodeRef>) {
+    member.set(node.map(NodeRef::pointer));
+}
+
+fn has_date_picker(input: NodeRef) -> bool {
+    facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0
+}
+
+fn append(main_thread: &mut MainThread<'_>, parent: NodeRef, child: NodeRef) {
+    let validity = pre_insert(main_thread, child, parent, None, &[child]);
+    debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
+}
+
+fn create_element(main_thread: &mut MainThread<'_>, input: NodeRef, name: CreatedElementName) -> NodeRef {
+    element_factory::create_html_element(main_thread, input.document(), name)
+}
+
+/// A new element named `name`, with the attributes `attributes`.
+fn create_element_with(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    name: CreatedElementName,
+    attributes: &[(&str, &str)],
+) -> NodeRef {
+    let element = create_element(main_thread, input, name);
+    for (name, value) in attributes {
+        set_attribute_value(main_thread, element, name, ak::Utf16String::from_utf8(value));
+    }
+    element
+}
+
+/// A new div element with the style attribute `style`.
+fn styled_div(main_thread: &mut MainThread<'_>, input: NodeRef, style: &str) -> NodeRef {
+    create_element_with(main_thread, input, CreatedElementName::Div, &[("style", style)])
+}
+
+fn associate(main_thread: &mut MainThread<'_>, element: NodeRef, pseudo_element: ShadowHostPseudoElement) {
+    hooks::set_associated_shadow_host_pseudo_element(main_thread, element, pseudo_element);
+}
+
+/// Gives `element` the style attribute `style`, where it has another.
+fn set_style(main_thread: &mut MainThread<'_>, element: NodeRef, style: &str) {
+    if attribute(as_element(main_thread, element), "style")
+        .is_some_and(|current| units_equal_ascii(current.units(), style))
+    {
+        return;
+    }
+    set_attribute_value(main_thread, element, "style", ak::Utf16String::from_utf8(style));
+}
+
+/// An svg element with the style `style` and the view box `view_box`, holding a path that `fill` fills, with the style
+/// `path_style` where given, and that `d` draws, appended to `parent`.
+fn append_icon(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    parent: NodeRef,
+    (style, view_box): (&str, &str),
+    path_style: Option<&str>,
+    (fill, d): (&str, &str),
+) {
+    let icon = create_element_with(
+        main_thread,
+        input,
+        CreatedElementName::Svg,
+        &[
+            ("style", style),
+            ("xmlns", "http://www.w3.org/2000/svg"),
+            ("viewBox", view_box),
+        ],
+    );
+    append(main_thread, parent, icon);
+    let path = create_element_with(main_thread, input, CreatedElementName::SvgPath, &[("fill", fill)]);
+    if let Some(path_style) = path_style {
+        set_attribute_value(main_thread, path, "style", ak::Utf16String::from_utf8(path_style));
+    }
+    set_attribute_value(main_thread, path, "d", ak::Utf16String::from_utf8(d));
+    append(main_thread, icon, path);
+}
+
+const STEPPER_BUTTON_STYLE_WHEN_VISIBLE: &str = "display: flex; flex: 1; align-items: center; justify-content: center; \
+                                                 padding: 0 2px; border: none; background: none; color: GrayText; \
+                                                 line-height: 0; cursor: default;";
+const STEPPER_BUTTON_STYLE_WHEN_HIDDEN: &str = "display: none;";
+const PLACEHOLDER_STYLE_WHEN_VISIBLE: &str = "display: block; width: 100%; min-height: 1lh; overflow: hidden; \
+                                              text-overflow: clip; white-space: nowrap; margin-inline-start: -100%; \
+                                              pointer-events: none; user-select: none;";
+const HIDDEN_TEXT_INPUT_DECORATION_STYLE: &str = "display: none;";
+
+/// Makes the shadow tree of `input` where it has none.
+pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if input.shadow_root().is_some() {
+        return;
+    }
+    match type_state(input) {
+        INPUT_TYPE_STATE_HIDDEN | INPUT_TYPE_STATE_RADIO_BUTTON | INPUT_TYPE_STATE_CHECKBOX => {}
+        INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON => {
+            create_button_input_shadow_tree(main_thread, input);
+        }
+        INPUT_TYPE_STATE_IMAGE_BUTTON | INPUT_TYPE_STATE_FILE_UPLOAD => {
+            hooks::input_step(main_thread, input, InputStep::CreateShadowTree, false);
+        }
+        INPUT_TYPE_STATE_COLOR => create_color_input_shadow_tree(main_thread, input),
+        INPUT_TYPE_STATE_RANGE => create_range_input_shadow_tree(main_thread, input),
+        // FIXME: This could be better factored. Everything except the above types becomes a text input.
+        _ => create_text_input_shadow_tree(main_thread, input),
+    }
+}
+
+/// Has the shadow tree of `input` show its value and its attributes.
+pub(crate) fn update_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    match type_state(input) {
+        INPUT_TYPE_STATE_COLOR => update_color_well_element(main_thread, input),
+        INPUT_TYPE_STATE_FILE_UPLOAD | INPUT_TYPE_STATE_IMAGE_BUTTON => {
+            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+        }
+        INPUT_TYPE_STATE_RANGE => update_slider_shadow_tree_elements(main_thread, input),
+        INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON => {
+            update_button_input_shadow_tree(main_thread, input);
+        }
+        _ => update_text_input_shadow_tree(main_thread, input),
+    }
+}
+
+/// Drops what the shadow tree of `input`, which the type change steps just removed, kept here, and makes the new one
+/// where `should_materialize_shadow_tree` says so.
+pub(crate) fn type_changed(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    old_state: u8,
+    should_materialize_shadow_tree: bool,
+) {
+    if facts(old_state) & INPUT_FACT_HAS_DATE_PICKER != 0 {
+        date_time_fields::forget(input);
+    }
+    if should_materialize_shadow_tree {
+        create_shadow_tree_if_needed(main_thread, input);
+    }
+}
+
+/// Has `input`, whose value a script just set, show it: its text node, its selection and its shadow tree.
+/// `value_changed` says whether the value changed.
+pub(crate) fn show_value_set_by_script(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
+    if !value_changed {
+        return;
+    }
+    // AD-HOC: Changing the value may change which validity pseudo-classes match.
+    hooks::invalidate_style_after_validity_change(main_thread, input);
+
+    let value = text_control_core(&input).value();
+    if !value.is_empty() {
+        ensure_text_node(main_thread, input);
+    }
+    // NB: The decorations that go with the value are updated with the shadow tree below.
+    if let Some(text_node) = text_node(&input) {
+        set_text_node_data(main_thread, text_node, &value);
+    }
+
+    // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
+    relevant_value_was_changed(main_thread, input);
+
+    if facts(type_state(input)) & INPUT_FACT_SELECTION_APPLIES != 0 {
+        // NB: The length truncates to the width of the offsets, as it did in C++.
+        #[expect(clippy::cast_possible_truncation, reason = "the offsets are 32 bits wide")]
+        let length = value.length_in_code_units() as u32;
+        set_the_selection_range(
+            main_thread,
+            input,
+            Some(length),
+            Some(length),
+            SELECTION_DIRECTION_NONE,
+            SelectionSource::ValueChange,
+        );
+    }
+
+    update_shadow_tree(main_thread, input);
+}
+
+/// Has `input`, whose value the reset or clear algorithm just set, show it. `value_changed` says whether the value
+/// changed.
+pub(crate) fn show_reset_value(main_thread: &mut MainThread<'_>, input: NodeRef, value_changed: bool) {
+    let value = text_control_core(&input).value();
+    if !value.is_empty() {
+        ensure_text_node(main_thread, input);
+    }
+    // NB: The decorations that go with the value are updated with the shadow tree below.
+    if let Some(text_node) = text_node(&input) {
+        set_text_node_data(main_thread, text_node, &value);
+    }
+
+    // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
+    if value_changed {
+        relevant_value_was_changed(main_thread, input);
+    }
+
+    update_shadow_tree(main_thread, input);
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder
+fn shows_placeholder(main_thread: &mut MainThread<'_>, input: NodeRef) -> bool {
+    if relevant_value_length(main_thread, input) != 0 {
+        return false;
+    }
+    if facts(type_state(input)) & INPUT_FACT_PLACEHOLDER_APPLIES == 0 {
+        return false;
+    }
+    has_attribute(as_element(main_thread, input), "placeholder")
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder
+fn placeholder(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String {
+    let Some(placeholder) = attribute(as_element(main_thread, input), "placeholder") else {
+        return ak::Utf16String::default();
+    };
+    // The attribute, if specified, must have a value that contains no U+000A LINE FEED (LF) or U+000D CARRIAGE RETURN (CR) characters.
+    let units: Vec<u16> = placeholder
+        .to_utf16_string()
+        .to_utf16()
+        .iter()
+        .copied()
+        .filter(|&unit| unit != u16::from(b'\r') && unit != u16::from(b'\n'))
+        .collect();
+    ak::Utf16String::from_utf16(&units)
+}
+
+/// Shows or hides the decorations of the text input of `input`, which follow its relevant value.
+pub(crate) fn update_text_input_decorations(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // Whether the placeholder shows is decided by the control's value, which no attribute carries,
+    // so `:placeholder-shown` moves with it and the style engine has to be told.
+    hooks::input_step(
+        main_thread,
+        input,
+        InputStep::InvalidateStyleAfterPlaceholderShownChange,
+        false,
+    );
+
+    if let Some(button) = shadow_parts(input).and_then(|parts| part(&parts.search_clear_button)) {
+        if text_control_core(&input).value.units().is_empty() {
+            set_style(main_thread, button, HIDDEN_TEXT_INPUT_DECORATION_STYLE);
+        } else if has_attribute(as_element(main_thread, button), "style") {
+            remove_attribute(main_thread, button, "style");
+        }
+    }
+
+    let Some(placeholder_element) = text_input_parts(input).and_then(|parts| part(&parts.placeholder_element)) else {
+        return;
+    };
+    if shows_placeholder(main_thread, input) {
+        set_style(main_thread, placeholder_element, PLACEHOLDER_STYLE_WHEN_VISIBLE);
+    } else {
+        set_style(main_thread, placeholder_element, HIDDEN_TEXT_INPUT_DECORATION_STYLE);
+    }
+}
+
+fn button_label(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf16String {
+    if let Some(label) = attribute(as_element(main_thread, input), "value") {
+        return label.to_utf16_string();
+    }
+    match type_state(input) {
+        // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type=reset)
+        // If the element has a value attribute, the button's label must be the value of that attribute;
+        // otherwise, it must be an implementation-defined string that means "Reset" or some such.
+        INPUT_TYPE_STATE_RESET_BUTTON => ak::Utf16String::from_ascii(b"Reset"),
+        // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit)
+        // If the element has a value attribute, the button's label must be the value of that attribute;
+        // otherwise, it must be an implementation-defined string that means "Submit" or some such.
+        INPUT_TYPE_STATE_SUBMIT_BUTTON => ak::Utf16String::from_ascii(b"Submit"),
+        // https://html.spec.whatwg.org/multipage/input.html#button-state-(type=button)
+        // If the element has a value attribute, the button's label must be the value of that attribute;
+        // otherwise, it must be the empty string.
+        _ => value(main_thread, input),
+    }
+}
+
+fn update_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if let Some(text_node) = text_node(&input) {
+        let label = button_label(main_thread, input);
+        set_text_node_data(main_thread, text_node, &label);
+        update_text_input_decorations(main_thread, input);
+    }
+}
+
+fn update_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    update_text_input_decorations(main_thread, input);
+    if has_date_picker(input) {
+        date_time_fields::update(main_thread, input);
+    }
+
+    if type_state(input) != INPUT_TYPE_STATE_NUMBER {
+        return;
+    }
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    let (Some(up_button), Some(down_button)) = (part(&parts.up_button_element), part(&parts.down_button_element))
+    else {
+        return;
+    };
+    // The `textfield` appearance is used to hide the stepper buttons.
+    let style = if hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsTextfield, false) {
+        STEPPER_BUTTON_STYLE_WHEN_HIDDEN
+    } else {
+        STEPPER_BUTTON_STYLE_WHEN_VISIBLE
+    };
+    set_style(main_thread, up_button, style);
+    set_style(main_thread, down_button, style);
+}
+
+// https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength
+pub(crate) fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // The maxlength attribute, when it applies, is a form control maxlength attribute.
+    if let Some(text_node) = text_node(&input)
+        && facts(type_state(input)) & INPUT_FACT_MAXLENGTH_APPLIES != 0
+    {
+        let max_length = non_negative_attribute(as_element(main_thread, input), "maxlength");
+        text_node.set_text_max_length(main_thread, u32::try_from(max_length).ok());
+    }
+}
+
+/// Has `input` show its placeholder attribute, which changed.
+pub(crate) fn placeholder_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if let Some(placeholder_text_node) = text_input_parts(input).and_then(|parts| part(&parts.placeholder_text_node)) {
+        let placeholder = placeholder(main_thread, input);
+        set_text_node_data(main_thread, placeholder_text_node, &placeholder);
+        update_text_input_decorations(main_thread, input);
+    } else {
+        create_placeholder_element_if_needed(main_thread, input);
+        if text_input_parts(input).is_some_and(|parts| parts.placeholder_element.get().is_some()) {
+            update_text_input_decorations(main_thread, input);
+        }
+    }
+}
+
+// OPTIMIZATION: An input that generates no box needs no shadow tree, which is rendering state only. So the tree is made
+//               as the style update installs a style of the input that is not display:none and not in a display:none
+//               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
+//               An input that is display:none, such as the hidden edit field of a list row, never makes one.
+pub(crate) fn ensure_text_node(main_thread: &mut MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
+    if let Some(text_node) = text_node(&input) {
+        return Some(text_node);
+    }
+    let inner_text = text_input_parts(input).and_then(|parts| part(&parts.inner_text_element))?;
+    // NB: An input without the node has an empty value, or a value that the steps that called this are about to show.
+    let text = create_text(main_thread, input.document(), text_control_core(&input).value());
+    set_text_node(input, Some(text));
+    if type_state(input) == INPUT_TYPE_STATE_PASSWORD {
+        text.set_is_password_input_text(true);
+    }
+    handle_maxlength_attribute(main_thread, input);
+    append(main_thread, inner_text, text);
+    Some(text)
+}
+
+fn create_button_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let text_container = create_element_with(
+        main_thread,
+        input,
+        CreatedElementName::Span,
+        &[("style", "display: inline-block; pointer-events: none;")],
+    );
+    let label = button_label(main_thread, input);
+    let text = create_text(main_thread, input.document(), label);
+    set_text_node(input, Some(text));
+    append(main_thread, text_container, text);
+    append(main_thread, shadow_root, text_container);
+}
+
+fn create_text_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+    let parts = ensure_text_input_parts(main_thread, input);
+    let type_state = type_state(input);
+    let has_date_picker = has_date_picker(input);
+
+    let element = styled_div(
+        main_thread,
+        input,
+        "display: flex; height: 100%; align-items: center; white-space: pre; border: none; flex: 1; min-width: 0;",
+    );
+    append(main_thread, shadow_root, element);
+
+    let mut text_container = element;
+    if type_state == INPUT_TYPE_STATE_NUMBER || has_date_picker {
+        text_container = styled_div(
+            main_thread,
+            input,
+            "display: flex; align-items: center; flex: 1; min-width: 0;",
+        );
+        append(main_thread, element, text_container);
+    }
+
+    if has_date_picker {
+        // NB: Date and time inputs are edited one field at a time, so they have no editable text.
+        set_part(&parts.inner_text_element, None);
+        set_text_node(input, None);
+        let container = styled_div(
+            main_thread,
+            input,
+            "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;",
+        );
+        append(main_thread, text_container, container);
+        hooks::input_step_with(
+            main_thread,
+            input,
+            InputStep::ListenForDateTimeFieldsMousedown,
+            false,
+            container,
+        );
+        date_time_fields::create_in(main_thread, input, container);
+    }
+
+    // https://drafts.csswg.org/css-ui-4/#input-rules
+    if !has_date_picker {
+        let inner_text = styled_div(
+            main_thread,
+            input,
+            "width: 100%; min-height: 1lh; overflow: auto; scrollbar-width: none; text-overflow: clip; \
+                 white-space: pre;",
+        );
+        set_part(&parts.inner_text_element, Some(inner_text));
+        append(main_thread, text_container, inner_text);
+
+        // OPTIMIZATION: An input with no value shows no text, so it makes the text node only once it has a value to
+        //               show or is focused, where the caret is painted in the node. Until then the box of the element
+        //               above has the baselines of the empty line the node would make.
+        set_text_node(input, None);
+        if !text_control_core(&input).value.units().is_empty() || focused_area(input.document()) == Some(input) {
+            ensure_text_node(main_thread, input);
+        }
+    }
+
+    set_part(&parts.placeholder_element, None);
+    set_part(&parts.placeholder_text_node, None);
+    create_placeholder_element_if_needed(main_thread, input);
+
+    if type_state == INPUT_TYPE_STATE_SEARCH {
+        let shadow_parts = ensure_shadow_parts(main_thread, input);
+        let button = create_element_with(
+            main_thread,
+            input,
+            CreatedElementName::Button,
+            &[("type", "button"), ("aria-label", "Clear search")],
+        );
+        set_part(&shadow_parts.search_clear_button, Some(button));
+        append(main_thread, element, button);
+
+        // A filled circle with an X cut out of its center.
+        append_icon(
+            main_thread,
+            input,
+            button,
+            ("display: block; width: 100%; height: 100%;", "0 0 16 16"),
+            Some("fill-rule: evenodd;"),
+            (
+                "currentColor",
+                "M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0ZM4.5 5.7 5.7 4.5 8 6.8 10.3 4.5 11.5 5.7 9.2 8 11.5 10.3 10.3 11.5 8 \
+                 9.2 5.7 11.5 4.5 10.3 6.8 8Z",
+            ),
+        );
+        associate(main_thread, button, ShadowHostPseudoElement::WebkitSearchCancelButton);
+    }
+    if type_state == INPUT_TYPE_STATE_NUMBER {
+        // NB: The buttons start out with the style they have when shown, so that the style application that follows
+        //     only rewrites their declarations when appearance hides them.
+
+        let stepper_container = styled_div(
+            main_thread,
+            input,
+            "display: flex; flex-direction: column; align-self: stretch;",
+        );
+        append(main_thread, element, stepper_container);
+
+        let shadow_parts = ensure_shadow_parts(main_thread, input);
+        for (member, down, d) in [
+            (
+                &shadow_parts.up_button_element,
+                false,
+                "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z",
+            ),
+            (
+                &shadow_parts.down_button_element,
+                true,
+                "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z",
+            ),
+        ] {
+            let button = create_element_with(
+                main_thread,
+                input,
+                CreatedElementName::Button,
+                &[("style", STEPPER_BUTTON_STYLE_WHEN_VISIBLE)],
+            );
+            set_part(member, Some(button));
+            append_icon(
+                main_thread,
+                input,
+                button,
+                ("width: 0.7em; height: 0.5em;", "5 7 14 10"),
+                None,
+                ("currentColor", d),
+            );
+            append(main_thread, stepper_container, button);
+            hooks::input_step_with(
+                main_thread,
+                input,
+                InputStep::ListenForStepperButtonEvents,
+                down,
+                button,
+            );
+        }
+    }
+
+    if has_date_picker {
+        // NB: The picker indicator opens the picker, as the field itself is for typing a value.
+        let picker_indicator = styled_div(
+            main_thread,
+            input,
+            "display: flex; align-items: center; padding-inline-start: 4px; opacity: 0.7; cursor: default;",
+        );
+        append(main_thread, element, picker_indicator);
+        let d = if type_state == INPUT_TYPE_STATE_TIME {
+            "M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 1,1 20,12A8,8 0 0,1 12,20M12.5,7H11V13L16.2,16.2L17,\
+             14.9L12.5,12.2V7Z"
+        } else {
+            "M19,4H18V2H16V4H8V2H6V4H5A2,2 0 0,0 3,6V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V6A2,2 0 0,0 19,4M19,20H5V10H19V\
+             20M19,8H5V6H19V8M7,12H12V17H7V12Z"
+        };
+        append_icon(
+            main_thread,
+            input,
+            picker_indicator,
+            ("width: 1em; height: 1em;", "0 0 24 24"),
+            None,
+            ("currentColor", d),
+        );
+        hooks::input_step_with(
+            main_thread,
+            input,
+            InputStep::ListenForPickerIndicatorClick,
+            false,
+            picker_indicator,
+        );
+    }
+
+    update_text_input_shadow_tree(main_thread, input);
+}
+
+// OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
+//               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
+fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let Some(parts) = text_input_parts(input) else {
+        return;
+    };
+    if parts.placeholder_element.get().is_some() || !has_attribute(as_element(main_thread, input), "placeholder") {
+        return;
+    }
+
+    // NB: The placeholder comes right after the editable text, or after the date and time fields for the types that
+    //     have them.
+    let preceding_node = if has_date_picker(input) {
+        date_time_fields::container(input)
+    } else {
+        part(&parts.inner_text_element)
+    };
+
+    // NB: A type change drops the shadow tree but not the pointers to its parts, so a part that is not in the shadow
+    //     tree of the element belongs to a shadow tree that is gone.
+    let Some(preceding_node) = preceding_node else {
+        return;
+    };
+    if Some(preceding_node.root()) != input.shadow_root() {
+        return;
+    }
+
+    let placeholder_element = create_element(main_thread, input, CreatedElementName::Div);
+    set_part(&parts.placeholder_element, Some(placeholder_element));
+    let parent = preceding_node.parent().expect("a part of the shadow tree has a parent");
+    let validity = pre_insert(
+        main_thread,
+        placeholder_element,
+        parent,
+        preceding_node.next_sibling(),
+        &[placeholder_element],
+    );
+    debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
+    associate(main_thread, placeholder_element, ShadowHostPseudoElement::Placeholder);
+
+    let placeholder = placeholder(main_thread, input);
+    let placeholder_text_node = create_text(main_thread, input.document(), placeholder);
+    set_part(&parts.placeholder_text_node, Some(placeholder_text_node));
+    append(main_thread, placeholder_element, placeholder_text_node);
+}
+
+fn create_color_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+
+    let color = sanitize_value(main_thread, input, text_control_core(&input).value());
+
+    // NB: The default stylesheet styles the wrapper and the swatch through their pseudo-elements, so that author styles
+    //     can override it.
+    let swatch_wrapper = create_element(main_thread, input, CreatedElementName::Div);
+    append(main_thread, shadow_root, swatch_wrapper);
+    associate(
+        main_thread,
+        swatch_wrapper,
+        ShadowHostPseudoElement::WebkitColorSwatchWrapper,
+    );
+
+    let parts = ensure_shadow_parts(main_thread, input);
+    let color_well = create_element(main_thread, input, CreatedElementName::Div);
+    set_part(&parts.color_well_element, Some(color_well));
+    hooks::set_inline_style_property(main_thread, color_well, property_id::BACKGROUND_COLOR, Some(&color));
+    append(main_thread, swatch_wrapper, color_well);
+    associate(main_thread, color_well, ShadowHostPseudoElement::ColorSwatch);
+}
+
+fn update_color_well_element(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if let Some(color_well) = shadow_parts(input).and_then(|parts| part(&parts.color_well_element)) {
+        let value = text_control_core(&input).value();
+        hooks::set_inline_style_property(main_thread, color_well, property_id::BACKGROUND_COLOR, Some(&value));
+    }
+}
+
+const SLIDER_THUMB_CONTAINER_STYLE: &str =
+    "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;";
+
+fn create_range_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+
+    // NB: Center the track inside an internal flex container so author styles on
+    //     the input's display property do not affect its alignment.
+    let slider_container = styled_div(
+        main_thread,
+        input,
+        "display: flex; align-items: center; width: 100%; height: 100%;",
+    );
+    append(main_thread, shadow_root, slider_container);
+
+    let parts = ensure_shadow_parts(main_thread, input);
+    let track = create_element(main_thread, input, CreatedElementName::Div);
+    set_part(&parts.slider_runnable_track, Some(track));
+    append(main_thread, slider_container, track);
+    associate(main_thread, track, ShadowHostPseudoElement::SliderTrack);
+
+    let progress = create_element(main_thread, input, CreatedElementName::Div);
+    set_part(&parts.slider_progress_element, Some(progress));
+    append(main_thread, track, progress);
+    associate(main_thread, progress, ShadowHostPseudoElement::SliderFill);
+
+    // Keep the thumb's positioning grid inside the track so pages can style the track's display.
+    let thumb_container = styled_div(main_thread, input, SLIDER_THUMB_CONTAINER_STYLE);
+    set_part(&parts.slider_thumb_container, Some(thumb_container));
+    append(main_thread, track, thumb_container);
+
+    let thumb = create_element(main_thread, input, CreatedElementName::Div);
+    set_part(&parts.slider_thumb, Some(thumb));
+    append(main_thread, thumb_container, thumb);
+    associate(main_thread, thumb, ShadowHostPseudoElement::SliderThumb);
+
+    set_part(&parts.slider_ticks_element, None);
+    if let Some(extras) = input_extras(input) {
+        extras.slider_tick_positions.borrow_mut().clear();
+    }
+    update_slider_shadow_tree_elements(main_thread, input);
+}
+
+/// The width of the thumb of a range input in the UA style sheet.
+const THUMB_WIDTH: f64 = 16.0;
+
+fn update_slider_shadow_tree_elements(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let type_state = type_state(input);
+    let sanitized_value = sanitize_value(main_thread, input, text_control_core(&input).value());
+    let value = input::convert_string_to_number(type_state, &sanitized_value.to_utf16()).unwrap_or(0.0);
+    let minimum = input::minimum(main_thread, input).expect("a range input has a minimum");
+    let maximum = input::maximum(main_thread, input).expect("a range input has a maximum");
+    let position = if maximum > minimum {
+        (value - minimum) / (maximum - minimum) * 100.0
+    } else {
+        0.0
+    };
+
+    // NB: The thumb travels between the ends of the track without overhanging them, and the fill reaches its center.
+    //     The fill assumes the 16px thumb width from the UA style sheet.
+    let thumb_offset = THUMB_WIDTH * position / 100.0;
+
+    let parts = shadow_parts(input);
+    let track = parts.and_then(|parts| part(&parts.slider_runnable_track));
+    if track.is_some()
+        && let Some(thumb_container) = parts.and_then(|parts| part(&parts.slider_thumb_container))
+    {
+        // The thumb occupies the middle column. The two outer columns share its travel along the inline axis.
+        let style = format!(
+            "{SLIDER_THUMB_CONTAINER_STYLE} grid-template-columns: minmax(0, {position}fr) auto minmax(0, {}fr);",
+            100.0 - position
+        );
+        set_style(main_thread, thumb_container, &style);
+    }
+
+    // NB: Only the native slider rounds its track and shows how far the value is along it; a slider with
+    //     `appearance: none` leaves both for the author to style. Writing the thumb container's style can update
+    //     style, which can change the appearance, so it is read after that write.
+    let is_native = !hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsNone, false);
+
+    if let Some(track) = track {
+        // NB: A slider with `appearance: none` draws no band for its track, and its track wraps the thumb, so that a
+        //     thumb of any size sits in the middle of the slider. An author who sizes the track positions the thumb
+        //     on it themselves.
+        let style = if is_native {
+            "border-radius: 2px; align-items: center;"
+        } else {
+            "border-radius: 0; align-items: start; block-size: auto; background-color: transparent;"
+        };
+        set_style(main_thread, track, style);
+    }
+
+    if let Some(progress) = parts.and_then(|parts| part(&parts.slider_progress_element)) {
+        let fill_color = if !is_native {
+            "transparent"
+        } else if is_disabled_form_control(main_thread, input) {
+            "GrayText"
+        } else {
+            "AccentColor"
+        };
+        let style = format!(
+            "inline-size: calc({position}% + {}px); background-color: {fill_color};",
+            THUMB_WIDTH / 2.0 - thumb_offset
+        );
+        set_style(main_thread, progress, &style);
+    }
+
+    update_slider_ticks(main_thread, input);
+}
+
+/// The element that the list attribute of `input` names, where it is a datalist element.
+/// https://html.spec.whatwg.org/multipage/input.html#concept-input-list
+fn suggestions_source_element(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
+    // The suggestions source element is the first element in the tree in tree order to have an ID equal to the value of the list attribute,
+    // if that element is a datalist element. If there is no list attribute, or if there is no element with that ID,
+    // or if the first element with that ID is not a datalist element, then there is no suggestions source element.
+    let list = attribute(as_element(main_thread, input), "list")?;
+    let root = input.root();
+    let mut current = Some(root);
+    while let Some(node) = current {
+        if let Some(core) = node.element_core()
+            && core.id().is_some_and(|id| units_equal(id.units(), list.units()))
+        {
+            return (node.class_id() == NodeClassId::HTMLDataListElement).then_some(node);
+        }
+        current = node.next_in_subtree(root);
+    }
+    None
+}
+
+// NB: A native slider marks the values its suggestions source element suggests with ticks below its track, at the
+//     positions the center of its thumb takes for them.
+fn update_slider_ticks(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    let Some(track) = part(&parts.slider_runnable_track) else {
+        return;
+    };
+
+    let mut positions = Vec::new();
+    let is_native = !hooks::input_step(main_thread, input, InputStep::ComputedAppearanceIsNone, false);
+    if is_native
+        && has_attribute(as_element(main_thread, input), "list")
+        && let Some(data_list) = suggestions_source_element(main_thread, input)
+    {
+        let type_state = type_state(input);
+        let minimum = input::minimum(main_thread, input).expect("a range input has a minimum");
+        let maximum = input::maximum(main_thread, input).expect("a range input has a maximum");
+        let mut current = data_list.next_in_subtree(data_list);
+        while let Some(node) = current {
+            current = node.next_in_subtree(data_list);
+            if node.class_id() != NodeClassId::HTMLOptionElement || option::is_disabled(main_thread, node) {
+                continue;
+            }
+            let value = input::convert_string_to_number(type_state, &option::value(main_thread, node).to_utf16());
+            if let Some(value) = value
+                && value >= minimum
+                && value <= maximum
+                && maximum > minimum
+            {
+                positions.push((value - minimum) / (maximum - minimum) * 100.0);
+            }
+        }
+    }
+
+    let unchanged = match input_extras(input) {
+        Some(extras) => *extras.slider_tick_positions.borrow() == positions,
+        None => positions.is_empty(),
+    };
+    if unchanged {
+        return;
+    }
+    let tick_positions = &ensure_input_extras(main_thread, input).slider_tick_positions;
+    *tick_positions.borrow_mut() = positions.clone();
+
+    if positions.is_empty() {
+        if let Some(ticks) = part(&parts.slider_ticks_element) {
+            remove(main_thread, ticks, false);
+        }
+        set_part(&parts.slider_ticks_element, None);
+        return;
+    }
+    let ticks = match part(&parts.slider_ticks_element) {
+        Some(ticks) => ticks,
+        None => {
+            let ticks = styled_div(
+                main_thread,
+                input,
+                "position: absolute; inset-inline: 0; inset-block-start: calc(100% + 2px); block-size: 4px; \
+                     pointer-events: none;",
+            );
+            set_part(&parts.slider_ticks_element, Some(ticks));
+            // NB: The ticks go before the thumb in tree order, so the thumb paints over them.
+            let validity = pre_insert(main_thread, ticks, track, part(&parts.slider_thumb_container), &[ticks]);
+            debug_assert!(validity == PreInsertValidity::Valid, "the shadow tree takes the node");
+            ticks
+        }
+    };
+
+    with_rooted_nodes(main_thread, |main_thread, list| {
+        replace_all_collecting(main_thread, None, ticks, list);
+    });
+    for position in positions {
+        let style = format!(
+            "position: absolute; inset-inline-start: calc({position}% + {}px); inline-size: 1px; block-size: 100%; \
+             background-color: color-mix(in srgb, CanvasText 40%, transparent);",
+            THUMB_WIDTH / 2.0 - THUMB_WIDTH * position / 100.0 - 0.5
+        );
+        let tick = styled_div(main_thread, input, &style);
+        append(main_thread, ticks, tick);
+    }
+}
+
+/// Has `input` show the suggestions of its suggestions source element, which changed.
+pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    if type_state(input) == INPUT_TYPE_STATE_RANGE {
+        update_slider_ticks(main_thread, input);
+    }
+}
+
+/// Runs `step` for the shadow tree of `input`, for C++. `needs_shadow_tree` says, for ComputedPropertiesChanged, whether
+/// the style the element installed needs its shadow tree. Answers, for EnsureTextNode, whether the element has a text
+/// node.
+///
+/// # Safety
+///
+/// The element must be a live input element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
+    input: &NodeCell,
+    step: InputShadowTreeStep,
+    needs_shadow_tree: bool,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
+    match step {
+        InputShadowTreeStep::CreateIfNeeded => create_shadow_tree_if_needed(&mut main_thread, input),
+        InputShadowTreeStep::ComputedPropertiesChanged => {
+            if needs_shadow_tree {
+                create_shadow_tree_if_needed(&mut main_thread, input);
+            }
+            update_shadow_tree(&mut main_thread, input);
+        }
+        InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
+    }
+    false
+}

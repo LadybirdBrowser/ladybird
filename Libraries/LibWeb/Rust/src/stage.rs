@@ -258,6 +258,7 @@ ffi_entry!(crate::html::text_control::MainThreadFfiEntry);
 ffi_entry!(crate::html::the_end::MainThreadFfiEntry);
 ffi_entry!(crate::html::text_control_editing::MainThreadFfiEntry);
 ffi_entry!(crate::html::date_time_fields::MainThreadFfiEntry);
+ffi_entry!(crate::html::input_shadow_tree::MainThreadFfiEntry);
 ffi_entry!(crate::html::radio_button_group::MainThreadFfiEntry);
 ffi_entry!(crate::html::html_element::MainThreadFfiEntry);
 ffi_entry!(crate::html::drag_and_drop::MainThreadFfiEntry);

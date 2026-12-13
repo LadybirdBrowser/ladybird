@@ -39,6 +39,7 @@ use crate::html::input::convert_number_to_string;
 use crate::html::input::maximum;
 use crate::html::input::minimum;
 use crate::html::input::step_up_or_down;
+use crate::html::input_shadow_tree;
 use crate::html::input_state;
 use crate::html::input_state::type_state;
 use crate::html::text_control::INPUT_HAS_UNCOMMITTED_CHANGES;
@@ -405,7 +406,7 @@ fn did_pick_color(main_thread: &mut MainThread<'_>, input: NodeRef, picked_value
     drop(text_control_core(&input).replace_value(value));
 
     // NB: The color well shows the value.
-    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+    input_shadow_tree::update_shadow_tree(main_thread, input);
 
     // the user agent must queue an element task on the user interaction task source
     user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
@@ -440,7 +441,7 @@ fn did_dismiss_color_picker(main_thread: &mut MainThread<'_>, input: NodeRef, va
         return;
     }
     drop(core.replace_value(restored_value));
-    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+    input_shadow_tree::update_shadow_tree(main_thread, input);
     user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
 }
 

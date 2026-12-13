@@ -43,6 +43,7 @@ use crate::html::input;
 use crate::html::input::InputException;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
+use crate::html::input_shadow_tree;
 use crate::html::microsyntaxes::parse_floating_point_number;
 use crate::html::microsyntaxes::parse_non_negative_integer_units;
 use crate::html::presentational_hints::attribute;
@@ -382,7 +383,7 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
     // NB: An input makes the text node of its editor only once it has text to show. The node holds the raw text, which
     //     sanitization below may change, so it is made before that text is written.
     if text_node(&input).is_none() && !value.is_empty() {
-        hooks::input_step(main_thread, input, InputStep::EnsureTextNode, false);
+        input_shadow_tree::ensure_text_node(main_thread, input);
     }
     if let Some(text_node) = text_node(&input) {
         set_text_node_data(main_thread, text_node, &value);
@@ -411,7 +412,7 @@ pub(crate) fn set_relevant_value(main_thread: &mut MainThread<'_>, input: NodeRe
         hooks::invalidate_style_after_validity_change(main_thread, input);
     }
 
-    hooks::input_step(main_thread, input, InputStep::UpdateTextInputDecorations, false);
+    input_shadow_tree::update_text_input_decorations(main_thread, input);
 }
 
 /// Sets the value of `input` to `value`, as the setter of its value IDL attribute does.
@@ -442,18 +443,18 @@ pub(crate) fn set_value(
         // 5. If the element's value (after applying the value sanitization algorithm) is different from oldValue, and
         //    the element has a text entry cursor position, move the text entry cursor position to the end of the text
         //    control, unselecting any selected text and resetting the selection direction to "none".
-        // NB: C++ moves the cursor as it shows the new value.
+        // NB: The cursor moves as the new value shows, see html/input_shadow_tree.rs.
         let changed = core.value() != old_value;
         drop(old_value);
         if !changed && date_time_fields::has_fields(input) {
             // NB: Setting the value replaces what the user typed into the date and time fields, even when the value
             //     stays the same, as it does for fields that do not yet make a value.
             date_time_fields::forget_shown_value(input);
-            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            input_shadow_tree::update_shadow_tree(main_thread, input);
             hooks::invalidate_style_after_validity_change(main_thread, input);
             return Ok(());
         }
-        hooks::input_step(main_thread, input, InputStep::ShowValueSetByScript, changed);
+        input_shadow_tree::show_value_set_by_script(main_thread, input, changed);
         return Ok(());
     }
 
@@ -602,7 +603,7 @@ fn reset_algorithm_of(main_thread: &mut MainThread<'_>, input: NodeRef, reset_in
     if !without_user_interface {
         // NB: Resetting the value also forgets what the user typed into the date and time fields.
         date_time_fields::forget_shown_value(input);
-        hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+        input_shadow_tree::show_reset_value(main_thread, input, changed);
     } else if changed {
         relevant_value_was_changed(main_thread, input);
     }
@@ -646,7 +647,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, input: NodeRef) 
     let changed = core.value() != old_value;
     // NB: Clearing the value also forgets what the user typed into the date and time fields.
     date_time_fields::forget_shown_value(input);
-    hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    input_shadow_tree::show_reset_value(main_thread, input, changed);
 }
 
 /// The cloning steps of an input element.
@@ -816,19 +817,4 @@ pub unsafe extern "C" fn rust_html_input_set_value(input: &NodeCell, value: usiz
     // SAFETY: The caller passes one reference to the string.
     let value = unsafe { ak::Utf16String::from_raw_owned(value) };
     set_value(&mut main_thread, input, value).is_ok()
-}
-
-/// The result of invoking the value sanitization algorithm of `input`, an input element, on the string whose raw
-/// reference `value` passes in, which passes to the caller as a raw reference, for C++.
-///
-/// # Safety
-///
-/// The element must be live, `value` must be a raw reference to a string, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_value_sanitization_algorithm(input: &NodeCell, value: usize) -> usize {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    // SAFETY: The caller passes one reference to the string.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    sanitize_value(&mut main_thread, input, value).into_raw()
 }

@@ -737,12 +737,16 @@ pub struct ElementStepHooks {
     pub is_fully_active: unsafe extern "C" fn(document: RawNodeRef) -> bool,
     /// See [`is_search_cancel_button`].
     pub is_search_cancel_button: unsafe extern "C" fn(button: RawNodeRef) -> bool,
+    /// See [`set_associated_shadow_host_pseudo_element`].
+    pub set_associated_shadow_host_pseudo_element:
+        unsafe extern "C" fn(element: RawNodeRef, pseudo_element: ShadowHostPseudoElement),
     /// See [`constraint_flags`].
     pub constraint_flags: unsafe extern "C" fn(element: RawNodeRef, wanted: u16) -> u16,
     /// See [`input_step`].
-    pub input_step: unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool) -> bool,
+    pub input_step:
+        unsafe extern "C" fn(input: RawNodeRef, step: InputStep, flag: bool, other: RawNullableNodeRef) -> bool,
     /// See [`input_type_changed`].
-    pub input_type_changed: unsafe extern "C" fn(input: RawNodeRef, new_state: u8),
+    pub input_type_changed: unsafe extern "C" fn(input: RawNodeRef, new_state: u8) -> bool,
     /// See [`format_date_time_parts`].
     pub format_date_time_parts: unsafe extern "C" fn(
         pattern: u8,
@@ -1206,6 +1210,38 @@ pub(crate) fn is_search_cancel_button(main_thread: &mut MainThread<'_>, button: 
     unsafe { (hooks(main_thread).element_steps.is_search_cancel_button)(button) }
 }
 
+/// A pseudo-element of a shadow host that an element of its internal shadow tree can be, see
+/// [`set_associated_shadow_host_pseudo_element`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShadowHostPseudoElement {
+    Placeholder,
+    WebkitSearchCancelButton,
+    WebkitColorSwatchWrapper,
+    ColorSwatch,
+    SliderTrack,
+    SliderFill,
+    SliderThumb,
+}
+
+/// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
+/// host.
+///
+/// Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn set_associated_shadow_host_pseudo_element(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    pseudo_element: ShadowHostPseudoElement,
+) {
+    // SAFETY: The callback is called on the main thread with a live element.
+    unsafe {
+        (hooks(main_thread)
+            .element_steps
+            .set_associated_shadow_host_pseudo_element)(element, pseudo_element)
+    }
+}
+
 /// Which of the VALIDITY_* bits of html/constraint_validation.rs in `wanted` `element`, an input element, is suffering
 /// from, among being missing in the Radio Button and File Upload states, a type mismatch, a pattern mismatch and bad
 /// input, which C++ works out.
@@ -1237,23 +1273,31 @@ pub enum InputStep {
     /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
     /// does, and updates its shadow tree.
     ClearSelectedFiles,
-    /// Has the target, whose value a script just set, show it: its text node, its selection and its shadow tree. The
-    /// flag says whether the value changed.
-    ShowValueSetByScript,
-    /// Has the target, whose value the reset or clear algorithm just set, show it, as for ShowValueSetByScript. The
-    /// flag says whether the value changed.
-    ShowResetValue,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
-    /// Shows or hides the decorations of the text input of the target, which follow its relevant value.
-    UpdateTextInputDecorations,
-    /// Makes the text node of the editor of the target, a text input, where it has an editor but no text node yet, so
-    /// that the node can hold the raw text that is about to be written.
-    EnsureTextNode,
     /// Whether the value of the target parses as a URL.
     ValueParsesAsAURL,
-    /// Updates the shadow tree of the target for its value.
+    /// Makes the shadow tree of the target, an image button or a file input, where it needs one.
+    CreateShadowTree,
+    /// Updates the shadow tree of the target, an image button or a file input.
     UpdateShadowTree,
+    /// Allocates the TextInputParts of the target, where it has none yet.
+    EnsureTextInputParts,
+    /// Allocates the type specific state of the target, and with it its InputShadowParts, where it has none yet.
+    EnsureTypeSpecificState,
+    /// Restyles the target, whose placeholder may have started or stopped showing.
+    InvalidateStyleAfterPlaceholderShownChange,
+    /// Whether the computed appearance of the target is textfield.
+    ComputedAppearanceIsTextfield,
+    /// Whether the computed appearance of the target is none.
+    ComputedAppearanceIsNone,
+    /// Listens for the mousedown events at the other node, the container of the date and time fields of the target.
+    ListenForDateTimeFieldsMousedown,
+    /// Listens for the events at the other node, the stepper button of the target that steps down where the flag says
+    /// so, and up otherwise.
+    ListenForStepperButtonEvents,
+    /// Listens for the click events at the other node, the picker indicator of the target.
+    ListenForPickerIndicatorClick,
     /// Whether parsing the relevant value of the target as a CSS color value succeeds.
     RelevantValueParsesAsACSSColor,
     /// Shows the picker of the target, if applicable.
@@ -1264,14 +1308,8 @@ pub enum InputStep {
     /// the src attribute changed since the last time.
     /// https://html.spec.whatwg.org/multipage/input.html#attr-input-src
     HandleSrcAttribute,
-    /// Has the target show its placeholder attribute, which changed.
-    PlaceholderAttributeChanged,
-    /// Gives the text node of the target the maximum length its maxlength attribute says, where that applies.
-    HandleMaxlengthAttribute,
     /// Has layout take the default preferred size of the target again, which an attribute changed.
     DefaultPreferredSizeAttributeChanged,
-    /// Has the target show the suggestions of its suggestions source element, which changed.
-    SuggestionsSourceElementChanged,
     /// Notes that the picker of the target, which the user closed, is no longer open.
     ClosePicker,
 }
@@ -1346,17 +1384,33 @@ pub(crate) fn format_date_time_parts(
 #[inline]
 pub(crate) fn input_step(main_thread: &mut MainThread<'_>, input: NodeRef, step: InputStep, flag: bool) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag) }
+    unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag, None.into()) }
+}
+
+/// Runs `step` for `input`, with `flag` and `other` as `step` says.
+///
+/// Runs no script.
+#[inline]
+pub(crate) fn input_step_with(
+    main_thread: &mut MainThread<'_>,
+    input: NodeRef,
+    step: InputStep,
+    flag: bool,
+    other: NodeRef,
+) -> bool {
+    // SAFETY: The callback is called on the main thread with live nodes.
+    unsafe { (hooks(main_thread).element_steps.input_step)(input, step, flag, Some(other).into()) }
 }
 
 /// Sets the type attribute state of `input` to `new_state`, a state other than the one it is in, and updates its
 /// rendering and behavior to that state: its style, its box, its image, its shadow tree, its radio button group and
-/// what its form owner shows as its default button, as step 4 of the input type change steps does.
+/// what its form owner shows as its default button, as step 4 of the input type change steps does, but for the parts
+/// of its shadow tree that Rust makes again. Answers whether the element needs its shadow tree made again.
 /// https://html.spec.whatwg.org/multipage/input.html#input-type-change
 ///
-/// Allocates and changes the shadow tree of `input`. Runs no script.
+/// Drops the shadow tree of `input`. Runs no script.
 #[inline]
-pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRef, new_state: u8) {
+pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRef, new_state: u8) -> bool {
     // SAFETY: The callback is called on the main thread with a live element.
     unsafe { (hooks(main_thread).element_steps.input_type_changed)(input, new_state) }
 }
@@ -1367,8 +1421,6 @@ pub(crate) fn input_type_changed(main_thread: &mut MainThread<'_>, input: NodeRe
 pub enum TextAreaStep {
     /// Restyles the target, whose placeholder may have started or stopped showing.
     InvalidateStyleAfterPlaceholderShownChange,
-    /// Makes the placeholder element of the target, in its TextAreaCore, the element of its ::placeholder.
-    AssociatePlaceholderElement,
     /// Has layout work out the default preferred size of the target again.
     DefaultPreferredSizeAttributeChanged,
     /// Fires the input event of the clear algorithm at the target.
@@ -2794,11 +2846,10 @@ pub(crate) fn create_user_agent_shadow_root(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DataListStep {
     /// Queues an element task given the DOM manipulation task source and the element, to call
-    /// rust_html_data_list_input_notification_ran() with it, and then to tell each input element in its root whose
-    /// list attribute is the element's id that its suggestions source element changed.
+    /// rust_html_data_list_input_notification_ran() with it and no root.
     QueueInputNotification,
-    /// Queues an element task given the DOM manipulation task source and the element, to tell each input element in
-    /// the given root that has a list attribute that its suggestions source element may have changed.
+    /// Queues an element task given the DOM manipulation task source and the element, to call
+    /// rust_html_data_list_input_notification_ran() with it and the given root.
     QueueInputNotificationInTree,
 }
 

@@ -275,7 +275,7 @@ pub(crate) fn relevant_value(main_thread: &mut MainThread<'_>, text_control: Nod
 }
 
 /// The length of the relevant value of `text_control`, which only a value that C++ works out needs a copy of.
-fn relevant_value_length(main_thread: &mut MainThread<'_>, text_control: NodeRef) -> usize {
+pub(crate) fn relevant_value_length(main_thread: &mut MainThread<'_>, text_control: NodeRef) -> usize {
     if text_control.class_id() == NodeClassId::HTMLTextAreaElement {
         return text_area::api_value_length(text_control);
     }

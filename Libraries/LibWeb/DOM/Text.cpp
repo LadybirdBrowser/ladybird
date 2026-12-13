@@ -54,26 +54,6 @@ RustFFI::TextCore& Text::ensure_text_core()
     return static_cast<RareData&>(ensure_rare_data()).text_core;
 }
 
-Optional<size_t> Text::max_length() const
-{
-    auto const* core = text_core();
-    if (!core || core->max_length == RustFFI::TEXT_NO_MAX_LENGTH)
-        return {};
-    return core->max_length;
-}
-
-void Text::set_max_length(Optional<size_t> max_length)
-{
-    VERIFY(!max_length.has_value() || *max_length < RustFFI::TEXT_NO_MAX_LENGTH);
-    if (!max_length.has_value()) {
-        // NB: A Text node without rare data has no maximum length.
-        if (text_core())
-            ensure_text_core().max_length = RustFFI::TEXT_NO_MAX_LENGTH;
-        return;
-    }
-    ensure_text_core().max_length = static_cast<u32>(*max_length);
-}
-
 Element* Text::assigned_slot_in_core() const
 {
     auto const* core = text_core();

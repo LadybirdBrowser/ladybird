@@ -26,12 +26,7 @@ public:
     // ^Node
     virtual Utf16FlyString node_name() const override { return "#text"_utf16_fly_string; }
 
-    Optional<size_t> max_length() const;
-    // NB: A form control's maximum length is a non-negative WebIDL long.
-    void set_max_length(Optional<size_t> max_length);
-
     bool is_password_input() const { return m_core.flags & RustFFI::NODE_IS_PASSWORD_INPUT_TEXT; }
-    void set_is_password_input(Badge<HTML::HTMLInputElement>, bool b) { set_core_flag(RustFFI::NODE_IS_PASSWORD_INPUT_TEXT, b); }
 
     // https://dom.spec.whatwg.org/#slotable-assigned-slot, which the Text node keeps in the core in its rare data.
     // NB: It is defined in HTML/HTMLSlotElementInlines.h.

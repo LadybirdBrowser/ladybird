@@ -10,8 +10,8 @@
 //!     and with the separators the user's locale uses. Each field is edited on its own with the keyboard, and the
 //!     value only becomes non-empty once every field holds a number.
 //!
-//! C++ makes the container of the fields as it builds the shadow tree of the input, and hands each mousedown event at
-//! it to rust_html_input_date_time_fields_mousedown(). The fields are the span elements among the children of the
+//! The container of the fields is made with the shadow tree of the input, see html/input_shadow_tree.rs, and C++ hands
+//! each mousedown event at it to rust_html_input_date_time_fields_mousedown(). The fields are the span elements among the children of the
 //! container, in order, each holding one text node, and the text nodes between them are the separators.
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
@@ -36,7 +36,6 @@ use crate::dom::hooks::DATE_TIME_PATTERN_MONTH;
 use crate::dom::hooks::DATE_TIME_PATTERN_SECOND;
 use crate::dom::hooks::DATE_TIME_PATTERN_YEAR;
 use crate::dom::hooks::DateTimePartKind;
-use crate::dom::hooks::InputStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::replace_all_data;
@@ -54,6 +53,7 @@ use crate::html::focus::focused_area;
 use crate::html::frameset::trim_ascii_space;
 use crate::html::input_interaction;
 use crate::html::input_interaction::UserInputValue;
+use crate::html::input_shadow_tree;
 use crate::html::input_state;
 use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::select_rendering::append;
@@ -96,7 +96,7 @@ struct Field {
 
 /// The fields of a date and time input. No borrow of a RefCell here lasts across a DOM mutation, a hook or script.
 pub(crate) struct DateTimeFields {
-    /// The element of the shadow tree of the input that holds the fields, which C++ makes.
+    /// The element of the shadow tree of the input that holds the fields.
     container: NodeMember,
     fields: RefCell<Vec<Field>>,
     /// The names of the two day periods, for a morning and an afternoon hour, which a 12-hour clock shows.
@@ -150,7 +150,7 @@ fn state<'a>(input: NodeRef) -> Option<&'a DateTimeFields> {
 }
 
 /// The container of the fields of `input`, if its shadow tree has one.
-fn container(input: NodeRef) -> Option<NodeRef> {
+pub(crate) fn container(input: NodeRef) -> Option<NodeRef> {
     // SAFETY: The input keeps the container alive, see the Trace implementation above.
     state(input).and_then(|state| unsafe { NodeRef::from_member(&state.container) })
 }
@@ -478,7 +478,7 @@ fn create(main_thread: &mut MainThread<'_>, input: NodeRef) {
 }
 
 /// Has the fields of `input` show its value, where it changed since they last showed it.
-fn update(main_thread: &mut MainThread<'_>, input: NodeRef) {
+pub(crate) fn update(main_thread: &mut MainThread<'_>, input: NodeRef) {
     let Some(state) = state(input) else {
         return;
     };
@@ -717,7 +717,7 @@ fn commit_value(main_thread: &mut MainThread<'_>, input: NodeRef, new_value: ak:
     core.set(TEXT_CONTROL_DIRTY_VALUE, true);
     core.replace_value(new_value);
     relevant_value_was_changed(main_thread, input);
-    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+    input_shadow_tree::update_shadow_tree(main_thread, input);
 
     // the user agent must queue an element task on the user interaction task source
     input_interaction::user_interaction_did_change_input_value(main_thread, input, UserInputValue::NotTyped);
@@ -939,67 +939,20 @@ fn field_count_of(input: NodeRef) -> usize {
     state(input).map_or(0, field_count)
 }
 
-/// Has `input` show its date and time fields in `container`, a new element of its shadow tree, for C++, which builds
-/// the shadow tree.
-///
-/// # Safety
-///
-/// The nodes must be live, the input a date and time input, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_create_date_time_fields(input: &NodeCell, container: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: The nodes are live.
-    let (input, container) = unsafe {
-        (
-            NodeRef::from_cell(input, &main_thread),
-            NodeRef::from_cell(container, &main_thread),
-        )
-    };
-    let rarer = ensure_rare_extras(&mut main_thread, input).ensure_rarer();
+/// Has `input` show its date and time fields in `container`, a new element of its shadow tree.
+pub(crate) fn create_in(main_thread: &mut MainThread<'_>, input: NodeRef, container: NodeRef) {
+    let rarer = ensure_rare_extras(main_thread, input).ensure_rarer();
     let state = rarer.date_time_fields.0.get_or_init(Box::default);
     state.container.set(Some(container.pointer()));
-    create(&mut main_thread, input);
+    create(main_thread, input);
 }
 
-/// Forgets the date and time fields of `input`, whose shadow tree is gone, for C++.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_forget_date_time_fields(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, input) = unsafe { main_thread_and_node(input) };
+/// Forgets the date and time fields of `input`, whose shadow tree is gone.
+pub(crate) fn forget(input: NodeRef) {
     if let Some(state) = state(input) {
         state.container.set(None);
         state.fields.borrow_mut().clear();
     }
-}
-
-/// The container of the date and time fields of `input`, if its shadow tree has one, for C++.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_date_time_fields_container(input: &NodeCell) -> Option<&NodeCell> {
-    // SAFETY: Guaranteed by the caller.
-    let (_, this) = unsafe { main_thread_and_node(input) };
-    // SAFETY: The input keeps the container alive, for as long as the caller makes no call into C++.
-    container(this).map(|container| unsafe { &*core::ptr::from_ref(container.cell()) })
-}
-
-/// Has the date and time fields of `input` show its value, for C++, which updates its shadow tree.
-///
-/// # Safety
-///
-/// The input must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_input_update_date_time_fields(input: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, input) = unsafe { main_thread_and_node(input) };
-    update(&mut main_thread, input);
 }
 
 /// Builds the fields of `input` again where its step attribute changed whether they show seconds.

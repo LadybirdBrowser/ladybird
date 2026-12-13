@@ -3453,14 +3453,14 @@ public:
         return flags;
     }
 
-    static bool input_step(Node* input, RustFFI::InputStep step, bool flag)
+    static bool input_step(Node* input, RustFFI::InputStep step, bool flag, Node* other)
     {
-        return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag);
+        return as<HTML::HTMLInputElement>(*input).run_input_step(step, flag, other);
     }
 
-    static void input_type_changed(Node* input, u8 new_state)
+    static bool input_type_changed(Node* input, u8 new_state)
     {
-        as<HTML::HTMLInputElement>(*input).input_type_changed(static_cast<HTML::HTMLInputElement::TypeAttributeState>(new_state));
+        return as<HTML::HTMLInputElement>(*input).input_type_changed(static_cast<HTML::HTMLInputElement::TypeAttributeState>(new_state));
     }
 
     static void text_area_step(Node* text_area, RustFFI::TextAreaStep step)
@@ -4359,21 +4359,12 @@ public:
         switch (step) {
         case RustFFI::DataListStep::QueueInputNotification:
             element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLDataListElement& self) {
-                RustFFI::rust_html_data_list_input_notification_ran(&self);
-                self.root().for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([&](HTML::HTMLInputElement& input) {
-                    if (auto list = input.get_attribute(HTML::AttributeNames::list); list.has_value() && self.id() == *list)
-                        input.suggestions_source_element_did_change();
-                    return TraversalDecision::Continue;
-                });
+                RustFFI::rust_html_data_list_input_notification_ran(&self, nullptr);
             }));
             return;
         case RustFFI::DataListStep::QueueInputNotificationInTree:
-            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(GC::Ref { *root }), [](GC::Ref<Node>& root) {
-                root->for_each_in_inclusive_subtree_of_type<HTML::HTMLInputElement>([](HTML::HTMLInputElement& input) {
-                    if (input.has_attribute(HTML::AttributeNames::list))
-                        input.suggestions_source_element_did_change();
-                    return TraversalDecision::Continue;
-                });
+            element.queue_an_element_task(HTML::Task::Source::DOMManipulation, GC::create_function(GC::Heap::the(), GC::captures(element, GC::Ref { *root }), [](HTML::HTMLDataListElement& self, GC::Ref<Node>& root) {
+                RustFFI::rust_html_data_list_input_notification_ran(&self, root.ptr());
             }));
             return;
         }
@@ -4625,6 +4616,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .is_fully_active = RustDOMHooks::is_fully_active,
         .is_search_cancel_button = RustDOMHooks::is_search_cancel_button,
+        .set_associated_shadow_host_pseudo_element = HTML::set_associated_shadow_host_pseudo_element,
         .constraint_flags = RustDOMHooks::constraint_flags,
         .input_step = RustDOMHooks::input_step,
         .input_type_changed = RustDOMHooks::input_type_changed,

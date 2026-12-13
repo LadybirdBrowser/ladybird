@@ -7,8 +7,8 @@
 //! The attribute change steps of the input element, and its type change steps.
 //! https://html.spec.whatwg.org/multipage/input.html
 //!
-//! What the element shows, its style and its image stay in C++, which the steps here reach through
-//! hooks::input_step() and hooks::input_type_changed().
+//! The style and the image of the element stay in C++, which the steps here reach through hooks::input_step() and
+//! hooks::input_type_changed(), and the steps that change what it shows are in html/input_shadow_tree.rs.
 
 use ak::Utf16StringUnits;
 
@@ -33,6 +33,7 @@ use crate::dom::strings::StringField;
 use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
 use crate::html::date_time_fields;
+use crate::html::input_shadow_tree;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
 use crate::html::input_state::INPUT_FACT_SELECTION_APPLIES;
 use crate::html::input_state::INPUT_FACT_VALUE_MODE_DEFAULT;
@@ -183,11 +184,11 @@ pub(crate) fn attribute_change_steps(
             // NB: The steps for the value update the shadow tree where they show the value, which shows the alternative
             //     text of an image button as well.
             if !value_attribute_changed(main_thread, input) && type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
-                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+                input_shadow_tree::update_shadow_tree(main_thread, input);
             }
         }
         b"list" => {
-            hooks::input_step(main_thread, input, InputStep::SuggestionsSourceElementChanged, false);
+            input_shadow_tree::suggestions_source_element_did_change(main_thread, input);
         }
         b"alpha" | b"colorspace" => {
             // https://html.spec.whatwg.org/multipage/input.html#color-state-(type=color)
@@ -205,24 +206,24 @@ pub(crate) fn attribute_change_steps(
                 core.replace_value(new_value);
                 if changed {
                     relevant_value_was_changed(main_thread, input);
-                    hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+                    input_shadow_tree::update_shadow_tree(main_thread, input);
                 }
             }
         }
         b"placeholder" => {
-            hooks::input_step(main_thread, input, InputStep::PlaceholderAttributeChanged, false);
+            input_shadow_tree::placeholder_attribute_changed(main_thread, input);
         }
         b"src" => {
             hooks::input_step(main_thread, input, InputStep::HandleSrcAttribute, false);
         }
         b"alt" | b"title" => {
             if type_state(input) == INPUT_TYPE_STATE_IMAGE_BUTTON {
-                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+                input_shadow_tree::update_shadow_tree(main_thread, input);
             }
         }
         b"maxlength" => {
             may_change_validity = true;
-            hooks::input_step(main_thread, input, InputStep::HandleMaxlengthAttribute, false);
+            input_shadow_tree::handle_maxlength_attribute(main_thread, input);
         }
         b"multiple" => {
             may_change_validity = true;
@@ -233,7 +234,7 @@ pub(crate) fn attribute_change_steps(
                 let value = sanitize_value(main_thread, input, value);
                 core.replace_value(value);
             }
-            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+            input_shadow_tree::update_shadow_tree(main_thread, input);
         }
         b"min" | b"max" | b"step" => {
             may_change_validity = true;
@@ -249,7 +250,7 @@ pub(crate) fn attribute_change_steps(
                 let value = core.replace_value(ak::Utf16String::default());
                 let value = sanitize_value(main_thread, input, value);
                 core.replace_value(value);
-                hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
+                input_shadow_tree::update_shadow_tree(main_thread, input);
             }
             if local_name == b"step" && facts(type_state(input)) & INPUT_FACT_HAS_DATE_PICKER != 0 {
                 date_time_fields::update_for_step(main_thread, input);
@@ -325,7 +326,7 @@ fn value_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef) -> 
     //     text node, and updates the shadow tree, in one step.
     let changed = core.value() != old_value;
     drop(old_value);
-    hooks::input_step(main_thread, input, InputStep::ShowResetValue, changed);
+    input_shadow_tree::show_reset_value(main_thread, input, changed);
     true
 }
 
@@ -394,7 +395,8 @@ fn type_attribute_changed(main_thread: &mut MainThread<'_>, input: NodeRef, old_
 
     // 4. Update the element's rendering and behavior to the new state's.
     // NB: C++ sets the state, as it reads what the element matched in the old state first.
-    hooks::input_type_changed(main_thread, input, new_state);
+    let should_materialize_shadow_tree = hooks::input_type_changed(main_thread, input, new_state);
+    input_shadow_tree::type_changed(main_thread, input, old_state, should_materialize_shadow_tree);
 
     // 5. Signal a type change for the element. (The Radio Button state uses this, in particular.)
     radio_button_group::signal_a_type_change(main_thread, input);

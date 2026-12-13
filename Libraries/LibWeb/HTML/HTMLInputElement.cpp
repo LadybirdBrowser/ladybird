@@ -24,7 +24,6 @@
 #include <LibUnicode/Locale.h>
 #include <LibWeb/Bindings/RustInterface.h>
 #include <LibWeb/Bindings/Wrappable.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
@@ -50,7 +49,6 @@
 #include <LibWeb/HTML/HTMLDataListElement.h>
 #include <LibWeb/HTML/HTMLFormElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
-#include <LibWeb/HTML/HTMLOptionElement.h>
 #include <LibWeb/HTML/Numbers.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -86,14 +84,6 @@ static GC::Ref<DOM::Event> create_event_for_element(HTMLElement& element, Utf16F
         HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(element)));
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
-// NB: libweb_rust invokes the value sanitization algorithm, see Rust/src/html/input_state.rs. It hands back the string
-//     it was given where the algorithm leaves it as it is, so passing a string it can adopt costs no copy.
-static Utf16String sanitize_value(HTMLInputElement const& input, Utf16String value)
-{
-    return Utf16String::adopt_raw(DOM::RustFFI::rust_html_input_value_sanitization_algorithm(&input, move(value).into_raw()));
-}
-
 HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     : HTMLElement(prefix)
 {
@@ -101,6 +91,10 @@ HTMLInputElement::HTMLInputElement(DOM::RustMadePrefix prefix)
     //     Rust/src/html/image_provider.rs.
     static_assert(offsetof(HTMLInputElement, m_type_specific_state) == DOM::RustFFI::HTML_INPUT_ELEMENT_TYPE_SPECIFIC_STATE_OFFSET);
     static_assert(offsetof(TypeSpecificState, image_provider_core) == 0);
+    // NB: libweb_rust reads the parts of the shadow tree of the element, see Rust/src/html/input_shadow_tree.rs.
+    static_assert(offsetof(HTMLInputElement, m_text_input_parts) == DOM::RustFFI::HTML_INPUT_ELEMENT_TEXT_INPUT_PARTS_OFFSET);
+    static_assert(offsetof(TextInputParts, parts) == 0);
+    static_assert(offsetof(TypeSpecificState, shadow_parts) == DOM::RustFFI::INPUT_SHADOW_PARTS_OFFSET);
     // NB: The element keeps its type attribute state in its core, which libweb_rust reads, see
     //     Rust/src/dom/element_core.rs.
     static_assert(to_underlying(TypeAttributeState::Hidden) == DOM::RustFFI::INPUT_TYPE_STATE_HIDDEN);
@@ -154,26 +148,27 @@ void HTMLInputElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
     if (auto const* text_input_parts = m_text_input_parts.ptr()) {
-        visitor.visit(text_input_parts->inner_text_element);
-        visitor.visit(text_input_parts->placeholder_element);
-        visitor.visit(text_input_parts->placeholder_text_node);
+        visitor.visit(text_input_parts->parts.inner_text_element);
+        visitor.visit(text_input_parts->parts.placeholder_element);
+        visitor.visit(text_input_parts->parts.placeholder_text_node);
     }
     FormAssociatedTextControlElement::visit_edges(visitor);
     if (auto const* state = m_type_specific_state.ptr()) {
-        visitor.visit(state->slider_runnable_track);
-        visitor.visit(state->slider_progress_element);
-        visitor.visit(state->slider_thumb_container);
-        visitor.visit(state->slider_thumb);
-        visitor.visit(state->slider_ticks_element);
+        auto const& parts = state->shadow_parts;
+        visitor.visit(parts.slider_runnable_track);
+        visitor.visit(parts.slider_progress_element);
+        visitor.visit(parts.slider_thumb_container);
+        visitor.visit(parts.slider_thumb);
+        visitor.visit(parts.slider_ticks_element);
         visitor.visit(state->image_button_alt_text_node);
         visitor.visit(state->resource_request());
-        visitor.visit(state->color_well_element);
+        visitor.visit(parts.color_well_element);
         visitor.visit(state->file_button);
         visitor.visit(state->file_label);
         visitor.visit(state->selected_files);
-        visitor.visit(state->search_clear_button);
-        visitor.visit(state->up_button_element);
-        visitor.visit(state->down_button_element);
+        visitor.visit(parts.search_clear_button);
+        visitor.visit(parts.up_button_element);
+        visitor.visit(parts.down_button_element);
     }
     visitor.visit(m_radio_button_group_membership.legacy_pre_activation_behavior_checked_element_in_group);
     visitor.visit(m_radio_button_group_membership.scope);
@@ -184,13 +179,6 @@ void HTMLInputElement::finalize()
     Base::finalize();
     if (auto* state = m_type_specific_state.ptr())
         web_rust_image_client_unregister(this, &state->image_provider_core.registered_image_data);
-}
-
-HTMLInputElement::TextInputParts& HTMLInputElement::ensure_text_input_parts()
-{
-    if (!m_text_input_parts)
-        m_text_input_parts = make<TextInputParts>();
-    return *m_text_input_parts;
 }
 
 HTMLInputElement::TypeSpecificState& HTMLInputElement::ensure_type_specific_state()
@@ -595,14 +583,69 @@ Utf16String HTMLInputElement::value() const
 
 static RefPtr<CSS::StyleValue const> parse_a_css_color_value(Utf16View input);
 
-bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
+bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, DOM::Node* other)
 {
     switch (step) {
     case DOM::RustFFI::InputStep::ValueParsesAsAURL:
         return DOMURL::parse(m_text_control_core.value.utf16_view()).has_value();
-    case DOM::RustFFI::InputStep::UpdateShadowTree:
-        update_shadow_tree();
+    case DOM::RustFFI::InputStep::CreateShadowTree:
+        if (type_state() == TypeAttributeState::FileUpload)
+            create_file_input_shadow_tree();
+        else if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
+            create_image_button_alt_text_shadow_tree();
         return false;
+    case DOM::RustFFI::InputStep::UpdateShadowTree:
+        if (type_state() == TypeAttributeState::FileUpload)
+            update_file_input_shadow_tree();
+        else
+            update_image_button_alt_text_shadow_tree();
+        return false;
+    case DOM::RustFFI::InputStep::EnsureTextInputParts:
+        if (!m_text_input_parts)
+            m_text_input_parts = make<TextInputParts>();
+        return false;
+    case DOM::RustFFI::InputStep::EnsureTypeSpecificState:
+        ensure_type_specific_state();
+        return false;
+    case DOM::RustFFI::InputStep::InvalidateStyleAfterPlaceholderShownChange:
+        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
+        return false;
+    case DOM::RustFFI::InputStep::ComputedAppearanceIsTextfield: {
+        auto style = computed_style();
+        return style && style->appearance() == CSS::Appearance::Textfield;
+    }
+    case DOM::RustFFI::InputStep::ComputedAppearanceIsNone: {
+        auto style = computed_style();
+        return style && style->appearance() == CSS::Appearance::None;
+    }
+    case DOM::RustFFI::InputStep::ListenForDateTimeFieldsMousedown: {
+        // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
+        auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLInputElement& self, DOM::Event* event) {
+            if (event)
+                DOM::RustFFI::rust_html_input_date_time_fields_mousedown(&self, as_if<DOM::Node>(event->target().ptr()));
+        }));
+        other->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
+        return false;
+    }
+    case DOM::RustFFI::InputStep::ListenForStepperButtonEvents: {
+        auto& settings_object = HTML::relevant_settings_object(*this);
+        auto mouseup_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
+            DOM::RustFFI::rust_html_input_commit_pending_changes(&self);
+        }));
+        auto step_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this, flag), [](auto& self, auto& step_down, DOM::Event*) {
+            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, step_down, false);
+        }));
+        other->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_callback), {});
+        other->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
+        return false;
+    }
+    case DOM::RustFFI::InputStep::ListenForPickerIndicatorClick: {
+        auto open_picker_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
+            self.show_the_picker_if_applicable();
+        }));
+        other->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback), {});
+        return false;
+    }
     case DOM::RustFFI::InputStep::RelevantValueParsesAsACSSColor:
         return parse_a_css_color_value(relevant_value());
     case DOM::RustFFI::InputStep::CheckednessChanged:
@@ -641,50 +684,9 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
             state->selected_files = nullptr;
         update_file_input_shadow_tree();
         return false;
-    case DOM::RustFFI::InputStep::ShowValueSetByScript: {
-        auto const& value = m_text_control_core.value;
-        if (flag) {
-            // AD-HOC: Changing the value may change which validity pseudo-classes match.
-            CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-            if (!value.is_empty())
-                ensure_text_node();
-            // NB: The decorations that go with the value are updated with the shadow tree below.
-            if (m_text_node)
-                m_text_node->set_data(value);
-
-            // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
-            relevant_value_was_changed();
-
-            if (selection_or_range_applies())
-                set_the_selection_range(value.length_in_code_units(), value.length_in_code_units(), SelectionDirection::None, SelectionSource::ValueChange);
-
-            update_shadow_tree();
-        }
-        return false;
-    }
-    case DOM::RustFFI::InputStep::ShowResetValue:
-        if (!m_text_control_core.value.is_empty())
-            ensure_text_node();
-        // NB: The decorations that go with the value are updated with the shadow tree below.
-        if (m_text_node)
-            m_text_node->set_data(m_text_control_core.value);
-
-        // NB: The relevant value is read from the text node — so, this has to come after the text node is updated.
-        if (flag)
-            relevant_value_was_changed();
-
-        update_shadow_tree();
-        return false;
     case DOM::RustFFI::InputStep::ForgetUndoHistory:
         if (document().has_editing_history())
             DOM::RustFFI::rust_editing_history_forget_steps_for(this);
-        return false;
-    case DOM::RustFFI::InputStep::UpdateTextInputDecorations:
-        update_text_input_decorations();
-        return false;
-    case DOM::RustFFI::InputStep::EnsureTextNode:
-        ensure_text_node();
         return false;
     case DOM::RustFFI::InputStep::ShowThePickerIfApplicable:
         show_the_picker_if_applicable();
@@ -698,26 +700,10 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag)
         handle_src_attribute(src.has_value() ? src->utf16_view() : u""sv).release_value_but_fixme_should_propagate_errors();
         return false;
     }
-    case DOM::RustFFI::InputStep::PlaceholderAttributeChanged:
-        if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node) {
-            text_input_parts->placeholder_text_node->set_data(placeholder());
-            update_text_input_decorations();
-        } else {
-            create_placeholder_element_if_needed();
-            if (placeholder_element())
-                update_text_input_decorations();
-        }
-        return false;
-    case DOM::RustFFI::InputStep::HandleMaxlengthAttribute:
-        handle_maxlength_attribute();
-        return false;
     case DOM::RustFFI::InputStep::DefaultPreferredSizeAttributeChanged:
         // NB: The size, min, max and step attributes feed the element's default preferred width, which reaches layout
         //     only through the replaced-content facts; nothing else schedules a relayout.
         set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
-        return false;
-    case DOM::RustFFI::InputStep::SuggestionsSourceElementChanged:
-        suggestions_source_element_did_change();
         return false;
     case DOM::RustFFI::InputStep::ClosePicker:
         set_is_open(false);
@@ -747,175 +733,6 @@ WebIDL::ExceptionOr<void> HTMLInputElement::set_value(Utf16View value)
     return {};
 }
 
-static GC::Ref<CSS::CSSStyleProperties> stepper_button_style_when_visible()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(R"~~~(
-                display: flex;
-                flex: 1;
-                align-items: center;
-                justify-content: center;
-                padding: 0 2px;
-                border: none;
-                background: none;
-                color: GrayText;
-                line-height: 0;
-                cursor: default;
-            )~~~"sv);
-    }
-    return *style;
-}
-
-static GC::Ref<CSS::CSSStyleProperties> stepper_button_style_when_hidden()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(R"~~~(
-                display: none;
-            )~~~"sv);
-    }
-    return *style;
-}
-
-static GC::Ref<CSS::CSSStyleProperties> placeholder_style_when_visible()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(R"~~~(
-                display: block;
-                width: 100%;
-                min-height: 1lh;
-                overflow: hidden;
-                text-overflow: clip;
-                white-space: nowrap;
-                margin-inline-start: -100%;
-                pointer-events: none;
-                user-select: none;
-            )~~~"sv);
-    }
-    return *style;
-}
-
-static GC::Ref<CSS::CSSStyleProperties> hidden_text_input_decoration_style()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text("display: none;"sv);
-    }
-    return *style;
-}
-
-void HTMLInputElement::update_text_input_decorations()
-{
-    // Whether the placeholder shows is decided by the control's value, which no attribute carries,
-    // so `:placeholder-shown` moves with it and the style engine has to be told.
-    CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
-
-    if (auto* state = m_type_specific_state.ptr(); state && state->search_clear_button) {
-        if (m_text_control_core.value.is_empty())
-            set_own_inline_style(*state->search_clear_button, hidden_text_input_decoration_style());
-        else
-            state->search_clear_button->set_inline_style(nullptr);
-    }
-
-    auto* text_input_parts = m_text_input_parts.ptr();
-    if (!text_input_parts || !text_input_parts->placeholder_element)
-        return;
-    if (shows_placeholder())
-        set_own_inline_style(*text_input_parts->placeholder_element, placeholder_style_when_visible());
-    else
-        set_own_inline_style(*text_input_parts->placeholder_element, hidden_text_input_decoration_style());
-}
-
-Utf16String HTMLInputElement::button_label() const
-{
-    auto label = get_attribute(HTML::AttributeNames::value);
-
-    if (!label.has_value()) {
-        if (type_state() == TypeAttributeState::ResetButton) {
-            // https://html.spec.whatwg.org/multipage/input.html#reset-button-state-(type=reset)
-            // If the element has a value attribute, the button's label must be the value of that attribute;
-            // otherwise, it must be an implementation-defined string that means "Reset" or some such.
-            label = "Reset"_utf16;
-        } else if (type_state() == TypeAttributeState::SubmitButton) {
-            // https://html.spec.whatwg.org/multipage/input.html#submit-button-state-(type=submit)
-            // If the element has a value attribute, the button's label must be the value of that attribute;
-            // otherwise, it must be an implementation-defined string that means "Submit" or some such.
-            label = "Submit"_utf16;
-        } else {
-            // https://html.spec.whatwg.org/multipage/input.html#button-state-(type=button)
-            // If the element has a value attribute, the button's label must be the value of that attribute;
-            // otherwise, it must be the empty string.
-            label = value();
-        }
-    }
-
-    return label.release_value();
-}
-
-void HTMLInputElement::update_button_input_shadow_tree()
-{
-    if (m_text_node) {
-        m_text_node->set_data(button_label());
-        update_text_input_decorations();
-    }
-}
-
-void HTMLInputElement::update_text_input_shadow_tree()
-{
-    update_text_input_decorations();
-    if (has_date_picker())
-        DOM::RustFFI::rust_html_input_update_date_time_fields(this);
-
-    auto* state = m_type_specific_state.ptr();
-    if (type_state() == TypeAttributeState::Number && state && state->up_button_element && state->down_button_element) {
-        // The `textfield` appearance is used to hide the stepper buttons.
-        if (auto style = computed_style(); style && style->appearance() == CSS::Appearance::Textfield) {
-            set_own_inline_style(*state->up_button_element, stepper_button_style_when_hidden());
-            set_own_inline_style(*state->down_button_element, stepper_button_style_when_hidden());
-        } else {
-            set_own_inline_style(*state->up_button_element, stepper_button_style_when_visible());
-            set_own_inline_style(*state->down_button_element, stepper_button_style_when_visible());
-        }
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-maxlength
-void HTMLInputElement::handle_maxlength_attribute()
-{
-    // The maxlength attribute, when it applies, is a form control maxlength attribute.
-    if (m_text_node && has_type_fact(DOM::RustFFI::INPUT_FACT_MAXLENGTH_APPLIES)) {
-        auto max_length = this->max_length();
-        if (max_length >= 0) {
-            m_text_node->set_max_length(max_length);
-        } else {
-            m_text_node->set_max_length({});
-        }
-    }
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder
-Utf16String HTMLInputElement::placeholder() const
-{
-    auto maybe_placeholder = get_attribute(HTML::AttributeNames::placeholder);
-    if (!maybe_placeholder.has_value())
-        return {};
-    auto placeholder = *maybe_placeholder;
-
-    // The attribute, if specified, must have a value that contains no U+000A LINE FEED (LF) or U+000D CARRIAGE RETURN (CR) characters.
-    Utf16StringBuilder builder;
-    for (auto c : placeholder) {
-        if (c != '\r' && c != '\n')
-            builder.append_code_point(c);
-    }
-    return builder.to_string();
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-placeholder
 bool HTMLInputElement::shows_placeholder() const
 {
@@ -924,80 +741,6 @@ bool HTMLInputElement::shows_placeholder() const
     if (!has_type_fact(DOM::RustFFI::INPUT_FACT_PLACEHOLDER_APPLIES))
         return false;
     return has_attribute(HTML::AttributeNames::placeholder);
-}
-
-void HTMLInputElement::create_shadow_tree_if_needed()
-{
-    if (shadow_root())
-        return;
-
-    switch (type_state()) {
-    case TypeAttributeState::Hidden:
-    case TypeAttributeState::RadioButton:
-    case TypeAttributeState::Checkbox:
-        break;
-    case TypeAttributeState::Button:
-    case TypeAttributeState::SubmitButton:
-    case TypeAttributeState::ResetButton:
-        create_button_input_shadow_tree();
-        break;
-    case TypeAttributeState::ImageButton:
-        if (image_button_renders_as_alt_text() && !image_button_alternative_text().is_empty())
-            create_image_button_alt_text_shadow_tree();
-        break;
-    case TypeAttributeState::Color:
-        create_color_input_shadow_tree();
-        break;
-    case TypeAttributeState::FileUpload:
-        create_file_input_shadow_tree();
-        break;
-    case TypeAttributeState::Range:
-        create_range_input_shadow_tree();
-        break;
-    // FIXME: This could be better factored. Everything except the above types becomes a text input.
-    default:
-        create_text_input_shadow_tree();
-        break;
-    }
-}
-
-void HTMLInputElement::update_shadow_tree()
-{
-    switch (type_state()) {
-    case TypeAttributeState::Color:
-        update_color_well_element();
-        break;
-    case TypeAttributeState::FileUpload:
-        update_file_input_shadow_tree();
-        break;
-    case TypeAttributeState::Range:
-        update_slider_shadow_tree_elements();
-        break;
-    case TypeAttributeState::Button:
-    case TypeAttributeState::ResetButton:
-    case TypeAttributeState::SubmitButton:
-        update_button_input_shadow_tree();
-        break;
-    case TypeAttributeState::ImageButton:
-        update_image_button_alt_text_shadow_tree();
-        break;
-    default:
-        update_text_input_shadow_tree();
-        break;
-    }
-}
-
-void HTMLInputElement::create_button_input_shadow_tree()
-{
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-    auto text_container = MUST(DOM::create_element(document(), HTML::TagNames::span, Namespace::HTML));
-    text_container->set_attribute_value(HTML::AttributeNames::style, "display: inline-block; pointer-events: none;"_utf16);
-
-    m_text_node = DOM::Text::create(document(), button_label());
-    MUST(text_container->append_child(*m_text_node));
-    MUST(shadow_root->append_child(*text_container));
 }
 
 void HTMLInputElement::create_image_button_alt_text_shadow_tree()
@@ -1062,270 +805,6 @@ void HTMLInputElement::update_image_button_alt_text_shadow_tree()
     }
 
     state->image_button_alt_text_node->set_data(alt_text);
-}
-
-void HTMLInputElement::create_text_input_shadow_tree()
-{
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-    auto& text_input_parts = ensure_text_input_parts();
-
-    auto element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    {
-        static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-        if (!style) {
-            style = CSS::CSSStyleProperties::create({}, {});
-            style->set_declarations_from_text(R"~~~(
-                display: flex;
-                height: 100%;
-                align-items: center;
-                white-space: pre;
-                border: none;
-                flex: 1;
-                min-width: 0;
-            )~~~"sv);
-        }
-        set_own_inline_style(*element, *style);
-    }
-    MUST(shadow_root->append_child(element));
-
-    auto text_container = element;
-    if (type_state() == TypeAttributeState::Number || has_date_picker()) {
-        text_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        {
-            static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-            if (!style) {
-                style = CSS::CSSStyleProperties::create({}, {});
-                style->set_declarations_from_text(uR"~~~(
-                    display: flex;
-                    align-items: center;
-                    flex: 1;
-                    min-width: 0;
-                )~~~"sv);
-            }
-            set_own_inline_style(*text_container, *style);
-        }
-        MUST(element->append_child(*text_container));
-    }
-
-    if (has_date_picker()) {
-        // NB: Date and time inputs are edited one field at a time, so they have no editable text.
-        text_input_parts.inner_text_element = nullptr;
-        m_text_node = nullptr;
-        auto container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        container->set_attribute_value(HTML::AttributeNames::style, "flex: 1; min-width: 0; height: 1lh; overflow: hidden; white-space: pre;"_utf16);
-        MUST(text_container->append_child(container));
-        // NB: libweb_rust keeps the fields, see Rust/src/html/date_time_fields.rs.
-        auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](HTMLInputElement& self, DOM::Event* event) {
-            if (event)
-                DOM::RustFFI::rust_html_input_date_time_fields_mousedown(&self, as_if<DOM::Node>(event->target().ptr()));
-        }));
-        container->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(mousedown_callback), {});
-        DOM::RustFFI::rust_html_input_create_date_time_fields(this, container.ptr());
-    }
-
-    // https://drafts.csswg.org/css-ui-4/#input-rules
-    if (!has_date_picker()) {
-        text_input_parts.inner_text_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        {
-            static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-            if (!style) {
-                style = CSS::CSSStyleProperties::create({}, {});
-                style->set_declarations_from_text(R"~~~(
-                width: 100%;
-                min-height: 1lh;
-                overflow: auto;
-                scrollbar-width: none;
-                text-overflow: clip;
-                white-space: pre;
-            )~~~"sv);
-            }
-            set_own_inline_style(*text_input_parts.inner_text_element, *style);
-        }
-        MUST(text_container->append_child(*text_input_parts.inner_text_element));
-
-        // OPTIMIZATION: An input with no value shows no text, so it makes the text node only once it has a value to
-        //               show or is focused, where the caret is painted in the node. Until then the box of the element
-        //               above has the baselines of the empty line the node would make.
-        m_text_node = nullptr;
-        if (!m_text_control_core.value.is_empty() || document().focused_area().ptr() == this)
-            ensure_text_node();
-    }
-
-    text_input_parts.placeholder_element = nullptr;
-    text_input_parts.placeholder_text_node = nullptr;
-    create_placeholder_element_if_needed();
-
-    if (type_state() == TypeAttributeState::Search) {
-        auto& state = ensure_type_specific_state();
-        state.search_clear_button = MUST(DOM::create_element(document(), TagNames::button, Namespace::HTML));
-        state.search_clear_button->set_attribute_value(AttributeNames::type, "button"_utf16);
-        state.search_clear_button->set_attribute_value(ARIA::AttributeNames::aria_label, "Clear search"_utf16);
-        MUST(element->append_child(*state.search_clear_button));
-
-        auto icon = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
-        icon->set_attribute_value(HTML::AttributeNames::style, "display: block; width: 100%; height: 100%;"_utf16);
-        icon->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
-        icon->set_attribute_value(SVG::AttributeNames::viewBox, "0 0 16 16"_utf16);
-        MUST(state.search_clear_button->append_child(icon));
-
-        // A filled circle with an X cut out of its center.
-        auto icon_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
-        icon_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
-        icon_path->set_attribute_value(HTML::AttributeNames::style, "fill-rule: evenodd;"_utf16);
-        icon_path->set_attribute_value(SVG::AttributeNames::d, "M8 0a8 8 0 1 0 0 16A8 8 0 1 0 8 0ZM4.5 5.7 5.7 4.5 8 6.8 10.3 4.5 11.5 5.7 9.2 8 11.5 10.3 10.3 11.5 8 9.2 5.7 11.5 4.5 10.3 6.8 8Z"_utf16);
-        MUST(icon->append_child(icon_path));
-        state.search_clear_button->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitSearchCancelButton);
-    }
-    if (type_state() == TypeAttributeState::Number) {
-        // NB: The buttons start out with the style they have when shown, so that the style application that follows
-        //     only rewrites their declarations when appearance hides them.
-
-        auto stepper_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        stepper_container->set_attribute_value(HTML::AttributeNames::style, "display: flex; flex-direction: column; align-self: stretch;"_utf16);
-        MUST(element->append_child(stepper_container));
-
-        auto& state = ensure_type_specific_state();
-
-        // Up button
-        state.up_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
-        set_own_inline_style(*state.up_button_element, stepper_button_style_when_visible());
-
-        auto up_button_svg = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
-        up_button_svg->set_attribute_value(HTML::AttributeNames::style, "width: 0.7em; height: 0.5em;"_utf16);
-        up_button_svg->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
-        up_button_svg->set_attribute_value(SVG::AttributeNames::viewBox, "5 7 14 10"_utf16);
-        MUST(state.up_button_element->append_child(up_button_svg));
-
-        auto up_button_svg_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
-        up_button_svg_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
-        up_button_svg_path->set_attribute_value(SVG::AttributeNames::d, "M7.41,15.41L12,10.83L16.59,15.41L18,14L12,8L6,14L7.41,15.41Z"_utf16);
-        MUST(up_button_svg->append_child(up_button_svg_path));
-
-        MUST(stepper_container->append_child(*state.up_button_element));
-
-        auto& settings_object = HTML::relevant_settings_object(*this);
-        auto mouseup_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_commit_pending_changes(&self);
-        }));
-        DOM::EventTarget::AddEventListenerOptions mouseup_listener_options;
-        mouseup_listener_options.once = true;
-
-        auto step_up_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, false, false);
-        }));
-        state.up_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_up_callback), {});
-        state.up_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
-
-        // Down button
-        state.down_button_element = MUST(DOM::create_element(document(), HTML::TagNames::button, Namespace::HTML));
-        set_own_inline_style(*state.down_button_element, stepper_button_style_when_visible());
-
-        auto down_button_svg = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
-        down_button_svg->set_attribute_value(HTML::AttributeNames::style, "width: 0.7em; height: 0.5em;"_utf16);
-        down_button_svg->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
-        down_button_svg->set_attribute_value(SVG::AttributeNames::viewBox, "5 7 14 10"_utf16);
-        MUST(state.down_button_element->append_child(down_button_svg));
-
-        auto down_button_svg_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
-        down_button_svg_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
-        down_button_svg_path->set_attribute_value(SVG::AttributeNames::d, "M7.41,8.58L12,13.17L16.59,8.58L18,10L12,16L6,10L7.41,8.58Z"_utf16);
-        MUST(down_button_svg->append_child(down_button_svg_path));
-
-        MUST(stepper_container->append_child(*state.down_button_element));
-
-        auto step_down_callback = WebIDL::create_native_callback(settings_object, GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            DOM::RustFFI::rust_html_input_step_for_user_interaction(&self, true, false);
-        }));
-        state.down_button_element->add_event_listener(UIEvents::EventNames::mousedown, DOM::IDLEventListener::create(step_down_callback), {});
-        state.down_button_element->add_event_listener(UIEvents::EventNames::mouseup, DOM::IDLEventListener::create(mouseup_callback), {});
-    }
-
-    if (has_date_picker()) {
-        // NB: The picker indicator opens the picker, as the field itself is for typing a value.
-        auto picker_indicator = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        picker_indicator->set_attribute_value(HTML::AttributeNames::style, "display: flex; align-items: center; padding-inline-start: 4px; opacity: 0.7; cursor: default;"_utf16);
-        MUST(element->append_child(picker_indicator));
-
-        auto icon = MUST(DOM::create_element(document(), SVG::TagNames::svg, Namespace::SVG));
-        icon->set_attribute_value(HTML::AttributeNames::style, "width: 1em; height: 1em;"_utf16);
-        icon->set_attribute_value(SVG::AttributeNames::xmlns, Namespace::SVG.to_utf16_string());
-        icon->set_attribute_value(SVG::AttributeNames::viewBox, "0 0 24 24"_utf16);
-        MUST(picker_indicator->append_child(icon));
-
-        auto icon_path = MUST(DOM::create_element(document(), SVG::TagNames::path, Namespace::SVG));
-        icon_path->set_attribute_value(SVG::AttributeNames::fill, "currentColor"_utf16);
-        if (type_state() == TypeAttributeState::Time)
-            icon_path->set_attribute_value(SVG::AttributeNames::d, "M12,2A10,10 0 1,0 22,12A10,10 0 0,0 12,2M12,20A8,8 0 1,1 20,12A8,8 0 0,1 12,20M12.5,7H11V13L16.2,16.2L17,14.9L12.5,12.2V7Z"_utf16);
-        else
-            icon_path->set_attribute_value(SVG::AttributeNames::d, "M19,4H18V2H16V4H8V2H6V4H5A2,2 0 0,0 3,6V20A2,2 0 0,0 5,22H19A2,2 0 0,0 21,20V6A2,2 0 0,0 19,4M19,20H5V10H19V20M19,8H5V6H19V8M7,12H12V17H7V12Z"_utf16);
-        MUST(icon->append_child(icon_path));
-
-        auto open_picker_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(*this), GC::create_function(GC::Heap::the(), GC::captures(*this), [](auto& self, DOM::Event*) {
-            self.show_the_picker_if_applicable();
-        }));
-        picker_indicator->add_event_listener(UIEvents::EventNames::click, DOM::IDLEventListener::create(open_picker_callback), {});
-    }
-
-    update_text_input_shadow_tree();
-}
-
-// OPTIMIZATION: Most text inputs have no placeholder attribute, so the element that shows the placeholder and its text
-//               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
-void HTMLInputElement::create_placeholder_element_if_needed()
-{
-    auto* text_input_parts = m_text_input_parts.ptr();
-    if (!text_input_parts || text_input_parts->placeholder_element || !has_attribute(HTML::AttributeNames::placeholder))
-        return;
-
-    // NB: The placeholder comes right after the editable text, or after the date and time fields for the types that
-    //     have them.
-    GC::Ptr<DOM::Node> preceding_node = text_input_parts->inner_text_element;
-    if (has_date_picker())
-        preceding_node = const_cast<DOM::Node*>(DOM::RustFFI::rust_html_input_date_time_fields_container(this));
-
-    // NB: A type change drops the shadow tree but not the pointers to its parts, so a part that is not in the shadow
-    //     tree of the element belongs to a shadow tree that is gone.
-    if (!preceding_node || &preceding_node->root() != shadow_root().ptr())
-        return;
-
-    text_input_parts->placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(preceding_node->parent()->pre_insert(*text_input_parts->placeholder_element, preceding_node->next_sibling()));
-    text_input_parts->placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
-
-    text_input_parts->placeholder_text_node = DOM::Text::create(document(), placeholder());
-    MUST(text_input_parts->placeholder_element->append_child(*text_input_parts->placeholder_text_node));
-}
-
-void HTMLInputElement::create_color_input_shadow_tree()
-{
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    auto color = value_sanitization_algorithm(m_text_control_core.value);
-
-    // NB: The default stylesheet styles the wrapper and the swatch through their pseudo-elements, so that author styles
-    //     can override it.
-    auto swatch_wrapper = DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    MUST(shadow_root->append_child(swatch_wrapper));
-    swatch_wrapper->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::WebkitColorSwatchWrapper);
-
-    auto& state = ensure_type_specific_state();
-    state.color_well_element = DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML).release_value_but_fixme_should_propagate_errors();
-    MUST(state.color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, color.utf16_view()));
-    MUST(swatch_wrapper->append_child(*state.color_well_element));
-    state.color_well_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::ColorSwatch);
-}
-
-void HTMLInputElement::update_color_well_element()
-{
-    auto* state = m_type_specific_state.ptr();
-    if (!state || !state->color_well_element)
-        return;
-
-    MUST(state->color_well_element->style()->set_property(CSS::PropertyID::BackgroundColor, m_text_control_core.value.utf16_view()));
 }
 
 void HTMLInputElement::create_file_input_shadow_tree()
@@ -1423,51 +902,15 @@ static Optional<double> slider_fraction_at_position(DOM::Element& track, DOM::El
     return fraction;
 }
 
-void HTMLInputElement::create_range_input_shadow_tree()
-{
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    // NB: Center the track inside an internal flex container so author styles on
-    //     the input's display property do not affect its alignment.
-    auto slider_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(slider_container->style()->set_property(CSS::PropertyID::Display, "flex"_utf16));
-    MUST(slider_container->style()->set_property(CSS::PropertyID::AlignItems, "center"_utf16));
-    MUST(slider_container->style()->set_property(CSS::PropertyID::Width, "100%"_utf16));
-    MUST(slider_container->style()->set_property(CSS::PropertyID::Height, "100%"_utf16));
-    MUST(shadow_root->append_child(*slider_container));
-
-    auto& state = ensure_type_specific_state();
-    state.slider_runnable_track = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(slider_container->append_child(*state.slider_runnable_track));
-    state.slider_runnable_track->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderTrack);
-
-    state.slider_progress_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(state.slider_runnable_track->append_child(*state.slider_progress_element));
-    state.slider_progress_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderFill);
-
-    // Keep the thumb's positioning grid inside the track so pages can style the track's display.
-    state.slider_thumb_container = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    state.slider_thumb_container->set_attribute_value(HTML::AttributeNames::style, "display: grid; grid-template-rows: minmax(0, 1fr); inline-size: 100%; block-size: 100%; align-items: inherit;"_utf16);
-    MUST(state.slider_runnable_track->append_child(*state.slider_thumb_container));
-
-    state.slider_thumb = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(state.slider_thumb_container->append_child(*state.slider_thumb));
-    state.slider_thumb->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::SliderThumb);
-
-    state.slider_ticks_element = nullptr;
-    state.slider_tick_positions.clear();
-    update_slider_shadow_tree_elements();
-}
-
 // NB: libweb_rust sets the value, see Rust/src/html/input_interaction.rs.
 void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_position)
 {
     auto const* state = m_type_specific_state.ptr();
-    if (type_state() != TypeAttributeState::Range || !state || !state->slider_runnable_track || !state->slider_thumb)
+    if (type_state() != TypeAttributeState::Range || !state || !state->shadow_parts.slider_runnable_track || !state->shadow_parts.slider_thumb)
         return;
-    if (auto fraction = slider_fraction_at_position(*state->slider_runnable_track, *state->slider_thumb, viewport_position); fraction.has_value())
+    auto& track = as<DOM::Element>(*state->shadow_parts.slider_runnable_track);
+    auto& thumb = as<DOM::Element>(*state->shadow_parts.slider_thumb);
+    if (auto fraction = slider_fraction_at_position(track, thumb, viewport_position); fraction.has_value())
         DOM::RustFFI::rust_html_input_set_slider_value_from_fraction(this, *fraction);
 }
 
@@ -1475,110 +918,6 @@ void HTMLInputElement::set_slider_value_from_position(CSSPixelPoint viewport_pos
 void HTMLInputElement::set_slider_value_from_user(double number, CommitChange commit)
 {
     DOM::RustFFI::rust_html_input_set_slider_value_from_user(this, number, commit == CommitChange::Yes);
-}
-
-void HTMLInputElement::update_slider_shadow_tree_elements()
-{
-    double value = convert_string_to_number(value_sanitization_algorithm(m_text_control_core.value)).value_or(0);
-    double minimum = *min();
-    double maximum = *max();
-    double position = maximum > minimum ? (value - minimum) / (maximum - minimum) * 100 : 0;
-
-    // NB: The thumb travels between the ends of the track without overhanging them, and the fill reaches its center.
-    //     The fill assumes the 16px thumb width from the UA style sheet.
-    static constexpr double thumb_width = 16;
-    auto thumb_offset = thumb_width * position / 100;
-
-    // NB: Only the native slider rounds its track and shows how far the value is along it; a slider with
-    //     `appearance: none` leaves both for the author to style.
-    auto style = computed_style();
-    bool const is_native = !style || style->appearance() != CSS::Appearance::None;
-
-    auto* state = m_type_specific_state.ptr();
-    if (state && state->slider_runnable_track) {
-        // The thumb occupies the middle column. The two outer columns share its travel along the inline axis.
-        auto columns = Utf16String::formatted("minmax(0, {}fr) auto minmax(0, {}fr)", position, 100 - position);
-        MUST(state->slider_thumb_container->style()->set_property(CSS::PropertyID::GridTemplateColumns, columns.utf16_view()));
-        MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BorderRadius, is_native ? u"2px"sv : u"0"sv));
-        // NB: A slider with `appearance: none` draws no band for its track, and its track wraps the thumb, so that a
-        //     thumb of any size sits in the middle of the slider. An author who sizes the track positions the thumb
-        //     on it themselves.
-        MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::AlignItems, is_native ? u"center"sv : u"start"sv));
-        if (is_native) {
-            (void)MUST(state->slider_runnable_track->style()->remove_property(CSS::PropertyID::BlockSize));
-            (void)MUST(state->slider_runnable_track->style()->remove_property(CSS::PropertyID::BackgroundColor));
-        } else {
-            MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BlockSize, "auto"_utf16));
-            MUST(state->slider_runnable_track->style()->set_property(CSS::PropertyID::BackgroundColor, "transparent"_utf16));
-        }
-    }
-
-    if (state && state->slider_progress_element) {
-        auto inline_size = Utf16String::formatted("calc({}% + {}px)", position, thumb_width / 2 - thumb_offset);
-        MUST(state->slider_progress_element->style()->set_property(CSS::PropertyID::InlineSize, inline_size.utf16_view()));
-        auto fill_color = is_native ? (enabled() ? u"AccentColor"sv : u"GrayText"sv) : u"transparent"sv;
-        MUST(state->slider_progress_element->style()->set_property(CSS::PropertyID::BackgroundColor, fill_color));
-    }
-
-    update_slider_ticks();
-}
-
-// NB: A native slider marks the values its suggestions source element suggests with ticks below its track, at the
-//     positions the center of its thumb takes for them.
-void HTMLInputElement::update_slider_ticks()
-{
-    auto* state = m_type_specific_state.ptr();
-    if (!state || !state->slider_runnable_track)
-        return;
-
-    Vector<double> positions;
-    auto style = computed_style();
-    bool const is_native = !style || style->appearance() != CSS::Appearance::None;
-    if (is_native && has_attribute(HTML::AttributeNames::list)) {
-        if (auto data_list = list()) {
-            double minimum = *min();
-            double maximum = *max();
-            data_list->for_each_in_subtree_of_type<HTMLOptionElement>([&](HTMLOptionElement const& option) {
-                if (option_is_disabled(option))
-                    return TraversalDecision::Continue;
-                auto value = convert_string_to_number(option_value(option));
-                if (value.has_value() && *value >= minimum && *value <= maximum && maximum > minimum)
-                    positions.append((*value - minimum) / (maximum - minimum) * 100);
-                return TraversalDecision::Continue;
-            });
-        }
-    }
-
-    if (positions == state->slider_tick_positions)
-        return;
-    state->slider_tick_positions = move(positions);
-
-    if (state->slider_tick_positions.is_empty()) {
-        if (state->slider_ticks_element)
-            state->slider_ticks_element->remove();
-        state->slider_ticks_element = nullptr;
-        return;
-    }
-    if (!state->slider_ticks_element) {
-        state->slider_ticks_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        state->slider_ticks_element->set_attribute_value(HTML::AttributeNames::style, "position: absolute; inset-inline: 0; inset-block-start: calc(100% + 2px); block-size: 4px; pointer-events: none;"_utf16);
-        // NB: The ticks go before the thumb in tree order, so the thumb paints over them.
-        state->slider_runnable_track->insert_before(*state->slider_ticks_element, state->slider_thumb_container);
-    }
-
-    static constexpr double thumb_width = 16;
-    state->slider_ticks_element->replace_all(nullptr);
-    for (auto position : state->slider_tick_positions) {
-        auto tick = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-        tick->set_attribute_value(HTML::AttributeNames::style, Utf16String::formatted("position: absolute; inset-inline-start: calc({}% + {}px); inline-size: 1px; block-size: 100%; background-color: color-mix(in srgb, CanvasText 40%, transparent);", position, thumb_width / 2 - thumb_width * position / 100 - 0.5));
-        MUST(state->slider_ticks_element->append_child(tick));
-    }
-}
-
-void HTMLInputElement::suggestions_source_element_did_change()
-{
-    if (type_state() == TypeAttributeState::Range)
-        update_slider_ticks();
 }
 
 void HTMLInputElement::did_receive_focus()
@@ -1589,12 +928,12 @@ void HTMLInputElement::did_receive_focus()
         DOM::RustFFI::rust_html_input_date_time_fields_focus_changed(this, true, document().last_focus_trigger() == FocusTrigger::Click);
 
     // NB: The caret of a focused input is painted in its text node, which an input with no value has not made yet.
-    if (!ensure_text_node())
+    if (!DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::EnsureTextNode, false))
         return;
     m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node)
-        text_input_parts->placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->parts.placeholder_text_node)
+        text_input_parts->parts.placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     if (has_selectable_text()) {
         if (document().last_focus_trigger() == FocusTrigger::Key)
@@ -1614,15 +953,15 @@ void HTMLInputElement::did_lose_focus()
     if (m_text_node)
         m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->placeholder_text_node)
-        text_input_parts->placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto* text_input_parts = m_text_input_parts.ptr(); text_input_parts && text_input_parts->parts.placeholder_text_node)
+        text_input_parts->parts.placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     DOM::RustFFI::rust_html_input_commit_changes_that_lost_focus(this);
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#input-type-change
 // NB: libweb_rust runs the other type change steps, see Rust/src/html/input_attributes.rs.
-void HTMLInputElement::input_type_changed(TypeAttributeState new_state)
+bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
 {
     auto old_state = type_state();
 
@@ -1644,7 +983,7 @@ void HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     // 4. Update the element's rendering and behavior to the new state's.
     set_class_state(to_underlying(new_state));
     if (auto* state = m_type_specific_state.ptr()) {
-        state->search_clear_button = nullptr;
+        state->shadow_parts.search_clear_button = nullptr;
         // NB: Only an image button shows the image it fetched, so only one hears of changes to the image.
         if (new_state == TypeAttributeState::ImageButton)
             web_rust_image_client_register(this, &state->image_provider_core.registered_image_data, image_data().ptr());
@@ -1675,35 +1014,12 @@ void HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     clear_element_reference_pseudo_elements();
     auto should_materialize_shadow_tree = shadow_root() || installed_style_needs_shadow_tree();
     set_shadow_root(nullptr);
-    // NB: The shadow tree is made again below only where it is needed, so nothing of the old one may stay referenced.
+    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
     m_text_node = nullptr;
     m_text_input_parts = nullptr;
     if (auto* state = m_type_specific_state.ptr())
         state->image_button_alt_text_node = nullptr;
-    if (has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_HAS_DATE_PICKER))
-        DOM::RustFFI::rust_html_input_forget_date_time_fields(this);
-    if (should_materialize_shadow_tree)
-        create_shadow_tree_if_needed();
-}
-
-// OPTIMIZATION: An input that generates no box needs no shadow tree, which is rendering state only. So the tree is made
-//               as the style update installs a style of the input that is not display:none and not in a display:none
-//               subtree, and its elements arrive in the next pass of that same style update, before layout reads them.
-//               An input that is display:none, such as the hidden edit field of a list row, never makes one.
-GC::Ptr<DOM::Text> HTMLInputElement::ensure_text_node()
-{
-    if (m_text_node)
-        return m_text_node;
-    auto* text_input_parts = m_text_input_parts.ptr();
-    if (!text_input_parts || !text_input_parts->inner_text_element)
-        return nullptr;
-    // NB: An input without the node has an empty value, or a value that the steps that called this are about to show.
-    m_text_node = DOM::Text::create(document(), m_text_control_core.value);
-    if (type_state() == TypeAttributeState::Password)
-        m_text_node->set_is_password_input({}, true);
-    handle_maxlength_attribute();
-    MUST(text_input_parts->inner_text_element->append_child(*m_text_node));
-    return m_text_node;
+    return should_materialize_shadow_tree;
 }
 
 bool HTMLInputElement::is_inner_editor_of_text_input(DOM::Element const& element)
@@ -1712,7 +1028,7 @@ bool HTMLInputElement::is_inner_editor_of_text_input(DOM::Element const& element
     if (!shadow_root || !shadow_root->is_user_agent_internal())
         return false;
     auto const* input = as_if<HTMLInputElement>(shadow_root->host());
-    return input && input->m_text_input_parts && input->m_text_input_parts->inner_text_element.ptr() == &element;
+    return input && input->m_text_input_parts && input->m_text_input_parts->parts.inner_text_element.ptr() == &element;
 }
 
 bool HTMLInputElement::installed_style_needs_shadow_tree() const
@@ -1723,9 +1039,7 @@ bool HTMLInputElement::installed_style_needs_shadow_tree() const
 
 void HTMLInputElement::computed_properties_changed()
 {
-    if (installed_style_needs_shadow_tree())
-        create_shadow_tree_if_needed();
-    update_shadow_tree();
+    DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::ComputedPropertiesChanged, installed_style_needs_shadow_tree());
 }
 
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-src
@@ -1983,12 +1297,6 @@ static Optional<double> optional_number(DOM::RustFFI::InputNumber number)
     return number.value;
 }
 
-// https://html.spec.whatwg.org/multipage/input.html#concept-input-value-string-number
-Optional<double> HTMLInputElement::convert_string_to_number(Utf16View input) const
-{
-    return optional_number(DOM::RustFFI::rust_html_input_convert_string_to_number(this, Utf16String::from_utf16(input).into_raw()));
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#attr-input-min
 Optional<double> HTMLInputElement::min() const
 {
@@ -2004,12 +1312,6 @@ Optional<double> HTMLInputElement::max() const
 Optional<double> HTMLInputElement::allowed_value_step() const
 {
     return optional_number(DOM::RustFFI::rust_html_input_allowed_value_step(this));
-}
-
-// https://html.spec.whatwg.org/multipage/input.html#value-sanitization-algorithm
-Utf16String HTMLInputElement::value_sanitization_algorithm(Utf16View value) const
-{
-    return sanitize_value(*this, Utf16String::from_utf16(value));
 }
 
 void HTMLInputElement::update_radio_button_group_registration()
@@ -2091,16 +1393,6 @@ i32 HTMLInputElement::default_tab_index_value() const
 }
 
 //  https://html.spec.whatwg.org/multipage/input.html#dom-input-maxlength
-WebIDL::Long HTMLInputElement::max_length() const
-{
-    // The maxLength IDL attribute must reflect the maxlength content attribute, limited to only non-negative numbers.
-    if (auto maxlength_string = get_attribute(HTML::AttributeNames::maxlength); maxlength_string.has_value()) {
-        if (auto maxlength = parse_non_negative_integer(*maxlength_string); maxlength.has_value() && *maxlength <= 2147483647)
-            return *maxlength;
-    }
-    return -1;
-}
-
 // https://html.spec.whatwg.org/multipage/input.html#the-size-attribute
 WebIDL::UnsignedLong HTMLInputElement::size() const
 {

@@ -723,6 +723,30 @@ GC::Ref<GC::Cell> FormAssociatedTextControlElement::as_cell()
     return text_control_to_html_element();
 }
 
+void set_associated_shadow_host_pseudo_element(DOM::Node* element, DOM::RustFFI::ShadowHostPseudoElement pseudo_element)
+{
+    auto pseudo = [&] {
+        switch (pseudo_element) {
+        case DOM::RustFFI::ShadowHostPseudoElement::Placeholder:
+            return CSS::PseudoElement::Placeholder;
+        case DOM::RustFFI::ShadowHostPseudoElement::WebkitSearchCancelButton:
+            return CSS::PseudoElement::WebkitSearchCancelButton;
+        case DOM::RustFFI::ShadowHostPseudoElement::WebkitColorSwatchWrapper:
+            return CSS::PseudoElement::WebkitColorSwatchWrapper;
+        case DOM::RustFFI::ShadowHostPseudoElement::ColorSwatch:
+            return CSS::PseudoElement::ColorSwatch;
+        case DOM::RustFFI::ShadowHostPseudoElement::SliderTrack:
+            return CSS::PseudoElement::SliderTrack;
+        case DOM::RustFFI::ShadowHostPseudoElement::SliderFill:
+            return CSS::PseudoElement::SliderFill;
+        case DOM::RustFFI::ShadowHostPseudoElement::SliderThumb:
+            return CSS::PseudoElement::SliderThumb;
+        }
+        VERIFY_NOT_REACHED();
+    }();
+    as<DOM::Element>(*element).set_associated_shadow_host_pseudo_element(pseudo);
+}
+
 }
 
 namespace Web::DOM {
