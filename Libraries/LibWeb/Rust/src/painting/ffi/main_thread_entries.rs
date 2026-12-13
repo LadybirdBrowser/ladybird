@@ -744,27 +744,13 @@ pub unsafe extern "C" fn render_state_dump_box_visual_context_nodes(
     }
 }
 
-/// Brings the paint and hit testing properties of `host`'s document up to date, for a test.
+/// Brings the paint and hit testing properties of `host`'s document up to date.
 ///
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_prepare_paint_properties_for_testing(
-    host: &crate::render_state::DocumentHost,
-    read: &crate::render_state::BegunRead,
-) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { prepare_paint_properties(host, read) };
-}
-
-/// Brings the paint and hit testing properties of `host`'s document up to date before the document hit tests.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_prepare_paint_properties_before_hit_test(
+pub unsafe extern "C" fn render_state_prepare_paint_properties(
     host: &crate::render_state::DocumentHost,
     read: &crate::render_state::BegunRead,
 ) {
