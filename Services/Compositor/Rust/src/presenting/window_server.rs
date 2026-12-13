@@ -115,7 +115,6 @@ pub(super) enum WhyMediaIsReplayed {
     Placement(WhyWindowServerCannotShowMedia),
     NoPlacement(LiveMedia),
     CanvasHasNoPresentableSurface,
-    VideoHasNoFrame,
     HighDynamicRangeIsNotShownNow,
     WindowServerShowsNoTiles,
     WindowServerCannotShowThePlacement,
@@ -135,7 +134,6 @@ impl std::fmt::Display for WhyMediaIsReplayed {
             WhyMediaIsReplayed::NoPlacement(LiveMedia::ImageFrame(_)) => "the window server does not show images",
             WhyMediaIsReplayed::NoPlacement(_) => "where the window server would show it is not worked out",
             WhyMediaIsReplayed::CanvasHasNoPresentableSurface => "the canvas has no surface the window server can show",
-            WhyMediaIsReplayed::VideoHasNoFrame => "the video has no frame",
             WhyMediaIsReplayed::HighDynamicRangeIsNotShownNow => {
                 "the window server does not show high dynamic range now"
             }
@@ -232,21 +230,20 @@ impl ContextPresenting {
             Some(Err(why)) => return Some(WhyMediaIsReplayed::Placement(*why)),
             None => return Some(WhyMediaIsReplayed::NoPlacement(*content)),
         };
+        // A canvas without a surface and a video without a frame draw nothing, whoever composites them.
         let media = match content {
             LiveMedia::Canvas(id) => {
-                let Some(surface) = live_content
-                    .canvases
-                    .get(&id.0)
-                    .and_then(|canvas| canvas.presentable_surface.as_ref())
-                else {
+                let canvas_with_surface = live_content.canvases.get(&id.0)?;
+                let Some(surface) = canvas_with_surface.presentable_surface.as_ref() else {
                     return Some(WhyMediaIsReplayed::CanvasHasNoPresentableSurface);
                 };
                 MediaToShow::Surface(surface)
             }
             LiveMedia::VideoFrame(id) => {
-                let Some(frame) = live_content.video_sinks.get(&id.0).and_then(|sink| sink.frame.as_ref()) else {
-                    return Some(WhyMediaIsReplayed::VideoHasNoFrame);
-                };
+                let frame = live_content
+                    .video_sinks
+                    .get(&id.0)
+                    .and_then(|sink| sink.frame.as_ref())?;
                 if !env.window_server_may_show_high_dynamic_range && frame.color.holds_high_dynamic_range() {
                     return Some(WhyMediaIsReplayed::HighDynamicRangeIsNotShownNow);
                 }

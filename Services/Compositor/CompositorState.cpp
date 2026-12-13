@@ -1374,6 +1374,8 @@ void CompositorState::report_live_content(Web::CompositorContextId context_id, R
     canvases.ensure_capacity(canvas_ids.size());
     for (auto id : canvas_ids) {
         Compositing::CanvasId canvas_id { id };
+        if (!raster_targets.canvas_surfaces().canvas_surface(canvas_id))
+            continue;
         canvas_surfaces.unchecked_append(raster_targets.canvas_surfaces().presentable_canvas_surface(canvas_id));
         canvases.unchecked_append({
             .id = id,

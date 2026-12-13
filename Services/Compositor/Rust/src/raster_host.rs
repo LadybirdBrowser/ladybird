@@ -71,7 +71,7 @@ pub enum FrameHandOff {
 pub struct FfiCanvasContent {
     pub id: u64,
     pub content_generation: u64,
-    /// The surface the canvas presents from, lent for the call, or null where it has none.
+    /// The surface the canvas presents from, lent for the call, or null where the window server cannot show it.
     pub presentable_surface: *const PresentableSurface,
 }
 
@@ -149,8 +149,8 @@ pub struct FfiImageFrameContent {
     pub gain_map_headroom: f32,
 }
 
-/// The live content of a context as it is now: the canvases asked about, every video sink the context draws and every
-/// image frame its resources hold.
+/// The live content of a context as it is now: the canvases asked about that have a surface, every video sink the
+/// context draws and every image frame its resources hold.
 #[repr(C)]
 pub struct FfiLiveContent<'a> {
     pub canvases: ak::Span<'a, FfiCanvasContent>,
@@ -175,8 +175,8 @@ pub struct VideoSinkContent {
     pub frame: Option<Rc<VideoFrameForWindowServer>>,
 }
 
-/// The live content of a context as it is now: the canvases asked about by ID, every video sink the context draws by
-/// its handle, and the pixel generation of every image frame by ID.
+/// The live content of a context as it is now: the canvases asked about that have a surface by ID, every video sink the
+/// context draws by its handle, and the pixel generation of every image frame by ID.
 #[derive(Clone, Default, Debug)]
 pub struct LiveContent {
     pub canvases: HashMap<u64, CanvasContent>,
