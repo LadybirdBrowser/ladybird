@@ -303,6 +303,7 @@ impl PlacementTables {
             let composite_clip = self.composite_form_of_clip(&tree.clip_nodes[clip.0 as usize], geometries)?;
             if composite_clip.raster_space_index == space
                 || !space_is_ancestor_or_self(self.spaces(), composite_clip.raster_space_index, space)
+                || self.spaces()[composite_clip.raster_space_index.0].is_of_a_plane()
             {
                 return None;
             }

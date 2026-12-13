@@ -9,6 +9,7 @@ use super::*;
 use crate::display_list::commands::DisplayListCommandRun;
 use crate::display_list::layers::GroupChildren;
 use crate::display_list::window_server_placement::backdrop_holds_what_is_drawn_outside_every_layer;
+use std::collections::HashSet;
 use std::ops::Range;
 
 mod output;
@@ -42,12 +43,39 @@ struct Resolved {
     needs_backdrop_in_tiles: bool,
     // A paint-order prefix whose backdrop and reader must raster together.
     flat_prefix: Option<Box<PaintedPrefix>>,
+    // For a 3D rendering context whose planes have spaces, the layers of its planes in paint order.
+    planes: Option<Vec<PlaneLayer>>,
 }
 
 impl Resolved {
     fn is_painted(&self) -> bool {
         self.group.is_none() && self.media.is_none()
     }
+}
+
+// The stretches of `planes` that the frame composites as one node at `level` of the effects composited around them:
+// the planes inside one effect there, or one layer that no effect at `level` is around.
+fn nodes_of_planes_at(planes: &[PlaneLayer], level: usize) -> Vec<Range<usize>> {
+    let mut nodes: Vec<Range<usize>> = Vec::new();
+    for (index, plane) in planes.iter().enumerate() {
+        let effect = plane.effects_composited_around.get(level);
+        match nodes.last_mut() {
+            Some(last) if effect.is_some() && planes[last.start].effects_composited_around.get(level) == effect => {
+                last.end = index + 1;
+            }
+            _ => nodes.push(index..index + 1),
+        }
+    }
+    nodes
+}
+
+// The runs of a stretch of a 3D rendering context that share a plane, the clips the plane is composited within, and
+// the effects of the elements of planes around the stretch, which the frame composites around it, outermost first.
+struct PlaneLayer {
+    runs: Range<usize>,
+    location: LayerPlacement,
+    reach: IntRect,
+    effects_composited_around: Vec<EffectNodeIndex>,
 }
 
 struct PaintedPrefix {
@@ -187,6 +215,7 @@ impl ListBeingPlaced<'_> {
             graph: SpaceGraph {
                 spaces,
                 sweep_animated_rect: &|space, rect| self.sweep_animated_rect(space, rect),
+                project_plane_rect: &|space, rect| self.project_plane_rect(space, rect),
             },
             resolved: Vec::with_capacity(scene.items.len()),
             base: RasterSpaceIndex::VIEWPORT,
@@ -262,12 +291,138 @@ impl ScenePlacement<'_, '_> {
 
     fn reach_in(&self, index: usize, space: RasterSpaceIndex) -> IntRect {
         let item = &self.resolved[index];
-        let mut from = item.location.raster_space_index;
-        let mut reach = Reach::Within(item.reach);
+        if let Some(planes) = &item.planes {
+            return planes.iter().fold(IntRect::default(), |reach, plane| {
+                reach.united(self.reach_lifted_into(&plane.location, plane.reach, space))
+            });
+        }
+        self.reach_lifted_into(&item.location, item.reach, space)
+    }
+
+    fn reach_lifted_into(&self, location: &LayerPlacement, reach: IntRect, space: RasterSpaceIndex) -> IntRect {
+        let mut from = location.raster_space_index;
+        let mut reach = Reach::Within(reach);
         while from != space {
-            reach = self.graph.lift(&mut from, reach, &item.location);
+            reach = self.graph.lift(&mut from, reach, location);
         }
         self.placing.geometries[space.0].part_of_extent_reached_by(reach)
+    }
+
+    fn nearest_space_outside_planes(&self, mut space: RasterSpaceIndex) -> RasterSpaceIndex {
+        while self.graph.spaces[space.0].is_of_a_plane() {
+            space = self.graph.spaces[space.0].parent_index;
+        }
+        space
+    }
+
+    // The layers of the planes of a 3D rendering context, one for each stretch of its runs that shares a location and
+    // the effects composited around it. Each effect below `enclosing` that a run is inside is either of the run's own
+    // plane, which the rasters of the plane apply, or one of the element of a plane around it, an opacity or isolation
+    // that holds one stretch of whole planes, which the frame composites around their layers. None where a run is not
+    // in the space of its own plane, as one under a clip inside a plane that a context nested in it does not follow is
+    // not, where any other effect is around a run, or where a backdrop filter or a mask of the backdrop inside a plane
+    // reads past the plane. A plane is a stacking context, which a blend mode inside it blends within, but no backdrop
+    // root, so a backdrop filter reads through it.
+    fn planes_of_context(&self, runs: Range<usize>, enclosing: EffectNodeIndex) -> Option<Vec<PlaneLayer>> {
+        let p = self.placing;
+        let mut planes: Vec<PlaneLayer> = Vec::new();
+        let mut last_run_inside_effect_composited_around: HashMap<EffectNodeIndex, usize> = HashMap::new();
+        let mut effects_of_planes: HashSet<EffectNodeIndex> = HashSet::new();
+        let mut effects_composited_around = Vec::new();
+        for i in runs {
+            let placed = &self.result.placement.runs[i];
+            let space = &self.graph.spaces[placed.location.raster_space_index.0];
+            let run = p.list.run(i);
+            let plane = p.depth_sorting.plane_of(run.context.spatial)?;
+            if !space.is_of_a_plane() || space.anchor != plane {
+                return None;
+            }
+            effects_composited_around.clear();
+            let mut effect = p
+                .tree
+                .nearest_layer_at_or_above(run.context.effect)
+                .unwrap_or(EffectNodeIndex::NONE);
+            while effect != enclosing && !effect.is_none() {
+                let node = &p.tree.effect_nodes[effect.0 as usize];
+                let parent = p
+                    .tree
+                    .nearest_layer_at_or_above(node.parent)
+                    .unwrap_or(EffectNodeIndex::NONE);
+                if p.depth_sorting.plane_of(node.spatial) == Some(plane) && effects_composited_around.is_empty() {
+                    let reads_backdrop_past_what_it_draws = match &node.data {
+                        EffectNodeData::Effects(effects) => effects.backdrop_filter.is_some(),
+                        EffectNodeData::Mask(mask) => mask.masks_backdrop,
+                        _ => false,
+                    };
+                    let parent_is_of_the_plane = parent != enclosing
+                        && !parent.is_none()
+                        && p.depth_sorting.plane_of(p.tree.effect_nodes[parent.0 as usize].spatial) == Some(plane);
+                    if (reads_backdrop_past_what_it_draws && !parent_is_of_the_plane)
+                        || last_run_inside_effect_composited_around.contains_key(&effect)
+                    {
+                        return None;
+                    }
+                    effects_of_planes.insert(effect);
+                } else {
+                    let is_opacity_or_isolation = matches!(&node.data, EffectNodeData::Effects(effects)
+                        if effects.filter.is_none()
+                            && effects.backdrop_filter.is_none()
+                            && effects.blend_mode == libgfx_rust::CompositingAndBlendingOperator::Normal);
+                    let holds_one_stretch = last_run_inside_effect_composited_around
+                        .insert(effect, i)
+                        .is_none_or(|last_run| last_run + 1 == i);
+                    if !is_opacity_or_isolation
+                        || !holds_one_stretch
+                        || effects_of_planes.contains(&effect)
+                        || p.facts_of(effect)
+                            .why_compositor_cannot_composite_it_or_effect_around
+                            .is_some()
+                    {
+                        return None;
+                    }
+                    effects_composited_around.push(effect);
+                }
+                effect = parent;
+            }
+            effects_composited_around.reverse();
+            match planes.last_mut() {
+                Some(last)
+                    if last.location == placed.location
+                        && last.effects_composited_around == effects_composited_around =>
+                {
+                    last.runs.end = i + 1;
+                    last.reach = last.reach.united(placed.reach);
+                }
+                _ => planes.push(PlaneLayer {
+                    runs: i..i + 1,
+                    location: placed.location.clone(),
+                    reach: placed.reach,
+                    effects_composited_around: effects_composited_around.clone(),
+                }),
+            }
+        }
+        Some(planes)
+    }
+
+    // Where the frame composites a node of the layers of planes that `nodes_of_planes_at` gives at `level`, and where
+    // it reaches there. The effect of the element of a plane is composited in the space of the plane the effect's node
+    // is in, within the clips the effect is entered within, around the layers it holds.
+    fn location_and_reach_of_node_of_planes(&self, planes: &[PlaneLayer], level: usize) -> (LayerPlacement, IntRect) {
+        let Some(&effect) = planes[0].effects_composited_around.get(level) else {
+            return (planes[0].location.clone(), planes[0].reach);
+        };
+        let p = self.placing;
+        let node = &p.tree.effect_nodes[effect.0 as usize];
+        let effect_context = ContextRef {
+            spatial: node.spatial,
+            clip: node.output_clip,
+            effect,
+        };
+        let location = self.effect_location(effect_context, p.tables.deepest_space_of(node.spatial));
+        let reach = planes.iter().fold(IntRect::default(), |reach, plane| {
+            reach.united(self.reach_lifted_into(&plane.location, plane.reach, location.raster_space_index))
+        });
+        (location, reach)
     }
 
     fn rasterize(&mut self, runs: Range<usize>, location: &LayerPlacement) -> IntRect {
@@ -297,6 +452,7 @@ impl ScenePlacement<'_, '_> {
             media: None,
             needs_backdrop_in_tiles: false,
             flat_prefix: None,
+            planes: None,
         };
         match &item.kind {
             SceneItem::DrawRun => {
@@ -309,7 +465,15 @@ impl ScenePlacement<'_, '_> {
                 }
             }
             SceneItem::SortingContext3D { root, enclosing } => {
-                let mut space = p.tables.deepest_space_of(*root);
+                if let Some(planes) = self.planes_of_context(runs.clone(), *enclosing) {
+                    result.location = planes[0].location.clone();
+                    result.reach = planes
+                        .iter()
+                        .fold(IntRect::default(), |reach, plane| reach.united(plane.reach));
+                    result.planes = Some(planes);
+                    return result;
+                }
+                let mut space = self.nearest_space_outside_planes(p.tables.deepest_space_of(*root));
                 for i in runs.clone() {
                     space = self.lca(space, self.result.placement.runs[i].location.raster_space_index);
                 }
@@ -527,6 +691,28 @@ impl ScenePlacement<'_, '_> {
             let mut child = &self.resolved[i];
             if child.reach.is_empty() {
                 self.resolved[i].slot = None;
+                continue;
+            }
+            if let Some(planes) = &child.planes {
+                let slot = siblings.len();
+                for node in nodes_of_planes_at(planes, 0) {
+                    let (location, reach) = self.location_and_reach_of_node_of_planes(&planes[node.clone()], 0);
+                    let ordering = Reach::Within(reach);
+                    let backdrop = if enclosing.is_some()
+                        || self.result.placement.runs[planes[node.start].runs.start].paints_within_root_group
+                    {
+                        ordering
+                    } else {
+                        Reach::Nothing
+                    };
+                    siblings.push(SiblingBounds {
+                        location,
+                        ordering,
+                        backdrop,
+                        painted: false,
+                    });
+                }
+                self.resolved[i].slot = Some(slot);
                 continue;
             }
             let (mut target, mut needs_backdrop_layer) = self.destination(child, &siblings);

@@ -11,9 +11,10 @@ AccumulatedVisualContext Tree:
         [e2 in s4] effects=[blend_mode=ColorDodge] (BlockContainer<DIV>#shine)
 
 Layers (for a window server that shows tiles and filters what is below layers):
-  [L0] base space=viewport
-  [L1] canvas #0 space=viewport region=[5,5 206x126] can be shown by the window server: clip=[0,0 800x600]
-  [L2] painted space=viewport
+  [L0] base space=viewport held by the frame: it is under a layer the frame holds
+  [L1] canvas #0 space=viewport region=[5,5 206x126] replayed: under a layer the frame holds
+  [L2] painted space=plane@s4 in plane@s2 in viewport inside e1 held by the frame: it holds a plane of a 3D rendering context
+  composited e1 space=plane@s2 in viewport: it holds content in another raster space, can be composited by the window server
   e2 is not composited: it reads only its own layer
 
 DisplayList:

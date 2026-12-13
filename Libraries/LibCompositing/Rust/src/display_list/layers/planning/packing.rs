@@ -15,6 +15,7 @@ use libgfx_rust::IntRect;
 pub(super) struct SpaceGraph<'a> {
     pub(super) spaces: &'a [RasterSpace],
     pub(super) sweep_animated_rect: &'a dyn Fn(&RasterSpace, IntRect) -> Option<IntRect>,
+    pub(super) project_plane_rect: &'a dyn Fn(&RasterSpace, IntRect) -> Option<IntRect>,
 }
 
 impl LayerPlacement {
@@ -53,6 +54,9 @@ impl SpaceGraph<'_> {
             (RasterSpaceAnchorKind::AnimatedTransform { .. }, Reach::Within(rect)) => {
                 // A backdrop read can extend outside the swept ink of this space.
                 (self.sweep_animated_rect)(raster, rect).map_or(Reach::Anywhere, Reach::Within)
+            }
+            (RasterSpaceAnchorKind::Plane { .. }, Reach::Within(rect)) => {
+                (self.project_plane_rect)(raster, rect).map_or(Reach::Anywhere, Reach::Within)
             }
             (_, Reach::Within(rect)) => Reach::Within(rect_swept_over_translations(
                 rect,

@@ -17,6 +17,7 @@ use crate::display_list::commands::{
     VISUAL_VIEWPORT_NODE_INDEX,
 };
 use crate::display_list::effect_geometry::{Extent, FiltersOfEffects, changed_extent_through_filters};
+use crate::display_list::plane_spaces::{MAXIMUM_PLANE_SPACE_COUNT, plane_anchors};
 use crate::display_list::reach::Reach;
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::{
@@ -50,8 +51,11 @@ pub const MAXIMUM_SCROLLER_SPACE_COUNT: usize = 7;
 // Enough for twenty section headers and a row of sticky table headers.
 const MAXIMUM_STICKY_BOX_SPACE_COUNT: usize = 32;
 /// The most spaces a placement makes: the viewport's, and one at each anchor.
-pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize =
-    1 + MAXIMUM_SCROLLER_SPACE_COUNT + MAXIMUM_STICKY_BOX_SPACE_COUNT + MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT;
+pub(super) const MAXIMUM_RASTER_SPACE_COUNT: usize = 1
+    + MAXIMUM_SCROLLER_SPACE_COUNT
+    + MAXIMUM_STICKY_BOX_SPACE_COUNT
+    + MAXIMUM_ANIMATED_TRANSFORM_SPACE_COUNT
+    + MAXIMUM_PLANE_SPACE_COUNT;
 /// The most clips with rounded corners or a path that the rasters of a node are composited within, each of which a
 /// frame applies on its own.
 pub(super) const MAXIMUM_ROUNDED_OR_PATH_COMPOSITE_CLIP_COUNT_OF_NODE: usize = 8;
@@ -88,6 +92,21 @@ pub enum RasterSpaceAnchorKind {
     AnimatedTransform {
         raster_scale: f32,
     },
+    /// A plane of a 3D rendering context that sorts its planes by depth: the node its content is drawn in, whose content
+    /// is rastered as `raster` says and composited in the order the depth sort gives the planes of the context.
+    Plane {
+        raster: RasterOfPlane,
+    },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum RasterOfPlane {
+    /// Through the plane's matrix, in the raster coordinates of the space around the planes, where the frame composites
+    /// it as it does that space: a plane the frame shows without perspective.
+    AsContentOfSpaceAround,
+    /// In the coordinates of the plane's node times `raster_scale`, composited through the node's matrix to the frame
+    /// each frame.
+    InOwnCoordinates { raster_scale: f32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,15 +140,23 @@ impl RasterSpace {
         }
     }
 
-    /// For a space whose anchor the compositor animates, the root its rasters map its anchor's content from.
+    /// For a space whose anchor the compositor animates, or the space of a plane, the root its rasters map its anchor's
+    /// content from.
     pub fn raster_root(&self) -> Option<RasterRoot> {
         match self.anchor_kind {
-            RasterSpaceAnchorKind::AnimatedTransform { raster_scale } => Some(RasterRoot {
+            RasterSpaceAnchorKind::AnimatedTransform { raster_scale }
+            | RasterSpaceAnchorKind::Plane {
+                raster: RasterOfPlane::InOwnCoordinates { raster_scale },
+            } => Some(RasterRoot {
                 anchor: self.anchor,
                 raster_scale,
             }),
             _ => None,
         }
+    }
+
+    pub fn is_of_a_plane(&self) -> bool {
+        matches!(self.anchor_kind, RasterSpaceAnchorKind::Plane { .. })
     }
 
     pub fn anchor_translation_on_whole_device_pixels(&self, offset: FloatPoint) -> IntPoint {
@@ -594,7 +621,9 @@ fn scrollers_that_can_have_spaces_with_depths(
 /// the sticky boxes within those scrollers that can be held at a sticky edge, held or not, so that a box that starts
 /// or stops being held moves its space rather than changing the spaces. Then the scrollers in use inside those sticky
 /// boxes, as a side bar that sticks and scrolls its own content is, up to as many as the scrollers before them leave.
-/// Each kind goes shallowest first and then in tree order up to as many as it may have.
+/// Each kind goes shallowest first and then in tree order up to as many as it may have. Last come the transforms the
+/// compositor animates that `animated_transform_anchors` gives, and the planes of 3D rendering contexts that
+/// `plane_anchors` gives.
 pub fn raster_space_anchors(tree: &VisualContextTree, scrollers_in_use: &[SpatialNodeIndex]) -> Vec<SpatialNodeIndex> {
     let spatial_nodes_that_move_on_their_own = &spatial_nodes_moved_without_being_scrolled(tree, &[]);
     let mut anchors = shallowest_first_up_to(
@@ -628,6 +657,7 @@ pub fn raster_space_anchors(tree: &VisualContextTree, scrollers_in_use: &[Spatia
         anchors.extend(scrollers_inside_sticky_boxes);
     }
     anchors.extend(animated_transform_anchors(tree));
+    anchors.extend(plane_anchors(tree));
     debug_assert!(anchors.len() < MAXIMUM_RASTER_SPACE_COUNT);
     anchors
 }
@@ -646,12 +676,13 @@ const SCROLLER_ANCHOR_IDENTITY_SEED: u64 = 0x7261_7374_6572_5f73;
 const ANIMATED_TRANSFORM_ANCHOR_IDENTITY_SEED: u64 = 0x616e_696d_6174_6564;
 
 // A node index names the node for as long as the tree keeps it, which outlives lists and animation samples.
-fn identity_of_animated_transform_anchor(anchor: SpatialNodeIndex, raster_scale: f32) -> u64 {
-    let mut hasher = foldhash::fast::FixedState::with_seed(ANIMATED_TRANSFORM_ANCHOR_IDENTITY_SEED).build_hasher();
+fn identity_of_transformed_anchor(seed: u64, anchor: SpatialNodeIndex, raster_scale: f32) -> u64 {
+    let mut hasher = foldhash::fast::FixedState::with_seed(seed).build_hasher();
     hasher.write_u32(anchor.0);
     hasher.write_u32(raster_scale.to_bits());
     hasher.finish()
 }
+const PLANE_ANCHOR_IDENTITY_SEED: u64 = 0x706c_616e_655f_7370;
 const STICKY_BOX_ANCHOR_IDENTITY_SEED: u64 = 0x7374_6963_6b79_5f62;
 
 fn identity_of_scroller_anchor(record: &CompositorScrollNodeRecord) -> u64 {
@@ -682,17 +713,33 @@ pub(crate) fn enclosing_int_rect_within_extent_limit(rect: FloatRect) -> IntRect
 }
 
 // The space anchored at `anchor` inside the space at `parent`, unless the anchor is a scroller the compositor does not
-// scroll.
+// scroll. A plane is rastered as `raster_of_plane` says.
 fn space_at_anchor(
     tree: &VisualContextTree,
     anchor: SpatialNodeIndex,
     parent: RasterSpaceIndex,
+    raster_of_plane: Option<RasterOfPlane>,
 ) -> Option<RasterSpace> {
+    if let Some(raster) = raster_of_plane {
+        let raster_scale_in_identity = match raster {
+            RasterOfPlane::AsContentOfSpaceAround => 0.0,
+            RasterOfPlane::InOwnCoordinates { raster_scale } => raster_scale,
+        };
+        return Some(RasterSpace {
+            anchor,
+            identity: identity_of_transformed_anchor(PLANE_ANCHOR_IDENTITY_SEED, anchor, raster_scale_in_identity),
+            parent_index: parent,
+            anchor_kind: RasterSpaceAnchorKind::Plane { raster },
+            lowest_anchor_translation: FloatPoint::default(),
+            highest_anchor_translation: FloatPoint::default(),
+            extent: IntRect::default(),
+        });
+    }
     if let SpatialData::Transform(_) = &tree.spatial_nodes[anchor.0 as usize].data {
         let raster_scale = raster_scale_of(tree, anchor);
         return Some(RasterSpace {
             anchor,
-            identity: identity_of_animated_transform_anchor(anchor, raster_scale),
+            identity: identity_of_transformed_anchor(ANIMATED_TRANSFORM_ANCHOR_IDENTITY_SEED, anchor, raster_scale),
             parent_index: parent,
             anchor_kind: RasterSpaceAnchorKind::AnimatedTransform { raster_scale },
             lowest_anchor_translation: FloatPoint::default(),
@@ -755,10 +802,12 @@ pub struct RasterSpaces {
 }
 
 impl RasterSpaces {
-    /// The spaces at `anchors`, without what `of_spaces` works out of every node of the tree for them.
+    /// The spaces at `anchors`, without what `of_spaces` works out of every node of the tree for them, where
+    /// `raster_of_plane` gives how each anchor that is a plane is rastered.
     pub fn spaces_at_anchors(
         tree: &VisualContextTree,
         anchors: &[SpatialNodeIndex],
+        raster_of_plane: impl Fn(SpatialNodeIndex) -> Option<RasterOfPlane>,
         viewport_rect: IntRect,
     ) -> Vec<RasterSpace> {
         let mut spaces = vec![RasterSpace::of_viewport(viewport_rect)];
@@ -786,7 +835,7 @@ impl RasterSpaces {
                 }
                 ancestor = tree.spatial_nodes[nearest_anchor.0 as usize].parent;
             }
-            let Some(space) = space_at_anchor(tree, anchor, parent) else {
+            let Some(space) = space_at_anchor(tree, anchor, parent, raster_of_plane(anchor)) else {
                 continue;
             };
             spaces.push(space);
@@ -1024,6 +1073,7 @@ pub struct RasterSpaceGeometrySnapshot {
     clips_left_to_composite: Arc<[bool]>,
     root_parent_matrix: Option<FloatMatrix4x4>,
     raster_root: Option<RasterRoot>,
+    is_of_a_plane: bool,
 }
 
 impl RasterSpaceGeometrySnapshot {
@@ -1081,16 +1131,18 @@ impl<'a> RasterSpaceGeometry<'a> {
             world,
             what_every_space_of_tree_shares,
             spaces.clips_left_to_composite_by_space[space.0].clone(),
+            spaces.spaces()[space.0].is_of_a_plane(),
         )
     }
 
     /// As `with_world`, for a raster that leaves the clips `clips_left_to_composite` marks to be applied as it is
-    /// composited.
+    /// composited, of the space of a plane or of another space.
     pub(crate) fn with_world_leaving_clips_to_composite(
         raster_scroll_offsets: Arc<[FloatPoint]>,
         world: Rc<WorldTransformsWorkedOutAsRead<'a>>,
         what_every_space_of_tree_shares: &Arc<WhatEverySpaceOfTreeShares>,
         clips_left_to_composite: Arc<[bool]>,
+        is_of_a_plane: bool,
     ) -> Self {
         let (root_parent_matrix, raster_root) = world.raster_inputs();
         Self {
@@ -1102,6 +1154,7 @@ impl<'a> RasterSpaceGeometry<'a> {
                 clips_left_to_composite,
                 root_parent_matrix,
                 raster_root,
+                is_of_a_plane,
             }),
         }
     }
@@ -1116,6 +1169,15 @@ impl<'a> RasterSpaceGeometry<'a> {
 
     pub fn clips_left_to_composite(&self) -> &[bool] {
         &self.snapshot.clips_left_to_composite
+    }
+
+    /// The node whose subtree the space rasters in the node's own coordinates, if it does.
+    pub fn raster_root(&self) -> Option<RasterRoot> {
+        self.snapshot.raster_root
+    }
+
+    pub fn is_of_a_plane(&self) -> bool {
+        self.snapshot.is_of_a_plane
     }
 
     pub(crate) fn rastered_affine_own_clip_bounds(
@@ -1332,13 +1394,29 @@ pub(crate) fn intersect_bounds(bounds: Option<FloatRect>, limit: Option<FloatRec
 #[derive(PartialEq, Eq)]
 pub struct DepthSorting {
     roots_of_contexts_sorting_planes_by_depth: Vec<Option<SpatialNodeIndex>>,
+    /// Per spatial node in such a context, the node its plane is named by. Empty where no context sorts its planes.
+    plane_by_spatial_node: Vec<SpatialNodeIndex>,
 }
 
 impl DepthSorting {
     pub fn new(tree: &VisualContextTree) -> Self {
+        let roots_of_contexts_sorting_planes_by_depth = tree.roots_of_contexts_sorting_planes_by_depth();
+        let plane_by_spatial_node = if roots_of_contexts_sorting_planes_by_depth.iter().any(Option::is_some) {
+            tree.resolve_sorting_contexts().leaf_by_node
+        } else {
+            Vec::new()
+        };
         Self {
-            roots_of_contexts_sorting_planes_by_depth: tree.roots_of_contexts_sorting_planes_by_depth(),
+            roots_of_contexts_sorting_planes_by_depth,
+            plane_by_spatial_node,
         }
+    }
+
+    /// The node that names the plane the content of `spatial` is drawn in, for content of a context that sorts its
+    /// planes by depth.
+    pub fn plane_of(&self, spatial: SpatialNodeIndex) -> Option<SpatialNodeIndex> {
+        self.root_of_context_sorting_planes_by_depth(spatial)?;
+        self.plane_by_spatial_node.get(spatial.0 as usize).copied()
     }
 
     pub fn root_of_context_sorting_planes_by_depth(&self, spatial: SpatialNodeIndex) -> Option<SpatialNodeIndex> {

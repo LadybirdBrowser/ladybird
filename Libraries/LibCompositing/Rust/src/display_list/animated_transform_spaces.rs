@@ -179,7 +179,7 @@ pub fn largest_scales_under_transform_animations(
     largest_scales
 }
 
-fn matrix_from_root_to_node_space(tree: &VisualContextTree, node: SpatialNodeIndex) -> FloatMatrix4x4 {
+pub(crate) fn matrix_from_root_to_node_space(tree: &VisualContextTree, node: SpatialNodeIndex) -> FloatMatrix4x4 {
     let mut chain = Vec::new();
     let mut index = node;
     loop {

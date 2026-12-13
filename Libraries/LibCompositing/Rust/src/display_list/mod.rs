@@ -18,6 +18,7 @@ pub mod ids;
 pub mod layers;
 pub mod nested_records;
 pub mod placement;
+pub mod plane_spaces;
 pub mod raster_inside_context;
 pub mod reach;
 pub mod record_fields;

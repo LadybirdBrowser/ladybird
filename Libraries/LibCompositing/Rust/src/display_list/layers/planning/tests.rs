@@ -375,7 +375,7 @@ fn samples_of_a_spinner_leave_its_space_and_raster_geometry_alike() {
         let sample = tree.with_visual_animation_samples(time_ns);
         let (_, geometries) = spaces_with_geometries(
             &sample,
-            &RasterSpaceAnchorsOfTree::of(&sample, Arc::default()),
+            &RasterSpaceAnchorsOfTree::of(&sample, Arc::default(), None),
             &[],
             VIEWPORT,
         );
@@ -1930,10 +1930,105 @@ fn tree_with_blending_element_in_plane_sorted_by_depth(
     (tree, viewport, backdrop, blending_element)
 }
 
+fn show_an_empty_plane_of_context_in_perspective(tree: &mut VisualContextTree, context_root: SpatialNodeIndex) {
+    let mut receding = FloatMatrix4x4::identity();
+    receding.elements[3][0] = 0.001;
+    tree.append_spatial(
+        SpatialData::Transform(TransformData {
+            matrix: receding,
+            sorting_context_root_index: Some(context_root),
+            ..transform(ELEMENT.to_float())
+        }),
+        context_root,
+    );
+}
+
 #[test]
-fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
+fn the_planes_of_a_3d_rendering_context_get_layers_in_spaces_of_their_own() {
+    let (mut tree, viewport, plane, _) = tree_with_blending_element_in_plane_sorted_by_depth(false);
+    show_an_empty_plane_of_context_in_perspective(&mut tree, SpatialNodeIndex(1));
+    let planned = ListOfOneChunk::default()
+        .with(fill(VIEWPORT, GREEN), viewport)
+        .with(fill(ELEMENT, GREEN), plane)
+        .with(fill(ELEMENT, GREEN), viewport)
+        .planned(&tree, &[]);
+    assert_eq!(
+        layer_kinds(&planned.stack),
+        [
+            "base viewport",
+            "painted plane@s2 in plane@s1 in viewport",
+            "painted viewport"
+        ]
+    );
+    assert!(matches!(
+        planned.stack.layer(LayerIndex(1)).content,
+        LayerContent::Painted([runs]) if *runs == (1..2)
+    ));
+}
+
+// A card whose element has an opacity, a plane of a context that a context of the card's face is nested in.
+#[test]
+fn the_effect_of_the_element_of_a_plane_is_composited_around_the_layers_of_the_plane_and_its_nested_context() {
+    let (mut tree, viewport) = tree_with_root_isolation_effect(1.0);
+    let root_of_context = |tree: &mut VisualContextTree, parent: SpatialNodeIndex| {
+        tree.append_spatial(
+            SpatialData::Transform(TransformData {
+                establishes_sorting_context: true,
+                ..transform(ELEMENT.to_float())
+            }),
+            parent,
+        )
+    };
+    let plane = |tree: &mut VisualContextTree, matrix: FloatMatrix4x4, root: SpatialNodeIndex| {
+        tree.append_spatial(
+            SpatialData::Transform(TransformData {
+                matrix,
+                sorting_context_root_index: Some(root),
+                ..transform(ELEMENT.to_float())
+            }),
+            root,
+        )
+    };
+    let mut moved_forward = FloatMatrix4x4::identity();
+    moved_forward.elements[2][3] = 10.0;
+    let mut turned = FloatMatrix4x4::identity();
+    turned.elements[0][2] = 0.5;
+    turned.elements[2][0] = -0.5;
+    let context_root = root_of_context(&mut tree, viewport.spatial);
+    let card = plane(&mut tree, moved_forward, context_root);
+    let root_of_face_context = root_of_context(&mut tree, card);
+    let face = plane(&mut tree, turned, root_of_face_context);
+    show_an_empty_plane_of_context_in_perspective(&mut tree, context_root);
+    let faded = tree.append_effect_node_under(
+        ContextRef {
+            spatial: context_root,
+            ..viewport
+        },
+        effects(0.5, CompositingAndBlendingOperator::Normal),
+    );
+    let planned = ListOfOneChunk::default()
+        .with(fill(VIEWPORT, GREEN), viewport)
+        .with(fill(ELEMENT, GREEN), ContextRef { spatial: card, ..faded })
+        .with(fill(ELEMENT, GREEN), ContextRef { spatial: face, ..faded })
+        .planned(&tree, &[]);
+    assert_eq!(
+        layer_kinds(&planned.stack),
+        [
+            "base viewport",
+            "painted plane@s2 in plane@s1 in viewport",
+            "painted plane@s4 in plane@s3 in plane@s2 in plane@s1 in viewport"
+        ]
+    );
+    for layer in [LayerIndex(1), LayerIndex(2)] {
+        assert_eq!(planned.stack.effect_of_layer(layer), Some(faded.effect));
+    }
+}
+
+#[test]
+fn a_blending_element_in_a_plane_sorted_by_depth_blends_within_the_layer_of_its_plane() {
     for isolated in [false, true] {
-        let (tree, viewport, backdrop, reader) = tree_with_blending_element_in_plane_sorted_by_depth(isolated);
+        let (mut tree, viewport, backdrop, reader) = tree_with_blending_element_in_plane_sorted_by_depth(isolated);
+        show_an_empty_plane_of_context_in_perspective(&mut tree, SpatialNodeIndex(1));
         let list = ListOfOneChunk::default()
             .with(fill(VIEWPORT, GREEN), viewport)
             .with(fill(ELEMENT, GREEN), backdrop)
@@ -1941,9 +2036,13 @@ fn a_depth_sorted_reader_replays_atomically_with_its_backdrop() {
         let planned = list.planned(&tree, &[]);
         assert_eq!(planned.stack.why_list_is_one_layer, None);
         assert!(planned.stack.groups().next().is_none());
+        assert_eq!(
+            layer_kinds(&planned.stack),
+            ["base viewport", "painted plane@s2 in plane@s1 in viewport"]
+        );
         assert!(matches!(
-            planned.stack.layer(planned.stack.base_layer).content,
-            LayerContent::Painted([runs]) if *runs == (0..list.storage().run_count())
+            planned.stack.layer(LayerIndex(1)).content,
+            LayerContent::Painted([runs]) if *runs == (1..list.storage().run_count())
         ));
     }
 }
@@ -1967,7 +2066,8 @@ fn a_list_whose_depth_sort_replays_some_of_what_an_effect_applies_to_is_one_laye
 
 #[test]
 fn a_canvas_replayed_with_a_backdrop_leaves_the_first_foreign_layer_at_ordinal_zero() {
-    let (tree, viewport, backdrop, reader) = tree_with_blending_element_in_plane_sorted_by_depth(false);
+    let (mut tree, viewport, backdrop, _) = tree_with_blending_element_in_plane_sorted_by_depth(false);
+    let reader = frosted_glass(&mut tree, backdrop, ELEMENT);
     let list = ListOfOneChunk::default()
         .with(canvas(ELEMENT, 1), viewport)
         .with(fill(ELEMENT, GREEN), backdrop)
@@ -3021,7 +3121,11 @@ fn a_window_server_shows_carets_and_the_base_layer() {
         .filter(|&layer| matches!(stack.layer(layer).content, LayerContent::OwnSurface(_)))
         .collect();
     assert_eq!(caret_layers.len(), 2);
-    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    let presentation = stack.presentation_of_layers(
+        &composite_offsets,
+        &stack.spaces_to_frame(&composite_offsets, |_| libgfx_rust::FloatMatrix4x4::identity()),
+        &window_server,
+    );
     assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
     assert!(
         caret_layers
@@ -3051,7 +3155,11 @@ fn a_window_server_is_given_no_canvas_it_cannot_show_below_the_viewport() {
         can_precomposite_effect_of_node: &|_| false,
     };
     assert_eq!(media_layer_count(&stack), 1);
-    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    let presentation = stack.presentation_of_layers(
+        &composite_offsets,
+        &stack.spaces_to_frame(&composite_offsets, |_| libgfx_rust::FloatMatrix4x4::identity()),
+        &window_server,
+    );
     assert_eq!(presentation[stack.base_layer.0], LayerPresentation::ShownByWindowServer);
     let layers_above_base = stack.layers().zip(&presentation).skip(stack.base_layer.0 + 1);
     for (layer, shown) in layers_above_base {
@@ -3110,7 +3218,11 @@ fn a_window_server_shows_a_nested_context_from_a_surface_of_its_own_and_the_laye
         LayerContent::OwnSurface(_)
     ));
     assert_eq!(media_layer_count(&stack), 0);
-    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    let presentation = stack.presentation_of_layers(
+        &composite_offsets,
+        &stack.spaces_to_frame(&composite_offsets, |_| libgfx_rust::FloatMatrix4x4::identity()),
+        &window_server,
+    );
     assert!(
         presentation
             .iter()
@@ -3143,7 +3255,11 @@ fn the_frame_holds_a_nested_context_that_reaches_farther_than_a_surface_of_its_o
         stack.why_frame_holds_layer(layer_of_nested_context, &window_server),
         WhyFrameHoldsLayer::ReachesFartherThanASurfaceOfItsOwnHolds
     );
-    let presentation = stack.presentation_of_layers(&composite_offsets, &window_server);
+    let presentation = stack.presentation_of_layers(
+        &composite_offsets,
+        &stack.spaces_to_frame(&composite_offsets, |_| libgfx_rust::FloatMatrix4x4::identity()),
+        &window_server,
+    );
     for (index, choice) in presentation.iter().enumerate() {
         assert_eq!(choice.is_held_by_frame(), index <= layer_of_nested_context.0);
     }
@@ -3204,7 +3320,7 @@ fn anchors_are_chosen_shallowest_first_and_past_candidates_that_are_turned_away(
     let mut expected_anchors = vec![document, first, scroller_in_document, second, third, fourth, fifth];
     expected_anchors.extend(&spinners);
     assert_eq!(anchors, expected_anchors);
-    let parent_indices: Vec<usize> = RasterSpaces::spaces_at_anchors(&tree, &anchors, VIEWPORT)
+    let parent_indices: Vec<usize> = RasterSpaces::spaces_at_anchors(&tree, &anchors, |_| None, VIEWPORT)
         .iter()
         .skip(1)
         .map(|space| space.parent_index.0)

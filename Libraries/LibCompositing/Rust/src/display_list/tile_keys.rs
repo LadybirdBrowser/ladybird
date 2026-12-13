@@ -1115,6 +1115,16 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         self.chunks_placed.get()
     }
 
+    /// The root of the 3D sorting context whose depth sort a raster of the space replays content of `spatial` in. A
+    /// space that rasters the subtree of a node in the node's own coordinates, as the space of a plane does, runs no
+    /// depth sort: the frame sorts the rasters of planes.
+    fn depth_sorting_root(&self, spatial: SpatialNodeIndex) -> Option<SpatialNodeIndex> {
+        if self.geometry.raster_root().is_some() || self.geometry.is_of_a_plane() {
+            return None;
+        }
+        self.list.depth_sorting_root(spatial)
+    }
+
     fn reach_of_content_within(&self, rect: FloatRect, context: ContextRef) -> Reach<IntRect> {
         let list = self.list;
         let filters_and_clips = FiltersAndClipsOfList {
@@ -1614,7 +1624,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     }
 
     fn write_depth_sorting(&self, hasher: &mut ContentHasher, spatial: SpatialNodeIndex) {
-        if let Some(root) = self.list.depth_sorting_root(spatial) {
+        if let Some(root) = self.depth_sorting_root(spatial) {
             hasher.write_u32(1);
             hasher.write_u32(root.0);
         }
@@ -1785,13 +1795,12 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
         backdrop_reads: &BackdropReadsOfLayer,
     ) -> RunsReplayedWhole {
         let list = self.list;
-        if !list.tree_sorts_planes_by_depth {
+        if !list.tree_sorts_planes_by_depth || self.geometry.raster_root().is_some() || self.geometry.is_of_a_plane() {
             return RunsReplayedWhole::default();
         }
         let display_list = list.display_list;
         // A depth sort splits and orders the planes of its context by every one of them, so the runs of the context
         // replay whole wherever any of them shows.
-        let depth_sorting = list.depth_sorting();
         let mut reach_and_first_position_by_root_of_sorting_context: BTreeMap<u32, (Reach<IntRect>, ListPosition)> =
             BTreeMap::new();
         let mut held_runs_replayed_whole: Vec<(ChunkIndexInList, RunIndexInChunk, SpatialNodeIndex)> = Vec::new();
@@ -1800,9 +1809,7 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
             for placed in &held_chunk.placement.runs {
                 let run_index = placed.run_index;
                 let run = &runs[run_index.0 as usize];
-                let Some(root_of_sorting_context) =
-                    depth_sorting.root_of_context_sorting_planes_by_depth(run.context.spatial)
-                else {
+                let Some(root_of_sorting_context) = self.depth_sorting_root(run.context.spatial) else {
                     continue;
                 };
                 let position = ListPosition::new(held_chunk.chunk_index, run.offset);
@@ -2043,7 +2050,9 @@ mod tests {
     use crate::display_list::layers::{
         CompositingNode, LayerIdentity, LayerStack, LayeringObstacles, SpaceToFrame, WhyListIsOneLayer,
     };
-    use crate::display_list::placement::{RasterSpaceIndex, RasterSpaces, WhatEverySpaceOfTreeShares};
+    use crate::display_list::placement::{
+        RasterSpaceIndex, RasterSpaces, WhatEverySpaceOfTreeShares, raster_scroll_offsets,
+    };
     use crate::display_list::test_fixtures::{
         GREEN, ListOfOneChunk, NO_FRAME_STATE, VIEWPORT, animation_of, canvas, caret, chunk_of, effects,
         element_with_filter, fill, frosted_glass, opacity_animation_of, raster_settings_hash_by_layer, transform,
@@ -2051,6 +2060,7 @@ mod tests {
     };
     use crate::display_list::tiles::TILE_WIDTH_IN_DEVICE_PIXELS;
     use crate::host::FfiVisualAnimationTargetKind;
+    use crate::visual_context::VisualContextTree;
     use crate::visual_context::{EffectsData, SpatialData, TransformData};
     use libgfx_rust::{AffineTransform, CompositingAndBlendingOperator};
 
@@ -2333,6 +2343,173 @@ mod tests {
         let (chunks_placed, _, hashes) = &turns[1];
         assert_eq!(*chunks_placed, 0);
         assert_eq!(hashes, &turns[0].2);
+    }
+
+    // A page that scrolls, with a 3D rendering context of two planes that sort by depth: a card that `card_matrix` turns,
+    // and a badge in front of the plane of the context.
+    fn page_with_a_card_and_a_badge(
+        card_matrix: FloatMatrix4x4,
+    ) -> (VisualContextTree, ContextRef, ContextRef, ContextRef) {
+        let (mut tree, _, document) = tree_with_document_scroll();
+        let context_root = tree.append_spatial(
+            SpatialData::Transform(TransformData {
+                establishes_sorting_context: true,
+                ..transform(VIEWPORT.to_float())
+            }),
+            document.spatial,
+        );
+        let mut plane = |matrix| ContextRef {
+            spatial: tree.append_spatial(
+                SpatialData::Transform(TransformData {
+                    matrix,
+                    sorting_context_root_index: Some(context_root),
+                    ..transform(FloatRect::new(100.0, 100.0, 200.0, 200.0))
+                }),
+                context_root,
+            ),
+            ..document
+        };
+        let card = plane(card_matrix);
+        let badge = plane(libgfx_rust::translation_matrix(0.0, 0.0, 20.0));
+        let mut receding = FloatMatrix4x4::identity();
+        receding.elements[3][0] = 0.001;
+        plane(receding);
+        (tree, document, card, badge)
+    }
+
+    fn page_card_and_badge(
+        document: ContextRef,
+        card: ContextRef,
+        badge: ContextRef,
+        color_of_card: Color,
+    ) -> Arc<DisplayListStorage> {
+        ListOfOneChunk::default()
+            .with(fill(VIEWPORT, GREEN), document)
+            .with(fill(IntRect::new(100, 100, 200, 200), color_of_card), card)
+            .with(fill(IntRect::new(150, 150, 50, 50), BLUE), badge)
+            .storage()
+    }
+
+    // Per layer, the hashes of the tiles it holds within the viewport, each keyed in its space under `scroll_offsets`.
+    fn tile_hashes_of_each_layer(
+        display_list: &DisplayListStorage,
+        tree: &VisualContextTree,
+        stack: &LayerStack,
+        scroll_offsets: &[FloatPoint],
+    ) -> Vec<Vec<(TileCoord, LayerIndex, ContentHash)>> {
+        let list_keying = TileKeyingOfList::new(display_list, tree, stack, NO_FRAME_STATE);
+        let spaces = RasterSpaces::of_spaces(tree, stack.spaces.clone());
+        let what_every_space_shares = WhatEverySpaceOfTreeShares::of(tree);
+        (0..stack.layers().len())
+            .map(|index| {
+                let layer_index = LayerIndex(index);
+                let space = stack.space_of_layer(layer_index);
+                let offsets = raster_scroll_offsets(&stack.spaces, space, scroll_offsets);
+                let geometry = RasterSpaceGeometry::new(tree, &spaces, space, offsets, &what_every_space_shares);
+                let raster_space = TileKeyingOfRasterSpace::new(&list_keying, &geometry);
+                let mut tile_keys = raster_space.bind_layer(stack, layer_index);
+                key_layer(&raster_space, &mut tile_keys, stack, layer_index, VIEWPORT);
+                tiles_within(&tile_keys, VIEWPORT)
+            })
+            .collect()
+    }
+
+    fn receding_to_the_right_by(perspective: f32) -> FloatMatrix4x4 {
+        let mut matrix = FloatMatrix4x4::identity();
+        matrix.elements[3][0] = perspective;
+        matrix
+    }
+
+    #[test]
+    fn turning_a_plane_shown_in_perspective_keys_no_tile_anew() {
+        let (tilted, document, card, badge) = page_with_a_card_and_a_badge(receding_to_the_right_by(0.0004));
+        let (turned, _, _, _) = page_with_a_card_and_a_badge(receding_to_the_right_by(0.0006));
+        let list = page_card_and_badge(document, card, badge, RED);
+        let (tilted_stack, turned_stack) = (stack_of(&list, &tilted), stack_of(&list, &turned));
+        assert_eq!(
+            tilted_stack.layers().map(|layer| layer.identity).collect::<Vec<_>>(),
+            turned_stack.layers().map(|layer| layer.identity).collect::<Vec<_>>()
+        );
+        for run in [1, 2] {
+            let layer = tilted_stack.layer_of_run(run).unwrap();
+            assert!(tilted_stack.spaces[tilted_stack.space_of_layer(layer).0].is_of_a_plane());
+        }
+        let layer_of_card = tilted_stack.layer_of_run(1).unwrap();
+        assert!(
+            tilted_stack.spaces[tilted_stack.space_of_layer(layer_of_card).0]
+                .raster_root()
+                .is_some()
+        );
+        let hashes_when_tilted = tile_hashes_of_each_layer(&list, &tilted, &tilted_stack, &[]);
+        assert!(hashes_when_tilted.iter().all(|hashes| !hashes.is_empty()));
+        assert_eq!(
+            hashes_when_tilted,
+            tile_hashes_of_each_layer(&list, &turned, &turned_stack, &[])
+        );
+    }
+
+    #[test]
+    fn a_plane_shown_without_perspective_is_rastered_as_content_of_the_space_around_it() {
+        let (at_rest, document, card, badge) =
+            page_with_a_card_and_a_badge(libgfx_rust::translation_matrix(0.0, 0.0, 10.0));
+        let (moved, _, _, _) = page_with_a_card_and_a_badge(libgfx_rust::translation_matrix(40.0, 0.0, 10.0));
+        let list = page_card_and_badge(document, card, badge, RED);
+        let (stack_at_rest, moved_stack) = (stack_of(&list, &at_rest), stack_of(&list, &moved));
+        let (layer_of_card, layer_of_badge) = (
+            stack_at_rest.layer_of_run(1).unwrap(),
+            stack_at_rest.layer_of_run(2).unwrap(),
+        );
+        let space_of_card = stack_at_rest.space_of_layer(layer_of_card);
+        assert!(stack_at_rest.spaces[space_of_card.0].is_of_a_plane());
+        assert!(stack_at_rest.spaces[space_of_card.0].raster_root().is_none());
+        let composite_offsets = stack_at_rest.composite_offsets(&[]);
+        assert_eq!(
+            stack_at_rest.spaces_to_frame(&composite_offsets, |_| FloatMatrix4x4::identity())[space_of_card.0],
+            SpaceToFrame::Offset(composite_offsets[space_of_card.0])
+        );
+        let (before, after) = (
+            tile_hashes_of_each_layer(&list, &at_rest, &stack_at_rest, &[]),
+            tile_hashes_of_each_layer(&list, &moved, &moved_stack, &[]),
+        );
+        assert_ne!(before[layer_of_card.0], after[layer_of_card.0]);
+        assert_eq!(before[layer_of_badge.0], after[layer_of_badge.0]);
+    }
+
+    #[test]
+    fn new_content_of_one_plane_keys_anew_only_the_tiles_of_its_layer() {
+        let (tree, document, card, badge) =
+            page_with_a_card_and_a_badge(libgfx_rust::translation_matrix(0.0, 0.0, 10.0));
+        let (red_card, blue_card) = (
+            page_card_and_badge(document, card, badge, RED),
+            page_card_and_badge(document, card, badge, BLUE),
+        );
+        let stack = stack_of(&red_card, &tree);
+        assert_eq!(stack, stack_of(&blue_card, &tree));
+        let layer_of_card = stack.layer_of_run(1).unwrap();
+        let (before, after) = (
+            tile_hashes_of_each_layer(&red_card, &tree, &stack, &[]),
+            tile_hashes_of_each_layer(&blue_card, &tree, &stack, &[]),
+        );
+        for (index, (before, after)) in before.iter().zip(&after).enumerate() {
+            assert_eq!(before == after, index != layer_of_card.0, "layer {index}");
+        }
+    }
+
+    #[test]
+    fn scrolling_over_planes_at_rest_keys_none_of_their_tiles_anew() {
+        let (tree, document, card, badge) =
+            page_with_a_card_and_a_badge(libgfx_rust::translation_matrix(0.0, 0.0, 10.0));
+        let list = page_card_and_badge(document, card, badge, RED);
+        let stack = stack_of(&list, &tree);
+        let mut scrolled = vec![FloatPoint::default(); tree.spatial_nodes.len()];
+        scrolled[document.spatial.0 as usize] = FloatPoint { x: 0.0, y: 300.0 };
+        let (before, after) = (
+            tile_hashes_of_each_layer(&list, &tree, &stack, &[]),
+            tile_hashes_of_each_layer(&list, &tree, &stack, &scrolled),
+        );
+        for layer in [1, 2].map(|run| stack.layer_of_run(run).unwrap()) {
+            assert_eq!(before[layer.0], after[layer.0]);
+        }
     }
 
     // As the compositor keys a layer across the samples of its animations where the plan says the space of the layer
