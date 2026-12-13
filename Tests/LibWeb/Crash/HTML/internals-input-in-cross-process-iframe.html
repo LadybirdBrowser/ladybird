@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html class="test-wait">
+<script src="../../Text/input/include.js"></script>
+<script>
+    // The test hooks of input in a frame of another process, whose page has no top-level traversable of its own.
+    window.addEventListener("load", async () => {
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/internals-input-in-cross-process-iframe-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html><script>
+                    internals.click(5, 5);
+                    internals.mouseMove(6, 6);
+                    internals.mouseLeave();
+                    parent.postMessage("done", "*");
+                <\/script>`,
+            })
+        );
+        url.hostname = uniqueLocalhostHostname("internals-input-in-cross-process-iframe");
+        addEventListener("message", () => document.documentElement.classList.remove("test-wait"));
+        const iframe = document.createElement("iframe");
+        iframe.src = url.href;
+        document.body.appendChild(iframe);
+    });
+</script>
+</html>
