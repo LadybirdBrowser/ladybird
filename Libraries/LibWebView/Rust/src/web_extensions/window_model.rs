@@ -338,12 +338,18 @@ impl WindowModel {
             .map(|window| window.report.key)
     }
 
-    /// The window of the UI that holds the tab, with the tab's position among the views of its report.
-    fn ui_window_holding(&self, tab_id: u64) -> Option<&UiWindow> {
-        self.ui_windows
-            .iter()
-            .filter(|window| window.report.slots.contains(&Some(tab_id)))
-            .max_by_key(|window| window.sequence)
+    /// The window of the UI that holds each view, which for a view in two reports is the window that told of it last.
+    fn holders(&self) -> HashMap<u64, (u64, u64)> {
+        let mut holders: HashMap<u64, (u64, u64)> = HashMap::new();
+        for window in &self.ui_windows {
+            for id in window.report.slots.iter().flatten() {
+                let holder = holders.entry(*id).or_insert((window.id, window.sequence));
+                if window.sequence > holder.1 {
+                    *holder = (window.id, window.sequence);
+                }
+            }
+        }
+        holders
     }
 
     fn update(&mut self, has_ui: bool, now: u64, closed: &[u64], hint: Option<u64>) -> Vec<Event> {
@@ -351,11 +357,12 @@ impl WindowModel {
         //     for a report long enough. Without a UI, only a tab that left a window that is still open waits, as only
         //     the tests report windows then, and for as long as it takes, as the tab waits for a later report of the
         //     test. Any other tab is a window of its own at once.
+        let holders = self.holders();
         let unplaced: Vec<u64> = self
             .tabs
             .iter()
             .copied()
-            .filter(|id| self.ui_window_holding(*id).is_none())
+            .filter(|id| !holders.contains_key(id))
             .collect();
         self.own_windows.retain(|id, _| unplaced.contains(id));
         self.awaiting_report.retain(|id, _| unplaced.contains(id));
@@ -382,7 +389,7 @@ impl WindowModel {
             }
         }
 
-        let derived = self.derive();
+        let derived = self.derive(&holders);
         let events = self.difference(&derived, closed, hint);
         for (id, placement) in &derived.tabs {
             self.announced.insert(*id, *placement);
@@ -419,15 +426,16 @@ impl WindowModel {
         })
     }
 
-    fn derive(&mut self) -> Derived {
+    fn derive(&mut self, holders: &HashMap<u64, (u64, u64)>) -> Derived {
         let mut derived = Derived::default();
+        let live: HashSet<u64> = self.tabs.iter().copied().collect();
         for window in &self.ui_windows {
             let mut index = 0;
             for (slot, view) in window.report.slots.iter().enumerate() {
                 let Some(id) = *view else {
                     continue;
                 };
-                if !self.tabs.contains(&id) || self.ui_window_holding(id).map(|holder| holder.id) != Some(window.id) {
+                if !live.contains(&id) || holders.get(&id).map(|holder| holder.0) != Some(window.id) {
                     continue;
                 }
                 let placement = Placement {
@@ -453,23 +461,15 @@ impl WindowModel {
         }
 
         // NB: A window that a tab left on its way to another window, or on its way out, is there until the tab is.
-        let waits_in = |window_id: u64| {
-            self.tabs.iter().any(|id| {
-                !self.own_windows.contains_key(id)
-                    && self.ui_window_holding(*id).is_none()
-                    && self
-                        .announced
-                        .get(id)
-                        .is_some_and(|placement| placement.window_id == window_id)
-            })
-        };
-        for window in &self.ui_windows {
-            if !derived
-                .tabs
+        let mut occupied: HashSet<u64> = derived.tabs.iter().map(|(_, placement)| placement.window_id).collect();
+        occupied.extend(
+            self.tabs
                 .iter()
-                .any(|(_, placement)| placement.window_id == window.id)
-                && !waits_in(window.id)
-            {
+                .filter(|id| !self.own_windows.contains_key(id) && !holders.contains_key(id))
+                .filter_map(|id| self.announced.get(id).map(|placement| placement.window_id)),
+        );
+        for window in &self.ui_windows {
+            if !occupied.contains(&window.id) {
                 continue;
             }
             derived.windows.push(Window {
@@ -569,36 +569,51 @@ impl WindowModel {
         //     names as moved did. Of the others, the most that kept their order did not, so that a move tells of the
         //     tab that moved only, and not of those that it pushed aside. Without a name, [A, B] to [B, A] tells that A
         //     moved, whichever tab did.
-        for window in &new.windows {
-            let stayed: Vec<(u64, u32, u32)> = new
-                .tabs
-                .iter()
-                .filter(|(_, placement)| placement.window_id == window.id)
-                .filter_map(|(id, placement)| {
-                    let announced = self.announced.get(id)?;
-                    (announced.window_id == window.id).then_some((*id, announced.index, placement.index))
-                })
-                .collect();
+        // NB: The tabs of the derivation are in the order of their windows, so the tabs that stayed in each window are
+        //     together.
+        let mut stayed_by_window: Vec<(u64, Vec<StayedTab>)> = Vec::new();
+        for (id, placement) in &new.tabs {
+            let Some(announced) = self.announced.get(id).filter(|announced| announced.window_id == placement.window_id)
+            else {
+                continue;
+            };
+            let entry = (*id, announced.index, placement.index);
+            match stayed_by_window.last_mut() {
+                Some((window_id, stayed)) if *window_id == placement.window_id => stayed.push(entry),
+                _ => stayed_by_window.push((placement.window_id, vec![entry])),
+            }
+        }
+        for (window_id, stayed) in &stayed_by_window {
             let named = hint.filter(|id| stayed.iter().any(|(stayed_id, _, _)| stayed_id == id));
-            let others: Vec<&(u64, u32, u32)> = stayed.iter().filter(|(id, _, _)| Some(*id) != named).collect();
-            let kept = longest_increasing(&others.iter().map(|(_, from, _)| *from).collect::<Vec<_>>());
-            for (id, from, to) in &stayed {
-                let moved = if Some(*id) == named {
-                    from != to
-                } else {
-                    !others
-                        .iter()
-                        .position(|(other, _, _)| other == id)
-                        .is_some_and(|position| kept.contains(&position))
-                };
-                if moved {
+            let others: Vec<&StayedTab> = stayed.iter().filter(|(id, _, _)| Some(*id) != named).collect();
+            // NB: Most reports change no order, which needs no search for the tabs that kept it.
+            let in_order = others.windows(2).all(|pair| pair[0].1 < pair[1].1);
+            let kept: HashSet<usize> = if in_order {
+                (0..others.len()).collect()
+            } else {
+                longest_increasing(&others.iter().map(|(_, from, _)| *from).collect::<Vec<_>>())
+                    .into_iter()
+                    .collect()
+            };
+            for (position, (id, from, to)) in others.iter().enumerate() {
+                if !kept.contains(&position) {
                     events.push(Event::TabMoved {
                         tab_id: *id,
-                        window_id: window.id,
+                        window_id: *window_id,
                         from_index: *from,
                         to_index: *to,
                     });
                 }
+            }
+            if let Some((id, from, to)) = named.and_then(|named| stayed.iter().find(|(id, _, _)| *id == named))
+                && from != to
+            {
+                events.push(Event::TabMoved {
+                    tab_id: *id,
+                    window_id: *window_id,
+                    from_index: *from,
+                    to_index: *to,
+                });
             }
         }
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onActivated
@@ -628,6 +643,9 @@ impl WindowModel {
         events
     }
 }
+
+/// A tab that stayed in its window, with its index before and after a change.
+type StayedTab = (u64, u32, u32);
 
 /// The positions of the longest increasing run, not necessarily contiguous, of the values, the earliest of them where
 /// runs are as long.
