@@ -9,7 +9,7 @@
 // must include FetchEventTypes.h for the value to be checked.
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::RequestDestination : u8 {
+enum Web::Fetch::Infrastructure::RequestDestination : i32 {
     Audio,
     AudioWorklet,
     Document,
@@ -36,7 +36,7 @@ enum Web::Fetch::Infrastructure::RequestDestination : u8 {
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::Request::Mode : u8 {
+enum Web::Fetch::Infrastructure::Request::Mode : i32 {
     SameOrigin,
     CORS,
     NoCORS,
@@ -45,14 +45,14 @@ enum Web::Fetch::Infrastructure::Request::Mode : u8 {
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::Request::CredentialsMode : u8 {
+enum Web::Fetch::Infrastructure::Request::CredentialsMode : i32 {
     Omit,
     SameOrigin,
     Include,
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::Request::RedirectMode : u8 {
+enum Web::Fetch::Infrastructure::Request::RedirectMode : i32 {
     Follow,
     Error,
     Manual,
@@ -69,13 +69,13 @@ enum HTTP::CacheMode : u8 {
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::RequestReferrer : u8 {
+enum Web::Fetch::Infrastructure::RequestReferrer : i32 {
     NoReferrer,
     Client,
 }
 
 [ExistingCpp]
-enum Web::ReferrerPolicy::ReferrerPolicy : u8 {
+enum Web::ReferrerPolicy::ReferrerPolicy : i32 {
     EmptyString,
     NoReferrer,
     NoReferrerWhenDowngrade,
@@ -88,7 +88,7 @@ enum Web::ReferrerPolicy::ReferrerPolicy : u8 {
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::Response::Type : u8 {
+enum Web::Fetch::Infrastructure::Response::Type : i32 {
     Basic,
     CORS,
     Default,
@@ -98,7 +98,7 @@ enum Web::Fetch::Infrastructure::Response::Type : u8 {
 }
 
 [ExistingCpp]
-enum Web::Fetch::Infrastructure::RedirectTaint : u8 {
+enum Web::Fetch::Infrastructure::RedirectTaint : i32 {
     SameOrigin,
     SameSite,
     CrossSite,

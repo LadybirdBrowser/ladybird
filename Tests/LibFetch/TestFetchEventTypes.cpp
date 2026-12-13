@@ -42,7 +42,8 @@ static void expect_only_declared_values_decode(Array<Enum, value_count> const& v
         auto message = encode_values(value);
         EXPECT(MUST(decode_message<Enum>(message)) == value);
     }
-    for (u8 value : { static_cast<u8>(value_count), static_cast<u8>(255) }) {
+    using Underlying = UnderlyingType<Enum>;
+    for (Underlying value : { static_cast<Underlying>(value_count), static_cast<Underlying>(255) }) {
         auto message = encode_values(value);
         EXPECT(decode_message<Enum>(message).is_error());
     }
