@@ -74,8 +74,7 @@ struct NavigationParams : GC::Cell {
     // a URL or null used to populate the new Document's about base URL
     Optional<URL::URL> about_base_url;
 
-    // The network transport of the response's body, if this process adopted one.
-    [[nodiscard]] RefPtr<Fetch::Engine::NetworkTransportHandle> body_delivery() const;
+    [[nodiscard]] NavigationBodyDelivery body_delivery() const;
 
 protected:
     void visit_edges(Visitor& visitor) override;
@@ -101,7 +100,9 @@ protected:
     }
 };
 
-// Returns whether a network transport was stopped.
-WEB_API bool stop_body_delivery(RefPtr<Fetch::Engine::NetworkTransportHandle> const&);
+WEB_API NavigationBodyDelivery body_delivery_of(Fetch::Infrastructure::ResponseView const&);
+
+// Returns whether a body delivery was stopped.
+WEB_API bool stop_body_delivery(NavigationBodyDelivery const&);
 
 }

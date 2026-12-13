@@ -25,3 +25,5 @@ using RequestCredentials = Bindings::RequestCredentials;
 using WorkerType = Bindings::WorkerType;
 
 }
+
+#include <LibWebCommon/HTML/WorkerTypesCodecs.h>

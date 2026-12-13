@@ -6,6 +6,7 @@
 
 #include <AK/HashMap.h>
 #include <AK/NeverDestroyed.h>
+#include <LibFetch/Fetch/Fetching/EngineFetching.h>
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/ServiceWorker/FetchEventChannel.h>
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
@@ -111,7 +112,9 @@ static RefPtr<Fetch::Infrastructure::Response> response_from(u64 fetch_event_id,
             // https://w3c.github.io/ServiceWorker/#fetch-event-respondwith
             // 10.2.5.7. Set potentialResponse's body to a new body whose stream is newStream.
             // NB: The service worker's process reads the response's body and delivers its bytes here.
-            if (response_with_body.body.has_value()) {
+            // AD-HOC: A body that main fetch sets to null, as for a `HEAD` request, is not read. The service worker's
+            //         process then cancels it, so that the worker does not go on producing a body that nothing reads.
+            if (response_with_body.body.has_value() && !Fetch::Fetching::main_fetch_sets_the_body_to_null(*fetch_params->request(), descriptor.status)) {
                 auto reader = ResponseBodyReader::create(*response_with_body.body, fetch_params);
                 if (reader.is_error()) {
                     dbgln("Unable to take up the channel of a service worker's response body: {}", reader.error());
@@ -121,8 +124,9 @@ static RefPtr<Fetch::Infrastructure::Response> response_from(u64 fetch_event_id,
                 reader.value()->set_response(internal_response);
 
                 // 10.2.5.3. Let cancelAlgorithm be an action that cancels reader.
-                // NB: A fetch that is stopped stops the reader of this process, which closes the body's channel. The
-                //     service worker's process then cancels reader.
+                // AD-HOC: A body that the fetch discards or stops reading is cancelled in the service worker's
+                //         process, so that the worker does not go on producing a body that nothing reads.
+                fetch_params->set_body_transport(*reader.value());
                 auto& response_body_readers = handle_fetch_state().response_body_readers;
                 response_body_readers.remove_all_matching([](auto const&, auto const& reader) { return !reader; });
                 response_body_readers.set(fetch_event_id, reader.value()->make_weak_ptr());
@@ -155,7 +159,8 @@ static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& c
         //     handleFetchFailed to true.
         // 21. If respondWithEntered is false, then:
         //     4. Return null.
-        // NB: An event that was sent before gets the network error of an event whose service worker stops twice.
+        // AD-HOC: An event that was sent before gets a network error, as the service worker can have entered
+        //         respondWith() for it before it stopped, which this process cannot tell.
         if (fetch_event.was_sent_before)
             complete_fetch_event(fetch_event.id, Fetch::Infrastructure::Response::network_error("The service worker could not handle the fetch event"_string));
         else
@@ -166,7 +171,7 @@ static void finish_fetch_events_waiting_for_channel(HTML::EnvironmentId const& c
 static void send_fetch_event(FetchEventChannel& channel, u64 fetch_event_id);
 
 // https://fetch.spec.whatwg.org/#concept-http-fetch
-// 4.2. If requestForServiceWorker's body is non-null, then:
+// 3.2. If requestForServiceWorker's body is non-null, then:
 //      [...]
 //      4. Set requestForServiceWorker's body's stream to the result of requestForServiceWorker's body's stream piped
 //         through transformStream.

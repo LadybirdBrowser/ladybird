@@ -208,7 +208,14 @@ void FetchEventSink::handle_event(Engine::EngineEvent event)
             // NB: A fetch that was stopped, aborted or terminated meanwhile has resolved its wait already.
             if (!controller->control_block().is_ongoing())
                 return;
-            controller->set_handle_fetch_cancel_steps(ServiceWorker::handle_fetch(controller->page(), move(offer.fetch_params), move(offer.request), on_complete));
+            auto cancel_steps = ServiceWorker::handle_fetch(controller->page(), move(offer.fetch_params), move(offer.request), on_complete);
+
+            // NB: The cancel steps of a fetch that script stopped while handle fetch ran are run at once.
+            if (cancel_steps && !controller->control_block().is_ongoing()) {
+                cancel_steps->function()(controller->serialized_abort_reason());
+                return;
+            }
+            controller->set_handle_fetch_cancel_steps(cancel_steps);
         },
         [&](Engine::Event::EndOfBody const& end_of_body) {
             controller->did_end_body(end_of_body);

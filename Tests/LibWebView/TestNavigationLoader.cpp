@@ -5,6 +5,12 @@
  */
 
 #include <AK/JsonObject.h>
+#include <LibCore/EventLoop.h>
+#include <LibCore/Timer.h>
+#include <LibFetch/ServiceWorker/ServiceWorkerResponseBodySinkEndpoint.h>
+#include <LibFetch/ServiceWorker/ServiceWorkerResponseBodySourceEndpoint.h>
+#include <LibIPC/ConnectionFromClient.h>
+#include <LibIPC/TransportHandle.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
 #include <LibWebView/CanonicalBrowsingContext.h>
@@ -15,6 +21,7 @@
 #include <LibWebView/CanonicalTraversable.h>
 #include <LibWebView/CanonicalWindow.h>
 #include <LibWebView/NavigationLoader.h>
+#include <LibWebView/ServiceWorkerNavigationBody.h>
 
 static WebView::NavigationParams navigation_params_for(URL::URL const& url, u16 status = 200)
 {
@@ -263,6 +270,8 @@ TEST_CASE(a_handoff_refused_before_adopting_the_response_body_leaves_the_respons
         auto loader = WebView::NavigationLoader::create(move(request));
         auto params = navigation_params_for(url);
         params.webdriver_bidi_network_response = JsonObject {};
+        // The rest of the body arrives in the document's process from RequestServer.
+        params.response_body = NavigationResponseBodyHandle {};
         loader->did_finish_navigation_params_creation({
                                                           .navigation_params = move(params),
                                                       },
@@ -371,4 +380,114 @@ TEST_CASE(reload_activation_preserves_history_fields_population_did_not_change)
     EXPECT_EQ(entry->classic_history_api_state, Web::HTML::storage_serialization_record_for_undefined());
     EXPECT_EQ(entry->directive_state_value, Optional<String> { "text=replaced"_string });
     EXPECT(entry->document_state->ever_populated);
+}
+
+namespace {
+
+// The service worker's end of a navigation body's channel.
+class BodySource final
+    : public IPC::ConnectionFromClient<ServiceWorkerResponseBodySinkEndpoint, ServiceWorkerResponseBodySourceEndpoint> {
+    C_OBJECT_ABSTRACT(BodySource);
+
+public:
+    explicit BodySource(NonnullOwnPtr<IPC::Transport> transport)
+        : IPC::ConnectionFromClient<ServiceWorkerResponseBodySinkEndpoint, ServiceWorkerResponseBodySourceEndpoint>(*this, move(transport), 1)
+    {
+    }
+
+    u64 allowed_byte_count() const { return m_allowed_byte_count; }
+
+private:
+    virtual void die() override { }
+    virtual void allow_delivery_up_to(u64 total_byte_count) override { m_allowed_byte_count = max(m_allowed_byte_count, total_byte_count); }
+
+    u64 m_allowed_byte_count { 0 };
+};
+
+enum class ServiceWorkerBodyState {
+    Arriving,
+    Ended,
+    EndedEmpty,
+    Failed,
+};
+
+struct ServiceWorkerBody {
+    NonnullRefPtr<WebView::ServiceWorkerNavigationBody> body;
+    NonnullRefPtr<BodySource> source;
+};
+
+}
+
+static bool spin_until(Function<bool()> condition)
+{
+    bool timed_out = false;
+    auto timer = Core::Timer::create_single_shot(AK::Duration::from_seconds(10), [&] { timed_out = true; });
+    timer->start();
+    Core::EventLoop::current().spin_until([&] { return condition() || timed_out; });
+    return condition();
+}
+
+// A service worker's navigation body, which ended or failed while the loader read its prefix unless it still arrives.
+static ServiceWorkerBody service_worker_body(ServiceWorkerBodyState state)
+{
+    auto handles = MUST(IPC::TransportHandle::create_pair());
+    ServiceWorkerBody worker_body {
+        .body = MUST(WebView::ServiceWorkerNavigationBody::create(handles.first)),
+        .source = adopt_ref(*new BodySource(MUST(handles.second.create_transport()))),
+    };
+    if (state == ServiceWorkerBodyState::Arriving)
+        return worker_body;
+
+    bool prefix_read = false;
+    worker_body.body->read_prefix(1445, [&](Optional<ReadonlyBytes>) { prefix_read = true; });
+    VERIFY(spin_until([&] { return worker_body.source->allowed_byte_count() > 0; }));
+    if (state == ServiceWorkerBodyState::Ended)
+        worker_body.source->async_did_read_bytes("<!DOCTYPE html>"sv.bytes());
+    worker_body.source->async_did_end(state != ServiceWorkerBodyState::Failed);
+    VERIFY(spin_until([&] { return prefix_read; }));
+    return worker_body;
+}
+
+TEST_CASE(the_document_reports_the_end_of_a_service_worker_body_only_if_the_body_still_arrives)
+{
+    using namespace Web::HTML;
+    Core::EventLoop loop;
+    auto url = URL::Parser::basic_parse("https://example.com/"sv).release_value();
+    for (auto state : { ServiceWorkerBodyState::Arriving, ServiceWorkerBodyState::Ended, ServiceWorkerBodyState::EndedEmpty, ServiceWorkerBodyState::Failed }) {
+        // A PDF viewer's document is inline content, so the PDF's body is the one that ends the response.
+        for (auto algorithm : { DocumentLoadingAlgorithm::HTML, DocumentLoadingAlgorithm::PDF }) {
+            NavigationPopulationRequest request {};
+            request.history_entry.url = url;
+            request.navigation_id = "navigation"_utf16;
+            auto loader = WebView::NavigationLoader::create(move(request));
+            auto params = navigation_params_for(url);
+            params.webdriver_bidi_network_response = JsonObject {};
+            auto worker_body = service_worker_body(state);
+            params.service_worker_response_body = worker_body.body;
+            loader->did_finish_navigation_params_creation({
+                                                              .navigation_params = move(params),
+                                                          },
+                "context"_string);
+
+            auto population = populate_document(*loader, NavigationResponseLoadsADocument { algorithm, algorithm == DocumentLoadingAlgorithm::PDF ? "application/pdf"_string : "text/html"_string });
+            auto const* viewer = population.document->content.get_pointer<NavigationPDFViewer>();
+            auto const& body = viewer ? viewer->response.body : population.document->response.body;
+            switch (state) {
+            case ServiceWorkerBodyState::Arriving:
+                EXPECT(body.has<NavigationResponseBodyStream>());
+                break;
+            case ServiceWorkerBodyState::Ended:
+                EXPECT(body.has<ByteBuffer>() && body.get<ByteBuffer>().bytes() == "<!DOCTYPE html>"sv.bytes());
+                break;
+            case ServiceWorkerBodyState::EndedEmpty:
+            case ServiceWorkerBodyState::Failed:
+                EXPECT(body.has<ByteBuffer>() && body.get<ByteBuffer>().is_empty());
+                break;
+            }
+
+            // A handoff that the document's process refuses gives a handed-off end back to the loader.
+            loader->did_refuse_handoff_before_adopting_response_body();
+            EXPECT_EQ(loader->take_webdriver_bidi_response_end().has_value(), state == ServiceWorkerBodyState::Arriving);
+        }
+    }
 }

@@ -28,6 +28,7 @@
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/Loader/LoaderConfig.h>
+#include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibFetch/WebDriver/BiDiNetwork.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibGC/Function.h>

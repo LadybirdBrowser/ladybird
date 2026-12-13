@@ -1,0 +1,3 @@
+HEAD fetch() of a body that never ends: 200, with a null body: true
+The worker's stream of the body: cancelled
+unregister(): true

@@ -1,0 +1,4 @@
+A synchronous GET the worker handles: 200 the service worker's response to a GET request
+A synchronous POST the worker handles: 200 the service worker's response to a POST request with the body hello
+A synchronous GET the worker leaves to the network: 200 the network's response
+unregister(): true

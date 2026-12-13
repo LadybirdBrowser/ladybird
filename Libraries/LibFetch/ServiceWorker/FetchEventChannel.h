@@ -72,6 +72,7 @@ private:
 
     void fetch_event_settled(FetchEventId, FetchEventOutcome, Optional<FetchEventResponse>, Optional<IPC::TransportHandle> body);
     void connection_closed();
+    void misbehaved(StringView reason);
 
     RefPtr<Connection> m_connection;
     HashMap<FetchEventId, PendingFetchEvent> m_pending_fetch_events;

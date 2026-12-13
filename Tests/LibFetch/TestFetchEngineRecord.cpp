@@ -12,10 +12,15 @@
 #include <LibFetch/Fetch/Engine/WholeBodyRead.h>
 #include <LibFetch/Fetch/Engine/WholeBodyTransport.h>
 #include <LibFetch/Fetch/Fetching/EngineFetching.h>
+#include <LibFetch/Fetch/Infrastructure/FetchControlBlock.h>
+#include <LibFetch/Fetch/Infrastructure/FetchParams.h>
+#include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
+#include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibIPC/Transport.h>
 #include <LibRequests/RequestClient.h>
 #include <LibTest/TestCase.h>
 #include <LibURL/Parser.h>
+#include <LibWebCommon/Loader/LoaderConfigSnapshot.h>
 
 using namespace Web::Fetch::Engine;
 
@@ -1221,10 +1226,175 @@ TEST_CASE(a_network_decision_its_phase_does_not_take_is_misbehavior)
     }
 }
 
+namespace {
+
+struct HandleFetchOffers : RefCounted<HandleFetchOffers> {
+    Vector<ContinuationId> continuations;
+};
+
+// Records the continuation of each handle fetch the engine offers, and ignores every other event.
+class HandleFetchRecordingEventSink final : public EngineEventSink {
+public:
+    explicit HandleFetchRecordingEventSink(NonnullRefPtr<HandleFetchOffers> offers)
+        : m_offers(move(offers))
+    {
+    }
+
+    virtual void handle_event(EngineEvent event) override
+    {
+        if (auto const* offer = event.get_pointer<Event::HandleFetch>())
+            m_offers->continuations.append(offer->continuation_id);
+    }
+
+private:
+    NonnullRefPtr<HandleFetchOffers> m_offers;
+};
+
+struct HandleFetchResumptions : RefCounted<HandleFetchResumptions> {
+    Vector<RefPtr<Web::Fetch::Infrastructure::Response>> responses;
+};
+
+}
+
+static NonnullRefPtr<FetchEngineRecord> start_fetch_offering_handle_fetch(FetchEngineRecords& records, u64 fetch_id, NonnullRefPtr<HandleFetchOffers> offers)
+{
+    return records.start(FetchId { fetch_id }, make<HandleFetchRecordingEventSink>(move(offers)), NetworkActivityObservers::create()).release_nonnull();
+}
+
+static NonnullRefPtr<Web::Fetch::Infrastructure::FetchParams> handle_fetch_params()
+{
+    auto site_compatibility = make_ref_counted<Web::SharedSiteCompatibilityData>(Web::SiteCompatibilityData {});
+    auto loader_config = make_ref_counted<Web::LoaderConfigSnapshot>(Web::LoaderConfig { .user_agent = {}, .site_compatibility = move(site_compatibility), .preferred_languages = {} });
+    return Web::Fetch::Infrastructure::FetchParams::create({}, Web::Fetch::Infrastructure::FetchControlBlock::create(), Web::Fetch::Infrastructure::Request::create(), Web::Fetch::Infrastructure::FetchTimingInfo::create(), move(loader_config));
+}
+
+// Has the record's fetch wait for handle fetch, and records each response it resumes with.
+static void wait_for_handle_fetch(FetchEngineRecord& record, NonnullRefPtr<HandleFetchResumptions> resumptions)
+{
+    record.wait_for_handle_fetch(handle_fetch_params(), Web::Fetch::Infrastructure::Request::create(), [resumptions](RefPtr<Web::Fetch::Infrastructure::Response> response) {
+        resumptions->responses.append(move(response));
+    });
+}
+
+static Command::ResolveHandleFetch handle_fetch_answer(u64 fetch_id, ContinuationId continuation_id, RefPtr<Web::Fetch::Infrastructure::Response> response)
+{
+    return { .fetch_id = FetchId { fetch_id }, .continuation_id = continuation_id, .response = move(response) };
+}
+
+TEST_CASE(a_handle_fetch_wait_resumes_once_with_what_the_agent_answers)
+{
+    Vector<ByteString> misbehaviors;
+    FetchEngineRecords records { make<MisbehaviorRecordingAgent>(misbehaviors) };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto answered = start_fetch_offering_handle_fetch(records, 1, offers);
+    auto fallen_back = start_fetch_offering_handle_fetch(records, 2, offers);
+    auto resumptions = make_ref_counted<HandleFetchResumptions>();
+    wait_for_handle_fetch(answered, resumptions);
+    wait_for_handle_fetch(fallen_back, resumptions);
+    VERIFY(offers->continuations.size() == 2);
+    EXPECT(resumptions->responses.is_empty());
+
+    auto response = Web::Fetch::Infrastructure::Response::create();
+    records.resolve_handle_fetch(handle_fetch_answer(1, offers->continuations[0], response));
+    records.resolve_handle_fetch(handle_fetch_answer(2, offers->continuations[1], nullptr));
+    VERIFY(resumptions->responses.size() == 2);
+    EXPECT_EQ(resumptions->responses[0].ptr(), response.ptr());
+    EXPECT(!resumptions->responses[1]);
+
+    // The waits are resolved, so a second answer is dropped.
+    records.resolve_handle_fetch(handle_fetch_answer(1, offers->continuations[0], nullptr));
+    EXPECT_EQ(resumptions->responses.size(), 2u);
+    EXPECT(misbehaviors.is_empty());
+}
+
+TEST_CASE(a_stop_resumes_a_handle_fetch_wait_once_with_a_network_error_and_drops_a_later_answer)
+{
+    Vector<ByteString> misbehaviors;
+    FetchEngineRecords records { make<MisbehaviorRecordingAgent>(misbehaviors) };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto record = start_fetch_offering_handle_fetch(records, 1, offers);
+    auto resumptions = make_ref_counted<HandleFetchResumptions>();
+    wait_for_handle_fetch(record, resumptions);
+
+    records.stop(FetchId { 1 });
+    records.stop(FetchId { 1 });
+    records.resolve_handle_fetch(handle_fetch_answer(1, offers->continuations[0], Web::Fetch::Infrastructure::Response::create()));
+
+    VERIFY(resumptions->responses.size() == 1);
+    EXPECT(resumptions->responses[0] && resumptions->responses[0]->is_network_error());
+    EXPECT(misbehaviors.is_empty());
+}
+
+TEST_CASE(offering_a_stopped_fetch_to_handle_fetch_is_an_engine_bug)
+{
+    FetchEngineRecords records { make<FetchEngineRecords::Agent>() };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto record = start_fetch_offering_handle_fetch(records, 1, offers);
+    EXPECT(!record->is_stopped());
+
+    records.stop(FetchId { 1 });
+    EXPECT(record->is_stopped());
+    EXPECT_DEATH("Waiting for handle fetch once the fetch is stopped", wait_for_handle_fetch(record, make_ref_counted<HandleFetchResumptions>()));
+}
+
+TEST_CASE(an_answer_for_a_handle_fetch_wait_whose_record_is_gone_is_dropped)
+{
+    Vector<ByteString> misbehaviors;
+    FetchEngineRecords records { make<MisbehaviorRecordingAgent>(misbehaviors) };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto resumptions = make_ref_counted<HandleFetchResumptions>();
+    {
+        auto record = start_fetch_offering_handle_fetch(records, 1, offers);
+        wait_for_handle_fetch(record, resumptions);
+    }
+
+    records.resolve_handle_fetch(handle_fetch_answer(1, offers->continuations[0], Web::Fetch::Infrastructure::Response::create()));
+    EXPECT(resumptions->responses.is_empty());
+    EXPECT(misbehaviors.is_empty());
+}
+
+TEST_CASE(a_handle_fetch_answer_naming_another_continuation_of_the_fetch_is_dropped)
+{
+    Vector<ByteString> misbehaviors;
+    FetchEngineRecords records { make<MisbehaviorRecordingAgent>(misbehaviors) };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto record = start_fetch_offering_handle_fetch(records, 1, offers);
+    auto redirect_continuation_id = open_continuation(record);
+    record->main_fetch_hands_over(delivery());
+    EXPECT(settled(resolve_redirect(records, answer(1, redirect_continuation_id, RedirectAnswer::Follow))));
+    auto resumptions = make_ref_counted<HandleFetchResumptions>();
+    wait_for_handle_fetch(record, resumptions);
+
+    records.resolve_handle_fetch(handle_fetch_answer(1, redirect_continuation_id, Web::Fetch::Infrastructure::Response::create()));
+    EXPECT(resumptions->responses.is_empty());
+    EXPECT(misbehaviors.is_empty());
+}
+
+TEST_CASE(a_handle_fetch_answer_the_engine_never_offered_or_for_a_fetch_not_started_is_misbehavior)
+{
+    Vector<ByteString> misbehaviors;
+    FetchEngineRecords records { make<MisbehaviorRecordingAgent>(misbehaviors) };
+    auto offers = make_ref_counted<HandleFetchOffers>();
+    auto record = start_fetch_offering_handle_fetch(records, 1, offers);
+    auto resumptions = make_ref_counted<HandleFetchResumptions>();
+    wait_for_handle_fetch(record, resumptions);
+    auto continuation_id = offers->continuations[0];
+
+    records.resolve_handle_fetch(handle_fetch_answer(1, ContinuationId { continuation_id.value() + 1 }, nullptr));
+    records.resolve_handle_fetch(handle_fetch_answer(2, continuation_id, nullptr));
+
+    EXPECT(resumptions->responses.is_empty());
+    EXPECT_EQ(misbehaviors, (Vector<ByteString> {
+                                "The agent resolved a wait for handle fetch that the engine never offered",
+                                "The agent resolved a wait for handle fetch of a fetch it has not started",
+                            }));
+}
+
 TEST_CASE(the_records_destruction_drops_the_continuations_that_hold_their_records)
 {
     bool interception_destroyed = false;
     bool preload_wait_destroyed = false;
+    bool handle_fetch_wait_destroyed = false;
     {
         FetchEngineRecords records { make<FetchEngineRecords::Agent>() };
         auto reached = make_ref_counted<ReachedNetworkPhases>();
@@ -1236,7 +1406,12 @@ TEST_CASE(the_records_destruction_drops_the_continuations_that_hold_their_record
         auto waiting = start_fetch(records, 2);
         auto preload_flag = make_ref_counted<DestructionFlag>(preload_wait_destroyed);
         waiting->wait_for_preload([waiting, preload_flag](RefPtr<Web::Fetch::Infrastructure::Response>) { });
+
+        auto handled = start_fetch(records, 3);
+        auto handle_fetch_flag = make_ref_counted<DestructionFlag>(handle_fetch_wait_destroyed);
+        handled->wait_for_handle_fetch(handle_fetch_params(), Web::Fetch::Infrastructure::Request::create(), [handled, handle_fetch_flag](RefPtr<Web::Fetch::Infrastructure::Response>) { });
     }
     EXPECT(interception_destroyed);
     EXPECT(preload_wait_destroyed);
+    EXPECT(handle_fetch_wait_destroyed);
 }

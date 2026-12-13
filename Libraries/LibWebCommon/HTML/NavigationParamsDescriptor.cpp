@@ -60,6 +60,7 @@ ErrorOr<void> encode(Encoder& encoder, Web::HTML::NavigationResponseBodyStream c
 {
     TRY(encoder.encode(stream.bytes_read));
     TRY(encoder.encode(stream.channel));
+    TRY(encoder.encode(stream.allowed_byte_count));
     return {};
 }
 
@@ -69,6 +70,7 @@ ErrorOr<Web::HTML::NavigationResponseBodyStream> decode(Decoder& decoder)
     return Web::HTML::NavigationResponseBodyStream {
         .bytes_read = TRY(decoder.decode<ByteBuffer>()),
         .channel = TRY(decoder.decode<IPC::TransportHandle>()),
+        .allowed_byte_count = TRY(decoder.decode<u64>()),
     };
 }
 

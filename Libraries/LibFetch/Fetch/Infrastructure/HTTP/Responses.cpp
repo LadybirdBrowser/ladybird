@@ -97,17 +97,24 @@ void Response::set_body_sizes(u64 encoded_size, u64 decoded_size)
     set_body_info(move(body_info));
 }
 
+Optional<Response::NetworkTransport const&> Response::network_transport() const
+{
+    if (auto const* network_transport = body_delivery().get_pointer<NetworkTransport>())
+        return *network_transport;
+    return {};
+}
+
 void Response::release_request_transfer_lease() const
 {
-    if (m_network_transport.has_value())
-        m_network_transport->handle->release_transfer_lease();
+    if (auto network_transport = this->network_transport(); network_transport.has_value())
+        network_transport->handle->release_transfer_lease();
 }
 
 void Response::resume_body_delivery() const
 {
     release_request_transfer_lease();
-    if (m_network_transport.has_value())
-        m_network_transport->handle->post_release_navigation_hold();
+    if (auto network_transport = this->network_transport(); network_transport.has_value())
+        network_transport->handle->post_release_navigation_hold();
 }
 
 // https://fetch.spec.whatwg.org/#concept-response-url
@@ -188,8 +195,7 @@ NonnullRefPtr<Response> Response::clone() const
     new_response->set_body_info(m_body_info);
     new_response->set_redirect_taint(m_redirect_taint);
     new_response->set_padding(m_padding);
-    if (m_network_transport.has_value())
-        new_response->set_network_transport(*m_network_transport);
+    new_response->set_body_delivery(m_body_delivery);
     // FIXME: service worker timing info
 
     // 3. If response’s body is non-null, then set newResponse’s body to the result of cloning response’s body.

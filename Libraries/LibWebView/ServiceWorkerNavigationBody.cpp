@@ -134,13 +134,18 @@ Optional<Web::HTML::NavigationDocumentResponseBody> ServiceWorkerNavigationBody:
         return *m_ended ? Optional<Web::HTML::NavigationDocumentResponseBody> { move(m_bytes) } : Optional<Web::HTML::NavigationDocumentResponseBody> {};
     if (!channel.has_value())
         return {};
-    return Web::HTML::NavigationResponseBodyStream { .bytes_read = move(m_bytes), .channel = channel.release_value() };
+    return Web::HTML::NavigationResponseBodyStream { .bytes_read = move(m_bytes), .channel = channel.release_value(), .allowed_byte_count = m_allowed_byte_count };
 }
 
 void ServiceWorkerNavigationBody::did_read_bytes(ByteBuffer bytes)
 {
     if (m_ended.has_value())
         return;
+    if (m_byte_count_from_source + bytes.size() > m_allowed_byte_count) {
+        misbehaved("The service worker's process delivered more of the body than it was allowed"sv);
+        return;
+    }
+    m_byte_count_from_source += bytes.size();
     if (m_on_bytes) {
         m_on_bytes(bytes);
         return;
@@ -157,6 +162,17 @@ void ServiceWorkerNavigationBody::did_end(bool succeeded)
 
     close();
     run_waiting_steps();
+}
+
+void ServiceWorkerNavigationBody::cancel()
+{
+    did_end(false);
+}
+
+void ServiceWorkerNavigationBody::misbehaved(StringView reason)
+{
+    dbgln("A service worker's process misbehaved delivering a navigation's response body: {}", reason);
+    did_end(false);
 }
 
 void ServiceWorkerNavigationBody::run_waiting_steps()
@@ -176,6 +192,10 @@ void ServiceWorkerNavigationBody::run_waiting_steps()
     if (m_on_bytes && !m_bytes.is_empty()) {
         auto bytes = move(m_bytes);
         m_on_bytes(bytes);
+
+        // The steps for the bytes can cancel the body, which runs the end steps before they return.
+        if (!m_on_end)
+            return;
     }
     if (m_ended.has_value()) {
         m_on_bytes = nullptr;

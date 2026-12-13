@@ -1,0 +1,4 @@
+Fetch events before the upload: none
+fetch() of the upload rejected with: AbortError
+Fetch events after the upload: none
+unregister(): true
