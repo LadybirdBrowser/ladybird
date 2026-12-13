@@ -4444,9 +4444,17 @@ impl<'pass> GridFormattingContext<'pass> {
                 baseline
             }
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
-            // NB: The alphabetic baseline is synthesized from the line-under edge of the border box, which ends the
-            //     item's outer block size contribution, less its bottom margin. That contribution includes the extra
-            //     margins of an item in a subgrid, so both come off here, and the start one is added back below.
+            // NB: The alphabetic baseline is synthesized from the line-under edge of the border box. Where that's the
+            //     block-start edge, a last baseline is measured from the end of the item's outer block size contribution.
+            None if self.line_under_is_block_start() => {
+                if baseline_set == formatting_context::BaselineSet::Last {
+                    return self.max_content_contribution(item, Axis::Row) - item.extra_margin_top - metrics.margin_top;
+                }
+                metrics.margin_top
+            }
+            // NB: Otherwise, the line-under edge ends the item's outer block size contribution, less its bottom margin.
+            //     That contribution includes the extra margins of an item in a subgrid, so both come off here, and the
+            //     start one is added back below.
             None if baseline_set == formatting_context::BaselineSet::Last => {
                 return metrics.margin_box_bottom(collapsed) - metrics.border_box_bottom(collapsed)
                     + item.extra_margin_bottom;
@@ -6102,6 +6110,13 @@ impl<'pass> GridFormattingContext<'pass> {
         }
     }
 
+    // https://drafts.csswg.org/css-writing-modes-4/#line-orientation
+    // NB: The lines of vertical-lr are flipped, so their line-under side is the block-start side of the grid, where the
+    //     items it aligns in its block axis synthesize their alphabetic baselines.
+    fn line_under_is_block_start(&self) -> bool {
+        self.container_style.writing_mode() == writing_mode::VERTICAL_LR
+    }
+
     /// The distance from the start of the item's grid area to its first baseline, or from the end of its area to its
     /// last baseline, as the item is laid out in its area.
     fn item_row_baseline(&self, item: GridItem) -> CssPixels {
@@ -6122,9 +6137,11 @@ impl<'pass> GridFormattingContext<'pass> {
                 baseline_set,
                 content_baselines,
             )
-        } else {
+        } else if self.line_under_is_block_start() {
             // https://drafts.csswg.org/css-align-3/#synthesize-baseline
             // NB: The alphabetic baseline is synthesized from the line-under edge of the border box.
+            metrics.margin_top
+        } else {
             metrics.margin_box_top(collapsed) + metrics.content_block_size() + metrics.border_box_bottom(collapsed)
         };
         match baseline_set {
