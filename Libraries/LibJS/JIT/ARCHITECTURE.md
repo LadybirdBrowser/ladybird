@@ -690,7 +690,8 @@ before, and a refused function stays refused. Only a refusal for what the code i
 JIT does not handle, goes into the hint, never one for what happened in a run, like too many
 discards. The first code of a function leaves out a bad shape speculation at an exit site from a
 hint, whatever the property lookup cache there learned before, and later code speculates there again
-once the cache learned more shapes than it had for that first code. With `dump-feedback`, a hint
+once the cache has more shapes than both that first code and the largest failed check in the hint.
+The hint keeps the count in the site's feedback byte. With `dump-feedback`, a hint
 leaves alone when a function is compiled and whether it is refused. When code compiled early from a
 hint is discarded because a speculation failed, the floor rises to 100 invocations after the point
 where that code was compiled, but not past the tier-up threshold. A floor past 1016 invocations does
