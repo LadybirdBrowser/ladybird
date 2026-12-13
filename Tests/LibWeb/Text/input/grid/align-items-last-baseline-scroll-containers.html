@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .grid {
+        display: grid;
+        grid-template-columns: 50px 50px;
+        align-items: last baseline;
+        line-height: 20px;
+        font-size: 16px;
+    }
+
+    .scroller {
+        overflow: auto;
+    }
+
+    .empty {
+        height: 40px;
+    }
+</style>
+<div class="grid" id="constrained">
+    <div class="scroller" style="max-height: 20px">a<br>b<br>c<br>d</div>
+    <div class="empty"></div>
+</div>
+<div class="grid" id="definite">
+    <div class="scroller" style="height: 20px; margin-bottom: 10px">a<br>b</div>
+    <div class="empty"></div>
+</div>
+<script>
+    test(() => {
+        for (const id of ["constrained", "definite"]) {
+            const grid = document.getElementById(id);
+            const rects = [...grid.children].map(child => child.getBoundingClientRect());
+            const top = grid.getBoundingClientRect().top;
+            println(`${id}: grid height ${grid.offsetHeight}, items ${rects.map(rect => `${rect.top - top}..${rect.bottom - top}`).join(", ")}`);
+        }
+    });
+</script>

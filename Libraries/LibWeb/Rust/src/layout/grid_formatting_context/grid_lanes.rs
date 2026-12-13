@@ -262,6 +262,42 @@ impl GridFormattingContext<'_> {
             self.row_baselines_for_track_sizing()
         };
         let shared_baselines = self.shared_row_baselines(&baselines);
+        let last_baselines = if axis.is_column() {
+            Vec::new()
+        } else {
+            self.row_last_baselines_for_track_sizing()
+        };
+        // NB: Items aligned by their last baselines share them with the items that end in the same row. An auto-placed
+        //     item spanning `span` rows can end at any row from `span - 1` on, so the largest last baseline of the
+        //     auto-placed items spanning at most each number of rows answers every end at once.
+        let mut shared_last_baselines: Vec<Option<CssPixels>> = vec![None; track_count.max(1)];
+        let mut auto_placed_last_baseline_by_span: Vec<Option<CssPixels>> = vec![None; track_count + 1];
+        for (item, baseline) in self.items.iter().zip(&last_baselines) {
+            let Some(baseline) = *baseline else {
+                continue;
+            };
+            if item.is_auto_placed_in_grid_lanes {
+                if let Some(slot) = auto_placed_last_baseline_by_span.get_mut(item.span(axis)) {
+                    *slot = (*slot).max(Some(baseline));
+                }
+                continue;
+            }
+            let track = self.item_row_baseline_track(*item);
+            if shared_last_baselines.len() <= track {
+                shared_last_baselines.resize(track + 1, None);
+            }
+            shared_last_baselines[track] = shared_last_baselines[track].max(Some(baseline));
+        }
+        for span in 1..auto_placed_last_baseline_by_span.len() {
+            auto_placed_last_baseline_by_span[span] =
+                auto_placed_last_baseline_by_span[span].max(auto_placed_last_baseline_by_span[span - 1]);
+        }
+        let auto_placed_last_baseline_at = |end: usize| {
+            auto_placed_last_baseline_by_span
+                .get((end + 1).min(track_count))
+                .copied()
+                .flatten()
+        };
         // NB: An item spanning `span` rows can start at any row up to `track_count - span`, so the largest baseline
         //     of the auto-placed items spanning at most each number of rows answers every start at once.
         let mut auto_placed_baseline_by_span: Vec<Option<CssPixels>> = vec![None; track_count + 1];
@@ -288,6 +324,12 @@ impl GridFormattingContext<'_> {
         let shim_at = |item_index: usize, placed: GridItem, start: usize| {
             if !self.item_participates_in_row_baseline_alignment(placed) {
                 return None;
+            }
+            if let Some(last_baseline) = last_baselines.get(item_index).copied().flatten() {
+                let end = self.item_row_baseline_track(placed);
+                let placed_last_baseline = shared_last_baselines.get(end).copied().flatten();
+                let shared = placed_last_baseline.max(auto_placed_last_baseline_at(end))?;
+                return Some(shared - last_baseline);
             }
             let baseline = baselines.get(item_index).copied().flatten()?;
             let placed_baseline = shared_baselines.get(start).copied().flatten();

@@ -1,0 +1,2 @@
+constrained: grid height 40, items 20..40, 0..40
+definite: grid height 40, items 10..30, 0..40
