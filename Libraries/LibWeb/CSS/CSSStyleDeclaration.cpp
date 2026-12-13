@@ -20,9 +20,8 @@ static_assert(sizeof(CSSStyleDeclaration) == 48);
 
 GC_DEFINE_ALLOCATOR(CSSStyleDeclaration);
 
-CSSStyleDeclaration::CSSStyleDeclaration(Computed computed, Readonly readonly)
+CSSStyleDeclaration::CSSStyleDeclaration(Computed computed)
     : m_computed(computed == Computed::Yes)
-    , m_readonly(readonly == Readonly::Yes)
 {
 }
 

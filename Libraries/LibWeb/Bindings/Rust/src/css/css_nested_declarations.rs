@@ -46,11 +46,11 @@ impl CSSNestedDeclarations {
         Ok(self.rule.declarations_object(cx))
     }
 
-    pub(crate) fn serialized(&self, vm: &Vm) -> Utf16String {
+    pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
         // NB: There's no proper spec for this yet, only this note:
         //     "The CSSNestedDeclarations rule serializes as if its declaration block had been serialized directly."
         //     - https://drafts.csswg.org/css-nesting-1/#ref-for-cssnesteddeclarations%E2%91%A1
         //     So, we'll do the simple thing and hope it's good.
-        self.rule.serialized_declarations(vm)
+        self.rule.serialized_declarations()
     }
 }

@@ -52,7 +52,7 @@ GC::Ref<CSSStyleProperties> CSSStyleProperties::create(RustDeclarationBlock decl
     //     declarations: The declared declarations in the rule, in specified order.
     //     parent CSS rule: The context object.
     //     owner node: Null.
-    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::No, Readonly::No, move(declarations), OptionalNone {});
+    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::No, move(declarations), OptionalNone {});
 }
 
 GC::Ref<CSSStyleProperties> CSSStyleProperties::create_resolved_style(Optional<DOM::AbstractElement> element_reference)
@@ -65,7 +65,7 @@ GC::Ref<CSSStyleProperties> CSSStyleProperties::create_resolved_style(Optional<D
     //     parent CSS rule: Null.
     //     owner node: obj.
     // AD-HOC: Rather than instantiate with a list of decls, they're generated on demand.
-    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::Yes, Readonly::Yes, RustDeclarationBlock { {}, {} }, move(element_reference));
+    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::Yes, RustDeclarationBlock { {}, {} }, move(element_reference));
 }
 
 GC::Ref<CSSStyleProperties> CSSStyleProperties::create_element_inline_style(DOM::AbstractElement element_reference)
@@ -78,11 +78,11 @@ GC::Ref<CSSStyleProperties> CSSStyleProperties::create_element_inline_style(DOM:
 
 GC::Ref<CSSStyleProperties> CSSStyleProperties::create_element_inline_style(DOM::AbstractElement element_reference, RustDeclarationBlock declarations)
 {
-    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::No, Readonly::No, move(declarations), move(element_reference));
+    return GC::Heap::the().allocate<CSSStyleProperties>(Computed::No, move(declarations), move(element_reference));
 }
 
-CSSStyleProperties::CSSStyleProperties(Computed computed, Readonly readonly, RustDeclarationBlock declarations, Optional<DOM::AbstractElement> owner_node)
-    : CSSStyleDeclaration(computed, readonly)
+CSSStyleProperties::CSSStyleProperties(Computed computed, RustDeclarationBlock declarations, Optional<DOM::AbstractElement> owner_node)
+    : CSSStyleDeclaration(computed)
     , m_declarations(move(declarations))
     , m_owner_highlight_name(owner_node.has_value() ? owner_node->highlight_name() : Utf16FlyString {})
 {
@@ -183,37 +183,25 @@ Vector<Utf16FlyString> const& CSSStyleProperties::computed_custom_property_names
 size_t CSSStyleProperties::length() const
 {
     // The length attribute must return the number of CSS declarations in the declarations.
-    if (is_computed()) {
-        if (!owner_node().has_value())
-            return 0;
-        if (!element_exposes_computed_style(owner_node()->element()))
-            return 0;
-        return number_of_longhand_properties + computed_custom_property_names().size();
-    }
-
-    return properties().size() + custom_properties().size();
+    VERIFY(is_computed());
+    if (!owner_node().has_value())
+        return 0;
+    if (!element_exposes_computed_style(owner_node()->element()))
+        return 0;
+    return number_of_longhand_properties + computed_custom_property_names().size();
 }
 
 Utf16String CSSStyleProperties::item(size_t index) const
 {
     // The item(index) method must return the property name of the CSS declaration at position index.
     // If there is no indexth object in the collection, then the method must return the empty string.
-    auto custom_properties_count = custom_properties().size();
-
     if (index >= length())
         return {};
 
-    if (is_computed()) {
-        if (index >= number_of_longhand_properties)
-            return computed_custom_property_names()[index - number_of_longhand_properties].to_utf16_string();
-        auto property_id = static_cast<PropertyID>(index + to_underlying(first_longhand_property_id));
-        return string_from_property_id(property_id).to_utf16_string();
-    }
-
-    if (index < custom_properties_count)
-        return custom_properties().keys()[index].to_utf16_string();
-
-    return string_from_property_id(properties()[index - custom_properties_count].property_id).to_utf16_string();
+    if (index >= number_of_longhand_properties)
+        return computed_custom_property_names()[index - number_of_longhand_properties].to_utf16_string();
+    auto property_id = static_cast<PropertyID>(index + to_underlying(first_longhand_property_id));
+    return string_from_property_id(property_id).to_utf16_string();
 }
 
 Optional<StyleProperty> CSSStyleProperties::get_property(PropertyID property_id) const

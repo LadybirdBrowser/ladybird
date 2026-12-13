@@ -120,7 +120,7 @@ impl CSSStyleRule {
 
         // 2. Let decls be the result of performing serialize a CSS declaration block on the rule’s associated
         //    declarations, or null if there are no such declarations.
-        let decls = (!self.rule().native_rule().has_no_declarations()).then(|| self.rule().serialized_declarations(vm));
+        let decls = (!self.rule().native_rule().has_no_declarations()).then(|| self.rule().serialized_declarations());
 
         // 3. Let rules be the result of performing serialize a CSS rule on each rule in the rule’s cssRules list,
         //    or null if there are no such rules.

@@ -34,9 +34,6 @@ public:
     // https://drafts.csswg.org/cssom/#cssstyledeclaration-computed-flag
     [[nodiscard]] bool is_computed() const { return m_computed; }
 
-    // https://drafts.csswg.org/cssom/#cssstyledeclaration-readonly-flag
-    [[nodiscard]] bool is_readonly() const { return m_readonly; }
-
     // https://drafts.csswg.org/cssom/#cssstyledeclaration-parent-css-rule
     GC::Ptr<CSSRule> parent_rule() const { return m_parent_rule; }
     void set_parent_rule(GC::Ptr<CSSRule> parent) { m_parent_rule = parent; }
@@ -67,11 +64,7 @@ protected:
         No,
         Yes,
     };
-    enum class Readonly : u8 {
-        No,
-        Yes,
-    };
-    explicit CSSStyleDeclaration(Computed, Readonly);
+    explicit CSSStyleDeclaration(Computed);
 
     virtual void visit_edges(GC::Cell::Visitor&) override;
 
@@ -88,9 +81,6 @@ private:
 
     // https://drafts.csswg.org/cssom/#cssstyledeclaration-computed-flag
     bool m_computed { false };
-
-    // https://drafts.csswg.org/cssom/#cssstyledeclaration-readonly-flag
-    bool m_readonly { false };
 
     // https://drafts.csswg.org/cssom/#cssstyledeclaration-updating-flag
     bool m_updating { false };
