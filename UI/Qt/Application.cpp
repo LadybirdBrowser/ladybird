@@ -2204,6 +2204,9 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
 
 static void set_window_state(BrowserWindow& window, WebView::WindowState state)
 {
+    // NB: A page in full screen leaves it first, as that gives the window back the state it had before the page.
+    if (window.fullscreen_mode().is_api_fullscreen())
+        window.fullscreen_mode().exit(FullscreenMode::ExitInitiatedBy::UI);
     switch (state) {
     case WebView::WindowState::Normal:
         window.showNormal();
@@ -2283,8 +2286,14 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         if (request.left.has_value() || request.top.has_value() || request.width.has_value() || request.height.has_value()) {
             if (!request.state.has_value() && (target->isMaximized() || target->isFullScreen() || target->isMinimized()))
                 target->showNormal();
-            auto geometry = target->geometry();
-            target->setGeometry(request.left.value_or(geometry.x()), request.top.value_or(geometry.y()), request.width.value_or(geometry.width()), request.height.value_or(geometry.height()));
+            // NB: The bounds are those of the frame, as the window reports them, and the geometry is that of the inside.
+            auto frame = target->frameGeometry();
+            auto inside = target->geometry();
+            auto left = request.left.value_or(frame.x()) + (inside.x() - frame.x());
+            auto top = request.top.value_or(frame.y()) + (inside.y() - frame.y());
+            auto width = request.width.value_or(frame.width()) - (frame.width() - inside.width());
+            auto height = request.height.value_or(frame.height()) - (frame.height() - inside.height());
+            target->setGeometry(left, top, max(width, 1), max(height, 1));
         }
         if (request.focused == true)
             target->bring_to_front();
