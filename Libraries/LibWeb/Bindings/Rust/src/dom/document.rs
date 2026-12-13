@@ -839,7 +839,7 @@ enum DocumentBoolean {
 /// The elements of a document that web_dom_document_element() reads.
 #[derive(Clone, Copy)]
 #[repr(u8)]
-enum DocumentElement {
+pub(crate) enum DocumentElement {
     Head = 0,
     ScrollingElement = 1,
     RootElement = 2,
@@ -884,7 +884,7 @@ unsafe extern "C" {
     ) -> bool;
     fn web_dom_document_boolean(document: *mut c_void, which: DocumentBoolean) -> bool;
     fn web_dom_document_ready_state(document: *mut c_void) -> u8;
-    fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
+    pub(crate) fn web_dom_document_element(document: *mut c_void, which: DocumentElement) -> *mut NodeCell;
     fn web_dom_document_object(document: *mut c_void, which: DocumentObject) -> *mut c_void;
     fn web_dom_document_default_view(document: *mut c_void) -> *mut c_void;
     fn web_dom_document_throw_on_dynamic_markup_insertion_counter(document: *mut c_void) -> u32;

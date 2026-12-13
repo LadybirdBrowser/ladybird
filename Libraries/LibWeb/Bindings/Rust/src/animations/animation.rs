@@ -38,6 +38,7 @@ use crate::bindings::interface::{
     Inherits, Ref, Wrappable, allocate, cell_from_abi, cell_into_abi, with_temporary_execution_context,
 };
 use crate::bindings::promise::{TaskSource, queue_a_global_task};
+use crate::bindings::services::web_bindings_relevant_settings_object_of_node_document;
 use crate::bindings::world::{self, BrandedCallContext, StoredPromise, ToWorldValue};
 use crate::bindings::{Exception, WebIdlResult};
 use crate::css::css_animation::CSSAnimation;
@@ -57,9 +58,7 @@ unsafe extern "C" {
         pseudo_element: u8,
         scope: StyleUpdateScope,
     );
-    fn web_animation_settings_object_of_element(element: *mut c_void) -> *mut c_void;
     fn web_animation_absolutize_style_value(document: *mut c_void, value: *const c_void) -> *const c_void;
-    fn web_animation_settings_object_of_document(document: *mut c_void) -> *mut c_void;
     fn web_animation_append_pending_playback_event(
         document: *mut c_void,
         animation: *const c_void,
@@ -167,14 +166,20 @@ pub(crate) fn effect_timing_changed(animation: &AnimationRecordRef) {
 /// The realm of the host's `DOM::Element`'s node document's relevant global object.
 pub(crate) fn realm_of_element(element: NonNull<c_void>) -> Gc<Realm> {
     // SAFETY: The element is live, and the host returns the live relevant settings object of its document.
-    unsafe { CppEnvironmentSettingsObject::from_raw(web_animation_settings_object_of_element(element.as_ptr())) }
-        .realm()
+    unsafe {
+        CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(element.as_ptr()))
+    }
+    .realm()
 }
 
 fn realm_of_document(document: NonNull<c_void>) -> Gc<Realm> {
-    // SAFETY: The document is live, and the host returns its live relevant settings object.
-    unsafe { CppEnvironmentSettingsObject::from_raw(web_animation_settings_object_of_document(document.as_ptr())) }
-        .realm()
+    // SAFETY: The document is live, and is its own node document, whose live relevant settings object the host returns.
+    unsafe {
+        CppEnvironmentSettingsObject::from_raw(web_bindings_relevant_settings_object_of_node_document(
+            document.as_ptr(),
+        ))
+    }
+    .realm()
 }
 
 // NB: A remove event is created in the realm of the document whose replaced animations are removed, which is the

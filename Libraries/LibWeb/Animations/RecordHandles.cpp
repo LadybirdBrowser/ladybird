@@ -332,8 +332,6 @@ enum class StyleUpdateScope : u8 {
     Document,
 };
 void web_animation_update_style_of_element(DOM::Element*, bool has_pseudo_element, u8 pseudo_element, StyleUpdateScope);
-HTML::EnvironmentSettingsObject* web_animation_settings_object_of_element(DOM::Element*);
-HTML::EnvironmentSettingsObject* web_animation_settings_object_of_document(DOM::Document*);
 void web_animation_append_pending_playback_event(DOM::Document*, RustFFI::AnimationCell const*, RustFFI::PlaybackEventType, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp);
 void web_animation_event_set_time_stamp(DOM::Event*, double time_stamp);
 }
@@ -348,16 +346,6 @@ void web_animation_update_style_of_element(DOM::Element* element, bool has_pseud
     }
     DOM::AbstractElement owning_element { *element, has_pseudo_element ? static_cast<CSS::PseudoElement>(pseudo_element) : Optional<CSS::PseudoElement> {} };
     element->document().update_style_for_element(owning_element, DOM::Document::StyleUpdateMode::OnlyIfNeeded);
-}
-
-HTML::EnvironmentSettingsObject* web_animation_settings_object_of_element(DOM::Element* element)
-{
-    return &element->document().relevant_settings_object();
-}
-
-HTML::EnvironmentSettingsObject* web_animation_settings_object_of_document(DOM::Document* document)
-{
-    return &document->relevant_settings_object();
 }
 
 void web_animation_append_pending_playback_event(DOM::Document* document, RustFFI::AnimationCell const* animation, RustFFI::PlaybackEventType type, RustFFI::OptionalTimeValue current_time, RustFFI::OptionalTimeValue timeline_time, RustFFI::OptionalNumber scheduled_event_time, double time_stamp)
@@ -510,7 +498,6 @@ void web_animation_find_scroll_timeline_boxes(RustFFI::FfiScrollTimelineSource c
 DOM::Element* web_animation_scroll_timeline_source(RustFFI::FfiScrollTimelineSource const*, bool is_view);
 
 // Declared in Bindings/Rust/src/animations.
-DOM::Element* web_animation_document_scrolling_element(DOM::Document*);
 CSS::StyleValueFFI::StyleValueData const* web_animation_absolutize_style_value(DOM::Document*, CSS::StyleValueFFI::StyleValueData const*);
 }
 
@@ -694,11 +681,6 @@ DOM::Element* web_animation_scroll_timeline_source(RustFFI::FfiScrollTimelineSou
         anonymous_target(*source).document().update_layout(DOM::UpdateLayoutReason::ScrollTimelineSource);
     }
     return const_cast<DOM::Element*>(scroll_timeline_source(*source).ptr());
-}
-
-DOM::Element* web_animation_document_scrolling_element(DOM::Document* document)
-{
-    return const_cast<DOM::Element*>(document->scrolling_element().ptr());
 }
 
 // NB: Absolutizes a style value that script gave, as the document's values are.
