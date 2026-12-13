@@ -174,6 +174,8 @@ const answer = answer => {
     const popupKey = [...windows.keys()].find(key => windows.get(key).popup);
     report(`remove: ${await play(browser.windows.remove(popup.id), () => reportWindow(popupKey, { closing: true }))}`);
     report(`removed window is closing: ${(await browser.tabs.get(popup.tabs[0].id)).windowId === popup.id}`);
+    const popupWindow = windows.get(popupKey);
+    report(`new tab in a closing window: ${await reportWindow(popupKey, { tabs: [...popupWindow.tabs, "new"] })}`);
 
     // NB: The tabs and windows of this test go away, and the tab of this page goes back to a window of its own.
     await browser.tabs.remove([a, b, c, popup.tabs[0].id]);

@@ -1,3 +1,4 @@
+second question: The page waits for a request already
 request: move, B to W1:0
 move within: B in W1:0
 request: move, A to W2:1
@@ -23,3 +24,4 @@ update with nothing to do: W2
 request: close, window W4
 remove: undefined
 removed window is closing: true
+new tab in a closing window: The browser did not take the report
