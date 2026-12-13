@@ -1521,11 +1521,19 @@ pub(crate) mod property_access {
         let text = dump_element_loads(1 | (1 << 5) | (1 << 6), Vec::new());
         assert!(text.contains("LoadElementAt Holey"), "{text}");
         assert!(text.contains("CheckNotHole"), "{text}");
-        // Out of bounds accesses, other keys, several kinds and failed
+        // Sites that have seen missing elements handle them directly and exit for
+        // unexpected receivers until an exit shows the slow path is needed.
+        for kind in [1 << 5, 1 << 6] {
+            let text = dump_element_loads(1 | kind | (1 << 8), Vec::new());
+            assert!(text.contains("BranchPlainArrayPrototypeChain"), "{text}");
+            assert!(text.contains("Exit SlowPath"), "{text}");
+            assert!(!text.contains("CallSlowPath GetByValue"), "{text}");
+        }
+        // Other keys, several kinds and failed
         // speculations branch on the elements kinds the feedback saw, and
         // take the slow path for anything else.
         for (bits, exit_sites) in [
-            (1 | (1 << 5) | (1 << 8), Vec::new()),
+            (1 | (1 << 5) | (1 << 8), vec![(0, ExitKind::SlowPath)]),
             (1 | 2 | (1 << 5), Vec::new()),
             (1 | (1 << 5) | (1 << 9), Vec::new()),
             (

@@ -96,3 +96,24 @@ test("holes and indices past the end read other prototypes", () => {
     expect(at(proxied, 1)).toBe("proxy");
     expect(at(proxied, 10)).toBe("proxy");
 });
+
+test("a missing element getter can change a previously loaded value", () => {
+    const values = [10, , 30];
+    const read = compileWith(array => {
+        const first = array[0];
+        const middle = array[1];
+        return [first, middle, array[0]];
+    }, values);
+    let calls = 0;
+    Object.setPrototypeOf(values, {
+        get 1() {
+            ++calls;
+            this[0] += 1;
+            return 20;
+        },
+    });
+    for (let i = 0; i < 50; ++i) {
+        expect(read(values)).toEqual([10 + i, 20, 11 + i]);
+        expect(calls).toBe(i + 1);
+    }
+});

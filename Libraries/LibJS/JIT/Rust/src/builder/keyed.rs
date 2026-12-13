@@ -239,6 +239,17 @@ impl<'a> GraphBuilder<'a, '_> {
             self.embed(self.runtime.object_prototype);
         }
         let mut slow_paths = self.start_slow_paths(Some(Repr::Tagged))?;
+        // NB: Indexed reads of ordinary packed and holey elements handle missing elements above
+        //     a plain prototype chain. Exit on an unexpected key, receiver or prototype chain so
+        //     that a possible getter on that path does not invalidate loads around every read.
+        if reads_missing_elements
+            && bits & KEY_KINDS_MASK == INT32_INDEX
+            && bits & OTHER_ELEMENTS == 0
+            && bits & (PACKED | HOLEY) != 0
+            && bits & TYPED_ARRAY_MASK == 0
+        {
+            self.exit_instead_of_slow_path(&mut slow_paths);
+        }
         let object = self.read(base)?;
         let key = self.read(property)?;
         let Some(paths) = self.split_key(&mut slow_paths, key, indexed, named) else {
