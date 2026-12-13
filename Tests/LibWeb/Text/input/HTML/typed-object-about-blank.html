@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    promiseTest(async () => {
+        for (const type of ["text/html", null]) {
+            const object = document.createElement("object");
+            if (type)
+                object.type = type;
+            const loaded = new Promise(resolve => {
+                object.onload = () => {
+                    const doc = object.contentDocument;
+                    println(`${type ?? "untyped"}: ${doc?.URL}, ${doc === object.contentWindow?.document}`);
+                    resolve();
+                };
+            });
+            object.data = "about:blank";
+            document.body.append(object);
+            await loaded;
+        }
+    });
+</script>

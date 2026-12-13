@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	error event (using 'file:' protocol)
+Pass	error event (using 'http:' protocol)
+Pass	load event
+Pass	load event of about:blank

@@ -463,6 +463,8 @@ void HTMLObjectElement::run_object_representation_handler_steps(Fetch::Infrastru
                 .source_document = document(),
                 .history_handling = NavigationHistoryBehavior::Replace,
             }));
+        } else if (response.url().has_value()) {
+            content_navigable_completely_finished_loading();
         }
 
         // The object element represents its content navigable.
