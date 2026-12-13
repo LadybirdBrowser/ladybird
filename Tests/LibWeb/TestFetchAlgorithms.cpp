@@ -942,10 +942,17 @@ public:
         }));
     }
 
+    // Sends RequestFinished as RequestServer, and runs the agent's tasks until the body's request has received it.
     void finish_request()
     {
         auto request_id = handle().request_id().value();
-        receive(MUST(Messages::RequestClient::RequestFinished::static_encode(request_id, 0, Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
+        m_request_server.send(MUST(Messages::RequestClient::RequestFinished::static_encode(request_id, 0, Requests::RequestTimingInfo {}, Optional<Requests::NetworkError> {})));
+
+        auto weak_handle = handle().make_weak_ptr<NetworkTransportHandle>();
+        m_harness.run_tasks_until(GC::create_function(GC::Heap::the(), GC::captures(weak_handle), [](auto& weak_handle) {
+            auto handle = weak_handle.strong_ref();
+            return !handle || handle->request()->is_finished();
+        }));
     }
 
     // Hands the commands posted so far to a fetch engine, and runs them.
