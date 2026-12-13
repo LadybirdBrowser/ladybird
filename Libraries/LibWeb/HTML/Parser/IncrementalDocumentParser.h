@@ -37,7 +37,7 @@ public:
     void set_allow_declarative_shadow_roots(HTMLParser::AllowDeclarativeShadowRoots);
 
     // For the Rust code.
-    Parser::HtmlParser const* create_html_parser();
+    HTMLParser* create_html_parser();
     DOM::Document& document() { return m_document; }
     GC::Ptr<HTMLParser> parser() { return m_parser; }
     Parser::RustFfiEncodingSniffingInput document_facts();

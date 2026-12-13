@@ -32,8 +32,6 @@ class HTMLParser;
 
 namespace Parser {
 
-struct HtmlParser;
-
 extern "C" {
 // Defined in Rust/src/html/the_end.rs.
 void rust_html_the_end_schedule_progress_check(DOM::Document&);
@@ -45,20 +43,14 @@ void rust_html_update_the_current_document_readiness(DOM::Document&, DocumentRea
 }
 
 extern "C" {
-void web_html_parser_did_run(HTMLParser&);
-void web_html_parser_defer_resume_check(HTMLParser&);
+void web_html_parser_did_run(DOM::Document&, HTMLParser&);
 void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool parsing_fragment, bool has_disabled_attribute);
 void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
-HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View input, Parser::HtmlParser const*& rust_parser);
 }
 
-class WEB_API HTMLParser final : public GC::Cell {
-    GC_CELL(HTMLParser, GC::Cell);
-    GC_DECLARE_ALLOCATOR(HTMLParser);
-
+// An HTML parser, which Rust/src/html/parser.rs lays out and allocates.
+class WEB_API HTMLParser final : public GC::ForeignCell {
 public:
-    virtual ~HTMLParser() override;
-
     static GC::Ref<HTMLParser> create_for_scripting(DOM::Document&);
     static GC::Ref<HTMLParser> create_with_open_input_stream(DOM::Document&, EncodingConfidence = EncodingConfidence::Irrelevant);
     static GC::Ref<HTMLParser> create_with_uncertain_encoding(DOM::Document&, ReadonlyBytes input, Optional<MimeSniff::MimeType> maybe_mime_type = {});
@@ -70,8 +62,7 @@ public:
         Yes,
     };
     void run(StopAtInsertionPoint = StopAtInsertionPoint::No);
-    void run_and_record_source(StopAtInsertionPoint = StopAtInsertionPoint::No);
-    void run_until_completion(StopAtInsertionPoint = StopAtInsertionPoint::No);
+    void run_and_record_source();
 
     struct ParserlessCompletionToken {
         u64 parser_generation;
@@ -80,7 +71,6 @@ public:
     static void the_end(GC::Ref<DOM::Document>, ParserlessCompletionToken);
     static void the_end(GC::Ref<DOM::Document>, GC::Ptr<HTMLParser>);
 
-    DOM::Document& document();
     enum class AllowDeclarativeShadowRoots {
         No,
         Yes,
@@ -132,47 +122,17 @@ public:
     size_t script_nesting_level() const;
 
     void schedule_resume_check();
-    // The state of the parser, see Rust/src/html/parser.rs.
-    Parser::HtmlParser const* rust_parser() const { return m_rust_parser; }
 
     // Has "the end" run once the parser stops parsing.
     void run_the_end_when_parsing_stops();
 
 private:
-    friend void web_html_parser_did_run(HTMLParser&);
-    friend void web_html_parser_defer_resume_check(HTMLParser&);
+    friend void web_html_parser_did_run(DOM::Document&, HTMLParser&);
     friend void web_html_parser_did_create_element(DOM::Element&, DOM::Document&, bool, bool);
     friend void web_html_parser_set_had_duplicate_attribute(DOM::Element&);
-    friend HTMLParser* web_html_parser_create_for_fragment_parsing(DOM::Document&, ParserScriptingMode, RustFfiHtmlUtf16View, Parser::HtmlParser const*&);
 
     // The badge that the functions above that set up the C++ state of nodes for the parser show.
     static Badge<HTMLParser> badge() { return {}; }
-
-    enum class Kind : u8 {
-        // A parser of the document whose input stream holds the input.
-        WithInput,
-        // A parser of the document whose input stream is open, and empty.
-        WithOpenInputStream,
-        // As WithOpenInputStream, for a script-created parser.
-        ScriptCreated,
-        // A parser for the HTML fragment parsing algorithm whose input stream holds the input, which is not the
-        // document's parser.
-        Fragment,
-    };
-
-    HTMLParser(DOM::Document&, ParserScriptingMode, Kind, Utf16String input, EncodingConfidence);
-
-    virtual void visit_edges(Cell::Visitor&) override;
-    virtual void finalize() override;
-
-    void did_run();
-
-    // The input the parser was created with, for the document's source.
-    Utf16String m_source;
-    // The state of the parser, its tokenizer and its tree construction stage, see Rust/src/html/parser.rs.
-    Parser::HtmlParser* m_rust_parser { nullptr };
-
-    GC::Ptr<DOM::Document> m_document;
 };
 
 // https://html.spec.whatwg.org/multipage/common-microsyntaxes.html#rules-for-parsing-dimension-values

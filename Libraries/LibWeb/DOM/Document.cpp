@@ -5349,7 +5349,7 @@ bool Document::allow_focus() const
     return false;
 }
 
-void Document::set_parser(Badge<HTML::HTMLParser>, HTML::HTMLParser& parser)
+void Document::set_parser(HTML::HTMLParser& parser)
 {
     ++m_parser_generation;
     m_parser = parser;
@@ -10766,7 +10766,7 @@ bool web_html_parser_is_paused(HTML::HTMLParser const*);
 void web_html_parser_insert_eof(HTML::HTMLParser*);
 void web_html_parser_abort(HTML::HTMLParser*);
 void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser*);
-void web_html_parser_the_end(HTML::HTMLParser*);
+void web_html_parser_the_end(Document*, HTML::HTMLParser*);
 }
 
 u32 web_dom_document_unload_counter(Document const* document)
@@ -10956,9 +10956,9 @@ void web_html_parser_run_the_end_when_parsing_stops(HTML::HTMLParser* parser)
     parser->run_the_end_when_parsing_stops();
 }
 
-void web_html_parser_the_end(HTML::HTMLParser* parser)
+void web_html_parser_the_end(Document* document, HTML::HTMLParser* parser)
 {
-    HTML::HTMLParser::the_end(parser->document(), parser);
+    HTML::HTMLParser::the_end(*document, parser);
 }
 
 }

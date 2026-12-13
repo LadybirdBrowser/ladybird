@@ -684,7 +684,7 @@ impl DocumentCore {
 
     /// The heap the document was allocated in.
     #[inline(always)]
-    pub(super) fn heap(&self) -> *mut GCHeap {
+    pub(crate) fn heap(&self) -> *mut GCHeap {
         core::ptr::with_exposed_provenance_mut(self.heap)
     }
 

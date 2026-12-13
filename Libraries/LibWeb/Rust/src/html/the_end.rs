@@ -37,9 +37,6 @@ use crate::html::script;
 use crate::html::script::DocumentLoadEventDelayer;
 use crate::stage::MainThread;
 
-/// A C++ HTML::HTMLParser, or null for none.
-type ParserHost = *mut c_void;
-
 /// The phases of the steps that spin the event loop.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
@@ -130,7 +127,11 @@ pub enum Task {
 unsafe extern "C" {
     /// The Document's parser, and in `*parser_generation`, the generation that changes whenever a parser is associated
     /// with it.
-    fn web_html_the_end_document_parser(document: &NodeCell, parser_generation: &mut u64) -> ParserHost;
+    #[expect(improper_ctypes, reason = "C++ holds the parser opaque, by pointer")]
+    fn web_html_the_end_document_parser(
+        document: &NodeCell,
+        parser_generation: &mut u64,
+    ) -> Option<NonNull<HtmlParser>>;
     fn web_html_the_end_query(document: &NodeCell, query: Query) -> bool;
     /// NB: Can run script.
     fn web_html_the_end_run(document: &NodeCell, operation: Operation);
@@ -159,8 +160,8 @@ pub struct EndState {
     /// The element that is the indicated part of the Document, which is scrolled to once the Document has no style
     /// sheet that is blocking scripts.
     fragment_target_awaiting_style_sheets: Cell<Option<NonNull<NodeCell>>>,
-    /// The parser that stopped parsing the Document, or null if the user agent acts as if it had.
-    parser: ParserHost,
+    /// The parser that stopped parsing the Document, or none if the user agent acts as if it had.
+    parser: Option<NonNull<HtmlParser>>,
     parser_generation: u64,
     /// The Platform::Timer that reports the steps as stuck. NB: It also tells this state apart from the others, which
     ///     tasks and deferred invocations name it by. They keep it alive, so no other state can have it meanwhile.
@@ -213,8 +214,8 @@ unsafe impl Trace for EndStateField {
         };
         // SAFETY: See above.
         unsafe {
-            if let Some(parser) = NonNull::new(state.parser) {
-                visitor.visit_foreign_cell(parser);
+            if let Some(parser) = state.parser {
+                visitor.visit_foreign_cell(parser.cast());
             }
             visitor.visit_foreign_cell(state.timeout);
             if let Some(target) = state.fragment_target_awaiting_style_sheets.get() {
@@ -363,7 +364,7 @@ fn fire_load_event_at_svg_elements(document: &NodeCell, generation: u64) {
 
 fn has_parser(document: &NodeCell) -> bool {
     // SAFETY: The document is live.
-    !unsafe { web_html_the_end_document_parser(document, &mut 0) }.is_null()
+    unsafe { web_html_the_end_document_parser(document, &mut 0) }.is_some()
 }
 
 fn parser_generation(document: &NodeCell) -> u64 {
@@ -373,7 +374,7 @@ fn parser_generation(document: &NodeCell) -> u64 {
     generation
 }
 
-fn parser_was_replaced(document: &NodeCell, parser: ParserHost, generation: u64) -> bool {
+fn parser_was_replaced(document: &NodeCell, parser: Option<NonNull<HtmlParser>>, generation: u64) -> bool {
     let mut current_generation = 0;
     // SAFETY: The document is live.
     let current_parser = unsafe { web_html_the_end_document_parser(document, &mut current_generation) };
@@ -682,7 +683,7 @@ impl EndState {
 
         // AD-HOC: We need to wait until the document ready state is complete before detaching the parser, otherwise the
         //         DOM complete time will not be set correctly.
-        if !parser.is_null() {
+        if parser.is_some() {
             run(document, Operation::DetachParser);
         }
 
@@ -830,12 +831,12 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
         return;
     }
 
-    let parser_host = parser.map_or(core::ptr::null_mut(), HtmlParser::host);
+    let document_parser = parser.map(NonNull::from);
 
     // INTEROP: Blink and WebKit keep a parser object associated with media documents, so parser identity prevents stale
     //          completion after document.open(). Ladybird's media documents are parserless, so also compare a generation
     //          that changes whenever a replacement parser is associated with the Document.
-    if parser_was_replaced(document, parser_host, parser_generation) {
+    if parser_was_replaced(document, document_parser, parser_generation) {
         return;
     }
 
@@ -860,7 +861,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
     update_the_current_document_readiness(document, DocumentReadyState::Interactive);
 
     // INTEROP: Step 3 can run a readystatechange event handler which calls document.open(), so recheck after it returns.
-    if parser_was_replaced(document, parser_host, parser_generation) {
+    if parser_was_replaced(document, document_parser, parser_generation) {
         return;
     }
 
@@ -884,7 +885,7 @@ fn the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: 
         phase: Cell::new(Phase::WaitingForDeferredScripts),
         check_pending: Cell::new(false),
         fragment_target_awaiting_style_sheets: Cell::new(None),
-        parser: parser_host,
+        parser: document_parser,
         parser_generation,
         // SAFETY: The document is live.
         timeout: unsafe { web_html_the_end_start_timeout(document) },
@@ -911,9 +912,12 @@ pub(crate) fn run_the_end_without_an_html_parser(document: &NodeCell) {
 ///
 /// # Safety
 ///
-/// `parser` must be null or the live parser of the C++ HTMLParser that parsed `document`. Called on the main thread.
+/// `parser` must be null or live. Called on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_html_the_end(document: &NodeCell, parser: Option<&HtmlParser>, parser_generation: u64) {
+    if let Some(parser) = parser {
+        assert!(parser.document() == node_of(document));
+    }
     the_end(document, parser, parser_generation);
 }
 
