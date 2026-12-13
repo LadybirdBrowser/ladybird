@@ -48,7 +48,6 @@ use super::stream::LoopKind;
 use super::stream::OpenIterator;
 use super::stream::ScopeEnvironment;
 use super::stream::TargetBinding;
-use super::stream::ValKind;
 use super::stream::operand_list_count;
 use super::sweep::declaration_kind_of_mark;
 use super::sweep::is_anonymous_function_definition;
@@ -1598,10 +1597,7 @@ impl Generator<'_> {
             (tag::OBJECT_PATTERN, _) => self.bind_object_pattern(target, first_row, value, mode),
             (_, PatternMode::Assigns) => {
                 let reference = self.pop_value();
-                if reference.kind == ValKind::LocalTarget {
-                    let ident = self.identifier_of(Name(reference.name));
-                    self.check_target_is_initialized(&ident);
-                }
+                self.check_target_is_initialized(reference);
                 self.store_to_target(reference, value, false);
                 Ok(())
             }

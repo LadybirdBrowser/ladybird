@@ -167,7 +167,7 @@ impl Generator<'_> {
                 tag::IDENT_READ_TARGET => {
                     let ident = self.identifier_of(Name(a));
                     self.target_of_identifier(ident, TargetBinding::Read);
-                    self.read_target(Some(ident));
+                    self.read_target();
                 }
                 tag::IDENT_DECLARATION => {
                     declaration_kind = declaration_kind_of_mark(b);
@@ -196,14 +196,14 @@ impl Generator<'_> {
                 tag::MEMBER_TARGET | tag::MEMBER_DELETE => self.target_of_member(Name(b)),
                 tag::MEMBER_READ_TARGET => {
                     self.target_of_member(Name(b));
-                    self.read_target(None);
+                    self.read_target();
                 }
                 tag::INDEX | tag::OPT_INDEX => self.value_of_index(),
                 tag::INDEX_CALLEE | tag::OPT_INDEX_CALLEE => self.callee_of_index(),
                 tag::INDEX_TARGET | tag::INDEX_DELETE => self.target_of_index(),
                 tag::INDEX_READ_TARGET => {
                     self.target_of_index();
-                    self.read_target(None);
+                    self.read_target();
                 }
                 tag::NUM => self.value_of_number(tree.number_value(node)),
                 tag::STR => {
@@ -294,21 +294,21 @@ impl Generator<'_> {
                 tag::SUPER_MEMBER_TARGET | tag::SUPER_MEMBER_DELETE => self.target_of_super_property(Some(Name(b))),
                 tag::SUPER_MEMBER_READ_TARGET => {
                     self.target_of_super_property(Some(Name(b)));
-                    self.read_target(None);
+                    self.read_target();
                 }
                 tag::SUPER_INDEX => self.value_of_super_property(None, false),
                 tag::SUPER_INDEX_CALLEE => self.value_of_super_property(None, true),
                 tag::SUPER_INDEX_TARGET | tag::SUPER_INDEX_DELETE => self.target_of_super_property(None),
                 tag::SUPER_INDEX_READ_TARGET => {
                     self.target_of_super_property(None);
-                    self.read_target(None);
+                    self.read_target();
                 }
                 tag::PRIVATE_MEMBER | tag::OPT_PRIVATE_MEMBER => self.value_of_private_member(Name(b)),
                 tag::PRIVATE_MEMBER_CALLEE => self.callee_of_private_member(Name(b)),
                 tag::PRIVATE_MEMBER_TARGET => self.target_of_private_member(Name(b)),
                 tag::PRIVATE_MEMBER_READ_TARGET => {
                     self.target_of_private_member(Name(b));
-                    self.read_target(None);
+                    self.read_target();
                 }
                 tag::NEW_TARGET => self.value_of_new_target(),
                 tag::IMPORT_META => self.value_of_import_meta(),
@@ -554,7 +554,7 @@ impl Generator<'_> {
             return;
         }
         if operator == AssignmentOp::Assignment {
-            self.assign_to_binding();
+            self.assign();
             return;
         }
         let operator = binary_operator_of_assignment(operator).expect("the logical ones are handled above");
