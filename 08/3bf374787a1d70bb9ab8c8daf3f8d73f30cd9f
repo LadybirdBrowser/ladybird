@@ -1,0 +1,7 @@
+Ladybird copies, cuts, and pastes on a keyboard’s own Copy, Cut, and
+Paste keys pressed without modifiers, and names them Copy, Cut, and
+Paste in a KeyboardEvent’s key and code, with a keyCode of 0. Blink
+does the same, through the kDomKeyKeyDownEntries table in its
+editing_behavior.cc, and its dom_code_data.inc and dom_key_data.inc
+give the keys those names. From source only: A page can’t press
+trusted keys, so engine-compare.mjs couldn’t run these.
