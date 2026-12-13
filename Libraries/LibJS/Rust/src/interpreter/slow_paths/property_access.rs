@@ -960,36 +960,30 @@ fn property_name_iterator_fast_path_is_still_eligible(
     fast_path: ObjectPropertyIteratorFastPath,
     indexed_property_count: u32,
 ) -> bool {
-    let mut object_to_check = Some(object);
-    let mut is_receiver = true;
-
-    while let Some(current) = object_to_check {
-        if !current.eligible_for_own_property_enumeration_fast_path() {
+    if !object.eligible_for_own_property_enumeration_fast_path() {
+        return false;
+    }
+    if fast_path == ObjectPropertyIteratorFastPath::PackedIndexed {
+        if object.indexed_storage_kind() != IndexedStorageKind::Packed
+            || object.indexed_array_like_size() != indexed_property_count
+        {
             return false;
         }
-
-        if is_receiver {
-            if fast_path == ObjectPropertyIteratorFastPath::PackedIndexed {
-                if current.indexed_storage_kind() != IndexedStorageKind::Packed {
-                    return false;
-                }
-                if current.indexed_array_like_size() != indexed_property_count {
-                    return false;
-                }
-            } else if current.indexed_array_like_size() != 0 {
-                return false;
-            }
-        } else if current.indexed_array_like_size() != 0 {
-            return false;
-        }
-
-        object_to_check = current.prototype();
-        is_receiver = false;
+    } else if object.indexed_array_like_size() != 0 {
+        return false;
     }
 
+    let mut prototype = object.prototype();
+    while let Some(current) = prototype {
+        if current.indexed_array_like_size() != 0 || !current.eligible_for_own_property_enumeration_fast_path() {
+            return false;
+        }
+        prototype = current.prototype();
+    }
     true
 }
 
+#[inline]
 fn object_property_iterator_cache_matches(object: Gc<Object>, cache: &ObjectPropertyIteratorCacheData) -> bool {
     // A cache entry represents the fully flattened key snapshot for one bytecode
     // site. Reusing it is only valid while the receiver still has the same local

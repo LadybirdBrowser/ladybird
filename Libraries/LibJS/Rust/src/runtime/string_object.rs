@@ -40,7 +40,7 @@ pub static STRING_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     is_cacheable_for_absence_of: |_, _, property_key| !property_key.is_number(),
     internal_define_own_property: StringObject::internal_define_own_property,
     internal_own_property_keys: StringObject::internal_own_property_keys,
-    eligible_for_own_property_enumeration_fast_path: |_| false,
+    eligible_for_own_property_enumeration_fast_path: Some(|_| false),
     ..ORDINARY_OBJECT_METHODS
 };
 

@@ -52,7 +52,7 @@ pub static MODULE_NAMESPACE_OBJECT_METHODS: ObjectMethods = ObjectMethods {
     internal_set: ModuleNamespaceObject::internal_set,
     internal_delete: ModuleNamespaceObject::internal_delete,
     internal_own_property_keys: ModuleNamespaceObject::internal_own_property_keys,
-    eligible_for_own_property_enumeration_fast_path: |_| false,
+    eligible_for_own_property_enumeration_fast_path: Some(|_| false),
     ..ORDINARY_OBJECT_METHODS
 };
 

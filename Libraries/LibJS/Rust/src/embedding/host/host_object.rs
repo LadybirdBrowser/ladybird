@@ -150,7 +150,7 @@ fn host_object_methods(table: &'static JSHostClass) -> ObjectMethods {
     if hooks_answer_instead_of_the_shape
         || table.has_flag(JS_HOST_CLASS_NOT_ELIGIBLE_FOR_OWN_PROPERTY_ENUMERATION_FAST_PATH)
     {
-        methods.eligible_for_own_property_enumeration_fast_path = |_| false;
+        methods.eligible_for_own_property_enumeration_fast_path = Some(|_| false);
     }
     if hooks.error_data.is_some() {
         methods.error_data = error_data_through_hook;

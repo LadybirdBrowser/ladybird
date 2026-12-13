@@ -93,12 +93,12 @@ pub static ECMASCRIPT_FUNCTION_OBJECT_METHODS: ObjectMethods = ObjectMethods {
         *property_key != vm.names.prototype && *property_key != vm.names.length && *property_key != vm.names.name
     },
     // NB: The non-enumerable lazy properties shadow enumerable ones of the prototype chain.
-    eligible_for_own_property_enumeration_fast_path: |object| {
+    eligible_for_own_property_enumeration_fast_path: Some(|object| {
         !as_ecmascript_function(object).has_flag(
             ecmascript_function_flags::HAS_LAZY_LENGTH_AND_NAME
                 | ecmascript_function_flags::MAY_NEED_LAZY_PROTOTYPE_INSTANTIATION,
         )
-    },
+    }),
     internal_own_property_keys: EcmascriptFunctionObject::internal_own_property_keys,
     internal_call: Some(EcmascriptFunctionObject::internal_call),
     internal_construct: Some(EcmascriptFunctionObject::internal_construct),
