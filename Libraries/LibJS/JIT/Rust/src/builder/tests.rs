@@ -1889,15 +1889,18 @@ pub(crate) mod inlining {
         });
         let identity = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
         let function = function(true, false);
+        let template = |shared_data, index| {
+            Some(crate::snapshot::ClosureTemplateSnapshot {
+                sample_slot: crate::snapshot::SampleSlot(0x1000 + u64::from(index) * 8),
+                shape: CellId::from_address(0x2000),
+                shared_data,
+                words: List::empty(),
+                slots: List::empty(),
+                inline_executable: Some(index),
+            })
+        };
         let mut snapshot = snapshot_with_callee(&fresh, &identity, function);
-        snapshot.executables[0].closure_templates = snapshot.add(&[Some(crate::snapshot::ClosureTemplateSnapshot {
-            sample_slot: crate::snapshot::SampleSlot(0x1000),
-            shape: CellId::from_address(0x2000),
-            shared_data: function.shared_data,
-            words: List::empty(),
-            slots: List::empty(),
-            inline_executable: Some(1),
-        })]);
+        snapshot.executables[0].closure_templates = snapshot.add(&[template(function.shared_data, 1)]);
         snapshot.options.inlining.always_inlined_instructions = 0;
         snapshot.options.inlining.budget_instructions = 1;
         let text = dump(&optimized_graph(&snapshot), &test_layout());
@@ -1906,6 +1909,28 @@ pub(crate) mod inlining {
         snapshot.options.inlining.budget_instructions = 0;
         let text = dump(&optimized_graph(&snapshot), &test_layout());
         assert!(text.contains("AllocateFunction"), "{text}");
+
+        // The outer closure spends the last instruction before its body calls the inner one.
+        let mut nested = snapshot_with_callee(&fresh, &fresh, function);
+        let inner = InlinedFunctionSnapshot {
+            function: CellId::from_address(0x6000),
+            shared_data: CellId::from_address(0x6100),
+            ..function
+        };
+        add_program(&mut nested, &identity, test_layout());
+        nested.executables[2].cell = CellId::from_address(0x300);
+        nested.executables[2].function = Some(inner);
+        nested.executables[2].environment = Some(CellId::from_address(ENVIRONMENT));
+        nested.executables[0].closure_templates = nested.add(&[template(function.shared_data, 1)]);
+        nested.executables[1].closure_templates = nested.add(&[template(inner.shared_data, 2)]);
+        nested.options.inlining.always_inlined_instructions = 0;
+        nested.options.inlining.budget_instructions = 1;
+        let text = dump(&optimized_graph(&nested), &test_layout());
+        assert!(text.contains("CallSlowPath Call @e1:"), "{text}");
+
+        nested.options.inlining.budget_instructions = 5;
+        let text = dump(&optimized_graph(&nested), &test_layout());
+        assert!(!text.contains("AllocateFunction"), "{text}");
 
         let mut ordinary = snapshot_with_callee(&caller(), &identity, function);
         ordinary.options.inlining.always_inlined_instructions = 0;
