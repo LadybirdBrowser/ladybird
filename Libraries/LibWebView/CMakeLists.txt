@@ -84,6 +84,7 @@ set(SOURCES
     PlatformFeatureDecisions.cpp
     Process.cpp
     ProcessManager.cpp
+    ProcessResponsiveness.cpp
     ProcessSnapshot.cpp
     SecurityKey.cpp
     TabDiscarder.cpp

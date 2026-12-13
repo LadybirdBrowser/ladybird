@@ -4,6 +4,7 @@ joined, prompts after: 1
 refused: error: A tab was not closed, closed false
 busy: error: A tab was not closed
 busy, prompts: 1
+fresh: removed
 dialog: error: A tab was not closed
 framed: removed
 framed, prompts: 1
