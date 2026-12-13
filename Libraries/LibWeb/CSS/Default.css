@@ -510,8 +510,30 @@ ruby {
     display: ruby;
 }
 
+rb {
+    display: ruby-base;
+}
+
+rtc {
+    display: ruby-text-container;
+}
+
 rt {
     display: ruby-text;
+}
+
+rtc, rt {
+    font-size: 50%;
+    text-indent: 0;
+    text-wrap-mode: nowrap;
+}
+
+rtc > rt {
+    font-size: inherit;
+}
+
+ruby, rb, rt, rtc {
+    unicode-bidi: isolate;
 }
 
 html|*:link {

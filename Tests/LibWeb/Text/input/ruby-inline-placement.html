@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    div { width: min-content; }
+    .ruby { display: inline ruby; }
+    .reading { display: ruby-text; font-size: 10px; }
+    #columns { width: 120px; height: 40px; columns: 2; column-gap: 0; orphans: 1; widows: 1; }
+</style>
+<div id="html"><ruby>A<rt>x</rt></ruby></div>
+<div id="css"><span class="ruby">A<span class="reading">x</span></span></div>
+<div id="columns">
+    <ruby><img src="wpt-import/images/blue.png" width="20" height="20"><rt>x</rt></ruby><br>
+    <ruby><img src="wpt-import/images/green-100x100.png" width="20" height="20"><rt>y</rt></ruby>
+</div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        for (const ruby of document.querySelectorAll("ruby, .ruby")) {
+            const container = ruby.parentElement;
+            const box = container.getBoundingClientRect();
+            const range = document.createRange();
+            range.selectNode(ruby.firstChild);
+            const base = range.getBoundingClientRect();
+            range.selectNodeContents(ruby.lastChild);
+            const reading = range.getBoundingClientRect();
+            const position = rect => `${rect.left - box.left},${rect.top - box.top}`;
+            println(`${container.id} base ${base.width}x${base.height} at ${position(base)} reading at ${position(reading)}`);
+        }
+        done();
+    });
+</script>

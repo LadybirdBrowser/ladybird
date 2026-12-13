@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    div { width: min-content; }
+</style>
+<div><ruby>X<rt>YYYY</rt></ruby></div>
+<div><ruby><rb>XX</rb> <rt>Y</rt> <rb>X</rb><rt>YY</rt></ruby></div>
+<div><ruby style="word-break:break-all">XX<rt>Y</rt>X<rt>YY</rt></ruby></div>
+<div><ruby>X<rt>Y<br>Y</rt></ruby></div>
+<div><ruby><rt>YY</rt>X<rt>YY</rt></ruby></div>
+<div><ruby>X<rt></rt></ruby></div>
+<div><ruby>X<rt>Y<br><br>Y</rt></ruby></div>
+<div><ruby>X<rt>YYY<br></rt></ruby></div>
+<div><ruby><rb>A</rb> <rb>B</rb><rt>x</rt><rt>y</rt></ruby></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        for (const div of document.querySelectorAll("div"))
+            println(`${div.offsetWidth} x ${div.offsetHeight}`);
+        done();
+    });
+</script>

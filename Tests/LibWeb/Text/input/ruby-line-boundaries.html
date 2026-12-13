@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<style>
+    @font-face { font-family: Ahem; src: url(wpt-import/fonts/Ahem.ttf); }
+    body { font: 20px/1 Ahem; }
+    .large { font-size: 100px; }
+    .narrow { width: 20px; }
+</style>
+<div id="direct"><ruby>A<rt class="large">x</rt></ruby><br>Z</div>
+<div id="descendant"><ruby>A<rt><span class="large">x</span></rt></ruby><br>Z</div>
+<div id="nested"><ruby>A<rt class="large">x<ruby>b<rt>y</rt></ruby></rt></ruby><br>Z</div>
+<div id="normal" class="narrow"><ruby>A<rt>x</rt>B<rt>y</rt></ruby></div>
+<div id="annotation" class="narrow"><ruby>A<rt>x<wbr></rt>B<rt>y</rt></ruby></div>
+<div id="base" class="narrow"><ruby>A<rt>x</rt><wbr>B<rt>y</rt></ruby></div>
+<div id="break-all" class="narrow"><ruby><span style="word-break: break-all">A</span><rt>x</rt>B<rt>y</rt></ruby></div>
+<div id="none" class="narrow"><ruby><span style="hyphens: none">A&shy;</span><rt>x</rt>B<rt>y</rt></ruby></div>
+<div id="manual" class="narrow"><ruby>A&shy;<rt>x</rt>B<rt>y</rt></ruby></div>
+<div id="empty" class="narrow"><ruby>A<rt>x</rt><wbr>B<span style="line-height: 100px"></span><rt>y</rt></ruby></div>
+<script>
+    asyncTest(async done => {
+        await document.fonts.load("20px Ahem");
+        function bounds(node) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            return range.getBoundingClientRect();
+        }
+        for (const div of document.querySelectorAll("div[id]")) {
+            const ruby = div.querySelector("ruby");
+            const first = bounds(ruby.firstChild);
+            const reading = ruby.querySelector("rt");
+            if (div.classList.contains("narrow")) {
+                const last = bounds(ruby.lastChild);
+                println(div.id + " wrapped " + (last.top > bounds(reading).top) + " first at " + (first.top - div.getBoundingClientRect().top));
+            } else {
+                println(div.id + " next line " + (bounds(div.lastChild).top - first.top));
+            }
+        }
+        done();
+    });
+</script>
