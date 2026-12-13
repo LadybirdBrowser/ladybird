@@ -1159,8 +1159,9 @@ void BrowserWindow::initialize_tab_view(Tab* tab)
                 .x = hints.screen_x.has_value() ? hints.screen_x : cascaded_configuration.x,
                 .y = hints.screen_y.has_value() ? hints.screen_y : cascaded_configuration.y,
             };
-            auto& window = Application::the().new_window({}, configuration, IsPopupWindow::Yes, m_is_private, hub_view_id);
-            window.place_popup_window(hints, *screen());
+            Application::the().new_window({}, configuration, IsPopupWindow::Yes, m_is_private, hub_view_id, ShowWindow::Yes, {}, [&](BrowserWindow& window) {
+                window.place_popup_window(hints, *screen());
+            });
             return;
         }
         create_new_tab(activate_tab, hub_view_id);
