@@ -15,7 +15,8 @@ use super::{RetainedState, bridge};
 use crate::css::animated_overlay::AnimatedOverlay;
 use crate::css::color_resolution::{ColorResolutionInput, Rgba, to_color};
 use crate::css::computed_longhand_table::FONT_METRICS_DEPEND_ON_VIEWPORT_METRICS;
-use crate::css::computed_value_types::FontValues;
+use crate::css::computed_value_types::{FontValues, MiscInteractionValues, RetainedWillChangePropertyList};
+use crate::css::computed_values::{GroupShares, patch_group_payload};
 use crate::css::css_pixels::CssPixels;
 use crate::css::property_metadata::property_id as prop;
 use crate::css::style_compute::{
@@ -249,9 +250,6 @@ impl RetainedState {
         });
         let rebuilds_every_group = named_groups.is_none();
         let mut groups = named_groups.unwrap_or((1 << group_index::COUNT) - 1);
-        if !overlay.implicit_will_change.is_empty() {
-            groups |= 1 << group_index::MISC_INTERACTION;
-        }
         // The surround group duplicates `position-anchor` for layout, so rebuilding the anchor
         // group refreshes it too.
         if groups & (1 << group_index::ANCHOR) != 0 {
@@ -330,6 +328,26 @@ impl RetainedState {
         };
         unsafe {
             crate::css::table_group_builder::build_group_payloads(&source, groups, &build_inputs, &mut rebuilt);
+        }
+        // A sample may add a will-change hint without changing any interaction longhand.
+        // In that case keep the base group's scrolling, snapping and selection values.
+        // When an interaction longhand changed, the builder above already put the hints
+        // in the new group.
+        let interaction = group_index::MISC_INTERACTION;
+        if !overlay.implicit_will_change.is_empty() && groups & (1 << interaction) == 0 {
+            // SAFETY: The view keeps the base interaction payload live for the patch.
+            rebuilt[interaction] = unsafe {
+                patch_group_payload(
+                    interaction,
+                    payloads[interaction],
+                    |values: &mut MiscInteractionValues| {
+                        values.implicit_will_change =
+                            RetainedWillChangePropertyList::from_vec(overlay.implicit_will_change.clone());
+                    },
+                    GroupShares::new(build_inputs.defaults, interaction, None),
+                )
+            };
+            groups |= 1 << interaction;
         }
         let mut rebuilt_groups = 0;
         for (group, payload) in rebuilt.into_iter().enumerate() {

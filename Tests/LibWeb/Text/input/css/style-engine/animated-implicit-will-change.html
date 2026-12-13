@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    div {
+        position: absolute;
+        inset: 0;
+    }
+    #parent {
+        scroll-padding-top: 12px;
+        will-change: scroll-position;
+    }
+    #child { z-index: 2; }
+    #sibling { z-index: 1; }
+</style>
+<div id="parent"><div id="child"></div></div>
+<div id="sibling"></div>
+<script>
+    test(() => {
+        const target = document.getElementById("parent");
+        const style = getComputedStyle(target);
+        function check() {
+            println([document.elementFromPoint(10, 10).id, style.scrollPaddingTop, style.willChange].join(" "));
+        }
+        check();
+        const fade = target.animate({ opacity: [1, 0] }, 1000);
+        fade.pause();
+        fade.currentTime = 0;
+        check();
+        target.style.scrollPaddingTop = "16px";
+        check();
+        const padding = target.animate({ scrollPaddingTop: ["20px", "40px"] }, 1000);
+        padding.pause();
+        padding.currentTime = 500;
+        check();
+        padding.cancel();
+        check();
+        fade.cancel();
+        check();
+    });
+</script>
