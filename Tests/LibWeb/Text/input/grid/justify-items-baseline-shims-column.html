@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    .grid {
+        display: inline-grid;
+        grid-template-columns: auto;
+        justify-items: baseline;
+    }
+    .a {
+        width: 80px;
+        height: 10px;
+    }
+    .b {
+        width: 20px;
+        height: 10px;
+        margin-left: 60px;
+    }
+</style>
+<div class="grid" id="grid">
+    <div class="a" id="a"></div>
+    <div class="b" id="b"></div>
+</div>
+<script>
+    test(() => {
+        // The items share a baseline at the left edge of their border boxes, so the column grows to fit both once
+        // they are aligned.
+        const grid = document.getElementById("grid").getBoundingClientRect();
+        const a = document.getElementById("a").getBoundingClientRect();
+        const b = document.getElementById("b").getBoundingClientRect();
+        println(`grid width: ${grid.width}`);
+        println(`a left: ${a.left - grid.left}, b left: ${b.left - grid.left}`);
+    });
+</script>
