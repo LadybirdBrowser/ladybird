@@ -1,0 +1,5 @@
+<math><mi><hsm>x<mn>1</mn></hsm></mi></math>
+<math><mtext><span>x<b>y</b></span></mtext></math>
+<svg><desc><span>x<i>y</i></span></desc></svg>
+<math><mi>x</mi><mn>1</mn></math>
+<math><mi><mi>x</mi><span>y</span></mi></math>

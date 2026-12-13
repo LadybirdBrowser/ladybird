@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        for (const markup of [
+            "<math><mi><hsm>x</mi><mn>1",
+            "<math><mtext><span>x</mtext><b>y",
+            "<svg><desc><span>x</desc><i>y",
+            "<math><mi>x</mi><mn>1",
+            "<math><mi><mi>x</mi><span>y",
+        ]) {
+            const doc = new DOMParser().parseFromString(markup, "text/html");
+            println(doc.body.innerHTML);
+        }
+    });
+</script>
