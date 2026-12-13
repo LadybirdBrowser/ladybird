@@ -118,6 +118,10 @@ public:
     // Runs after every flush.
     void set_on_flush(Function<void(PaintingSurface&)>);
     void flush();
+    // Submits what was drawn into the surface to the GPU, if the surface is on one, and flushes.
+    void flush_and_submit();
+    // The same, with a callback that runs once the GPU has finished that work, which is at once without a GPU.
+    void flush_and_submit_async(Function<void()>&& did_finish);
 
     void ref() const;
     void unref() const;
