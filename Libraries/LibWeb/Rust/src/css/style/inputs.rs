@@ -1667,10 +1667,16 @@ impl StyleEngine {
         self.retained.process_style = process;
     }
 
+    #[cfg(test)]
     #[must_use]
     pub(crate) fn new() -> Self {
+        Self::with_process_style(&Arc::default())
+    }
+
+    /// Start with the process's atoms and default groups so each document can use them from the outset.
+    #[must_use]
+    pub(crate) fn with_process_style(process_style: &Arc<super::ProcessStyle>) -> Self {
         let tree = HostTree::new();
-        let process_style = Arc::<super::ProcessStyle>::default();
         Self {
             retained: RetainedState {
                 counters: Counters::new(),
@@ -1679,7 +1685,7 @@ impl StyleEngine {
                 tree,
                 deepest_element: Arc::default(),
                 rules: crate::fork::ForkShared::new(RuleStore::new()),
-                process_style: Arc::clone(&process_style),
+                process_style: Arc::clone(process_style),
                 declaration_block_version: Arc::new(std::sync::atomic::AtomicU32::new(1)),
 
                 document_style_computation_inputs: Default::default(),

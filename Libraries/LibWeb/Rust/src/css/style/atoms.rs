@@ -806,6 +806,7 @@ impl DocumentAtoms {
 
     /// Interns the names of an engine that holds none of the process's yet in `process`, the table of the process
     /// style it shares.
+    #[cfg(test)]
     pub(super) fn share_process_atoms(&mut self, process: &Arc<ProcessAtoms>) {
         assert!(
             Arc::ptr_eq(&self.process, process) || !self.is_process_global() || self.held_count == 0,

@@ -281,8 +281,7 @@ impl ProcessStyle {
         if newest.sheet_of_source(source_identity).is_some() {
             return;
         }
-        let mut engine = StyleEngine::new();
-        engine.share_process_style(Arc::clone(self));
+        let mut engine = StyleEngine::with_process_style(self);
         *engine.rules = newest.store().clone();
         let sheet = engine.add_sheet(CascadeOrigin::UserAgent);
         engine.attach_sheet(sheet, TreeScopeID::DOCUMENT);
@@ -332,6 +331,7 @@ impl ProcessStyle {
 impl StyleEngine {
     /// Share the style data of `process` with the other engines of the process. Nothing is indexed
     /// yet.
+    #[cfg(test)]
     pub(crate) fn share_process_style(&mut self, process: Arc<ProcessStyle>) {
         debug_assert!(self.retained.live_style.is_none());
         self.retained.atoms.share_process_atoms(&process.atoms);
