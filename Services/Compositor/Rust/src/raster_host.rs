@@ -11,7 +11,7 @@
 use crate::backing_stores::{FfiNewStore, NewStore, Publication, SharedImageToPublish, StoreKind};
 use crate::cpp_object::{CppObject, FfiCppObject};
 use crate::host::WebContentClientId;
-use crate::surfaces::painting_surface::{PaintingSurface, PixelRange};
+use crate::surfaces::painting_surface::{PaintingSurface, PixelRange, TargetState};
 use crate::surfaces::presentable_surface::PresentableSurface;
 use crate::webgl::host::{
     ContextOptions, DefaultBuffers, ImageConversion, ImageConversionOutcome, ImageCopy, PresentOutcome, WebGLHost,
@@ -235,17 +235,14 @@ pub struct FfiRasterHost {
     /// LCD text for pixel-aligned copies.
     pub create_surface:
         unsafe extern "C" fn(*mut c_void, IntSize, *const PaintingSurface, bool, PixelRange) -> *const PaintingSurface,
-    pub surface_save: unsafe extern "C" fn(*const PaintingSurface) -> i32,
-    pub surface_restore_to_count: unsafe extern "C" fn(*const PaintingSurface, i32),
-    pub surface_translate: unsafe extern "C" fn(*const PaintingSurface, f32, f32),
-    pub surface_scale: unsafe extern "C" fn(*const PaintingSurface, f32, f32),
-    pub surface_clip_rect: unsafe extern "C" fn(*const PaintingSurface, IntRect),
-    pub surface_clear: unsafe extern "C" fn(*const PaintingSurface, Color),
-    /// Arguments: the target, the source, the rect of the source drawn, the rect of the target it is drawn into, how
-    /// it is blended, and how it is sampled. Answers false where no snapshot of the source could be taken, which then
-    /// draws nothing.
+    /// Clears what the clip of the state leaves of the surface.
+    pub surface_clear: unsafe extern "C" fn(*const PaintingSurface, *const TargetState, Color),
+    /// Arguments: the target, the state that the draw starts with, the source, the rect of the source drawn, the rect
+    /// it is drawn into, how it is blended, and how it is sampled. Answers false where no snapshot of the source could
+    /// be taken, which then draws nothing.
     pub surface_draw_surface: unsafe extern "C" fn(
         *const PaintingSurface,
+        *const TargetState,
         *const PaintingSurface,
         IntRect,
         IntRect,
@@ -254,13 +251,15 @@ pub struct FfiRasterHost {
     ) -> bool,
     pub flush_surface: unsafe extern "C" fn(*const PaintingSurface),
 
-    /// Arguments: the host, the context, the surface, whose resources it draws with, whether it allows LCD text,
-    /// the gain map headroom (1.0 where it is disabled), and where the painter is written. The host makes the painter
-    /// for this painting, which lasts until `end_painting` is handed the `context` of the painter. Paintings nest.
+    /// Arguments: the host, the context, the surface, the state that the painting starts with, whose resources it
+    /// draws with, whether it allows LCD text, the gain map headroom (1.0 where it is disabled), and where the painter
+    /// is written. The host makes the painter for this painting, which lasts until `end_painting` is handed the
+    /// `context` of the painter. Paintings nest.
     pub begin_painting: unsafe extern "C" fn(
         *mut c_void,
         u64,
         *const PaintingSurface,
+        *const TargetState,
         PaintingResources,
         bool,
         f32,
@@ -596,34 +595,9 @@ impl RasterHost {
         }
     }
 
-    pub fn save(&self, surface: &Rc<PaintingSurface>) -> i32 {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_save)(Rc::as_ptr(surface)) }
-    }
-
-    pub fn restore_to_count(&self, surface: &Rc<PaintingSurface>, count: i32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_restore_to_count)(Rc::as_ptr(surface), count) };
-    }
-
-    pub fn translate(&self, surface: &Rc<PaintingSurface>, x: f32, y: f32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_translate)(Rc::as_ptr(surface), x, y) };
-    }
-
-    pub fn scale(&self, surface: &Rc<PaintingSurface>, x: f32, y: f32) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_scale)(Rc::as_ptr(surface), x, y) };
-    }
-
-    pub fn clip_rect(&self, surface: &Rc<PaintingSurface>, rect: IntRect) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_clip_rect)(Rc::as_ptr(surface), rect) };
-    }
-
     pub fn clear(&self, surface: &Rc<PaintingSurface>, color: Color) {
-        // SAFETY: The surface is live.
-        unsafe { (self.0.surface_clear)(Rc::as_ptr(surface), color) };
+        // SAFETY: The surface is live and the state is lent during the call.
+        unsafe { (self.0.surface_clear)(Rc::as_ptr(surface), &surface.target_state(), color) };
     }
 
     pub fn draw_surface(
@@ -635,10 +609,11 @@ impl RasterHost {
         blend: SurfaceBlend,
         sampling: SurfaceSampling,
     ) -> bool {
-        // SAFETY: Both surfaces are live.
+        // SAFETY: Both surfaces are live and the state is lent during the call.
         unsafe {
             (self.0.surface_draw_surface)(
                 Rc::as_ptr(target),
+                &target.target_state(),
                 Rc::as_ptr(source),
                 source_rect,
                 target_rect,
@@ -670,6 +645,7 @@ impl RasterHost {
                 self.host(),
                 context_id.0,
                 Rc::as_ptr(surface),
+                &surface.target_state(),
                 resources,
                 allows_lcd_text,
                 gain_map_headroom.unwrap_or(1.0),
