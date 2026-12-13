@@ -681,7 +681,7 @@ table per process (`Libraries/LibJS/Rust/src/jit_hints.rs` and `jit/hints.rs`). 
 the partition of the HTTP cache, a fingerprint of the script's content, the function's row in the
 script and its bytecode length, so the same content compiled again in the same partition finds it.
 It says whether the function got code, after how many invocations its feedback last changed before
-that, whether it was refused, a compile floor, and up to two exit sites. A function with a hint
+that, whether it was refused, a compile floor, and up to fourteen exit sites. A function with a hint
 compiles a few invocations after its feedback settled in the last run, subject to the floor.
 Since function entry charges the budget before the body runs, the hint leaves more than one
 boosted call's worth of budget for collecting feedback. The regular budget still caps this.
@@ -710,7 +710,10 @@ the next run when the function got code in the last one. A megamorphic cache mak
 look its entries up instead of speculating on a shape, so it causes no exits, and the hint keeps
 these bits through discards.
 
-The table has 8192 entries of 16 bytes, 128 KiB that it allocates when the first hint is written.
+The table has 8192 entries and allocates 192 KiB when the first hint is written. Each entry
+keeps its two latest exit sites. Each set has room for twelve older sites shared by its eight
+entries. The last entry written with more than two sites gets that space, so a function that
+exits on several paths can remember them across runs without enlarging every entry.
 It keeps only hints that change something, and a full set of 8 entries forgets a hint of a function
 without code first, then the hint used the longest time ago. Functions look for their hint once
 they are done warming up, so cold functions spend nothing on hints. A key can find the hint of
