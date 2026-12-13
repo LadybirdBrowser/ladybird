@@ -431,6 +431,8 @@ pub mod keyed_feedback_bits {
     pub const OTHER_ELEMENTS: u32 = 1 << 7;
     pub const OUT_OF_BOUNDS: u32 = 1 << 8;
     pub const TYPED_ARRAY_SHIFT: u32 = 9;
+    /// Runtime kind IDs can have gaps between the kinds supported by the JIT.
+    pub const TYPED_ARRAY_MASK: u32 = MAGICAL_LENGTH - (1 << TYPED_ARRAY_SHIFT);
     /// GetLength receivers with the array's magical length property.
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
 }

@@ -48,13 +48,13 @@ use crate::snapshot::keyed_feedback_bits::OUT_OF_BOUNDS;
 use crate::snapshot::keyed_feedback_bits::PACKED;
 use crate::snapshot::keyed_feedback_bits::STRING_KEY;
 use crate::snapshot::keyed_feedback_bits::SYMBOL_KEY;
-use crate::snapshot::keyed_feedback_bits::TYPED_ARRAY_SHIFT;
+use crate::snapshot::keyed_feedback_bits::TYPED_ARRAY_MASK;
 use ak::ZoneVec;
 
 /// What a site is built for without keyed feedback: every key and every
 /// elements kind, like the interpreter handles them inline.
 const UNKNOWN_KEYED_FEEDBACK: u32 =
-    INT32_INDEX | PACKED | HOLEY | STRING_KEY | SYMBOL_KEY | OTHER_KEY | (0x1ff << TYPED_ARRAY_SHIFT);
+    INT32_INDEX | PACKED | HOLEY | STRING_KEY | SYMBOL_KEY | OTHER_KEY | TYPED_ARRAY_MASK;
 
 /// Where a keyed access continues for each kind of key: the block for
 /// int32 keys, with the index, and the block for other keys, with the key.
