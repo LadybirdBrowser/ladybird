@@ -1229,6 +1229,8 @@ pub(crate) struct GridFormattingContext<'pass> {
     // Created on first use, so a grid with no subgrids in it never allocates one.
     subgrid_block_size_memo: std::cell::OnceCell<SubgridBlockSizeMemo>,
     automatic_content_block_size: CssPixels,
+    /// Whether the tracks are sized as if the grid had no items, for the intrinsic sizes of a size containment box.
+    ignores_items: bool,
     row_alignment_container_size: CssPixels,
     use_row_alignment_container_size: bool,
     /// The gaps resolve_track_spacing() resolved against the final size of the grid container, before content
@@ -1503,6 +1505,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 .map(|parent| std::cell::OnceCell::from(parent.block_size_memo.clone()))
                 .unwrap_or_default(),
             automatic_content_block_size: CssPixels::default(),
+            ignores_items: false,
             row_alignment_container_size: CssPixels::default(),
             use_row_alignment_container_size: false,
             resolved_column_gutter_size: None,
@@ -1564,7 +1567,12 @@ impl<'pass> GridFormattingContext<'pass> {
         self.resolved_column_gutter_size = None;
         self.resolved_row_gutter_size = None;
         self.use_row_sizes_for_column_percentages = false;
-        self.lanes = self.grid_lanes_for_container();
+        // NB: Without its items, a grid lanes container is a grid with no explicit tracks in its stacking axis.
+        self.lanes = if self.ignores_items {
+            None
+        } else {
+            self.grid_lanes_for_container()
+        };
     }
 
     fn subgrid_block_size_memo(&self) -> &SubgridBlockSizeMemo {
@@ -2172,6 +2180,19 @@ impl<'pass> GridFormattingContext<'pass> {
             }
             return (columns.tracks, Vec::new());
         }
+        // NB: A grid lanes container sized without its items is a plain grid, though its template in the stacking axis
+        //     is still ignored, as if it were none.
+        if self.ignores_items
+            && let Some(lanes) = self.grid_lanes_for_container()
+        {
+            let stacking_axis = lanes.stacking_axis();
+            *stacking_axis.select(&mut self.column_lines, &mut self.row_lines) = vec![Vec::new()];
+            *stacking_axis.select(&mut self.explicit_column_line_count, &mut self.explicit_row_line_count) = 1;
+            if stacking_axis.is_column() {
+                return (Vec::new(), rows.tracks);
+            }
+            return (columns.tracks, Vec::new());
+        }
         (columns.tracks, rows.tracks)
     }
 
@@ -2254,6 +2275,9 @@ impl<'pass> GridFormattingContext<'pass> {
     fn collect_grid_items(&mut self) -> Vec<PlacementInput> {
         self.collected_items.clear();
         let mut inputs = Vec::new();
+        if self.ignores_items {
+            return inputs;
+        }
         for child in self.run.pass.children(self.run.box_) {
             let box_facts = self.facts(child);
             if box_facts.is_box()
@@ -6671,6 +6695,11 @@ impl<'pass> GridFormattingContext<'pass> {
         input: LayoutInput,
         maximum_inline_size_resolved_by_caller: Option<CssPixels>,
     ) -> CssPixels {
+        // https://drafts.csswg.org/css-contain-2/#containment-size
+        // The intrinsic sizes of the size containment box are determined as if the element had no content.
+        // NB: For a grid, that is the size of its explicit tracks and gutters, sized with no items in them.
+        let facts = self.facts(self.run.box_);
+        self.ignores_items = facts.node_has_size_containment() || facts.node_has_inline_size_containment();
         self.reset_for_run(input);
         self.maximum_inline_size_resolved_by_caller = maximum_inline_size_resolved_by_caller;
         let grid_style = self.grid_style(self.run.box_);
@@ -6773,11 +6802,27 @@ impl<'pass> GridFormattingContext<'pass> {
         self.track_sum(Axis::Row)
     }
 
+    /// The block size of the contents of a grid with size containment, which is that of its rows sized as if it had no
+    /// items, unless it has an explicit intrinsic block size.
+    // https://drafts.csswg.org/css-contain-2/#containment-size
+    fn size_contained_content_block_size(&mut self, input: &LayoutInput) -> Option<CssPixels> {
+        let facts = self.facts(self.run.box_);
+        if !facts.node_has_size_containment() || facts.style().contain_intrinsic_height_has_length() {
+            return None;
+        }
+        self.ignores_items = true;
+        self.place_items_and_size_tracks(input.clone(), false);
+        self.ignores_items = false;
+        Some(self.track_sum(Axis::Row))
+    }
+
     fn run(&mut self, run: &FormattingContextRun<'pass>, input: LayoutInput) {
+        self.ignores_items = false;
         let available = input.available_space;
+        let size_contained_block_size = self.size_contained_content_block_size(&input);
         let grid_style = self.place_items_and_size_tracks(input, true);
 
-        self.automatic_content_block_size = self.track_sum(Axis::Row);
+        self.automatic_content_block_size = size_contained_block_size.unwrap_or_else(|| self.track_sum(Axis::Row));
         self.row_alignment_container_size = self.automatic_content_block_size;
         self.use_row_alignment_container_size = false;
         let intrinsic_block_size = self.automatic_content_block_size;

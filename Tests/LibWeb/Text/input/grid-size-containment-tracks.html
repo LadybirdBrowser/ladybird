@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<style>
+.lanes { display: grid-lanes; contain: size; grid-template-columns: 100px; width: max-content; }
+.lanes > div { height: 100px; }
+.vertical-parent { writing-mode: vertical-rl; }
+.vertical { display: inline-grid; writing-mode: vertical-rl; contain: size; }
+</style>
+<div class="lanes" id="lanes"><div></div></div>
+<div class="lanes" id="lanes-with-stacking-template" style="grid-template-rows: 70px"></div>
+<div class="vertical-parent"><div class="vertical" id="vertical-in-vertical" style="grid-template-columns: 30px; contain-intrinsic-width: 80px"></div></div>
+<div><div class="vertical" id="vertical-in-horizontal" style="grid: 40px / 30px"></div></div>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        for (const id of ["lanes", "lanes-with-stacking-template", "vertical-in-vertical", "vertical-in-horizontal"]) {
+            const element = document.getElementById(id);
+            println(`${id}: ${element.offsetWidth}x${element.offsetHeight}`);
+        }
+    });
+</script>

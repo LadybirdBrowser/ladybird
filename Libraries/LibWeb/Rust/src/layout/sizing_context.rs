@@ -365,6 +365,15 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             == Some(formatting_context::FormattingContextType::Grid)
     }
 
+    /// Whether a box with size containment still measures its tracks as if it had no content: a grid, unless it is a
+    /// control with a default preferred size, which takes that size instead.
+    fn measures_tracks_under_size_containment(&self, node: Node) -> bool {
+        let facts = self.facts(node);
+        self.has_size_without_children(node)
+            && facts.default_preferred_width().is_none()
+            && facts.default_preferred_height().is_none()
+    }
+
     fn has_children(&self, node: Node) -> bool {
         !self.pass.first_child(node).is_invalid()
     }
@@ -511,7 +520,22 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
     }
 
     fn auto_content_size(&self, node: Node) -> formatting_context::ReplacedIntrinsicSize {
-        self.facts(node).auto_content_size()
+        let facts = self.facts(node);
+        let mut size = facts.auto_content_size();
+        // https://drafts.csswg.org/css-contain-2/#containment-size
+        // NB: A size-contained grid sized as if it had no content still has its explicit tracks, so its formatting
+        //     context measures it in each axis that has no explicit intrinsic inner size.
+        if self.measures_tracks_under_size_containment(node) && facts.node_has_size_containment() {
+            // NB: Both the style and the auto content size are in the frame of the pass.
+            let style = facts.style();
+            if !style.contain_intrinsic_width_has_length() {
+                size.width = None;
+            }
+            if !style.contain_intrinsic_height_has_length() {
+                size.height = None;
+            }
+        }
+        size
     }
 
     fn default_replaced_size(&self, axis: SizingAxis) -> CssPixels {
@@ -3453,6 +3477,16 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
 
     fn size_contained_content_inline_size(&self, node: Node) -> Option<CssPixels> {
         let facts = self.facts(node);
+        // NB: A grid without content still has its explicit tracks, so its formatting context measures them, unless
+        //     it has an explicit intrinsic inline size.
+        // NB: Under full size containment, an orthogonal grid measures the rows that its inline size in this context
+        //     comes from too.
+        if self.measures_tracks_under_size_containment(node)
+            && (facts.node_has_size_containment() || !self.establishes_orthogonal_flow(node))
+            && !facts.style().contain_intrinsic_width_has_length()
+        {
+            return None;
+        }
         // NB: An orthogonal box's inline axis is this context's block axis.
         (facts.node_has_size_containment()
             || (facts.node_has_inline_size_containment() && !self.establishes_orthogonal_flow(node)))
