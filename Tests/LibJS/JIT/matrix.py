@@ -75,11 +75,40 @@ class Suite:
     def run(self, mode: Mode) -> Dict[str, str]:
         raise NotImplementedError
 
+    def run_modes(self, modes: List[Mode]) -> List[Dict[str, str]]:
+        return [self.run(mode) for mode in modes]
+
     def repro(self, mode: Mode, key: str) -> str:
         raise NotImplementedError
 
 
-class TestJsSuite(Suite):
+class FileSuite(Suite):
+    """A suite that runs each of its files in a process of its own."""
+
+    files: List[Path]
+
+    def run_file(self, mode: Mode, path: Path) -> Dict[str, str]:
+        raise NotImplementedError
+
+    def run(self, mode: Mode) -> Dict[str, str]:
+        return self.run_modes([mode])[0]
+
+    def run_modes(self, modes: List[Mode]) -> List[Dict[str, str]]:
+        """Runs every file under all the modes in one pool of processes, file by file, so that the runs of a slow file
+        overlap instead of each mode waiting for its own."""
+        results: List[Dict[str, str]] = [{} for _ in modes]
+        with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
+            futures = [
+                (index, executor.submit(self.run_file, mode, path))
+                for path in self.files
+                for index, mode in enumerate(modes)
+            ]
+            for index, future in futures:
+                results[index].update(future.result())
+        return results
+
+
+class TestJsSuite(FileSuite):
     name = "test-js"
 
     def __init__(self, arguments):
@@ -129,13 +158,6 @@ class TestJsSuite(Suite):
             stderr = process.stderr.decode("utf-8", errors="replace").strip().splitlines()
             reason = stderr[-1][:200] if stderr else ""
             results[f"{relative}/(process)"] = f"CRASH {process.returncode} {reason}"
-        return results
-
-    def run(self, mode: Mode) -> Dict[str, str]:
-        results = {}
-        with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
-            for file_results in executor.map(lambda path: self.run_file(mode, path), self.files):
-                results.update(file_results)
         return results
 
     def repro(self, mode: Mode, key: str) -> str:
@@ -194,7 +216,7 @@ class Test262Suite(Suite):
         )
 
 
-class ProgramsSuite(Suite):
+class ProgramsSuite(FileSuite):
     name = "programs"
 
     def __init__(self, arguments):
@@ -209,7 +231,7 @@ class ProgramsSuite(Suite):
             if all(f in str(path) for f in arguments.filter)
         )
 
-    def run_file(self, mode: Mode, path: Path) -> tuple[str, str]:
+    def run_file(self, mode: Mode, path: Path) -> Dict[str, str]:
         wait_until_machine_is_free()
         try:
             process = subprocess.run(
@@ -222,14 +244,10 @@ class ProgramsSuite(Suite):
                 check=False,
             )
         except subprocess.TimeoutExpired:
-            return str(path), "TIMEOUT"
+            return {str(path): "TIMEOUT"}
         text = ANSI_ESCAPE.sub("", process.stdout.decode("utf-8", errors="replace"))
         lines = [line for line in text.splitlines() if not TIMING_LINE.search(line)]
-        return str(path), f"exit {process.returncode}\n" + "\n".join(lines)
-
-    def run(self, mode: Mode) -> Dict[str, str]:
-        with concurrent.futures.ThreadPoolExecutor(self.arguments.jobs) as executor:
-            return dict(executor.map(lambda path: self.run_file(mode, path), self.files))
+        return {str(path): f"exit {process.returncode}\n" + "\n".join(lines)}
 
     def repro(self, mode: Mode, key: str) -> str:
         path = Path(key)
@@ -317,26 +335,21 @@ def main() -> int:
     summary = {}
     for suite in suites:
         start = time.monotonic()
-        expected = suite.run(INTERPRETER)
-        print(f"{suite.name} [interpreter]: {len(expected)} results in {time.monotonic() - start:.1f} s", flush=True)
-        summary[suite.name] = {"interpreter": {"results": len(expected)}}
+        expected, *actuals = suite.run_modes([INTERPRETER, *modes])
+        elapsed = time.monotonic() - start
+        print(f"{suite.name} [interpreter]: {len(expected)} results; all modes ran in {elapsed:.1f} s", flush=True)
+        summary[suite.name] = {"interpreter": {"results": len(expected)}, "seconds": round(elapsed, 1)}
         if not expected or "(test262)" in expected:
             print(f"{suite.name} [interpreter]: no results, so nothing to compare with")
             return 1
-        for mode in modes:
-            start = time.monotonic()
-            actual = suite.run(mode)
-            elapsed = time.monotonic() - start
+        for mode, actual in zip(modes, actuals):
             mismatches = []
             for key in sorted(set(expected) | set(actual)):
                 expected_result = expected.get(key, "MISSING")
                 actual_result = actual.get(key, "MISSING")
                 if expected_result != actual_result:
                     mismatches.append((key, expected_result, actual_result))
-            print(
-                f"{suite.name} [{mode.name}]: {len(actual)} results, {len(mismatches)} mismatches in {elapsed:.1f} s",
-                flush=True,
-            )
+            print(f"{suite.name} [{mode.name}]: {len(actual)} results, {len(mismatches)} mismatches", flush=True)
             known_run |= {(suite.name, key) for key in expected if (suite.name, key) in known}
             for key, expected_result, actual_result in mismatches:
                 if (suite.name, key) in known:
@@ -350,7 +363,6 @@ def main() -> int:
                 "jit": mode.environment_value(arguments.seed),
                 "results": len(actual),
                 "mismatches": [{"key": key, "interpreter": e, "actual": a} for key, e, a in mismatches],
-                "seconds": round(elapsed, 1),
             }
             (arguments.results / "summary.json").write_text(json.dumps(summary, indent=2))
 
