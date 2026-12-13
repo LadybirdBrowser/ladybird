@@ -59,22 +59,12 @@ void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 
-// Called while the subtree is still linked, so its old relations are still readable.
-WEB_API void record_subtree_disconnecting(DOM::Node&);
-// The same, given the subtree's shadow-including inclusive descendants in shadow-including tree order.
-WEB_API void record_subtree_disconnecting(DOM::Node&, ReadonlySpan<GC::Ref<DOM::Node>>);
-// The same for the first children of the node, which leave together in tree order while each is still linked to the
-// node and to its siblings, given the shadow-including inclusive descendants of those children in shadow-including tree
-// order.
-WEB_API void record_first_children_disconnecting(DOM::Node&, ReadonlySpan<GC::Ref<DOM::Node>>);
-
 // Report that an element moved without leaving the tree. `moveBefore()` keeps the element's state
 // and its identity, so nothing disconnects and nothing connects, and only its relations move.
 WEB_API void record_element_moved(DOM::Element&, DOM::Node* old_parent, DOM::Element* old_previous_sibling, DOM::Element* old_next_sibling, DOM::Element* old_assigned_slot);
 
 // Report that an element or text node moved without leaving the tree, which moves its place in the
 // DOM child sequence even where its element relations stay the same.
-WEB_API void record_node_moved_in_dom_order(DOM::Node&, DOM::Node const& old_parent);
 
 // A slottable's assigned slot is its parent in the flat tree, and a slot's name changing reassigns
 // it there without any DOM mutation. Nothing else says so: the element did not move, so no tree
@@ -94,8 +84,6 @@ WEB_API void record_slot_assignment_changed(HTML::HTMLSlotElement&);
 // Called once every element of a shadow tree has recorded its own removal, so nothing still names
 // the root as a parent. A shadow root's identity follows its host's lifetime: keeping it across a
 // move to another document would name an identity that document's engine never minted.
-WEB_API void record_shadow_root_disconnecting(DOM::ShadowRoot&);
-WEB_API void record_shadow_root_connected(DOM::ShadowRoot&);
 
 // Report the shadow parts an element exposes. A part is a fact about the element like a class is.
 WEB_API void record_element_parts_changed(DOM::Element&);

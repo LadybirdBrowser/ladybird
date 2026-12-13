@@ -100,11 +100,6 @@ void StyleEngine::note_element_awaiting_preparation_for_style_computation(DOM::E
         StyleEngineFFI::style_engine_note_element_awaiting_preparation(host(), element.style_node_id().value());
 }
 
-void StyleEngine::cancel_deferred_element_initial_features(DOM::Element& element)
-{
-    StyleEngineFFI::style_engine_cancel_deferred_element_initial_features(host(), &element);
-}
-
 Vector<StyleNodeID> StyleEngine::take_elements_awaiting_preparation_for_style_computation()
 {
     Vector<StyleNodeID> nodes;
@@ -335,26 +330,12 @@ void StyleEngine::record_tree_delta(StyleEngineFFI::FfiTreeDelta const& delta)
     StyleEngineFFI::style_engine_stage_tree_delta(host(), &delta);
 }
 
-void StyleEngine::record_element_departure(DOM::Element const& element, PreviousSiblings previous_siblings, StyleNodeID assigned_slot)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_element_departure(host(), &element, previous_siblings == PreviousSiblings::Departed, assigned_slot.value());
-}
-
 void StyleEngine::record_element_relinked(DOM::Element const& element, StyleNodeID assigned_slot, StyleNodeID old_assigned_slot, Optional<TreeScopeID> old_tree_scope)
 {
     flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
     request_frame_for_first_recorded_input(*this, m_style_computer);
     auto old_tree_scope_value = old_tree_scope.map([](TreeScopeID tree_scope) { return tree_scope.value(); });
     StyleEngineFFI::style_engine_stage_element_relinked(host(), &element, assigned_slot.value(), old_assigned_slot.value(), old_tree_scope_value.has_value() ? &old_tree_scope_value.value() : nullptr);
-}
-
-void StyleEngine::record_shadow_root_departure(DOM::ShadowRoot const& shadow_root)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_shadow_root_departure(host(), &shadow_root);
 }
 
 void StyleEngine::record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const& delta)

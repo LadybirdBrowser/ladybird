@@ -43,8 +43,6 @@ void style_engine_set_custom_highlight_observing_elements(DocumentHost const*, R
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
 void style_engine_set_html_element_namespace(DocumentHost const*, StyleAtomID namespace_atom);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
-void style_engine_unlink_style_node_from_dom_order(DocumentHost const*, StyleNodeID node, StyleNodeID parent);
-void style_engine_retire_text_style_nodes(DocumentHost const*, ReadonlySpan<StyleNodeID> nodes);
 void style_engine_set_slot_assigned_nodes(DocumentHost const*, StyleNodeID slot, ReadonlySpan<StyleNodeID> assigned);
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
@@ -169,7 +167,6 @@ public:
     // mint ahead of anything recorded about its node. Identity 0 is never minted; it means "no node".
     StyleNodeID mint_style_node();
     void note_element_awaiting_preparation_for_style_computation(DOM::Element&);
-    void cancel_deferred_element_initial_features(DOM::Element&);
     // Whether any element waits to have its initial features published, or to be prepared for style computation.
     [[nodiscard]] bool has_elements_awaiting_initial_style_work() const { return StyleEngineFFI::style_engine_has_elements_awaiting_initial_style_work(host()); }
     Vector<StyleNodeID> take_elements_awaiting_preparation_for_style_computation();
@@ -275,21 +272,10 @@ public:
     // The document host stages deltas, which cross to the engine in one batch per style flush, never one write per
     // element.
     void record_tree_delta(StyleEngineFFI::FfiTreeDelta const&);
-    // A subtree leaves in tree order, so below its root every previous sibling has already departed and none is left to
-    // name. Scanning past them would make removing a wide subtree quadratic.
-    enum class PreviousSiblings {
-        Arrived,
-        Departed,
-    };
-    // An identified element leaves the tree, from the relations the engine reads from the DOM, assigned to
-    // `assigned_slot`.
-    void record_element_departure(DOM::Element const&, PreviousSiblings, StyleNodeID assigned_slot);
     // An identified element that stays in the tree relinks, from being assigned to `old_assigned_slot` and standing in
     // `old_tree_scope` where one is given, to standing where the engine reads it from the DOM, assigned to
     // `assigned_slot`. A delta that relinks is the only one that updates the engine's relation columns.
     void record_element_relinked(DOM::Element const&, StyleNodeID assigned_slot, StyleNodeID old_assigned_slot, Optional<TreeScopeID> old_tree_scope = {});
-    // An identified shadow root leaves the tree, standing in its own scope.
-    void record_shadow_root_departure(DOM::ShadowRoot const&);
     void record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const&);
     // The value of one of an identified element's attributes changed: the engine stages it as a fact where
     // `is_published` says the element's initial features are, which they say what it is until. An attribute name

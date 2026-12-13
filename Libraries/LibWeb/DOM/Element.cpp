@@ -1957,7 +1957,7 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
     bool const was_connected = is_connected();
     if (old_shadow_root && was_connected) {
         old_shadow_root->detach_remaining_layout_nodes_for_removal();
-        CSS::record_subtree_disconnecting(*old_shadow_root);
+        CSS::StyleEngineFFI::style_engine_record_subtree_disconnecting(old_shadow_root.ptr(), nullptr, 0);
     }
 
     // NB: libweb_rust links the shadow root, see Rust/src/dom/shadow_root.rs.
@@ -1974,7 +1974,7 @@ void Element::set_shadow_root(GC::Ptr<ShadowRoot> shadow_root)
     // A root attached to a connected host takes its StyleNodeID now rather than when a child
     // first needs it, so that a root that stays empty is named too.
     if (shadow_root)
-        CSS::record_shadow_root_connected(*shadow_root);
+        CSS::StyleEngineFFI::style_engine_record_shadow_root_connected(shadow_root.ptr());
     set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::ElementSetShadowRoot);
 }
 

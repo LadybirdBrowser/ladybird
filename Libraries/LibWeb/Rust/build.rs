@@ -3720,6 +3720,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style/style_nodes.rs"),
             manifest_dir.join("src/css/style/arrivals.rs"),
             manifest_dir.join("src/css/style/arrival_walk.rs"),
+            manifest_dir.join("src/css/style/departure_walk.rs"),
             manifest_dir.join("src/css/style/host_atoms.rs"),
             manifest_dir.join("src/css/style/reaction_application.rs"),
             manifest_dir.join("src/css/style/pipeline/install.rs"),

@@ -48,8 +48,9 @@ unsafe extern "C" {
         count: usize,
         publishes: bool,
     ) -> *const NodeCell;
-    /// Gives `element` its style node identity, and answers its `SIZE_CONTAINER_*` facts.
-    fn web_css_set_element_style_node_id(element: &NodeCell, style_node: u32) -> u8;
+    /// Gives `node`, an element or text node, the style node identity `style_node`, or none where it is zero, and
+    /// answers an element's `SIZE_CONTAINER_*` facts.
+    fn web_css_set_style_node_id(node: &NodeCell, style_node: u32) -> u8;
     /// Answers the facts of `element` that live in its C++ state, as `asks` asks for them, interning its custom states
     /// through `push_custom_state`.
     fn web_css_element_arrival_facts(
@@ -156,7 +157,7 @@ impl InitialFeatures {
     }
 }
 
-fn style_node_of(node: Option<NodeRef>) -> u32 {
+pub(super) fn style_node_of(node: Option<NodeRef>) -> u32 {
     node.and_then(NodeRef::style_node_id).map_or(0, StyleNodeID::raw)
 }
 
@@ -193,7 +194,13 @@ fn set_shadow_root_style_node_id(host: &DocumentHost, shadow_root: NodeRef, styl
 
 fn set_element_style_node_id(element: NodeRef, style_node: StyleNodeID) -> u8 {
     // SAFETY: The element is live.
-    unsafe { web_css_set_element_style_node_id(element.cell(), style_node.raw()) }
+    unsafe { web_css_set_style_node_id(element.cell(), style_node.raw()) }
+}
+
+/// Takes the identity off `node`, an element or text node that held one.
+pub(super) fn clear_style_node_id(node: NodeRef) {
+    // SAFETY: The node is live.
+    unsafe { web_css_set_style_node_id(node.cell(), 0) };
 }
 
 fn register(host: &DocumentHost, style_node: StyleNodeID, node: NodeRef) {
@@ -264,11 +271,11 @@ pub(crate) fn identify_style_tree_parent_of(host: &DocumentHost, element: NodeRe
     }
 }
 
-fn assigned_slot_identity_of(element: NodeRef) -> u32 {
+pub(super) fn assigned_slot_identity_of(element: NodeRef) -> u32 {
     style_node_of(element.assigned_slot())
 }
 
-fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+pub(super) fn assign_slottables_if_needed(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     let root = slot.root();
     if root.is_shadow_root() {
         slots::assign_slottables_if_needed(main_thread, root);
@@ -765,7 +772,7 @@ impl<'r, 'a, 'b, 'c> ElementPublication<'r, 'a, 'b, 'c> {
     }
 }
 
-fn record_hover(host: &DocumentHost, document: NodeRef, target: Option<StyleNodeID>) {
+pub(super) fn record_hover(host: &DocumentHost, document: NodeRef, target: Option<StyleNodeID>) {
     if !super::hover_lane::style_engine_request_hover(host, target.map_or(0, StyleNodeID::raw)) {
         return;
     }
@@ -1272,18 +1279,8 @@ pub unsafe extern "C" fn style_engine_take_elements_awaiting_preparation(
     }
 }
 
-/// Forgets that the element whose identity is `style_node` waits for its initial features, as it departs.
-///
-/// # Safety
-///
-/// `element` must be a live element.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_cancel_deferred_element_initial_features(
-    host: &DocumentHost,
-    element: &NodeCell,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, element) = unsafe { main_thread_and_node(element) };
+/// Forgets that `element` waits for its initial features, as it departs.
+pub(super) fn cancel_deferred_element_initial_features(host: &DocumentHost, element: NodeRef) {
     element
         .element_core()
         .expect("the node is an element")
@@ -1291,6 +1288,55 @@ pub unsafe extern "C" fn style_engine_cancel_deferred_element_initial_features(
     if let Some(node) = element.style_node_id() {
         host.engine_memo().initial_features.cancel(node);
     }
+}
+
+/// Has `shadow_root`, which connected, retake its place: a scope's root bounds a sheet attached to the scope, and an
+/// empty shadow tree has no child whose relations would ask for it. Its host's shadow tree takes the place of the
+/// host's children in the flat tree, so children that waited below the host arrive.
+///
+/// # Safety
+///
+/// `shadow_root` must be a live shadow root.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_shadow_root_connected(shadow_root: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (_, shadow_root) = unsafe { main_thread_and_node(shadow_root) };
+    if !shadow_root.is_connected() {
+        return;
+    }
+    let Some(host) = shadow_root.document_core().style_engine_host() else {
+        return;
+    };
+    if let Some(shadow_host) = shadow_root.host() {
+        arrivals::record_shadow_host_connected(host, shadow_host);
+    }
+    identity_of_shadow_root(host, shadow_root);
+}
+
+/// Moves the place of `node`, an element or text node that stayed in the tree, in the DOM child sequence, from under
+/// `old_parent`.
+///
+/// # Safety
+///
+/// `node` and `old_parent` must be live nodes.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_node_moved_in_dom_order(node: &NodeCell, old_parent: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, node) = unsafe { main_thread_and_node(node) };
+    // SAFETY: Guaranteed by the caller.
+    let old_parent = unsafe { NodeRef::from_cell(old_parent, &main_thread) };
+    if !node.is_connected() {
+        return;
+    }
+    let (Some(host), Some(style_node)) = (node.document_core().style_engine_host(), node.style_node_id()) else {
+        return;
+    };
+    host.queue_change(ArenaChange::Style(StyleChange::UnlinkStyleNodeFromDomOrder {
+        node: style_node,
+        parent: old_parent.style_node_id(),
+    }));
+    ensure_dom_order_parent_identity(host, node.parent());
+    dom_inputs::link_nodes_in_dom_order(host, &main_thread, &[node]);
 }
 
 /// See [`identity_of_shadow_root`].

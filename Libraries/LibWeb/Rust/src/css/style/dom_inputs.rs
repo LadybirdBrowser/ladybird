@@ -24,6 +24,7 @@ use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
 use crate::dom::node::{Node, NodeCell};
 use crate::dom::node_core::NodeType;
+use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{FlyStringField, StringField};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
@@ -37,7 +38,7 @@ pub struct FfiNullableNode<'a>(Option<&'a NodeCell>);
 
 /// A text node of an arriving subtree, and its identity and what it is beyond the characters it holds.
 pub(crate) struct ArrivingText {
-    pub(crate) text: crate::dom::node_ref::NodeRef,
+    pub(crate) text: NodeRef,
     pub(crate) node: StyleNodeID,
     pub(crate) is_in_user_agent_shadow_tree: bool,
     pub(crate) is_password_input: bool,
@@ -83,7 +84,7 @@ pub(crate) fn record_text_data_change(text: Node<'_>) {
 /// place in the tree with them, which it does as its core places it there, assigned to the slot whose identity is
 /// `assigned_slot`, or zero. Elements that took their place in the tree earlier arrive with `has_relations` false.
 pub(crate) struct ElementArrivalRow {
-    pub(crate) element: crate::dom::node_ref::NodeRef,
+    pub(crate) element: NodeRef,
     pub(crate) arrival: FfiElementArrival,
     pub(crate) unique_node_id: u64,
     pub(crate) assigned_slot: u32,
@@ -208,7 +209,7 @@ unsafe fn element_of<'a>(cell: &'a NodeCell, main_thread: &'a crate::stage::Main
 pub(crate) fn stage_element_arrivals(
     host: &DocumentHost,
     main_thread: &MainThread<'_>,
-    elements: &[(crate::dom::node_ref::NodeRef, u64, u32)],
+    elements: &[(NodeRef, u64, u32)],
 ) {
     let mut ids = Vec::with_capacity(elements.len());
     {
@@ -235,37 +236,10 @@ pub(crate) fn stage_element_arrivals(
     }
 }
 
-/// A node C++ hands over as a GC::Ref<DOM::Node>.
-#[repr(transparent)]
-pub struct NodeRef<'a>(&'a NodeCell);
-
 /// Links each element and text node of `nodes`, which have taken their identities, into its parent's child sequence of
 /// the engine's tree, after the nearest previous sibling that has an identity. The nodes come in tree order, so each
 /// previous sibling among them takes its place first.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, each node a live element or text node, and the DOM
-/// must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_link_nodes_in_dom_order(host: &DocumentHost, nodes: ak::Span<'_, NodeRef<'_>>) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    let links: Box<[u32]> = nodes
-        .as_slice()
-        .iter()
-        // SAFETY: Guaranteed by the caller.
-        .flat_map(|node| dom_order_link_of(unsafe { Node::from_cell(node.0, &main_thread) }))
-        .collect();
-    host.queue_change(ArenaChange::Engine(EngineWrite::DomOrderLinks(links)));
-}
-
-/// See [`style_engine_link_nodes_in_dom_order`].
-pub(crate) fn link_nodes_in_dom_order(
-    host: &DocumentHost,
-    main_thread: &MainThread<'_>,
-    nodes: &[crate::dom::node_ref::NodeRef],
-) {
+pub(crate) fn link_nodes_in_dom_order(host: &DocumentHost, main_thread: &MainThread<'_>, nodes: &[NodeRef]) {
     let links: Box<[u32]> = nodes
         .iter()
         .flat_map(|node| dom_order_link_of(node.read(main_thread)))
@@ -276,26 +250,12 @@ pub(crate) fn link_nodes_in_dom_order(
 /// Writes the departure of the element `element` from the tree, as a tree delta to standing in no tree from where its
 /// core places it, assigned to the slot whose identity is `assigned_slot`, or zero. Where `previous_siblings_departed`,
 /// its previous siblings have left before it, as below the root of a departing subtree.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, `element` a live element that holds its identity,
-/// and the DOM must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_departure(
+pub(super) fn stage_element_departure(
     host: &DocumentHost,
-    element: &NodeCell,
-    previous_siblings_departed: bool,
+    element: Element<'_>,
+    previous_siblings: PreviousSiblings,
     assigned_slot: u32,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { element_of(element, &main_thread) };
-    let previous_siblings = match previous_siblings_departed {
-        true => PreviousSiblings::Departed,
-        false => PreviousSiblings::Arrived,
-    };
     host.engine_memo()
         .projection
         .borrow_mut()
@@ -311,17 +271,7 @@ pub unsafe extern "C" fn style_engine_stage_element_departure(
 
 /// Writes the departure of the shadow root `shadow_root` from the tree, as a tree delta to standing in no tree from
 /// standing in its own scope.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, `shadow_root` a live shadow root that holds its
-/// identity, and the DOM must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_shadow_root_departure(host: &DocumentHost, shadow_root: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let shadow_root = unsafe { Node::from_cell(shadow_root, &main_thread) };
+pub(crate) fn stage_shadow_root_departure(host: &DocumentHost, shadow_root: Node<'_>) {
     host.engine_memo()
         .projection
         .borrow_mut()

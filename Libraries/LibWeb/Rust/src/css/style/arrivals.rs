@@ -963,17 +963,7 @@ pub unsafe extern "C" fn style_engine_waiting_element_state_change_matters(eleme
 
 /// A host's shadow tree takes the place of its children in the flat tree, so children that waited below it arrive, as
 /// do those a host waits with: a shadow host cannot wait to arrive.
-///
-/// # Safety
-///
-/// As for [`style_engine_record_node_connected`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_shadow_host_connected(shadow_host: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (_, shadow_host) = unsafe { main_thread_and_node(shadow_host) };
-    let Some(host) = tracking_host(&shadow_host) else {
-        return;
-    };
+pub(super) fn record_shadow_host_connected(host: &DocumentHost, shadow_host: NodeRef) {
     if has(shadow_host, CPP_NODE_CHILD_STYLE_ARRIVALS_WAIT) {
         release_waiting_children_until_submitted(host, shadow_host);
     } else if shadow_host.style_node_id().is_none() {
