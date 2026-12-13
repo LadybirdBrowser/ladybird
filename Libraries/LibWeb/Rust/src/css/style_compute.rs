@@ -6325,6 +6325,7 @@ unsafe fn create_document_style_record(
             is_mathml_mtr: false,
             is_mathml_mtd: false,
             has_parent_display: false,
+            parent_inlinifies: false,
             writing_mode: crate::css::css_enums::writing_mode::HORIZONTAL_TB,
             parent_writing_mode: crate::css::css_enums::writing_mode::HORIZONTAL_TB,
             is_svg_element: false,
