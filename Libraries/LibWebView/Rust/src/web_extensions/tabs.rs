@@ -111,6 +111,20 @@ pub enum UiRequest {
     RemoveWindow { window_key: u64 },
 }
 
+/// The page that calls a function of the API: the tab that it is in, or for a page in no tab, such as a popup, the
+/// window that it acts from, if that is not the window that had the focus last.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Caller {
+    pub tab: Option<u64>,
+    pub window: Option<u64>,
+}
+
+impl From<Option<u64>> for Caller {
+    fn from(tab: Option<u64>) -> Self {
+        Self { tab, window: None }
+    }
+}
+
 /// What a request asks the Hub to do.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -628,7 +642,7 @@ impl TabAccess {
         arguments_json: &str,
         tabs: &[Tab],
         windows: &[Window],
-        sender_tab: Option<u64>,
+        caller: impl Into<Caller>,
     ) -> Result<Action, String> {
         if arguments_json.len() > MAX_ARGUMENTS_LENGTH {
             return Err("The arguments are too long".to_owned());
@@ -636,7 +650,7 @@ impl TabAccess {
         let Ok(Value::Array(arguments)) = serde_json::from_str::<Value>(arguments_json) else {
             return Err("The arguments are not a list".to_owned());
         };
-        self.handle(function, &arguments, tabs, windows, sender_tab)
+        self.handle(function, &arguments, tabs, windows, caller)
     }
 
     /// Runs the function of the tabs API, or of the windows API under its qualified name, that a page of the extension
@@ -647,15 +661,16 @@ impl TabAccess {
         arguments: &[Value],
         tabs: &[Tab],
         windows: &[Window],
-        sender_tab: Option<u64>,
+        caller: impl Into<Caller>,
     ) -> Result<Action, String> {
+        let caller = caller.into();
         if let Some(function) = function.strip_prefix("scripting.") {
             return self.handle_scripting(function, arguments, tabs);
         }
         if let Some(function) = function.strip_prefix("windows.") {
-            return self.handle_windows(function, arguments, tabs, windows, sender_tab);
+            return self.handle_windows(function, arguments, tabs, windows, caller);
         }
-        let current_window = windows::current_window_id(tabs, windows, sender_tab);
+        let current_window = windows::current_window_id(tabs, windows, caller);
         let find = |id: u64| {
             tabs.iter()
                 .find(|tab| tab.id == id)
@@ -701,7 +716,7 @@ impl TabAccess {
             }
             ("get", [id]) => Ok(Action::Result(self.tab_json(find(tab_id_of(id)?)?).to_string())),
             ("getCurrent", []) => {
-                let tab = sender_tab.and_then(|id| tabs.iter().find(|tab| tab.id == id));
+                let tab = caller.tab.and_then(|id| tabs.iter().find(|tab| tab.id == id));
                 Ok(Action::Result(
                     tab.map_or(Value::Null, |tab| self.tab_json(tab)).to_string(),
                 ))
@@ -757,7 +772,7 @@ impl TabAccess {
                     .ok_or("index is not a position in a window")?;
                 let target = match move_properties.get("windowId") {
                     None | Some(Value::Null) => None,
-                    Some(id) => Some(windows::find_window(id, tabs, windows, sender_tab)?.id),
+                    Some(id) => Some(windows::find_window(id, tabs, windows, caller)?.id),
                 };
                 let moves = move_steps(&tab_ids, target, index, tabs, windows)?;
                 if moves.is_empty() {
@@ -775,7 +790,7 @@ impl TabAccess {
                     .filter(|id| !id.is_null())
                     .cloned()
                     .unwrap_or(json!(WINDOW_ID_CURRENT));
-                let window = windows::find_window(&window_id, tabs, windows, sender_tab)?;
+                let window = windows::find_window(&window_id, tabs, windows, caller)?;
                 let populate = optional_bool(highlight_info, "populate")?.unwrap_or(false);
                 let indices = match highlight_info.get("tabs") {
                     Some(Value::Array(indices)) if indices.is_empty() => return Err("No highlighted tab.".to_owned()),

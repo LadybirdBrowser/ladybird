@@ -11,7 +11,7 @@
 use serde_json::{Map, Value, json};
 
 use super::tabs::{
-    Action, PartialBounds, Tab, TabAccess, UiRequest, optional_bool, optional_string, properties, tab_id_of,
+    Action, Caller, PartialBounds, Tab, TabAccess, UiRequest, optional_bool, optional_string, properties, tab_id_of,
 };
 use super::window_model::{Event, Window, WindowState};
 
@@ -95,12 +95,14 @@ fn type_name(window: &Window) -> &'static str {
     if window.is_popup { "popup" } else { "normal" }
 }
 
-/// The window that the caller acts from: the window of its tab, or for a page in no tab, the window that had the focus
-/// last.
-pub(super) fn current_window_id(tabs: &[Tab], windows: &[Window], sender_tab: Option<u64>) -> Option<u64> {
-    sender_tab
+/// The window that the caller acts from: the window of its tab, or for a page in no tab, the window that it names, or
+/// else the window that had the focus last.
+pub(super) fn current_window_id(tabs: &[Tab], windows: &[Window], caller: Caller) -> Option<u64> {
+    caller
+        .tab
         .and_then(|id| tabs.iter().find(|tab| tab.id == id))
         .map(|tab| tab.window_id)
+        .or(caller.window)
         .or_else(|| last_focused_window_id(windows))
 }
 
@@ -116,11 +118,11 @@ pub(super) fn find_window<'a>(
     id: &Value,
     tabs: &[Tab],
     windows: &'a [Window],
-    sender_tab: Option<u64>,
+    caller: Caller,
 ) -> Result<&'a Window, String> {
     let invalid = || format!("Invalid window ID: {id}");
     let id = match id.as_i64() {
-        Some(WINDOW_ID_CURRENT) => current_window_id(tabs, windows, sender_tab).ok_or_else(invalid)?,
+        Some(WINDOW_ID_CURRENT) => current_window_id(tabs, windows, caller).ok_or_else(invalid)?,
         Some(id) => u64::try_from(id).map_err(|_| invalid())?,
         None => return Err(invalid()),
     };
@@ -184,13 +186,14 @@ impl TabAccess {
         arguments: &[Value],
         tabs: &[Tab],
         windows: &[Window],
-        sender_tab: Option<u64>,
+        caller: impl Into<Caller>,
     ) -> Result<Action, String> {
+        let caller = caller.into();
         let result = |value: Value| Ok(Action::Result(value.to_string()));
         match (function, arguments) {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/get
             ("get", [id, info]) => {
-                let window = find_window(id, tabs, windows, sender_tab)?;
+                let window = find_window(id, tabs, windows, caller)?;
                 let (populate, _) = get_info(info)?;
                 result(self.window_json(window, tabs, populate))
             }
@@ -199,7 +202,7 @@ impl TabAccess {
             ("getCurrent" | "getLastFocused", [info]) => {
                 let (populate, _) = get_info(info)?;
                 let id = if function == "getCurrent" {
-                    current_window_id(tabs, windows, sender_tab)
+                    current_window_id(tabs, windows, caller)
                 } else {
                     last_focused_window_id(windows)
                 };
@@ -273,7 +276,7 @@ impl TabAccess {
                 // NB: As in other browsers, focused: false still opens an active window.
                 optional_bool(object, "focused")?;
                 let (state, bounds) = state_and_bounds(object)?;
-                let from_key = current_window_id(tabs, windows, sender_tab).and_then(|id| key_of(id, windows));
+                let from_key = current_window_id(tabs, windows, caller).and_then(|id| key_of(id, windows));
                 if let Some(from_key) = from_key {
                     return Ok(Action::Ui(UiRequest::OpenWindow {
                         from_key,
@@ -302,7 +305,7 @@ impl TabAccess {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/update
             // NB: As in other browsers, focused: false changes nothing.
             ("update", [id, update_info]) => {
-                let window = find_window(id, tabs, windows, sender_tab)?;
+                let window = find_window(id, tabs, windows, caller)?;
                 let object = properties(update_info, "update info")?.ok_or("The update info is not an object")?;
                 if optional_string(object, "titlePreface")?.is_some() {
                     return Err("titlePreface is not supported".to_owned());
@@ -328,7 +331,7 @@ impl TabAccess {
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/remove
             // NB: A window that no UI reported closes with its tab, which the page in it may keep open.
             ("remove", [id]) => {
-                let window = find_window(id, tabs, windows, sender_tab)?;
+                let window = find_window(id, tabs, windows, caller)?;
                 match window.key {
                     Some(window_key) => Ok(Action::Ui(UiRequest::RemoveWindow { window_key })),
                     None => Ok(Action::Remove(
@@ -554,8 +557,8 @@ mod tests {
             ..window(2, false)
         };
         let windows = [window(1, false), last_focused];
-        assert_eq!(current_window_id(&tabs, &windows, None), Some(2));
-        assert_eq!(current_window_id(&tabs, &windows, Some(1)), Some(1));
+        assert_eq!(current_window_id(&tabs, &windows, None.into()), Some(2));
+        assert_eq!(current_window_id(&tabs, &windows, Some(1).into()), Some(1));
         let access = access(&["tabs"]);
         let Ok(Action::Result(json)) = access.handle("windows.getLastFocused", &[Value::Null], &tabs, &windows, None)
         else {

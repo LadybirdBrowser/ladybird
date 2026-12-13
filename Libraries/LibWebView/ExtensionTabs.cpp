@@ -305,14 +305,22 @@ static void deliver(Vector<FFI::FfiPlacementEvent> const& events)
     }
 }
 
-// Tells the pages of the tab which window it is in, for extension.getViews() and runtime.getContexts().
+// Tells the pages of the tab, and of the popups that it opened, which window it is in, for extension.getViews() and
+// runtime.getContexts().
 static void send_window_to_pages(ViewImplementation& view)
 {
-    if (!view.has_traversable())
-        return;
     auto window_id = window_id_of(view);
-    view.traversable().for_each_hosting_page([&](WebContentPage& page) {
-        page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Tab, view.view_id(), window_id);
+    ViewImplementation::for_each_view([&](ViewImplementation& each) {
+        auto is_popup_of_view = each.is_extension_popup() && each.owner_view_id() == view.view_id();
+        if ((&each != &view && !is_popup_of_view) || !each.has_traversable())
+            return IterationDecision::Continue;
+        each.traversable().for_each_hosting_page([&](WebContentPage& page) {
+            if (is_popup_of_view)
+                page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Popup, {}, window_id);
+            else
+                page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Tab, view.view_id(), window_id);
+        });
+        return IterationDecision::Continue;
     });
 }
 
@@ -1119,13 +1127,16 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         return;
     }
 
-    // NB: A document in a tab acts from that tab, and a background page from no tab.
+    // NB: A document in a tab acts from that tab, a popup from the window of its tab, and a background page from no tab.
     auto sender_view = sender.top_level_traversable().view();
     Optional<u64> sender_tab_id;
+    Optional<u64> sender_window_id;
     if (sender_view.has_value() && is_tab(*sender_view))
         sender_tab_id = sender_view->view_id();
+    else if (sender_view.has_value() && sender_view->is_extension_popup())
+        sender_window_id = window_id_of(*sender_view);
 
-    auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id);
+    auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
     // NB: The tab of an action is one of the tabs that the request was given.
     auto view_of_tab = [&](u64 tab_id) {
         auto view = ViewImplementation::find_view_by_id(tab_id);
