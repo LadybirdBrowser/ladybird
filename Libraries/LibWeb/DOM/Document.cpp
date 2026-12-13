@@ -9754,7 +9754,7 @@ Optional<Painting::HitTestQuery> Document::prepare_hit_test_query(Layout::BegunR
     DOM::RustFFI::rust_html_publish_image_map_areas_if_needed(this, layout_node_arena().host(), &read);
 
     // A hit test reads the document's rows as they are now, so it waits for no recording and makes none.
-    Layout::RustFFI::render_state_prepare_paint_properties_before_hit_test(layout_node_arena().host(), &read);
+    Layout::RustFFI::render_state_prepare_paint_properties(layout_node_arena().host(), &read);
 
     return Painting::HitTestQuery {
         layout_node_arena(),

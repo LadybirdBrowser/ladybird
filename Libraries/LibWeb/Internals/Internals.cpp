@@ -1704,7 +1704,7 @@ void Internals::update_visual_contexts_for_testing()
     auto& document = window().associated_document();
     Layout::ForcedReadScope read { document };
     document.update_layout(DOM::UpdateLayoutReason::Debugging);
-    Layout::RustFFI::render_state_prepare_paint_properties_for_testing(document.layout_node_arena().host(), read);
+    Layout::RustFFI::render_state_prepare_paint_properties(document.layout_node_arena().host(), read);
 }
 
 u64 Internals::describe_owners_of_visual_context_nodes()
