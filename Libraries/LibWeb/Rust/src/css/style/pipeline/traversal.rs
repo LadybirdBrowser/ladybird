@@ -554,11 +554,8 @@ pub(super) enum Suspended {
 /// The pseudo-elements of an element a pass styled but for some of them, which waited.
 pub(super) struct SuspendedPseudoElements {
     node: StyleNodeID,
-    /// The matches of the element, and those whose container conditions held, which the
-    /// pseudo-elements are styled from.
     matches: Vec<ElementMatch>,
-    applied: Vec<ElementMatch>,
-    gated: bool,
+    container_reads: Option<ContainerVerdict>,
     /// The records of those that did not wait, which the element keeps where no round follows.
     records: super::records::PseudoElementRecords,
 }
@@ -1012,9 +1009,6 @@ impl<'a> Scratch<'a> {
                         context.note_root_font(node);
                     }
                     let pseudo_elements_element_dependent = self.compute_pseudo_elements(context, node);
-                    if let Some(reads) = self.container_reads.take() {
-                        context.records.insert_container_reads(node, std::sync::Arc::new(reads));
-                    }
                     // An element sharing this style takes its pseudo-elements' records too, so
                     // neither may compute against the element itself, nor against the containers
                     // above it.
@@ -1197,15 +1191,17 @@ impl<'a> Scratch<'a> {
                 .suspended
                 .push(Suspended::PseudoElements(SuspendedPseudoElements {
                     node,
-                    matches: self.matches.clone(),
-                    applied: match self.gated {
+                    matches: match self.gated {
                         true => self.applied.clone(),
-                        false => Vec::new(),
+                        false => self.matches.clone(),
                     },
-                    gated: self.gated,
+                    container_reads: self.container_reads.take(),
                     records: pseudo_element_records,
                 }));
             return element_dependent;
+        }
+        if let Some(reads) = self.container_reads.take() {
+            context.records.insert_container_reads(node, std::sync::Arc::new(reads));
         }
         context
             .records
@@ -1216,22 +1212,11 @@ impl<'a> Scratch<'a> {
     /// Style the pseudo-elements of an element a round before styled but for some of them, from
     /// the matches it styled them from, now that what they waited on resolved.
     fn resume_pseudo_elements(&mut self, context: &PassContext<'_>, suspended: SuspendedPseudoElements) {
-        let SuspendedPseudoElements {
-            node,
-            matches,
-            applied,
-            gated,
-            records: _,
-        } = suspended;
-        self.matches = matches;
-        self.applied = applied;
-        self.gated = gated;
-        self.container_reads = None;
+        self.matches = suspended.matches;
+        self.gated = false;
+        self.container_reads = suspended.container_reads;
         self.pseudo_element_cache_hits.clear();
-        self.compute_pseudo_elements(context, node);
-        // NB: The round before kept what the container conditions of the element's rules read,
-        //     which reading them again here repeats.
-        self.container_reads = None;
+        self.compute_pseudo_elements(context, suspended.node);
     }
 
     /// The records of the pseudo-elements of `node` that generate a box, over the record `context`
@@ -3011,9 +2996,16 @@ pub(super) fn settle_suspended(context: &PassContext<'_>, suspended: Vec<Suspend
                     restyling_descendants.insert(queued.node);
                 }
             }
-            Suspended::PseudoElements(suspended) => context
-                .records
-                .insert_pseudo_element_records(suspended.node, suspended.records),
+            Suspended::PseudoElements(suspended) => {
+                if let Some(reads) = suspended.container_reads {
+                    context
+                        .records
+                        .insert_container_reads(suspended.node, std::sync::Arc::new(reads));
+                }
+                context
+                    .records
+                    .insert_pseudo_element_records(suspended.node, suspended.records);
+            }
         }
     }
     restyling_descendants
