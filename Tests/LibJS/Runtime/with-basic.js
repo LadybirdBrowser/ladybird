@@ -200,3 +200,49 @@ test("a call of a function named async gets the object of the with statement as 
     const arrow = async () => 1;
     expect(arrow()).toBeInstanceOf(Promise);
 });
+
+test("a var in a with statement resolves its name before its initializer runs", () => {
+    function parameter(x) {
+        const object = {};
+        with (object) {
+            var x = ((object.x = 7), 1);
+        }
+        return [x, object.x];
+    }
+    expect(parameter(3)).toEqual([1, 7]);
+
+    function removedProperty(x) {
+        const object = { x: 5 };
+        with (object) {
+            var x = (delete object.x, 1);
+        }
+        return [x, object.x];
+    }
+    expect(removedProperty(3)).toEqual([3, 1]);
+
+    function catchParameter() {
+        const object = {};
+        try {
+            throw 3;
+        } catch (x) {
+            with (object) {
+                var x = ((object.x = 7), 1);
+            }
+            return [x, object.x];
+        }
+    }
+    expect(catchParameter()).toEqual([1, 7]);
+
+    const catchParameterOfProgram = (0, eval)(`
+        try {
+            throw 3;
+        } catch (xOfProgram) {
+            const object = {};
+            with (object) {
+                var xOfProgram = ((object.xOfProgram = 7), 1);
+            }
+            [xOfProgram, object.xOfProgram];
+        }
+    `);
+    expect(catchParameterOfProgram).toEqual([1, 7]);
+});
