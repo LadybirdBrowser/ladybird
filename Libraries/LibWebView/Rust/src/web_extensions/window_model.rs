@@ -429,22 +429,50 @@ impl WindowModel {
     fn derive(&mut self, holders: &HashMap<u64, (u64, u64)>) -> Derived {
         let mut derived = Derived::default();
         let live: HashSet<u64> = self.tabs.iter().copied().collect();
+        let waiting: HashSet<u64> = self
+            .tabs
+            .iter()
+            .copied()
+            .filter(|id| !self.own_windows.contains_key(id) && !holders.contains_key(id))
+            .collect();
         for window in &self.ui_windows {
-            let mut index = 0;
-            for (slot, view) in window.report.slots.iter().enumerate() {
-                let Some(id) = *view else {
-                    continue;
-                };
-                if !live.contains(&id) || holders.get(&id).map(|holder| holder.0) != Some(window.id) {
+            // The tabs of the window in order, and whether each is the one that the window shows.
+            let mut order: Vec<(u64, bool)> = window
+                .report
+                .slots
+                .iter()
+                .enumerate()
+                .filter_map(|(slot, view)| Some(((*view)?, window.report.current == Some(slot))))
+                .filter(|(id, _)| live.contains(id) && holders.get(id).map(|holder| holder.0) == Some(window.id))
+                .collect();
+            // NB: A tab that waits for its next report stays in its place among the others, right after the tab that
+            //     was before it, and is not the one that the window shows.
+            let previous: Vec<u64> = self
+                .derived
+                .tabs
+                .iter()
+                .filter(|(_, placement)| placement.window_id == window.id)
+                .map(|(id, _)| *id)
+                .collect();
+            for (position, id) in previous.iter().enumerate() {
+                if !waiting.contains(id) {
                     continue;
                 }
-                let placement = Placement {
-                    window_id: window.id,
-                    index,
-                    active: window.report.current == Some(slot),
-                };
-                derived.tabs.push((id, placement));
-                index += 1;
+                let after = previous[..position]
+                    .iter()
+                    .rev()
+                    .find_map(|before| order.iter().position(|(placed, _)| placed == before));
+                order.insert(after.map_or(0, |after| after + 1), (*id, false));
+            }
+            for (index, (id, active)) in order.into_iter().enumerate() {
+                derived.tabs.push((
+                    id,
+                    Placement {
+                        window_id: window.id,
+                        index: u32::try_from(index).unwrap_or(u32::MAX),
+                        active,
+                    },
+                ));
             }
         }
         for id in &self.tabs {
@@ -573,7 +601,10 @@ impl WindowModel {
         //     together.
         let mut stayed_by_window: Vec<(u64, Vec<StayedTab>)> = Vec::new();
         for (id, placement) in &new.tabs {
-            let Some(announced) = self.announced.get(id).filter(|announced| announced.window_id == placement.window_id)
+            let Some(announced) = self
+                .announced
+                .get(id)
+                .filter(|announced| announced.window_id == placement.window_id)
             else {
                 continue;
             };
@@ -833,6 +864,44 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_tab_that_waits_keeps_its_place_in_the_order_of_its_window() {
+        let mut model = model_with_window();
+        assert_eq!(
+            model.report(report(10, &[2], Some(0), true), true, 0),
+            [Event::TabActivated {
+                tab_id: 2,
+                previous_tab_id: Some(1),
+                window_id: 1
+            }]
+        );
+        assert_eq!(
+            model.placement_of(1),
+            Some(Placement {
+                window_id: 1,
+                index: 0,
+                active: false
+            })
+        );
+        assert_eq!(
+            model.placement_of(2),
+            Some(Placement {
+                window_id: 1,
+                index: 1,
+                active: true
+            })
+        );
+    }
+
+    #[test]
+    fn a_tab_that_leaves_and_comes_back_to_its_place_moves_no_tab() {
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        model.report(report(10, &[1, 2, 3], Some(1), true), true, 0);
+        assert!(model.report(report(10, &[2, 3], Some(0), true), true, 0).is_empty());
+        assert!(model.report(report(10, &[1, 2, 3], Some(1), true), true, 0).is_empty());
     }
 
     #[test]
