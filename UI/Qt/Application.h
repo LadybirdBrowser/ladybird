@@ -445,6 +445,7 @@ private:
     QAction* m_new_private_window_action { nullptr };
     QAction* m_reopen_recently_closed_tab_action { nullptr };
     QAction* m_close_current_tab_action { nullptr };
+    QAction* m_close_current_window_action { nullptr };
 
     QAction* m_open_next_tab_action { nullptr };
     QAction* m_open_previous_tab_action { nullptr };
