@@ -227,23 +227,6 @@ public:
 
     // The user-agent and user sheets attached to this document's StyleEngine. User-agent sheets are
     // shared between documents, so a per-document identity cannot live on the sheet itself.
-    struct NonAuthorStyleSheet {
-        RefPtr<StyleSheetState> sheet;
-        SheetID sheet_id;
-    };
-    [[nodiscard]] Vector<NonAuthorStyleSheet>& non_author_style_sheets() { return m_non_author_style_sheets; }
-    // What decides which user-agent and user sheets a document holds, and the namespace its HTML elements are in.
-    struct NonAuthorStyleSheetsKey {
-        bool in_quirks_mode { false };
-        bool needs_mathml_and_svg_user_agent_style_sheets { false };
-        bool is_html_document { false };
-        StyleSheetState const* user_style_sheet { nullptr };
-        u64 injected_user_style_sheets_version { 0 };
-        bool operator==(NonAuthorStyleSheetsKey const&) const = default;
-    };
-    // The key the recorded sheets were collected under, if any were.
-    [[nodiscard]] Optional<NonAuthorStyleSheetsKey>& non_author_style_sheets_key() { return m_non_author_style_sheets_key; }
-
     [[nodiscard]] StyleEngineRuleID style_engine_rule_id_for(Layout::BegunRead const& read, RustRule const&) const;
     [[nodiscard]] SheetID style_engine_sheet_id_for(StyleSheetState const&) const;
     void set_style_engine_sheet_id_for(StyleSheetState&, SheetID);
@@ -296,8 +279,6 @@ private:
     u64 m_subtree_style_generation { 0 };
     u64 m_installation_subtree_style_generation { 0 };
     mutable HashMap<u64, NonnullRefPtr<CustomPropertyData const>> m_custom_property_environments_noted_during_installation;
-    Vector<NonAuthorStyleSheet> m_non_author_style_sheets;
-    Optional<NonAuthorStyleSheetsKey> m_non_author_style_sheets_key;
     HashMap<RefPtr<StyleSheetState const>, SheetID> m_constructed_sheet_ids;
     HashMap<u64, WeakPtr<StyleSheetState const>> m_style_engine_sheet_sources;
 };

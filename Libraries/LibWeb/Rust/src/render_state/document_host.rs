@@ -123,6 +123,7 @@ pub struct DocumentHost {
     published_rules: PublishedRules,
     /// The compiled programs the document's sheets share.
     shared_compiled_sheets: crate::css::style::shared_sheets::SharedCompiledSheets,
+    non_author_sheets: crate::css::style::non_author_sheets::NonAuthorSheets,
     /// What the host learned of its document's style engine.
     engine_memo: crate::css::style::engine_calls::EngineMemo,
     /// The facts of the render state as the host's last job or frame left it, which a frame in flight forgets.
@@ -241,6 +242,7 @@ impl DocumentHost {
             }),
             published_rules: PublishedRules::default(),
             shared_compiled_sheets: Default::default(),
+            non_author_sheets: Default::default(),
             engine_memo: Default::default(),
             facts: Cell::new(None),
             selector_value_text_names: RefCell::default(),
@@ -308,6 +310,10 @@ impl DocumentHost {
 
     pub(crate) fn shared_compiled_sheets(&self) -> &crate::css::style::shared_sheets::SharedCompiledSheets {
         &self.shared_compiled_sheets
+    }
+
+    pub(crate) fn non_author_sheets(&self) -> &crate::css::style::non_author_sheets::NonAuthorSheets {
+        &self.non_author_sheets
     }
 
     /// The style atoms of the process, which the host interns names in.
