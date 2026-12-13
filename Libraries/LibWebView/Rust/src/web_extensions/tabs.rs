@@ -748,14 +748,16 @@ impl TabAccess {
                 let url = optional_string(update_properties, "url")?
                     .map(|url| self.resolve_url(url))
                     .transpose()?;
-                // NB: Only the UI pins tabs, so a tab in a window that no UI reported cannot be pinned.
+                // NB: Only the UI pins tabs, so a tab in a window that no UI reported cannot be pinned. The UI gets the
+                //     request even for a tab that is pinned as asked already, as a pin that it did not report yet may
+                //     change that, and it does its requests in order.
                 let pinned = match optional_bool(update_properties, "pinned")? {
-                    Some(pinned) if pinned != tab.pinned => {
-                        let key = windows::key_of(tab.window_id, windows)
-                            .ok_or_else(|| format!("Tab {} cannot be pinned", tab.id))?;
-                        Some((pinned, key))
-                    }
-                    _ => None,
+                    Some(pinned) => match windows::key_of(tab.window_id, windows) {
+                        Some(key) => Some((pinned, key)),
+                        None if pinned == tab.pinned => None,
+                        None => return Err(format!("Tab {} cannot be pinned", tab.id)),
+                    },
+                    None => None,
                 };
                 Ok(Action::Update {
                     tab_id: tab.id,
@@ -1705,7 +1707,7 @@ mod tests {
             Err(error) => Err(error),
         };
         assert_eq!(pinned(2, true), Ok(Some((true, 10))));
-        assert_eq!(pinned(1, true), Ok(None));
+        assert_eq!(pinned(1, true), Ok(Some((true, 10))));
         assert_eq!(pinned(5, false), Ok(None));
         assert_eq!(pinned(5, true), Err("Tab 5 cannot be pinned".to_owned()));
     }
