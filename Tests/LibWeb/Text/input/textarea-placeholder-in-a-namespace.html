@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<script src="include.js"></script>
+<script>
+    test(() => {
+        const textarea = document.createElement("textarea");
+        textarea.setAttributeNS("http://example.com/foreign", "placeholder", "foreign");
+        document.body.appendChild(textarea);
+        println(`foreign only: "${internals.getShadowRoot(textarea).textContent}"`);
+        textarea.setAttributeNS(null, "placeholder", "plain");
+        println(`plain set: "${internals.getShadowRoot(textarea).textContent}"`);
+        textarea.setAttributeNS("http://example.com/foreign", "placeholder", "foreign changed");
+        println(`foreign changed: "${internals.getShadowRoot(textarea).textContent}"`);
+    });
+</script>

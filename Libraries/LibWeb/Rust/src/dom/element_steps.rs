@@ -710,6 +710,9 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
         NodeClassId::HTMLTextAreaElement,
         html::TEXT_AREA
             .with_box_kind(BoxKindStep::Is(ElementBoxKind::TextArea))
+            .with_attribute_change_steps(text_area::attribute_change_steps)
+            .with_insertion_steps(text_area::insertion_steps)
+            .with_children_changed_steps(text_area::children_changed_steps)
             .with_reset_algorithm(text_area::reset_algorithm)
             .with_clear_algorithm(text_area::clear_algorithm)
             .with_cloning_steps(text_area::cloning_steps),

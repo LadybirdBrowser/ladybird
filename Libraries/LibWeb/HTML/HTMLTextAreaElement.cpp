@@ -10,14 +10,9 @@
 #include <AK/Utf16StringBuilder.h>
 #include <AK/Utf16View.h>
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
-#include <LibWeb/CSS/Parser/Parser.h>
-#include <LibWeb/CSS/StyleValues/LengthStyleValue.h>
 #include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/ElementFactory.h>
 #include <LibWeb/DOM/Event.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 #include <LibWeb/DOM/Text.h>
 #include <LibWeb/HTML/HTMLTextAreaElement.h>
 #include <LibWeb/HTML/Numbers.h>
@@ -25,7 +20,6 @@
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/Layout/LayoutRustBridge.h>
 #include <LibWeb/Layout/Node.h>
-#include <LibWeb/Namespace.h>
 #include <LibWeb/Selection/Selection.h>
 #include <LibWeb/UIEvents/InputEvent.h>
 #include <LibWebCommon/Infra/Strings.h>
@@ -65,9 +59,9 @@ void HTMLTextAreaElement::set_user_validity(bool flag)
 void HTMLTextAreaElement::visit_edges(Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);
-    visitor.visit(m_placeholder_element);
-    visitor.visit(m_placeholder_text_node);
-    visitor.visit(m_inner_text_element);
+    visitor.visit(m_text_area_core.inner_text_element);
+    visitor.visit(m_text_area_core.placeholder_element);
+    visitor.visit(m_text_area_core.placeholder_text_node);
     FormAssociatedTextControlElement::visit_edges(visitor);
 }
 
@@ -79,8 +73,8 @@ void HTMLTextAreaElement::did_receive_focus()
         return;
     m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (m_placeholder_text_node)
-        m_placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
+        placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     document().get_selection()->remove_all_ranges();
 }
@@ -92,8 +86,8 @@ void HTMLTextAreaElement::did_lose_focus()
     if (m_text_node)
         m_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
-    if (m_placeholder_text_node)
-        m_placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
+    if (auto placeholder_text_node = m_text_area_core.placeholder_text_node)
+        placeholder_text_node->set_needs_repaint(InvalidateDisplayList::PaintCommands);
 
     // NB: libweb_rust keeps the user edit that no change event has committed yet, see Rust/src/html/text_area.rs.
     DOM::RustFFI::rust_html_text_area_commit_user_edit(this);
@@ -109,46 +103,26 @@ i32 HTMLTextAreaElement::default_tab_index_value() const
 void HTMLTextAreaElement::inserted()
 {
     Base::inserted();
-    create_shadow_tree_if_needed();
-
-    // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
-    // that was just built. The state published as the element connected was read before that existed.
-    CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
+    DOM::RustFFI::rust_dom_run_class_insertion_steps(this);
 }
 
-void HTMLTextAreaElement::set_raw_value(Utf16String value)
+void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metadata)
 {
-    DOM::RustFFI::rust_html_text_area_set_raw_value(this, move(value).into_raw());
+    Base::children_changed(metadata);
+    DOM::RustFFI::rust_dom_run_class_children_changed_steps(this, static_cast<DOM::RustFFI::ChildrenChangeKind>(metadata.type), metadata.type == ChildrenChangedMetadata::Type::Removal ? metadata.node.ptr() : nullptr);
 }
 
 void HTMLTextAreaElement::run_text_area_step(DOM::RustFFI::TextAreaStep step)
 {
     switch (step) {
-    case DOM::RustFFI::TextAreaStep::ShowValue:
-        // AD-HOC: Changing the value may change which validity pseudo-classes match.
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-        if (m_text_node) {
-            m_text_node->set_data(api_value());
-            update_placeholder_visibility();
-        }
-
+    case DOM::RustFFI::TextAreaStep::InvalidateStyleAfterPlaceholderShownChange:
         CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
         return;
-    case DOM::RustFFI::TextAreaStep::ShowResetValue:
-        // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
-
-        if (m_text_node) {
-            m_text_node->set_data(api_value());
-            update_placeholder_visibility();
-        }
+    case DOM::RustFFI::TextAreaStep::AssociatePlaceholderElement:
+        as<DOM::Element>(*m_text_area_core.placeholder_element).set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
         return;
-    case DOM::RustFFI::TextAreaStep::ShowClearedValue:
-        if (m_text_node) {
-            m_text_node->set_data(api_value());
-            update_placeholder_visibility();
-        }
+    case DOM::RustFFI::TextAreaStep::DefaultPreferredSizeAttributeChanged:
+        set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
         return;
     case DOM::RustFFI::TextAreaStep::FireClearInputEvent: {
         UIEvents::InputEventOptions input_event_init;
@@ -228,17 +202,6 @@ Utf16String HTMLTextAreaElement::api_value() const
     return Utf16String::adopt_raw(DOM::RustFFI::rust_html_text_area_api_value(this));
 }
 
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-maxlength
-WebIDL::Long HTMLTextAreaElement::max_length() const
-{
-    // The maxLength IDL attribute must reflect the maxlength content attribute, limited to only non-negative numbers.
-    if (auto maxlength_string = get_attribute(HTML::AttributeNames::maxlength); maxlength_string.has_value()) {
-        if (auto maxlength = parse_non_negative_integer(*maxlength_string); maxlength.has_value() && *maxlength <= 2147483647)
-            return *maxlength;
-    }
-    return -1;
-}
-
 // https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-cols
 WebIDL::UnsignedLong HTMLTextAreaElement::cols() const
 {
@@ -259,161 +222,6 @@ WebIDL::UnsignedLong HTMLTextAreaElement::rows() const
             return *rows;
     }
     return 2;
-}
-
-void HTMLTextAreaElement::create_shadow_tree_if_needed()
-{
-    if (shadow_root())
-        return;
-
-    auto shadow_root = DOM::ShadowRoot::create(document(), *this, Web::DOM::ShadowRootMode::Closed);
-    shadow_root->set_user_agent_internal(true);
-    set_shadow_root(shadow_root);
-
-    auto element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    {
-        static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-        if (!style) {
-            style = CSS::CSSStyleProperties::create({}, {});
-            // NB: unicode-bidi is not inherited, but the paragraphs of the text take the textarea's, which is plaintext with
-            //     dir=auto.
-            style->set_declarations_from_text(u"display: flex; unicode-bidi: inherit;"sv);
-        }
-        set_own_inline_style(*element, *style);
-    }
-    MUST(shadow_root->append_child(element));
-
-    m_inner_text_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    {
-        static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-        if (!style) {
-            style = CSS::CSSStyleProperties::create({}, {});
-            style->set_declarations_from_text(u"width: 100%; unicode-bidi: inherit;"sv);
-        }
-        set_own_inline_style(*m_inner_text_element, *style);
-    }
-    MUST(element->append_child(*m_inner_text_element));
-
-    // NOTE: If `children_changed()` was called before now, the raw value will hold the text content.
-    //       Otherwise, it will get filled in whenever that does get called.
-    m_text_node = DOM::Text::create(document(), api_value());
-    handle_maxlength_attribute();
-    MUST(m_inner_text_element->append_child(*m_text_node));
-
-    create_placeholder_element_if_needed();
-    update_placeholder_visibility();
-}
-
-// OPTIMIZATION: Most textareas have no placeholder attribute, so the element that shows the placeholder and its text
-//               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
-void HTMLTextAreaElement::create_placeholder_element_if_needed()
-{
-    if (m_placeholder_element || !m_inner_text_element || !has_attribute(HTML::AttributeNames::placeholder))
-        return;
-
-    // NB: The placeholder comes right after the editable text.
-    m_placeholder_element = MUST(DOM::create_element(document(), HTML::TagNames::div, Namespace::HTML));
-    MUST(m_inner_text_element->parent()->append_child(*m_placeholder_element));
-    m_placeholder_element->set_associated_shadow_host_pseudo_element(CSS::PseudoElement::Placeholder);
-
-    m_placeholder_text_node = DOM::Text::create(document(), get_attribute_value(HTML::AttributeNames::placeholder));
-    MUST(m_placeholder_element->append_child(*m_placeholder_text_node));
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-maxlength
-void HTMLTextAreaElement::handle_maxlength_attribute()
-{
-    if (m_text_node) {
-        auto max_length = this->max_length();
-        if (max_length >= 0) {
-            m_text_node->set_max_length(max_length);
-        } else {
-            m_text_node->set_max_length({});
-        }
-    }
-}
-
-static GC::Ref<CSS::CSSStyleProperties> placeholder_style_when_visible()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(uR"~~~(
-                display: block;
-                width: 100%;
-                overflow: hidden;
-                margin-inline-start: -100%;
-                pointer-events: none;
-                user-select: none;
-            )~~~"sv);
-    }
-    return *style;
-}
-
-static GC::Ref<CSS::CSSStyleProperties> placeholder_style_when_hidden()
-{
-    static auto& style = *new GC::Root<CSS::CSSStyleProperties>;
-    if (!style) {
-        style = CSS::CSSStyleProperties::create({}, {});
-        style->set_declarations_from_text(u"display: none;"sv);
-    }
-    return *style;
-}
-
-void HTMLTextAreaElement::update_placeholder_visibility()
-{
-    if (!m_placeholder_element)
-        return;
-    if (!m_text_node)
-        return;
-    auto placeholder_text = get_attribute(AttributeNames::placeholder);
-    if (placeholder_text.has_value() && m_text_node->data().is_empty())
-        set_own_inline_style(*m_placeholder_element, placeholder_style_when_visible());
-    else
-        set_own_inline_style(*m_placeholder_element, placeholder_style_when_hidden());
-}
-
-// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:children-changed-steps
-void HTMLTextAreaElement::children_changed(ChildrenChangedMetadata const& metadata)
-{
-    Base::children_changed(metadata);
-
-    // The children changed steps for textarea elements must, if the element's dirty value flag is false,
-    // set the element's raw value to its child text content.
-    if (!has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_DIRTY_VALUE)) {
-        set_raw_value(child_text_content());
-        if (m_text_node)
-            m_text_node->set_data(api_value());
-        update_placeholder_visibility();
-        CSS::Invalidation::invalidate_style_after_placeholder_shown_change(*this);
-    }
-}
-
-void HTMLTextAreaElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16String> const& old_value, Optional<Utf16String> const& value, Optional<Utf16FlyString> const& namespace_)
-{
-    Base::attribute_changed(name, old_value, value, namespace_);
-    if (namespace_.has_value())
-        return;
-
-    if (name == HTML::AttributeNames::placeholder) {
-        if (m_placeholder_text_node)
-            m_placeholder_text_node->set_data(value.has_value() ? value->utf16_view() : u""sv);
-        else
-            create_placeholder_element_if_needed();
-        update_placeholder_visibility();
-    } else if (name == HTML::AttributeNames::maxlength) {
-        handle_maxlength_attribute();
-    } else if (first_is_one_of(name, HTML::AttributeNames::rows, HTML::AttributeNames::cols)) {
-        // rows and cols feed the element's default preferred size, which reaches layout
-        // only through the replaced-content facts; nothing else schedules a relayout.
-        if (old_value != value)
-            set_needs_layout_update(DOM::SetNeedsLayoutReason::DefaultPreferredSizeAttributeChange);
-    }
-
-    // AD-HOC: A change to any of these attributes can change whether the element satisfies its constraints, and
-    //         therefore which validity pseudo-classes match.
-    if (first_is_one_of(name, HTML::AttributeNames::required, HTML::AttributeNames::maxlength, HTML::AttributeNames::minlength))
-        CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
 EventResult HTMLTextAreaElement::handle_return_key(Utf16FlyString const& input_type)

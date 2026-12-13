@@ -497,6 +497,24 @@ impl NodeRef {
         unsafe { self.rare_data().text_core() }?.max_length()
     }
 
+    /// Sets the maximum length of the text of the form control whose value this node, a Text node, holds.
+    pub(crate) fn set_text_max_length(self, main_thread: &mut MainThread<'_>, max_length: Option<u32>) {
+        debug_assert!(matches!(
+            self.node_type(),
+            NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE
+        ));
+        // NB: A Text node without rare data has no maximum length.
+        // SAFETY: The node is a Text node.
+        if max_length.is_none() && unsafe { self.rare_data().text_core() }.is_none() {
+            return;
+        }
+        super::hooks::ensure_rare_data(main_thread, self);
+        // SAFETY: The node is a Text node, which now has its rare data.
+        unsafe { self.rare_data().text_core() }
+            .expect("a Text node with rare data has a core")
+            .set_max_length(max_length);
+    }
+
     /// The node after this one in tree order that is a descendant of `root`, an inclusive ancestor of it, or none.
     #[inline(always)]
     pub(crate) fn next_in_subtree(self, root: NodeRef) -> Option<NodeRef> {

@@ -8,9 +8,10 @@
 //!
 //! A textarea element keeps its raw value in its TextControlCore, see html/text_control.rs, and its API value, where
 //! that differs from the raw value, in its TextAreaCore, along with the value before the first user edit that no change
-//! event has committed yet. C++ shows the value in the shadow tree of the element.
+//! event has committed yet, and the parts of the shadow tree that shows the value.
 
 use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, fire_an_event};
+use ak::Utf16StringUnits;
 use core::ptr::NonNull;
 
 use libwebcommon_rust::infra::strings::normalize_newlines;
@@ -19,24 +20,35 @@ use crate::dom::character_data;
 use crate::dom::clone::CloneError;
 use crate::dom::clone::Cloning;
 use crate::dom::element::as_element;
+use crate::dom::element_factory;
+use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_objects::HTML_ELEMENT_PAYLOAD_OFFSET;
+use crate::dom::element_steps::ChildrenChangeKind;
 use crate::dom::hooks;
 use crate::dom::hooks::TextAreaStep;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
+use crate::dom::node_core::NodeMember;
 use crate::dom::node_interface::string_replace_all;
+use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
+use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::queries::child_text_content;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
+use crate::dom::strings::units_equal_ascii;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
 use crate::html::constraint_validation::VALIDITY_VALUE_MISSING;
 use crate::html::form_controls::is_disabled_form_control;
+use crate::html::html_element::set_attribute_value;
 use crate::html::input_state::non_negative_attribute;
+use crate::html::presentational_hints::attribute;
+use crate::html::presentational_hints::attribute_in_no_namespace;
 use crate::html::presentational_hints::has_attribute;
+use crate::html::select_rendering::append;
 use crate::html::text_control::SELECTION_DIRECTION_NONE;
 use crate::html::text_control::SelectionSource;
 use crate::html::text_control::TEXT_AREA_API_VALUE_DIFFERS;
@@ -45,6 +57,8 @@ use crate::html::text_control::TEXT_CONTROL_DIRTY_VALUE;
 use crate::html::text_control::TEXT_CONTROL_USER_VALIDITY;
 use crate::html::text_control::TEXT_CONTROL_VALUE_WAS_LAST_CHANGED_BY_USER_EDIT;
 use crate::html::text_control::relevant_value_was_changed;
+use crate::html::text_control::set_text_node;
+use crate::html::text_control::set_text_node_data;
 use crate::html::text_control::set_the_selection_range;
 use crate::html::text_control::set_value_was_last_changed_by_user_edit;
 use crate::html::text_control::text_control_core;
@@ -64,6 +78,11 @@ pub struct TextAreaCore {
     /// The API value of the element before the first user edit that no change event has committed yet, where
     /// TEXT_AREA_HAS_UNCOMMITTED_USER_EDIT tells that there is one, and the empty string otherwise.
     pub value_before_first_user_edit: StringField,
+    /// The parts of the shadow tree of the element: the element that holds its text node, and the element and the text
+    /// node that show its placeholder.
+    pub inner_text_element: NodeMember,
+    pub placeholder_element: NodeMember,
+    pub placeholder_text_node: NodeMember,
 }
 
 /// The size of the FormAssociatedTextControlElement base of HTMLTextAreaElement, which comes right after its HTMLElement
@@ -176,7 +195,7 @@ pub(crate) fn clear_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
     {
         take_value_before_first_user_edit(text_area);
     }
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowClearedValue);
+    show_value(main_thread, text_area);
 
     // Unlike their associated reset algorithms, changes made to form controls as part of these algorithms do count as
     // changes caused by the user (and thus, e.g. do cause input events to fire).
@@ -284,7 +303,14 @@ fn replace_value(
     if api_value(text_area) == old_api_value {
         return false;
     }
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowValue);
+    // AD-HOC: Changing the value may change which validity pseudo-classes match.
+    hooks::invalidate_style_after_validity_change(main_thread, text_area);
+    show_value(main_thread, text_area);
+    hooks::text_area_step(
+        main_thread,
+        text_area,
+        TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
+    );
     true
 }
 
@@ -380,7 +406,8 @@ pub(crate) fn reset_algorithm(main_thread: &mut MainThread<'_>, text_area: NodeR
     set_raw_value(main_thread, text_area, value, CarriageReturns::Possible);
 
     // AD-HOC: Resetting may change the value and the user validity, affecting which validity pseudo-classes match.
-    hooks::text_area_step(main_thread, text_area, TextAreaStep::ShowResetValue);
+    hooks::invalidate_style_after_validity_change(main_thread, text_area);
+    show_value(main_thread, text_area);
 }
 
 /// https://html.spec.whatwg.org/multipage/forms.html#the-textarea-element:concept-node-clone-ext
@@ -471,6 +498,208 @@ pub(crate) fn validity_flags(main_thread: &MainThread<'_>, text_area: NodeRef, w
     flags
 }
 
+fn part(member: &NodeMember) -> Option<NodeRef> {
+    // SAFETY: A textarea element visits the parts of its shadow tree, which keeps them alive.
+    unsafe { NodeRef::from_member(member) }
+}
+
+fn create_styled_div(main_thread: &mut MainThread<'_>, text_area: NodeRef, style: &str) -> NodeRef {
+    let div = element_factory::create_html_element(main_thread, text_area.document(), CreatedElementName::Div);
+    set_attribute_value(main_thread, div, "style", ak::Utf16String::from_utf8(style));
+    div
+}
+
+/// Shows the API value of `text_area` in its text node, and shows or hides its placeholder to go with it.
+fn show_value(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    if let Some(text_node) = text_node(&text_area) {
+        set_text_node_data(main_thread, text_node, &api_value(text_area));
+        update_placeholder_visibility(main_thread, text_area);
+    }
+}
+
+/// The insertion steps of textarea elements.
+pub(crate) fn insertion_steps(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    create_shadow_tree_if_needed(main_thread, text_area);
+
+    // Whether the placeholder shows is decided by the control's value, which the element keeps in the shadow tree
+    // that was just built. The state published as the element connected was read before that existed.
+    hooks::text_area_step(
+        main_thread,
+        text_area,
+        TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
+    );
+}
+
+fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    if text_area.shadow_root().is_some() {
+        return;
+    }
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, text_area, false);
+
+    // NB: unicode-bidi is not inherited, but the paragraphs of the text take the textarea's, which is plaintext with
+    //     dir=auto.
+    let element = create_styled_div(main_thread, text_area, "display: flex; unicode-bidi: inherit;");
+    append(main_thread, shadow_root, element);
+
+    let inner_text = create_styled_div(main_thread, text_area, "width: 100%; unicode-bidi: inherit;");
+    text_area_core(&text_area)
+        .inner_text_element
+        .set(Some(inner_text.pointer()));
+    append(main_thread, element, inner_text);
+
+    // NOTE: If `children_changed()` was called before now, the raw value will hold the text content.
+    //       Otherwise, it will get filled in whenever that does get called.
+    let text = create_text(main_thread, text_area.document(), api_value(text_area));
+    set_text_node(text_area, Some(text));
+    handle_maxlength_attribute(main_thread, text_area);
+    append(main_thread, inner_text, text);
+
+    create_placeholder_element_if_needed(main_thread, text_area);
+    update_placeholder_visibility(main_thread, text_area);
+}
+
+// OPTIMIZATION: Most textareas have no placeholder attribute, so the element that shows the placeholder and its text
+//               node are made only once the attribute is there. They are kept, hidden, when the attribute goes away.
+fn create_placeholder_element_if_needed(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    let core = text_area_core(&text_area);
+    if core.placeholder_element.get().is_some() {
+        return;
+    }
+    let Some(inner_text) = part(&core.inner_text_element) else {
+        return;
+    };
+    let element = as_element(main_thread, text_area);
+    if !has_attribute(element, "placeholder") {
+        return;
+    }
+    let placeholder = attribute_in_no_namespace(element, "placeholder")
+        .map(StringField::to_utf16_string)
+        .unwrap_or_default();
+
+    // NB: The placeholder comes right after the editable text.
+    let placeholder_element =
+        element_factory::create_html_element(main_thread, text_area.document(), CreatedElementName::Div);
+    core.placeholder_element.set(Some(placeholder_element.pointer()));
+    let parent = inner_text
+        .parent()
+        .expect("the element that holds the text of a textarea has a parent");
+    append(main_thread, parent, placeholder_element);
+    hooks::text_area_step(main_thread, text_area, TextAreaStep::AssociatePlaceholderElement);
+
+    let placeholder_text_node = create_text(main_thread, text_area.document(), placeholder);
+    core.placeholder_text_node.set(Some(placeholder_text_node.pointer()));
+    append(main_thread, placeholder_element, placeholder_text_node);
+}
+
+// https://html.spec.whatwg.org/multipage/form-elements.html#dom-textarea-maxlength
+fn handle_maxlength_attribute(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    if let Some(text_node) = text_node(&text_area) {
+        let max_length = non_negative_attribute(as_element(main_thread, text_area), "maxlength");
+        text_node.set_text_max_length(main_thread, u32::try_from(max_length).ok());
+    }
+}
+
+/// Shows the placeholder of `text_area` where it has one and its value is empty, and hides it otherwise.
+pub(crate) fn update_placeholder_visibility(main_thread: &mut MainThread<'_>, text_area: NodeRef) {
+    let Some(placeholder_element) = part(&text_area_core(&text_area).placeholder_element) else {
+        return;
+    };
+    let Some(text_node) = text_node(&text_area) else {
+        return;
+    };
+    let shows_placeholder = has_attribute(as_element(main_thread, text_area), "placeholder")
+        && text_node.read(main_thread).data().units().is_empty();
+    let style = if shows_placeholder {
+        "display: block; width: 100%; overflow: hidden; margin-inline-start: -100%; pointer-events: none; \
+         user-select: none;"
+    } else {
+        "display: none;"
+    };
+    // OPTIMIZATION: Most edits leave the placeholder as it was.
+    if attribute(as_element(main_thread, placeholder_element), "style")
+        .is_some_and(|current| units_equal_ascii(current.units(), style))
+    {
+        return;
+    }
+    set_attribute_value(
+        main_thread,
+        placeholder_element,
+        "style",
+        ak::Utf16String::from_utf8(style),
+    );
+}
+
+/// https://html.spec.whatwg.org/multipage/form-elements.html#the-textarea-element:children-changed-steps
+pub(crate) fn children_changed_steps(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    _: ChildrenChangeKind,
+    _: Option<NodeRef>,
+) {
+    // The children changed steps for textarea elements must, if the element's dirty value flag is false,
+    // set the element's raw value to its child text content.
+    if text_control_core(&text_area).has(TEXT_CONTROL_DIRTY_VALUE) {
+        return;
+    }
+    let value = child_text_content(main_thread, text_area);
+    set_raw_value(main_thread, text_area, value, CarriageReturns::Possible);
+    if let Some(text_node) = text_node(&text_area) {
+        set_text_node_data(main_thread, text_node, &api_value(text_area));
+    }
+    update_placeholder_visibility(main_thread, text_area);
+    hooks::text_area_step(
+        main_thread,
+        text_area,
+        TextAreaStep::InvalidateStyleAfterPlaceholderShownChange,
+    );
+}
+
+/// The attribute change steps of textarea elements.
+pub(crate) fn attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    text_area: NodeRef,
+    name: &QualifiedNameImpl,
+    _: Option<BorrowedString>,
+    value_changed: bool,
+) {
+    if name.namespace().is_some() {
+        return;
+    }
+    let Utf16StringUnits::Ascii(local_name) = name.local_name().units() else {
+        return;
+    };
+    match local_name {
+        b"placeholder" => {
+            if let Some(placeholder_text_node) = part(&text_area_core(&text_area).placeholder_text_node) {
+                let placeholder = attribute_in_no_namespace(as_element(main_thread, text_area), "placeholder")
+                    .map(StringField::to_utf16_string)
+                    .unwrap_or_default();
+                set_text_node_data(main_thread, placeholder_text_node, &placeholder);
+            } else {
+                create_placeholder_element_if_needed(main_thread, text_area);
+            }
+            update_placeholder_visibility(main_thread, text_area);
+        }
+        b"maxlength" => handle_maxlength_attribute(main_thread, text_area),
+        // rows and cols feed the element's default preferred size, which reaches layout
+        // only through the replaced-content facts; nothing else schedules a relayout.
+        b"rows" | b"cols" if value_changed => {
+            hooks::text_area_step(
+                main_thread,
+                text_area,
+                TextAreaStep::DefaultPreferredSizeAttributeChanged,
+            );
+        }
+        _ => {}
+    }
+
+    // AD-HOC: A change to any of these attributes can change whether the element satisfies its constraints, and
+    //         therefore which validity pseudo-classes match.
+    if matches!(local_name, b"required" | b"maxlength" | b"minlength") {
+        hooks::invalidate_style_after_validity_change(main_thread, text_area);
+    }
+}
+
 /// The API value of `text_area`, which passes to the caller as a raw reference, for C++.
 ///
 /// # Safety
@@ -481,21 +710,6 @@ pub unsafe extern "C" fn rust_html_text_area_api_value(text_area: &NodeCell) -> 
     // SAFETY: Guaranteed by the caller.
     let (_, text_area) = unsafe { main_thread_and_node(text_area) };
     api_value(text_area).into_raw()
-}
-
-/// Sets the raw value of `text_area` to `value`, a raw reference that passes to the callee, for C++.
-///
-/// # Safety
-///
-/// The element must be live, the value must be a raw reference to a Utf16String, and the call must be made on the main
-/// thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_html_text_area_set_raw_value(text_area: &NodeCell, value: usize) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, text_area) = unsafe { main_thread_and_node(text_area) };
-    // SAFETY: Guaranteed by the caller.
-    let value = unsafe { ak::Utf16String::from_raw_owned(value) };
-    set_raw_value(&mut main_thread, text_area, value, CarriageReturns::Possible);
 }
 
 /// Commits the user edit of `text_area` that no change event has committed yet, if any, as it loses focus, for C++.

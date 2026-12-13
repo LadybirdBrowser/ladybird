@@ -381,9 +381,6 @@ void FormAssociatedTextControlElement::will_fire_user_edit_input_event(DOM::Node
 void FormAssociatedTextControlElement::did_fire_user_edit_input_event(DOM::Node* node)
 {
     auto& html_element = as<HTMLElement>(*node);
-    if (auto* text_area = as_if<HTMLTextAreaElement>(html_element))
-        text_area->update_placeholder_visibility();
-
     Editing::did_user_edit_text_control(html_element);
     html_element.fast_as<FormAssociatedTextControlElement>()->reveal_cursor_after_edit();
 }

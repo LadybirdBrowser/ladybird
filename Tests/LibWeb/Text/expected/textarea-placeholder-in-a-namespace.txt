@@ -1,0 +1,3 @@
+foreign only: ""
+plain set: "plain"
+foreign changed: "plain"

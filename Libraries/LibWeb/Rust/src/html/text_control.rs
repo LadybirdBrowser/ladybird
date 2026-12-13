@@ -190,6 +190,21 @@ pub(crate) fn text_node(text_control: &NodeRef) -> Option<NodeRef> {
     }
 }
 
+/// Points the text node of `text_control`, an input or textarea element, at `text_node`.
+pub(crate) fn set_text_node(text_control: NodeRef, text_node: Option<NodeRef>) {
+    assert!(is_text_control(&text_control));
+    // SAFETY: As for text_node() above. The field is a GC::Ptr, which takes no write barrier, and the element keeps the
+    //         node alive from here on, as it visits the field.
+    unsafe {
+        NonNull::from(text_control.cell())
+            .cast::<u8>()
+            .add(TEXT_CONTROL_TEXT_NODE_OFFSET)
+            .cast::<Cell<Option<NonNull<NodeCell>>>>()
+            .as_ref()
+            .set(text_node.map(|node| NonNull::from(node.cell())));
+    }
+}
+
 impl TextControlCore {
     #[inline(always)]
     pub(crate) fn has(&self, flag: u16) -> bool {
