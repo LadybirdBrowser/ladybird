@@ -1,0 +1,10 @@
+When an element is finalized, Ladybird clears it as the target of the
+effects of its animations, and forgets how it ran or throttled those
+effects for it, so that an animation record outliving the element
+never looks throttled without a target. Blink, WebKit, and Gecko don’t
+face that case: Each holds an effect’s target strongly (Blink’s
+KeyframeEffect::target_element_ is a Member<Element>, WebKit’s
+KeyframeEffect::m_target a RefPtr<Element>, and Gecko’s
+KeyframeEffect::mTarget an OwningAnimationTarget, whose mElement is a
+RefPtr<dom::Element>), so an effect that’s alive never loses its
+target to the element going away. Read from source, not run.
