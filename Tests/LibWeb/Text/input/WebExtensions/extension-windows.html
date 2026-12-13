@@ -5,14 +5,18 @@
     // the focus, from the reports of its windows, which this page sends as a UI would.
     promiseTest(async () => {
         const iframe = document.createElement("iframe");
-        const lines = await new Promise(resolve => {
+        const lines = await new Promise((resolve, reject) => {
             addEventListener("message", async event => {
                 if (Array.isArray(event.data)) {
                     resolve(event.data);
                     return;
                 }
                 const answer = await internals.reportWindowForTesting(JSON.stringify(event.data));
-                iframe.contentWindow.postMessage(JSON.parse(answer), "*");
+                try {
+                    iframe.contentWindow.postMessage(JSON.parse(answer), "*");
+                } catch {
+                    reject(new Error(answer));
+                }
             });
             iframe.src = "moz-extension://c0ffee00-0000-4000-8000-000000000001/war/windows-page.html";
             document.body.appendChild(iframe);

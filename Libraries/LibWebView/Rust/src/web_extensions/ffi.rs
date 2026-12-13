@@ -1848,7 +1848,8 @@ pub extern "C" fn web_extensions_window_model_create() -> *mut WindowModel {
     abort_on_panic(|| Box::into_raw(Box::new(WindowModel::new())))
 }
 
-/// Takes the UI's report of a window, see WindowModel::report(), and calls `on_event` with each event that it makes.
+/// Takes the UI's report of a window, see WindowModel::report(), calls `on_event` with each event that it makes, and
+/// tells whether the model took the report.
 ///
 /// # Safety
 /// The report must lend its views for the call, and `on_event` must be safe to call with `ctx`.
@@ -1860,14 +1861,14 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
     now: u64,
     ctx: *mut c_void,
     on_event: OnPlacementEvent,
-) {
+) -> bool {
     abort_on_panic(|| {
         let state = match report.state {
             0 => WindowState::Normal,
             1 => WindowState::Minimized,
             2 => WindowState::Maximized,
             3 => WindowState::Fullscreen,
-            _ => return,
+            _ => return false,
         };
         // NB: Of a report that is too long, the model keeps the tabs that come first, and sees that there were more.
         let view_count = report.view_count.min(window_model::MAX_TABS_PER_REPORT + 1);
@@ -1889,8 +1890,10 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
             current: usize::try_from(report.current).ok(),
             moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
         };
+        let accepted = model.accepts(&report);
         report_placement_events(ctx, on_event, &model.report(report, has_ui, now));
-    });
+        accepted
+    })
 }
 
 /// A view that extensions see as a tab opened, see WindowModel::tab_opened().
