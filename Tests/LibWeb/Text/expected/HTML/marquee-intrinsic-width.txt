@@ -1,0 +1,6 @@
+nested text has room: true
+nested: 72, vertical: 72
+float: 72, vertical: 72
+absolute: 72, vertical: 72
+inline-block: 72, vertical: 72
+table-cell: 72, vertical: 72

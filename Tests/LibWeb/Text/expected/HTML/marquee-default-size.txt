@@ -1,0 +1,4 @@
+horizontal width: 250
+vertical height: 200
+explicit size: 120x48
+nested width: 250 of 250
