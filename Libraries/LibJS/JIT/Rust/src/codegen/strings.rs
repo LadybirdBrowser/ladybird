@@ -153,7 +153,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(done);
     }
 
-    /// Jumps to `yes` if the characters of the string at `string` are readable,
+    /// Falls through or jumps to `yes` if the characters of the string at `string` are readable,
     /// because it is no deferred string other than an inline one and has
     /// storage, and to `no` otherwise (see `emit_load_string_code_unit()`).
     pub(super) fn emit_resolved_string_test(&mut self, string: Gpr, yes: Label, no: Label) {
@@ -175,11 +175,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm
             .load64(scratch, &Address::new(string, layout.primitive_string_storage as i32));
         self.masm.branch_test64(Condition::Zero, scratch, u64::MAX, no);
-        self.masm.jump(yes);
     }
 
     /// Jumps to `yes` if `value` is the function object of builtin `id`, like
-    /// `validate_builtin` checks it, and to `no` otherwise.
+    /// `validate_builtin` checks it. Other values branch to `no` or fall through.
     pub(super) fn emit_builtin_test(&mut self, node: NodeId, value: Gpr, id: u8, yes: Label, no: Label) {
         let (scratch, function) = (self.pinned.scratch, self.temp(node, 0));
         let layout = self.runtime.layout;
@@ -198,7 +197,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             .load8(scratch, &Address::new(function, layout.function_object_builtin as i32));
         self.masm
             .branch32_imm(Condition::Equal, scratch, i32::from(id) + 1, yes);
-        self.masm.jump(no);
     }
 
     /// `StringLength`: the length of a string.

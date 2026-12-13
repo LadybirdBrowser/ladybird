@@ -2851,41 +2851,45 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             BranchCondition::String => {
                 self.branch_on_tag(when(Condition::Equal), input, value::STRING_TAG, scratch, target);
             }
-            BranchCondition::Double
-            | BranchCondition::ResolvedString
-            | BranchCondition::Builtin(_)
-            | BranchCondition::PropertyIteratorCacheValid
-            | BranchCondition::BindingMutable { .. }
-            | BranchCondition::NextBindingOfShape { .. }
-            | BranchCondition::HoleFillableArray => {
-                // NB: These take several tests, which go to `yes` or `no`.
-                let other = self.masm.new_label();
-                let (yes, no) = if invert { (other, target) } else { (target, other) };
-                match condition {
-                    BranchCondition::Double => self.emit_double_test(input, yes, no),
-                    BranchCondition::ResolvedString => self.emit_resolved_string_test(input, yes, no),
-                    BranchCondition::Builtin(id) => self.emit_builtin_test(node, input, id, yes, no),
-                    BranchCondition::PropertyIteratorCacheValid => {
-                        let keys = self.input(node, 1);
-                        self.emit_property_iterator_cache_test(node, input, keys, yes, no);
-                    }
-                    BranchCondition::BindingMutable { index } => {
-                        let (index_register, temp) = (self.temp(node, 0), self.temp(node, 1));
-                        self.masm.move_imm32(index_register, index);
-                        self.branch_unless_binding_mutable(input, index_register, temp, no);
-                        self.masm.jump(yes);
-                    }
-                    BranchCondition::NextBindingOfShape { name, flags } => {
-                        self.emit_next_binding_of_shape_test(node, input, name, flags, no);
-                        self.masm.jump(yes);
-                    }
-                    BranchCondition::HoleFillableArray => {
-                        self.branch_unless_plain_array(input, self.temp(node, 0), no);
-                        self.masm.jump(yes);
-                    }
-                    _ => unreachable!(),
-                }
-                self.masm.bind(other);
+            // For multi-part conditions, branch directly to either successor on
+            // early exits. Let jump_to omit the final jump when its block is next.
+            BranchCondition::Double => {
+                self.emit_double_test(input, self.label(if_true));
+                self.jump_to(if_false);
+                return;
+            }
+            BranchCondition::Builtin(id) => {
+                self.emit_builtin_test(node, input, id, self.label(if_true), self.label(if_false));
+                self.jump_to(if_false);
+                return;
+            }
+            BranchCondition::ResolvedString => {
+                self.emit_resolved_string_test(input, self.label(if_true), self.label(if_false));
+                self.jump_to(if_true);
+                return;
+            }
+            BranchCondition::PropertyIteratorCacheValid => {
+                let keys = self.input(node, 1);
+                self.emit_property_iterator_cache_test(node, input, keys, self.label(if_true), self.label(if_false));
+                self.jump_to(if_true);
+                return;
+            }
+            BranchCondition::BindingMutable { index } => {
+                let (index_register, temp) = (self.temp(node, 0), self.temp(node, 1));
+                self.masm.move_imm32(index_register, index);
+                self.branch_unless_binding_mutable(input, index_register, temp, self.label(if_false));
+                self.jump_to(if_true);
+                return;
+            }
+            BranchCondition::NextBindingOfShape { name, flags } => {
+                self.emit_next_binding_of_shape_test(node, input, name, flags, self.label(if_false));
+                self.jump_to(if_true);
+                return;
+            }
+            BranchCondition::HoleFillableArray => {
+                self.branch_unless_plain_array(input, self.temp(node, 0), self.label(if_false));
+                self.jump_to(if_true);
+                return;
             }
         }
         if !invert {
