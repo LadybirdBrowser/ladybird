@@ -20,7 +20,6 @@
 #include <LibWeb/Fetch/Infrastructure/FetchRecord.h>
 #include <LibWeb/Forward.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
-#include <LibWeb/HTML/Scripting/ModuleMap.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWebCommon/HTML/Scripting/EnvironmentId.h>
 #include <LibWebCommon/HTML/Scripting/SerializedEnvironment.h>
@@ -96,9 +95,6 @@ public:
     virtual void finalize() override;
 
     EnvironmentSettingsObjectAddress address() const { return m_address; }
-
-    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-module-map
-    ModuleMap& module_map();
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#responsible-document
     virtual GC::Ptr<DOM::Document> responsible_document() = 0;
@@ -192,7 +188,6 @@ private:
     // NB: A cell from Bindings::create_a_new_javascript_realm(), which only the Rust bindings read.
     GC::Ref<GC::Cell> m_realm_execution_context;
     EnvironmentSettingsObjectAddress m_address;
-    GC::Ptr<ModuleMap> m_module_map;
 
     GC::Ptr<EventLoop> m_responsible_event_loop;
 
@@ -228,7 +223,6 @@ void prepare_to_run_script(EnvironmentSettingsObject&);
 void clean_up_after_running_script(EnvironmentSettingsObject const&);
 WEB_API void prepare_to_run_callback(EnvironmentSettingsObject&);
 WEB_API void clean_up_after_running_callback(EnvironmentSettingsObject const&);
-bool module_type_allowed(EnvironmentSettingsObject&, Utf16String const& module_type);
 
 WEB_API GC::Ptr<EnvironmentSettingsObject> environment_settings_object_at(EnvironmentSettingsObjectAddress);
 WEB_API GC::Ptr<EnvironmentSettingsObject> environment_settings_object_with_id(EnvironmentId const&);

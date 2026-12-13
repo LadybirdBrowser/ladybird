@@ -17,7 +17,6 @@ use libjs_rust::api::{
     Promise, Realm, Trace, Vm, WeakMap,
 };
 
-use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::Ref;
 use crate::bindings::intrinsics::Intrinsics;
@@ -31,6 +30,7 @@ use crate::gamepad::navigator_gamepad::NavigatorGamepadRef;
 use crate::html::environments::SpecifierResolution;
 use crate::html::import_map::ImportMap;
 use crate::html::mime_type::MimeType;
+use crate::html::module_map::ModuleMap;
 use crate::html::plugin::Plugin;
 use crate::paint_timing::paint_timing::DocumentPaintTimingStateRef;
 use crate::performance_timeline::performance_timeline::PerformanceTimelineRef;
@@ -157,9 +157,9 @@ pub(crate) struct RealmData {
     //       Window global objects have their module set data structures modified from the initial empty one.
     #[gc(untraced)]
     pub(crate) resolved_module_set: RefCell<Vec<SpecifierResolution>>,
-    /// The HTML::ModuleMap of the module scripts of the realm, if the realm is of a wrapper world other than the main
-    /// one and script of it imported a module, see crate::html::module_loading.
-    pub(crate) module_map: GcRefCell<Option<CppCell>>,
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-settings-object-module-map
+    // NB: The realm that a Window has in a wrapper world other than the main one has a module map of its own.
+    pub(crate) module_map: GcRefCell<ModuleMap>,
     /// The paths that the move() and remove() calls of FileSystemHandle objects that have yet to run hold.
     #[gc(untraced)]
     pub(crate) file_system_held_paths: HeldPaths,

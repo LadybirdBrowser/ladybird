@@ -6,7 +6,7 @@
 
 #pragma once
 
-#include <AK/OwnPtr.h>
+#include <AK/Optional.h>
 #include <AK/Utf16String.h>
 #include <LibGC/Cell.h>
 #include <LibURL/URL.h>
@@ -35,7 +35,8 @@ public:
 
     EnvironmentSettingsObject& settings_object();
 
-    ScriptFetchOptions const& fetch_options() const;
+    // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
+    ScriptFetchOptions fetch_options() const;
     void set_fetch_options(ScriptFetchOptions);
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow
@@ -43,14 +44,13 @@ public:
     void reject_promise_with_error_to_rethrow(WebIDL::Promise const&) const;
     [[nodiscard]] Utf16String error_to_rethrow_description() const;
 
-    // NB: The script's record, parse error and error to rethrow, which the Rust bindings create, keep and trace, in
-    //     Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs. Only they read or set it.
+    // NB: The script's record, parse error, error to rethrow and fetch options, which the Rust bindings create, keep and
+    //     trace, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs. Only they read or set it.
     GC::Ptr<GC::Cell> javascript_state() const { return m_javascript_state; }
     void set_javascript_state(GC::Cell& javascript_state) { m_javascript_state = javascript_state; }
 
 protected:
-    Script(Optional<URL::URL> base_url, ByteString filename, EnvironmentSettingsObject&);
-    Script(Optional<URL::URL> base_url, ByteString filename, Utf16String display_filename, EnvironmentSettingsObject&);
+    Script(Optional<URL::URL> base_url, Utf16String filename, EnvironmentSettingsObject&);
 
     virtual void visit_edges(Visitor&) override;
 
@@ -67,9 +67,6 @@ private:
     GC::Ref<EnvironmentSettingsObject> m_settings;
 
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
-    // NB: This is null while the script has the default script fetch options.
-    OwnPtr<ScriptFetchOptions> m_fetch_options;
-
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-record
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-parse-error
     // https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-error-to-rethrow

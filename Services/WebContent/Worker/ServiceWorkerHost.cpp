@@ -293,8 +293,7 @@ void ServiceWorkerHost::run_module_service_worker(GC::Ref<Web::Page> page, GC::R
         host->run_service_worker(page, *script, response);
     });
     Web::HTML::FetchClient fetch_client { GC::Ref<Web::HTML::EnvironmentSettingsObject> { *m_settings_object } };
-    if (Web::HTML::fetch_module_worker_script_graph(m_request.worker.script_url, fetch_client, Web::Fetch::Infrastructure::Request::Destination::ServiceWorker, *m_settings_object, perform_the_fetch_hook, on_complete).is_error())
-        as<PageHost>(page->client()).did_run_service_worker(Web::ServiceWorker::RunServiceWorkerResult::Failure, {});
+    Web::HTML::fetch_module_worker_script_graph(m_request.worker.script_url, fetch_client, Web::Fetch::Infrastructure::Request::Destination::ServiceWorker, *m_settings_object, perform_the_fetch_hook, on_complete);
 }
 
 // https://w3c.github.io/ServiceWorker/#run-service-worker-algorithm

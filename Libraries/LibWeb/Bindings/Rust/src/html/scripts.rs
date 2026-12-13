@@ -1,4 +1,6 @@
 /*
+ * Copyright (c) 2021-2023, Andreas Kling <andreas@ladybird.org>
+ * Copyright (c) 2022, networkException <networkexception@serenityos.org>
  * Copyright (c) 2026-present, the Ladybird developers.
  *
  * SPDX-License-Identifier: BSD-2-Clause
@@ -7,25 +9,23 @@
 //! The JavaScript side of HTML's scripts, https://html.spec.whatwg.org/multipage/webappapis.html#concept-script.
 //!
 //! LibWeb's C++ HTML::Script, and its HTML::ClassicScript and HTML::ModuleScript subclasses, keep what C++ uses as
-//! typed data: the settings object, the base URL, the filename, the fetch options and the muted errors. Everything a
-//! script holds of JavaScript lives here instead, in a ScriptJavaScriptState cell that Rust allocates, reads and
-//! traces, and that the C++ script only holds as an opaque cell: the script's record, its parse error and the
-//! position of that error, and its error to rethrow.
+//! typed data: the settings object, the base URL, the filename and the muted errors. Everything else that a script has
+//! lives here, in a ScriptJavaScriptState cell that Rust allocates, reads and traces, and that the C++ script only
+//! holds as an opaque cell: the script's record, its parse error and the position of that error, its error to rethrow
+//! and its fetch options.
 //!
-//! The steps of creating a script that touch JavaScript run here too: parsing classic scripts and JavaScript modules,
-//! or turning programs that C++ parsed or compiled off the main thread into records, creating the SyntaxError of a
-//! parse error, and creating the synthetic modules of JSON, CSS and text module scripts and the records of WebAssembly
-//! module scripts. C++ creates a module script, then hands it over to the steps here, which give it its state. Running
-//! scripts (running_scripts.rs), loading their imports (module_loading.rs) and reporting their errors
+//! The steps of creating a script run here too. C++ only allocates the script. Running scripts (running_scripts.rs),
+//! fetching them (fetching.rs), loading their imports (module_loading.rs) and reporting their errors
 //! (exception_reporting.rs) read the state directly, and C++ callers that need a script's error to rethrow ask for a
 //! typed operation, such as rejecting a promise with it.
 //!
-//! Fetched scripts are compiled by a ScriptCompilation (script_compilation.rs), which C++ hands over to the steps here.
+//! Fetched scripts are compiled by a ScriptCompilation (script_compilation.rs), which the steps here take the program
+//! from.
 //!
 //! The source code of a script's record is registered with the script registry of its responsible document
 //! (script_registry.rs), which DevTools reads it from.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -41,12 +41,12 @@ use crate::bindings::conversions::ToJs;
 use crate::bindings::cpp_cell::{CppCell, LentCppCell, cpp_class};
 use crate::bindings::environment_settings_object::CppEnvironmentSettingsObject;
 use crate::bindings::interface::{Ref, cell_from_abi, with_temporary_execution_context};
-use crate::bindings::lent_string::LentUtf16String;
 use crate::bindings::promise::{promise_from_abi, reject_promise};
 use crate::bindings::world::with_call_context;
 use crate::css::css_style_sheet::CSSStyleSheet;
 use crate::html::environments::is_scripting_disabled;
-use crate::html::script_compilation::{ScriptCompilation, take_compilation_from_abi};
+use crate::html::script_compilation::ScriptCompilation;
+use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::script_registry::{ScriptSources, register_javascript_source as register_javascript_source_with};
 
 unsafe extern "C" {
@@ -57,6 +57,14 @@ unsafe extern "C" {
         base_url: *const RustUrl,
         filename: usize,
         muted_errors: bool,
+    ) -> *mut c_void;
+
+    /// A new HTML::ModuleScript with the settings object, the base URL, or null, and the filename, which the caller
+    /// lends.
+    fn web_html_allocate_a_module_script(
+        settings_object: *mut c_void,
+        base_url: *const RustUrl,
+        filename: usize,
     ) -> *mut c_void;
 
     /// The ScriptJavaScriptState cell that the HTML::Script holds, or null if it has none yet.
@@ -104,6 +112,10 @@ pub(crate) struct ScriptJavaScriptState {
     /// that of the script, if any. Its record is in that realm, and it reports its errors to the global object of that
     /// realm.
     world_realm: Cell<Option<Gc<Realm>>>,
+
+    /// https://html.spec.whatwg.org/multipage/webappapis.html#concept-script-script-fetch-options
+    #[gc(untraced)]
+    fetch_options: RefCell<ScriptFetchOptions>,
 }
 
 static SCRIPT_JAVASCRIPT_STATE_CLASS: EmbedderClass<ScriptJavaScriptState> =
@@ -157,6 +169,10 @@ impl ScriptJavaScriptState {
         self.world_realm().unwrap_or_else(|| settings.realm())
     }
 
+    pub(crate) fn fetch_options(&self) -> ScriptFetchOptions {
+        self.fetch_options.borrow().clone()
+    }
+
     fn set_parse_error(&self, error: Value, position: Option<(u32, u32)>) {
         self.parse_error.set(error);
         self.parse_error_position.set(position);
@@ -174,13 +190,19 @@ pub(crate) fn javascript_state_of(script: NonNull<c_void>) -> Gc<EmbedderCell<Sc
 
 /// Gives the new HTML::Script its JavaScript state, with its record, parse error and error to rethrow set to null. The
 /// steps that set them later read the state from the script again, which keeps it alive.
-fn create_javascript_state(vm: &Vm, script: NonNull<c_void>) {
+fn create_javascript_state(
+    vm: &Vm,
+    script: &CppCell,
+    fetch_options: ScriptFetchOptions,
+    world_realm: Option<Gc<Realm>>,
+) {
     let state = SCRIPT_JAVASCRIPT_STATE_CLASS.allocate(vm, |_| ScriptJavaScriptState {
         record: Cell::new(ScriptOrModule::Empty),
         parse_error: Cell::new(Value::NULL),
         parse_error_position: Cell::new(None),
         error_to_rethrow: Cell::new(Value::NULL),
-        world_realm: Cell::new(None),
+        world_realm: Cell::new(world_realm),
+        fetch_options: RefCell::new(fetch_options),
     });
     // NB: From now on the script keeps the state alive, and its creator keeps the script alive.
     // SAFETY: The script is live, and so is the state.
@@ -250,67 +272,115 @@ fn register_javascript_source(
     }
 }
 
-/// What a C++ caller passes about the HTML::Script that it creates and hands over to the steps here.
+/// A script that the steps here create.
 struct NewScript {
-    script: NonNull<c_void>,
+    script: CppCell,
     settings: CppEnvironmentSettingsObject,
-    display_filename: Utf16String,
+    filename: Utf16String,
 }
 
 impl NewScript {
-    /// # Safety
-    ///
-    /// The script and its settings object must be live.
-    unsafe fn new(
-        script: NonNull<c_void>,
-        settings_object: NonNull<c_void>,
-        display_filename: LentUtf16String,
+    /// Steps 3 to 8 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+    fn classic(
+        vm: &Vm,
+        filename: Utf16String,
+        settings: &CppEnvironmentSettingsObject,
+        base_url: &Url,
+        options: ScriptFetchOptions,
+        muted_errors: bool,
+        world_realm: Option<Gc<Realm>>,
     ) -> Self {
+        // 3. Let script be a new classic script that this algorithm will subsequently initialize.
+        // 4. Set script's settings object to settings.
+        // 5. Set script's base URL to baseURL.
+        // 7. Set script's muted errors to mutedErrors.
+        // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
+        let script = unsafe {
+            CppCell::from_raw(web_html_allocate_a_classic_script(
+                settings.as_ptr(),
+                &RustUrl::from_url(base_url),
+                filename.raw_identity(),
+                muted_errors,
+            ))
+        };
+
+        // 6. Set script's fetch options to options.
+        // 8. Set script's parse error and error to rethrow to null.
+        create_javascript_state(vm, &script, options, world_realm);
+
         Self {
             script,
-            // SAFETY: The caller passes the live settings object of the script.
-            settings: unsafe { CppEnvironmentSettingsObject::from_raw(settings_object.as_ptr()) },
-            display_filename: display_filename.to_utf16_string(),
+            settings: settings.clone(),
+            filename,
         }
     }
 
-    fn filename(&self) -> String {
-        Utf16View::of_string(&self.display_filename).to_utf8()
+    /// A new module script with the settings object, the base URL and the fetch options, whose parse error and error to
+    /// rethrow are null.
+    fn module(
+        vm: &Vm,
+        filename: Utf16String,
+        settings: &CppEnvironmentSettingsObject,
+        base_url: Option<&Url>,
+        options: ScriptFetchOptions,
+        world_realm: Option<Gc<Realm>>,
+    ) -> Self {
+        let base_url = base_url.map(RustUrl::from_url);
+        // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
+        let script = unsafe {
+            CppCell::from_raw(web_html_allocate_a_module_script(
+                settings.as_ptr(),
+                base_url.as_ref().map_or(core::ptr::null(), core::ptr::from_ref),
+                filename.raw_identity(),
+            ))
+        };
+        create_javascript_state(vm, &script, options, world_realm);
+        Self {
+            script,
+            settings: settings.clone(),
+            filename,
+        }
+    }
+
+    fn state(&self) -> Gc<EmbedderCell<ScriptJavaScriptState>> {
+        javascript_state_of(self.script.non_null())
+    }
+
+    fn filename_as_utf8(&self) -> String {
+        Utf16View::of_string(&self.filename).to_utf8()
     }
 
     /// The realm of the script, which its record and the errors of its creation are of, see
     /// ScriptJavaScriptState::realm().
     fn realm(&self) -> Gc<Realm> {
-        javascript_state_of(self.script).realm(&self.settings)
+        self.state().realm(&self.settings)
     }
 }
 
-/// Steps 10 to 13 of creating a classic script, given the result of ParseScript or of turning a program into a
+/// Steps 11 to 13 of creating a classic script, given the result of ParseScript or of turning a program into a
 /// Script Record: sets the script's record, or its parse error and error to rethrow.
 fn set_classic_script_record(
     vm: &Vm,
-    new_script: &NewScript,
-    realm: Gc<Realm>,
+    new_script: NewScript,
     result: Result<Gc<Script>, Vec<ParserError>>,
     is_inline_source: bool,
     source_line_number: usize,
-) {
-    let state = || javascript_state_of(new_script.script);
+) -> CppCell {
     match result {
         // 11. If result is a list of errors:
         Err(parser_errors) => {
             // 1. Set script's parse error and its error to rethrow to result[0].
-            let (parse_error, position) = syntax_error_for(vm, realm, &parser_errors);
-            state().set_parse_error(parse_error, position);
-            state().set_error_to_rethrow(parse_error);
+            let (parse_error, position) = syntax_error_for(vm, new_script.realm(), &parser_errors);
+            new_script.state().set_parse_error(parse_error, position);
+            new_script.state().set_error_to_rethrow(parse_error);
 
             // 2. Return script.
         }
         // 12. Set script's record to result.
         Ok(record) => {
-            state().record.set(ScriptOrModule::Script(record));
+            new_script.state().record.set(ScriptOrModule::Script(record));
             register_javascript_source(
-                new_script.script,
+                new_script.script.non_null(),
                 record.source_code(),
                 false,
                 is_inline_source,
@@ -320,6 +390,7 @@ fn set_classic_script_record(
     }
 
     // 13. Return script.
+    new_script.script
 }
 
 /// A script of a `world_realm`, the realm of a wrapper world other than the main one whose settings object is the given
@@ -332,8 +403,9 @@ pub(crate) fn create_a_classic_script(
     mut source: Utf16String,
     settings: &CppEnvironmentSettingsObject,
     mut base_url: Url,
-    source_line_number: usize,
+    options: ScriptFetchOptions,
     muted_errors: bool,
+    source_line_number: usize,
     is_inline_source: bool,
     world_realm: Option<Gc<Realm>>,
 ) -> CppCell {
@@ -349,53 +421,55 @@ pub(crate) fn create_a_classic_script(
         source = Utf16String::default();
     }
 
-    // 3. Let script be a new classic script that this algorithm will subsequently initialize.
-    // 4. Set script's settings object to settings.
-    // 5. Set script's base URL to baseURL.
-    // 7. Set script's muted errors to mutedErrors.
-    // SAFETY: The settings object is live, and the other arguments outlive the call, which returns a live script.
-    let script = unsafe {
-        CppCell::from_raw(web_html_allocate_a_classic_script(
-            settings.as_ptr(),
-            &RustUrl::from_url(&base_url),
-            filename.raw_identity(),
-            muted_errors,
-        ))
-    };
-
-    // 6. Set script's fetch options to options.
-    // NB: Callers set the script's fetch options once it has been created.
-
-    // 8. Set script's parse error and error to rethrow to null.
-    create_javascript_state(vm, script.non_null());
-    javascript_state_of(script.non_null()).world_realm.set(world_realm);
+    // NB: This runs steps 3 to 8.
+    let new_script = NewScript::classic(vm, filename, settings, &base_url, options, muted_errors, world_realm);
 
     // FIXME: 9. Record classic script creation time given script and sourceURLForWindowScripts.
 
-    let new_script = NewScript {
-        script: script.non_null(),
-        settings: settings.clone(),
-        display_filename: filename,
-    };
-
     // 10. Let result be ParseScript(source, settings's realm, script).
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
-    let realm = new_script.realm();
     let result = Script::parse_with_host_defined(
         vm,
         &source,
-        realm,
-        &new_script.filename(),
-        new_script.display_filename.clone(),
-        host_defined_slot(script.non_null()),
+        new_script.realm(),
+        &new_script.filename_as_utf8(),
+        new_script.filename.clone(),
+        host_defined_slot(new_script.script.non_null()),
         source_line_number,
     );
 
-    set_classic_script_record(vm, &new_script, realm, result, is_inline_source, source_line_number);
-    script
+    // NB: This runs steps 11 to 13.
+    set_classic_script_record(vm, new_script, result, is_inline_source, source_line_number)
 }
 
-/// Creates a classic script, for C++, which gives up the filename and the source.
+/// Creates a classic script from the program of a finished compilation of its source instead of ParseScript.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
+pub(crate) fn create_a_classic_script_from_compilation(
+    vm: &Vm,
+    filename: Utf16String,
+    compilation: ScriptCompilation,
+    settings: &CppEnvironmentSettingsObject,
+    mut base_url: Url,
+    options: ScriptFetchOptions,
+    muted_errors: bool,
+) -> CppCell {
+    if muted_errors {
+        base_url = about_blank();
+    }
+
+    let new_script = NewScript::classic(vm, filename, settings, &base_url, options, muted_errors, None);
+    let (program, source_code) = compilation.into_program();
+    let result = program.create_script(
+        vm,
+        new_script.realm(),
+        source_code,
+        &new_script.filename_as_utf8(),
+        host_defined_slot(new_script.script.non_null()),
+    );
+    set_classic_script_record(vm, new_script, result, false, 1)
+}
+
+/// Creates a classic script with the default script fetch options, for C++, which gives up the filename and the source.
 /// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-classic-script
 ///
 /// # Safety
@@ -420,57 +494,24 @@ pub unsafe extern "C" fn web_html_create_a_classic_script(
         source,
         &CppEnvironmentSettingsObject::from_lent(settings_object),
         base_url,
-        source_line_number,
+        ScriptFetchOptions::default(),
         muted_errors,
+        source_line_number,
         is_inline_source,
         world_realm,
     )
     .as_ptr()
 }
 
-/// Steps 10 to 13 of creating a classic script, for C++, as create_a_classic_script() runs them, but with the program
-/// of a finished compilation of the source instead of ParseScript. Gives up the compilation.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, and the compilation a live, finished compilation of a classic
-/// script that the caller gives up.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_classic_script_record_from_compilation(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    compilation: *mut ScriptCompilation,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object, and gives up the compilation.
-    let (new_script, (program, source_code)) = unsafe {
-        (
-            NewScript::new(script, settings_object, display_filename),
-            take_compilation_from_abi(compilation).into_program(),
-        )
-    };
-    create_javascript_state(vm, script);
-    let result = program.create_script(
-        vm,
-        new_script.realm(),
-        source_code,
-        &new_script.filename(),
-        host_defined_slot(script),
-    );
-    set_classic_script_record(vm, &new_script, new_script.realm(), result, false, 1);
-}
-
-/// Steps 7 to 10 of creating a JavaScript module script, given the result of ParseModule or of turning a program into
+/// Steps 8 to 10 of creating a JavaScript module script, given the result of ParseModule or of turning a program into
 /// a Source Text Module Record: sets the script's record, or its parse error.
 fn set_javascript_module_script_record(
     vm: &Vm,
-    new_script: &NewScript,
+    new_script: NewScript,
     result: Result<Gc<SourceTextModule>, Vec<ParserError>>,
     is_inline_source: bool,
     source_line_number: usize,
-) {
-    let state = || javascript_state_of(new_script.script);
+) -> CppCell {
     match result {
         // 8. If result is a list of errors, then:
         Err(parser_errors) => {
@@ -478,7 +519,7 @@ fn set_javascript_module_script_record(
 
             // 1. Set script's parse error to result[0].
             let (parse_error, position) = syntax_error_for(vm, new_script.realm(), &parser_errors);
-            state().set_parse_error(parse_error, position);
+            new_script.state().set_parse_error(parse_error, position);
 
             // 2. Return script.
         }
@@ -502,14 +543,19 @@ fn set_javascript_module_script_record(
             message.extend_from_slice(&key.to_utf16());
             message.extend("'".encode_utf16());
             let error = ErrorKind::SyntaxError.create(vm, new_script.realm(), Utf16String::from_utf16(&message));
-            state().set_parse_error(Value::from_object(error.upcast::<Object>()), None);
+            new_script
+                .state()
+                .set_parse_error(Value::from_object(error.upcast::<Object>()), None);
         }
         // 9. Set script's record to result.
         Ok(record) => {
-            state().record.set(ScriptOrModule::Module(record.upcast::<Module>()));
+            new_script
+                .state()
+                .record
+                .set(ScriptOrModule::Module(record.upcast::<Module>()));
             if let Some(source_code) = record.top_level_source_code() {
                 register_javascript_source(
-                    new_script.script,
+                    new_script.script.non_null(),
                     &source_code,
                     true,
                     is_inline_source,
@@ -520,114 +566,85 @@ fn set_javascript_module_script_record(
     }
 
     // 10. Return script.
+    new_script.script
 }
 
-/// Steps 7 to 10 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-javascript-module-script, for
-/// C++, which runs the steps before them for the new HTML::ModuleScript, and which gives up the source.
-///
-/// # Safety
-///
-/// The script and its settings object must be live.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_javascript_module_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    source: Utf16String,
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-javascript-module-script
+#[expect(clippy::too_many_arguments, reason = "the algorithm has these arguments")]
+pub(crate) fn create_a_javascript_module_script(
+    vm: &Vm,
+    filename: Utf16String,
+    mut source: Utf16String,
+    settings: &CppEnvironmentSettingsObject,
+    base_url: &Url,
+    options: ScriptFetchOptions,
     source_line_number: usize,
     is_inline_source: bool,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object.
-    let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
-    create_javascript_state(vm, script);
+) -> CppCell {
+    // 1. If scripting is disabled for settings, then set source to the empty string.
+    if is_scripting_disabled(settings) {
+        source = Utf16String::default();
+    }
+
+    // 2. Let script be a new module script that this algorithm will subsequently initialize.
+    // 3. Set script's settings object to settings.
+    // 4. Set script's base URL to baseURL.
+    // 5. Set script's fetch options to options.
+    // 6. Set script's parse error and error to rethrow to null.
+    let new_script = NewScript::module(vm, filename, settings, Some(base_url), options, None);
 
     // 7. Let result be ParseModule(source, realm, script).
-    let source_code = SourceCode::create(new_script.display_filename.clone(), source);
+    let source_code = SourceCode::create(new_script.filename.clone(), source);
     let result = SourceTextModule::parse_with_host_defined(
         vm,
         source_code,
         new_script.realm(),
-        &new_script.filename(),
-        host_defined_slot(script),
+        &new_script.filename_as_utf8(),
+        host_defined_slot(new_script.script.non_null()),
         source_line_number,
     );
 
-    set_javascript_module_script_record(vm, &new_script, result, is_inline_source, source_line_number);
+    // NB: This runs steps 8 to 10.
+    set_javascript_module_script_record(vm, new_script, result, is_inline_source, source_line_number)
 }
 
-/// Notes `world_realm` as the realm of the script, a module script, and returns it, or the realm of its settings
-/// object if `world_realm` is null.
-///
-/// # Safety
-///
-/// `world_realm` must be null or a live realm of LibWeb.
-unsafe fn realm_of_new_module_script(new_script: &NewScript, world_realm: *mut c_void) -> Gc<Realm> {
-    // SAFETY: The caller passes null or a live realm.
-    let world_realm = unsafe { realm_from_abi(world_realm) };
-    javascript_state_of(new_script.script).world_realm.set(world_realm);
-    new_script.realm()
-}
-
-/// Steps 7 to 10 of creating a JavaScript module script, for C++, as web_html_create_javascript_module_script_record()
-/// runs them, but with the program of a finished compilation of the source instead of ParseModule. Gives up the
-/// compilation. A script of `world_realm`, a realm of a wrapper world other than the main one whose settings object is
-/// that of the script, if not null, is of that realm instead of the realm of its settings object, as the scripts of
-/// the other module script functions here are.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, the compilation a live, finished compilation of a module that the
-/// caller gives up, and `world_realm` null or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_javascript_module_script_record_from_compilation(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    compilation: *mut ScriptCompilation,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object, and gives up the compilation.
-    let (new_script, (program, source_code)) = unsafe {
-        (
-            NewScript::new(script, settings_object, display_filename),
-            take_compilation_from_abi(compilation).into_program(),
-        )
-    };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
+/// Creates a JavaScript module script from the program of a finished compilation of its source instead of ParseModule.
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-javascript-module-script
+pub(crate) fn create_a_javascript_module_script_from_compilation(
+    vm: &Vm,
+    filename: Utf16String,
+    compilation: ScriptCompilation,
+    settings: &CppEnvironmentSettingsObject,
+    base_url: &Url,
+    options: ScriptFetchOptions,
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    let new_script = NewScript::module(vm, filename, settings, Some(base_url), options, world_realm);
+    let (program, source_code) = compilation.into_program();
     let result = program.create_module(
         vm,
-        realm,
+        new_script.realm(),
         source_code,
-        &new_script.filename(),
-        host_defined_slot(script),
+        &new_script.filename_as_utf8(),
+        host_defined_slot(new_script.script.non_null()),
     );
-    set_javascript_module_script_record(vm, &new_script, result, false, 1);
+    set_javascript_module_script_record(vm, new_script, result, false, 1)
 }
 
-/// Steps 5 to 8 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-css-module-script, for C++,
-/// which runs the steps before them for the new HTML::ModuleScript, and which lends the source.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_css_module_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    source: LentUtf16String,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object.
-    let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-css-module-script
+pub(crate) fn create_a_css_module_script(
+    vm: &Vm,
+    filename: Utf16String,
+    source: &Utf16String,
+    settings: &CppEnvironmentSettingsObject,
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    // 1. Let script be a new module script that this algorithm will subsequently initialize.
+    // 2. Set script's settings object to settings.
+    // 3. Set script's base URL and fetch options to null.
+    // 4. Set script's parse error and error to rethrow to null.
+    let new_script = NewScript::module(vm, filename, settings, None, ScriptFetchOptions::default(), world_realm);
+    let realm = new_script.realm();
 
     // 5. Let sheet be the result of running the steps to create a constructed CSSStyleSheet with an empty dictionary
     //    as the argument.
@@ -635,10 +652,9 @@ pub unsafe extern "C" fn web_html_create_css_module_script_record(
     //    If this throws an exception, catch it, and set script's parse error to that exception, and return script.
     // SAFETY: The settings object is live, and C++ returns a live CSSStyleSheet, which nothing collects before it is
     //         wrapped below.
-    let source = source.to_utf16_string();
     let sheet: Ref<CSSStyleSheet> = unsafe {
         cell_from_abi(web_html_create_css_module_script_style_sheet(
-            new_script.settings.as_ptr(),
+            settings.as_ptr(),
             source.raw_identity(),
         ))
     };
@@ -649,113 +665,110 @@ pub unsafe extern "C" fn web_html_create_css_module_script_record(
         vm,
         realm,
         sheet,
-        new_script.filename(),
+        new_script.filename_as_utf8(),
     );
-    javascript_state_of(script)
+    new_script
+        .state()
         .record
         .set(ScriptOrModule::Module(record.upcast::<Module>()));
 
     // 8. Return script.
+    new_script.script
 }
 
-/// Steps 5 to 7 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-json-module-script, for C++,
-/// which runs the steps before them for the new HTML::ModuleScript, and which lends the source.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_json_module_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    source: LentUtf16String,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object.
-    let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
-    let source = source.to_utf16_string();
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-json-module-script
+pub(crate) fn create_a_json_module_script(
+    vm: &Vm,
+    filename: Utf16String,
+    source: &Utf16String,
+    settings: &CppEnvironmentSettingsObject,
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    // 1. Let script be a new module script that this algorithm will subsequently initialize.
+    // 2. Set script's settings object to settings.
+    // 3. Set script's base URL and fetch options to null.
+    //    FIXME: Set options.
+    // 4. Set script's parse error and error to rethrow to null.
+    let new_script = NewScript::module(vm, filename, settings, None, ScriptFetchOptions::default(), world_realm);
+    let realm = new_script.realm();
 
     // 5. Let result be ParseJSONModule(source).
     //    If this throws an exception, catch it, and set script's parse error to that exception, and return script.
     let result = with_temporary_execution_context(realm, || {
-        parse_json_module(vm, realm, Utf16View::of_string(&source), new_script.filename())
+        parse_json_module(vm, realm, Utf16View::of_string(source), new_script.filename_as_utf8())
     });
-    let state = javascript_state_of(script);
     match result {
-        Err(exception) => state.set_parse_error(exception.value(), None),
+        Err(exception) => new_script.state().set_parse_error(exception.value(), None),
 
         // 6. Set script's record to result.
-        Ok(record) => state.record.set(ScriptOrModule::Module(record.upcast::<Module>())),
+        Ok(record) => new_script
+            .state()
+            .record
+            .set(ScriptOrModule::Module(record.upcast::<Module>())),
     }
 
     // 7. Return script.
+    new_script.script
 }
 
-/// Steps 5 to 7 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-text-module-script, for C++,
-/// which runs the steps before them for the new HTML::ModuleScript, and which lends the text.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, and `world_realm` null or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_text_module_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    text: LentUtf16String,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object.
-    let new_script = unsafe { NewScript::new(script, settings_object, display_filename) };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
-    let text = text.to_utf16_string();
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-text-module-script
+pub(crate) fn create_a_text_module_script(
+    vm: &Vm,
+    filename: Utf16String,
+    text: &Utf16String,
+    settings: &CppEnvironmentSettingsObject,
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    // 1. Let script be a new module script that this algorithm will subsequently initialize.
+    // 2. Set script's settings object to settings.
+    // 3. Set script's base URL and fetch options to null.
+    // 4. Set script's parse error and error to rethrow to null.
+    let new_script = NewScript::module(vm, filename, settings, None, ScriptFetchOptions::default(), world_realm);
 
     // 5. Let result be CreateTextModule(text).
-    let result = create_text_module(vm, realm, Utf16View::of_string(&text), new_script.filename());
+    let result = create_text_module(
+        vm,
+        new_script.realm(),
+        Utf16View::of_string(text),
+        new_script.filename_as_utf8(),
+    );
 
     // 6. Set script's record to result.
-    javascript_state_of(script)
+    new_script
+        .state()
         .record
         .set(ScriptOrModule::Module(result.upcast::<Module>()));
 
     // 7. Return script.
+    new_script.script
 }
 
-/// Steps 7 to 10 of https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-webassembly-module-script, for
-/// C++, which runs the steps before them for the new HTML::ModuleScript, and which lends the body bytes.
-///
-/// # Safety
-///
-/// The script and its settings object must be live, `body_bytes` readable for `length` bytes, and `world_realm` null
-/// or a live realm of LibWeb.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_create_webassembly_module_script_record(
-    script: NonNull<c_void>,
-    settings_object: NonNull<c_void>,
-    display_filename: LentUtf16String,
-    body_bytes: *const u8,
-    length: usize,
-    world_realm: *mut c_void,
-) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: The caller passes a live script and its live settings object, and readable body bytes.
-    let (new_script, body_bytes) = unsafe {
-        (
-            NewScript::new(script, settings_object, display_filename),
-            ak::slice_from_raw_parts(body_bytes, length),
-        )
-    };
-    create_javascript_state(vm, script);
-    // SAFETY: The caller passes null or a live realm.
-    let realm = unsafe { realm_of_new_module_script(&new_script, world_realm) };
+/// https://html.spec.whatwg.org/multipage/webappapis.html#creating-a-webassembly-module-script
+pub(crate) fn create_a_webassembly_module_script(
+    vm: &Vm,
+    filename: Utf16String,
+    mut body_bytes: &[u8],
+    settings: &CppEnvironmentSettingsObject,
+    base_url: &Url,
+    options: ScriptFetchOptions,
+    world_realm: Option<Gc<Realm>>,
+) -> CppCell {
+    // 1. If scripting is disabled for settings, then set bodyBytes to the byte sequence
+    //    0x00 0x61 0x73 0x6D 0x01 0x00 0x00 0x00.
+    // NOTE: This byte sequence corresponds to an empty WebAssembly module with only the magic bytes and version number
+    //       provided.
+    // NB: A module script of a wrapper world other than the main one bypasses disabled scripting.
+    if is_scripting_disabled(settings) && world_realm.is_none() {
+        body_bytes = b"\x00\x61\x73\x6D\x01\x00\x00\x00";
+    }
+
+    // 2. Let script be a new module script that this algorithm will subsequently initialize.
+    // 3. Set script's settings object to settings.
+    // 4. Set script's base URL to baseURL.
+    // 5. Set script's fetch options to options.
+    // 6. Set script's parse error and error to rethrow to null.
+    let new_script = NewScript::module(vm, filename, settings, Some(base_url), options, world_realm);
+    let realm = new_script.realm();
 
     // 7. Let result be the result of parsing a web assembly module given bodyBytes, realm, and script.
     // NOTE: Passing script as the last parameter here ensures result.[[HostDefined]] will be script.
@@ -764,25 +777,40 @@ pub unsafe extern "C" fn web_html_create_webassembly_module_script_record(
             vm,
             realm,
             body_bytes,
-            new_script.filename(),
-            host_defined_slot(script),
+            new_script.filename_as_utf8(),
+            host_defined_slot(new_script.script.non_null()),
         )
     });
 
-    let state = javascript_state_of(script);
     match result {
         // 8. If the previous step threw an error error, then:
         Err(error) => {
             // 1. Set script's parse error to error.
-            state.set_parse_error(error.value(), None);
+            new_script.state().set_parse_error(error.value(), None);
 
             // 2. Return script.
         }
         // 9. Set script's record to result.
-        Ok(record) => state.record.set(ScriptOrModule::Module(record.upcast::<Module>())),
+        Ok(record) => new_script
+            .state()
+            .record
+            .set(ScriptOrModule::Module(record.upcast::<Module>())),
     }
 
     // 10. Return script.
+    new_script.script
+}
+
+/// The fetch options of the live HTML::Script.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_script_fetch_options(script: NonNull<c_void>) -> ScriptFetchOptions {
+    javascript_state_of(script).fetch_options()
+}
+
+/// Sets the fetch options of the live HTML::Script.
+#[unsafe(no_mangle)]
+pub extern "C" fn web_html_script_set_fetch_options(script: NonNull<c_void>, options: ScriptFetchOptions) {
+    *javascript_state_of(script).fetch_options.borrow_mut() = options;
 }
 
 /// Whether the live HTML::Script's error to rethrow is not null.

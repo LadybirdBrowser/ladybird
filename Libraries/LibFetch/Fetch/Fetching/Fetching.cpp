@@ -33,7 +33,6 @@
 #include <LibFetch/Fetch/Infrastructure/FetchParams.h>
 #include <LibFetch/Fetch/Infrastructure/FetchTimingInfo.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/CORS.h>
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Responses.h>
 #include <LibFetch/Fetch/Infrastructure/MimeTypeBlocking.h>
@@ -56,6 +55,7 @@
 #include <LibTextCodec/Encoder.h>
 #include <LibURL/ExtensionScheme.h>
 #include <LibWebCommon/Fetch/Infrastructure/DataURL.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/Statuses.h>
 #include <LibWebCommon/Fetch/Infrastructure/URL.h>
 #include <LibWebCommon/FileAPI/BlobURLStore.h>

@@ -9,18 +9,13 @@
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
-use ak::Utf16String;
 use libjs_rust::api::{Gc, Module, Utf16View, Vm};
+use liburl_rust::Url;
 
-use crate::html::fetching::resolve_a_module_specifier;
+use crate::html::fetching::{resolve_a_module_specifier, settings_object_of_script};
 use crate::html::module_loading::module_type_from_module_request;
+use crate::html::module_map::{ModuleLocationTuple, module_script_in_module_map};
 use crate::html::scripts::javascript_state_of;
-
-unsafe extern "C" {
-    /// The module script that the module map of the settings object of the HTML::Script holds for the URL, serialized,
-    /// and the module type, each an AK::Utf16String that the caller lends, or null if the map holds none.
-    fn web_service_worker_module_map_module_script(script: *mut c_void, url: usize, module_type: usize) -> *mut c_void;
-}
 
 /// The record of the HTML::Script, a module script, if it has one.
 fn record_of(module_script: NonNull<c_void>) -> Option<Gc<Module>> {
@@ -30,7 +25,9 @@ fn record_of(module_script: NonNull<c_void>) -> Option<Gc<Module>> {
 /// Is Async Module, given record, the module script whose record it is, and seen. moduleMap is the module map of the
 /// settings object of the module script.
 /// https://w3c.github.io/ServiceWorker/#is-async-module
-fn is_async_module(record: Gc<Module>, module_script: NonNull<c_void>, seen: &mut Vec<Utf16String>) -> bool {
+fn is_async_module(record: Gc<Module>, module_script: NonNull<c_void>, seen: &mut Vec<Url>) -> bool {
+    let vm = Vm::of_this_thread();
+
     // 1. If record is not a Cyclic Module Record, then:
     let Some(record) = record.as_cyclic_module() else {
         // 1. Return false.
@@ -51,13 +48,12 @@ fn is_async_module(record: Gc<Module>, module_script: NonNull<c_void>, seen: &mu
         // AD-HOC: The specifier is resolved against the module script that requests it instead of base, as it was when
         //         the module was fetched.
         let url = resolve_a_module_specifier(
-            Vm::of_this_thread(),
+            vm,
             Some(module_script),
             Utf16View::of_fly_string(&requested.module_specifier),
             javascript_state_of(module_script).world_realm(),
         )
         .expect("resolving the module specifier succeeded when the module was fetched");
-        let url = Utf16String::from_utf8(url.as_str());
 
         // 3. If seen does not contain url, then:
         if seen.contains(&url) {
@@ -68,15 +64,15 @@ fn is_async_module(record: Gc<Module>, module_script: NonNull<c_void>, seen: &mu
         seen.push(url.clone());
 
         // 2. If moduleMap[url] does not have a record, then:
-        let module_type = module_type_from_module_request(requested);
-        // SAFETY: The script is live, and the strings are lent for the call.
-        let requested_module_script = NonNull::new(unsafe {
-            web_service_worker_module_map_module_script(
-                module_script.as_ptr(),
-                url.raw_identity(),
-                module_type.raw_identity(),
-            )
-        });
+        let requested_module_script = module_script_in_module_map(
+            vm,
+            settings_object_of_script(module_script).realm(),
+            &ModuleLocationTuple {
+                url,
+                module_type: module_type_from_module_request(requested),
+            },
+        )
+        .map(|script| script.non_null());
         let Some((requested_module_script, requested_record)) =
             requested_module_script.and_then(|script| Some((script, record_of(script)?)))
         else {

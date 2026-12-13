@@ -4,12 +4,13 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibFetch/Fetch/Infrastructure/HTTP/MIME.h>
+#include <LibFetch/ReferrerPolicy/AbstractOperations.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/Bodies.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/Streams/ReadableStream.h>
+#include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::Fetch::Infrastructure {
 
@@ -27,6 +28,9 @@ bool web_fetch_response_has_content_coding(ResponseView*);
 bool web_fetch_response_is_cors_same_origin(ResponseView*);
 FlatPtr web_fetch_response_extract_mime_type(ResponseView*);
 FlatPtr web_fetch_response_url(ResponseView*, bool exclude_fragment);
+void web_fetch_response_parsed_url(ResponseView*, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*));
+ResponseView* web_fetch_response_unsafe_response(ResponseView*);
+u8 web_fetch_response_parse_referrer_policy(ResponseView*);
 bool web_fetch_response_has_body(ResponseView*);
 FlatPtr web_fetch_response_network_error_message(ResponseView*);
 }
@@ -179,6 +183,25 @@ FlatPtr web_fetch_response_url(ResponseView* response, bool exclude_fragment)
     if (!url.has_value())
         return 0;
     return Utf16String::from_utf8(url->serialize(exclude_fragment ? URL::ExcludeFragment::Yes : URL::ExcludeFragment::No)).into_raw();
+}
+
+void web_fetch_response_parsed_url(ResponseView* response, void* url, void (*on_url)(void*, URL::FFI::RustUrl const*))
+{
+    auto response_url = response->url();
+    if (!response_url.has_value())
+        return;
+    auto rust_url = response_url->to_rust();
+    on_url(url, &rust_url);
+}
+
+ResponseView* web_fetch_response_unsafe_response(ResponseView* response)
+{
+    return response->unsafe_response().ptr();
+}
+
+u8 web_fetch_response_parse_referrer_policy(ResponseView* response)
+{
+    return to_underlying(ReferrerPolicy::parse_a_referrer_policy_from_a_referrer_policy_header(response->record()));
 }
 
 bool web_fetch_response_has_body(ResponseView* response)

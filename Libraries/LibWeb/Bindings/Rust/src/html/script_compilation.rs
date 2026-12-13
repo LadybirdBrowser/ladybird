@@ -7,9 +7,9 @@
 //! Compiling the source text of fetched classic scripts and JavaScript modules into the programs that their records are
 //! created from, and the cache of compiled scripts of this agent.
 //!
-//! C++ (HTML/Scripting/Fetching.cpp) decides where the steps of a ScriptCompilation run: it starts one on the main
-//! thread, which may find the program in the cache, compiles it on the thread pool otherwise, finishes it on the main
-//! thread, and hands it to the steps that create the script's record (scripts.rs) in a task of the script's global.
+//! The script fetching algorithms (fetching.rs) decide where the steps of a ScriptCompilation run: they start one on the
+//! main thread, which may find the program in the cache, compile it on the thread pool otherwise, finish it on the main
+//! thread, and hand it to the steps that create the script's record (scripts.rs) in a task of the script's global.
 //!
 //! A ScriptCompilation holds no source code until it finishes, so that the steps before may run on any thread.
 
@@ -259,6 +259,98 @@ pub(crate) struct ScriptCompilation {
 }
 
 impl ScriptCompilation {
+    /// Starts the compilation of the source text of a classic script or a JavaScript module, whose code reports
+    /// `source_filename`, and whose lines count from `line_number_offset`. With a cache key, the partition and the URL
+    /// without its fragment, a program that the cache of compiled scripts has for the source text finishes the
+    /// compilation right away, and otherwise the compiled program goes there before anything runs it. Only the main
+    /// thread may call this.
+    pub(crate) fn start(
+        source_filename: Utf16String,
+        source_text: Utf16String,
+        program_type: ProgramType,
+        line_number_offset: usize,
+        cache_key: Option<(Utf16String, Utf16String)>,
+    ) -> Box<Self> {
+        let cache_key = cache_key.map(|(partition, url_without_fragment)| {
+            CacheKey::new(
+                &partition,
+                &url_without_fragment,
+                matches!(program_type, ProgramType::Module),
+                line_number_offset,
+            )
+        });
+        let mut compilation = Box::new(Self {
+            source_filename,
+            source_text,
+            program_type,
+            line_number_offset,
+            cache_key,
+            program: None,
+            fingerprint: None,
+            source_code: None,
+        });
+
+        // NB: Text that the cache has no entry for is fingerprinted on the thread pool, beside its compilation.
+        if let Some(cache_key) = &compilation.cache_key {
+            let hit = CompiledScriptCache::with(|cache| {
+                if !cache.entries.contains_key(cache_key) {
+                    return None;
+                }
+                cache.find(cache_key, &Fingerprint::of(&compilation.source_text))
+            });
+            if let Some(hit) = hit {
+                compilation.program = Some(EmbedderProgram::from_compiled(hit.program));
+                compilation.finish_with(hit.source_code_to_share);
+            }
+        }
+
+        compilation
+    }
+
+    /// Whether the compilation still has to parse and compile its source text, or found its program in the cache.
+    pub(crate) fn needs_compiling(&self) -> bool {
+        self.program.is_none()
+    }
+
+    fn compile(&mut self) {
+        assert!(self.needs_compiling(), "a compilation compiles once");
+        let program = EmbedderProgram::parse_and_compile(&self.source_text, self.program_type, self.line_number_offset);
+        if self.cache_key.is_some() && program.compiled().is_some() {
+            self.fingerprint = Some(Fingerprint::of(&self.source_text));
+        }
+        self.program = Some(program);
+    }
+
+    /// Finishes a compilation that compiled, storing its program in the cache of compiled scripts if it has a cache
+    /// key, unless another load of the script stored it while this one compiled, whose program it then takes. Does
+    /// nothing for a compilation that finished already. Only the main thread may call this.
+    pub(crate) fn finish(&mut self) {
+        if self.source_code.is_some() {
+            return;
+        }
+        let mut source_code_to_share = None;
+        if let (Some(cache_key), Some(fingerprint)) = (&self.cache_key, self.fingerprint) {
+            let compiled = self
+                .program
+                .as_ref()
+                .and_then(EmbedderProgram::compiled)
+                .expect("a fingerprinted compilation compiled");
+            // NB: Another load of the script may have stored it while this one compiled.
+            let hit = CompiledScriptCache::with(|cache| {
+                let hit = cache.find(cache_key, &fingerprint);
+                if hit.is_none() {
+                    cache.store(cache_key.clone(), fingerprint, compiled);
+                }
+                hit
+            });
+            if let Some(hit) = hit {
+                self.program = Some(EmbedderProgram::from_compiled(hit.program));
+                source_code_to_share = hit.source_code_to_share;
+            }
+        }
+        self.finish_with(source_code_to_share);
+    }
+
     fn finish_with(&mut self, source_code_to_share: Option<Rc<SourceCode>>) {
         let source_filename = core::mem::take(&mut self.source_filename);
         let source_text = core::mem::take(&mut self.source_text);
@@ -287,92 +379,6 @@ impl ScriptCompilation {
     }
 }
 
-/// # Safety
-///
-/// `compilation` must be a live compilation that web_html_script_compilation_start() handed out.
-unsafe fn compilation_from_abi<'a>(compilation: *mut ScriptCompilation) -> &'a mut ScriptCompilation {
-    assert!(!compilation.is_null(), "C++ passes a compilation");
-    // SAFETY: The caller passes a live compilation, which is a boxed ScriptCompilation.
-    unsafe { &mut *compilation }
-}
-
-/// # Safety
-///
-/// `compilation` must be a live compilation that web_html_script_compilation_start() handed out, which the caller gives
-/// up.
-pub(crate) unsafe fn take_compilation_from_abi(compilation: *mut ScriptCompilation) -> ScriptCompilation {
-    assert!(!compilation.is_null(), "C++ passes a compilation");
-    // SAFETY: The caller gives up a boxed ScriptCompilation.
-    *unsafe { Box::from_raw(compilation) }
-}
-
-/// Starts the compilation of the source text of a classic script (if not `is_module`) or a JavaScript module, whose
-/// code reports `source_filename`, and whose lines count from `line_number_offset`. With a cache key (if
-/// `has_cache_key`), a program that the cache of compiled scripts has for the source text finishes the compilation right
-/// away, and otherwise the compiled program goes there before anything runs it. Gives up all strings. The caller owns
-/// the compilation, which it hands to the steps that create a record, or gives up with
-/// web_html_script_compilation_destroy(). Only the main thread may call this.
-#[unsafe(no_mangle)]
-pub extern "C" fn web_html_script_compilation_start(
-    source_filename: Utf16String,
-    source_text: Utf16String,
-    is_module: bool,
-    line_number_offset: usize,
-    has_cache_key: bool,
-    cache_partition: Utf16String,
-    cache_url_without_fragment: Utf16String,
-) -> *mut ScriptCompilation {
-    let cache_key = has_cache_key.then(|| {
-        CacheKey::new(
-            &cache_partition,
-            &cache_url_without_fragment,
-            is_module,
-            line_number_offset,
-        )
-    });
-    let mut compilation = ScriptCompilation {
-        source_filename,
-        source_text,
-        program_type: if is_module {
-            ProgramType::Module
-        } else {
-            ProgramType::Script
-        },
-        line_number_offset,
-        cache_key,
-        program: None,
-        fingerprint: None,
-        source_code: None,
-    };
-
-    // NB: Text that the cache has no entry for is fingerprinted on the thread pool, beside its compilation.
-    if let Some(cache_key) = &compilation.cache_key {
-        let hit = CompiledScriptCache::with(|cache| {
-            if !cache.entries.contains_key(cache_key) {
-                return None;
-            }
-            cache.find(cache_key, &Fingerprint::of(&compilation.source_text))
-        });
-        if let Some(hit) = hit {
-            compilation.program = Some(EmbedderProgram::from_compiled(hit.program));
-            compilation.finish_with(hit.source_code_to_share);
-        }
-    }
-
-    Box::into_raw(Box::new(compilation))
-}
-
-/// Whether the compilation still has to parse and compile its source text, or found its program in the cache.
-///
-/// # Safety
-///
-/// `compilation` must be a live compilation.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compilation_needs_compiling(compilation: *mut ScriptCompilation) -> bool {
-    // SAFETY: The caller passes a live compilation.
-    unsafe { compilation_from_abi(compilation) }.program.is_none()
-}
-
 /// Parses the source text of a compilation that needs compiling, compiles it if it has no syntax errors, and
 /// fingerprints it if the compilation has a cache key. Any thread may call this.
 ///
@@ -381,55 +387,9 @@ pub unsafe extern "C" fn web_html_script_compilation_needs_compiling(compilation
 /// `compilation` must be a live compilation that needs compiling, which no other thread uses during the call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_script_compilation_compile(compilation: *mut ScriptCompilation) {
+    assert!(!compilation.is_null(), "C++ passes a compilation");
     // SAFETY: The caller passes a live compilation.
-    let compilation = unsafe { compilation_from_abi(compilation) };
-    assert!(compilation.program.is_none(), "a compilation compiles once");
-    let program = EmbedderProgram::parse_and_compile(
-        &compilation.source_text,
-        compilation.program_type,
-        compilation.line_number_offset,
-    );
-    if compilation.cache_key.is_some() && program.compiled().is_some() {
-        compilation.fingerprint = Some(Fingerprint::of(&compilation.source_text));
-    }
-    compilation.program = Some(program);
-}
-
-/// Finishes a compilation that compiled, storing its program in the cache of compiled scripts if it has a cache key,
-/// unless another load of the script stored it while this one compiled, whose program it then takes. Does nothing for
-/// a compilation that finished already. Only the main thread may call this.
-///
-/// # Safety
-///
-/// `compilation` must be a live compilation that does not need compiling.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_html_script_compilation_finish(compilation: *mut ScriptCompilation) {
-    // SAFETY: The caller passes a live compilation.
-    let compilation = unsafe { compilation_from_abi(compilation) };
-    if compilation.source_code.is_some() {
-        return;
-    }
-    let mut source_code_to_share = None;
-    if let (Some(cache_key), Some(fingerprint)) = (&compilation.cache_key, compilation.fingerprint) {
-        let compiled = compilation
-            .program
-            .as_ref()
-            .and_then(EmbedderProgram::compiled)
-            .expect("a fingerprinted compilation compiled");
-        // NB: Another load of the script may have stored it while this one compiled.
-        let hit = CompiledScriptCache::with(|cache| {
-            let hit = cache.find(cache_key, &fingerprint);
-            if hit.is_none() {
-                cache.store(cache_key.clone(), fingerprint, compiled);
-            }
-            hit
-        });
-        if let Some(hit) = hit {
-            compilation.program = Some(EmbedderProgram::from_compiled(hit.program));
-            source_code_to_share = hit.source_code_to_share;
-        }
-    }
-    compilation.finish_with(source_code_to_share);
+    unsafe { &mut *compilation }.compile();
 }
 
 /// Destroys a compilation that the caller owns, on the main thread, or on any thread if it did not finish.
@@ -440,8 +400,8 @@ pub unsafe extern "C" fn web_html_script_compilation_finish(compilation: *mut Sc
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn web_html_script_compilation_destroy(compilation: *mut ScriptCompilation) {
     if !compilation.is_null() {
-        // SAFETY: The caller gives up a live compilation.
-        drop(unsafe { take_compilation_from_abi(compilation) });
+        // SAFETY: The caller gives up a live compilation, which is boxed.
+        drop(unsafe { Box::from_raw(compilation) });
     }
 }
 

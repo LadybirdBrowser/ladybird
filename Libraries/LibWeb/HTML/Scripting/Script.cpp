@@ -4,7 +4,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NeverDestroyed.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/HTML/Scripting/ClassicScript.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
@@ -21,6 +20,8 @@ extern "C" {
 bool web_html_script_has_error_to_rethrow(Script const&);
 void web_html_script_reject_promise_with_error_to_rethrow(Script const&, WebIDL::Promise const&);
 FlatPtr web_html_script_error_to_rethrow_description(Script const&);
+RawScriptFetchOptions web_html_script_fetch_options(Script const&);
+void web_html_script_set_fetch_options(Script const&, RawScriptFetchOptions);
 
 // Called by the Rust bindings, in Libraries/LibWeb/Bindings/Rust/src/html/scripts.rs and
 // Libraries/LibWeb/Bindings/Rust/src/html/exception_reporting.rs.
@@ -32,35 +33,24 @@ bool web_html_script_has_muted_errors(Script&);
 FlatPtr web_html_script_filename(Script&);
 }
 
-Script::Script(Optional<URL::URL> base_url, ByteString filename, EnvironmentSettingsObject& settings)
+Script::Script(Optional<URL::URL> base_url, Utf16String filename, EnvironmentSettingsObject& settings)
     : m_base_url(move(base_url))
-    , m_filename(filename)
-    , m_display_filename(Utf16String::from_utf8(filename))
-    , m_settings(settings)
-{
-}
-
-Script::Script(Optional<URL::URL> base_url, ByteString filename, Utf16String display_filename, EnvironmentSettingsObject& settings)
-    : m_base_url(move(base_url))
-    , m_filename(filename)
-    , m_display_filename(move(display_filename))
+    , m_filename(filename.to_byte_string())
+    , m_display_filename(move(filename))
     , m_settings(settings)
 {
 }
 
 Script::~Script() = default;
 
-ScriptFetchOptions const& Script::fetch_options() const
+ScriptFetchOptions Script::fetch_options() const
 {
-    static NeverDestroyed<ScriptFetchOptions> default_fetch_options { default_script_fetch_options() };
-    if (!m_fetch_options)
-        return *default_fetch_options;
-    return *m_fetch_options;
+    return ScriptFetchOptions::from_raw(web_html_script_fetch_options(*this));
 }
 
 void Script::set_fetch_options(ScriptFetchOptions fetch_options)
 {
-    m_fetch_options = make<ScriptFetchOptions>(move(fetch_options));
+    web_html_script_set_fetch_options(*this, move(fetch_options).into_raw());
 }
 
 EnvironmentSettingsObject& Script::settings_object()

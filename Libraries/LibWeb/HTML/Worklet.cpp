@@ -110,10 +110,8 @@ void Worklet::add_module(Utf16String const& module_url, Bindings::WorkletOptions
             }));
         });
 
-    auto fetch_result = fetch_worklet_module_worker_script_graph(
+    fetch_worklet_module_worker_script_graph(
         *module_url_record, GC::Ref { outside_settings }, worklet_destination(), inside_settings, nullptr, on_complete, static_cast<Fetch::Infrastructure::Request::CredentialsMode>(options.credentials));
-    if (fetch_result.is_exception())
-        WebIDL::reject_promise_with_exception(promise, fetch_result.release_error());
 
     // 6. Return promise.
 }
