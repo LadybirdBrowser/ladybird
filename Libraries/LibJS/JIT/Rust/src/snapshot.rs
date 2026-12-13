@@ -2472,8 +2472,8 @@ pub struct RuntimeLayout {
     pub property_iterator_property_value_count: u32,
     /// `ObjectPropertyIteratorCacheData::property_offsets`, the pointer to the first `u32`, or null.
     pub property_iterator_property_offsets: u32,
-    /// `ObjectPropertyIteratorFastPath::None`.
-    pub property_iterator_fast_path_none: u8,
+    /// `ObjectPropertyIteratorFastPath::PlainNamed`.
+    pub property_iterator_fast_path_plain_named: u8,
     /// `ObjectPropertyIteratorFastPath::PackedIndexed`.
     pub property_iterator_fast_path_packed_indexed: u8,
     /// Masks the tag bits off `PropertyLookupCache::data`, leaving the pointer to its most recently used entry.

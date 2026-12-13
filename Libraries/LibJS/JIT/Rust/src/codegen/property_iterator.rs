@@ -38,14 +38,6 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let (object, temp) = (self.temp(node, 0), self.temp(node, 1));
 
         self.emit_unbox_cell(object, receiver);
-        self.masm
-            .load8(scratch, &Address::new(keys, layout.property_iterator_fast_path as i32));
-        self.masm.branch32_imm(
-            Condition::Equal,
-            scratch,
-            i32::from(layout.property_iterator_fast_path_none),
-            no,
-        );
 
         // The receiver's shape, and for dictionaries its generation.
         // OPTIMIZATION: Both shapes are compressed, so they compare before the receiver's decodes.
@@ -65,15 +57,22 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.branch_unless_dictionary_generation_is(temp, expected, [temp, scratch], no);
         self.masm.bind(not_dictionary);
 
-        // Packed indexed properties, as many as when the keys were taken.
-        let not_indexed = self.masm.new_label();
+        // Read the kind once. Plain named properties need no further receiver checks.
+        // Otherwise only a packed snapshot with the original element count is usable.
+        let check_prototype = self.masm.new_label();
         self.masm
             .load8(scratch, &Address::new(keys, layout.property_iterator_fast_path as i32));
+        self.masm.branch32_imm(
+            Condition::Equal,
+            scratch,
+            i32::from(layout.property_iterator_fast_path_plain_named),
+            check_prototype,
+        );
         self.masm.branch32_imm(
             Condition::NotEqual,
             scratch,
             i32::from(layout.property_iterator_fast_path_packed_indexed),
-            not_indexed,
+            no,
         );
         self.masm.load8(
             scratch,
@@ -94,7 +93,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             &Address::new(keys, layout.property_iterator_indexed_property_count as i32),
         );
         self.masm.branch32(Condition::NotEqual, temp, scratch, no);
-        self.masm.bind(not_indexed);
+        self.masm.bind(check_prototype);
 
         // The prototype chain, if the keys depend on it.
         self.emit_load_compressed_cell_or_branch(
