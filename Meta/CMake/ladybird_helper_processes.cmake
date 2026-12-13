@@ -30,9 +30,10 @@ endfunction()
 # - <name>.entitlements is what the build signs the executable with, ad hoc. It has ENTITLEMENTS and BUILD_ENTITLEMENTS,
 #   and lets debuggers attach in the build types that are made for debugging.
 # - <name>.release.entitlements is what a release is signed with, and is installed for whoever signs it. It has
-#   ENTITLEMENTS only.
+#   ENTITLEMENTS and RELEASE_ENTITLEMENTS. The latter are those that macOS only accepts from an executable whose
+#   provisioning profile allows them: it kills an executable that is signed ad hoc with one of them.
 function(ladybird_generate_entitlements name output_variable)
-    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "ENTITLEMENTS;BUILD_ENTITLEMENTS")
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "ENTITLEMENTS;BUILD_ENTITLEMENTS;RELEASE_ENTITLEMENTS")
 
     set(build_entitlements ${ARG_ENTITLEMENTS} ${ARG_BUILD_ENTITLEMENTS})
     if (CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
@@ -41,7 +42,7 @@ function(ladybird_generate_entitlements name output_variable)
     ladybird_write_entitlements("${CMAKE_CURRENT_BINARY_DIR}/${name}.entitlements" ${build_entitlements})
 
     set(release_entitlements_file "${CMAKE_CURRENT_BINARY_DIR}/${name}.release.entitlements")
-    ladybird_write_entitlements("${release_entitlements_file}" ${ARG_ENTITLEMENTS})
+    ladybird_write_entitlements("${release_entitlements_file}" ${ARG_ENTITLEMENTS} ${ARG_RELEASE_ENTITLEMENTS})
     install(FILES "${release_entitlements_file}" DESTINATION entitlements COMPONENT ladybird_Runtime)
 
     set(${output_variable} "${CMAKE_CURRENT_BINARY_DIR}/${name}.entitlements" PARENT_SCOPE)
