@@ -13,9 +13,10 @@ use windows::Win32::Foundation::{GetLastError, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CS_OWNDC, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, MSG, RegisterClassExW,
-    SendMessageW, TranslateMessage, WM_APP, WM_CLOSE, WM_ERASEBKGND, WNDCLASSEXW, WS_CHILDWINDOW, WS_DISABLED,
-    WS_EX_NOPARENTNOTIFY, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP, WS_VISIBLE,
+    CS_OWNDC, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, HTTRANSPARENT, MSG,
+    RegisterClassExW, SendMessageW, TranslateMessage, WM_APP, WM_CLOSE, WM_ERASEBKGND, WM_NCHITTEST, WNDCLASSEXW,
+    WS_CHILDWINDOW, WS_DISABLED, WS_EX_NOPARENTNOTIFY, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_POPUP,
+    WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -138,6 +139,7 @@ extern "system" fn child_window_procedure(window: HWND, message: u32, w_param: W
     match message {
         WM_CLOSE => LRESULT(0),
         WM_ERASEBKGND => LRESULT(1),
+        WM_NCHITTEST => LRESULT(HTTRANSPARENT as isize),
         // SAFETY: The window procedure runs on the thread of the window, with the arguments of its message.
         _ => unsafe { DefWindowProcW(window, message, w_param, l_param) },
     }
