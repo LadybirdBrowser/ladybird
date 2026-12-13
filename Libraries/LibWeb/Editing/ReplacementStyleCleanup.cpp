@@ -6,6 +6,7 @@
 
 #include <LibWeb/CSS/CSSStyleProperties.h>
 #include <LibWeb/CSS/ComputedStyleWorkingSet.h>
+#include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/SerializationMode.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/DOM/AbstractElement.h>
@@ -16,16 +17,26 @@
 
 namespace Web::Editing {
 
-static bool computed_property_values_are_equivalent(CSS::PropertyID property_id, CSS::ComputedStyleWorkingSet const& with_inline_style, CSS::ComputedStyleWorkingSet const& without_inline_style)
+// The value of a longhand in a computed style, as its base record holds it, or as its animated overlay holds it where
+// that overrides the record.
+static NonnullRefPtr<CSS::StyleValue const> effective_value(CSS::ComputedValues const& style, CSS::PropertyID property_id)
 {
-    auto const& value_with_inline_style = with_inline_style.property(property_id);
-    auto const& value_without_inline_style = without_inline_style.property(property_id);
-    if (value_with_inline_style == value_without_inline_style)
+    auto const* animated_properties = style.animated_properties();
+    auto effective = CSS::ComputedValuesFFI::rust_style_record_effective_value(style.base_values().record().get(), animated_properties ? animated_properties->overlay() : nullptr, to_underlying(property_id), true);
+    VERIFY(effective.value);
+    return CSS::wrap_computed_longhand_slot(effective.value);
+}
+
+static bool computed_property_values_are_equivalent(CSS::PropertyID property_id, CSS::ComputedValues const& with_inline_style, CSS::ComputedValues const& without_inline_style)
+{
+    auto value_with_inline_style = effective_value(with_inline_style, property_id);
+    auto value_without_inline_style = effective_value(without_inline_style, property_id);
+    if (*value_with_inline_style == *value_without_inline_style)
         return true;
 
     // Computed values can retain different internal representations after reconstruction even when their canonical
     // CSS serialization is identical. Editing style comparison treats those representations as equivalent.
-    if (value_with_inline_style.to_string(CSS::SerializationMode::Normal) == value_without_inline_style.to_string(CSS::SerializationMode::Normal))
+    if (value_with_inline_style->to_string(CSS::SerializationMode::Normal) == value_without_inline_style->to_string(CSS::SerializationMode::Normal))
         return true;
 
     return false;
@@ -33,7 +44,7 @@ static bool computed_property_values_are_equivalent(CSS::PropertyID property_id,
 
 // NB: A shorthand written with an arbitrary substitution function is a declaration beside the longhands pending it, and
 //     only the longhands compute. They stay or go together, as a pending longhand alone would serialize to nothing.
-static bool inline_declaration_is_redundant(CSS::StyleProperty const& property, CSS::ComputedStyleWorkingSet const& with_inline_style, CSS::ComputedStyleWorkingSet const& without_inline_style)
+static bool inline_declaration_is_redundant(CSS::StyleProperty const& property, CSS::ComputedValues const& with_inline_style, CSS::ComputedValues const& without_inline_style)
 {
     auto property_id = property.property_id;
     if (property.value->is_pending_substitution()) {
@@ -68,19 +79,17 @@ DOM::RustFFI::InlineStyleRedundancyKind RustEditingHooks::inline_style_without_r
         return NoneRedundant;
 
     auto& style_computer = element.document().style_computer();
-    auto style_with_inline_declaration = style_computer.reconstruct_computed_properties(*computed_values);
     // What the element would compute to without its inline declaration, which the style engine answers privately
     // without touching the live element. An element it gives no answer for keeps its inline style.
     CSS::InstalledStyle const style { style_computer.style_engine().answer_record_demand(read, element.style_node_id(), CSS::StyleEngine::RecordDemand::ElementReadWithoutInlineStyle).record.host_record };
     if (!style)
         return NoneRedundant;
     auto view = style_computer.computed_style_record_view(style);
-    auto style_without_inline_declaration = style_computer.reconstruct_computed_properties(*view);
 
     Vector<CSS::StyleProperty> retained_properties;
     retained_properties.ensure_capacity(inline_style->properties().size());
     for (auto const& property : inline_style->properties()) {
-        if (!inline_declaration_is_redundant(property, *style_with_inline_declaration, *style_without_inline_declaration))
+        if (!inline_declaration_is_redundant(property, *computed_values, *view))
             retained_properties.append(property);
     }
 

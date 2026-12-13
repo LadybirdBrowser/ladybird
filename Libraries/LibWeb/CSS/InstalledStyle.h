@@ -87,15 +87,6 @@ public:
     bool display_is_none() const;
     bool display_is_none_ignoring_animations() const;
 
-    // Whether `animated_overlay` changes any effective value of the record in place of its own overlay, read from the
-    // record itself.
-    bool animation_overlay_changed(ComputedValuesFFI::AnimatedOverlay const* animated_overlay) const
-    {
-        VERIFY(m_record);
-        auto view = this->view();
-        return StyleEngineFFI::style_engine_animation_overlay_changed(&view, animated_overlay);
-    }
-
 private:
     StyleEngineFFI::Record const* m_record { nullptr };
 };

@@ -313,17 +313,6 @@ impl<'a> ViewLonghands<'a> {
         }
     }
 
-    /// What the computation settled beside the values, which the host starts an update of the
-    /// element's style from.
-    pub(crate) fn metadata(self) -> crate::css::computed_longhand_table::FfiComputedStyleMetadata {
-        crate::css::computed_longhand_table::FfiComputedStyleMetadata {
-            display_before_box_type_transformation: self.0.rare().value_facts.display_before_box_type_transformation(),
-            effective_color_scheme: self.0.effective_color_scheme(),
-            dependency_flags: self.0.facts().dependency_flags(),
-            in_display_none_subtree: self.0.facts().in_display_none_subtree(),
-        }
-    }
-
     /// The value of `property` the element's styles read: what `overlay` composes over these
     /// longhands where it wins, else its recorded `currentcolor`-dependent specified value where
     /// the computation did not evaluate it, else its computed value, as

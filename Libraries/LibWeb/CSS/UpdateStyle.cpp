@@ -225,7 +225,7 @@ static void sample_animations_for_installed_record(DOM::AbstractElement abstract
     auto const& style = abstract_element.installed_style();
     if (!style)
         return;
-    Animations::AnimationUpdateContext::ElementData element_data { style, abstract_element.document().style_computer().reconstruct_computed_properties_for_animation(style) };
+    Animations::AnimationUpdateContext::ElementData element_data { style, abstract_element.document().style_computer().create_animation_working_set(style) };
     element_data.base_is_current = true;
     Animations::AnimationUpdateContext context;
     context.elements.set(abstract_element, move(element_data));

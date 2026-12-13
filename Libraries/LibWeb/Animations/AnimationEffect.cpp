@@ -9,7 +9,6 @@
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Bindings/Wrappable.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
-#include <LibWeb/CSS/ComputedStyleWorkingSet.h>
 #include <LibWeb/CSS/ComputedValues.h>
 #include <LibWeb/CSS/Parser/Parser.h>
 #include <LibWeb/CSS/PropertyID.h>
@@ -30,7 +29,7 @@ namespace Web::Animations {
 
 AnimationUpdateContext::ElementData::ElementData() = default;
 
-AnimationUpdateContext::ElementData::ElementData(CSS::InstalledStyle style_before_update, RefPtr<CSS::ComputedStyleWorkingSet> target_style)
+AnimationUpdateContext::ElementData::ElementData(CSS::InstalledStyle style_before_update, CSS::AnimationWorkingSet target_style)
     : style_before_update(move(style_before_update))
     , target_style(move(target_style))
 {
@@ -55,8 +54,7 @@ void AnimationUpdateContext::add_effect(DOM::AbstractElement abstract_element, E
         auto const& style = abstract_element.installed_style();
         if (!style)
             return ElementData {};
-        auto computed_properties = style_computer.reconstruct_computed_properties_for_animation(style);
-        return ElementData { style, move(computed_properties) };
+        return ElementData { style, style_computer.create_animation_working_set(style) };
     });
 
     if (!element_data.target_style)
@@ -226,7 +224,7 @@ void AnimationUpdateContext::publish()
             if (sample.effects.is_empty())
                 style_computer.stop_publishing_animated_custom_properties(sample.element);
             else
-                requests.append({ sample.element, sample.effects.span(), *sample.data.target_style });
+                requests.append({ sample.element, sample.effects.span(), sample.data.target_style.ptr() });
         }
         // A timeline script observed ahead of its current time in this task is sampled at that time, as an update of the
         // effects needing it is, or the style installed here and the one that update sampled would keep disagreeing about
@@ -238,14 +236,16 @@ void AnimationUpdateContext::publish()
         publications.clear_with_capacity();
         overlays.clear_with_capacity();
         for (auto& sample : samples.span().slice(first, end - first)) {
-            auto const& style = *sample.data.target_style;
-            if (sample.element.installed_style() != sample.data.style_before_update
-                || !sample.element.installed_style().animation_overlay_changed(style.animated_overlay()))
+            auto* working_set = sample.data.target_style.ptr();
+            if (sample.element.installed_style() != sample.data.style_before_update)
                 continue;
-            bool const may_record_baseline = style.animated_overlay() && !CSS::ComputedValuesFFI::rust_animated_overlay_is_empty(style.animated_overlay())
+            auto const installed_view = sample.element.installed_style().view();
+            if (!CSS::StyleEngineFFI::rust_animation_working_set_changes_installed_style(working_set, &installed_view))
+                continue;
+            bool const may_record_baseline = CSS::ComputedValuesFFI::rust_animation_working_set_animates(working_set)
                 && document.is_in_style_stabilization_epoch();
             publications.append({ sample, may_record_baseline });
-            overlays.append({ sample.element, style });
+            overlays.append({ sample.element, working_set });
         }
         published.resize(overlays.size());
         style_computer.publish_sampled_animation_overlays(read, overlays, published);

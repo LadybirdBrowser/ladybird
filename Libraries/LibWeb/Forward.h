@@ -235,7 +235,6 @@ class CalculatedStyleValue;
 class CustomPropertyData;
 enum class IsAnimationOverlay : bool;
 class ColorStyleValue;
-class ComputedStyleWorkingSet;
 class ComputedValues;
 class ComputedStyleRecordView;
 class CSSFontFaceRule;

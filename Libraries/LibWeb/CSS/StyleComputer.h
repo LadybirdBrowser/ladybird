@@ -108,7 +108,7 @@ public:
     // `publications`.
     struct SampledAnimationOverlay {
         DOM::AbstractElement element;
-        ComputedStyleWorkingSet const& style;
+        ComputedValuesFFI::AnimationWorkingSet const* working_set;
 
         void visit_edges(GC::Cell::Visitor&) const;
     };
@@ -147,12 +147,12 @@ public:
     // environment the engine resolved them over. Nothing where `identity` is not an environment the engine resolved.
     [[nodiscard]] RefPtr<CustomPropertyData const> engine_custom_property_declarations_over(Layout::BegunRead const& read, u64 identity, RefPtr<CustomPropertyData const> const& inherited) const;
 
-    void collect_animations_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedStyleWorkingSet&) const;
+    void collect_animations_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
     // One element's animations, refreshed over the record it holds as `collect_animations_into()` refreshes them.
     struct AnimationRefreshRequest {
         DOM::AbstractElement abstract_element;
         ReadonlySpan<Animations::EffectRef> effects;
-        ComputedStyleWorkingSet& computed_properties;
+        ComputedValuesFFI::AnimationWorkingSet* working_set;
 
         void visit_edges(GC::Cell::Visitor&) const;
     };
@@ -174,11 +174,9 @@ public:
     static NonnullRefPtr<StyleValue const> compute_font_weight(NonnullRefPtr<StyleValue const> const& absolutized_value, Optional<DOM::AbstractElement> const& inheritance_parent);
     static NonnullRefPtr<StyleValue const> compute_font_width(NonnullRefPtr<StyleValue const> const& absolutized_value);
 
-    [[nodiscard]] NonnullRefPtr<ComputedStyleWorkingSet> reconstruct_computed_properties(ComputedValues const&) const;
-    void apply_animated_properties_to_reconstruction(ComputedStyleWorkingSet&, ComputedValues const&) const;
-    [[nodiscard]] NonnullRefPtr<ComputedStyleWorkingSet> reconstruct_computed_properties_for_animation(InstalledStyle const&) const;
+    [[nodiscard]] AnimationWorkingSet create_animation_working_set(InstalledStyle const&) const;
 
-    [[nodiscard]] NonnullRefPtr<ComputedStyleWorkingSet> compute_style_for_animation_commit(Layout::BegunRead const&, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>) const;
+    [[nodiscard]] AnimationWorkingSet compute_style_for_animation_commit(Layout::BegunRead const&, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>) const;
 
     // https://drafts.csswg.org/css-transitions-2/#defining-before-change-style
     // Keeps `before_change_style` as the style a later pass of the stabilization epoch decides the element's
@@ -205,24 +203,23 @@ private:
     [[nodiscard]] StyleRecordID install_computed_style_inputs(Layout::BegunRead const& read, Optional<DOM::AbstractElement>, ComputedValues const&) const;
 
 private:
-    // Samples over the record the element holds, which the working set was reconstructed from.
-    void collect_animation_effects_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedStyleWorkingSet&) const;
+    // Samples over the record the element holds, which the working set was created over.
+    ComputedValuesFFI::FfiHostAnimationSampleResult collect_animation_effects_into(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&) const;
     enum class AnimationSamplePurpose {
         Rendering,
         CommitStyles,
         KeyframeReflection,
     };
     struct AnimationSample;
-    [[nodiscard]] NonnullOwnPtr<AnimationSample> begin_animation_sample(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedStyleWorkingSet&, AnimationSamplePurpose = AnimationSamplePurpose::Rendering) const;
+    [[nodiscard]] NonnullOwnPtr<AnimationSample> begin_animation_sample(Layout::BegunRead const& read, DOM::AbstractElement, ReadonlySpan<Animations::EffectRef>, ComputedValuesFFI::AnimationWorkingSet&, AnimationSamplePurpose = AnimationSamplePurpose::Rendering) const;
     void finish_animation_sample(Layout::BegunRead const&, AnimationSample&, ComputedValuesFFI::FfiHostAnimationSampleResult const&) const;
-    void finish_animation_refresh(Layout::BegunRead const& read, DOM::AbstractElement, ComputedStyleWorkingSet&) const;
-    void publish_animated_custom_properties(ComputedStyleWorkingSet&, DOM::AbstractElement) const;
+    void finish_animation_refresh(Layout::BegunRead const& read, DOM::AbstractElement, ComputedValuesFFI::AnimationWorkingSet&, ComputedValuesFFI::FfiHostAnimationSampleResult const&) const;
+    void publish_animated_custom_properties(ComputedValuesFFI::AnimationWorkingSet const&, ComputedValuesFFI::FfiHostAnimationSampleResult const&, DOM::AbstractElement) const;
     [[nodiscard]] bool animated_custom_properties_may_move(DOM::AbstractElement, size_t animated_value_count) const;
     void invalidate_animated_custom_property_readers(DOM::AbstractElement, bool recompute_style) const;
-    RefPtr<ComputedStyleWorkingSet> start_needed_transitions(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
+    AnimationWorkingSet start_needed_transitions(Layout::BegunRead const& read, DOM::AbstractElement, InstalledStyle const& before_change_style) const;
     [[nodiscard]] bool has_provisional_transition_states(DOM::AbstractElement) const;
     [[nodiscard]] InstalledStyle starting_style(Layout::BegunRead const&, DOM::AbstractElement) const;
-    void finalize_animated_box_type(Layout::BegunRead const& read, ComputedStyleWorkingSet&, DOM::AbstractElement) const;
 
 public:
     // The document's StyleEngine.

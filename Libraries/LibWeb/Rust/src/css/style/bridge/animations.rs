@@ -5,6 +5,7 @@
  */
 
 use super::*;
+use crate::css::style_compute::{AnimationWorkingSet, FfiEffectiveColorSchemeInput};
 
 /// Publish already bound immutable selector inputs, after all host interning has finished.
 pub(crate) fn publish_style_rule(
@@ -37,15 +38,15 @@ pub(crate) fn publish_style_rule_selectors(
     }
     engine.replace_style_rule_selectors(RuleID(rule - 1), compiled, Some(bound_scope));
 }
-/// Whether a candidate animation overlay changes any effective value of the record `installed` views, in place of the
-/// record's own overlay. The host reads it from the record it installed, as the engine would.
+/// Whether the working set's overlay changes any effective value of the record `installed` views, in place of the
+/// record's own overlay.
 ///
 /// # Safety
 /// `installed` must view a record the host holds live for this call.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_animation_overlay_changed(
+pub unsafe extern "C" fn rust_animation_working_set_changes_installed_style(
+    working_set: &AnimationWorkingSet,
     installed: &FfiStyleRecordView,
-    animated_overlay: Option<&AnimatedOverlay>,
 ) -> bool {
     // SAFETY: Guaranteed by the caller.
     let (longhands, old_overlay) = unsafe {
@@ -56,7 +57,7 @@ pub unsafe extern "C" fn style_engine_animation_overlay_changed(
             installed.animated_overlay(),
         )
     };
-    crate::css::style::style_invalidation::animation_overlay_changed(longhands, old_overlay, animated_overlay)
+    crate::css::style::style_invalidation::animation_overlay_changed(longhands, old_overlay, working_set.overlay())
 }
 
 /// What the host hands over to have an element's sampled animation overlay composed over the record it installed and
@@ -67,13 +68,9 @@ pub struct FfiAnimationOverlayPublicationInput {
     pub pseudo_kind: u8,
     /// The record the element installed, which the overlay was sampled on and composes over.
     pub style_record: u64,
-    /// The style record whose longhands the overlay was sampled over.
-    pub record: *const c_void,
-    pub animated_overlay: *const c_void,
-    /// The identity of the overlay, or 0 where it animates nothing, which releases the target's overlay record.
-    pub animation_overlay_identity: u64,
-    pub used_color_scheme: u8,
-    pub display_before_box_type_transformation_raw: u32,
+    /// The working set the overlay was sampled in, whose overlay publishes as none where it animates nothing, which
+    /// releases the target's overlay record.
+    pub working_set: *const AnimationWorkingSet,
     pub is_document_element: bool,
     /// What a target the engine holds no overlay slot for is published again whole with, beside the installed record's
     /// base: the custom-property environment the target holds, with its store.
@@ -140,6 +137,7 @@ pub extern "C" fn style_engine_assigns_pseudo_element_record(
 pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
+    color_scheme_input: &FfiEffectiveColorSchemeInput,
     inputs: *const FfiAnimationOverlayPublicationInput,
     count: usize,
     out: *mut FfiAnimationOverlayPublication,
@@ -154,9 +152,10 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
     with_engine(read, host, |engine| {
         for (input, out) in inputs.iter().zip(out.iter_mut()) {
             // SAFETY: Guaranteed by the caller.
-            *out = unsafe { publish_sampled_animation_overlay(engine, input, None) }.unwrap_or_else(
-                |crate::css::style::engine_sample::NeedsHostFont| FfiAnimationOverlayPublication::missing(),
-            );
+            *out = unsafe { publish_sampled_animation_overlay(engine, input, color_scheme_input, None) }
+                .unwrap_or_else(|crate::css::style::engine_sample::NeedsHostFont| {
+                    FfiAnimationOverlayPublication::missing()
+                });
         }
     });
     for (input, out) in inputs.iter().zip(out.iter_mut()) {
@@ -165,14 +164,15 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
             // the font the document's font resolver resolves for the animated style.
             // SAFETY: Guaranteed by the caller.
             *out = with_engine(read, host, |engine| unsafe {
+                let working_set = &*input.working_set;
                 let font = StyleNodeID::from_raw(input.style_node).and_then(|node| {
                     engine.animated_font_group_inputs(
                         node,
-                        crate::css::style::ViewLonghands::of_raw_record(input.record),
-                        input.animated_overlay.cast::<AnimatedOverlay>().as_ref()?,
+                        crate::css::style::ViewLonghands::of_record(working_set.record()),
+                        working_set.overlay()?,
                     )
                 });
-                publish_sampled_animation_overlay(engine, input, font.as_ref())
+                publish_sampled_animation_overlay(engine, input, color_scheme_input, font.as_ref())
             })
             .unwrap_or_else(|crate::css::style::engine_sample::NeedsHostFont| {
                 FfiAnimationOverlayPublication::missing()
@@ -194,6 +194,7 @@ pub unsafe extern "C" fn style_engine_publish_sampled_animation_overlays(
 pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
     engine: &mut StyleEngine,
     input: &FfiAnimationOverlayPublicationInput,
+    color_scheme_input: &FfiEffectiveColorSchemeInput,
     font: Option<&crate::css::table_group_builder::FfiFontGroupBuildInputs>,
 ) -> Result<FfiAnimationOverlayPublication, crate::css::style::engine_sample::NeedsHostFont> {
     use crate::css::table_group_builder::group_index;
@@ -225,12 +226,10 @@ pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
         kind => (node, kind),
     };
     // SAFETY: Guaranteed by the caller.
-    let (longhands, overlay) = unsafe {
-        (
-            crate::css::style::ViewLonghands::of_raw_record(input.record),
-            input.animated_overlay.cast::<AnimatedOverlay>().as_ref(),
-        )
-    };
+    let working_set = unsafe { &*input.working_set };
+    let longhands = crate::css::style::ViewLonghands::of_record(working_set.record());
+    let overlay = working_set.overlay();
+    let overlay_pointer = overlay.map_or(std::ptr::null(), std::ptr::from_ref);
     let mut payloads = [std::ptr::null(); group_index::COUNT];
     let Some(old_record) = engine.computed_group_sets.host_record(input.style_record).cloned() else {
         return Ok(FfiAnimationOverlayPublication::missing());
@@ -240,8 +239,8 @@ pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
         old_view,
         longhands,
         overlay,
-        input.used_color_scheme,
-        input.display_before_box_type_transformation_raw,
+        working_set.used_color_scheme(color_scheme_input),
+        working_set.display_before_box_type_transformation(),
         font,
         &mut payloads,
     )?;
@@ -250,19 +249,20 @@ pub(in crate::css::style) unsafe fn publish_sampled_animation_overlay(
     // Compared before the publication, which may release the installed record: nothing else keeps a pseudo-element's.
     let invalidation = engine.compare_animation_overlay(
         old_view,
-        input.animated_overlay.cast(),
+        overlay_pointer,
         groups,
         input.is_document_element,
         engine.is_svg_graphics_element(node),
     );
-    let (animated_overlay, overlay_payloads) = match input.animation_overlay_identity {
+    let animation_overlay_identity = working_set.overlay_identity();
+    let (animated_overlay, overlay_payloads) = match animation_overlay_identity {
         0 => (std::ptr::null(), None),
-        _ => (input.animated_overlay, Some(groups)),
+        _ => (overlay_pointer, Some(groups)),
     };
     let publication = match engine.publish_animation_overlay_impl(
         crate::css::style::computed::ComputedStyleTarget::new(node, pseudo_kind),
-        input.animation_overlay_identity,
-        HostShared::new(animated_overlay).cast(),
+        animation_overlay_identity,
+        HostShared::new(animated_overlay),
         overlay_payloads,
     ) {
         Some(publication) => FfiStyleRecordDelta {

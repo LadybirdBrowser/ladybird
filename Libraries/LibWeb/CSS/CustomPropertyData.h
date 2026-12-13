@@ -63,8 +63,6 @@ public:
     // The values this node's own cascade declared, in declaration order.
     void for_each_declared_value(Function<void(Utf16FlyString const&, StyleProperty const&)> const& callback) const;
     [[nodiscard]] size_t own_value_count() const;
-    // Whether this node's own cascade declared `name` with a value equal to `value`.
-    [[nodiscard]] bool declares_value(Utf16FlyString const& name, StyleValue const& value) const;
 
     // How many of the own values this element's own cascade declared. The rest were absorbed from
     // the chain above to keep it short, and are already what that chain resolved them to - so they

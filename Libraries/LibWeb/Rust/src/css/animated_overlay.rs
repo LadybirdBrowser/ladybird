@@ -210,36 +210,10 @@ pub(crate) fn overlay_wins(entry: &FfiAnimatedOverlayEntry, base_value_is_import
     entry.result_of_transition || entry.post_compute_adjustment || !base_value_is_important
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_create() -> *mut AnimatedOverlay {
-    Box::into_raw(Box::new(AnimatedOverlay {
-        entries: Vec::new(),
-        implicit_will_change: Vec::new(),
-        animation_preparation: None,
-        keyframe_conversions: None,
-    }))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_is_empty(overlay: &AnimatedOverlay) -> bool {
-    overlay.is_empty()
-}
-
 /// Returns a new overlay holding retained copies of `overlay`'s entries.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_animated_overlay_clone(overlay: &AnimatedOverlay) -> *mut AnimatedOverlay {
     Box::into_raw(Box::new(overlay.clone()))
-}
-
-/// Returns a new overlay holding retained copies of `overlay`'s inherited entries.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_clone_inherited(overlay: &AnimatedOverlay) -> *mut AnimatedOverlay {
-    Box::into_raw(Box::new(overlay.clone_inherited()))
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_animated_overlay_contains(overlay: &AnimatedOverlay, property: u16) -> bool {
-    overlay.get(property).is_some()
 }
 
 #[unsafe(no_mangle)]

@@ -355,15 +355,6 @@ pub(crate) const HIGHLIGHT_COLOR_IS_CURRENT_COLOR: u8 = 1 << 6;
 /// https://drafts.csswg.org/css-ui/#appearance-disabling-properties
 pub(crate) const NATIVE_APPEARANCE_DISABLED: u8 = 1 << 7;
 
-#[derive(Clone, Copy)]
-#[repr(C)]
-pub struct FfiComputedStyleMetadata {
-    pub display_before_box_type_transformation: u32,
-    pub effective_color_scheme: i16,
-    pub dependency_flags: u8,
-    pub in_display_none_subtree: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use crate::css::style_value_arc::StyleValueArc;

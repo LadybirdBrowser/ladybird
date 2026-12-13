@@ -3666,15 +3666,18 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
     // is an element's animation overlay, which crosses as the computed values header declares it.
-    style_engine_config.export.rename.insert(
-        "AnimatedOverlay".to_string(),
-        "Web::CSS::ComputedValuesFFI::AnimatedOverlay".to_string(),
-    );
+    // So is the working set an overlay is sampled in, which publishes against the document's color scheme input.
+    for name in ["AnimatedOverlay", "AnimationWorkingSet", "FfiEffectiveColorSchemeInput"] {
+        style_engine_config
+            .export
+            .rename
+            .insert(name.to_string(), format!("Web::CSS::ComputedValuesFFI::{name}"));
+    }
     style_engine_config
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; }",
+            "\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct HeapSizer; }\nnamespace Web::CSS::ComputedValuesFFI { struct AnimatedOverlay; struct AnimationWorkingSet; struct FfiEffectiveColorSchemeInput; }",
         );
     // So are the groups of a record, which a view of one names.
     declare_style_record_groups_of_computed_values_header(&mut style_engine_config);
@@ -3776,26 +3779,25 @@ fn main() -> Result<(), Box<dyn Error>> {
     expose_compositing_types_as_cpp_types(&mut computed_values_config);
     // The custom property registry and stores and a sample's animated custom properties are opaque to C++, which holds
     // each by pointer.
-    for name in [
-        "CustomPropertyRegistry",
-        "CustomPropertyStore",
-        "AnimatedCustomPropertyResults",
-    ] {
+    for name in ["CustomPropertyRegistry", "CustomPropertyStore"] {
         computed_values_config
             .export
             .rename
             .insert(name.to_string(), "void".to_string());
         computed_values_config.export.exclude.push(name.to_string());
     }
-    // The style record a computed value is read from is the style engine header's.
-    computed_values_config
-        .export
-        .rename
-        .insert("Record".to_string(), "Web::CSS::StyleEngineFFI::Record".to_string());
+    // The style record a computed value is read from, and the view of one a working set is created over, are the style
+    // engine header's.
+    for name in ["Record", "FfiStyleRecordView"] {
+        computed_values_config
+            .export
+            .rename
+            .insert(name.to_string(), format!("Web::CSS::StyleEngineFFI::{name}"));
+    }
     computed_values_config
         .after_includes
         .get_or_insert_with(String::new)
-        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; }");
+        .push_str("\nnamespace Web::CSS::StyleEngineFFI { struct Record; struct FfiStyleRecordView; }");
     computed_values_config.export.rename.insert(
         "DeclarationBlockHeader".to_string(),
         "Web::CSS::Parser::ValueParserFFI::DeclarationBlockHeader".to_string(),
@@ -3858,6 +3860,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/property_metadata.rs"),
             manifest_dir.join("src/css/style_compute.rs"),
             manifest_dir.join("src/css/style_compute/adjustments.rs"),
+            manifest_dir.join("src/css/style_compute/working_set.rs"),
             manifest_dir.join("src/css/display.rs"),
             manifest_dir.join("src/css/computed_value_types.rs"),
             manifest_dir.join("src/css/retained_fly_string.rs"),
