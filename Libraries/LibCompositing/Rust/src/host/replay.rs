@@ -121,18 +121,6 @@ pub struct VectorImagePlacement {
     pub apply_force_dark: bool,
 }
 
-/// How the painter takes the records of an SVG image.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[repr(u8)]
-pub enum VectorImageReplay {
-    /// The painter drew the image from a raster it keeps, or it draws nothing of it.
-    Skipped,
-    /// The records are replayed into a raster the painter keeps, which it draws once the replay ends.
-    IntoRaster,
-    /// The replay paints the records in place, with nothing more asked of the painter.
-    Directly,
-}
-
 /// The matrix of the canvas of a target and the bounds of its clip, in pixels of the target, where a paint begins.
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[repr(C)]
@@ -143,7 +131,7 @@ pub struct CanvasAtStart {
 
 /// The raster primitives the replay drives a C++ painter through. The painter knows nothing of the visual context
 /// tree, of scroll offsets or of the frame: every value it gets is resolved for what it draws. It answers nothing but
-/// how it takes a vector image.
+/// whether it drew a vector image from a raster.
 #[derive(Clone, Copy)]
 #[repr(C)]
 pub struct FfiRasterPainter {
@@ -186,10 +174,17 @@ pub struct FfiRasterPainter {
         unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
         *mut c_void,
     ),
-    /// Arguments: the placement, and whether a raster of the image's records can differ from replaying them. The
-    /// replay of records into a raster is followed by `end_vector_image`.
-    pub begin_vector_image: unsafe extern "C" fn(*mut c_void, *const VectorImagePlacement, bool) -> VectorImageReplay,
-    pub end_vector_image: unsafe extern "C" fn(*mut c_void),
+    /// Draws a vector image from a raster of its records. Arguments: the placement, whether a raster may be made of
+    /// records that the painter holds none of, and what paints the records with the context that it takes. A painter
+    /// that makes the raster calls that with a painter of the raster, which it made for the call. Answers whether
+    /// nothing is left to draw of the image; otherwise the replay paints the records in place.
+    pub draw_vector_image_from_raster: unsafe extern "C" fn(
+        *mut c_void,
+        *const VectorImagePlacement,
+        bool,
+        unsafe extern "C" fn(*mut c_void, *mut FfiRasterPainter),
+        *mut c_void,
+    ) -> bool,
     pub draw_surface: unsafe extern "C" fn(*mut c_void, *const SurfaceDraw),
 }
 
@@ -335,18 +330,22 @@ impl ReplayPainter for FfiRasterPainter {
         };
     }
 
-    fn begin_vector_image(
+    fn draw_vector_image_from_raster(
         &mut self,
         placement: &VectorImagePlacement,
-        requires_direct_replay: bool,
-    ) -> VectorImageReplay {
-        // SAFETY: The C++ painter answers synchronously.
-        unsafe { (self.begin_vector_image)(self.context, placement, requires_direct_replay) }
-    }
-
-    fn end_vector_image(&mut self) {
-        // SAFETY: The C++ painter finishes the image synchronously.
-        unsafe { (self.end_vector_image)(self.context) };
+        may_make_raster: bool,
+        mut paint_image: PaintRaster<'_, Self>,
+    ) -> bool {
+        // SAFETY: The C++ painter reads the placement, and has the image painted, before it returns.
+        unsafe {
+            (self.draw_vector_image_from_raster)(
+                self.context,
+                placement,
+                may_make_raster,
+                paint_raster_through_its_painter,
+                (&raw mut paint_image).cast(),
+            )
+        }
     }
 
     fn draw_surface(&mut self, draw: &SurfaceDraw) {

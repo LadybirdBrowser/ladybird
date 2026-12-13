@@ -136,8 +136,7 @@ private:
     void draw_repeated_tile(Compositing::DrawRepeatedTile const&, sk_sp<SkImage> tile_raster);
     void fill_path(Compositing::FillPath const&, sk_sp<SkImage> pattern_tile_raster);
     void stroke_path(Compositing::StrokePath const&, sk_sp<SkImage> pattern_tile_raster);
-    Compositing::RustFFI::VectorImageReplay begin_vector_image(Compositing::RustFFI::VectorImagePlacement const&, bool requires_direct_replay);
-    void end_vector_image();
+    bool draw_vector_image_from_raster(Compositing::RustFFI::VectorImagePlacement const&, bool may_make_raster, RasterContent);
     void draw_surface(Compositing::RustFFI::SurfaceDraw const&);
 
     void clip_path(SkPath, Gfx::WindingRule, bool anti_aliased);

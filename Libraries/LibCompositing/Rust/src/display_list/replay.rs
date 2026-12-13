@@ -25,7 +25,7 @@ use crate::display_list::placement::{CompositeClipPath, enclosing_int_rect_withi
 use crate::display_list::storage::{ChunkIndexInList, DisplayListStorage, ListSpan};
 use crate::host::{
     CanvasAtStart, CompositedContextDraw, IsolatedGroup, PresentedScrollbar, ResolvedFillRect,
-    ResolvedFillRectWithRoundedCorners, SurfaceDraw, TileRaster, VectorImagePlacement, VectorImageReplay,
+    ResolvedFillRectWithRoundedCorners, SurfaceDraw, TileRaster, VectorImagePlacement,
 };
 use crate::visual_context::queries::TreeCullingScratch;
 use crate::visual_context::world_transforms::bounds_of_projected_rect_if_corners_in_front_of_eye;
@@ -83,15 +83,17 @@ pub trait ReplayPainter {
         tile: &TileRaster,
         paint_tile: PaintRaster<'_, Self>,
     );
-    /// Answers how the records of the image are replayed. Those of an image replayed into a raster go into a canvas of
-    /// the recorded size scaled by the raster scale, and are followed by `end_vector_image`. Those of an image replayed
-    /// directly are placed by the replay, with nothing more asked of the painter.
-    fn begin_vector_image(
+    /// Draws a vector image from a raster of its records, where the painter keeps such rasters and can show the image
+    /// from one. A painter that has to make the raster has `paint_image` paint the records through a painter of that
+    /// raster, which it only does where `may_make_raster`: a raster of some records can differ from replaying them.
+    /// Answers whether nothing is left to draw of the image: it was drawn from a raster, or none of it shows.
+    /// Otherwise the replay paints the records in place.
+    fn draw_vector_image_from_raster(
         &mut self,
         placement: &VectorImagePlacement,
-        requires_direct_replay: bool,
-    ) -> VectorImageReplay;
-    fn end_vector_image(&mut self);
+        may_make_raster: bool,
+        paint_image: PaintRaster<'_, Self>,
+    ) -> bool;
     /// Draws pixels of a surface of the compositor under the canvas's matrix and clip.
     fn draw_surface(&mut self, draw: &SurfaceDraw);
 
@@ -341,42 +343,6 @@ impl<'p, Painter: ReplayPainter + ?Sized> ReplayCanvas<'p, Painter> {
     fn end_isolated_group(&mut self) {
         self.restore();
         self.painter.end_isolated_group();
-    }
-
-    /// The canvas of a raster of content of `size` at `raster_scale`, for content that the painter replays into it.
-    fn begin_raster(&mut self, size: IntSize, raster_scale: i32) {
-        self.save();
-        let scale = raster_scale.max(1) as f32;
-        self.level = CanvasLevel {
-            matrix: libgfx_rust::scale_matrix(scale, scale, 1.0),
-            draw_space: None,
-            clip_bounds: Some(FloatRect::new(
-                0.0,
-                0.0,
-                size.width as f32 * scale,
-                size.height as f32 * scale,
-            )),
-        };
-    }
-
-    fn begin_vector_image(
-        &mut self,
-        placement: &VectorImagePlacement,
-        requires_direct_replay: bool,
-    ) -> VectorImageReplay {
-        let replay = self.painter.begin_vector_image(placement, requires_direct_replay);
-        // NB: The raster can hold only a part of the image. The matrix and the clip leave out where that part starts
-        //     in the raster, so the clip still holds the part.
-        if replay == VectorImageReplay::IntoRaster {
-            self.begin_raster(placement.recorded_size, placement.raster_scale);
-        }
-        replay
-    }
-
-    /// Ends the replay of an image into a raster.
-    fn end_vector_image(&mut self) {
-        self.restore();
-        self.painter.end_vector_image();
     }
 }
 
@@ -955,22 +921,25 @@ fn play_record_resolving_frame_state<'t, Painter: ReplayPainter + ?Sized>(
                 ),
                 apply_force_dark: command.apply_force_dark,
             };
-            let replay = canvas.begin_vector_image(&placement, command.requires_direct_replay);
             let records = span_bytes(payload, command.records);
             let vector_image_frame = context.frame.without_scroll_offsets_or_scrollbars();
             let vector_image_context = RecordsContext {
                 tree: context.tree,
                 frame: &vector_image_frame,
             };
-            match replay {
-                VectorImageReplay::Skipped => {}
-                VectorImageReplay::IntoRaster => {
-                    replay_records(records, &vector_image_context, canvas);
-                    canvas.end_vector_image();
-                }
-                VectorImageReplay::Directly => {
-                    replay_vector_image_in_place(&placement, records, &vector_image_context, canvas);
-                }
+            let nothing_is_left_to_draw = canvas.painter.draw_vector_image_from_raster(
+                &placement,
+                !command.requires_direct_replay,
+                &mut |painter_of_raster, start| {
+                    replay_records(
+                        records,
+                        &vector_image_context,
+                        &mut ReplayCanvas::new(painter_of_raster, start),
+                    );
+                },
+            );
+            if !nothing_is_left_to_draw {
+                replay_vector_image_in_place(&placement, records, &vector_image_context, canvas);
             }
         }
         _ => canvas.painter.play_command(header.command_type, payload),
@@ -2468,14 +2437,14 @@ mod tests {
             _paint_tile: PaintRaster<'_, Self>,
         ) {
         }
-        fn begin_vector_image(
+        fn draw_vector_image_from_raster(
             &mut self,
             _placement: &VectorImagePlacement,
-            _requires_direct_replay: bool,
-        ) -> VectorImageReplay {
-            VectorImageReplay::Skipped
+            _may_make_raster: bool,
+            _paint_image: PaintRaster<'_, Self>,
+        ) -> bool {
+            true
         }
-        fn end_vector_image(&mut self) {}
         fn draw_surface(&mut self, _draw: &SurfaceDraw) {}
 
         fn execute_run<'t>(
