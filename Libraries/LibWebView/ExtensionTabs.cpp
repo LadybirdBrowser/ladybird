@@ -37,6 +37,7 @@ enum class Event : u8 {
     Updated = 1 << 1,
     Removed = 1 << 2,
     Activated = 1 << 3,
+    ZoomChange = 1 << 4,
 };
 
 static Optional<Event> event_named(StringView name)
@@ -49,6 +50,8 @@ static Optional<Event> event_named(StringView name)
         return Event::Removed;
     if (name == "onActivated"sv)
         return Event::Activated;
+    if (name == "onZoomChange"sv)
+        return Event::ZoomChange;
     return {};
 }
 
@@ -63,6 +66,8 @@ struct TabState {
     bool loading { false };
     bool pinned { false };
     bool audible { false };
+    bool muted { false };
+    double zoom { 1 };
 };
 
 static HashMap<u64, TabState>& tab_states()
@@ -94,6 +99,8 @@ static TabState state_of(ViewImplementation const& view)
         .loading = view.is_loading(),
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
+        .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
+        .zoom = view.zoom_level(),
     };
 }
 
@@ -134,7 +141,9 @@ static ExtensionTab tab_of(ViewImplementation const& view, u32 index)
         .focused = focused_view.has_value() && &focused_view.value() == &view,
         .pinned = view.is_pinned(),
         .audible = view.is_playing_audio(),
+        .muted = view.page_mute_state() == Web::HTML::MuteState::Muted,
         .loading = state.loading,
+        .zoom = view.zoom_level(),
         .url = move(state.url),
         .title = move(state.title),
         .favicon_url = move(state.favicon_url),
@@ -221,16 +230,28 @@ void view_did_change(ViewImplementation const& view)
         .favicon_url = state.favicon_url != previous->favicon_url,
         .pinned = state.pinned != previous->pinned,
         .audible = state.audible != previous->audible,
+        .muted = state.muted != previous->muted,
     };
-    if (changes.is_empty())
+    auto old_zoom = previous->zoom;
+    auto new_zoom = state.zoom;
+    if (changes.is_empty() && old_zoom == new_zoom)
         return;
     tab_states().set(view.view_id(), move(state));
     if (listening_documents().is_empty())
         return;
-    auto tab = tab_of(view);
-    fire(Event::Updated, "tabs.onUpdated"_string, [&](Extension const& extension) {
-        return extension.tab_updated_event_arguments(tab, changes);
-    });
+    if (!changes.is_empty()) {
+        auto tab = tab_of(view);
+        fire(Event::Updated, "tabs.onUpdated"_string, [&](Extension const& extension) {
+            return extension.tab_updated_event_arguments(tab, changes);
+        });
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onZoomChange
+    if (old_zoom != new_zoom) {
+        auto arguments = MUST(String::formatted("[{{\"tabId\":{},\"oldZoomFactor\":{},\"newZoomFactor\":{},\"zoomSettings\":{{\"mode\":\"automatic\",\"scope\":\"per-origin\"}}}}]", view.view_id(), old_zoom, new_zoom));
+        fire(Event::ZoomChange, "tabs.onZoomChange"_string, [&](Extension const&) -> Optional<String> {
+            return arguments;
+        });
+    }
 }
 
 // The calls of tabs.create() and tabs.update() that wait for their tab to become the current tab of its window, by the
@@ -527,7 +548,9 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/create
     case ExtensionTabsAction::Kind::Create: {
-        auto view = sender_view.has_value() ? sender_view->open_blank_new_tab_for_extension(action.active == true ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No) : Optional<ViewImplementation&> {};
+        // NB: A copy of a tab opens in the window of that tab.
+        auto opener = action.tab_id != 0 ? Optional<ViewImplementation&> { *view_of_tab(action.tab_id) } : sender_view;
+        auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(action.active == true ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No) : Optional<ViewImplementation&> {};
         if (!view.has_value()) {
             reject("The tab could not be opened"_string);
             return;
@@ -548,6 +571,8 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         auto* view = view_of_tab(action.tab_id);
         if (action.url.has_value())
             view->load_from_browser_ui(*action.url);
+        if (action.muted.has_value())
+            view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted);
         if (action.active != true) {
             resolve(extension.tab_json(tab_of(*view)));
             return;
@@ -611,6 +636,28 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         view_of_tab(action.tab_id)->reload(action.bypass_cache ? BypassCache::Yes : BypassCache::No);
         resolve({});
         return;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goBack
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goForward
+    // NB: A tab with nowhere to go stays where it is.
+    case ExtensionTabsAction::Kind::GoBack:
+    case ExtensionTabsAction::Kind::GoForward:
+        view_of_tab(action.tab_id)->traverse_the_history_by_delta(action.kind == ExtensionTabsAction::Kind::GoBack ? -1 : 1);
+        resolve({});
+        return;
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
+    case ExtensionTabsAction::Kind::SetZoom: {
+        auto* view = view_of_tab(action.tab_id);
+        // NB: As the browser's own zoom controls do, the zoom is that of the host of the tab, which its other tabs and
+        //     its later loads share, and 0 is the zoom that the user set for every host.
+        if (action.zoom != 0 && (action.zoom < ZOOM_MIN_LEVEL || action.zoom > ZOOM_MAX_LEVEL)) {
+            reject(MUST(String::formatted("Zoom value {} out of range (must be between {} and {})", action.zoom, ZOOM_MIN_LEVEL, ZOOM_MAX_LEVEL)));
+            return;
+        }
+        view->set_zoom(action.zoom == 0 ? Application::settings().zoom_for_host({}, IsPrivate::No) : action.zoom);
+        Application::settings().set_zoom_for_host(view->current_host_for_settings(), view->zoom_level(), view->is_private());
+        resolve({});
+        return;
+    }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
     case ExtensionTabsAction::Kind::SendMessage: {
         auto* view = view_of_tab(action.tab_id);

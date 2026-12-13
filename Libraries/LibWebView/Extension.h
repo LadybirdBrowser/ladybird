@@ -180,7 +180,9 @@ struct ExtensionTab {
     bool focused { false };
     bool pinned { false };
     bool audible { false };
+    bool muted { false };
     bool loading { false };
+    double zoom { 1 };
     ByteString url;
     ByteString title;
     // Empty if the tab has no favicon.
@@ -195,8 +197,9 @@ struct ExtensionTabChanges {
     bool favicon_url { false };
     bool pinned { false };
     bool audible { false };
+    bool muted { false };
 
-    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible; }
+    bool is_empty() const { return !status && !url && !title && !favicon_url && !pinned && !audible && !muted; }
 };
 
 // What the Hub does for a request of the tabs API.
@@ -213,6 +216,10 @@ struct ExtensionTabsAction {
         // Closes the tabs.
         Remove,
         Reload,
+        GoBack,
+        GoForward,
+        // Sets the zoom factor of the tab, or its default one for 0.
+        SetZoom,
         // Sends the message in the string, as JSON, to the content scripts of the extension in the tab, or in its frame
         // with the ID, and resolves with the first answer.
         SendMessage,
@@ -231,6 +238,8 @@ struct ExtensionTabsAction {
     u64 tab_id { 0 };
     Optional<URL::URL> url;
     Optional<bool> active;
+    Optional<bool> muted;
+    double zoom { 0 };
     bool bypass_cache { false };
     Optional<u64> frame_id;
     Vector<u64> tab_ids;

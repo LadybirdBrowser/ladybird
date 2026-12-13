@@ -163,7 +163,7 @@
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs
     // The Hub sends the events of tabs only to the documents that listen to them.
-    const tabsEventNames = ["onCreated", "onUpdated", "onRemoved", "onActivated"];
+    const tabsEventNames = ["onCreated", "onUpdated", "onRemoved", "onActivated", "onZoomChange"];
     const tabsEvents = new MapConstructor();
     for (let i = 0; i < tabsEventNames.length; ++i) {
         const eventName = tabsEventNames[i];
@@ -919,6 +919,22 @@
         return [args[0] ?? null, args[1] ?? null];
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
+    // The arguments are ([tabId,] value), where the value is a number too.
+    function normalizeOptionalTabArguments(args) {
+        if (args.length >= 2) return [args[0] ?? null, args[1] ?? null];
+        return [null, args[0] ?? null];
+    }
+
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
+    function refuseCapture() {
+        const hosts = bootstrap.permissions.hosts;
+        for (let i = 0; i < hosts.length; ++i) {
+            if (hosts[i] === "<all_urls>") throw new ErrorConstructor("The browser cannot capture tabs");
+        }
+        throw new ErrorConstructor("Missing activeTab permission");
+    }
+
     // The arguments of a function that takes one, which the Hub reads as null if it is left out.
     function firstArgument(args) {
         return [args[0] ?? null];
@@ -1548,6 +1564,43 @@
             update: asyncFunction("tabs", "update", takesCallbacks, normalizeTabArguments),
             remove: asyncFunction("tabs", "remove", takesCallbacks, firstArgument),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
+            discard: asyncFunction("tabs", "discard", takesCallbacks, firstArgument),
+            duplicate: asyncFunction("tabs", "duplicate", takesCallbacks, args => [args[0], args[1] ?? null]),
+            goBack: asyncFunction("tabs", "goBack", takesCallbacks, firstArgument),
+            goForward: asyncFunction("tabs", "goForward", takesCallbacks, firstArgument),
+            getZoom: asyncFunction("tabs", "getZoom", takesCallbacks, firstArgument),
+            setZoom: asyncFunction("tabs", "setZoom", takesCallbacks, normalizeOptionalTabArguments),
+            getZoomSettings: asyncFunction("tabs", "getZoomSettings", takesCallbacks, firstArgument),
+            setZoomSettings: asyncFunction("tabs", "setZoomSettings", takesCallbacks, normalizeTabArguments, nothing),
+            warmup: asyncFunction("tabs", "warmup", takesCallbacks, firstArgument, nothing),
+            detectLanguage: asyncFunction("tabs", "detectLanguage", takesCallbacks, firstArgument),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/captureVisibleTab
+            // NB: The browser gives extensions no pictures of pages. Nothing grants activeTab, so an extension without
+            //     the permission for every host is refused as one that the user did not invoke.
+            captureTab: stubFunction(takesCallbacks, refuseCapture),
+            captureVisibleTab: stubFunction(takesCallbacks, refuseCapture),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/toggleReaderMode
+            // NB: The browser has no reader mode, so no tab can be placed into it.
+            toggleReaderMode: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("The specified tab cannot be placed into reader mode.");
+            }),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/print
+            // NB: The browser prints no page for an extension. print() has no way to say so.
+            print: nothing,
+            printPreview: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("tabs.printPreview() is not supported");
+            }),
+            saveAsPDF: stubFunction(takesCallbacks, () => "not_saved"),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/moveInSuccession
+            // NB: The browser keeps no successor of a tab, which each tab says with its successorTabId.
+            moveInSuccession: stubFunction(takesCallbacks, nothing),
+            // NB: The browser has no groups of tabs.
+            group: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("tabs.group() is not supported");
+            }),
+            ungroup: stubFunction(takesCallbacks, () => {
+                throw new ErrorConstructor("tabs.ungroup() is not supported");
+            }),
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/sendMessage
             connect: connectToTab,
             sendMessage: asyncFunction("tabs", "sendMessage", takesCallbacks, args => [
@@ -1562,11 +1615,17 @@
             insertCSS: asyncFunction("tabs", "insertCSS", takesCallbacks, normalizeTabArguments),
             removeCSS: asyncFunction("tabs", "removeCSS", takesCallbacks, normalizeTabArguments),
         };
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/hide
+        // NB: The browser hides no tab, so hide() answers that it hid none.
+        if (hasPermission("tabHide")) {
+            tabs.hide = stubFunction(takesCallbacks, () => []);
+            tabs.show = stubFunction(takesCallbacks, nothing);
+        }
         for (let i = 0; i < tabsEventNames.length; ++i)
             tabs[tabsEventNames[i]] = call(MapPrototypeGet, tabsEvents, tabsEventNames[i]).event;
         // NB: These never fire: a tab keeps its ID, its window and its place, no tab is highlighted but the active one,
         //     and pages are not zoomed by extensions.
-        const inertTabsEvents = ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted", "onZoomChange"];
+        const inertTabsEvents = ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted"];
         if (bootstrap.manifest.manifest_version === 2)
             call(ArrayPrototypePush, inertTabsEvents, "onActiveChanged", "onHighlightChanged", "onSelectionChanged");
         for (let i = 0; i < inertTabsEvents.length; ++i) tabs[inertTabsEvents[i]] = makeEvent().event;

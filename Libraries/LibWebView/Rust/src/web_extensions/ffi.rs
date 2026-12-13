@@ -1582,7 +1582,9 @@ pub struct FfiTab {
     pub focused: bool,
     pub pinned: bool,
     pub audible: bool,
+    pub muted: bool,
     pub loading: bool,
+    pub zoom: f64,
     pub url: FfiBytes,
     pub title: FfiBytes,
     /// Empty if the tab has no favicon.
@@ -1619,7 +1621,9 @@ impl FfiTab {
             focused: self.focused,
             pinned: self.pinned,
             audible: self.audible,
+            muted: self.muted,
             loading: self.loading,
+            zoom: self.zoom,
             url: &strings.url,
             title: &strings.title,
             fav_icon_url: (!strings.fav_icon_url.is_empty()).then_some(strings.fav_icon_url.as_str()),
@@ -1641,13 +1645,16 @@ pub enum FfiTabsActionKind {
     InsertCss,
     RemoveCss,
     Connect,
+    GoBack,
+    GoForward,
+    SetZoom,
 }
 
 /// A request of the tabs API, as C++ does it.
 #[repr(C)]
 pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
-    /// The tab that Update, Reload and SendMessage act on.
+    /// The tab that Update, Reload and SendMessage act on, and that Create copies, or 0.
     pub tab_id: u64,
     /// The frame that SendMessage sends to, or -1 for every frame.
     pub frame_id: i64,
@@ -1655,6 +1662,10 @@ pub struct FfiTabsAction {
     pub url: FfiBytes,
     /// Whether Create and Update make the tab active: 1 if so, 0 if not, and -1 if Update leaves it as it is.
     pub active: i8,
+    /// Whether Update mutes the tab, as for `active`.
+    pub muted: i8,
+    /// The zoom factor that SetZoom sets, or 0 for the default one.
+    pub zoom: f64,
     pub bypass_cache: bool,
     /// The tabs that Remove closes.
     pub tab_ids: *const u64,
@@ -1767,6 +1778,8 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             frame_id: -1,
             url: FfiBytes::from_slice(&[]),
             active: -1,
+            muted: -1,
+            zoom: 0.0,
             bypass_cache: false,
             tab_ids: std::ptr::null(),
             tab_id_count: 0,
@@ -1789,21 +1802,45 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
                 action.kind = FfiTabsActionKind::Error;
                 action.string = FfiBytes::from_slice(message.as_bytes());
             }
-            Ok(tabs::Action::Create { url, active }) => {
+            Ok(tabs::Action::Create {
+                url,
+                active,
+                source_tab,
+            }) => {
                 action.kind = FfiTabsActionKind::Create;
+                action.tab_id = source_tab.unwrap_or(0);
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = i8::from(*active);
             }
-            Ok(tabs::Action::Update { tab_id, url, active }) => {
+            Ok(tabs::Action::Update {
+                tab_id,
+                url,
+                active,
+                muted,
+            }) => {
                 action.kind = FfiTabsActionKind::Update;
                 action.tab_id = *tab_id;
                 action.url = FfiBytes::from_slice(url.as_deref().unwrap_or_default().as_bytes());
                 action.active = active_of(*active);
+                action.muted = active_of(*muted);
             }
             Ok(tabs::Action::Remove(tab_ids)) => {
                 action.kind = FfiTabsActionKind::Remove;
                 action.tab_ids = tab_ids.as_ptr();
                 action.tab_id_count = tab_ids.len();
+            }
+            Ok(tabs::Action::Traverse { tab_id, delta }) => {
+                action.kind = if *delta < 0 {
+                    FfiTabsActionKind::GoBack
+                } else {
+                    FfiTabsActionKind::GoForward
+                };
+                action.tab_id = *tab_id;
+            }
+            Ok(tabs::Action::SetZoom { tab_id, zoom }) => {
+                action.kind = FfiTabsActionKind::SetZoom;
+                action.tab_id = *tab_id;
+                action.zoom = *zoom;
             }
             Ok(tabs::Action::Reload { tab_id, bypass_cache }) => {
                 action.kind = FfiTabsActionKind::Reload;
@@ -1892,6 +1929,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     fav_icon_url: bool,
     pinned: bool,
     audible: bool,
+    muted: bool,
     ctx: *mut c_void,
     on_arguments: OnString,
 ) {
@@ -1905,6 +1943,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
             fav_icon_url,
             pinned,
             audible,
+            muted,
         };
         if let Some(arguments) = extension.tabs.updated_event_arguments(&tab.tab(&strings), changes) {
             report(ctx, on_arguments, &arguments);

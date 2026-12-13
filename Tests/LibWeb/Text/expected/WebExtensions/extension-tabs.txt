@@ -10,10 +10,22 @@ query: by URL 1, by title true
 update: true
 updated: ID second
 reload: complete
+goBack and goForward: complete
+zoom: 1,1.5,1, out of range: error: Zoom value 9 out of range (must be between 0.3 and 5)
+onZoomChange: 1 to 1.5, per-origin
+zoom settings: {"mode":"automatic","scope":"per-origin","defaultZoomFactor":1}, manual: error: Unsupported zoom settings: {"mode":"manual"}
+muted: true, query true
+onUpdated mutedInfo: {"muted":true}
+duplicate: true, ID second
+discard: error: tabs.discard() is not supported, warmup: undefined
+detectLanguage: und
+captureVisibleTab: error: Missing activeTab permission
+toggleReaderMode: error: The specified tab cannot be placed into reader mode.
+saveAsPDF: not_saved, hide: undefined
 hidden: url false, title false, status complete
 hidden updates: false
 hidden query: false
-removed: false,false
+removed: false,false,false,false
 get removed: error: Invalid tab ID: N
 remove none: undefined
 get not a tab: error: -5 is not a tab ID

@@ -44,6 +44,7 @@ addEventListener("message", async event => {
     browser.tabs.onCreated.addListener(tab => record("onCreated", tab.id, { tab }));
     browser.tabs.onUpdated.addListener((tabId, changeInfo, tab) => record("onUpdated", tabId, { changeInfo, tab }));
     browser.tabs.onRemoved.addListener((tabId, removeInfo) => record("onRemoved", tabId, { removeInfo }));
+    browser.tabs.onZoomChange.addListener(info => record("onZoomChange", info.tabId, info));
     browser.webRequest.onBeforeRequest.addListener(details => record("onBeforeRequest", details.tabId, details), {
         urls: ["*://a.webrequest.localhost/*"],
     });
@@ -88,6 +89,68 @@ addEventListener("message", async event => {
     await browser.tabs.reload(tab.id);
     await reloaded;
     report("reload: complete");
+
+    // NB: A tab moves in its session history, which here holds the first page and then the second.
+    const traversed = url =>
+        waitFor(
+            (name, tabId, details) =>
+                name === "onUpdated" &&
+                tabId === tab.id &&
+                details.tab.status === "complete" &&
+                details.tab.url === url,
+            { onlyLater: true }
+        );
+    let arrived = traversed(first);
+    await browser.tabs.goBack(tab.id);
+    await arrived;
+    arrived = traversed(second);
+    await browser.tabs.goForward(tab.id);
+    await arrived;
+    report("goBack and goForward: complete");
+
+    // NB: The zoom is that of the host of a tab, so each copy of this page zooms a tab of a host of its own.
+    const zoomUrl = new URL(first);
+    zoomUrl.hostname = `zoom-${id}.localhost`;
+    const zoomTab = await browser.tabs.create({ url: zoomUrl.href, active: false });
+    ownTabs.add(zoomTab.id);
+    await waitFor(
+        (name, tabId, details) =>
+            name === "onUpdated" && tabId === zoomTab.id && details.changeInfo.status === "complete"
+    );
+    const zooms = [await browser.tabs.getZoom(zoomTab.id)];
+    for (const zoom of [1.5, 0]) {
+        await browser.tabs.setZoom(zoomTab.id, zoom);
+        zooms.push(await browser.tabs.getZoom(zoomTab.id));
+    }
+    report(`zoom: ${zooms}, out of range: ${await describe(browser.tabs.setZoom(zoomTab.id, 9))}`);
+    const zoomed = await waitFor(
+        (name, tabId, details) => name === "onZoomChange" && tabId === zoomTab.id && details.newZoomFactor === 1.5
+    );
+    report(`onZoomChange: ${zoomed.oldZoomFactor} to ${zoomed.newZoomFactor}, ${zoomed.zoomSettings.scope}`);
+    report(
+        `zoom settings: ${JSON.stringify(await browser.tabs.getZoomSettings(tab.id))}, manual: ${await describe(
+            browser.tabs.setZoomSettings(tab.id, { mode: "manual" })
+        )}`
+    );
+    const muted = await browser.tabs.update(tab.id, { muted: true });
+    const mutedTabs = await browser.tabs.query({ muted: true });
+    report(`muted: ${muted.mutedInfo.muted}, query ${mutedTabs.some(each => each.id === tab.id)}`);
+    const mutedUpdate = await waitFor(
+        (name, tabId, details) => name === "onUpdated" && tabId === tab.id && "mutedInfo" in details.changeInfo
+    );
+    report(`onUpdated mutedInfo: ${JSON.stringify(mutedUpdate.changeInfo.mutedInfo)}`);
+
+    const copy = await browser.tabs.duplicate(tab.id, { active: false });
+    ownTabs.add(copy.id);
+    report(`duplicate: ${copy.id !== tab.id}, ${(await complete(copy.id, second)).tab.title.replace(id, "ID")}`);
+    // NB: No tab of a browser without a window is unloaded.
+    report(
+        `discard: ${await describe(browser.tabs.discard([copy.id]))}, warmup: ${await describe(browser.tabs.warmup(copy.id))}`
+    );
+    report(`detectLanguage: ${await describe(browser.tabs.detectLanguage(tab.id))}`);
+    report(`captureVisibleTab: ${await describe(browser.tabs.captureVisibleTab())}`);
+    report(`toggleReaderMode: ${await describe(browser.tabs.toggleReaderMode(tab.id))}`);
+    report(`saveAsPDF: ${await describe(browser.tabs.saveAsPDF({}))}, hide: ${typeof browser.tabs.hide}`);
 
     // NB: The extension has no host permission for the URL of this tab.
     const hiddenTab = await browser.tabs.create({ url: hidden, active: false });

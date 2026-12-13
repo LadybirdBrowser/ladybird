@@ -3989,6 +3989,7 @@ void ViewImplementation::set_page_mute_state(Web::HTML::MuteState mute_state)
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.client().set_audio_playback_mute_state(page.id(), m_mute_state);
     });
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::update_audibility()
@@ -4173,6 +4174,7 @@ void ViewImplementation::update_zoom()
     traversable().for_each_hosting_page([&](WebContentPage& page) {
         page.async_set_zoom_level(m_zoom_level);
     });
+    ExtensionTabs::view_did_change(*this);
 }
 
 void ViewImplementation::apply_zoom_for_current_host()

@@ -598,7 +598,9 @@ static FFI::FfiTab ffi_tab_of(ExtensionTab const& tab)
         .focused = tab.focused,
         .pinned = tab.pinned,
         .audible = tab.audible,
+        .muted = tab.muted,
         .loading = tab.loading,
+        .zoom = tab.zoom,
         .url = bytes_of(tab.url),
         .title = bytes_of(tab.title),
         .fav_icon_url = bytes_of(tab.favicon_url),
@@ -654,6 +656,15 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
         case FFI::FfiTabsActionKind::RemoveCss:
             action.kind = ExtensionTabsAction::Kind::RemoveCSS;
             break;
+        case FFI::FfiTabsActionKind::GoBack:
+            action.kind = ExtensionTabsAction::Kind::GoBack;
+            break;
+        case FFI::FfiTabsActionKind::GoForward:
+            action.kind = ExtensionTabsAction::Kind::GoForward;
+            break;
+        case FFI::FfiTabsActionKind::SetZoom:
+            action.kind = ExtensionTabsAction::Kind::SetZoom;
+            break;
         }
         action.string = string_of(ffi_action->string);
         action.tab_id = ffi_action->tab_id;
@@ -662,6 +673,9 @@ ExtensionTabsAction Extension::handle_tabs_request(StringView function_name, Str
             action.url = URL::Parser::basic_parse(string_view_of(ffi_action->url));
         if (ffi_action->active >= 0)
             action.active = ffi_action->active > 0;
+        if (ffi_action->muted >= 0)
+            action.muted = ffi_action->muted > 0;
+        action.zoom = ffi_action->zoom;
         action.bypass_cache = ffi_action->bypass_cache;
         if (ffi_action->frame_id >= 0)
             action.frame_id = static_cast<u64>(ffi_action->frame_id);
@@ -718,7 +732,7 @@ Optional<String> Extension::tab_updated_event_arguments(ExtensionTab const& tab,
         return {};
     Optional<String> arguments;
     auto ffi_tab = ffi_tab_of(tab);
-    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, &arguments, [](void* context, FFI::FfiBytes string) {
+    FFI::web_extensions_extension_tab_updated_event(m_extension, &ffi_tab, changes.status, changes.url, changes.title, changes.favicon_url, changes.pinned, changes.audible, changes.muted, &arguments, [](void* context, FFI::FfiBytes string) {
         *static_cast<Optional<String>*>(context) = string_of(string);
     });
     return arguments;

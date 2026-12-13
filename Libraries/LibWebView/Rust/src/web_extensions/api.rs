@@ -32,7 +32,7 @@ const MAX_WEB_REQUEST_FILTER_LENGTH: usize = 16 * 1024 * 1024;
 /// The longest JSON of the arguments of the functions of the tabs API that take URLs.
 const MAX_TABS_URL_ARGUMENTS_LENGTH: usize = 8 * 1024 * 1024;
 
-/// The longest JSON of the arguments of tabs.remove(), which takes many tab IDs.
+/// The longest JSON of the arguments of tabs.remove() and tabs.discard(), which take many tab IDs.
 const MAX_TABS_REMOVE_ARGUMENTS_LENGTH: usize = 64 * 1024;
 
 /// The longest JSON of the arguments of the functions of the alarms API that take the name of an alarm.
@@ -300,6 +300,12 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             | "unregisterContentScripts",
         ) => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("tabs", "get" | "getCurrent" | "reload" | "addListener" | "removeListener") => Some(SMALL_ARGUMENTS_LENGTH),
+        (
+            "tabs",
+            "duplicate" | "goBack" | "goForward" | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings"
+            | "warmup" | "detectLanguage",
+        ) => Some(SMALL_ARGUMENTS_LENGTH),
+        ("tabs", "discard") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
         ("action" | "browserAction" | "pageAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
         (
             "action" | "browserAction" | "pageAction",

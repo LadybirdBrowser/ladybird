@@ -55,7 +55,10 @@ pub struct Tab<'a> {
     pub focused: bool,
     pub pinned: bool,
     pub audible: bool,
+    pub muted: bool,
     pub loading: bool,
+    /// The zoom factor of the tab, where 1 is no zoom.
+    pub zoom: f64,
     pub url: &'a str,
     pub title: &'a str,
     pub fav_icon_url: Option<&'a str>,
@@ -66,18 +69,28 @@ pub struct Tab<'a> {
 pub enum Action {
     /// The call resolves with the JSON.
     Result(String),
-    /// tabs.create(): opens a tab with the URL, or a blank one, and resolves with it.
-    Create { url: Option<String>, active: bool },
-    /// tabs.update(): loads the URL in the tab, or makes it active, and resolves with it.
+    /// tabs.create() and tabs.duplicate(): opens a tab with the URL, or a blank one, in the window of the tab that it
+    /// copies or else of the caller, and resolves with it.
+    Create {
+        url: Option<String>,
+        active: bool,
+        source_tab: Option<u64>,
+    },
+    /// tabs.update(): loads the URL in the tab, makes it active, or mutes it, and resolves with it.
     Update {
         tab_id: u64,
         url: Option<String>,
         active: Option<bool>,
+        muted: Option<bool>,
     },
     /// tabs.remove(): closes the tabs.
     Remove(Vec<u64>),
     /// tabs.reload()
     Reload { tab_id: u64, bypass_cache: bool },
+    /// tabs.goBack() and tabs.goForward(): moves the tab by the delta in its session history.
+    Traverse { tab_id: u64, delta: i32 },
+    /// tabs.setZoom(): sets the zoom factor of the tab, or its default one for 0.
+    SetZoom { tab_id: u64, zoom: f64 },
     /// tabs.sendMessage(): sends the message, as JSON, to the content scripts of the extension in the tab, or in the
     /// frame of the tab with the ID, and resolves with the first answer.
     SendMessage {
@@ -149,6 +162,7 @@ pub struct Changes {
     pub fav_icon_url: bool,
     pub pinned: bool,
     pub audible: bool,
+    pub muted: bool,
 }
 
 /// What an extension may see of tabs and open in them.
@@ -249,6 +263,11 @@ pub(super) fn tab_id_of(value: &Value) -> Result<u64, String> {
         .ok_or_else(|| format!("{value} is not a tab ID"))
 }
 
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/ZoomSettings
+fn zoom_settings() -> Value {
+    json!({ "mode": "automatic", "scope": "per-origin", "defaultZoomFactor": 1 })
+}
+
 /// Whether the title matches the pattern, in which `*` stands for any text and `?` for any character.
 fn title_matches(pattern: &str, title: &str) -> bool {
     let pattern: Vec<char> = pattern.chars().collect();
@@ -309,6 +328,13 @@ impl TabAccess {
         object.insert("highlighted".to_owned(), json!(tab.active));
         object.insert("pinned".to_owned(), json!(tab.pinned));
         object.insert("audible".to_owned(), json!(tab.audible));
+        object.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
+        // NB: The browser hides no tab, has no reader mode, draws no attention to a tab, and keeps no successor of one.
+        object.insert("hidden".to_owned(), json!(false));
+        object.insert("isArticle".to_owned(), json!(false));
+        object.insert("isInReaderMode".to_owned(), json!(false));
+        object.insert("attention".to_owned(), json!(false));
+        object.insert("successorTabId".to_owned(), json!(-1));
         object.insert("discarded".to_owned(), json!(false));
         object.insert("incognito".to_owned(), json!(false));
         object.insert(
@@ -340,6 +366,9 @@ impl TabAccess {
         }
         if changes.audible {
             change_info.insert("audible".to_owned(), json!(tab.audible));
+        }
+        if changes.muted {
+            change_info.insert("mutedInfo".to_owned(), json!({ "muted": tab.muted }));
         }
         if self.sees_details_of(tab.url) {
             if changes.url {
@@ -490,6 +519,24 @@ impl TabAccess {
             }
             Ok(find(tab_id_of(id)?)?.id)
         };
+        // The tabs that a function names with an ID or with a list of IDs, each once.
+        let tab_ids_of = |ids: &Value| -> Result<Vec<u64>, String> {
+            let ids = match ids {
+                Value::Array(ids) if ids.len() <= MAX_TAB_IDS => {
+                    ids.iter().map(tab_id_of).collect::<Result<Vec<_>, _>>()?
+                }
+                Value::Array(_) => return Err("There are too many tab IDs".to_owned()),
+                id => vec![tab_id_of(id)?],
+            };
+            let mut tab_ids = Vec::with_capacity(ids.len());
+            for id in ids {
+                find(id)?;
+                if !tab_ids.contains(&id) {
+                    tab_ids.push(id);
+                }
+            }
+            Ok(tab_ids)
+        };
         match (function, arguments) {
             ("query", [query_info]) => {
                 let query_info = properties(query_info, "query properties")?;
@@ -514,9 +561,10 @@ impl TabAccess {
                 Ok(Action::Create {
                     url: url.map(|url| self.resolve_url(url)).transpose()?,
                     active: active.unwrap_or(true),
+                    source_tab: None,
                 })
             }
-            // FIXME: Pin, mute, or highlight the tab if the properties ask for it.
+            // FIXME: Pin or highlight the tab if the properties ask for it.
             ("update", [id, update_properties]) => {
                 let tab_id = tab_or_current(id)?;
                 let update_properties = properties(update_properties, "update properties")?
@@ -528,24 +576,86 @@ impl TabAccess {
                     tab_id,
                     url,
                     active: optional_bool(update_properties, "active")?,
+                    muted: optional_bool(update_properties, "muted")?,
                 })
             }
-            ("remove", [ids]) => {
-                let ids = match ids {
-                    Value::Array(ids) if ids.len() <= MAX_TAB_IDS => {
-                        ids.iter().map(tab_id_of).collect::<Result<Vec<_>, _>>()?
-                    }
-                    Value::Array(_) => return Err("There are too many tab IDs".to_owned()),
-                    id => vec![tab_id_of(id)?],
+            ("remove", [ids]) => Ok(Action::Remove(tab_ids_of(ids)?)),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/discard
+            // FIXME: Unload the tabs once a tab that the browser unloaded keeps its ID, rather than being replaced by one
+            //        that loads later as a new tab.
+            ("discard", [ids]) => {
+                tab_ids_of(ids)?;
+                Err("tabs.discard() is not supported".to_owned())
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/duplicate
+            // NB: The new tab loads the URL that the tab shows, which is not one that the extension chose, so it may be
+            //     only a URL that the extension could open itself. The error does not tell the URL, which the extension
+            //     may not see.
+            // FIXME: Give the new tab the session history of the tab, and open it at the index that the properties name.
+            ("duplicate", [id, duplicate_properties]) => {
+                let tab = find(tab_id_of(id)?)?;
+                let active = match properties(duplicate_properties, "duplicate properties")? {
+                    Some(object) => optional_bool(object, "active")?,
+                    None => None,
                 };
-                let mut tab_ids = Vec::with_capacity(ids.len());
-                for id in ids {
-                    find(id)?;
-                    if !tab_ids.contains(&id) {
-                        tab_ids.push(id);
-                    }
+                let url = self
+                    .resolve_url(tab.url)
+                    .map_err(|_| format!("Tab {} cannot be duplicated", tab.id))?;
+                Ok(Action::Create {
+                    url: Some(url),
+                    active: active.unwrap_or(true),
+                    source_tab: Some(tab.id),
+                })
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goBack
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goForward
+            ("goBack" | "goForward", [id]) => Ok(Action::Traverse {
+                tab_id: tab_or_current(id)?,
+                delta: if function == "goBack" { -1 } else { 1 },
+            }),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/getZoom
+            ("getZoom", [id]) => Ok(Action::Result(json!(find(tab_or_current(id)?)?.zoom).to_string())),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoom
+            ("setZoom", [id, zoom]) => {
+                let tab_id = tab_or_current(id)?;
+                let zoom = zoom
+                    .as_f64()
+                    .filter(|zoom| *zoom >= 0.0)
+                    .ok_or_else(|| format!("{zoom} is not a zoom factor"))?;
+                Ok(Action::SetZoom { tab_id, zoom })
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/getZoomSettings
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/setZoomSettings
+            // NB: The browser zooms the pages of a host alike, and has no other way to zoom, so only the settings
+            //     that it has can be set.
+            ("getZoomSettings", [id]) => {
+                tab_or_current(id)?;
+                Ok(Action::Result(zoom_settings().to_string()))
+            }
+            ("setZoomSettings", [id, settings]) => {
+                tab_or_current(id)?;
+                let current = zoom_settings();
+                let is_current = properties(settings, "zoom settings")?
+                    .ok_or("The zoom settings are not an object")?
+                    .iter()
+                    .all(|(key, value)| current.get(key) == Some(value));
+                if !is_current {
+                    return Err(format!("Unsupported zoom settings: {settings}"));
                 }
-                Ok(Action::Remove(tab_ids))
+                Ok(Action::Result("null".to_owned()))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/warmup
+            // NB: The browser prepares no tab before the user sees it, so there is nothing to do for a tab that exists.
+            ("warmup", [id]) => {
+                find(tab_id_of(id)?)?;
+                Ok(Action::Result("null".to_owned()))
+            }
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/detectLanguage
+            // FIXME: Tell the language of the page, which the browser detects for its translations. Until then, it is
+            //        undetermined.
+            ("detectLanguage", [id]) => {
+                tab_or_current(id)?;
+                Ok(Action::Result("\"und\"".to_owned()))
             }
             ("reload", [id, reload_properties]) => {
                 let tab_id = tab_or_current(id)?;
@@ -595,7 +705,8 @@ impl TabAccess {
             }
             (
                 "query" | "get" | "getCurrent" | "create" | "update" | "remove" | "reload" | "sendMessage"
-                | "executeScript" | "insertCSS" | "removeCSS",
+                | "executeScript" | "insertCSS" | "removeCSS" | "discard" | "duplicate" | "goBack" | "goForward"
+                | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings" | "warmup" | "detectLanguage",
                 _,
             ) => Err("Wrong number of arguments".to_owned()),
             _ => Err(format!("tabs.{function}() is not supported")),
@@ -610,6 +721,7 @@ impl TabAccess {
         let last_focused_window = optional_bool(query_info, "lastFocusedWindow")?;
         let pinned = optional_bool(query_info, "pinned")?;
         let audible = optional_bool(query_info, "audible")?;
+        let muted = optional_bool(query_info, "muted")?;
         let discarded = optional_bool(query_info, "discarded")?;
         let title = optional_string(query_info, "title")?;
         if title.is_some_and(|title| title.chars().nth(MAX_TITLE_LENGTH).is_some()) {
@@ -662,6 +774,7 @@ impl TabAccess {
             .filter(|tab| window_id.is_none_or(|id| is_in_window(tab, id)))
             .filter(|tab| pinned.is_none_or(|pinned| tab.pinned == pinned))
             .filter(|tab| audible.is_none_or(|audible| tab.audible == audible))
+            .filter(|tab| muted.is_none_or(|muted| tab.muted == muted))
             // FIXME: Tell extensions which tabs are discarded.
             .filter(|_| discarded.is_none_or(|discarded| !discarded))
             .filter(|tab| index.is_none_or(|index| u64::from(tab.index) == index))
@@ -717,6 +830,7 @@ mod tests {
                 index: 1,
                 window_id: 1,
                 loading: true,
+                zoom: 1.5,
                 url: "https://b.example/",
                 title: "Page B",
                 ..Tab::default()
@@ -910,8 +1024,72 @@ mod tests {
             Ok(Action::Update {
                 tab_id: 2,
                 url: None,
-                active: Some(true)
+                active: Some(true),
+                muted: None,
             })
+        );
+        assert_eq!(
+            handle("update", json!([2, {"muted": true}])),
+            Ok(Action::Update {
+                tab_id: 2,
+                url: None,
+                active: None,
+                muted: Some(true),
+            })
+        );
+        assert_eq!(
+            handle("discard", json!([[2, 3, 2]])),
+            Err("tabs.discard() is not supported".to_owned())
+        );
+        assert!(handle("discard", json!([9])).is_err());
+        assert_eq!(
+            handle("duplicate", json!([2, {"active": false}])),
+            Ok(Action::Create {
+                url: Some("https://b.example/".to_owned()),
+                active: false,
+                source_tab: Some(2),
+            })
+        );
+        let file_tab = [Tab {
+            id: 7,
+            url: "file:///home/user/notes.txt",
+            ..Tab::default()
+        }];
+        assert_eq!(
+            access.handle("duplicate", &[json!(7), Value::Null], &file_tab, None),
+            Err("Tab 7 cannot be duplicated".to_owned())
+        );
+        assert_eq!(
+            handle("goBack", json!([null])),
+            Ok(Action::Traverse { tab_id: 1, delta: -1 })
+        );
+        assert_eq!(
+            handle("goForward", json!([2])),
+            Ok(Action::Traverse { tab_id: 2, delta: 1 })
+        );
+        assert_eq!(handle("getZoom", json!([2])), Ok(Action::Result("1.5".to_owned())));
+        assert_eq!(
+            handle("setZoom", json!([null, 2])),
+            Ok(Action::SetZoom { tab_id: 1, zoom: 2.0 })
+        );
+        assert!(handle("setZoom", json!([null, -1])).is_err());
+        assert!(handle("setZoom", json!([null, "2"])).is_err());
+        assert_eq!(
+            handle(
+                "setZoomSettings",
+                json!([null, {"mode": "automatic", "scope": "per-origin"}])
+            ),
+            Ok(Action::Result("null".to_owned()))
+        );
+        assert_eq!(
+            handle("setZoomSettings", json!([null, {"mode": "manual"}])),
+            Err(r#"Unsupported zoom settings: {"mode":"manual"}"#.to_owned())
+        );
+        assert_eq!(handle("warmup", json!([2])), Ok(Action::Result("null".to_owned())));
+        assert!(handle("warmup", json!([9])).is_err());
+        assert_eq!(
+            handle("detectLanguage", json!([null])),
+            Ok(Action::Result(r#""und""#.to_owned()))
         );
         assert!(handle("update", json!([2, null])).is_err());
         assert!(handle("nothing", json!([])).is_err());
@@ -926,14 +1104,16 @@ mod tests {
             create("https://example.org/"),
             Ok(Action::Create {
                 url: Some("https://example.org/".to_owned()),
-                active: true
+                active: true,
+                source_tab: None,
             })
         );
         assert_eq!(
             create("page.html"),
             Ok(Action::Create {
                 url: Some(format!("{SCHEME}://{UUID}/page.html")),
-                active: true
+                active: true,
+                source_tab: None,
             })
         );
         assert!(create("about:blank").is_ok());
@@ -946,7 +1126,8 @@ mod tests {
             access.handle("create", &[json!({ "active": false })], &[], None),
             Ok(Action::Create {
                 url: None,
-                active: false
+                active: false,
+                source_tab: None,
             })
         );
     }
