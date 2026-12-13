@@ -129,7 +129,15 @@ impl RegisterMask {
     }
 
     pub fn iter(self) -> impl Iterator<Item = u8> {
-        (0..64).filter(move |register| self.contains(*register))
+        let mut bits = self.0;
+        core::iter::from_fn(move || {
+            if bits == 0 {
+                return None;
+            }
+            let register = bits.trailing_zeros() as u8;
+            bits &= bits - 1;
+            Some(register)
+        })
     }
 }
 
@@ -991,19 +999,16 @@ impl<'w> Allocator<'_, 'w> {
             Clobbers::Floats => self.registers.allocatable(RegisterClass::Float),
             Clobbers::Nothing => RegisterMask::default(),
         };
-        {
-            for register in clobbered.iter() {
-                if let Some(value) = self.contents.get(register as usize).copied().flatten() {
-                    debug_assert!(
-                        self.allocation.nodes[value.index()].spill_slot.is_some()
-                            || frame_home(self.graph, value).is_some()
-                            || !self.is_live_after(value, node_id),
-                        "v{} is live across a call that clobbers its register without a spill slot",
-                        value.0
-                    );
-                    self.free_register(register);
-                }
-            }
+        for register in RegisterMask(clobbered.0 & self.occupied.0).iter() {
+            let value = self.contents[register as usize].expect("occupied register");
+            debug_assert!(
+                self.allocation.nodes[value.index()].spill_slot.is_some()
+                    || frame_home(self.graph, value).is_some()
+                    || !self.is_live_after(value, node_id),
+                "v{} is live across a call that clobbers its register without a spill slot",
+                value.0
+            );
+            self.free_register(register);
         }
         let output = pick_output(self);
         // Lazy exits of calls happen after the call returns, so they find
@@ -1065,16 +1070,12 @@ impl<'w> Allocator<'_, 'w> {
             let own = self.value_registers[input.index()]
                 .filter(|register| is_allocated_value(self.graph, input) && !taken.contains(*register));
             let register = own.or_else(|| {
-                let mut free = self
-                    .registers
-                    .allocatable(RegisterClass::of(self.graph.node(phi).repr))
+                let allocatable = self.registers.allocatable(RegisterClass::of(self.graph.node(phi).repr));
+                let candidates = RegisterMask(allocatable.0 & !taken.0);
+                RegisterMask(candidates.0 & !self.occupied.0)
                     .iter()
-                    .filter(|register| !taken.contains(*register));
-                let first = free.next()?;
-                core::iter::once(first)
-                    .chain(free)
-                    .find(|register| self.contents[*register as usize].is_none())
-                    .or(Some(first))
+                    .next()
+                    .or_else(|| candidates.iter().next())
             });
             self.place_phi(phi, register);
             if let Some(register) = register {
