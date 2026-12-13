@@ -300,6 +300,18 @@ impl NodeRef {
         core::iter::successors(Some(self), |node| node.parent())
     }
 
+    /// The descendants of this node, in tree order.
+    /// https://dom.spec.whatwg.org/#concept-tree-descendant
+    pub(crate) fn descendants(self) -> impl Iterator<Item = NodeRef> {
+        core::iter::successors(self.first_child(), move |node| node.next_in_subtree(self))
+    }
+
+    /// This node and its descendants, in tree order.
+    /// https://dom.spec.whatwg.org/#concept-tree-inclusive-descendant
+    pub(crate) fn inclusive_descendants(self) -> impl Iterator<Item = NodeRef> {
+        core::iter::successors(Some(self), move |node| node.next_in_subtree(self))
+    }
+
     /// https://dom.spec.whatwg.org/#concept-tree-first-child
     #[inline(always)]
     pub fn first_child(self) -> Option<NodeRef> {
