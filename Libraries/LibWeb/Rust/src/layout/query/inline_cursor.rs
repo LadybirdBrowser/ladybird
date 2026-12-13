@@ -1062,33 +1062,64 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
 
     /// The lines of the DOM text whose layout node is `text`, in DOM order.
     pub(crate) fn lines_of_text(&self, text: NodeSlotId) -> Vec<TextLine> {
+        let mut lines = Vec::new();
+        self.for_each_text_line(text, |line| lines.push(line));
+        lines.sort_by_key(|line| line.start_offset);
+        lines
+    }
+
+    pub(crate) fn text_line_bounds(&self, text: NodeSlotId) -> Option<std::ops::Range<usize>> {
+        let mut start = usize::MAX;
+        let mut last = None;
+        self.for_each_text_line(text, |line| {
+            start = start.min(line.start_offset);
+            // Equal starts keep their traversal order in the stable sort in lines_of_text().
+            if last
+                .as_ref()
+                .is_none_or(|previous: &TextLine| line.start_offset >= previous.start_offset)
+            {
+                last = Some(line);
+            }
+        });
+        Some(start..last?.end_offset)
+    }
+
+    fn for_each_text_line(&self, text: NodeSlotId, mut visit: impl FnMut(TextLine)) {
         let arena = self.arena;
         let fragments = arena.text_fragments(text);
         let nodes = fragments.as_slice();
-        let mut lines: Vec<TextLine> = Vec::new();
+        let mut current: Option<TextLine> = None;
         text_fragment::for_each_fragment_of_nodes(arena, nodes, |root, _, fragment| {
             let line = InlineLine {
                 root,
                 index: fragment.line_index,
             };
-            match lines.last_mut() {
-                Some(last) if last.has_fragments && last.line == line => {
+            match current.as_mut() {
+                Some(last) if last.line == line => {
                     last.start_offset = last.start_offset.min(fragment.dom_start_offset_in_node);
                     last.end_offset = last.end_offset.max(fragment.dom_end_offset_in_node);
                     last.end_offset_with_trailing_whitespace = last
                         .end_offset_with_trailing_whitespace
                         .max(fragment.dom_end_offset_with_trailing_whitespace);
                 }
-                _ => lines.push(TextLine {
-                    line,
-                    start_offset: fragment.dom_start_offset_in_node,
-                    end_offset: fragment.dom_end_offset_in_node,
-                    end_offset_with_trailing_whitespace: fragment.dom_end_offset_with_trailing_whitespace,
-                    has_fragments: true,
-                }),
+                _ => {
+                    if let Some(previous) = current.take() {
+                        visit(previous);
+                    }
+                    current = Some(TextLine {
+                        line,
+                        start_offset: fragment.dom_start_offset_in_node,
+                        end_offset: fragment.dom_end_offset_in_node,
+                        end_offset_with_trailing_whitespace: fragment.dom_end_offset_with_trailing_whitespace,
+                        has_fragments: true,
+                    });
+                }
             }
             true
         });
+        if let Some(line) = current {
+            visit(line);
+        }
         for &node in nodes {
             let Some(root) = text_fragment::containing_block_paintable_of_node(arena, node) else {
                 continue;
@@ -1103,7 +1134,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                     position.rendered_offset as usize,
                     RenderedTextBoundary::Start,
                 );
-                lines.push(TextLine {
+                visit(TextLine {
                     line: InlineLine { root, index },
                     start_offset: offset,
                     end_offset: offset,
@@ -1112,8 +1143,6 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
                 });
             }
         }
-        lines.sort_by_key(|line| line.start_offset);
-        lines
     }
 }
 

@@ -607,26 +607,12 @@ pub(crate) fn render_state_text_has_lines(host: &DocumentHost, primary: NodeSlot
 }
 
 /// The first and last DOM offsets on lines belonging to this text, including fragmentless preserved breaks.
-pub(crate) fn render_state_text_line_bounds(host: &DocumentHost, primary: NodeSlotId) -> Option<FfiVisualLine> {
-    fn line_bounds(rows: &impl PaintRead, primary: NodeSlotId) -> Option<FfiVisualLine> {
-        let lines = InlineCursor::new(rows).lines_of_text(primary);
-        Some(FfiVisualLine {
-            start_offset: lines.first()?.start_offset,
-            end_offset: lines.last()?.end_offset,
-        })
-    }
-
-    // A fragmentless break maps its rendered offset back to the DOM through the text of its row.
-    let known = host.read_known_rows(|snapshot, rows| {
-        snapshot
-            .text_awaiting_render()
-            .is_empty()
-            .then(|| line_bounds(rows, primary))
-    });
-    known.flatten().unwrap_or_else(|| {
-        read_arena(host, node_read(), primary, |arena, primary| {
-            line_bounds(&arena.paintable_rows(), primary)
-        })
+pub(crate) fn render_state_text_line_bounds(
+    host: &DocumentHost,
+    primary: NodeSlotId,
+) -> Option<std::ops::Range<usize>> {
+    read_arena(host, node_read(), primary, |arena, primary| {
+        InlineCursor::new(&arena.paintable_rows()).text_line_bounds(primary)
     })
 }
 

@@ -8,7 +8,6 @@
 //! selection shares, and its text/html representation, the styled markup of the rendered selection.
 
 use std::collections::HashSet;
-use std::rc::Rc;
 
 use ak::{Utf16FlyString, Utf16String, Utf16StringUnits};
 
@@ -45,9 +44,11 @@ use crate::html::focus::is_inert;
 use crate::html::offset_parent::flat_tree_parent_element;
 use crate::html::presentational_hints::attribute;
 use crate::layout::node_data::{NodeFlag, NodeKind, NodeSlotId};
+use crate::layout::query::inline_cursor::InlineCursor;
 use crate::layout::row_reads::RowSnapshot;
 use crate::layout::script_entries::{rendered_text_of_text_row, rendered_text_with_dom_offsets_of_text_row};
 use crate::painting::ffi::{render_state_text_has_lines, render_state_text_line_bounds};
+use crate::painting::paint_read::PaintSource;
 use crate::render_state::DocumentHost;
 use crate::selection::caret_navigation::read_layout_for_editing;
 use crate::stage::MainThread;
@@ -234,7 +235,8 @@ impl TextBuilder {
 struct RangeTextSerializer<'a, 'm> {
     main_thread: &'a MainThread<'m>,
     host: &'a DocumentHost,
-    rows: Rc<RowSnapshot>,
+    rows: &'a RowSnapshot,
+    paint: &'a PaintSource<'a>,
     start: BoundaryPoint,
     end: BoundaryPoint,
     destination: TextDestination,
@@ -408,9 +410,15 @@ impl RangeTextSerializer<'_, '_> {
         );
         let mut first_offset = range_start;
         let mut last_offset = range_end;
-        if let Some(bounds) = render_state_text_line_bounds(self.host, layout_text) {
-            first_offset = bounds.start_offset;
-            last_offset = bounds.end_offset;
+        let bounds = if self.rows.text_awaiting_render().is_empty() {
+            InlineCursor::new(self.paint).text_line_bounds(layout_text)
+        } else {
+            // A fragmentless break needs the rendered text to map its offset back to the DOM.
+            render_state_text_line_bounds(self.host, layout_text)
+        };
+        if let Some(bounds) = bounds {
+            first_offset = bounds.start;
+            last_offset = bounds.end;
         } else if matches!(parent_kind, NodeKind::SVGTextBox | NodeKind::SVGTextPathBox) {
             // SVG text content has no inline line boxes. Its layout text still carries rendered text and DOM offsets.
             first_offset = 0;
@@ -465,17 +473,28 @@ impl RangeTextSerializer<'_, '_> {
             return;
         }
 
-        let mut rendered = if start == 0 && end == length {
-            rendered_text_of_text_row(self.host, layout_text)
+        let owned;
+        let rendered = if start == 0 && end == length {
+            if let Some(slot) = self.rows.paintable.text(layout_text)
+                && slot.first_letter.is_invalid()
+                && !self.rows.text_awaiting_render().contains(&layout_text)
+                && let Some(text) = &slot.rendered
+            {
+                text.text.as_slice()
+            } else {
+                owned = rendered_text_of_text_row(self.host, layout_text);
+                &owned
+            }
         } else {
-            let (text, offset_mapping) = rendered_text_with_dom_offsets_of_text_row(self.host, layout_text);
+            let offset_mapping;
+            (owned, offset_mapping) = rendered_text_with_dom_offsets_of_text_row(self.host, layout_text);
             let from = offset_mapping.iter().take_while(|offsets| offsets.1 <= start).count();
             let to = from
                 + offset_mapping[from..]
                     .iter()
                     .take_while(|offsets| offsets.0 < end)
                     .count();
-            text[from..to].to_vec()
+            &owned[from..to]
         };
 
         if rendered.is_empty() {
@@ -488,10 +507,17 @@ impl RangeTextSerializer<'_, '_> {
         }
         self.out.pending_space = ends_in_trimmed_space;
         self.out.flush_pending_breaks();
+        let mut remaining = rendered;
         if collapses_spaces {
-            rendered.dedup_by(|unit, previous| *unit == SPACE && *previous == SPACE);
+            while let Some(index) = remaining.windows(2).position(|pair| pair == [SPACE, SPACE]) {
+                self.out.text.extend_from_slice(&remaining[..=index]);
+                remaining = &remaining[index + 2..];
+                while let [SPACE, rest @ ..] = remaining {
+                    remaining = rest;
+                }
+            }
         }
-        self.out.text.extend_from_slice(&rendered);
+        self.out.text.extend_from_slice(remaining);
     }
 
     fn collect(
@@ -667,16 +693,19 @@ fn serialize_range_as_plain_text(
     let common_ancestor = NodeRef::from(range_common_ancestor(main_thread, range));
     let document = start.0.document();
     read_layout_for_editing(main_thread, document, |main_thread, host, read| {
-        let serializer = RangeTextSerializer {
-            main_thread,
-            host,
-            rows: host.fresh_rows(read),
-            start,
-            end,
-            destination,
-            out: TextBuilder::default(),
-        };
-        serializer.serialize(common_ancestor)
+        host.read_rows_with_snapshot(read, |rows, paint| {
+            let serializer = RangeTextSerializer {
+                main_thread,
+                host,
+                rows,
+                paint,
+                start,
+                end,
+                destination,
+                out: TextBuilder::default(),
+            };
+            serializer.serialize(common_ancestor)
+        })
     })
     .unwrap_or_default()
 }

@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="include.js"></script>
+<style>
+    td:nth-child(2) { white-space: pre; }
+    td:nth-child(3) { white-space: pre-line; }
+    .initial::first-letter { text-transform: uppercase; }
+</style>
+<table></table>
+<script>
+    test(() => {
+        const table = document.querySelector("table");
+        const selection = getSelection();
+        const rows = [];
+        for (let i = 0; i < 24; ++i) {
+            table.insertRow().innerHTML = "<td>a  b</td><td>c  d</td><td>e\n\nf</td>";
+            rows.push("a b\tc  d\te\n\nf");
+        }
+
+        function check() {
+            const text = selection.toString();
+            println(text === rows.join("\n") ? "PASS" : JSON.stringify(text));
+        }
+
+        selection.selectAllChildren(table);
+        check();
+        table.rows[12].cells[0].className = "initial";
+        table.rows[12].cells[1].style.visibility = "hidden";
+        rows[12] = "A b\t\te\n\nf";
+        check();
+
+        selection.setBaseAndExtent(table.rows[0].cells[0].firstChild, 3, table.rows[23].cells[2].firstChild, 1);
+        rows[0] = "b\tc  d\te\n\nf";
+        rows[23] = "a b\tc  d\te";
+        check();
+    });
+</script>
