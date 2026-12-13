@@ -69,6 +69,7 @@ use crate::html::preload_entry::{
 };
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::html::window::device_pixel_ratio_of;
+use crate::loader::resource_loader;
 
 unsafe extern "C" {
     /// Sets the controller of the fetch that the link element stops when it fetches again, which can be null.
@@ -96,12 +97,6 @@ unsafe extern "C" {
         origin_clean: bool,
         body_bytes: *const ImmutableBytes,
     );
-
-    /// Resolves the host of the URL, if there is a ResourceLoader.
-    fn web_loader_prefetch_dns(document: *mut c_void, url: *const RustUrl, source_url: *const RustUrl);
-
-    /// Connects to the host of the URL, if there is a ResourceLoader. The document can be null.
-    fn web_loader_preconnect(document: *mut c_void, url: *const RustUrl, source_url: *const RustUrl);
 }
 
 /// https://html.spec.whatwg.org/multipage/semantics.html#link-processing-options
@@ -548,14 +543,7 @@ pub extern "C" fn web_html_link_element_fetch_and_process_the_linked_dns_prefetc
     if document.is_decoded_svg() {
         return;
     }
-    // SAFETY: The document is live, and the URLs are lent for the call.
-    unsafe {
-        web_loader_prefetch_dns(
-            document.as_ptr(),
-            &RustUrl::from_url(&url),
-            &RustUrl::from_url(&document.fallback_base_url()),
-        );
-    }
+    resource_loader::prefetch_dns(&document, &url, &document.fallback_base_url());
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-preconnect:fetch-and-process-the-linked-resource-2
@@ -776,17 +764,7 @@ fn preconnect(options: &LinkProcessingOptions) {
         Some(document) => document.fallback_base_url(),
         None => options.environment.api_base_url(),
     };
-    // SAFETY: The document is null or live, and the URLs are lent for the call.
-    unsafe {
-        web_loader_preconnect(
-            options
-                .document
-                .as_ref()
-                .map_or(core::ptr::null_mut(), CppDocument::as_ptr),
-            &RustUrl::from_url(&url),
-            &RustUrl::from_url(&source_url),
-        );
-    }
+    resource_loader::preconnect(options.document.as_ref(), &url, &source_url);
 }
 
 #[derive(Trace)]
