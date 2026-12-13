@@ -6,17 +6,16 @@
 
 //! https://drafts.csswg.org/web-animations-1/#the-animatable-interface-mixin
 
-use core::ffi::c_void;
 use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, MarkedVec, Object};
 use libweb_rust::AnimationRecordRef;
-use libweb_rust::web_animations::{element_node_document, sort_in_composite_order};
+use libweb_rust::web_animations::{associated_animations, element_node_document, sort_in_composite_order};
 
 use super::animation::{
     AnyAnimation, TimelineRangeValue, animation_object, parse_timeline_range_edge, perform_host_effect,
-    realm_of_element,
+    realm_of_element, update_style_of_node_document,
 };
 use super::animation_timeline::AnyAnimationTimeline;
 use super::keyframe_effect::{
@@ -27,15 +26,6 @@ use crate::bindings::dom_node::DomNode;
 use crate::bindings::world::BrandedCallContext;
 use crate::bindings::world::with_call_context;
 use crate::bindings::{Exception, WebIdlResult};
-
-unsafe extern "C" {
-    fn web_animation_for_each_associated_animation(
-        node: *mut c_void,
-        subtree: bool,
-        context: *mut c_void,
-        on_animation: unsafe extern "C" fn(context: *mut c_void, animation: *const c_void),
-    );
-}
 
 // https://drafts.csswg.org/web-animations-1/#dictdef-keyframeanimationoptions
 pub(crate) struct KeyframeAnimationOptions {
@@ -191,21 +181,8 @@ pub(super) fn sorted_relevant_animations<'vm>(
     subtree: bool,
     cx: &BrandedCallContext<'vm>,
 ) -> MarkedVec<'vm, AnyAnimation> {
-    unsafe extern "C" fn on_animation(context: *mut c_void, animation: *const c_void) {
-        // SAFETY: The context is the list below, and LibWeb passes animations that it holds references to.
-        let animations = unsafe { &mut *context.cast::<Vec<AnimationRecordRef>>() };
-        animations.push(unsafe { AnimationRecordRef::retained_from_host(animation) });
-    }
-    let mut relevant_animations: Vec<AnimationRecordRef> = Vec::new();
-    // SAFETY: The node is live, and the callback receives the list for as long as the call runs.
-    unsafe {
-        web_animation_for_each_associated_animation(
-            core::ptr::from_ref(node.cell()).cast_mut().cast(),
-            subtree,
-            (&raw mut relevant_animations).cast(),
-            on_animation,
-        );
-    }
+    update_style_of_node_document(core::ptr::from_ref(node.cell()).cast_mut().cast());
+    let mut relevant_animations = associated_animations(cx, node.cell(), subtree);
     relevant_animations.retain(AnimationRecordRef::is_exposed_relevant);
 
     sort_in_composite_order(&mut relevant_animations);

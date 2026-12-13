@@ -300,6 +300,7 @@ Element::Element(RustMadePrefix prefix)
     // NB: libweb_rust reads an element as the ElementPrefix it starts with.
     static_assert(sizeof(Element) == sizeof(RustFFI::ElementPrefix));
     static_assert(offsetof(Element, m_element_core) == offsetof(RustFFI::ElementPrefix, core));
+    static_assert(sizeof(Animations::Animatable) == sizeof(void*) && offsetof(RustFFI::ElementPrefix, animations) == sizeof(ParentNode));
     static_assert(offsetof(Element, m_installed_style) == offsetof(RustFFI::ElementPrefix, installed_style));
     static_assert(offsetof(Element, m_animation_subtree_style_generation) == offsetof(RustFFI::ElementPrefix, animation_subtree_style_generation));
     static_assert(offsetof(Element, m_custom_element_state) == offsetof(RustFFI::ElementPrefix, custom_element_state));

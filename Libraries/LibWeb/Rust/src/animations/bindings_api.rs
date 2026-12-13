@@ -27,6 +27,9 @@ use crate::css::animation::FfiCompositeOperation;
 use crate::css::retained_fly_string::RetainedUtf16FlyString;
 use crate::css::style::effect_descriptions::easing_from_computed_timing_function;
 use crate::css::style_value::{RetainedStyleValueData, StyleValueData, retain_style_value};
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::stage::{MainThread, OnMainThread};
 use libcompositing_rust::easing::{Easing, FfiEasingKind};
 
 pub use super::ffi::{FfiHostEffect as HostEffect, HostEffectPerformer, element_node_document};
@@ -476,6 +479,29 @@ impl EffectRecordRef {
             .map(Into::into)
             .collect()
     }
+}
+
+/// The animations associated with the element `node`, and with the elements of its subtree where `subtree` is set, or
+/// with the elements of the subtree of the document or shadow root `node`.
+pub fn associated_animations(cx: impl OnMainThread, node: &NodeCell, subtree: bool) -> Vec<AnimationRecordRef> {
+    let main_thread = MainThread::of(cx);
+    // SAFETY: The bindings hand over a live node.
+    let root = unsafe { NodeRef::from_cell(node, &main_thread) };
+    let mut animations = Vec::new();
+    let mut current = Some(root);
+    while let Some(node) = current {
+        if let Some(element_animations) = node.element_animations() {
+            animations.extend(
+                element_animations
+                    .associated()
+                    .iter()
+                    .cloned()
+                    .map(AnimationRecordRef::from_handle),
+            );
+        }
+        current = if subtree { node.next_in_subtree(root) } else { None };
+    }
+    animations
 }
 
 /// https://www.w3.org/TR/web-animations-1/#animation-composite-order

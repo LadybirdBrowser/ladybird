@@ -69,6 +69,7 @@ use super::prefix::prefix_of;
 use super::slots::ShadowRootCore;
 use super::slots::SlotCore;
 use super::slots::is_slot;
+use crate::animations::element_animations::ElementAnimations;
 use crate::stage::MainThread;
 
 /// A node held by code that changes the DOM, valid across tree changes, allocation and script for as long as it is
@@ -344,6 +345,20 @@ impl NodeRef {
         }
         // SAFETY: Every element starts with an ElementPrefix, which Element.cpp asserts.
         Some(&unsafe { prefix_of::<ElementPrefix, _>(self.pinned_cell()) }.core)
+    }
+
+    /// The element's lists of its animations, read for as long as the reference is borrowed, during which nothing may
+    /// call into C++, or none for a node that is no element or holds no animation yet.
+    #[inline(always)]
+    pub(crate) fn element_animations(&self) -> Option<&ElementAnimations> {
+        if !self.is_element() {
+            return None;
+        }
+        // SAFETY: Every element starts with an ElementPrefix, which Element.cpp asserts, and C++ changes the slot only as
+        //         it creates or destroys the lists.
+        let [address] = unsafe { prefix_of::<ElementPrefix, _>(self.pinned_cell()).animations.read() };
+        // SAFETY: The slot holds null or lists animations_element_animations_create() handed out.
+        unsafe { core::ptr::with_exposed_provenance::<ElementAnimations>(address as usize).as_ref() }
     }
 
     /// The Attr node's core, read for as long as the reference is borrowed, during which nothing may call into C++, or
