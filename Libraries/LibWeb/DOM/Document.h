@@ -878,7 +878,6 @@ public:
     void reset_editing_state_for_open();
     void run_the_url_and_history_update_steps_for_open(Document const& entry_document);
     void reset_load_completion_for_open();
-    void create_script_created_parser();
 
     GC::Ptr<HTML::WindowProxy const> default_view() const;
     GC::Ptr<HTML::WindowProxy> default_view();
@@ -1043,10 +1042,8 @@ public:
 
     bool allow_focus() const;
 
-    void set_parser(HTML::HTMLParser&);
-    void detach_parser();
-    GC::Ptr<HTML::HTMLParser> parser() const { return m_parser; }
-    u64 parser_generation() const { return m_parser_generation; }
+    GC::Ptr<HTML::HTMLParser> parser() const { return m_document_core.parser; }
+    u64 parser_generation() const { return m_document_core.parser_generation; }
 
     [[nodiscard]] bool is_temporary_document_for_fragment_parsing() const { return m_temporary_document_for_fragment_parsing; }
 
@@ -1434,7 +1431,7 @@ public:
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
     bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
     bool navigation_parser_was_aborted() const { return m_navigation_parser_was_aborted; }
-    void set_navigation_parser_is_pending(bool pending) { m_navigation_parser_is_pending = pending; }
+    void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
 
     RefPtr<HTML::SessionHistoryEntry> latest_entry() const { return m_latest_entry; }
     void set_latest_entry(RefPtr<HTML::SessionHistoryEntry>);
@@ -1998,9 +1995,6 @@ private:
     Optional<Vector<Utf16FlyString>> m_supported_color_schemes;
     bool m_supported_color_schemes_are_only { false };
 
-    GC::Ptr<HTML::HTMLParser> m_parser;
-    u64 m_parser_generation { 0 };
-
     // https://wicg.github.io/video-rvfc/#video-frame-request-callback-identifier
     u32 m_video_frame_request_callback_identifier { 0 };
 
@@ -2353,8 +2347,6 @@ private:
     bool m_needs_to_call_page_did_load { false };
 
     bool m_navigation_parser_was_aborted { false };
-    // Set while a navigation that loads this document will create its parser, but hasn't yet.
-    bool m_navigation_parser_is_pending { false };
     GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
 
     Vector<GC::Ref<DOM::Element>> m_potentially_named_elements;
@@ -2435,9 +2427,6 @@ private:
     u64 m_next_counter_style_environment_identity { 1 };
 
     Vector<GC::Ref<Element>> m_elements_with_pending_top_layer_membership_change;
-
-    // https://dom.spec.whatwg.org/#document-allow-declarative-shadow-roots
-    HTML::HTMLParser::AllowDeclarativeShadowRoots m_allow_declarative_shadow_roots { HTML::HTMLParser::AllowDeclarativeShadowRoots::No };
 
     // https://w3c.github.io/selection-api/#dfn-has-scheduled-selectionchange-event
     bool m_has_scheduled_selectionchange_event { false };

@@ -234,6 +234,7 @@ use crate::html::options_collection::AddBefore;
 pub use crate::html::options_collection::OptionsException;
 use crate::html::output;
 use crate::html::parser;
+use crate::html::parser::HtmlParser;
 pub use crate::html::parser::ParserScriptingMode;
 use crate::html::popover;
 pub use crate::html::popover::PopoverException;
@@ -2087,6 +2088,105 @@ pub fn document_has_pending_parsing_blocking_script(cx: impl OnMainThread, this:
 pub fn document_cancel_parser_completion_for_open(_cx: impl OnMainThread, this: &NodeCell) {
     the_end::cancel(this);
     the_end::discard_speculative_preloads(this);
+}
+
+/// The HTML parser of a document, as the steps that run it hold it.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub struct DocumentParser(NonNull<HtmlParser>);
+
+impl DocumentParser {
+    fn parser(&self) -> &HtmlParser {
+        // SAFETY: Whoever the parser was given to keeps it alive.
+        unsafe { self.0.as_ref() }
+    }
+
+    /// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#script-created-parser
+    pub fn is_script_created(self) -> bool {
+        self.parser().is_script_created()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#script-nesting-level
+    pub fn script_nesting_level(self) -> usize {
+        self.parser().script_nesting_level()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#parser-pause-flag
+    pub fn is_paused(self) -> bool {
+        self.parser().is_paused()
+    }
+
+    pub fn is_input_stream_closed(self) -> bool {
+        self.parser().is_input_stream_closed()
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#insertion-point
+    pub fn is_insertion_point_defined(self) -> bool {
+        self.parser().is_insertion_point_defined()
+    }
+
+    pub fn update_insertion_point(self) {
+        self.parser().update_insertion_point();
+    }
+
+    pub fn insert_input_at_insertion_point(self, input: &ak::Utf16String) {
+        self.parser().insert_input_at_insertion_point(input.as_units().into());
+    }
+
+    pub fn insert_eof(self) {
+        self.parser().insert_eof();
+    }
+
+    /// Runs the parser until it has processed its input, or with `stop_at_insertion_point`, until the insertion point.
+    /// NB: Can run script.
+    pub fn run(self, stop_at_insertion_point: bool) {
+        self.parser().run(stop_at_insertion_point);
+    }
+
+    pub fn run_the_end_when_parsing_stops(self) {
+        self.parser().run_the_end_when_parsing_stops();
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#the-end
+    /// NB: Can run script.
+    pub fn run_the_end(self) {
+        the_end::run_the_end(self.parser().document().cell(), self.parser());
+    }
+
+    /// https://html.spec.whatwg.org/multipage/parsing.html#abort-a-parser
+    pub fn abort(self) {
+        self.parser().abort(false);
+    }
+}
+
+/// The HTML parser associated with `this`, a document.
+///
+/// # Safety
+///
+/// The document only keeps the parser until another is associated with it, so the caller must hold the parser on the
+/// stack for as long as it uses it.
+#[inline(always)]
+pub unsafe fn document_parser(cx: impl OnMainThread, this: &NodeCell) -> Option<DocumentParser> {
+    node(cx, this).document_core().parser().map(DocumentParser)
+}
+
+/// https://html.spec.whatwg.org/multipage/dom.html#active-parser
+///
+/// # Safety
+///
+/// As for document_parser().
+#[inline(always)]
+pub unsafe fn document_active_parser(cx: impl OnMainThread, this: &NodeCell) -> Option<DocumentParser> {
+    parser::active_parser(node(cx, this)).map(DocumentParser)
+}
+
+/// https://html.spec.whatwg.org/multipage/dynamic-markup-insertion.html#script-created-parser
+///
+/// # Safety
+///
+/// As for document_parser().
+pub unsafe fn document_create_script_created_parser(cx: impl OnMainThread, this: &NodeCell) -> DocumentParser {
+    let (mut main_thread, document) = main_thread_and_node(cx, this);
+    DocumentParser(parser::create_script_created_parser(&mut main_thread, document))
 }
 
 /// https://html.spec.whatwg.org/multipage/dom.html#update-the-current-document-readiness
