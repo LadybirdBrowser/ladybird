@@ -1,4 +1,4 @@
-$62660353 this-base-identifier.js:16:1
+$52eac086 this-base-identifier.js:16:1
   Registers: 7
   Blocks:    4
   Constants:
@@ -21,10 +21,9 @@ block1:
 block2:
   [  39] Catch value_feedback:3, dst:reg6
   [  3d] Mov dst:reg5, src:Undefined
-  [  40] Jump target:block3
 
 block3:
-  [  45] End value:reg5
+  [  40] End value:reg5
 
 Exception handlers:
   [  25 ..   39] => handler block2

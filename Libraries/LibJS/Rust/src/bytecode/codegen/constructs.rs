@@ -858,15 +858,6 @@ impl Generator<'_> {
 
     // --- try ---
 
-    /// The code of a `try` got to its end, and whatever comes next.
-    fn leave_try_part(&mut self, finally: Option<u32>, end_label: Label) {
-        let Some(finally) = finally else {
-            self.jump(end_label);
-            return;
-        };
-        self.leave_finally_part(finally);
-    }
-
     fn sweep_try(&mut self, statement: NodeId, first_row: usize, first_function: u32) -> Result<(), OutOfStack> {
         let tree = self.tree;
         let data = tree.try_data(statement);
@@ -893,10 +884,14 @@ impl Generator<'_> {
 
         self.set_handler(catch_handler.or(finally_handler).or(outer_handler));
         self.sweep_rows(first_row, data.block.index() + 1)?;
-        self.leave_try_part(finally, end_label);
         let mut row = data.block.index() + 1;
 
         if let (Some(handler), Some(body)) = (catch_handler, data.handler) {
+            if let Some(finally) = finally {
+                self.leave_finally_part(finally);
+            } else {
+                self.jump(end_label);
+            }
             self.set_handler(finally_handler.or(outer_handler));
             self.bind_reachable_label(handler.label);
             self.current_source_offset = SourceOffset(tree.node_pos(statement));
@@ -908,11 +903,11 @@ impl Generator<'_> {
                 entry_environment,
                 first_function,
             )?;
-            self.leave_try_part(finally, end_label);
             row = body.index() + 1;
         }
 
         if let (Some(handler), Some(finalizer), Some(finally)) = (finally_handler, data.finalizer, finally) {
+            self.leave_finally_part(finally);
             self.pop_control();
             self.set_handler(outer_handler);
             let finally = finally as usize;
@@ -922,8 +917,6 @@ impl Generator<'_> {
             self.sweep_rows(row, finalizer.index() + 1)?;
             self.restore_completion(saved_completion);
             self.finally_dispatch(finally, end_label, true);
-        } else {
-            self.set_handler(outer_handler);
         }
 
         self.bind_label(end_label);

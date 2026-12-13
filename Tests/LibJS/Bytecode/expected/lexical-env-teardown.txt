@@ -160,9 +160,9 @@ Exception handlers:
   [  31 ..   39] => handler block3
 
 
-catchTeardown$d054d8c7 lexical-env-teardown.js:48:9
+catchTeardown$9f1f1f50 lexical-env-teardown.js:48:9
   Registers: 6
-  Blocks:    4
+  Blocks:    3
   Locals:    outer~0, e~1
   Constants:
     [0] = Int32(6)
@@ -182,10 +182,7 @@ block2:
   [  15] Catch value_feedback:1, dst:reg5
   [  19] Mov dst:e~1, src:<Empty>
   [  1c] Mov dst:e~1, src:reg5
-  [  1f] Jump target:block3
-
-block3:
-  [  24] Return value:outer~0
+  [  1f] Return value:outer~0
 
 Exception handlers:
   [   4 ..   15] => handler block2
