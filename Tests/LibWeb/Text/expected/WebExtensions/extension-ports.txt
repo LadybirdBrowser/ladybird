@@ -12,4 +12,5 @@ posted before an early close: ["posted before the close"]
 onDisconnect fired: 1, 0, 1, 1
 ports to this page: 1
 onInstalled: {"reason":"install","temporary":false}
+onStartup fired: false
 onUpdateAvailable: function, reload: function

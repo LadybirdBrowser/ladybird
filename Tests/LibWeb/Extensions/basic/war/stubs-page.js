@@ -99,7 +99,7 @@
     report(`tabs.onReplaced has the listener: ${chrome.tabs.onReplaced.hasListener(listener)}`);
     const inert = {
         tabs: ["onReplaced", "onMoved", "onAttached", "onDetached", "onHighlighted", "onZoomChange", "onActiveChanged"],
-        runtime: ["onStartup", "onSuspend", "onRestartRequired", "onMessageExternal", "onConnectExternal"],
+        runtime: ["onSuspend", "onRestartRequired", "onMessageExternal", "onConnectExternal"],
         extension: ["onRequest", "onRequestExternal"],
         notifications: ["onPermissionLevelChanged", "onShowSettings"],
     };

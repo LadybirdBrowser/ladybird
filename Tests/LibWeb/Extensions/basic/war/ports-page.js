@@ -130,6 +130,7 @@
     );
     report(`ports to this page: ${portsToThisPage.length}`);
     report(`onInstalled: ${JSON.stringify(await browser.runtime.sendMessage({ kind: "installed" }))}`);
+    report(`onStartup fired: ${await browser.runtime.sendMessage({ kind: "started" })}`);
     report(
         `onUpdateAvailable: ${typeof browser.runtime.onUpdateAvailable.addListener}, reload: ${typeof browser.runtime.reload}`
     );

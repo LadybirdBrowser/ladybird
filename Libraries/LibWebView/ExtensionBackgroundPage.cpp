@@ -59,13 +59,14 @@ private:
     }
 };
 
-NonnullOwnPtr<ExtensionBackgroundPage> ExtensionBackgroundPage::create(Extension& extension)
+NonnullOwnPtr<ExtensionBackgroundPage> ExtensionBackgroundPage::create(Extension& extension, bool fires_startup)
 {
-    return adopt_own(*new ExtensionBackgroundPage(extension));
+    return adopt_own(*new ExtensionBackgroundPage(extension, fires_startup));
 }
 
-ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension)
+ExtensionBackgroundPage::ExtensionBackgroundPage(Extension& extension, bool fires_startup)
     : m_extension(extension)
+    , m_fires_startup(fires_startup)
 {
 }
 
@@ -135,6 +136,10 @@ void ExtensionBackgroundPage::start()
         m_restarts_after_crashes = 0;
         m_load_finished_at = MonotonicTime::now();
         fire_installed_once();
+        // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
+        // NB: A page that starts again after a crash is in the same session of the browser, so it is not told again.
+        if (m_fires_startup && deliver_event("runtime.onStartup"_string, "[]"_string))
+            m_fires_startup = false;
         for (auto& callback : exchange(m_on_load_for_testing, {}))
             callback({});
     };
@@ -142,18 +147,26 @@ void ExtensionBackgroundPage::start()
     m_view->load_from_browser_ui(*url);
 }
 
-// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
-// NB: The page added its listeners as its scripts ran, which they did before its load finished.
-void ExtensionBackgroundPage::fire_installed_once()
+// Sends the event to the page, which added its listeners as its scripts ran, before its load finished. Returns whether
+// the page is there to get it.
+bool ExtensionBackgroundPage::deliver_event(String name, String arguments_json)
 {
-    auto const& previous_version = m_extension.previous_version();
-    if (m_has_fired_installed || (!m_extension.is_new_to_profile() && !previous_version.has_value()) || !m_view->has_traversable())
-        return;
+    if (!m_view->has_traversable())
+        return false;
     auto const& document = m_view->traversable().active_document();
     auto host = document.host();
     if (!host || !host->is_open() || document.extension_uuid() != m_extension.uuid())
+        return false;
+    host->async_deliver_extension_event(document.id(), {}, 0, move(name), move(arguments_json));
+    return true;
+}
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onInstalled
+void ExtensionBackgroundPage::fire_installed_once()
+{
+    auto const& previous_version = m_extension.previous_version();
+    if (m_has_fired_installed || (!m_extension.is_new_to_profile() && !previous_version.has_value()))
         return;
-    m_has_fired_installed = true;
     JsonObject details;
     if (m_extension.is_new_to_profile()) {
         details.set("reason"sv, "install"sv);
@@ -164,7 +177,9 @@ void ExtensionBackgroundPage::fire_installed_once()
     details.set("temporary"sv, false);
     JsonArray arguments;
     arguments.must_append(move(details));
-    host->async_deliver_extension_event(document.id(), {}, 0, "runtime.onInstalled"_string, arguments.serialized());
+    if (!deliver_event("runtime.onInstalled"_string, arguments.serialized()))
+        return;
+    m_has_fired_installed = true;
     // NB: Until now, the extension is told again as it next loads, as after the browser closed before this.
     Application::extension_registry().did_deliver_install_event(m_extension);
 }

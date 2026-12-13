@@ -12,6 +12,7 @@
 #include <AK/Math.h>
 #include <AK/ScopeGuard.h>
 #include <AK/StringBuilder.h>
+#include <AK/TemporaryChange.h>
 #include <AK/Time.h>
 #include <LibCore/AnonymousBuffer.h>
 #include <LibCore/ArgsParser.h>
@@ -883,6 +884,8 @@ void Application::initialize_extensions(ProfileOwnership ownership)
         outln("Forgot the extension with the ID {}", id);
     }
 
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
+    TemporaryChange loads_at_start { m_loads_extensions_at_start, true };
     for (auto const& directory : m_extension_directories) {
         auto absolute_directory = FileSystem::absolute_path(directory);
         if (absolute_directory.is_error()) {
@@ -988,7 +991,8 @@ void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
     ExtensionTabs::extension_did_load();
     ExtensionWebNavigation::extension_did_load(*extension);
     if (extension->background_page_url().has_value()) {
-        extension->set_background_page(ExtensionBackgroundPage::create(extension));
+        // NB: An extension that is installed as the browser starts is told of its install, not of the start.
+        extension->set_background_page(ExtensionBackgroundPage::create(extension, m_loads_extensions_at_start && !extension->is_new_to_profile()));
         // NB: The browser may still be starting, so the page opens once the event loop runs.
         Core::deferred_invoke([extension] {
             if (auto* background_page = extension->background_page())
