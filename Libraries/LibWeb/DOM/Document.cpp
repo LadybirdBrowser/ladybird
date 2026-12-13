@@ -8831,9 +8831,9 @@ bool Document::is_render_blocked() const
     if (!m_render_blocking_elements.is_empty())
         return true;
 
-    // AD-HOC: A document can only be render blocked before the body element is inserted. We check that the parser is
-    //         still active so that the document doesn't become render blocked if the body element is later removed.
-    return allows_adding_render_blocking_elements() && active_parser();
+    // AD-HOC: HTML blocks a bodyless document even after parsing. Limit that to a pending or active parser so that
+    //         removing the body after parsing doesn't stop rendering.
+    return allows_adding_render_blocking_elements() && (has_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending) || active_parser());
 }
 
 // https://html.spec.whatwg.org/multipage/dom.html#allows-adding-render-blocking-elements
