@@ -563,6 +563,11 @@ where it could inline none of them. Callees that are small but for moves and jum
 (`OpCode::is_free_when_inlined()`) are always inlined, whatever the budget, except as cases of
 such calls, which may each inline several and nest.
 
+**Fresh closures.** When a call targets a closure allocated in the graph, inlining can also remove
+the allocation. If any of the instruction budget remains, the builder can inline such a call even
+if the callee uses more than remains. The per-callee size limit still applies and the full cost
+counts against the budget for later calls.
+
 **Shapes the caches learned.** A speculation that failed is never made again at the same place,
 with one exception: a `BadShape` exit at an instruction whose property lookup cache the code
 speculated on records how many entries the cache had when the code was compiled. Recompiles leave

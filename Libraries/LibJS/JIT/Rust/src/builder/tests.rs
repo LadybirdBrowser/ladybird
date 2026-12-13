@@ -1874,6 +1874,47 @@ pub(crate) mod inlining {
     }
 
     #[test]
+    fn only_a_fresh_closure_can_spend_the_last_partial_inlining_budget() {
+        let fresh = assemble(|_| {
+            vec![
+                Instruction::Enter,
+                Instruction::NewFunction {
+                    dst: r(6),
+                    shared_function_data_index: 0,
+                    home_object: None,
+                },
+                call(r(5), r(6), c(0), vec![c(1)]),
+                Instruction::Return { value: r(5) },
+            ]
+        });
+        let identity = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
+        let function = function(true, false);
+        let mut snapshot = snapshot_with_callee(&fresh, &identity, function);
+        snapshot.executables[0].closure_templates = snapshot.add(&[Some(crate::snapshot::ClosureTemplateSnapshot {
+            sample_slot: crate::snapshot::SampleSlot(0x1000),
+            shape: CellId::from_address(0x2000),
+            shared_data: function.shared_data,
+            words: List::empty(),
+            slots: List::empty(),
+            inline_executable: Some(1),
+        })]);
+        snapshot.options.inlining.always_inlined_instructions = 0;
+        snapshot.options.inlining.budget_instructions = 1;
+        let text = dump(&optimized_graph(&snapshot), &test_layout());
+        assert!(!text.contains("AllocateFunction"), "{text}");
+
+        snapshot.options.inlining.budget_instructions = 0;
+        let text = dump(&optimized_graph(&snapshot), &test_layout());
+        assert!(text.contains("AllocateFunction"), "{text}");
+
+        let mut ordinary = snapshot_with_callee(&caller(), &identity, function);
+        ordinary.options.inlining.always_inlined_instructions = 0;
+        ordinary.options.inlining.budget_instructions = 1;
+        let text = dump(&optimized_graph(&ordinary), &test_layout());
+        assert!(text.contains("Call"), "{text}");
+    }
+
+    #[test]
     fn inlining_a_polymorphic_call_does_not_embed_the_sample_closure() {
         let identity = assemble(|_| vec![Instruction::Enter, Instruction::Return { value: a(0) }]);
         let function = function(true, false);

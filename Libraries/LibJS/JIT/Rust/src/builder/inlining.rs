@@ -2268,11 +2268,16 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let instruction_count = decoded.instructions.len();
         let limits = snapshot.options.inlining;
         // NB: Builtins are always inlined (see the snapshot's inlining rules).
+        // A call of a freshly allocated closure can eliminate the allocation as well as the call.
+        // Let it use the last of the budget even if the body takes us over by part of one callee.
+        let fresh_closure = closure && !checks_callee;
+        let budget = limits.budget_instructions as usize;
         let within_budget = callee_executable.builtin
             || crate::bytecode::inlining_size(decoded.instructions) <= limits.always_inlined_instructions as usize
             || (kind != InlinedCallKind::Call && instruction_count <= limits.max_construct_instructions as usize)
             || (instruction_count <= limits.max_instructions as usize
-                && self.inlined_instructions + instruction_count <= limits.budget_instructions as usize);
+                && (self.inlined_instructions + instruction_count <= budget
+                    || (fresh_closure && self.inlined_instructions < budget)));
         if !within_budget {
             return None;
         }
