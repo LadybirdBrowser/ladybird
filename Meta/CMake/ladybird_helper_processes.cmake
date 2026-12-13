@@ -23,7 +23,28 @@ function(ladybird_write_entitlements path)
         string(APPEND plist "\t<key>${entitlement}</key>\n\t<true/>\n")
     endforeach()
     string(APPEND plist "</dict>\n</plist>\n")
-    file(WRITE "${path}" "${plist}")
+    file(CONFIGURE OUTPUT "${path}" CONTENT "${plist}" @ONLY)
+endfunction()
+
+# Writes the two entitlements files of an executable, and sets output_variable to the path of the first:
+# - <name>.entitlements is what the build signs the executable with, ad hoc. It has ENTITLEMENTS and BUILD_ENTITLEMENTS,
+#   and lets debuggers attach in the build types that are made for debugging.
+# - <name>.release.entitlements is what a release is signed with, and is installed for whoever signs it. It has
+#   ENTITLEMENTS only.
+function(ladybird_generate_entitlements name output_variable)
+    cmake_parse_arguments(PARSE_ARGV 2 ARG "" "" "ENTITLEMENTS;BUILD_ENTITLEMENTS")
+
+    set(build_entitlements ${ARG_ENTITLEMENTS} ${ARG_BUILD_ENTITLEMENTS})
+    if (CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
+        list(APPEND build_entitlements com.apple.security.get-task-allow)
+    endif()
+    ladybird_write_entitlements("${CMAKE_CURRENT_BINARY_DIR}/${name}.entitlements" ${build_entitlements})
+
+    set(release_entitlements_file "${CMAKE_CURRENT_BINARY_DIR}/${name}.release.entitlements")
+    ladybird_write_entitlements("${release_entitlements_file}" ${ARG_ENTITLEMENTS})
+    install(FILES "${release_entitlements_file}" DESTINATION entitlements COMPONENT ladybird_Runtime)
+
+    set(${output_variable} "${CMAKE_CURRENT_BINARY_DIR}/${name}.entitlements" PARENT_SCOPE)
 endfunction()
 
 # On macOS, helpers run with the hardened runtime, so the kernel refuses to run code from memory that was writable, except
@@ -38,12 +59,9 @@ function(ladybird_sign_helper_process target)
     endif()
     cmake_parse_arguments(PARSE_ARGV 1 ARG "ALLOW_JIT" "" "ENTITLEMENTS")
 
-    set(entitlements com.apple.security.cs.disable-library-validation ${ARG_ENTITLEMENTS})
+    set(entitlements ${ARG_ENTITLEMENTS})
     if (ARG_ALLOW_JIT)
         list(APPEND entitlements com.apple.security.cs.allow-jit)
-    endif()
-    if (CMAKE_BUILD_TYPE MATCHES "Debug|RelWithDebInfo")
-        list(APPEND entitlements com.apple.security.get-task-allow)
     endif()
 
     # The entitlements files are named after the executable, which is how signing scripts find the file for each one.
@@ -52,16 +70,9 @@ function(ladybird_sign_helper_process target)
         set(executable_name ${target})
     endif()
 
-    set(entitlements_file "${CMAKE_CURRENT_BINARY_DIR}/${executable_name}.entitlements")
-    ladybird_write_entitlements("${entitlements_file}" ${entitlements})
-
-    set(release_entitlements ${ARG_ENTITLEMENTS})
-    if (ARG_ALLOW_JIT)
-        list(APPEND release_entitlements com.apple.security.cs.allow-jit)
-    endif()
-    ladybird_write_entitlements("${CMAKE_CURRENT_BINARY_DIR}/${executable_name}.release.entitlements" ${release_entitlements})
-    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/${executable_name}.release.entitlements" DESTINATION entitlements
-        COMPONENT ladybird_Runtime)
+    ladybird_generate_entitlements(${executable_name} entitlements_file
+        ENTITLEMENTS ${entitlements}
+        BUILD_ENTITLEMENTS com.apple.security.cs.disable-library-validation)
 
     ladybird_codesign_command(codesign_command "${target}" --entitlements "${entitlements_file}" -o runtime "$<TARGET_FILE:${target}>")
     add_custom_command(TARGET ${target} POST_BUILD COMMAND ${codesign_command} VERBATIM)

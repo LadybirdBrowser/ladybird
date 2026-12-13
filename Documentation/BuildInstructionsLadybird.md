@@ -358,8 +358,7 @@ Now breakpoints, stepping and variable inspection will work.
 If all you want to do is use Instruments, then an Xcode project is not required.
 
 Simply run the `ladybird.py` script as normal with a debug-style build. The build automatically signs the app bundle
-with the entitlements from `Meta/DebugEntitlements.plist`, which includes `get-task-allow` for debugger and Instruments
-attachment.
+with entitlements that include `get-task-allow` for debugger and Instruments attachment.
 
 Now you can open the Instruments app and point it to the Ladybird app bundle.
 
