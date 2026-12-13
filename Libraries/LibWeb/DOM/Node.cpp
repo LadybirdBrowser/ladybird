@@ -3942,6 +3942,10 @@ public:
             width: 100%;
             height: 100%;
         }
+        :host(:not([direction="up" i], [direction="down" i])) > div {
+            display: grid;
+            grid-template-columns: minmax(0, 1fr);
+        }
         :host(:not([direction="up" i], [direction="down" i])) > div > div {
             width: max-content;
         }

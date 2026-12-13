@@ -1121,8 +1121,13 @@ details[open] > summary:first-of-type {
 
 marquee {
     display: inline-block;
+    width: stretch;
     text-align: initial;
     overflow: hidden !important;
+}
+
+marquee:is([direction="up" i], [direction="down" i]) {
+    height: 200px;
 }
 
 /* 15.5.13 The meter element

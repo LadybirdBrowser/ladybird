@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div style="width: 250px">
+    <marquee>short</marquee>
+    <marquee direction="up">short</marquee>
+    <marquee direction="DOWN" height="48" width="120">short</marquee>
+    <marquee direction="down" height="200" width="250"><marquee behavior="alternate">short</marquee></marquee>
+</div>
+<script>
+    test(() => {
+        const [horizontal, vertical, sized, outer, inner] = document.querySelectorAll("marquee");
+        println(`horizontal width: ${horizontal.offsetWidth}`);
+        println(`vertical height: ${vertical.offsetHeight}`);
+        println(`explicit size: ${sized.offsetWidth}x${sized.offsetHeight}`);
+        println(`nested width: ${inner.offsetWidth} of ${outer.offsetWidth}`);
+    });
+</script>

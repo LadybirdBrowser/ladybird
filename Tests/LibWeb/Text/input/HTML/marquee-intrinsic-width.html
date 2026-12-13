@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<style>
+    body { width: 300px; }
+    span { display: inline-block; width: 72px; }
+</style>
+<body>
+<script>
+    test(() => {
+        const outer = document.createElement("marquee");
+        outer.innerHTML = "<marquee>short</marquee>";
+        document.body.append(outer);
+        println(`nested text has room: ${outer.firstChild.offsetWidth > 0}`);
+        outer.remove();
+
+        for (const [name, style] of [
+            ["nested", ""],
+            ["float", "float: left"],
+            ["absolute", "position: absolute"],
+            ["inline-block", "display: inline-block"],
+            ["table-cell", "display: table-cell"],
+        ]) {
+            const container = document.createElement(name === "nested" ? "marquee" : "div");
+            container.style.cssText = style;
+            document.body.append(container);
+            const marquee = document.createElement("marquee");
+            marquee.innerHTML = "<span>short</span>";
+            container.append(marquee);
+            const horizontal = marquee.offsetWidth;
+            marquee.direction = "up";
+            println(`${name}: ${horizontal}, vertical: ${marquee.offsetWidth}`);
+            container.remove();
+        }
+    });
+</script>
