@@ -176,28 +176,23 @@ pub(super) fn emit_set_resolved_global(
     cache: u32,
     value: Operand,
 ) {
-    let set_block = generator.new_label();
     let unresolvable_block = generator.new_label();
     let end_block = generator.new_label();
-    generator.emit_jump_if(is_resolvable, set_block, unresolvable_block);
-
-    generator.bind_reachable_label(set_block);
+    generator.jump_unless(is_resolvable, unresolvable_block);
     generator.put(op::SetGlobal {
         identifier,
         src: value,
         cache,
     });
-    generator.put(op::Jump { target: end_block });
+    generator.jump(end_block);
 
     // NB: PutValue of an unresolvable reference throws a ReferenceError in strict mode code.
-    generator.bind_reachable_label(unresolvable_block);
+    generator.bind_label(unresolvable_block);
     let null = generator.add_constant_null();
     generator.put(op::SetResolvedBinding {
         environment: null,
         identifier,
         src: value,
     });
-    generator.put(op::Jump { target: end_block });
-
-    generator.bind_reachable_label(end_block);
+    generator.bind_label(end_block);
 }
