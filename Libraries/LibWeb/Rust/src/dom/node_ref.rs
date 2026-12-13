@@ -288,6 +288,18 @@ impl NodeRef {
         core::iter::successors(self.first_child(), |child| child.next_sibling())
     }
 
+    /// The ancestors of this node, from its parent up.
+    /// https://dom.spec.whatwg.org/#concept-tree-ancestor
+    pub(crate) fn ancestors(self) -> impl Iterator<Item = NodeRef> {
+        core::iter::successors(self.parent(), |node| node.parent())
+    }
+
+    /// This node and its ancestors, from the node up.
+    /// https://dom.spec.whatwg.org/#concept-tree-inclusive-ancestor
+    pub(crate) fn inclusive_ancestors(self) -> impl Iterator<Item = NodeRef> {
+        core::iter::successors(Some(self), |node| node.parent())
+    }
+
     /// https://dom.spec.whatwg.org/#concept-tree-first-child
     #[inline(always)]
     pub fn first_child(self) -> Option<NodeRef> {

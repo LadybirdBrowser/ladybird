@@ -65,6 +65,11 @@ pub(crate) fn child_at_index(node: NodeRef, index: usize) -> Option<NodeRef> {
     node.children().nth(index)
 }
 
+/// The child of `node` with index `offset` minus one, if there is one.
+pub(crate) fn child_before_offset(node: NodeRef, offset: u32) -> Option<NodeRef> {
+    child_at_index(node, offset.checked_sub(1)? as usize)
+}
+
 /// The node after `node` in tree order, within the inclusive descendants of `stay_within` where one is given.
 pub(crate) fn next_in_pre_order(node: NodeRef, stay_within: Option<NodeRef>) -> Option<NodeRef> {
     if let Some(first_child) = node.first_child() {
@@ -137,7 +142,7 @@ pub(crate) fn is_character_data(node: NodeRef) -> bool {
 
 /// Whether some ancestor of `node` is an a element.
 pub(crate) fn has_anchor_ancestor(node: NodeRef) -> bool {
-    core::iter::successors(node.parent(), |ancestor| ancestor.parent()).any(is_anchor)
+    node.ancestors().any(is_anchor)
 }
 
 pub(crate) fn create_html_element(main_thread: &mut MainThread<'_>, document: NodeRef, local_name: &str) -> NodeRef {
@@ -158,11 +163,11 @@ pub(crate) fn offset_u32(offset: usize) -> u32 {
 
 /// Whether `node` is an HTML element whose local name is one of `names`.
 fn is_html_element_named(node: NodeRef, names: &[&str]) -> bool {
-    is_html_element(node) && local_name(&node).is_some_and(|name| is_one_of(name, names))
+    is_html_element(node) && has_local_name(node, names)
 }
 
 /// Whether the data of the Text node `text` consists solely of code units for which `predicate` holds.
-fn data_consists_of(main_thread: &MainThread<'_>, text: NodeRef, predicate: impl Fn(u16) -> bool) -> bool {
+pub(crate) fn data_consists_of(main_thread: &MainThread<'_>, text: NodeRef, predicate: impl Fn(u16) -> bool) -> bool {
     let units = text.read(main_thread).data().units();
     (0..units.len()).all(|index| predicate(units.code_unit_at(index)))
 }
@@ -173,22 +178,20 @@ fn is_ascii_whitespace(code_unit: u16) -> bool {
 
 /// The nearest inclusive ancestor of `node` that is an Element.
 fn nearest_inclusive_ancestor_element(node: NodeRef) -> Option<NodeRef> {
-    core::iter::successors(Some(node), |ancestor| ancestor.parent()).find(|ancestor| ancestor.is_element())
+    node.inclusive_ancestors().find(|ancestor| ancestor.is_element())
 }
 
 /// The resolved value of the 'display' of the nearest inclusive ancestor of `node` that is an Element.
 pub(crate) fn resolved_display(main_thread: &mut MainThread<'_>, node: NodeRef) -> ResolvedDisplay {
-    match nearest_inclusive_ancestor_element(node) {
-        Some(element) => hooks::resolved_display(main_thread, element),
-        None => ResolvedDisplay::default(),
-    }
+    nearest_inclusive_ancestor_element(node).map_or_else(ResolvedDisplay::default, |element| {
+        hooks::resolved_display(main_thread, element)
+    })
 }
 
 /// The keyword that is the resolved value of the property numbered `property` of the nearest inclusive ancestor of
 /// `node` that is an Element, if that value is a keyword.
 pub(crate) fn resolved_keyword(main_thread: &mut MainThread<'_>, node: NodeRef, property: u16) -> Option<u16> {
-    let element = nearest_inclusive_ancestor_element(node)?;
-    hooks::resolved_keyword(main_thread, element, property)
+    hooks::resolved_keyword(main_thread, nearest_inclusive_ancestor_element(node)?, property)
 }
 
 /// The resolved value of the property numbered `property` of the nearest inclusive ancestor of `node` that is an
@@ -198,8 +201,7 @@ pub(crate) fn resolved_value(
     node: NodeRef,
     property: u16,
 ) -> Option<RetainedStyleValueData> {
-    let element = nearest_inclusive_ancestor_element(node)?;
-    hooks::resolved_value(main_thread, element, property)
+    hooks::resolved_value(main_thread, nearest_inclusive_ancestor_element(node)?, property)
 }
 
 /// The value that the declarations `block` set the property numbered `property` to, and whether they do so with
@@ -282,11 +284,7 @@ pub(crate) fn is_block_node(main_thread: &mut MainThread<'_>, node: NodeRef) -> 
         return true;
     }
 
-    if !node.is_element() {
-        return false;
-    }
-
-    is_block_display(resolved_display(main_thread, node))
+    node.is_element() && is_block_display(resolved_display(main_thread, node))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#inline-node
@@ -313,15 +311,7 @@ pub(crate) fn editing_ignores_content(node: NodeRef) -> bool {
     // INTEROP: Blink and WebKit distinguish nodes whose descendants participate in editing from atomic content by
     //          querying the DOM node, not its renderer. In Ladybird, HTML void elements are the nodes which cannot
     //          contain an editing boundary. Keeping this independent of layout also makes it safe during mutation.
-    local_name(&node).is_some_and(|name| {
-        is_one_of(
-            name,
-            &[
-                "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track",
-                "wbr",
-            ],
-        )
-    })
+    is_void_element(node)
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#whitespace-node
@@ -383,13 +373,11 @@ pub(crate) fn is_collapsed_whitespace_node(main_thread: &mut MainThread<'_>, nod
     };
 
     // 5. If the "display" property of some ancestor of node has resolved value "none", return true.
-    let mut some_ancestor = node.parent();
-    while let Some(current) = some_ancestor {
+    if ancestor.inclusive_ancestors().any(|current| {
         let display = resolved_display(main_thread, current);
-        if display.has_value && display.is_none {
-            return true;
-        }
-        some_ancestor = current.parent();
+        display.has_value && display.is_none
+    }) {
+        return true;
     }
 
     // 6. While ancestor is not a block node and its parent is not null, set ancestor to its parent.
@@ -494,12 +482,7 @@ pub(crate) fn is_visible_node(main_thread: &mut MainThread<'_>, node: NodeRef) -
     //     covers every node in between. The display of node itself also feeds the block-node check
     //     below. So, it's resolved once here — rather than a second time there.
     let mut node_display = ResolvedDisplay::default();
-    let mut ancestor = Some(node);
-    while let Some(current) = ancestor {
-        ancestor = current.parent();
-        if !current.is_element() {
-            continue;
-        }
+    for current in node.inclusive_ancestors().filter(|ancestor| ancestor.is_element()) {
         let display = hooks::resolved_display(main_thread, current);
         if current == node {
             node_display = display;
@@ -546,14 +529,7 @@ pub(crate) fn is_invisible_node(main_thread: &mut MainThread<'_>, node: NodeRef)
 }
 
 pub(crate) fn has_visible_children(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        if is_visible_node(main_thread, current) {
-            return true;
-        }
-        child = current.next_sibling();
-    }
-    false
+    node.children().any(|child| is_visible_node(main_thread, child))
 }
 
 /// https://w3c.github.io/editing/docs/execCommand/#collapsed-line-break
@@ -610,14 +586,12 @@ pub(crate) fn is_collapsed_block_prop(main_thread: &mut MainThread<'_>, node: No
 
     // and whose children are all either invisible or collapsed block props
     let mut has_collapsed_block_prop = false;
-    let mut child = node.first_child();
-    while let Some(current) = child {
-        let child_is_collapsed_block_prop = is_collapsed_block_prop(main_thread, current);
-        if !is_invisible_node(main_thread, current) && !child_is_collapsed_block_prop {
+    for child in node.children() {
+        let child_is_collapsed_block_prop = is_collapsed_block_prop(main_thread, child);
+        if !is_invisible_node(main_thread, child) && !child_is_collapsed_block_prop {
             return false;
         }
         has_collapsed_block_prop |= child_is_collapsed_block_prop;
-        child = current.next_sibling();
     }
 
     // and that has at least one child that is a collapsed block prop.
@@ -633,10 +607,7 @@ pub(crate) fn is_block_start_point(main_thread: &mut MainThread<'_>, node: NodeR
 
     // or node has a child with index offset − 1, and that child is either a visible block node or a visible br.
     // AD-HOC: Test block-ness first, as in is_block_end_point().
-    let Some(offset_minus_one_child) = offset
-        .checked_sub(1)
-        .and_then(|index| child_at_index(node, index as usize))
-    else {
+    let Some(offset_minus_one_child) = child_before_offset(node, offset) else {
         return false;
     };
     (is_block_node(main_thread, offset_minus_one_child) || is_br(offset_minus_one_child))
@@ -882,11 +853,6 @@ pub(crate) enum NodeOrName<'a> {
     Name(Utf16StringUnits<'a>),
 }
 
-/// Whether some inclusive ancestor of `node` is one for which `predicate` holds.
-fn has_inclusive_ancestor(node: NodeRef, predicate: impl Fn(NodeRef) -> bool) -> bool {
-    core::iter::successors(Some(node), |ancestor| ancestor.parent()).any(predicate)
-}
-
 /// https://w3c.github.io/editing/docs/execCommand/#allowed-child
 pub(crate) fn is_allowed_child_of_node(
     main_thread: &MainThread<'_>,
@@ -962,9 +928,9 @@ pub(crate) fn is_allowed_child_of_node(
     {
         // 1. If child is "a", and parent or some ancestor of parent is an a, return false.
         if units_equal_ascii(child_local_name, "a")
-            && has_inclusive_ancestor(*parent_html_element, |ancestor| {
-                ancestor.class_id().is_a(NodeClassId::HTMLAnchorElement)
-            })
+            && parent_html_element
+                .inclusive_ancestors()
+                .any(|ancestor| ancestor.class_id().is_a(NodeClassId::HTMLAnchorElement))
         {
             return false;
         }
@@ -972,7 +938,9 @@ pub(crate) fn is_allowed_child_of_node(
         // 2. If child is a prohibited paragraph child name and parent or some ancestor of parent is an element with
         //    inline contents, return false.
         if is_prohibited_paragraph_child_name(child_local_name)
-            && has_inclusive_ancestor(*parent_html_element, is_element_with_inline_contents)
+            && parent_html_element
+                .inclusive_ancestors()
+                .any(is_element_with_inline_contents)
         {
             return false;
         }
@@ -980,9 +948,9 @@ pub(crate) fn is_allowed_child_of_node(
         // 3. If child is "h1", "h2", "h3", "h4", "h5", or "h6", and parent or some ancestor of parent is an HTML
         //    element with local name "h1", "h2", "h3", "h4", "h5", or "h6", return false.
         if is_heading(child_local_name)
-            && has_inclusive_ancestor(*parent_html_element, |ancestor| {
-                is_html_element_named(ancestor, HEADING_NAMES)
-            })
+            && parent_html_element
+                .inclusive_ancestors()
+                .any(|ancestor| is_html_element_named(ancestor, HEADING_NAMES))
         {
             return false;
         }
@@ -1132,9 +1100,7 @@ pub(crate) fn follows_a_line_break(main_thread: &mut MainThread<'_>, mut node: N
     // 2. While (node, offset) is not a block boundary point:
     while !is_block_boundary_point(main_thread, node, offset) {
         // 1. If node has a visible child with index offset minus one, return false.
-        if let Some(offset_minus_one_child) = offset
-            .checked_sub(1)
-            .and_then(|index| child_at_index(node, index as usize))
+        if let Some(offset_minus_one_child) = child_before_offset(node, offset)
             && is_visible_node(main_thread, offset_minus_one_child)
         {
             return false;
@@ -1216,10 +1182,7 @@ pub(crate) fn previous_equivalent_point(
     //    node, return (that child, that child's length).
     // INTEROP: Positions in a select element, whose content is not editable, are not equivalent to positions outside
     //          of it.
-    if let Some(child) = offset
-        .checked_sub(1)
-        .and_then(|index| child_at_index(node, index as usize))
-    {
+    if let Some(child) = child_before_offset(node, offset) {
         let child_length = length_of(main_thread, child);
         if child_length != 0
             && is_inline_node(main_thread, child)
@@ -1327,9 +1290,7 @@ pub(crate) fn block_extend_a_range(
 
     // 2. If some inclusive ancestor of start node is an li, set start offset to the index of the last such li in tree
     //    order, and set start node to that li's parent.
-    if let Some(li) =
-        core::iter::successors(Some(start_node), |ancestor| ancestor.parent()).find(|&ancestor| is_li(ancestor))
-    {
+    if let Some(li) = start_node.inclusive_ancestors().find(|&ancestor| is_li(ancestor)) {
         start_offset = index_of(main_thread, li);
         start_node = li.parent().expect("an li that is an ancestor has a parent");
     }
@@ -1367,9 +1328,7 @@ pub(crate) fn block_extend_a_range(
 
     // 5. If some inclusive ancestor of end node is an li, set end offset to one plus the index of the last such li in
     //    tree order, and set end node to that li's parent.
-    if let Some(li) =
-        core::iter::successors(Some(end_node), |ancestor| ancestor.parent()).find(|&ancestor| is_li(ancestor))
-    {
+    if let Some(li) = end_node.inclusive_ancestors().find(|&ancestor| is_li(ancestor)) {
         end_offset = index_of(main_thread, li) + 1;
         end_node = li.parent().expect("an li that is an ancestor has a parent");
     }
@@ -1456,21 +1415,19 @@ pub(crate) fn paragraph_bounds_containing(
     }
 
     // Fallback if we couldn't find boundaries.
-    let start = match start_node {
-        Some(start_node) => (start_node, start_offset),
-        None => (text, 0),
-    };
-    let end = match end_node {
-        Some(end_node) => (end_node, end_offset),
-        None => (text, length_of(main_thread, text)),
-    };
+    let start = start_node.map_or((text, 0), |start_node| (start_node, start_offset));
+    let end = end_node.map_or_else(
+        || (text, length_of(main_thread, text)),
+        |end_node| (end_node, end_offset),
+    );
     (start, end)
 }
 
+const SPACE: u16 = 0x20;
+const NO_BREAK_SPACE: u16 = 0xA0;
+
 /// https://w3c.github.io/editing/docs/execCommand/#canonical-space-sequence
 pub(crate) fn canonical_space_sequence(length: usize, non_breaking_start: bool, non_breaking_end: bool) -> Vec<u16> {
-    const SPACE: u16 = 0x20;
-    const NO_BREAK_SPACE: u16 = 0xA0;
     let mut n = length;
 
     // 1. If n is zero, return the empty string.
@@ -1567,18 +1524,15 @@ fn code_unit_of(main_thread: &MainThread<'_>, text: NodeRef, index: usize) -> u1
 }
 
 fn is_space_or_non_breaking_space(code_unit: u16) -> bool {
-    code_unit == 0x20 || code_unit == 0xA0
+    matches!(code_unit, SPACE | NO_BREAK_SPACE)
 }
 
 /// Whether the spaces in `text` are preserved, so that they do not collapse.
 pub(crate) fn text_preserves_spaces(main_thread: &mut MainThread<'_>, text: NodeRef) -> bool {
-    let Some(parent) = text.parent() else {
-        return false;
-    };
-    resolved_keyword(main_thread, parent, property_id::WHITE_SPACE_COLLAPSE).is_some_and(|white_space_collapse| {
+    text.parent().is_some_and(|parent| {
         matches!(
-            white_space_collapse,
-            keyword::PRESERVE | keyword::PRESERVE_SPACES | keyword::BREAK_SPACES
+            resolved_keyword(main_thread, parent, property_id::WHITE_SPACE_COLLAPSE),
+            Some(keyword::PRESERVE | keyword::PRESERVE_SPACES | keyword::BREAK_SPACES)
         )
     })
 }
@@ -1654,9 +1608,7 @@ fn canonicalize_whitespace_steps(
     loop {
         // 1. If start node has a child in the same editing host with index start offset minus one,
         //    set start node to that child, then set start offset to start node's length.
-        if let Some(offset_minus_one_child) = start_offset
-            .checked_sub(1)
-            .and_then(|index| child_at_index(start_node, index as usize))
+        if let Some(offset_minus_one_child) = child_before_offset(start_node, start_offset)
             && is_in_same_editing_host(main_thread, start_node, offset_minus_one_child)
         {
             if editing_ignores_content(offset_minus_one_child) || is_anchor(offset_minus_one_child) {
@@ -1791,9 +1743,7 @@ fn canonicalize_whitespace_steps(
         while is_before(main_thread, (start_node, start_offset), (end_node, end_offset)) {
             // 1. If end node has a child in the same editing host with index end offset − 1, set end
             //    node to that child, then set end offset to end node's length.
-            if let Some(offset_minus_one_child) = end_offset
-                .checked_sub(1)
-                .and_then(|index| child_at_index(end_node, index as usize))
+            if let Some(offset_minus_one_child) = child_before_offset(end_node, end_offset)
                 && is_in_same_editing_host(main_thread, end_node, offset_minus_one_child)
             {
                 end_node = offset_minus_one_child;
@@ -1856,9 +1806,7 @@ fn canonicalize_whitespace_steps(
     // This matters when replacing content across wrappers or atomic inline content, where an ordinary leading space
     // would otherwise collapse against the preceding run. Ordinary insertion across the same boundary keeps the space.
     // INTEROP: A non-breaking space already separating a link from following text remains non-breaking when typing.
-    let preceding_child = start_offset
-        .checked_sub(1)
-        .and_then(|index| child_at_index(start_node, index as usize));
+    let preceding_child = child_before_offset(start_node, start_offset);
     let following_text = child_at_index(start_node, start_offset as usize).filter(|&child| is_text(child));
     let preserves_link_separator = preceding_child.is_some_and(is_anchor)
         && following_text
@@ -1937,6 +1885,29 @@ fn whitespace_run_around(data: &Utf16StringUnits<'_>, offset: usize) -> (usize, 
     (upstream, downstream)
 }
 
+/// The length of `text`, and the start and the end of the run of spaces and non-breaking spaces around `offset` in it,
+/// if `text` is an editable Text node with a parent whose spaces collapse and the run is not empty.
+fn collapsible_whitespace_run_around(
+    main_thread: &mut MainThread<'_>,
+    text: NodeRef,
+    offset: usize,
+) -> Option<(usize, usize, usize)> {
+    if !editability::is_editable(main_thread, text)
+        || text.parent().is_none()
+        || text_preserves_spaces(main_thread, text)
+    {
+        return None;
+    }
+
+    let length = length_of_usize(main_thread, text);
+    if offset > length {
+        return None;
+    }
+
+    let (upstream, downstream) = whitespace_run_around(&text.read(main_thread).data().units(), offset);
+    (upstream != downstream).then_some((length, upstream, downstream))
+}
+
 /// INTEROP: Before inserting or deleting text, browsers remove the collapsible spaces around the caret that are not
 ///          rendered: the spaces that follow another space, and the spaces at the start or the end of a line. This does
 ///          this for the whitespace sequence around offset in text, and returns the offsets of the removed spaces.
@@ -1945,22 +1916,9 @@ pub(crate) fn remove_collapsed_spaces_in_text_node(
     text: NodeRef,
     offset: usize,
 ) -> Vec<usize> {
-    if !editability::is_editable(main_thread, text)
-        || text.parent().is_none()
-        || text_preserves_spaces(main_thread, text)
-    {
+    let Some((length, upstream, downstream)) = collapsible_whitespace_run_around(main_thread, text, offset) else {
         return Vec::new();
-    }
-
-    let length = length_of_usize(main_thread, text);
-    if offset > length {
-        return Vec::new();
-    }
-
-    let (upstream, downstream) = whitespace_run_around(&text.read(main_thread).data().units(), offset);
-    if upstream == downstream {
-        return Vec::new();
-    }
+    };
 
     // NB: The trailing spaces of the sequence collapse if it is at the end of a line.
     let mut trailing_spaces_start = downstream;
@@ -2028,7 +1986,6 @@ fn follows_collapsible_space(main_thread: &mut MainThread<'_>, text: NodeRef) ->
     false
 }
 
-/// The offset that `offset` becomes once the code units at `removed_offsets` are removed.
 /// Removes the collapsed spaces around `offset` in `text`, see remove_collapsed_spaces_in_text_node(), and answers what
 /// `offset` becomes. Where `other_offset` is given, it becomes what it is once the spaces are removed too.
 pub(crate) fn remove_collapsed_spaces_in_text_node_at(
@@ -2044,6 +2001,7 @@ pub(crate) fn remove_collapsed_spaces_in_text_node_at(
     offset_after_removing(&removed_offsets, offset)
 }
 
+/// The offset that `offset` becomes once the code units at `removed_offsets` are removed.
 fn offset_after_removing(removed_offsets: &[usize], offset: u32) -> u32 {
     let removed_before_offset = removed_offsets
         .iter()
@@ -2058,22 +2016,9 @@ fn offset_after_removing(removed_offsets: &[usize], offset: u32) -> u32 {
 ///          non-breaking space at the start of the Text node and at its end, unless a sibling Text node that starts with
 ///          visible text follows it.
 pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>, text: NodeRef, offset: usize) {
-    if !editability::is_editable(main_thread, text)
-        || text.parent().is_none()
-        || text_preserves_spaces(main_thread, text)
-    {
+    let Some((length, upstream, downstream)) = collapsible_whitespace_run_around(main_thread, text, offset) else {
         return;
-    }
-
-    let length = length_of_usize(main_thread, text);
-    if offset > length {
-        return;
-    }
-
-    let (upstream, downstream) = whitespace_run_around(&text.read(main_thread).data().units(), offset);
-    if upstream == downstream {
-        return;
-    }
+    };
 
     let next_text_starts_with_visible_text = text.next_sibling().is_some_and(|next| {
         is_text(next)
@@ -2083,8 +2028,6 @@ pub(crate) fn rebalance_whitespace_in_text_node(main_thread: &mut MainThread<'_>
     let starts_with_non_breaking_space = upstream == 0;
     let ends_with_non_breaking_space = downstream == length && !next_text_starts_with_visible_text;
 
-    const SPACE: u16 = 0x20;
-    const NO_BREAK_SPACE: u16 = 0xA0;
     let mut previous = 0u16;
     for index in upstream..downstream {
         let replacement = if (index == upstream && starts_with_non_breaking_space)
@@ -2142,29 +2085,20 @@ pub(crate) fn alignment_value_of_node(main_thread: &mut MainThread<'_>, mut node
     let Some(text_align_value) = resolved_keyword(main_thread, element, property_id::TEXT_ALIGN) else {
         return JustifyAlignment::Left;
     };
-    let is_ltr = |main_thread: &mut MainThread<'_>| directionality(main_thread, element) == DIRECTIONALITY_LTR;
-    if text_align_value == keyword::START {
-        return if is_ltr(main_thread) {
-            JustifyAlignment::Left
-        } else {
-            JustifyAlignment::Right
-        };
-    }
-
-    // 4. If node's "text-align" property has resolved value "end", return "right" if the directionality of node is
-    //    "ltr", "left" if it is "rtl".
-    if text_align_value == keyword::END {
-        return if is_ltr(main_thread) {
-            JustifyAlignment::Right
-        } else {
-            JustifyAlignment::Left
-        };
-    }
-
-    // 5. If node's "text-align" property has resolved value "center", "justify", "left", or "right", return that value.
-    // INTEROP: The align attribute maps to the internal "text-align" values that also align block-level descendants.
-    //          Browsers give these the alignment value of the matching regular "text-align" value.
+    let mut is_ltr = || directionality(main_thread, element) == DIRECTIONALITY_LTR;
     match text_align_value {
+        keyword::START if is_ltr() => JustifyAlignment::Left,
+        keyword::START => JustifyAlignment::Right,
+
+        // 4. If node's "text-align" property has resolved value "end", return "right" if the directionality of node
+        //    is "ltr", "left" if it is "rtl".
+        keyword::END if is_ltr() => JustifyAlignment::Right,
+        keyword::END => JustifyAlignment::Left,
+
+        // 5. If node's "text-align" property has resolved value "center", "justify", "left", or "right", return that
+        //    value.
+        // INTEROP: The align attribute maps to the internal "text-align" values that also align block-level
+        //          descendants. Browsers give these the alignment value of the matching regular "text-align" value.
         keyword::CENTER | keyword::_WEBKIT_CENTER => JustifyAlignment::Center,
         keyword::JUSTIFY => JustifyAlignment::Justify,
         keyword::LEFT | keyword::_WEBKIT_LEFT => JustifyAlignment::Left,
@@ -2267,9 +2201,9 @@ pub(crate) fn is_effectively_contained_in_range(
     }
 
     // * node has at least one child; and all its children are effectively contained in range;
-    let Some(first_child) = node.first_child() else {
+    if node.first_child().is_none() {
         return false;
-    };
+    }
 
     // OPTIMIZATION: The two conditions below are tested before the children, so that a node whose edge cuts a Text node
     //               is rejected without descending into its subtree.
@@ -2284,7 +2218,7 @@ pub(crate) fn is_effectively_contained_in_range(
         return false;
     }
 
-    core::iter::successors(Some(first_child), |child| child.next_sibling())
+    node.children()
         .all(|child| is_effectively_contained_in_range(main_thread, child, range))
 }
 
@@ -2310,44 +2244,6 @@ impl EffectivelyContainedFilter {
     }
 }
 
-/// The node whose inclusive descendants are traversed for the nodes effectively contained in `range`.
-fn effectively_contained_traversal_root(main_thread: &MainThread<'_>, range: &RangeCell) -> NodeRef {
-    // A node can still be "effectively contained" in range even if it's not actually contained within the range; so we
-    // need to traverse the highest effectively contained ancestor of the common ancestor container.
-    // See: https://w3c.github.io/editing/docs/execCommand/#effectively-contained
-    let mut traversal_root = NodeRef::from(range_common_ancestor(main_thread, range));
-    while let Some(parent) = traversal_root.parent()
-        && is_effectively_contained_in_range(main_thread, parent, range)
-    {
-        traversal_root = parent;
-    }
-    traversal_root
-}
-
-/// The first node in tree order after `after`, or from `root` on where `after` is none, of the inclusive descendants of
-/// `root` that is effectively contained in `range` and matches `filter`.
-fn next_node_effectively_contained(
-    main_thread: &mut MainThread<'_>,
-    range: &RangeCell,
-    root: NodeRef,
-    after: Option<NodeRef>,
-    filter: EffectivelyContainedFilter,
-) -> Option<NodeRef> {
-    let mut node = match after {
-        Some(after) => next_in_pre_order(after, Some(root)),
-        None => Some(root),
-    };
-    while let Some(current) = node {
-        // NB: We cannot skip children here since if a descendant is not effectively contained within a range, its
-        //     children might still be.
-        if is_effectively_contained_in_range(main_thread, current, range) && filter.matches(main_thread, current) {
-            return Some(current);
-        }
-        node = next_in_pre_order(current, Some(root));
-    }
-    None
-}
-
 /// Runs `callback` on each formattable node that is effectively contained in `range`, in tree order, until it returns
 /// false.
 pub(crate) fn for_each_formattable_node_effectively_contained(
@@ -2366,13 +2262,27 @@ pub(crate) fn for_each_node_effectively_contained(
     filter: EffectivelyContainedFilter,
     mut callback: impl FnMut(&mut MainThread<'_>, NodeRef) -> bool,
 ) {
-    let root = effectively_contained_traversal_root(main_thread, range);
-    let mut node = next_node_effectively_contained(main_thread, range, root, None, filter);
+    // A node can still be "effectively contained" in range even if it's not actually contained within the range; so we
+    // need to traverse the highest effectively contained ancestor of the common ancestor container.
+    // See: https://w3c.github.io/editing/docs/execCommand/#effectively-contained
+    let mut root = NodeRef::from(range_common_ancestor(main_thread, range));
+    while let Some(parent) = root.parent()
+        && is_effectively_contained_in_range(main_thread, parent, range)
+    {
+        root = parent;
+    }
+
+    let mut node = Some(root);
     while let Some(current) = node {
-        if !callback(main_thread, current) {
+        // NB: We cannot skip children here since if a descendant is not effectively contained within a range, its
+        //     children might still be.
+        if is_effectively_contained_in_range(main_thread, current, range)
+            && filter.matches(main_thread, current)
+            && !callback(main_thread, current)
+        {
             return;
         }
-        node = next_node_effectively_contained(main_thread, range, root, Some(current), filter);
+        node = next_in_pre_order(current, Some(root));
     }
 }
 
@@ -2473,12 +2383,10 @@ pub(crate) fn legacy_font_size_for(
 
 /// Whether the white-space of `node` preserves line breaks.
 fn preserves_line_breaks(main_thread: &mut MainThread<'_>, node: NodeRef) -> bool {
-    resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE).is_some_and(|white_space_collapse| {
-        matches!(
-            white_space_collapse,
-            keyword::PRESERVE | keyword::PRESERVE_BREAKS | keyword::BREAK_SPACES
-        )
-    })
+    matches!(
+        resolved_keyword(main_thread, node, property_id::WHITE_SPACE_COLLAPSE),
+        Some(keyword::PRESERVE | keyword::PRESERVE_BREAKS | keyword::BREAK_SPACES)
+    )
 }
 
 /// Whether nothing visible precedes `point` on its line, i.e. whether `point` is at the start of a block, or follows a
@@ -2508,33 +2416,24 @@ pub(crate) fn is_at_start_of_line(main_thread: &mut MainThread<'_>, point: Bound
     }
 
     while !is_block_start_point(main_thread, node, offset) {
-        let child = offset
-            .checked_sub(1)
-            .and_then(|index| child_at_index(node, index as usize));
+        let Some(child) = child_before_offset(node, offset) else {
+            if is_block_node(main_thread, node) || editability::is_editing_host(main_thread, node) {
+                return true;
+            }
+            offset = index_of(main_thread, node);
+            let Some(parent) = node.parent() else {
+                return true;
+            };
+            node = parent;
+            continue;
+        };
         // NB: A visible inline element such as a span can end with a br or a preserved newline, so look into it.
         // OPTIMIZATION: Test for children first, which needs no style.
-        if let Some(child) = child
-            && child.first_child().is_none()
-            && is_visible_node(main_thread, child)
-        {
+        if child.first_child().is_none() && is_visible_node(main_thread, child) {
             return ends_with_preserved_newline(main_thread, child);
         }
-        match child {
-            Some(child) => {
-                offset = length_of(main_thread, child);
-                node = child;
-            }
-            None => {
-                if is_block_node(main_thread, node) || editability::is_editing_host(main_thread, node) {
-                    return true;
-                }
-                offset = index_of(main_thread, node);
-                let Some(parent) = node.parent() else {
-                    return true;
-                };
-                node = parent;
-            }
-        }
+        offset = length_of(main_thread, child);
+        node = child;
     }
     true
 }
@@ -2709,10 +2608,8 @@ pub(crate) fn remove_node_preserving_its_descendants(
     // To remove a node node while preserving its descendants, split the parent of node's children if it has any.
     if node.first_child().is_some() {
         with_rooted_nodes(main_thread, |main_thread, children| {
-            let mut child = node.first_child();
-            while let Some(current) = child {
-                children.push(current);
-                child = current.next_sibling();
+            for child in node.children() {
+                children.push(child);
             }
             split_the_parent_of_nodes(main_thread, active_range, children.as_slice());
         });
@@ -2816,7 +2713,7 @@ pub(crate) fn split_the_parent_of_nodes(
             //    original parent as the last child of cloned parent, preserving ranges.
             while first_node.previous_sibling().is_some() {
                 let child = original_parent.first_child().expect("original parent has children");
-                let index = u32::try_from(cloned_parent.read(main_thread).length()).expect("a length fits in 32 bits");
+                let index = length_of(main_thread, cloned_parent);
                 move_node_preserving_ranges(main_thread, active_range, child, cloned_parent, index);
             }
         });
