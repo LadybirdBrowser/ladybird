@@ -243,12 +243,6 @@ private:
     virtual void finalize() override;
     virtual void adopted_from(DOM::Document&) override;
 
-    void create_image_button_alt_text_shadow_tree();
-    void remove_image_button_alt_text_shadow_tree();
-    void update_image_button_alt_text_shadow_tree();
-    Utf16String image_button_alternative_text() const;
-    void create_file_input_shadow_tree();
-
     WebIDL::ExceptionOr<void> handle_src_attribute(Utf16View value);
 
     // NB: libweb_rust finds this as the first member of the element, see Rust/src/html/radio_button_group.rs.
@@ -276,18 +270,15 @@ private:
 
         GC::Ptr<SharedResourceRequest> resource_request() const { return static_cast<SharedResourceRequest*>(const_cast<void*>(image_provider_core.resource_request)); }
 
-        // The parts of the shadow tree of a range, color, search or number input, which libweb_rust reads right after
-        // the image, see Rust/src/html/input_shadow_tree.rs.
+        // The parts of the shadow tree of a range, color, search, number or file input or an image button, which
+        // libweb_rust reads right after the image, see Rust/src/html/input_shadow_tree.rs.
         DOM::RustFFI::InputShadowParts shadow_parts {};
 
         // The state of an image button.
-        GC::Ptr<DOM::Text> image_button_alt_text_node;
         Optional<DOM::DocumentLoadEventDelayer> load_event_delayer;
         Utf16String last_src_value;
 
-        // The parts of the shadow tree of a file input, and its selected files.
-        GC::Ptr<DOM::Element> file_button;
-        GC::Ptr<DOM::Element> file_label;
+        // The selected files of a file input.
         // https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
         GC::Ptr<FileAPI::FileList> selected_files;
 
@@ -297,12 +288,7 @@ private:
     TypeSpecificState& ensure_type_specific_state();
     OwnPtr<TypeSpecificState> m_type_specific_state;
 
-    void update_file_input_shadow_tree();
-
     GC::Ptr<DecodedImageData> image_data() const;
-    bool is_image_pending() const;
-    // https://html.spec.whatwg.org/multipage/rendering.html#images-3
-    bool image_button_renders_as_alt_text() const { return !image_data() && !is_image_pending(); }
 
     Optional<regex::ECMAScriptRegex> compiled_pattern_regular_expression() const;
 };

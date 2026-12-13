@@ -17,7 +17,10 @@ use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_ref::NodeRef;
 use crate::html::bitmap_image::{BitmapImage, rust_bitmap_image_current_frame};
-use crate::html::decoded_image::{DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, facts_of};
+use crate::html::decoded_image::{
+    DecodedImageKind, SHARED_RESOURCE_REQUEST_FACTS_OFFSET, SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET,
+    SHARED_RESOURCE_REQUEST_STATE_FETCHING, SHARED_RESOURCE_REQUEST_STATE_NEW, facts_of,
+};
 use crate::layout::used_values::OptionalCssPixels;
 use crate::painting::host::{FfiImageContent, FfiImageContentKind, FfiNaturalSize};
 
@@ -111,6 +114,28 @@ pub(crate) fn shown_image_data(element: NodeRef) -> Option<(Option<NonNull<c_voi
         // SAFETY: The element traces its shared resource request, which lives as long as the core names it.
         .and_then(|request| unsafe { image_data_of_shared_resource_request(request) });
     Some((image_data, 1.0))
+}
+
+/// Whether `element` shows the image of a shared resource request that has not finished fetching yet, as a freshly
+/// created request that has not started fetching counts too.
+pub(crate) fn shared_resource_request_is_pending(element: NodeRef) -> bool {
+    let Some(request) = image_provider_core(element)
+        .flatten()
+        .and_then(|core| NonNull::new(core.resource_request.get().cast_mut()))
+    else {
+        return false;
+    };
+    // SAFETY: The element traces its shared resource request, whose facts start at the offset and hold its state.
+    let state = unsafe {
+        request
+            .cast::<u8>()
+            .add(SHARED_RESOURCE_REQUEST_FACTS_OFFSET + SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET)
+            .read()
+    };
+    matches!(
+        state,
+        SHARED_RESOURCE_REQUEST_STATE_NEW | SHARED_RESOURCE_REQUEST_STATE_FETCHING
+    )
 }
 
 /// A natural size none of whose parts are there.

@@ -469,6 +469,7 @@ pub(crate) fn set_value(
             ));
         }
         hooks::input_step(main_thread, input, InputStep::ClearSelectedFiles, false);
+        input_shadow_tree::update_file_input_shadow_tree(main_thread, input);
         return Ok(());
     }
 

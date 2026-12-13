@@ -130,6 +130,13 @@ pub const SHARED_RESOURCE_REQUEST_FACTS_OFFSET: usize = 16;
 /// The size of HTML::SharedResourceRequest::Facts, which both sides check their layout of the facts against.
 pub const SHARED_RESOURCE_REQUEST_FACTS_SIZE: usize = 40;
 
+/// The offset of the HTML::SharedResourceRequest::State in the facts of a shared resource request, which C++ asserts.
+pub const SHARED_RESOURCE_REQUEST_FACTS_STATE_OFFSET: usize = 32;
+/// HTML::SharedResourceRequest::State::New, which C++ asserts.
+pub const SHARED_RESOURCE_REQUEST_STATE_NEW: u8 = 0;
+/// HTML::SharedResourceRequest::State::Fetching, which C++ asserts.
+pub const SHARED_RESOURCE_REQUEST_STATE_FETCHING: u8 = 1;
+
 /// The facts of the cell of decoded image data at `cell`.
 ///
 /// # Safety

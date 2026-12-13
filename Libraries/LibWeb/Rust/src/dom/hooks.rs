@@ -771,6 +771,8 @@ pub struct ElementStepHooks {
     pub form_string: unsafe extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
     /// See [`fire_formdata_event`].
     pub fire_formdata_event: unsafe extern "C" fn(form: RawNodeRef, form_data: NonNull<c_void>),
+    /// See [`selected_file_count`].
+    pub selected_file_count: unsafe extern "C" fn(input: RawNodeRef) -> usize,
     /// See [`selected_files`].
     pub selected_files: unsafe extern "C" fn(
         input: RawNodeRef,
@@ -1222,6 +1224,7 @@ pub enum ShadowHostPseudoElement {
     SliderTrack,
     SliderFill,
     SliderThumb,
+    FileSelectorButton,
 }
 
 /// Makes `element`, an element of the internal shadow tree of its shadow host, the element of `pseudo_element` of that
@@ -1271,16 +1274,20 @@ pub enum InputStep {
     /// Empties the list of selected files of the target, where it has one.
     EmptySelectedFiles,
     /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
-    /// does, and updates its shadow tree.
+    /// does.
     ClearSelectedFiles,
     /// Forgets the undo history of the target, a text control whose value a script sets.
     ForgetUndoHistory,
     /// Whether the value of the target parses as a URL.
     ValueParsesAsAURL,
-    /// Makes the shadow tree of the target, an image button or a file input, where it needs one.
-    CreateShadowTree,
-    /// Updates the shadow tree of the target, an image button or a file input.
-    UpdateShadowTree,
+    /// Removes the shadow root of the target.
+    RemoveShadowRoot,
+    /// Tells the style engine which box the target asks for, which may have changed.
+    RecordBoxKind,
+    /// Tells the style engine what the replaced content of the target shows, which may have changed.
+    RecordReplacedContentInput,
+    /// Whether the style that the target installed needs its shadow tree.
+    InstalledStyleNeedsShadowTree,
     /// Allocates the TextInputParts of the target, where it has none yet.
     EnsureTextInputParts,
     /// Allocates the type specific state of the target, and with it its InputShadowParts, where it has none yet.
@@ -1296,7 +1303,8 @@ pub enum InputStep {
     /// Listens for the events at the other node, the stepper button of the target that steps down where the flag says
     /// so, and up otherwise.
     ListenForStepperButtonEvents,
-    /// Listens for the click events at the other node, the picker indicator of the target.
+    /// Listens for the click events at the other node, the picker indicator or the file selector button of the target,
+    /// to show the picker of the target, if applicable.
     ListenForPickerIndicatorClick,
     /// Shows the picker of the target, if applicable.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
@@ -1481,6 +1489,8 @@ pub enum InputString {
     /// or the empty string where it has none.
     /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
     Filename,
+    /// The name of the first selected file of the target, or the empty string where it has none.
+    FirstSelectedFileName,
 }
 
 /// The string `string` of `input`.
@@ -1594,6 +1604,15 @@ pub(crate) fn form_string(
 pub(crate) fn fire_formdata_event(main_thread: &mut MainThread<'_>, form: NodeRef, form_data: NonNull<c_void>) {
     // SAFETY: The callback is called on the main thread with a live form and a live FormData object.
     unsafe { (hooks(main_thread).element_steps.fire_formdata_event)(form, form_data) }
+}
+
+/// The number of files in the list of selected files of `input`, an input element in the File Upload state.
+/// https://html.spec.whatwg.org/multipage/input.html#concept-input-type-file-selected
+///
+/// Runs no script, and leaves the tree as it is.
+pub(crate) fn selected_file_count(main_thread: &mut MainThread<'_>, input: NodeRef) -> usize {
+    // SAFETY: The callback is called on the main thread with a live input element.
+    unsafe { (hooks(main_thread).element_steps.selected_file_count)(input) }
 }
 
 /// The cells of the Files in the list of selected files of `input`, an input element in the File Upload state, in

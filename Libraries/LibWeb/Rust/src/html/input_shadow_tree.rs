@@ -6,8 +6,8 @@
 
 //! The internal shadow tree of input elements: the editor of a text input with its placeholder, the clear button of a
 //! search field, the stepper buttons of a number input, the date and time fields with their picker indicator, the label
-//! of a button, the swatch of a color input, and the track, the thumb and the ticks of a range input. C++ keeps the
-//! shadow trees of image buttons and file inputs, and the event listeners of the buttons.
+//! of a button, the swatch of a color input, the track, the thumb and the ticks of a range input, the alternative text of
+//! an image button, and the button and the label of a file input. C++ keeps the event listeners of the buttons.
 //!
 //! The element keeps the parts of these trees in a TextInputParts, which C++ allocates the first time the element makes
 //! the tree of a text input, and in an InputShadowParts at the start of its type specific state, right after its
@@ -35,17 +35,22 @@ use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
+use crate::dom::hooks::InputString;
 use crate::dom::hooks::ShadowHostPseudoElement;
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
 use crate::dom::node_core::NodeMember;
+use crate::dom::node_interface::string_replace_all;
 use crate::dom::node_objects::create_text;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::pre_insert::PreInsertValidity;
 use crate::dom::pre_insert::pre_insert;
 use crate::dom::remove::remove;
 use crate::dom::replace::replace_all_collecting;
+use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::strings::BorrowedString;
+use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal;
 use crate::dom::strings::units_equal_ascii;
 use crate::html::date_time_fields;
@@ -53,6 +58,8 @@ use crate::html::focus::focused_area;
 use crate::html::form_controls::is_disabled_form_control;
 use crate::html::html_element::remove_attribute;
 use crate::html::html_element::set_attribute_value;
+use crate::html::image_provider::shared_resource_request_is_pending;
+use crate::html::image_provider::shown_image_data;
 use crate::html::input;
 use crate::html::input_extras::ensure_input_extras;
 use crate::html::input_extras::input_extras;
@@ -102,6 +109,9 @@ pub struct InputShadowParts {
     pub search_clear_button: NodeMember,
     pub up_button_element: NodeMember,
     pub down_button_element: NodeMember,
+    pub image_button_alt_text_node: NodeMember,
+    pub file_button: NodeMember,
+    pub file_label: NodeMember,
 }
 
 /// Where HTMLInputElement holds the pointer to its TextInputParts, as HTML/HTMLInputElement.cpp asserts.
@@ -118,6 +128,8 @@ pub enum InputShadowTreeStep {
     CreateIfNeeded,
     ComputedPropertiesChanged,
     EnsureTextNode,
+    UpdateImageButtonAltTextShadowTree,
+    UpdateFileInputShadowTree,
 }
 
 /// The pointer to an allocation of C++ at `offset` in `input`, or none while it is null.
@@ -265,8 +277,11 @@ pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, inp
         INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON => {
             create_button_input_shadow_tree(main_thread, input);
         }
-        INPUT_TYPE_STATE_IMAGE_BUTTON | INPUT_TYPE_STATE_FILE_UPLOAD => {
-            hooks::input_step(main_thread, input, InputStep::CreateShadowTree, false);
+        INPUT_TYPE_STATE_FILE_UPLOAD => create_file_input_shadow_tree(main_thread, input),
+        INPUT_TYPE_STATE_IMAGE_BUTTON => {
+            if image_button_shows_alternative_text(main_thread, input) {
+                create_image_button_alt_text_shadow_tree(main_thread, input);
+            }
         }
         INPUT_TYPE_STATE_COLOR => create_color_input_shadow_tree(main_thread, input),
         INPUT_TYPE_STATE_RANGE => create_range_input_shadow_tree(main_thread, input),
@@ -279,9 +294,8 @@ pub(crate) fn create_shadow_tree_if_needed(main_thread: &mut MainThread<'_>, inp
 pub(crate) fn update_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
     match type_state(input) {
         INPUT_TYPE_STATE_COLOR => update_color_well_element(main_thread, input),
-        INPUT_TYPE_STATE_FILE_UPLOAD | INPUT_TYPE_STATE_IMAGE_BUTTON => {
-            hooks::input_step(main_thread, input, InputStep::UpdateShadowTree, false);
-        }
+        INPUT_TYPE_STATE_FILE_UPLOAD => update_file_input_shadow_tree(main_thread, input),
+        INPUT_TYPE_STATE_IMAGE_BUTTON => update_image_button_alt_text_shadow_tree(main_thread, input),
         INPUT_TYPE_STATE_RANGE => update_slider_shadow_tree_elements(main_thread, input),
         INPUT_TYPE_STATE_BUTTON | INPUT_TYPE_STATE_RESET_BUTTON | INPUT_TYPE_STATE_SUBMIT_BUTTON => {
             update_button_input_shadow_tree(main_thread, input);
@@ -300,6 +314,12 @@ pub(crate) fn type_changed(
 ) {
     if facts(old_state) & INPUT_FACT_HAS_DATE_PICKER != 0 {
         date_time_fields::forget(input);
+    }
+    // NB: The shadow tree is made again only where it is needed, so nothing of the old one may stay referenced.
+    if let Some(parts) = shadow_parts(input) {
+        set_part(&parts.image_button_alt_text_node, None);
+        set_part(&parts.file_button, None);
+        set_part(&parts.file_label, None);
     }
     if should_materialize_shadow_tree {
         create_shadow_tree_if_needed(main_thread, input);
@@ -1009,6 +1029,192 @@ pub(crate) fn suggestions_source_element_did_change(main_thread: &mut MainThread
     }
 }
 
+/// https://html.spec.whatwg.org/multipage/rendering.html#images-3
+/// [...] a button whose content is the element's alternative text.
+/// INTEROP: Without an alt attribute, other engines fall back to the value attribute, most of them to the title attribute
+///          before it, and then to a "Submit" label, so that an image button without an image still renders as a button.
+fn image_button_alternative_text(main_thread: &MainThread<'_>, input: NodeRef) -> ak::Utf16String {
+    let element = as_element(main_thread, input);
+    ["alt", "title", "value"]
+        .into_iter()
+        .find_map(|name| attribute(element, name))
+        .map_or_else(|| ak::Utf16String::from_ascii(b"Submit"), StringField::to_utf16_string)
+}
+
+/// https://html.spec.whatwg.org/multipage/rendering.html#images-3
+/// Whether `input`, an image button, renders as its alternative text: it has no image, and is not about to get one.
+fn image_button_renders_as_alt_text(input: NodeRef) -> bool {
+    let has_image_data = shown_image_data(input).is_some_and(|(image_data, _)| image_data.is_some());
+    !has_image_data && !shared_resource_request_is_pending(input)
+}
+
+/// Whether `input`, an image button, shows its alternative text in its shadow tree, rather than its image in an image
+/// box.
+fn image_button_shows_alternative_text(main_thread: &MainThread<'_>, input: NodeRef) -> bool {
+    image_button_renders_as_alt_text(input) && !image_button_alternative_text(main_thread, input).is_empty()
+}
+
+fn create_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    assert!(input.shadow_root().is_none());
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+
+    // Keep the wrapper from introducing a block or a bidi isolate so the fallback behaves as ordinary phrasing content.
+    let wrapper = styled_div(main_thread, input, "display: inline; unicode-bidi: normal;");
+    let parts = ensure_shadow_parts(main_thread, input);
+    let alternative_text = image_button_alternative_text(main_thread, input);
+    let text = create_text(main_thread, input.document(), alternative_text);
+    set_part(&parts.image_button_alt_text_node, Some(text));
+    append(main_thread, wrapper, text);
+    append(main_thread, shadow_root, wrapper);
+}
+
+fn remove_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    if part(&parts.image_button_alt_text_node).is_none() {
+        return;
+    }
+    hooks::input_step(main_thread, input, InputStep::RemoveShadowRoot, false);
+    set_part(&parts.image_button_alt_text_node, None);
+}
+
+fn update_image_button_alt_text_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    // Whether an image button renders as its alternative text decides which box it asks for.
+    hooks::input_step(main_thread, input, InputStep::RecordBoxKind, false);
+
+    if input.shadow_root().is_none()
+        && !hooks::input_step(main_thread, input, InputStep::InstalledStyleNeedsShadowTree, false)
+    {
+        return;
+    }
+
+    let alternative_text = image_button_alternative_text(main_thread, input);
+    if type_state(input) != INPUT_TYPE_STATE_IMAGE_BUTTON
+        || !image_button_renders_as_alt_text(input)
+        || alternative_text.is_empty()
+    {
+        remove_image_button_alt_text_shadow_tree(main_thread, input);
+        return;
+    }
+
+    let Some(text) = shadow_parts(input).and_then(|parts| part(&parts.image_button_alt_text_node)) else {
+        create_image_button_alt_text_shadow_tree(main_thread, input);
+        return;
+    };
+    set_text_node_data(main_thread, text, &alternative_text);
+}
+
+fn create_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let shadow_root = hooks::create_user_agent_shadow_root(main_thread, input, false);
+
+    let parts = ensure_shadow_parts(main_thread, input);
+    let button = create_element(main_thread, input, CreatedElementName::Button);
+    set_part(&parts.file_button, Some(button));
+    append(main_thread, shadow_root, button);
+    associate(main_thread, button, ShadowHostPseudoElement::FileSelectorButton);
+
+    let label = create_element_with(
+        main_thread,
+        input,
+        CreatedElementName::Label,
+        &[("style", "padding-left: 4px;")],
+    );
+    set_part(&parts.file_label, Some(label));
+
+    hooks::input_step_with(
+        main_thread,
+        input,
+        InputStep::ListenForPickerIndicatorClick,
+        false,
+        button,
+    );
+
+    update_file_input_shadow_tree(main_thread, input);
+
+    append(main_thread, shadow_root, label);
+}
+
+// NB: A file name can hold line breaks, which would start new lines in the label that shows it on one line. The label
+//     shows one space for each, or for a CR LF pair, while the file keeps its name.
+fn file_name_for_label(name: ak::Utf16String) -> ak::Utf16String {
+    const LINE_BREAKS: [u16; 7] = [0x0A, 0x0B, 0x0C, 0x0D, 0x85, 0x2028, 0x2029];
+    let units = name.to_utf16();
+    if !units.iter().any(|unit| LINE_BREAKS.contains(unit)) {
+        return name;
+    }
+
+    let mut label = Vec::with_capacity(units.len());
+    let mut previous_unit = 0;
+    for &unit in units.iter() {
+        if unit == 0x0A && previous_unit == 0x0D {
+            previous_unit = unit;
+            continue;
+        }
+        label.push(if LINE_BREAKS.contains(&unit) {
+            u16::from(b' ')
+        } else {
+            unit
+        });
+        previous_unit = unit;
+    }
+    ak::Utf16String::from_utf16(&label)
+}
+
+/// String replace all with `string` within `parent`.
+fn replace_all_text(main_thread: &mut MainThread<'_>, parent: NodeRef, string: &ak::Utf16String) {
+    let string = BorrowedString::of(string);
+    // SAFETY: The list lives for the call.
+    unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, parent, string, list)) };
+}
+
+pub(crate) fn update_file_input_shadow_tree(main_thread: &mut MainThread<'_>, input: NodeRef) {
+    let Some(parts) = shadow_parts(input) else {
+        return;
+    };
+    let (Some(button), Some(label)) = (part(&parts.file_button), part(&parts.file_label)) else {
+        return;
+    };
+
+    let files_label = if has_attribute(as_element(main_thread, input), "multiple") {
+        "files"
+    } else {
+        "file"
+    };
+    replace_all_text(
+        main_thread,
+        button,
+        &ak::Utf16String::from_ascii(format!("Select {files_label}...").as_bytes()),
+    );
+
+    let selected_file_count = hooks::selected_file_count(main_thread, input);
+    let label_text = match selected_file_count {
+        0 => ak::Utf16String::from_ascii(format!("No {files_label} selected.").as_bytes()),
+        1 => file_name_for_label(hooks::input_string(
+            main_thread,
+            input,
+            InputString::FirstSelectedFileName,
+        )),
+        count => ak::Utf16String::from_ascii(format!("{count} files selected.").as_bytes()),
+    };
+    replace_all_text(main_thread, label, &label_text);
+
+    hooks::input_step(main_thread, input, InputStep::RecordReplacedContentInput, false);
+}
+
+/// Whether `input`, an image button, shows its alternative text rather than its image, for C++, which works out the
+/// box it asks for from that.
+///
+/// # Safety
+///
+/// The element must be a live input element, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_input_image_button_shows_alternative_text(input: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, input) = unsafe { main_thread_and_node(input) };
+    image_button_shows_alternative_text(&main_thread, input)
+}
+
 /// Runs `step` for the shadow tree of `input`, for C++. `needs_shadow_tree` says, for ComputedPropertiesChanged, whether
 /// the style the element installed needs its shadow tree. Answers, for EnsureTextNode, whether the element has a text
 /// node.
@@ -1033,6 +1239,10 @@ pub unsafe extern "C" fn rust_html_input_shadow_tree_step(
             update_shadow_tree(&mut main_thread, input);
         }
         InputShadowTreeStep::EnsureTextNode => return ensure_text_node(&mut main_thread, input).is_some(),
+        InputShadowTreeStep::UpdateImageButtonAltTextShadowTree => {
+            update_image_button_alt_text_shadow_tree(&mut main_thread, input);
+        }
+        InputShadowTreeStep::UpdateFileInputShadowTree => update_file_input_shadow_tree(&mut main_thread, input),
     }
     false
 }
