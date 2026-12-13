@@ -49,3 +49,26 @@ describe("JIT code whose embedded cells lose every other reference", () => {
         expect(result).toBe(124);
     });
 });
+
+test("repeated calls to closures sharing an environment survive collection", () => {
+    function makeCounter() {
+        let value = 0;
+        return { increment: () => ++value, read: () => value };
+    }
+
+    const counter = makeCounter();
+    function step() {
+        counter.increment();
+        counter.increment();
+        return counter.read();
+    }
+
+    jit.prepare(step);
+    for (let i = 1; i <= 10; ++i) expect(step()).toBe(2 * i);
+    expect(jit.compile(step)).toBe(jit.enabled);
+    for (let i = 11; i <= 13; ++i) {
+        gc();
+        expect(step()).toBe(2 * i);
+        expect(counter.read()).toBe(2 * i);
+    }
+});
