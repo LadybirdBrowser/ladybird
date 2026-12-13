@@ -2462,12 +2462,16 @@ NonnullRefPtr<Core::Promise<ByteString>> ViewImplementation::selected_text()
     auto request_id = m_next_selection_request_id++;
     m_pending_selected_text_requests.set(request_id, promise);
     auto& host = focused_navigable_host();
+    m_selection_request_pages.set(request_id, host.id());
     host.async_get_selected_text(request_id);
     return promise;
 }
 
-void ViewImplementation::did_receive_selected_text(Badge<WebContentPage>, u64 request_id, ByteString selection)
+void ViewImplementation::did_receive_selected_text(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, ByteString selection)
 {
+    if (m_selection_request_pages.get(request_id) != answering_page.id())
+        return;
+    m_selection_request_pages.remove(request_id);
     auto promise = m_pending_selected_text_requests.take(request_id);
     if (!promise.has_value())
         return;
@@ -2490,6 +2494,7 @@ NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::sel
     auto request_id = m_next_selection_request_id++;
     m_pending_selected_text_for_lookup_requests.set(request_id, promise);
     auto& host = focused_navigable_host();
+    m_selection_request_pages.set(request_id, host.id());
     host.async_get_selected_text_for_lookup(request_id);
 
     return promise->map<Optional<DictionaryLookup>>([](auto& lookup) -> Optional<DictionaryLookup> {
@@ -2506,8 +2511,11 @@ NonnullRefPtr<Core::Promise<Optional<DictionaryLookup>>> ViewImplementation::sel
     });
 }
 
-void ViewImplementation::did_receive_selected_text_for_lookup(Badge<WebContentPage>, u64 request_id, Optional<DictionaryLookup> lookup)
+void ViewImplementation::did_receive_selected_text_for_lookup(Badge<WebContentPage>, WebContentPage const& answering_page, u64 request_id, Optional<DictionaryLookup> lookup)
 {
+    if (m_selection_request_pages.get(request_id) != answering_page.id())
+        return;
+    m_selection_request_pages.remove(request_id);
     auto promise = m_pending_selected_text_for_lookup_requests.take(request_id);
     if (!promise.has_value())
         return;
@@ -6286,11 +6294,11 @@ ErrorOr<LexicalPath> ViewImplementation::dump_gc_graph()
     return path;
 }
 
-void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position)
+void ViewImplementation::send_context_menu_request(ContextMenuRequest request, Gfx::IntPoint content_position, Optional<String> const& selected_text, Optional<Web::PageId> selection_page)
 {
     request.widget_position = to_widget_position(content_position);
     request.can_inspect_element = static_cast<bool>(on_inspect_element_request);
-    request.extension_menus = ExtensionMenus::menus_for(*this, request);
+    request.extension_menus = ExtensionMenus::menus_for(*this, request, selected_text, selection_page);
     did_request_context_menu(move(request));
 }
 
@@ -6376,6 +6384,7 @@ void ViewImplementation::reject_pending_selection_requests()
 
     reject_requests(m_pending_selected_text_requests);
     reject_requests(m_pending_selected_text_for_lookup_requests);
+    m_selection_request_pages.clear();
     reject_requests(m_pending_select_word_for_dictionary_lookup_requests);
 }
 
@@ -6592,18 +6601,21 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
     update_context_menu_misspelling(move(misspelled_word), [weak_this, request_id, content_position, for_input_events_target, makes_link_to_highlight] {
         if (!weak_this || request_id != weak_this->m_context_menu_request_id)
             return;
-        weak_this->request_context_menu_dictionary_lookup([weak_this, request_id, content_position, for_input_events_target, makes_link_to_highlight](auto const& lookup) {
+        // NB: The selected text that extensions see is from the page that the request for it went to, not the page that
+        //     is focused when the answer arrives.
+        auto lookup_page = weak_this->focused_navigable_host().id();
+        weak_this->request_context_menu_dictionary_lookup([weak_this, request_id, content_position, for_input_events_target, makes_link_to_highlight, lookup_page](auto const& lookup) {
             if (!weak_this || request_id != weak_this->m_context_menu_request_id)
                 return;
 
-            auto open_menu = [weak_this, request_id, content_position, for_input_events_target, lookup, makes_link_to_highlight](Optional<String> selected_text) {
+            auto open_menu = [weak_this, request_id, content_position, for_input_events_target, lookup, makes_link_to_highlight](Optional<String> selected_text, Web::PageId selection_page) {
                 if (!weak_this || request_id != weak_this->m_context_menu_request_id)
                     return;
 
                 ContextMenuRequest request;
                 request.kind = ContextMenuKind::Page;
                 request.is_editable = for_input_events_target == Web::ContextMenuForInputEventsTarget::Yes;
-                request.selected_text = move(selected_text);
+                request.selected_text = selected_text;
                 request.dictionary_lookup = lookup;
                 if (lookup.has_value() && weak_this->on_request_dictionary_lookup)
                     request.dictionary_lookup_position = weak_this->to_widget_position(lookup->baseline_origin.value_or(content_position));
@@ -6612,16 +6624,17 @@ void ViewImplementation::did_request_page_context_menu(Badge<WebContentPage>, We
                 request.misspelled_word = weak_this->m_context_menu_misspelled_word;
                 request.spelling_guesses = weak_this->m_spelling_guesses;
                 request.makes_link_to_highlight = makes_link_to_highlight;
-                weak_this->send_context_menu_request(move(request), content_position);
+                weak_this->send_context_menu_request(move(request), content_position, selected_text, selection_page);
             };
 
             if (lookup.has_value()) {
-                open_menu(lookup->text);
+                open_menu(lookup->text, lookup_page);
                 return;
             }
 
-            weak_this->selected_text_with_whitespace_collapsed()->when_resolved([open_menu = move(open_menu)](auto& selected_text) mutable {
-                open_menu(selected_text);
+            auto selection_page = weak_this->focused_navigable_host().id();
+            weak_this->selected_text_with_whitespace_collapsed()->when_resolved([open_menu = move(open_menu), selection_page](auto& selected_text) mutable {
+                open_menu(selected_text, selection_page);
             });
         });
     });
