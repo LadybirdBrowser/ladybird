@@ -12,6 +12,7 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
 use crate::layout::value::Value;
+use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{
     PropertyKeyGroups, group_by, ordinary_create_from_constructor, require_object_coercible,
 };
@@ -45,6 +46,8 @@ define_native_function_class!(
     call: ObjectConstructor::call,
     construct: ObjectConstructor::construct
 );
+
+pub(crate) static IS_FUNCTION: RawNativeFunctionPointer = raw_native!(ObjectConstructor::is);
 
 impl ObjectConstructor {
     pub fn create(vm: &Vm, realm: Gc<Realm>) -> Gc<ObjectConstructor> {
@@ -84,7 +87,7 @@ impl ObjectConstructor {
             raw_native!(ObjectConstructor::define_properties),
             2,
         );
-        define_native_function(&names.is, raw_native!(ObjectConstructor::is), 2);
+        define_native_function(&names.is, IS_FUNCTION, 2);
         define_native_function(
             &names.getOwnPropertyDescriptor,
             raw_native!(ObjectConstructor::get_own_property_descriptor),

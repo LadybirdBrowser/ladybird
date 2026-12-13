@@ -1,9 +1,26 @@
-// JIT code handles some builtins and operators inline, or through the runtime without a native frame: hasOwnProperty
+// JIT code handles some builtins and operators inline, or through the runtime without a native frame: Object.is, hasOwnProperty
 // (also through Function.prototype.call), `in`, charCodeAt, charAt, String.fromCharCode and calls of the String, Array,
 // Object and Boolean constructors. These tests run each site often enough to be compiled with a low JIT threshold,
 // then pass it what the inline paths do not handle.
 
 const iterations = 100;
+
+test("Object.is compares values and checks the callee", () => {
+    function compare(is, a, b) {
+        return is(a, b);
+    }
+    const object = {};
+    for (let i = 0; i < iterations; ++i) {
+        expect(compare(Object.is, object, object)).toBeTrue();
+        expect(compare(Object.is, object, {})).toBeFalse();
+        expect(compare(Object.is, NaN, NaN)).toBeTrue();
+        expect(compare(Object.is, -0, 0)).toBeFalse();
+        expect(compare(Object.is, -0, -0)).toBeTrue();
+        expect(compare(Object.is, "ab" + i, ["ab", i].join(""))).toBeTrue();
+        expect(compare(Object.is, 123n, BigInt("123"))).toBeTrue();
+    }
+    expect(compare(() => "replacement", object, object)).toBe("replacement");
+});
 
 describe("Object.prototype.hasOwnProperty", () => {
     test("own, inherited, deleted and index keys", () => {
