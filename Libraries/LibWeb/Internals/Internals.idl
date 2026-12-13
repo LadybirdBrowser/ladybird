@@ -439,6 +439,12 @@ interface Internals {
     // page, and close names tabs that close before the report. Resolves with the window and the tabs of the report as
     // JSON, or with why it was not sent.
     Promise<DOMString> reportWindowForTesting(DOMString report);
+    // Resolves with the JSON of the next request of extensions for the windows that this page reported, as the UI gets
+    // it: {id, kind, moves, tab, window, pinned, urls, focused, state, popup, left, top, width, height, drawAttention}.
+    Promise<DOMString> windowRequestForTesting();
+    // Answers a request as the UI does once it did it, from the JSON {id, error, window}, where window is the key of a
+    // window that the request opened. Resolves with the empty string, or with why the answer was not taken.
+    Promise<DOMString> answerWindowRequestForTesting(DOMString answer);
     // Resolves with "true" if a top-level page of the origin asked the browser for a prompt to unload, else "false".
     Promise<DOMString> beforeUnloadPromptRequested(DOMString origin);
 

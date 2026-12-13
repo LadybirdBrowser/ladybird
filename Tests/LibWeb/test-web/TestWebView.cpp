@@ -12,6 +12,7 @@
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/ShareableBitmap.h>
 #include <LibWebView/AuthenticatorManager.h>
+#include <LibWebView/ExtensionTabs.h>
 #include <LibWebView/NotificationManager.h>
 #include <LibWebView/PermissionManager.h>
 #include <LibWebView/RecordingNotificationBackend.h>
@@ -85,6 +86,12 @@ void TestWebView::reset_notifications()
     WebView::NotificationManager::the().reset_page_for_testing(page());
     if (auto* recording_backend = WebView::NotificationManager::the().backend().as_recording_backend())
         recording_backend->forget_page(page().id());
+}
+
+// A test that plays the UI of windows for extensions leaves its windows and its question for the next request here.
+void TestWebView::reset_extension_test_ui()
+{
+    WebView::ExtensionTabs::reset_test_ui_for_testing(*this);
 }
 
 // Tests run concurrently, each with an origin of its own, so only the registrations of this test's top-level origin are

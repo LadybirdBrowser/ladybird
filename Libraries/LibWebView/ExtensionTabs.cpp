@@ -455,7 +455,168 @@ static void close_tab(ViewImplementation& view)
         weak_view->on_close();
 }
 
-void report_window_for_testing(ViewImplementation& view, StringView report_json, Function<void(String)> answer)
+using WindowRequestCallback = Function<void(Optional<String> error, Optional<u64> window_key)>;
+
+// A request to the UI that it did not answer yet, with the view of the page of the test that plays the part of the UI
+// for it, if one does.
+struct PendingWindowRequest {
+    Optional<u64> test_view_id;
+    WindowRequest request;
+    WindowRequestCallback on_done;
+};
+
+static HashMap<u64, PendingWindowRequest>& pending_window_requests()
+{
+    static NeverDestroyed<HashMap<u64, PendingWindowRequest>> requests;
+    return *requests;
+}
+
+static Function<void(WindowRequest const&)>& ui_window_request_handler()
+{
+    static NeverDestroyed<Function<void(WindowRequest const&)>> handler;
+    return *handler;
+}
+
+// The windows that the pages of tests reported, by their keys, with the views of those pages.
+static HashMap<u64, u64>& test_window_owners()
+{
+    static NeverDestroyed<HashMap<u64, u64>> owners;
+    return *owners;
+}
+
+// The requests that the page of a test plays the UI for and did not ask for yet, and its question for the next one.
+struct TestUi {
+    Vector<String> requests;
+    Function<void(String)> waiting;
+};
+
+static HashMap<u64, TestUi>& test_uis()
+{
+    static NeverDestroyed<HashMap<u64, TestUi>> uis;
+    return *uis;
+}
+
+// Who does the requests for the window with the key: the page of the test that reported it, or else the UI.
+static Optional<u64> test_view_owning(u64 window_key)
+{
+    return test_window_owners().get(window_key);
+}
+
+static String window_request_json(WindowRequest const& request)
+{
+    static constexpr Array kind_names { "move"sv, "activate"sv, "pin"sv, "create"sv, "update"sv, "close"sv };
+    JsonObject object;
+    object.set("id"sv, request.id);
+    object.set("kind"sv, kind_names[to_underlying(request.kind)]);
+    JsonArray moves;
+    for (auto const& tab_move : request.moves) {
+        JsonObject step;
+        step.set("tab"sv, tab_move.view_id);
+        step.set("window"sv, tab_move.window_key);
+        step.set("index"sv, tab_move.index);
+        moves.must_append(move(step));
+    }
+    object.set("moves"sv, move(moves));
+    if (request.view_id.has_value())
+        object.set("tab"sv, *request.view_id);
+    object.set("window"sv, request.window_key);
+    object.set("pinned"sv, request.pinned);
+    JsonArray urls;
+    for (auto const& url : request.urls)
+        urls.must_append(url.serialize());
+    object.set("urls"sv, move(urls));
+    if (request.focused.has_value())
+        object.set("focused"sv, *request.focused);
+    if (request.state.has_value()) {
+        static constexpr Array state_names { "normal"sv, "minimized"sv, "maximized"sv, "fullscreen"sv };
+        object.set("state"sv, state_names[to_underlying(*request.state)]);
+    }
+    object.set("popup"sv, request.is_popup);
+    auto set_bound = [&](StringView name, Optional<i32> value) {
+        if (value.has_value())
+            object.set(name, *value);
+    };
+    set_bound("left"sv, request.left);
+    set_bound("top"sv, request.top);
+    set_bound("width"sv, request.width);
+    set_bound("height"sv, request.height);
+    object.set("drawAttention"sv, request.draw_attention);
+    return object.serialized();
+}
+
+static void send_to_test_ui(u64 test_view_id, String request_json)
+{
+    auto& ui = test_uis().ensure(test_view_id);
+    if (auto waiting = move(ui.waiting))
+        waiting(move(request_json));
+    else
+        ui.requests.append(move(request_json));
+}
+
+// Asks whoever does the requests for the window with the key to do the request, and calls `on_done` once it answered.
+// NB: The answer comes after the reports of the change, but a tab that the UI opened for it may be one that extensions
+//     hear of only once the event loop runs, so the call settles after that.
+static void send_window_request(u64 window_key, WindowRequest request, WindowRequestCallback on_done)
+{
+    auto test_view_id = test_view_owning(window_key);
+    if (!test_view_id.has_value() && !ui_window_request_handler()) {
+        on_done("The window cannot be changed"_string, {});
+        return;
+    }
+    static u64 s_next_request_id = 1;
+    request.id = s_next_request_id++;
+    if (test_view_id.has_value())
+        send_to_test_ui(*test_view_id, window_request_json(request));
+    else
+        ui_window_request_handler()(request);
+    pending_window_requests().set(request.id, { test_view_id, move(request), move(on_done) });
+}
+
+static void finish_window_request(u64 request_id, Optional<u64> test_view_id, Optional<String> error, Optional<u64> window_key)
+{
+    auto pending = pending_window_requests().get(request_id);
+    if (!pending.has_value() || pending->test_view_id != test_view_id)
+        return;
+    auto finished = pending_window_requests().take(request_id).release_value();
+    Core::deferred_invoke([on_done = move(finished.on_done), error = move(error), window_key] {
+        on_done(error, window_key);
+    });
+}
+
+void set_ui_window_request_handler(Function<void(WindowRequest const&)> handler)
+{
+    ui_window_request_handler() = move(handler);
+    if (ui_window_request_handler())
+        return;
+    Vector<u64> unanswered;
+    for (auto const& [id, pending] : pending_window_requests()) {
+        if (!pending.test_view_id.has_value())
+            unanswered.append(id);
+    }
+    for (auto id : unanswered)
+        finish_window_request(id, {}, "The browser window is gone"_string, {});
+}
+
+void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key)
+{
+    finish_window_request(request_id, {}, move(error), window_key);
+}
+
+// The page of a test that played the UI is gone, and with it the answers to its requests.
+static void test_ui_did_close(u64 test_view_id)
+{
+    test_uis().remove(test_view_id);
+    test_window_owners().remove_all_matching([&](auto, auto view_id) { return view_id == test_view_id; });
+    Vector<u64> unanswered;
+    for (auto const& [id, pending] : pending_window_requests()) {
+        if (pending.test_view_id == test_view_id)
+            unanswered.append(id);
+    }
+    for (auto id : unanswered)
+        finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
+}
+
+static void report_window_for_testing(ViewImplementation& view, StringView report_json, Function<void(String)> answer)
 {
     // NB: The windows of tests have keys of their own, far from those of a UI, so that tests that run at once never share
     //     a window.
@@ -470,6 +631,7 @@ void report_window_for_testing(ViewImplementation& view, StringView report_json,
     report.window_key = object.get_u64("window"sv).value_or(0);
     if (report.window_key == 0)
         report.window_key = s_next_window_key++;
+    test_window_owners().set(report.window_key, view.view_id());
     report.is_popup = object.get_bool("popup"sv).value_or(false);
     report.is_focused = object.get_bool("focused"sv).value_or(false);
     report.is_closing = object.get_bool("closing"sv).value_or(false);
@@ -527,6 +689,45 @@ void report_window_for_testing(ViewImplementation& view, StringView report_json,
         window_did_report(report);
         answer(reported);
     });
+}
+
+void play_ui_for_testing(ViewImplementation& view, StringView action, StringView json, Function<void(String)> answer)
+{
+    if (action == "window-report"sv) {
+        report_window_for_testing(view, json, move(answer));
+        return;
+    }
+    if (action == "window-request"sv) {
+        auto& ui = test_uis().ensure(view.view_id());
+        if (!ui.requests.is_empty())
+            answer(ui.requests.take_first());
+        else
+            ui.waiting = move(answer);
+        return;
+    }
+    // NB: A test answers only the requests for its own windows, and does for a pin what the UI does.
+    auto parsed = JsonValue::from_string(json);
+    if (parsed.is_error() || !parsed.value().is_object()) {
+        answer("The answer is not an object"_string);
+        return;
+    }
+    auto const& object = parsed.value().as_object();
+    auto request_id = object.get_u64("id"sv).value_or(0);
+    auto pending = pending_window_requests().get(request_id);
+    if (!pending.has_value() || pending->test_view_id != view.view_id()) {
+        answer("There is no such request"_string);
+        return;
+    }
+    Optional<String> error;
+    if (auto text = object.get_string("error"sv); text.has_value())
+        error = *text;
+    auto const& request = pending->request;
+    if (!error.has_value() && request.kind == WindowRequest::Kind::SetTabPinned) {
+        if (auto tab = ViewImplementation::find_view_by_id(*request.view_id); tab.has_value())
+            tab->set_pinned(request.pinned);
+    }
+    finish_window_request(request_id, view.view_id(), move(error), object.get_u64("window"sv));
+    answer({});
 }
 
 Optional<u64> window_id_of(ViewImplementation const& view)
@@ -667,9 +868,15 @@ void view_did_become_active(ViewImplementation const& view)
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/onRemoved
 // NB: The tab was where extensions last heard it was, which the window model keeps for it.
+void reset_test_ui_for_testing(ViewImplementation const& view)
+{
+    test_ui_did_close(view.view_id());
+}
+
 void view_will_close(ViewImplementation const& view)
 {
     settle_awaited_tabs(view.view_id());
+    test_ui_did_close(view.view_id());
     Vector<FFI::FfiPlacementEvent> events;
     FFI::web_extensions_window_model_tab_closed(&window_model(), view.view_id(), has_ui(), now_in_milliseconds(), &events, collect_placement_event);
     placement_did_change(move(events), DeliverEvents::Later);
@@ -880,6 +1087,19 @@ static void answer_with_tab(WebContentPage& page, Extension const& extension, We
         page.async_deliver_extension_api_response(document_id, {}, request_id, MUST(String::formatted("Invalid tab ID: {}", view.view_id())), {});
 }
 
+// Answers the call with the window, as windows.get() describes it, with its tabs if `populate`.
+static void answer_with_window(WebContentPage& page, Extension const& extension, Web::HTML::CrossProcessId document_id, u64 request_id, u64 window_id, bool populate)
+{
+    if (!page.is_open())
+        return;
+    auto arguments = MUST(String::formatted("[{},{{\"populate\":{}}}]", window_id, populate));
+    auto action = extension.handle_tabs_request("windows.get"sv, arguments, placed_tabs(), window_model(), {});
+    if (action.kind == ExtensionTabsAction::Kind::Result)
+        page.async_deliver_extension_api_response(document_id, {}, request_id, {}, move(action.string));
+    else
+        page.async_deliver_extension_api_response(document_id, {}, request_id, move(action.string), {});
+}
+
 void handle_request(WebContentPage& page, Extension const& extension, CanonicalNavigable const& sender, URL::URL const& sender_url, Web::HTML::CrossProcessId document_id, u64 request_id, StringView function_name, StringView arguments_json)
 {
     auto reject = [&](String error) {
@@ -929,8 +1149,12 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             return;
         }
         view->load_from_browser_ui(action.url.value_or(Application::settings().new_tab_page_url()));
-        when_ready(*view, action.active == true, [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id](ViewImplementation const& view) {
-            answer_with_tab(page, extension, document_id, request_id, view);
+        when_ready(*view, action.active == true, [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id, opens_window = action.opens_window](ViewImplementation const& view) {
+            auto placement = placement_of(view);
+            if (opens_window && placement.has_value())
+                answer_with_window(page, extension, document_id, request_id, placement->window_id, true);
+            else
+                answer_with_tab(page, extension, document_id, request_id, view);
         });
         return;
     }
@@ -941,6 +1165,25 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             view->load_from_browser_ui(*action.url);
         if (action.muted.has_value())
             view->set_page_mute_state(*action.muted ? Web::HTML::MuteState::Muted : Web::HTML::MuteState::Unmuted);
+        // NB: The UI pins the tab after it showed it, if the call asks for both, as its messages arrive in order.
+        if (action.pinned.has_value()) {
+            if (action.active == true && !placement_of(*view)->active && view->on_activate_tab)
+                view->on_activate_tab();
+            WindowRequest request;
+            request.kind = WindowRequest::Kind::SetTabPinned;
+            request.view_id = action.tab_id;
+            request.pinned = *action.pinned;
+            send_window_request(action.window_key, move(request), [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id, tab_id = action.tab_id](Optional<String> error, Optional<u64>) {
+                auto view = ViewImplementation::find_view_by_id(tab_id);
+                if (!error.has_value() && view.has_value()) {
+                    answer_with_tab(page, extension, document_id, request_id, *view);
+                    return;
+                }
+                if (page->is_open())
+                    page->async_deliver_extension_api_response(document_id, {}, request_id, error.value_or(MUST(String::formatted("Invalid tab ID: {}", tab_id))), {});
+            });
+            return;
+        }
         if (action.active != true) {
             answer_with_tab(page, extension, document_id, request_id, *view);
             return;
@@ -997,6 +1240,99 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             if (view)
                 close_tab(*view);
         }
+        return;
+    }
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/move
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/highlight
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/create
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/update
+    // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/remove
+    // NB: What the call resolves with is what the Hub knows once the UI answered, after the reports of the change.
+    case ExtensionTabsAction::Kind::MoveTabs:
+    case ExtensionTabsAction::Kind::ActivateTab:
+    case ExtensionTabsAction::Kind::OpenWindow:
+    case ExtensionTabsAction::Kind::ChangeWindow:
+    case ExtensionTabsAction::Kind::RemoveWindow: {
+        WindowRequest request;
+        request.focused = action.focused;
+        request.state = action.window_state;
+        request.is_popup = action.is_popup;
+        request.left = action.left;
+        request.top = action.top;
+        request.width = action.width;
+        request.height = action.height;
+        request.draw_attention = action.draw_attention;
+        auto window_key = action.window_key;
+        switch (action.kind) {
+        case ExtensionTabsAction::Kind::MoveTabs:
+            request.kind = WindowRequest::Kind::MoveTabs;
+            window_key = action.moves.first().to_key;
+            // NB: Whoever does the requests for the windows that the tabs move between does all of the moves.
+            for (auto const& step : action.moves) {
+                if (test_view_owning(step.from_key) != test_view_owning(window_key) || test_view_owning(step.to_key) != test_view_owning(window_key)) {
+                    reject("The tabs cannot move between these windows"_string);
+                    return;
+                }
+                request.moves.append({ step.tab_id, step.to_key, step.index });
+            }
+            break;
+        case ExtensionTabsAction::Kind::ActivateTab:
+            request.kind = WindowRequest::Kind::ActivateTab;
+            request.view_id = action.tab_id;
+            break;
+        case ExtensionTabsAction::Kind::OpenWindow:
+            request.kind = WindowRequest::Kind::OpenWindow;
+            if (action.tab_id != 0)
+                request.view_id = action.tab_id;
+            request.urls = move(action.urls);
+            break;
+        case ExtensionTabsAction::Kind::ChangeWindow:
+            request.kind = WindowRequest::Kind::ChangeWindow;
+            request.window_key = window_key;
+            break;
+        default:
+            request.kind = WindowRequest::Kind::RemoveWindow;
+            request.window_key = window_key;
+            break;
+        }
+        send_window_request(window_key, move(request), [page = NonnullRefPtr { page }, extension = NonnullRefPtr { extension }, document_id, request_id, action = move(action)](Optional<String> error, Optional<u64> new_window_key) {
+            if (!page->is_open())
+                return;
+            if (error.has_value()) {
+                page->async_deliver_extension_api_response(document_id, {}, request_id, move(error), {});
+                return;
+            }
+            switch (action.kind) {
+            case ExtensionTabsAction::Kind::MoveTabs: {
+                JsonArray moved;
+                HashTable<u64> seen;
+                for (auto const& step : action.moves) {
+                    auto view = ViewImplementation::find_view_by_id(step.tab_id);
+                    auto json = view.has_value() && seen.set(step.tab_id) == HashSetResult::InsertedNewEntry ? tab_json(extension, *view) : Optional<String> {};
+                    if (json.has_value())
+                        moved.must_append(MUST(JsonValue::from_string(*json)));
+                }
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, moved.serialized());
+                return;
+            }
+            case ExtensionTabsAction::Kind::ActivateTab:
+            case ExtensionTabsAction::Kind::ChangeWindow:
+                answer_with_window(page, extension, document_id, request_id, action.window_id, action.populate);
+                return;
+            case ExtensionTabsAction::Kind::OpenWindow: {
+                auto window_id = new_window_key.has_value() ? FFI::web_extensions_window_model_window_with_key(&window_model(), *new_window_key) : 0;
+                if (window_id == 0) {
+                    page->async_deliver_extension_api_response(document_id, {}, request_id, "The window could not be opened"_string, {});
+                    return;
+                }
+                answer_with_window(page, extension, document_id, request_id, window_id, true);
+                return;
+            }
+            default:
+                page->async_deliver_extension_api_response(document_id, {}, request_id, {}, {});
+                return;
+            }
+        });
         return;
     }
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/reload

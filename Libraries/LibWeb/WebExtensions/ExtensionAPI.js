@@ -1328,10 +1328,6 @@
         const notSupported = name => () => {
             throw new ErrorConstructor(`${name}() is not supported`);
         };
-        // FIXME: Let extensions create, change and close windows.
-        api.windows.create = stubFunction(takesCallbacks, notSupported("windows.create"));
-        api.windows.update = stubFunction(takesCallbacks, notSupported("windows.update"));
-        api.windows.remove = stubFunction(takesCallbacks, notSupported("windows.remove"));
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/idle
         // NB: A stub. The user is always active.
@@ -1570,6 +1566,8 @@
             remove: asyncFunction("tabs", "remove", takesCallbacks, firstArgument),
             reload: asyncFunction("tabs", "reload", takesCallbacks, normalizeTabArguments),
             discard: asyncFunction("tabs", "discard", takesCallbacks, firstArgument),
+            move: asyncFunction("tabs", "move", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
+            highlight: asyncFunction("tabs", "highlight", takesCallbacks, firstArgument),
             duplicate: asyncFunction("tabs", "duplicate", takesCallbacks, args => [args[0], args[1] ?? null]),
             goBack: asyncFunction("tabs", "goBack", takesCallbacks, firstArgument),
             goForward: asyncFunction("tabs", "goForward", takesCallbacks, firstArgument),
@@ -1651,6 +1649,9 @@
             getCurrent: asyncFunction("windows", "getCurrent", takesCallbacks, firstArgument),
             getLastFocused: asyncFunction("windows", "getLastFocused", takesCallbacks, firstArgument),
             getAll: asyncFunction("windows", "getAll", takesCallbacks, firstArgument),
+            create: asyncFunction("windows", "create", takesCallbacks, firstArgument),
+            update: asyncFunction("windows", "update", takesCallbacks, args => [args[0] ?? null, args[1] ?? null]),
+            remove: asyncFunction("windows", "remove", takesCallbacks, firstArgument, nothing),
             onCreated: windowsEvent("onCreated"),
             onRemoved: windowsEvent("onRemoved"),
             onFocusChanged: windowsEvent("onFocusChanged"),

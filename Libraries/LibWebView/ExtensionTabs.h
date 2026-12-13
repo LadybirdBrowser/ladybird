@@ -12,7 +12,7 @@
 #include <AK/StringView.h>
 #include <AK/Vector.h>
 #include <LibGfx/Rect.h>
-#include <LibURL/Forward.h>
+#include <LibURL/URL.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
 #include <LibWebView/Export.h>
 #include <LibWebView/Forward.h>
@@ -49,6 +49,50 @@ struct WindowReport {
     Optional<u64> moved_view_id;
 };
 
+// A move of a tab that the Hub asks the UI for: to the index of the window with the key, which may be its own.
+struct TabMove {
+    u64 view_id { 0 };
+    u64 window_key { 0 };
+    u32 index { 0 };
+};
+
+// What the Hub asks the UI to do with its tabs and windows for extensions. The UI does it, reports each window that
+// changed, and then answers once with window_request_done(), with an error if it could not, and with the key of the new
+// window for OpenWindow.
+struct WindowRequest {
+    enum class Kind : u8 {
+        // Moves the tabs in turn.
+        MoveTabs,
+        // Shows the tab in its window.
+        ActivateTab,
+        // Pins the tab, or unpins it.
+        SetTabPinned,
+        // Opens a window: with tabs for the URLs, or with the tab moved to it, or with a new tab.
+        OpenWindow,
+        ChangeWindow,
+        // Closes the window once its pages may close, as when the user closes it.
+        RemoveWindow,
+    };
+    Kind kind { Kind::MoveTabs };
+    u64 id { 0 };
+    Vector<TabMove> moves;
+    // The tab that ActivateTab shows, that SetTabPinned pins, and that OpenWindow moves.
+    Optional<u64> view_id;
+    // The window that ChangeWindow and RemoveWindow change.
+    u64 window_key { 0 };
+    bool pinned { false };
+    Vector<URL::URL> urls;
+    // Whether OpenWindow and ChangeWindow focus the window. ChangeWindow does nothing for false.
+    Optional<bool> focused;
+    Optional<WindowState> state;
+    bool is_popup { false };
+    Optional<i32> left;
+    Optional<i32> top;
+    Optional<i32> width;
+    Optional<i32> height;
+    bool draw_attention { false };
+};
+
 }
 
 // The Hub's side of the tabs API of extensions.
@@ -73,9 +117,20 @@ Optional<u64> window_id_of(ViewImplementation const&);
 // The UI reported one of its windows.
 WEBVIEW_API void window_did_report(WindowReport const&);
 
-// Reports a window as the UI would, from the JSON of Internals.reportWindowForTesting(), for the tests of the page in
-// the view, and answers with the window and the tabs of the report as JSON, or with why it was not sent.
-void report_window_for_testing(ViewImplementation&, StringView report_json, Function<void(String)> answer);
+// Sends the requests of extensions to the UI, which connected, or with no function, disconnected, which rejects the
+// requests that it did not answer.
+WEBVIEW_API void set_ui_window_request_handler(Function<void(WindowRequest const&)>);
+// The UI did the request with the ID, or failed to with the error.
+WEBVIEW_API void window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key);
+
+// Plays the part of the UI for the tests of the page in the view, which does the requests for the windows that it
+// reported. With "window-report", it reports a window as the UI would, from the JSON of
+// Internals.reportWindowForTesting(), and answers with the window and the tabs of the report as JSON. With
+// "window-request", it answers with the JSON of the next request for its windows, once there is one. With
+// "window-request-done", it answers the request that the JSON names, as the UI does once it did it.
+void play_ui_for_testing(ViewImplementation&, StringView action, StringView json, Function<void(String)> answer);
+// The view runs another test, which inherits neither the windows nor the requests of the test before.
+WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);
 
 // The JSON of the tab, as the extension sees it, if extensions heard of the tab.
 Optional<String> tab_json(Extension const&, ViewImplementation const& tab);

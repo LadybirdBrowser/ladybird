@@ -305,10 +305,13 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             "duplicate" | "goBack" | "goForward" | "getZoom" | "setZoom" | "getZoomSettings" | "setZoomSettings"
             | "warmup" | "detectLanguage",
         ) => Some(SMALL_ARGUMENTS_LENGTH),
-        ("tabs", "discard") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
-        ("windows", "get" | "getCurrent" | "getLastFocused" | "getAll" | "addListener" | "removeListener") => {
-            Some(SMALL_ARGUMENTS_LENGTH)
-        }
+        ("tabs", "discard" | "move" | "highlight") => Some(MAX_TABS_REMOVE_ARGUMENTS_LENGTH),
+        // NB: A new window may open many long URLs.
+        ("windows", "create") => Some(MAX_TABS_URL_ARGUMENTS_LENGTH),
+        (
+            "windows",
+            "get" | "getCurrent" | "getLastFocused" | "getAll" | "update" | "remove" | "addListener" | "removeListener",
+        ) => Some(SMALL_ARGUMENTS_LENGTH),
         ("action" | "browserAction" | "pageAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
         (
             "action" | "browserAction" | "pageAction",
