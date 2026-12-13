@@ -132,11 +132,15 @@ AnimationUpdateContext::~AnimationUpdateContext()
 
 void AnimationUpdateContext::publish()
 {
-    // Each element's effects, sampled over the style it holds.
+    if (elements.is_empty())
+        return;
+
+    // Installing a style or detaching an effect publishes one element at a time.
+    // Keep the first sample, effect and publication inline for these updates.
     struct Sample {
         DOM::AbstractElement element;
         ElementData const& data;
-        Vector<EffectRef> effects;
+        Vector<EffectRef, 1> effects;
 
         void visit_edges(GC::Cell::Visitor& visitor)
         {
@@ -145,7 +149,7 @@ void AnimationUpdateContext::publish()
                 effect.visit_edges(visitor);
         }
     };
-    GC::RootVector<Sample> samples;
+    GC::RootVector<Sample, 1> samples;
     for (auto& it : elements) {
         if (!it.value.target_style)
             continue;
@@ -168,7 +172,7 @@ void AnimationUpdateContext::publish()
         // never among the collected effects, but their values are already part of the published
         // style. Collect them first, in composite order below every associated effect, or this
         // update would rebuild the style without them.
-        Vector<EffectRef> effects_to_collect;
+        Vector<EffectRef, 1> effects_to_collect;
         RustFFI::FfiOwningElement owner {
             .element = target.ptr(),
             .pseudo_element = element.pseudo_element().has_value() ? to_underlying(*element.pseudo_element()) : u8 { 0 },
@@ -203,9 +207,9 @@ void AnimationUpdateContext::publish()
         Sample& sample;
         bool may_record_baseline { false };
     };
-    Vector<Publication> publications;
-    GC::RootVector<CSS::StyleComputer::SampledAnimationOverlay> overlays;
-    Vector<CSS::StyleEngineFFI::FfiAnimationOverlayPublication> published;
+    Vector<Publication, 1> publications;
+    GC::RootVector<CSS::StyleComputer::SampledAnimationOverlay, 1> overlays;
+    Vector<CSS::StyleEngineFFI::FfiAnimationOverlayPublication, 1> published;
 
     // The render owner samples every element of a document in one call, and publishes what it sampled in another,
     // before any of their styles is installed.
@@ -213,7 +217,7 @@ void AnimationUpdateContext::publish()
         auto& document = samples[first].element.document();
         auto& style_computer = document.style_computer();
         Layout::ForcedReadScope read { document };
-        GC::RootVector<CSS::StyleComputer::AnimationRefreshRequest> requests;
+        GC::RootVector<CSS::StyleComputer::AnimationRefreshRequest, 1> requests;
         size_t end = first;
         for (; end < samples.size() && &samples[end].element.document() == &document; ++end) {
             auto& sample = samples[end];
@@ -250,7 +254,7 @@ void AnimationUpdateContext::publish()
         published.resize(overlays.size());
         style_computer.publish_sampled_animation_overlays(read, overlays, published);
         // NB: Each publication hands over a reference to the style it published, which a later one can retire.
-        Vector<CSS::InstalledStyle> published_styles;
+        Vector<CSS::InstalledStyle, 1> published_styles;
         published_styles.ensure_capacity(published.size());
         for (auto const& publication : published)
             published_styles.unchecked_append(CSS::InstalledStyle::adopt(publication.record));
