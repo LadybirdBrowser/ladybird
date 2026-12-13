@@ -3473,9 +3473,9 @@ public:
         as<HTML::FormAssociatedTextControlElement>(*text_control).run_text_control_step(step, flag, static_cast<HTML::SelectionSource>(source));
     }
 
-    static size_t input_string(Node* input, RustFFI::InputString string, size_t value)
+    static size_t input_string(Node* input, RustFFI::InputString string)
     {
-        return as<HTML::HTMLInputElement>(*input).input_string(string, Utf16String::adopt_raw(value)).into_raw();
+        return as<HTML::HTMLInputElement>(*input).input_string(string).into_raw();
     }
 
     static bool before_stepping_by_user_interaction(Node* input, size_t value)

@@ -761,7 +761,7 @@ pub struct ElementStepHooks {
     pub text_control_step:
         unsafe extern "C" fn(text_control: RawNodeRef, step: TextControlStep, flag: bool, source: SelectionSource),
     /// See [`input_string`].
-    pub input_string: unsafe extern "C" fn(input: RawNodeRef, string: InputString, value: usize) -> usize,
+    pub input_string: unsafe extern "C" fn(input: RawNodeRef, string: InputString) -> usize,
     /// See [`before_stepping_by_user_interaction`].
     pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
@@ -1238,7 +1238,7 @@ pub(crate) fn set_associated_shadow_host_pseudo_element(
     unsafe {
         (hooks(main_thread)
             .element_steps
-            .set_associated_shadow_host_pseudo_element)(element, pseudo_element)
+            .set_associated_shadow_host_pseudo_element)(element, pseudo_element);
     }
 }
 
@@ -1298,8 +1298,6 @@ pub enum InputStep {
     ListenForStepperButtonEvents,
     /// Listens for the click events at the other node, the picker indicator of the target.
     ListenForPickerIndicatorClick,
-    /// Whether parsing the relevant value of the target as a CSS color value succeeds.
-    RelevantValueParsesAsACSSColor,
     /// Shows the picker of the target, if applicable.
     /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
     ShowThePickerIfApplicable,
@@ -1479,34 +1477,20 @@ pub(crate) fn text_control_step(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum InputString {
-    /// The result of running update a color well control color for the target, given the value.
-    /// https://html.spec.whatwg.org/multipage/input.html#update-a-color-well-control-color
-    UpdateColorWellControlColor,
     /// The value of the target in the filename mode: "C:\fakepath\" followed by the name of the first selected file,
     /// or the empty string where it has none.
     /// https://html.spec.whatwg.org/multipage/input.html#dom-input-value-filename
     Filename,
 }
 
-/// The string `string` of `input`, given `value`.
+/// The string `string` of `input`.
 ///
 /// Allocates. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn input_string(
-    main_thread: &mut MainThread<'_>,
-    input: NodeRef,
-    string: InputString,
-    value: ak::Utf16String,
-) -> ak::Utf16String {
-    // SAFETY: The callback is called on the main thread with a live element and one reference to the string, and
-    //         passes one reference to the string it returns to the caller.
-    unsafe {
-        ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.input_string)(
-            input,
-            string,
-            value.into_raw(),
-        ))
-    }
+pub(crate) fn input_string(main_thread: &mut MainThread<'_>, input: NodeRef, string: InputString) -> ak::Utf16String {
+    // SAFETY: The callback is called on the main thread with a live element, and passes one reference to the string it
+    //         returns to the caller.
+    unsafe { ak::Utf16String::from_raw_owned((hooks(main_thread).element_steps.input_string)(input, string)) }
 }
 
 /// Fires a cancelable beforeinput event at `input`, an input element whose value the user steps to `value`, and answers

@@ -32,6 +32,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::RootedNodes;
 use crate::dom::strings::StringField;
 use crate::dom::strings::units_equal_ascii;
+use crate::html::color_well;
 use crate::html::constraint_validation::VALIDITY_STOP_AT_FIRST;
 use crate::html::constraint_validation::VALIDITY_TOO_LONG;
 use crate::html::constraint_validation::VALIDITY_TOO_SHORT;
@@ -303,7 +304,7 @@ pub(crate) fn value(main_thread: &mut MainThread<'_>, input: NodeRef) -> ak::Utf
     if facts & INPUT_FACT_VALUE_MODE_FILENAME != 0 {
         // On getting, return the string "C:\fakepath\" followed by the name of the first file in the list of selected
         // files, if any, or the empty string if the list is empty.
-        return hooks::input_string(main_thread, input, InputString::Filename, ak::Utf16String::default());
+        return hooks::input_string(main_thread, input, InputString::Filename);
     }
 
     // https://html.spec.whatwg.org/multipage/input.html#dom-input-value-default
@@ -345,7 +346,7 @@ pub(crate) fn sanitize_value(
     // https://html.spec.whatwg.org/multipage/input.html#color-state-(type=color):value-sanitization-algorithm
     if type_state == INPUT_TYPE_STATE_COLOR {
         // Run update a color well control color for the element.
-        return hooks::input_string(main_thread, input, InputString::UpdateColorWellControlColor, value);
+        return color_well::update_a_color_well_control_color(main_thread, input, value);
     }
 
     let dirty_value = text_control_core(&input).has(TEXT_CONTROL_DIRTY_VALUE);

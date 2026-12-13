@@ -90,7 +90,7 @@ public:
 
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
-    Utf16String input_string(DOM::RustFFI::InputString, Utf16String value);
+    Utf16String input_string(DOM::RustFFI::InputString);
 
     bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
     void set_user_validity(bool);
@@ -252,14 +252,6 @@ private:
     void create_file_input_shadow_tree();
 
     WebIDL::ExceptionOr<void> handle_src_attribute(Utf16View value);
-
-    enum class ColorSpaceState : u8 {
-        LimitedSRGB,
-        DisplayP3,
-    };
-    ColorSpaceState color_space_state() const;
-    Utf16String update_a_color_well_control_color(Utf16View element_value) const;
-    Utf16String serialize_a_color_well_control_color(CSS::StyleValue const&) const;
 
     // NB: libweb_rust finds this as the first member of the element, see Rust/src/html/radio_button_group.rs.
     DOM::RustFFI::RadioButtonGroupMembership m_radio_button_group_membership {};

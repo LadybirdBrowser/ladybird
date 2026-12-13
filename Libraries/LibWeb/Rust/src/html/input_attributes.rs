@@ -25,13 +25,13 @@ use crate::dom::element_core::INPUT_TYPE_STATE_SUBMIT_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_TEXT;
 use crate::dom::hooks;
 use crate::dom::hooks::InputStep;
-use crate::dom::hooks::InputString;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::qualified_name::QualifiedNameImpl;
 use crate::dom::strings::BorrowedString;
 use crate::dom::strings::StringField;
 use crate::html::attr_associated::ReflectedElementAttribute;
 use crate::html::attr_associated::clear_explicitly_set_attr_element;
+use crate::html::color_well;
 use crate::html::date_time_fields;
 use crate::html::input_shadow_tree;
 use crate::html::input_state::INPUT_FACT_HAS_DATE_PICKER;
@@ -196,12 +196,7 @@ pub(crate) fn attribute_change_steps(
             // well control color given the element.
             if type_state(input) == INPUT_TYPE_STATE_COLOR {
                 let old_value = core.value();
-                let new_value = hooks::input_string(
-                    main_thread,
-                    input,
-                    InputString::UpdateColorWellControlColor,
-                    old_value.clone(),
-                );
+                let new_value = color_well::update_a_color_well_control_color(main_thread, input, old_value.clone());
                 let changed = new_value != old_value;
                 core.replace_value(new_value);
                 if changed {
