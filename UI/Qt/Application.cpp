@@ -2213,11 +2213,12 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
         if (!tab || !target)
             continue;
         auto index = static_cast<int>(min(tab_move.index, static_cast<u32>(NumericLimits<int>::max())));
-        // NB: The index is where the tab ends up, as other browsers place it.
+        // NB: The index is where the tab ends up, as other browsers place it. A tab that moves to another window does
+        //     not become its active tab, as in other browsers.
         if (target == window)
             window->move_tab(window->tab_index(tab), index);
         else
-            window->move_tab_to_window(window->tab_index(tab), *target, index);
+            window->move_tab_to_window(window->tab_index(tab), *target, index, Web::HTML::ActivateTab::No);
     }
     return {};
 }
