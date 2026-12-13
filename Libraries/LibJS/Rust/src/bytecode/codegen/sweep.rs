@@ -277,16 +277,8 @@ impl Generator<'_> {
                 tag::PRIVATE_NAME => self.value_of_constant(Operand::invalid()),
                 tag::SUPER => self.value_of_super_this(),
                 tag::SUPER_CALLEE => self.value_of_super_constructor(),
-                tag::SUPER_CALL => {
-                    let arguments = tree.node_list(b);
-                    if arguments.len() <= super::inline_argument_limit(self.builtin_abstract_operations_enabled)
-                        && !arguments.iter().any(|argument| tree.node_tag(argument) == tag::SPREAD)
-                    {
-                        self.super_call_with_operands(arguments.len());
-                    } else {
-                        self.super_call();
-                    }
-                }
+                tag::SUPER_CALL => self.super_call_with_operands(tree.node_list(b).len()),
+                tag::SUPER_CALL_ARRAY => self.super_call(),
                 tag::SUPER_MEMBER => self.value_of_super_property(Some(Name(b)), false),
                 tag::SUPER_MEMBER_CALLEE => self.value_of_super_property(Some(Name(b)), true),
                 tag::SUPER_MEMBER_TARGET | tag::SUPER_MEMBER_DELETE => self.target_of_super_property(Some(Name(b))),
