@@ -900,7 +900,7 @@ fn update_slider_shadow_tree_elements(main_thread: &mut MainThread<'_>, input: N
 
 /// The element that the list attribute of `input` names, where it is a datalist element.
 /// https://html.spec.whatwg.org/multipage/input.html#concept-input-list
-fn suggestions_source_element(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
+pub(crate) fn suggestions_source_element(main_thread: &MainThread<'_>, input: NodeRef) -> Option<NodeRef> {
     // The suggestions source element is the first element in the tree in tree order to have an ID equal to the value of the list attribute,
     // if that element is a datalist element. If there is no list attribute, or if there is no element with that ID,
     // or if the first element with that ID is not a datalist element, then there is no suggestions source element.

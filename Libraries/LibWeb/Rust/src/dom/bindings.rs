@@ -217,6 +217,7 @@ use crate::html::inner_text;
 pub use crate::html::inner_text::OuterTextException;
 use crate::html::input;
 pub use crate::html::input::InputException;
+use crate::html::input_shadow_tree;
 use crate::html::input_state;
 pub use crate::html::key_input::InputType;
 pub use crate::html::key_input::TargetRange;
@@ -1360,6 +1361,19 @@ pub fn input_step_up_or_down(
 ) -> Result<(), InputException> {
     let (mut main_thread, input) = main_thread_and_node(cx, this);
     input::step_up_or_down(&mut main_thread, input, is_down, n, false).map(|_| ())
+}
+
+/// https://html.spec.whatwg.org/multipage/input.html#dom-input-list
+///
+/// # Safety
+///
+/// The returned node is only guaranteed to stay alive until the caller next calls into C++, which any entry point that
+/// takes a call context may do, so the caller must root it, as wrapping it does, before then.
+pub unsafe fn input_list(cx: impl OnMainThread, this: &NodeCell) -> Option<&NodeCell> {
+    let (main_thread, input) = main_thread_and_node(cx, this);
+    // The list IDL attribute must return the current suggestions source element, if any, or null otherwise.
+    let data_list = input_shadow_tree::suggestions_source_element(&main_thread, input)?;
+    Some(cell_of(this, data_list))
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#dom-input-checked
