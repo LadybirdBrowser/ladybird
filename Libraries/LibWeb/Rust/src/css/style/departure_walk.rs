@@ -10,7 +10,7 @@
 
 use super::arrival_walk::{self, assigned_slot_identity_of, identify_style_tree_parent_of};
 use super::arrivals;
-use super::boundary::{self, StyleChange};
+use super::boundary::StyleChange;
 use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta};
 use super::dom_inputs::{self, OldPlace};
 use super::dom_tree_relations::PreviousSiblings;
@@ -397,6 +397,21 @@ fn record_emptiness(element: NodeRef) {
         });
 }
 
+/// Republishes the heading level of `element`, whose heading offset moved, and of its shadow-including descendants,
+/// once it has taken its identity.
+///
+/// # Safety
+///
+/// `element` must be a live element, on its document's thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_heading_levels_in_subtree(element: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    if let Some(host) = arrival_walk::identified_host(&element) {
+        record_heading_levels_in_subtree(&main_thread, host, element);
+    }
+}
+
 /// Republishes the heading level of `root`, whose ancestors' heading offsets changed, and of its shadow-including
 /// descendants.
 fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &DocumentHost, root: NodeRef) {
@@ -416,8 +431,11 @@ fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &Documen
             true => html_element::computed_heading_level(main_thread, node).min(255) as u8,
             false => 0,
         };
-        // SAFETY: The values are plain.
-        unsafe { boundary::set_element_heading_level(host, style_node.raw(), level) };
+        host.engine_memo()
+            .projection
+            .borrow_mut()
+            .writes()
+            .set_element_heading_level(style_node, level);
     }
 }
 

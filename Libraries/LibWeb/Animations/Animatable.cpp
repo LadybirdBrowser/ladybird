@@ -86,7 +86,7 @@ void Animatable::associate_with_animation(AnimationRef const& animation)
     if (!RustFFI::animations_element_animations_associate(&ensure_animations(), &element.document().document_animations(), &animation.record(), element.document().is_in_style_stabilization_epoch()))
         return;
     // The style engine computes no record for an element whose animations compose its style.
-    CSS::record_element_animations_changed(element);
+    CSS::StyleEngineFFI::style_engine_record_element_facts(&element, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);
 
     DOM::RustFFI::rust_dom_change_associated_animation_count(&element, 1);
     CSS::StyleEngineFFI::style_engine_record_element_associated_with_animation(&element);
@@ -96,7 +96,7 @@ void Animatable::disassociate_with_animation(AnimationRef const& animation, Opti
 {
     auto& element = static_cast<DOM::Element&>(*this);
     auto was_associated = RustFFI::animations_element_animations_disassociate(m_animations, &element.document().document_animations(), &animation.record(), effect.has_value() ? &effect->record() : nullptr);
-    CSS::record_element_animations_changed(element);
+    CSS::StyleEngineFFI::style_engine_record_element_facts(&element, CSS::StyleEngineFFI::ELEMENT_FACTS_ALL);
 
     if (was_associated)
         DOM::RustFFI::rust_dom_change_associated_animation_count(&element, -1);

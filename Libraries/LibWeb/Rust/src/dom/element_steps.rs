@@ -1398,18 +1398,6 @@ pub unsafe extern "C" fn rust_dom_element_append_presentational_hints(element: &
     }
 }
 
-/// Which principal box `element` asks for, before its computed style has a say, as a CSS::ElementBoxKind.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_dom_element_box_kind(element: &NodeCell) -> u8 {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
-    element_box_kind(&mut main_thread, element) as u8
-}
-
 pub(crate) fn element_box_kind(main_thread: &mut MainThread<'_>, element: NodeRef) -> ElementBoxKind {
     let class = element.class_id();
     // https://svgwg.org/svg2-draft/struct.html#ConditionalProcessing

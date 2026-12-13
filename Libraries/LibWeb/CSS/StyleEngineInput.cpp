@@ -34,8 +34,6 @@
 #include <LibWeb/HTML/HTMLBodyElement.h>
 #include <LibWeb/HTML/HTMLCanvasElement.h>
 #include <LibWeb/HTML/HTMLEmbedElement.h>
-#include <LibWeb/HTML/HTMLFrameSetElement.h>
-#include <LibWeb/HTML/HTMLHeadingElement.h>
 #include <LibWeb/HTML/HTMLImageElement.h>
 #include <LibWeb/HTML/HTMLInputElement.h>
 #include <LibWeb/HTML/HTMLLinkElement.h>
@@ -55,7 +53,6 @@
 #include <LibWeb/Layout/RenderDocument.h>
 #include <LibWeb/MathML/TagNames.h>
 #include <LibWeb/SVG/SVGClipPathElement.h>
-#include <LibWeb/SVG/SVGElement.h>
 #include <LibWeb/SVG/SVGImageElement.h>
 #include <LibWeb/SVG/SVGMaskElement.h>
 #include <LibWeb/SVG/SVGPatternElement.h>
@@ -64,13 +61,8 @@
 
 namespace Web::CSS {
 
-static void record_element_heading_level(DOM::Element&);
-
 static void record_element_inline_style_properties(DOM::Element&);
-static void record_heading_levels_in_subtree(DOM::Element&);
 static Optional<StyleEngineFFI::FfiStateFact> state_fact_for(PseudoClass);
-static u32 element_construction_facts(DOM::Element const&);
-static u32 element_style_adjustment_facts(DOM::Element const&);
 static void publish_element_replaced_content_input(DOM::Element&, StyleEngine&);
 
 static constexpr StyleNodeID no_style_node;
@@ -166,42 +158,9 @@ static DOM::Element const* hovered_element_of(DOM::Node const* node)
     return node->parent_element().ptr();
 }
 
-// The questions about an element that elements of its name answer differently.
-enum class ElementOpenFacts : u16 {
-    None = 0,
-    Input = 1 << 0,
-    Audio = 1 << 1,
-    SvgRoot = 1 << 2,
-    SvgSymbol = 1 << 3,
-    SvgElement = 1 << 4,
-    Body = 1 << 5,
-    Heading = 1 << 6,
-    ReplacedContent = 1 << 7,
-    OwnDirectionality = 1 << 8,
-    PresentationalHints = 1 << 9,
-};
-AK_ENUM_BITWISE_OPERATORS(ElementOpenFacts);
-
-static ElementOpenFacts element_open_facts(DOM::Element const&);
-static u32 open_style_adjustment_facts(DOM::Element const&, ElementOpenFacts);
-static u32 open_construction_facts(DOM::Element const&, ElementOpenFacts, bool is_in_user_agent_shadow_tree);
-
 bool StyleEngineFFI::web_css_is_in_style_stabilization_epoch(DOM::Node const* document)
 {
     return as<DOM::Document>(*document).is_in_style_stabilization_epoch();
-}
-
-static bool is_noscript_without_box(DOM::Element const& element)
-{
-    return element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled();
-}
-
-// The box the element asks layout for.
-CSS::ElementBoxKind box_kind_for_layout(DOM::Element const& element)
-{
-    if (is_noscript_without_box(element))
-        return CSS::ElementBoxKind::NoBox;
-    return static_cast<CSS::ElementBoxKind>(DOM::RustFFI::rust_dom_element_box_kind(&element));
 }
 
 // The element-backed pseudo-element an element in its host's shadow tree stands for, as one plus
@@ -210,6 +169,11 @@ static u8 associated_pseudo_kind_plus_one(DOM::Element const& element)
 {
     auto pseudo_element = element.associated_shadow_host_pseudo_element();
     return pseudo_element.has_value() ? static_cast<u8>(to_underlying(*pseudo_element) + 1) : 0;
+}
+
+u8 StyleEngineFFI::web_css_associated_pseudo_kind_plus_one(DOM::Node const* element)
+{
+    return associated_pseudo_kind_plus_one(as<DOM::Element>(*element));
 }
 
 // An element's hints move when something beside its own attributes that they are mapped from
@@ -226,9 +190,11 @@ void republish_presentational_hints(DOM::Element& element)
 }
 
 // Whether the element has hints to publish that come from beside its own presentational attributes.
-static bool element_has_presentational_hints_from_context(DOM::Element const& element, ElementOpenFacts open_facts, SelectorMatching::ElementStateQuestions state_questions)
+static bool element_has_presentational_hints_from_context(DOM::Element const& element, SelectorMatching::ElementStateQuestions state_questions)
 {
-    if (has_flag(open_facts, ElementOpenFacts::PresentationalHints)) {
+    bool is_body = is<HTML::HTMLBodyElement>(element);
+    if (is_body || is<HTML::HTMLInputElement>(element) || element.publishes_presentational_hints_on_arrival() || element.supports_dimension_attributes()
+        || (element.namespace_uri() == Namespace::HTML && first_is_one_of(element.local_name(), HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img))) {
         if (element.publishes_presentational_hints_on_arrival())
             return true;
         // A table cell can take hints from its table's border and cellpadding, and an image from its
@@ -240,7 +206,7 @@ static bool element_has_presentational_hints_from_context(DOM::Element const& el
             && (element.has_attribute(HTML::AttributeNames::width) || element.has_attribute(HTML::AttributeNames::height)))
             return true;
         // A body takes its margins from its frame's marginwidth and marginheight.
-        if (is<HTML::HTMLBodyElement>(element)) {
+        if (is_body) {
             if (auto navigable = element.document().navigable(); navigable && navigable->container()
                 && (navigable->container()->has_attribute(HTML::AttributeNames::marginwidth) || navigable->container()->has_attribute(HTML::AttributeNames::marginheight)))
                 return true;
@@ -251,204 +217,6 @@ static bool element_has_presentational_hints_from_context(DOM::Element const& el
     return has_flag(state_questions, SelectorMatching::ElementStateQuestions::Link)
         && (element.matches_link_pseudo_class() || element.matches_visited_pseudo_class())
         && (element.document().normal_link_color().has_value() || element.document().visited_link_color().has_value() || element.document().active_link_color().has_value());
-}
-
-// The element facts the style computation's box-type transformation and element style adjustments
-// read of the DOM. Mirrors Rust `element_adjustment_fact`, but for the facts that an element's class
-// decides, which Rust/src/dom/element_kind_facts.rs holds.
-enum ElementStyleAdjustmentFact : u32 {
-    DisallowDisplayContents = 1 << 2,
-    RewriteInlineFlow = 1 << 3,
-    CheckInputLineHeight = 1 << 6,
-    HideAudioWithoutControls = 1 << 7,
-    ForcePositionStatic = 1 << 9,
-    ForceSymbolDisplayInline = 1 << 10,
-    IsDocumentElement = 1 << 16,
-    HasAnimations = 1 << 17,
-    // The element stands for an element-reference pseudo-element of its shadow host, whose style
-    // it takes.
-    IsShadowHostPseudoElement = 1 << 19,
-    // Whether the element is rendered in the top layer. Unlike the facts of its class it moves during
-    // the element's lifetime, and every move is recorded where the element's flag is set.
-    RenderedInTopLayer = 1 << 29,
-};
-// What a layout row records about the element it is built for at the moment it is allocated, published so that the
-// tree build can read it out of the mirror rather than off the DOM node. Mirrors Rust `element_construction_fact`, but
-// for the facts that an element's class decides, which Rust/src/dom/element_kind_facts.rs holds.
-enum ElementConstructionFact : u32 {
-    IsInUserAgentShadowTree = 1 << 2,
-    UsesButtonLayout = 1 << 3,
-    IsEditingHost = 1 << 4,
-    IsBody = 1 << 5,
-    // This is also an ElementStyleAdjustmentFact bit. A row is built out of this word alone, so it is published into
-    // both rather than read across two.
-    ConstructedAsDocumentElement = 1 << 6,
-    IsSvgResourceElement = 1 << 7,
-    IsTextInputInnerEditor = 1 << 13,
-    IsTextField = 1 << 15,
-};
-
-static ElementOpenFacts element_open_facts(DOM::Element const& element)
-{
-    bool is_html_element = element.namespace_uri() == Namespace::HTML;
-    bool is_svg_element = element.namespace_uri() == Namespace::SVG;
-    auto const& local_name = element.local_name();
-    auto facts = ElementOpenFacts::None;
-    auto set = [&](bool condition, ElementOpenFacts fact) {
-        if (condition)
-            facts |= fact;
-    };
-    auto is_input = is<HTML::HTMLInputElement>(element);
-    auto is_body = is<HTML::HTMLBodyElement>(element);
-    set(is_input, ElementOpenFacts::Input);
-    set(is_html_element && local_name == HTML::TagNames::audio, ElementOpenFacts::Audio);
-    set(is_svg_element && local_name == "svg"sv, ElementOpenFacts::SvgRoot);
-    set(is_svg_element && local_name == "symbol"sv, ElementOpenFacts::SvgSymbol);
-    set(is<SVG::SVGElement>(element), ElementOpenFacts::SvgElement);
-    set(is_body || is<HTML::HTMLFrameSetElement>(element), ElementOpenFacts::Body);
-    set(is<HTML::HTMLHeadingElement>(element), ElementOpenFacts::Heading);
-    set(is_input || is<HTML::HTMLTextAreaElement>(element) || is<HTML::HTMLImageElement>(element) || is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element) || is<HTML::HTMLVideoElement>(element)
-            || is<SVG::SVGImageElement>(element) || is<HTML::HTMLCanvasElement>(element),
-        ElementOpenFacts::ReplacedContent);
-    set(is_input || local_name == HTML::TagNames::bdi, ElementOpenFacts::OwnDirectionality);
-    set(is_body || is_input || element.publishes_presentational_hints_on_arrival() || element.supports_dimension_attributes()
-            || (is_html_element && first_is_one_of(local_name, HTML::TagNames::td, HTML::TagNames::th, HTML::TagNames::img)),
-        ElementOpenFacts::PresentationalHints);
-    return facts;
-}
-
-// The box-type adjustment facts that hang on the element itself or on where it stands.
-static u32 open_box_type_adjustment_facts(DOM::Element const& element, ElementOpenFacts open_facts)
-{
-    u32 facts = 0;
-    auto set = [&](bool condition, ElementStyleAdjustmentFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-
-    if (has_flag(open_facts, ElementOpenFacts::Input)) {
-        auto const& input = static_cast<HTML::HTMLInputElement const&>(element);
-        bool input_allows_adjustment = !first_is_one_of(
-            input.type_state(),
-            HTML::HTMLInputElement::TypeAttributeState::Hidden,
-            HTML::HTMLInputElement::TypeAttributeState::SubmitButton,
-            HTML::HTMLInputElement::TypeAttributeState::Button,
-            HTML::HTMLInputElement::TypeAttributeState::ResetButton,
-            HTML::HTMLInputElement::TypeAttributeState::ImageButton,
-            HTML::HTMLInputElement::TypeAttributeState::Checkbox,
-            HTML::HTMLInputElement::TypeAttributeState::RadioButton);
-        set(input_allows_adjustment, ElementStyleAdjustmentFact::DisallowDisplayContents);
-        set(input_allows_adjustment, ElementStyleAdjustmentFact::RewriteInlineFlow);
-        set(input_allows_adjustment && input.is_single_line(), ElementStyleAdjustmentFact::CheckInputLineHeight);
-    }
-
-    if (has_flag(open_facts, ElementOpenFacts::SvgRoot)) {
-        bool is_outermost_svg_element = true;
-        for (auto ancestor = element.parent_element(); ancestor; ancestor = ancestor->parent_element()) {
-            if (ancestor->namespace_uri() == Namespace::SVG && ancestor->local_name() == "foreignObject"sv)
-                break;
-            if (ancestor->namespace_uri() == Namespace::SVG && ancestor->local_name() == "svg"sv) {
-                is_outermost_svg_element = false;
-                break;
-            }
-        }
-        set(!is_outermost_svg_element, ElementStyleAdjustmentFact::ForcePositionStatic);
-
-        // https://drafts.csswg.org/css-display-3/#unbox-svg
-        // - An svg element that has CSS box layout (this includes all svg whose parent is an HTML element, as well as
-        //   document root elements):
-        //     display: contents computes to display: none.
-        set(is_outermost_svg_element, ElementStyleAdjustmentFact::DisallowDisplayContents);
-    }
-
-    if (has_flag(open_facts, ElementOpenFacts::SvgSymbol)) {
-        if (auto* shadow_root = as_if<DOM::ShadowRoot>(element.parent())) {
-            if (auto* host = shadow_root->host())
-                set(host->namespace_uri() == Namespace::SVG && host->local_name() == "use"sv, ElementStyleAdjustmentFact::ForceSymbolDisplayInline);
-        }
-    }
-
-    set(has_flag(open_facts, ElementOpenFacts::Audio) && !element.has_attribute(HTML::AttributeNames::controls), ElementStyleAdjustmentFact::HideAudioWithoutControls);
-    set(element.is_document_element(), ElementStyleAdjustmentFact::IsDocumentElement);
-    return facts;
-}
-
-u32 element_box_type_adjustment_facts(DOM::Element const& element)
-{
-    return DOM::RustFFI::rust_dom_element_kind_facts(&element).box_type_adjustment_facts | open_box_type_adjustment_facts(element, element_open_facts(element));
-}
-
-// The construction facts that hang on the element itself or on where it stands.
-static u32 open_construction_facts(DOM::Element const& element, ElementOpenFacts open_facts, bool is_in_user_agent_shadow_tree)
-{
-    u32 facts = 0;
-    auto set = [&](bool condition, ElementConstructionFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-    set(is_in_user_agent_shadow_tree, ElementConstructionFact::IsInUserAgentShadowTree);
-    set(has_flag(open_facts, ElementOpenFacts::Input) && static_cast<HTML::HTMLInputElement const&>(element).uses_button_layout(), ElementConstructionFact::UsesButtonLayout);
-    set(has_flag(open_facts, ElementOpenFacts::Input) && static_cast<HTML::HTMLInputElement const&>(element).has_selectable_text(), ElementConstructionFact::IsTextField);
-    set(element.may_be_editable_or_editing_host() && element.is_editing_host(), ElementConstructionFact::IsEditingHost);
-    // NB: The document's body is found by walking its html element's children, which only these elements need to do.
-    set(has_flag(open_facts, ElementOpenFacts::Body) && &element == element.document().body(), ElementConstructionFact::IsBody);
-    set(element.is_document_element(), ElementConstructionFact::ConstructedAsDocumentElement);
-    set(has_flag(open_facts, ElementOpenFacts::SvgElement) && static_cast<SVG::SVGElement const&>(element).is_resource_element(), ElementConstructionFact::IsSvgResourceElement);
-    set(is_in_user_agent_shadow_tree && HTML::HTMLInputElement::is_inner_editor_of_text_input(element), ElementConstructionFact::IsTextInputInnerEditor);
-    return facts;
-}
-
-static u32 element_construction_facts(DOM::Element const& element)
-{
-    auto shadow_root = element.containing_shadow_root();
-    return DOM::RustFFI::rust_dom_element_kind_facts(&element).construction_facts | open_construction_facts(element, element_open_facts(element), shadow_root && shadow_root->is_user_agent_internal());
-}
-
-// The style adjustment facts that hang on the element itself or on where it stands.
-static u32 open_style_adjustment_facts(DOM::Element const& element, ElementOpenFacts open_facts)
-{
-    auto facts = open_box_type_adjustment_facts(element, open_facts);
-    auto set = [&](bool condition, ElementStyleAdjustmentFact fact) {
-        if (condition)
-            facts |= fact;
-    };
-    // Admission facts do not participate in box transformations.
-    // An animation the element is associated with composes into its style once it is relevant,
-    // which its timeline can make it after the element's arrival.
-    set(element.has_associated_animations(), ElementStyleAdjustmentFact::HasAnimations);
-    set(element.associated_shadow_host_pseudo_element().has_value(), ElementStyleAdjustmentFact::IsShadowHostPseudoElement);
-    set(element.rendered_in_top_layer(), ElementStyleAdjustmentFact::RenderedInTopLayer);
-    return facts;
-}
-
-static u32 element_style_adjustment_facts(DOM::Element const& element)
-{
-    return DOM::RustFFI::rust_dom_element_kind_facts(&element).adjustment_facts | open_style_adjustment_facts(element, element_open_facts(element));
-}
-
-void record_element_adjustment_facts(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
-    StyleEngineFFI::style_engine_set_element_adjustment_facts(style_engine->host(), element.style_node_id(), element_style_adjustment_facts(element));
-    StyleEngineFFI::style_engine_set_element_construction_facts(style_engine->host(), element.style_node_id(), element_construction_facts(element));
-    StyleEngineFFI::style_engine_set_element_box_kind(style_engine->host(), element.style_node_id(), to_underlying(box_kind_for_layout(element)));
-    auto pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
-    StyleEngineFFI::style_engine_set_element_backing_pseudo_kind(style_engine->host(), element.style_node_id(), pseudo_kind_plus_one);
-}
-
-void record_element_animations_changed(DOM::Element& element)
-{
-    record_element_adjustment_facts(element);
-}
-
-void record_element_box_kind(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
-    StyleEngineFFI::style_engine_set_element_box_kind(style_engine->host(), element.style_node_id(), to_underlying(box_kind_for_layout(element)));
 }
 
 static void set_replaced_content_input(StyleEngine& style_engine, StyleNodeID node, StyleEngineFFI::FfiReplacedContentInputKind kind, u8 present, u32 first, u32 second = 0, u32 third = 0, u32 fourth = 0)
@@ -574,14 +342,6 @@ static void publish_element_replaced_content_input(DOM::Element& element, StyleE
         set_replaced_content_input(style_engine, node, Kind::Canvas, 0, canvas->width(), canvas->height());
 }
 
-void record_element_construction_facts(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
-    StyleEngineFFI::style_engine_set_element_construction_facts(style_engine->host(), element.style_node_id(), element_construction_facts(element));
-}
-
 void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer& style_computer, Layout::BegunRead const& read)
 {
     auto now_read = style_engine.take_withheld_features_now_read(read);
@@ -691,7 +451,6 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     if (asks & ARRIVAL_ASKS_SYNCHRONIZE_ATTRIBUTES)
         element.synchronize_all_attributes();
 
-    auto open_facts = element_open_facts(element);
     auto state_questions = SelectorMatching::element_state_questions(element);
     auto ask_local_link = SelectorMatching::AskLocalLink::Yes;
     if (has_flag(state_questions, SelectorMatching::ElementStateQuestions::Link) && element.matches_link_pseudo_class() && (asks & ARRIVAL_ASKS_LOCAL_LINK_IS_KNOWN_UNTESTED)) {
@@ -729,20 +488,13 @@ void StyleEngineFFI::web_css_element_arrival_facts(DOM::Node const* element_node
     }
 
     facts->associated_pseudo_kind_plus_one = associated_pseudo_kind_plus_one(element);
-    facts->open_adjustment_facts = open_style_adjustment_facts(element, open_facts);
-    facts->open_construction_facts = open_construction_facts(element, open_facts, asks & ARRIVAL_ASKS_IS_IN_USER_AGENT_SHADOW_TREE);
-    if (is_noscript_without_box(element))
+    // NB: Whether scripting is enabled is asked here, as the facts are, rather than across the boundary once more.
+    if (element.local_name() == HTML::TagNames::noscript && element.document().is_scripting_enabled())
         facts->answers |= ARRIVAL_ANSWERS_NOSCRIPT_WITHOUT_BOX;
-    if (element_has_presentational_hints_from_context(element, open_facts, state_questions))
+    if (element_has_presentational_hints_from_context(element, state_questions))
         facts->answers |= ARRIVAL_ANSWERS_HINTS_FROM_CONTEXT;
     if (element.has_inline_style_declarations())
         facts->answers |= ARRIVAL_ANSWERS_HAS_INLINE_STYLE;
-    if (has_flag(open_facts, ElementOpenFacts::Heading))
-        facts->answers |= ARRIVAL_ANSWERS_HEADING;
-    if (has_flag(open_facts, ElementOpenFacts::ReplacedContent))
-        facts->answers |= ARRIVAL_ANSWERS_REPLACED_CONTENT;
-    if (has_flag(open_facts, ElementOpenFacts::OwnDirectionality))
-        facts->answers |= ARRIVAL_ANSWERS_OWN_DIRECTIONALITY;
 }
 
 void StyleEngineFFI::web_css_publish_element_beside_row(DOM::Node const* element_node, u8 publishes)
@@ -815,8 +567,7 @@ void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const*
     // notification.
     element.for_each_shadow_including_inclusive_descendant([&](auto& node) {
         if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::SVG && descendant->style_node_id() != no_style_node) {
-            StyleEngineFFI::style_engine_set_element_adjustment_facts(style_engine.host(), descendant->style_node_id(), element_style_adjustment_facts(*descendant));
-            StyleEngineFFI::style_engine_set_element_box_kind(style_engine.host(), descendant->style_node_id(), to_underlying(box_kind_for_layout(*descendant)));
+            StyleEngineFFI::style_engine_record_element_facts(descendant, StyleEngineFFI::ELEMENT_FACTS_ADJUSTMENT | StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
             style_engine.record_derived_element_style_input_change(descendant->style_node_id(), StyleEngine::RecomputeStyle);
         }
         // A table cell's hints come from the table it is now under.
@@ -854,30 +605,6 @@ void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::Rust
     //     animation were noted as their rule was published.
     if (reads_more_attributes)
         style_engine->flush();
-}
-
-// An element's heading level, which `:heading()` tests. It follows from what the element is plus
-// the heading offset its ancestors declare, so it moves when the element does and when one of those
-// attributes changes - not with anything the element itself publishes.
-static void record_element_heading_level(DOM::Element& element)
-{
-    auto* style_engine = style_engine_for_published(element);
-    if (!style_engine)
-        return;
-
-    auto const* heading = as_if<HTML::HTMLHeadingElement>(element);
-    auto level = heading ? heading->computed_heading_level() : 0;
-    StyleEngineFFI::style_engine_set_element_heading_level(style_engine->host(), element.style_node_id(), static_cast<u8>(min(level, 255u)));
-}
-
-// Republish the heading level of every element under one whose heading offset just moved.
-static void record_heading_levels_in_subtree(DOM::Element& element)
-{
-    element.for_each_shadow_including_inclusive_descendant([](auto& node) {
-        if (auto* descendant = as_if<DOM::Element>(node))
-            record_element_heading_level(*descendant);
-        return TraversalDecision::Continue;
-    });
 }
 
 void record_element_language_and_directionality(DOM::Element& element)
@@ -1834,13 +1561,13 @@ void record_element_attribute_changed(DOM::Element& element, Utf16FlyString cons
 
     // These two are what a heading level counts, and they answer for every heading beneath them.
     if (name == HTML::AttributeNames::headingoffset || name == HTML::AttributeNames::headingreset)
-        record_heading_levels_in_subtree(element);
+        StyleEngineFFI::style_engine_record_heading_levels_in_subtree(&element);
 
     // Attribute presence decides whether the element cascades presentational hints. Changing
     // only a value cannot move that fact, except for an input's type, which also decides its
     // box adjustments and whether it supports dimension attributes.
     if (old_value.has_value() != new_value.has_value() || name == HTML::AttributeNames::type)
-        record_element_adjustment_facts(element);
+        StyleEngineFFI::style_engine_record_element_facts(&element, StyleEngineFFI::ELEMENT_FACTS_ALL);
 
     // What the replaced content of a form control or a canvas is sized from.
     if ((is<HTML::HTMLTextAreaElement>(element) && (name == HTML::AttributeNames::cols || name == HTML::AttributeNames::rows))

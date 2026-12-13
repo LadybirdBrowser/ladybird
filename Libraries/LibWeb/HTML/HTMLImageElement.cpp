@@ -95,7 +95,7 @@ void HTMLImageElement::set_needs_layout_update_or_repaint_after_image_data_chang
 // Publishes which box the image asks for. A box of the kind it asked for before is built again.
 void HTMLImageElement::record_box_kind()
 {
-    CSS::record_element_box_kind(*this);
+    CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
     auto box_kind = this->box_kind();
     if (exchange(m_recorded_box_kind, box_kind) != box_kind)
         set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::HTMLImageElementUpdateTheImageData);

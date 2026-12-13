@@ -484,7 +484,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         set_shadow_root(nullptr);
         return false;
     case DOM::RustFFI::InputStep::RecordBoxKind:
-        CSS::record_element_box_kind(*this);
+        CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
         return false;
     case DOM::RustFFI::InputStep::RecordReplacedContentInput:
         CSS::record_element_replaced_content_input(*this);
@@ -778,15 +778,6 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     m_text_node = nullptr;
     m_text_input_parts = nullptr;
     return should_materialize_shadow_tree;
-}
-
-bool HTMLInputElement::is_inner_editor_of_text_input(DOM::Element const& element)
-{
-    auto const* shadow_root = as_if<DOM::ShadowRoot>(element.root());
-    if (!shadow_root || !shadow_root->is_user_agent_internal())
-        return false;
-    auto const* input = as_if<HTMLInputElement>(shadow_root->host());
-    return input && input->m_text_input_parts && input->m_text_input_parts->parts.inner_text_element.ptr() == &element;
 }
 
 bool HTMLInputElement::installed_style_needs_shadow_tree() const

@@ -207,9 +207,6 @@ public:
 
     virtual bool is_mutable() const override;
 
-    // Whether the element holds the editable text of a text input, inside the input's internal shadow tree.
-    static bool is_inner_editor_of_text_input(DOM::Element const&);
-
     virtual bool uses_button_layout() const override { return has_type_fact(DOM::RustFFI::INPUT_FACT_USES_BUTTON_LAYOUT); }
     bool is_allowed_to_be_readonly() const { return has_type_fact(DOM::RustFFI::INPUT_FACT_READONLY_APPLIES); }
 

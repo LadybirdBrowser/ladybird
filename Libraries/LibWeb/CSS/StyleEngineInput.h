@@ -36,9 +36,6 @@ namespace Web::CSS {
 class RustRule;
 class StyleEngine;
 
-// The requested principal box, with SVG conditional processing applied.
-ElementBoxKind box_kind_for_layout(DOM::Element const&);
-
 // Settle a style-change boundary deferred by a geometry read before mutating a rule's declaration
 // block. Constructed sheets can have copies in multiple document engines.
 WEB_API void flush_deferred_style_change_events_for_rule(CSSRule&);
@@ -77,16 +74,9 @@ WEB_API void record_element_custom_states_changed(DOM::Element&);
 // publishes the value it now resolves to.
 WEB_API void record_element_language_and_directionality(DOM::Element&);
 
-WEB_API u32 element_box_type_adjustment_facts(DOM::Element const&);
-WEB_API void record_element_adjustment_facts(DOM::Element&);
-// The element's animations changed: an element with animations has its style composed by the host.
-void record_element_animations_changed(DOM::Element&);
 // The host of the style engine an element's facts are recorded into, once the element has taken its style node
 // identity, or null.
 Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Element&);
-WEB_API void record_element_construction_facts(DOM::Element&);
-// Called where which box an element asks for may have moved without its type or an attribute's presence moving.
-WEB_API void record_element_box_kind(DOM::Element&);
 // Called where what an element gives the natural size of its replaced content moves.
 WEB_API void record_element_replaced_content_input(DOM::Element&);
 WEB_API bool record_element_presentational_hint_properties(DOM::Element&, ReadonlySpan<PresentationalHint>);

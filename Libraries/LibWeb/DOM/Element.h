@@ -843,7 +843,7 @@ protected:
     virtual bool is_presentational_hint(Utf16FlyString const&) const { return false; }
     virtual void apply_presentational_hints(Vector<CSS::StyleProperty>&) const { }
     // Which principal box an element of a class whose box kind is in C++ asks for, before its computed style has a
-    // say, see Rust/src/dom/element_steps.rs, which CSS::box_kind_for_layout() asks.
+    // say, see Rust/src/dom/element_steps.rs, which Rust/src/css/style/element_facts.rs asks.
     virtual CSS::ElementBoxKind box_kind() const;
 
     explicit Element(VtableProbe);

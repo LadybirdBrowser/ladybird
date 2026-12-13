@@ -398,7 +398,7 @@ bool web_html_decoded_image_data_have_clients_that_may_render(void* const* slots
         // NB: An object or embed element whose box is not an image box shows its document or its fallback content
         //     instead of its image.
         auto const& element = *static_cast<DOM::Element const*>(slot);
-        if (element.has_layout_box() && (!(is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element)) || CSS::box_kind_for_layout(element) == CSS::ElementBoxKind::Image))
+        if (element.has_layout_box() && (!(is<HTML::HTMLObjectElement>(element) || is<HTML::HTMLEmbedElement>(element)) || static_cast<CSS::ElementBoxKind>(CSS::StyleEngineFFI::style_engine_element_box_kind(&element)) == CSS::ElementBoxKind::Image))
             return true;
     }
     return false;

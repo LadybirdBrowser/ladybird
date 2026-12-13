@@ -16,7 +16,6 @@ use super::ReplacedContentInput;
 use super::StyleEngine;
 use super::bridge::{ElementBoxKind, borrow};
 use super::bridge::{FfiFrameSetBorder, FfiFrameSetDimension};
-use super::engine_calls::EngineWrite;
 use super::engine_calls::with_engine;
 use super::index::StyleAtomID;
 use super::pipeline::rule_store::{CascadeLayerID, SheetID};
@@ -435,34 +434,6 @@ style_boundary! {
     host_writes {
         set_element_custom_states { node: StyleNodeID, states: Box<[StyleAtomID]> } =>
             host.engine_memo().projection.borrow_mut().writes().set_element_custom_states(node, &states);
-        set_element_heading_level { node: StyleNodeID, level: u8 } =>
-            host.engine_memo().projection.borrow_mut().writes().set_element_heading_level(node, level);
-        set_element_backing_pseudo_kind { node: StyleNodeID, pseudo_kind_plus_one: u8 } => {
-            let memo = host.engine_memo();
-            memo.projection.borrow_mut().writes().set_element_backing_pseudo_kind(node, pseudo_kind_plus_one);
-            if pseudo_kind_plus_one != 0 {
-                memo.note_backing_element(node);
-            }
-        };
-        set_element_adjustment_facts { node: StyleNodeID, facts: u32 } => {
-            let moved = host.engine_memo().projection.borrow_mut().writes().set_element_adjustment_facts(node, facts);
-            // NB: The adjustments read whether the element is rendered in the top layer, where alone its ::backdrop
-            //     exists, so a move of it is a style input of the element like a container query answer. The type
-            //     facts are fixed from the element's arrival on, and whether it has animations is no input of its
-            //     style.
-            if moved & super::bridge::element_adjustment_fact::RENDERED_IN_TOP_LAYER != 0 {
-                host.publish_element_writes();
-                host.queue_change(ArenaChange::Engine(EngineWrite::TopLayerMove { node }));
-            }
-        };
-        set_element_construction_facts { node: StyleNodeID, facts: u32 } =>
-            host.engine_memo().projection.borrow_mut().writes().set_element_construction_facts(node, facts);
-        set_element_box_kind { node: StyleNodeID, box_kind: ElementBoxKind } => {
-            if host.engine_memo().projection.borrow_mut().writes().set_element_box_kind(node, box_kind) {
-                host.publish_element_writes();
-                host.queue_change(ArenaChange::Engine(EngineWrite::BoxKindChange { node }));
-            }
-        };
     }
 
     reads {

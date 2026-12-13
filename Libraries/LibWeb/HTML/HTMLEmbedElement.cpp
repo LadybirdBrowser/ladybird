@@ -158,7 +158,7 @@ void HTMLEmbedElement::set_natural_size_of_content_document(CSS::SizeWithAspectR
 
 void HTMLEmbedElement::update_representation()
 {
-    CSS::record_element_box_kind(*this);
+    CSS::StyleEngineFFI::style_engine_record_element_facts(this, CSS::StyleEngineFFI::ELEMENT_FACTS_BOX_KIND);
     CSS::record_element_replaced_content_input(*this);
     // NB: The parent is a shadow root for an embed at the top of a shadow tree, so it's not always an element.
     if (auto parent = this->parent())
