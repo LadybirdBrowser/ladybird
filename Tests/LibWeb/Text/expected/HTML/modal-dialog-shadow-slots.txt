@@ -1,0 +1,4 @@
+headline visible: true
+closed by Cancel, focus restored: true
+headline visible: true
+closed by Accept, focus restored: true

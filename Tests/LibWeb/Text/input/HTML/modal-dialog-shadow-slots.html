@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<button id="opener">Open</button>
+<dialog-host>
+    <h2 slot="headline">Heading</h2>
+    <button slot="content">Accept</button>
+</dialog-host>
+<script>
+    test(() => {
+        const host = document.querySelector("dialog-host");
+        const root = host.attachShadow({ mode: "open" });
+        root.innerHTML = `<dialog>
+            <slot name="headline"></slot>
+            <slot name="content"></slot>
+            <button>Cancel</button>
+        </dialog>`;
+        const dialog = root.querySelector("dialog");
+        const opener = document.getElementById("opener");
+        for (const button of [root.querySelector("button"), host.querySelector("button")]) {
+            opener.focus();
+            dialog.showModal();
+            println(`headline visible: ${host.querySelector("h2").offsetHeight > 0}`);
+            button.onclick = () => dialog.close(button.textContent);
+            const rect = button.getBoundingClientRect();
+            internals.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+            println(`closed by ${dialog.returnValue}, focus restored: ${document.activeElement === opener}`);
+        }
+    });
+</script>
