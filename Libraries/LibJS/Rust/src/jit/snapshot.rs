@@ -59,6 +59,7 @@ use crate::runtime::function_prototype::{self, FunctionPrototype};
 use crate::runtime::map_prototype;
 use crate::runtime::math_object;
 use crate::runtime::native_javascript_backed_function::NativeJavaScriptBackedFunction;
+use crate::runtime::number_constructor::NumberConstructor;
 use crate::runtime::object_constructor::{self, ObjectConstructor};
 use crate::runtime::object_prototype;
 use crate::runtime::property_attributes::DEFAULT_ATTRIBUTES;
@@ -193,6 +194,9 @@ fn intrinsic_of(vm: &Vm, cell: Option<Gc<CellHeader>>) -> Option<Intrinsic> {
     }
     if cell.downcast::<ObjectConstructor>().is_some() {
         return Some(Intrinsic::ObjectConstructor);
+    }
+    if cell.downcast::<NumberConstructor>().is_some() {
+        return Some(Intrinsic::NumberConstructor);
     }
     if cell.downcast::<BooleanConstructor>().is_some() {
         return Some(Intrinsic::BooleanConstructor);

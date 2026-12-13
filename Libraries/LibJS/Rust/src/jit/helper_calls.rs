@@ -14,6 +14,7 @@ use libjs_runtime_macros::{jit_abi, jit_function_address};
 
 use crate::interpreter::vm::Vm;
 use crate::layout::value::Value;
+use crate::runtime::completion::Must;
 use crate::runtime::keyed_collections::canonicalize_keyed_collection_key;
 use crate::runtime::map::Map;
 use crate::runtime::regexp_prototype::{RegExpPrototype, regexp_builtin_exec_running_no_code};
@@ -40,6 +41,7 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         Intrinsic::RegExpPrototypeExec => jit_function_address!(regexp_exec),
         Intrinsic::ArrayPrototypeShift => jit_function_address!(array_shift),
         Intrinsic::MapPrototypeGet => jit_function_address!(map_get),
+        Intrinsic::NumberConstructor => jit_function_address!(number_constructor),
         Intrinsic::ObjectIs => jit_function_address!(object_is),
         Intrinsic::ObjectKeys => jit_function_address!(object_keys),
         Intrinsic::ObjectKeysLength => jit_function_address!(object_keys_length),
@@ -61,6 +63,17 @@ pub fn address(intrinsic: Intrinsic) -> u64 {
         | Intrinsic::MathMin
         | Intrinsic::MathImul => 0,
     }
+}
+
+/// Number(value) agrees with ToNumber for these primitives. Leave observable coercion,
+/// Symbol errors and the special BigInt conversion to the native call.
+#[jit_abi]
+extern "C" fn number_constructor(vm: &Vm, _receiver: u64, argument: u64) -> u64 {
+    let argument = Value::from_bits(argument);
+    if argument.is_object() || argument.is_symbol() || argument.is_bigint() {
+        return Value::EMPTY.0;
+    }
+    argument.to_number(vm).must().0
 }
 
 /// Object.keys(argument) when enumeration only needs the shape. The builder checks
