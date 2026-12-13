@@ -1813,10 +1813,17 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
             current: usize::try_from(report.current).ok(),
             moved: (report.moved_view_id != 0).then_some(report.moved_view_id),
         };
-        let accepted = model.accepts(&report);
-        report_placement_events(ctx, on_event, &model.report(report, has_ui, now));
-        accepted
+        let Some(events) = model.report(report, has_ui, now) else {
+            return false;
+        };
+        report_placement_events(ctx, on_event, &events);
+        true
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn web_extensions_window_model_takes_reports_of(model: &WindowModel, key: u64) -> bool {
+    abort_on_panic(|| model.takes_reports_of(key))
 }
 
 /// # Safety
@@ -1858,6 +1865,20 @@ pub unsafe extern "C" fn web_extensions_window_model_tick(
     on_event: OnPlacementEvent,
 ) {
     abort_on_panic(|| report_placement_events(ctx, on_event, &model.tick(has_ui, now)));
+}
+
+/// # Safety
+/// `on_event` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_window_model_forget_window(
+    model: &mut WindowModel,
+    key: u64,
+    has_ui: bool,
+    now: u64,
+    ctx: *mut c_void,
+    on_event: OnPlacementEvent,
+) {
+    abort_on_panic(|| report_placement_events(ctx, on_event, &model.forget_window(key, has_ui, now)));
 }
 
 /// 0 if the model needs no tick.

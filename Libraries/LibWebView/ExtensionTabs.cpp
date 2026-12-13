@@ -612,11 +612,21 @@ void window_request_done(u64 request_id, Optional<String> error, Optional<u64> w
     finish_window_request(request_id, {}, move(error), window_key);
 }
 
-// The page of a test that played the UI is gone, and with it the answers to its requests.
+// The page of a test that played the UI is gone, and with it its windows and the answers to its requests.
 static void test_ui_did_close(u64 test_view_id)
 {
     test_uis().remove(test_view_id);
-    test_window_owners().remove_all_matching([&](auto, auto view_id) { return view_id == test_view_id; });
+    Vector<u64> keys;
+    for (auto const& [key, view_id] : test_window_owners()) {
+        if (view_id == test_view_id)
+            keys.append(key);
+    }
+    Vector<FFI::FfiPlacementEvent> events;
+    for (auto key : keys) {
+        test_window_owners().remove(key);
+        FFI::web_extensions_window_model_forget_window(&window_model(), key, has_ui(), now_in_milliseconds(), &events, collect_placement_event);
+    }
+    placement_did_change(move(events), DeliverEvents::Later);
     Vector<u64> unanswered;
     for (auto const& [id, pending] : pending_window_requests()) {
         if (pending.test_view_id == test_view_id)
@@ -624,6 +634,18 @@ static void test_ui_did_close(u64 test_view_id)
     }
     for (auto id : unanswered)
         finish_window_request(id, test_view_id, "The browser window is gone"_string, {});
+}
+
+// The page of a test owns a window from the first report of it that the browser takes.
+// NB: The owner is set before the report counts, as what the report settles may send the window a request at once.
+static bool test_window_did_report(u64 test_view_id, WindowReport const& report)
+{
+    auto is_new = test_window_owners().set(report.window_key, test_view_id) == HashSetResult::InsertedNewEntry;
+    if (window_did_report(report))
+        return true;
+    if (is_new)
+        test_window_owners().remove(report.window_key);
+    return false;
 }
 
 static void report_window_for_testing(ViewImplementation& view, StringView report_json, Function<void(String)> answer)
@@ -641,7 +663,15 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
     report.window_key = object.get_u64("window"sv).value_or(0);
     if (report.window_key == 0)
         report.window_key = s_next_window_key++;
-    test_window_owners().set(report.window_key, view.view_id());
+    if (auto owner = test_view_owning(report.window_key); owner.has_value() && *owner != view.view_id()) {
+        answer("The window belongs to another test"_string);
+        return;
+    }
+    // NB: A report that the browser would not take opens and closes no tabs.
+    if (!FFI::web_extensions_window_model_takes_reports_of(&window_model(), report.window_key)) {
+        answer("The browser did not take the report"_string);
+        return;
+    }
     report.is_popup = object.get_bool("popup"sv).value_or(false);
     report.is_focused = object.get_bool("focused"sv).value_or(false);
     report.is_closing = object.get_bool("closing"sv).value_or(false);
@@ -708,7 +738,7 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
     //     do, and the report comes after that.
     auto closes = object.get_array("close"sv);
     if (!closes.has_value()) {
-        answer(window_did_report(report) ? reported.serialized() : "The browser did not take the report"_string);
+        answer(test_window_did_report(view.view_id(), report) ? reported.serialized() : "The browser did not take the report"_string);
         return;
     }
     for (auto const& id : closes->values()) {
@@ -716,8 +746,10 @@ static void report_window_for_testing(ViewImplementation& view, StringView repor
         if (tab.has_value() && is_tab(*tab))
             close_tab(*tab);
     }
-    Core::deferred_invoke([report = move(report), reported = reported.serialized(), answer = move(answer)] {
-        answer(window_did_report(report) ? reported : "The browser did not take the report"_string);
+    Core::deferred_invoke([view_id = view.view_id(), report = move(report), reported = reported.serialized(), answer = move(answer)] {
+        if (!ViewImplementation::find_view_by_id(view_id).has_value())
+            return;
+        answer(test_window_did_report(view_id, report) ? reported : "The browser did not take the report"_string);
     });
 }
 
@@ -729,7 +761,9 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
     }
     if (action == "window-request"sv) {
         auto& ui = test_uis().ensure(view.view_id());
-        if (!ui.requests.is_empty())
+        if (ui.waiting)
+            answer("The page waits for a request already"_string);
+        else if (!ui.requests.is_empty())
             answer(ui.requests.take_first());
         else
             ui.waiting = move(answer);
