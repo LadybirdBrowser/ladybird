@@ -203,6 +203,17 @@ describe("Array.prototype.sort", () => {
         Array.prototype.sort.call(obj);
     });
 
+    test("elements survive a collection after the comparator clears the array", () => {
+        const array = [2, 1, 0, 1, 2, 0, 1].map((key, index) => ({ key, index }));
+        array.sort((a, b) => {
+            array.length = 0;
+            gc();
+            return a.key - b.key;
+        });
+
+        expect(array.map(item => item.index)).toEqual([2, 5, 1, 3, 6, 0, 4]);
+    });
+
     test("inconsistent comparators sort the way websites expect", () => {
         const numbers = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12];
         const reversed = numbers.toReversed();
