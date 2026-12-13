@@ -318,8 +318,13 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
         // A hidden tab's element focus stays quiet too: its page can still call focus() (from a timer, e.g.), and
         // posting that would pull Orca into a tab the user isn't looking at, through an interface hideEvent() had
         // deregistered. The tree keeps the focus, and focusInEvent() re-announces it once the tab is back.
+#    if defined(Q_OS_WIN)
+        if (!hasFocus())
+            return;
+#    else
         if (!isVisible())
             return;
+#    endif
         auto* iface = accessibility_interface_for_node(node_id);
         if (iface) {
             QAccessibleEvent focus_event(iface, QAccessible::Focus);
@@ -2415,8 +2420,13 @@ void WebContentView::notify_accessibility_focus_on_document_root()
     // A background tab must not post document focus: the 1s singleShot timer that schedules this is not cancelled when
     // the tab is hidden, so a tab finishing its load after the user switched away would yank the screen reader to its
     // document root. The other caller, focusInEvent, only runs with Qt focus, so the widget is visible there anyway.
+#    if defined(Q_OS_WIN)
+    if (!hasFocus())
+        return;
+#    else
     if (!isVisible())
         return;
+#    endif
 
     if (m_accessibility_manager && !m_accessibility_manager->is_empty()) {
         auto const* root = m_accessibility_manager->root();
@@ -2826,7 +2836,12 @@ void WebContentView::did_update_accessibility_tree([[maybe_unused]] Optional<Vec
     if (!m_posted_initial_accessibility_focus && m_accessibility_manager && !m_accessibility_manager->is_empty()) {
         m_posted_initial_accessibility_focus = true;
         QTimer::singleShot(1000, this, [this] {
+#    if defined(Q_OS_WIN)
+            if (hasFocus())
+                announce_accessibility_focus();
+#    else
             notify_accessibility_focus_on_document_root();
+#    endif
         });
     }
 #endif

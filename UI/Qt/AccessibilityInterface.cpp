@@ -675,8 +675,13 @@ QAccessible::State AccessibilityInterface::state() const
         || role == "switch"sv;
     if (role_is_focusable || data->is_editable || data->is_focused)
         accessible_state.focusable = true;
+#if defined(Q_OS_WIN)
+    if (data->is_focused && m_view && m_view->hasFocus())
+        accessible_state.focused = true;
+#else
     if (data->is_focused)
         accessible_state.focused = true;
+#endif
     if (data->is_disabled)
         accessible_state.disabled = true;
     if (data->is_password)
@@ -828,10 +833,14 @@ void AccessibilityInterface::doAction(QString const& actionName)
 {
     if (actionName == QAccessibleActionInterface::pressAction()
         || actionName == QAccessibleActionInterface::toggleAction()
-        || actionName == QAccessibleActionInterface::showMenuAction())
+        || actionName == QAccessibleActionInterface::showMenuAction()) {
         m_view->perform_accessibility_action(m_node_id, "press"_string);
-    else if (actionName == QAccessibleActionInterface::setFocusAction())
+    } else if (actionName == QAccessibleActionInterface::setFocusAction()) {
+#if defined(Q_OS_WIN)
+        m_view->setFocus(Qt::OtherFocusReason);
+#endif
         m_view->perform_accessibility_action(m_node_id, "focus"_string);
+    }
 }
 
 QStringList AccessibilityInterface::keyBindingsForAction(QString const&) const
