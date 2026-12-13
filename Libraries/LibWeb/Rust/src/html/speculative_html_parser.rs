@@ -22,8 +22,8 @@ use liburl_rust::Url;
 use liburl_rust::url::BasicParseOptions;
 use liburl_rust::url::UrlInput;
 use libweb_html_tokenizer::preload_scanner::PreloadScanner;
-use libweb_html_tokenizer::preload_scanner::RustFfiPreloadScannerAction;
-use libweb_html_tokenizer::preload_scanner::RustFfiPreloadScannerEntry;
+use libweb_html_tokenizer::preload_scanner::PreloadScannerAction;
+use libweb_html_tokenizer::preload_scanner::PreloadScannerEntry;
 use libweb_html_tokenizer::tokenizer::HtmlTokenizer;
 
 use crate::dom::hooks;
@@ -122,7 +122,7 @@ fn speculative_fetch(
     main_thread: &mut MainThread<'_>,
     document: NodeRef,
     base_url: &mut Option<Url>,
-    entry: &RustFfiPreloadScannerEntry<'_>,
+    entry: &PreloadScannerEntry<'_>,
 ) {
     if entry.url.is_empty() {
         return;
@@ -131,7 +131,7 @@ fn speculative_fetch(
     // 1. If the speculative HTML parser encounters one of the following elements, then act as if that element is
     //    processed for the purpose of its effect on subsequent speculative fetches.
     //    - A base element.
-    if entry.action == RustFfiPreloadScannerAction::Base {
+    if entry.action == PreloadScannerAction::Base {
         if let Some(parsed) = encoding_parse_url(main_thread, document, &entry.url.into()) {
             *base_url = Some(parsed);
         }
@@ -161,13 +161,13 @@ fn speculative_fetch(
     let fetch = SpeculativeFetch { url: &url, entry };
 
     match entry.action {
-        RustFfiPreloadScannerAction::Base => unreachable!("a base element has no speculative fetch"),
-        RustFfiPreloadScannerAction::Preconnect | RustFfiPreloadScannerAction::DnsPrefetch => {
+        PreloadScannerAction::Base => unreachable!("a base element has no speculative fetch"),
+        PreloadScannerAction::Preconnect | PreloadScannerAction::DnsPrefetch => {
             hooks::issue_speculative_fetch(main_thread, document, &fetch);
             return;
         }
-        RustFfiPreloadScannerAction::Fetch | RustFfiPreloadScannerAction::ModuleScript => {}
-        RustFfiPreloadScannerAction::ModulePreload => {
+        PreloadScannerAction::Fetch | PreloadScannerAction::ModuleScript => {}
+        PreloadScannerAction::ModulePreload => {
             if !media_matches_the_environment(main_thread, document, &entry.media.into()) {
                 return;
             }

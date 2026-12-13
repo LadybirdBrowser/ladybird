@@ -14,8 +14,7 @@ use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{Trace, Vm};
 use liburl_rust::Url;
 use libweb_html_tokenizer::preload_scanner::{
-    RustFfiPreloadScannerAction, RustFfiPreloadScannerCorsSetting, RustFfiPreloadScannerDestination,
-    RustFfiPreloadScannerEntry,
+    PreloadScannerAction, PreloadScannerCorsSetting, PreloadScannerDestination, PreloadScannerEntry,
 };
 use libweb_rust::dom::bindings::{document_active_parser, document_parser_generation};
 use libweb_rust::dom::hooks::SpeculativeFetch;
@@ -41,29 +40,29 @@ use crate::html::preload_entry::{CppPreloadEntry, CppPreloadKey, has_preloaded_r
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::loader::resource_loader;
 
-fn destination_from_preload_scanner(destination: RustFfiPreloadScannerDestination) -> Option<Destination> {
+fn destination_from_preload_scanner(destination: PreloadScannerDestination) -> Option<Destination> {
     match destination {
-        RustFfiPreloadScannerDestination::None => None,
-        RustFfiPreloadScannerDestination::Font => Some(Destination::Font),
-        RustFfiPreloadScannerDestination::Image => Some(Destination::Image),
-        RustFfiPreloadScannerDestination::Script => Some(Destination::Script),
-        RustFfiPreloadScannerDestination::Style => Some(Destination::Style),
-        RustFfiPreloadScannerDestination::Track => Some(Destination::Track),
-        RustFfiPreloadScannerDestination::AudioWorklet => Some(Destination::AudioWorklet),
-        RustFfiPreloadScannerDestination::JSON => Some(Destination::Json),
-        RustFfiPreloadScannerDestination::PaintWorklet => Some(Destination::PaintWorklet),
-        RustFfiPreloadScannerDestination::ServiceWorker => Some(Destination::ServiceWorker),
-        RustFfiPreloadScannerDestination::SharedWorker => Some(Destination::SharedWorker),
-        RustFfiPreloadScannerDestination::Worker => Some(Destination::Worker),
-        RustFfiPreloadScannerDestination::Text => Some(Destination::Text),
+        PreloadScannerDestination::None => None,
+        PreloadScannerDestination::Font => Some(Destination::Font),
+        PreloadScannerDestination::Image => Some(Destination::Image),
+        PreloadScannerDestination::Script => Some(Destination::Script),
+        PreloadScannerDestination::Style => Some(Destination::Style),
+        PreloadScannerDestination::Track => Some(Destination::Track),
+        PreloadScannerDestination::AudioWorklet => Some(Destination::AudioWorklet),
+        PreloadScannerDestination::JSON => Some(Destination::Json),
+        PreloadScannerDestination::PaintWorklet => Some(Destination::PaintWorklet),
+        PreloadScannerDestination::ServiceWorker => Some(Destination::ServiceWorker),
+        PreloadScannerDestination::SharedWorker => Some(Destination::SharedWorker),
+        PreloadScannerDestination::Worker => Some(Destination::Worker),
+        PreloadScannerDestination::Text => Some(Destination::Text),
     }
 }
 
-fn cors_setting_from_preload_scanner(cors_setting: RustFfiPreloadScannerCorsSetting) -> CORSSettingAttribute {
+fn cors_setting_from_preload_scanner(cors_setting: PreloadScannerCorsSetting) -> CORSSettingAttribute {
     match cors_setting {
-        RustFfiPreloadScannerCorsSetting::NoCors => CORSSettingAttribute::NoCORS,
-        RustFfiPreloadScannerCorsSetting::Anonymous => CORSSettingAttribute::Anonymous,
-        RustFfiPreloadScannerCorsSetting::UseCredentials => CORSSettingAttribute::UseCredentials,
+        PreloadScannerCorsSetting::NoCors => CORSSettingAttribute::NoCORS,
+        PreloadScannerCorsSetting::Anonymous => CORSSettingAttribute::Anonymous,
+        PreloadScannerCorsSetting::UseCredentials => CORSSettingAttribute::UseCredentials,
     }
 }
 
@@ -76,7 +75,7 @@ struct SpeculativeResourceFetch {
     request: CppRequest,
 }
 
-fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &RustFfiPreloadScannerEntry<'_>) {
+fn issue_speculative_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &PreloadScannerEntry<'_>) {
     let request = create_a_potential_cors_request(
         url,
         destination_from_preload_scanner(entry.destination),
@@ -171,7 +170,7 @@ fn issue_speculative_module_fetch(
     vm: &Vm,
     document: &CppDocument,
     url: &Url,
-    entry: &RustFfiPreloadScannerEntry<'_>,
+    entry: &PreloadScannerEntry<'_>,
     destination: Destination,
     parser_metadata: ParserMetadata,
 ) {
@@ -222,12 +221,7 @@ fn issue_speculative_module_fetch(
 }
 
 /// https://html.spec.whatwg.org/multipage/links.html#link-type-modulepreload
-fn issue_speculative_modulepreload_fetch(
-    vm: &Vm,
-    document: &CppDocument,
-    url: &Url,
-    entry: &RustFfiPreloadScannerEntry<'_>,
-) {
+fn issue_speculative_modulepreload_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &PreloadScannerEntry<'_>) {
     let destination =
         destination_from_preload_scanner(entry.destination).expect("a modulepreload link has a destination");
 
@@ -239,12 +233,7 @@ fn issue_speculative_modulepreload_fetch(
 /// A module script element's src is fetched as an external module script graph, whose root request "fetch a single
 /// module script" builds with destination "script" — and with parser metadata "parser-inserted", since the parser
 /// inserts the element the speculative parser found.
-fn issue_speculative_module_script_fetch(
-    vm: &Vm,
-    document: &CppDocument,
-    url: &Url,
-    entry: &RustFfiPreloadScannerEntry<'_>,
-) {
+fn issue_speculative_module_script_fetch(vm: &Vm, document: &CppDocument, url: &Url, entry: &PreloadScannerEntry<'_>) {
     issue_speculative_module_fetch(
         vm,
         document,
@@ -257,14 +246,14 @@ fn issue_speculative_module_script_fetch(
 
 /// NB: A preconnect or dns-prefetch link fetches nothing, so it never goes into the list of speculative fetch URLs. Its
 ///     effect is what the link element has when the normal HTML parser processes it.
-fn warm_up_connection(document: &CppDocument, action: RustFfiPreloadScannerAction, url: &Url) {
+fn warm_up_connection(document: &CppDocument, action: PreloadScannerAction, url: &Url) {
     if document.is_decoded_svg() {
         return;
     }
 
     // https://html.spec.whatwg.org/multipage/links.html#preconnect
     // https://html.spec.whatwg.org/multipage/links.html#link-type-dns-prefetch:fetch-and-process-the-linked-resource-2
-    if action == RustFfiPreloadScannerAction::Preconnect {
+    if action == PreloadScannerAction::Preconnect {
         // 4. If url's scheme is not an HTTP(S) scheme, then return.
         if !matches!(url.scheme(), "http" | "https") {
             return;
@@ -287,12 +276,12 @@ pub extern "C" fn web_html_issue_speculative_fetch(
     let &SpeculativeFetch { url, entry } = speculative_fetch;
 
     match entry.action {
-        RustFfiPreloadScannerAction::Base => unreachable!("a base element fetches nothing"),
-        RustFfiPreloadScannerAction::Preconnect | RustFfiPreloadScannerAction::DnsPrefetch => {
+        PreloadScannerAction::Base => unreachable!("a base element fetches nothing"),
+        PreloadScannerAction::Preconnect | PreloadScannerAction::DnsPrefetch => {
             warm_up_connection(&document, entry.action, url);
         }
-        RustFfiPreloadScannerAction::ModulePreload => issue_speculative_modulepreload_fetch(vm, &document, url, entry),
-        RustFfiPreloadScannerAction::ModuleScript => issue_speculative_module_script_fetch(vm, &document, url, entry),
-        RustFfiPreloadScannerAction::Fetch => issue_speculative_fetch(vm, &document, url, entry),
+        PreloadScannerAction::ModulePreload => issue_speculative_modulepreload_fetch(vm, &document, url, entry),
+        PreloadScannerAction::ModuleScript => issue_speculative_module_script_fetch(vm, &document, url, entry),
+        PreloadScannerAction::Fetch => issue_speculative_fetch(vm, &document, url, entry),
     }
 }

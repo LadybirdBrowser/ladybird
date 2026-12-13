@@ -2924,7 +2924,7 @@ pub(crate) fn link_step(main_thread: &mut MainThread<'_>, link: NodeRef, step: L
 /// https://html.spec.whatwg.org/multipage/parsing.html#speculative-fetch
 pub struct SpeculativeFetch<'a> {
     pub url: &'a liburl_rust::Url,
-    pub entry: &'a libweb_html_tokenizer::preload_scanner::RustFfiPreloadScannerEntry<'a>,
+    pub entry: &'a libweb_html_tokenizer::preload_scanner::PreloadScannerEntry<'a>,
 }
 
 /// Issues `fetch` for `document`, see the bindings crate's html::speculative_html_parser.
