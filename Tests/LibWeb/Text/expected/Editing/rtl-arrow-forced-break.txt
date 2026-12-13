@@ -1,0 +1,4 @@
+Right whole: 3
+Right split: 3
+Left whole: 3
+Left split: 3

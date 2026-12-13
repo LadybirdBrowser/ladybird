@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<style>
+    div { white-space: pre; }
+</style>
+<div contenteditable>&#1488;&#1489;&#1490;&#1491;&#10;x</div>
+<div contenteditable><span>&#1488;&#1489;&#1490;</span><span>&#1491;&#10;x</span></div>
+<div contenteditable>x&#10;&#1488;&#1489;&#1490;&#1491;</div>
+<div contenteditable><span>x&#10;&#1488;</span><span>&#1489;&#1490;&#1491;</span></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        const [whole, split, wholeAfter, splitAfter] = document.querySelectorAll("div");
+        function check(host, key) {
+            host.focus();
+            const right = key === "Right";
+            const edge = right ? host.firstChild : host.lastChild;
+            const text = edge.firstChild ?? edge;
+            selection.collapse(text, right ? 0 : text.length);
+            internals.sendKey(host, key);
+            const range = document.createRange();
+            range.setStart(host, 0);
+            range.setEnd(selection.focusNode, selection.focusOffset);
+            println(`${key} ${host.childElementCount ? "split" : "whole"}: ${range.toString().length}`);
+        }
+        check(whole, "Right");
+        check(split, "Right");
+        check(wholeAfter, "Left");
+        check(splitAfter, "Left");
+    });
+</script>

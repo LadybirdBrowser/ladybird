@@ -1,0 +1,8 @@
+separate 1 to 4 Left: 4 4
+separate 1 to 4 Right: 1 1
+separate 4 to 1 Left: 4 4
+separate 4 to 1 Right: 1 1
+single 1 to 4 Left: 1 1
+single 1 to 4 Right: 4 4
+single 4 to 1 Left: 1 1
+single 4 to 1 Right: 4 4

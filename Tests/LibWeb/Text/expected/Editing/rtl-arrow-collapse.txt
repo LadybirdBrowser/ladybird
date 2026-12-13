@@ -1,0 +1,14 @@
+textarea forward Left: 1 1
+textarea forward Right: 4 4
+textarea backward Left: 1 1
+textarea backward Right: 4 4
+textarea Shift+Left: 1 5
+textarea Hebrew Left: 5 5
+textarea Hebrew Right: 2 2
+input forward Left: 1 1
+input forward Right: 4 4
+input backward Left: 1 1
+input backward Right: 4 4
+input Shift+Left: 1 5
+input Hebrew Left: 5 5
+input Hebrew Right: 2 2

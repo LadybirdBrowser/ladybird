@@ -1,0 +1,12 @@
+rtl Shift+Right: 1 0 "a"
+rtl Shift+Right: 1 0 "a"
+rtl Shift+Left: 1 1 ""
+rtl Shift+Left: 1 2 "b"
+rtl Shift+Left: 1 3 "bc"
+ltr Shift+Right: 1 2 "b"
+ltr Shift+Right: 1 3 "bc"
+ltr Shift+Left: 1 2 "b"
+ltr Shift+Left: 1 1 ""
+ltr Shift+Left: 1 0 "a"
+mixed Shift+Left: 2 1
+mixed Shift+Right: 2 2

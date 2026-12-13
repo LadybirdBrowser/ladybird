@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable dir="ltr" style="white-space: pre">&#1488;&#1489;&#1490;&#1491;&#10;x</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.querySelector("div");
+        host.focus();
+        const selection = getSelection();
+        for (const split of [false, true]) {
+            if (split)
+                host.firstChild.splitText(4);
+            selection.collapse(host.firstChild, 0);
+            internals.sendKey(host, "Right");
+            const range = document.createRange();
+            range.setStart(host, 0);
+            range.setEnd(selection.focusNode, selection.focusOffset);
+            println(`${split ? "split" : "whole"}: ${range.toString().length}`);
+        }
+    });
+</script>

@@ -1,0 +1,17 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable>before<span contenteditable="false">x&#1488;&#1489;&#1490;y</span>after</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const editor = document.querySelector("div");
+        const text = editor.querySelector("span").firstChild;
+        const selection = getSelection();
+        editor.focus();
+        for (const key of ["Left", "Right"]) {
+            selection.collapse(text, 2);
+            internals.sendKey(editor, key);
+            println(`${key}: ${document.activeElement === editor} ${selection.focusNode === text} ${selection.focusOffset}`);
+        }
+    });
+</script>

@@ -430,6 +430,22 @@ impl ClusterGeometry {
         extents
     }
 
+    pub(crate) fn opposite_run_at(&self, offset: usize, rtl: bool) -> Option<std::ops::Range<usize>> {
+        let index = self.clusters.partition_point(|cluster| cluster.end() < offset);
+        let index = (index..self.clusters.len())
+            .take_while(|&i| self.clusters[i].start() <= offset)
+            .find(|&i| self.clusters[i].is_rtl != rtl)?;
+        let mut start = index;
+        let mut end = index;
+        while start > 0 && self.clusters[start - 1].is_rtl != rtl {
+            start -= 1;
+        }
+        while end + 1 < self.clusters.len() && self.clusters[end + 1].is_rtl != rtl {
+            end += 1;
+        }
+        Some(self.clusters[start].start()..self.clusters[end].end())
+    }
+
     /// The physical extent (left, right) of all pieces of the code units `start..end` of the first `length`, or where
     /// the caret at `start` is when they draw nothing.
     pub fn range_extent(&self, start: usize, end: usize, length: usize) -> (f32, f32) {

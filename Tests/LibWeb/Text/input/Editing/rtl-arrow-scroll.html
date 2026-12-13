@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable dir="rtl" style="white-space: pre; overflow: auto; width: 6ch; font: 20px monospace">abcdefghijklmnopqrstuvwxyz</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const host = document.querySelector("div");
+        host.focus();
+        for (const key of ["Right", "Left"]) {
+            getSelection().collapse(host.firstChild, 2);
+            host.scrollLeft = 0;
+            internals.sendKey(host, key);
+            println(`${key}: ${getSelection().focusOffset}, scrolled: ${host.scrollLeft < 0}`);
+        }
+    });
+</script>
