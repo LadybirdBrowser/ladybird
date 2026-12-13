@@ -46,24 +46,15 @@ pub struct FfiExtension {
     extension: Extension,
     base_url: String,
     background_page_url_path: Option<String>,
-    /// The path of the extension URL of the icon of the extension's toolbar button, see toolbar.rs.
     action_icon_url_path: Option<String>,
-    /// The path of the extension URL of the options page, if the manifest names a file of the extension as one.
     options_url_path: Option<String>,
-    /// The storage of the extension, if it may use storage.
     storage: Option<ExtensionStorage>,
-    /// The webRequest listeners of the extension's pages, if it may use webRequest.
     web_requests: Option<WebRequestListeners>,
-    /// The alarms of the extension, if it may use alarms.
     alarms: Option<ExtensionAlarms>,
-    /// The webNavigation listeners of the extension's pages, if it may use webNavigation.
     web_navigation: Option<WebNavigationListeners>,
-    /// What the extension may see of tabs and open in them.
     tabs: TabAccess,
     content_scripts: ContentScripts,
-    /// The content scripts that the extension registered, if it may use the scripting API.
     registered_content_scripts: Option<RegisteredContentScripts>,
-    /// What the extension's toolbar button shows, if it has one.
     action: Option<ActionState>,
     /// The lookups of dns.resolve() that wait for their answer.
     pending_dns_lookups: usize,
@@ -78,7 +69,7 @@ fn report(ctx: *mut c_void, on_string: OnString, string: &str) {
     report_bytes(ctx, on_string, string.as_bytes());
 }
 
-/// Makes a registry whose extensions keep their UUIDs in the file at the path, or in memory if the path is empty.
+/// An empty `uuids_path` keeps the UUIDs in memory.
 ///
 /// # Safety
 /// The arguments must lend their bytes for the call, and `ui_locale` must be UTF-8.
@@ -117,8 +108,7 @@ unsafe fn path_of(bytes: FfiBytes) -> std::path::PathBuf {
     return std::path::PathBuf::from(String::from_utf8_lossy(bytes).into_owned());
 }
 
-/// Loads the extension in the directory, which the caller owns from then on. Calls `on_error` and returns null if it
-/// cannot.
+/// The caller owns the extension. Returns null after a call of `on_error` if it cannot load.
 ///
 /// # Safety
 /// `registry` must be live, `directory` must lend its bytes for the call, and `on_error` must be safe to call with
@@ -143,8 +133,7 @@ pub unsafe extern "C" fn web_extensions_registry_load(
     })
 }
 
-/// Loads the extension in the directory as a new extension, with an ID of its own if its manifest declares none, as
-/// tests do that load an extension once for each copy of the test that runs. Otherwise as web_extensions_registry_load().
+/// As web_extensions_registry_load(), with an ID of its own if the manifest declares none.
 ///
 /// # Safety
 /// As for web_extensions_registry_load().
@@ -169,8 +158,7 @@ pub unsafe extern "C" fn web_extensions_registry_load_with_new_id_for_testing(
     })
 }
 
-/// Loads the extension with the ID, which was unloaded, again from where it last loaded. Returns null, after a call of
-/// `on_error` with why, if it could not load.
+/// As web_extensions_registry_load().
 ///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
@@ -194,8 +182,6 @@ pub unsafe extern "C" fn web_extensions_registry_load_again(
     })
 }
 
-/// The extension with the ID was unloaded, so another one with the ID may load.
-///
 /// # Safety
 /// `registry` must be live, and `id` must lend its bytes for the call.
 #[unsafe(no_mangle)]
@@ -207,8 +193,7 @@ pub unsafe extern "C" fn web_extensions_registry_did_unload(registry: &mut Exten
     });
 }
 
-/// The extension with the ID was told that it was installed or updated. Returns false if that could not be kept, so that
-/// it is told again as it next loads.
+/// Returns false if the delivery could not be noted, so that the extension is told again as it next loads.
 ///
 /// # Safety
 /// `registry` must be live, and `id` must lend its bytes for the call.
@@ -354,8 +339,6 @@ fn change_or_report(
     }
 }
 
-/// Calls `on_warning` with each warning about the list of installed extensions, once.
-///
 /// # Safety
 /// `registry` must be live, and `on_warning` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -371,9 +354,6 @@ pub unsafe extern "C" fn web_extensions_registry_take_installed_warnings(
     });
 }
 
-/// Deletes the installed extensions that the user removed, and calls `on_id` with the ID of each enabled one, which
-/// `web_extensions_registry_load_installed()` loads, and `on_warning` with each warning about what is skipped.
-///
 /// # Safety
 /// `registry` must be live, and the callbacks must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -400,8 +380,7 @@ pub unsafe extern "C" fn web_extensions_registry_prepare_installed_for_start(
     });
 }
 
-/// Loads the installed extension with the ID, which the caller owns from then on. Calls `on_error` and `on_detail`, as
-/// report_install_error() does, and returns null if it cannot.
+/// The caller owns the extension. Returns null after a call of report_install_error() if it cannot load.
 ///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and the callbacks must be safe to call with `ctx`.
@@ -449,9 +428,8 @@ fn prompt_json(request: u64, prompt: &InstallPrompt) -> String {
     .to_string()
 }
 
-/// Copies the package at the path, which the user picked, into the profile and checks it. Calls `on_prompt` with what
-/// to ask the user, as a JSON object with the request ID that `web_extensions_registry_answer_install()` takes, or
-/// `on_error` and `on_detail` with why the package cannot be installed, as report_install_error() does.
+/// Calls `on_prompt` with a JSON object, with the request ID that `web_extensions_registry_answer_install()` takes,
+/// or report_install_error().
 ///
 /// # Safety
 /// `registry` must be live, `path` must lend its bytes for the call, and the callbacks must be safe to call with
@@ -475,9 +453,7 @@ pub unsafe extern "C" fn web_extensions_registry_begin_install(
     });
 }
 
-/// Installs the extension of the request if the user accepted it, and calls `on_id` with its ID, or drops it. `now` is
-/// the time in milliseconds since the epoch. Calls `on_error` and `on_detail` as report_install_error() does if it
-/// cannot.
+/// `now` is the time in milliseconds since the epoch.
 ///
 /// # Safety
 /// `registry` must be live, and the callbacks must be safe to call with `ctx`.
@@ -505,8 +481,7 @@ pub unsafe extern "C" fn web_extensions_registry_answer_install(
     })
 }
 
-/// Calls `on_groups` with what the installed extension with the ID may do, in plain words, as a JSON array of groups
-/// with their headings and lines, or `on_error` with why that cannot be told.
+/// Calls `on_groups` with a JSON array of groups with their headings and lines.
 ///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and the callbacks must be safe to call with `ctx`.
@@ -528,7 +503,7 @@ pub unsafe extern "C" fn web_extensions_registry_installed_permissions(
     });
 }
 
-/// Calls `on_list` with the installed extensions, as a JSON array.
+/// Calls `on_list` with a JSON array.
 ///
 /// # Safety
 /// `registry` must be live, and `on_list` must be safe to call with `ctx`.
@@ -562,8 +537,6 @@ pub unsafe extern "C" fn web_extensions_registry_installed(
     });
 }
 
-/// Enables or disables the installed extension with the ID.
-///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -581,8 +554,6 @@ pub unsafe extern "C" fn web_extensions_registry_set_installed_enabled(
     })
 }
 
-/// Removes the installed extension with the ID, with its package, its storage and its UUID.
-///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -599,9 +570,6 @@ pub unsafe extern "C" fn web_extensions_registry_remove_installed(
     })
 }
 
-/// Forgets the UUID of the extension with the ID and the directory that the ID is bound to, which the user asked for.
-/// Calls `on_error` and returns false if it cannot.
-///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -624,8 +592,6 @@ pub unsafe extern "C" fn web_extensions_registry_forget(
     })
 }
 
-/// Whether the toolbar button of the extension with the ID shows in the toolbar.
-///
 /// # Safety
 /// `registry` must be live, and `id` must lend its bytes for the call.
 #[unsafe(no_mangle)]
@@ -640,9 +606,6 @@ pub unsafe extern "C" fn web_extensions_registry_is_pinned_to_toolbar(
     })
 }
 
-/// Puts the toolbar button of the extension with the ID in the toolbar, or takes it off. Calls `on_error` and returns
-/// false if it cannot.
-///
 /// # Safety
 /// `registry` must be live, `id` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -666,9 +629,6 @@ pub unsafe extern "C" fn web_extensions_registry_set_pinned_to_toolbar(
     })
 }
 
-/// Gives the extension with the ID the UUID for as long as the registry lives, for tests that name its URLs. Calls
-/// `on_error` and returns false if it cannot.
-///
 /// # Safety
 /// `registry` must be live, `id` and `uuid` must lend their bytes for the call, and `on_error` must be safe to call
 /// with `ctx`.
@@ -756,8 +716,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
     })
 }
 
-/// Calls `on_path` with the path of the extension URL of the extension's popup, with its query and fragment, if the
-/// extension has one that names a file of the extension, or else `on_error` with why it has none. See popup.rs.
+/// The path has its query and fragment. See popup.rs.
 ///
 /// # Safety
 /// `extension` must be live, and the callbacks must be safe to call with `ctx`.
@@ -780,8 +739,6 @@ pub unsafe extern "C" fn web_extensions_extension_popup_url_path(
     })
 }
 
-/// Calls `on_warning` with each warning about the extension's manifest, such as for a permission that is dropped.
-///
 /// # Safety
 /// `extension` must be live, and `on_warning` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -827,9 +784,8 @@ pub struct FfiResourceRequester {
     pub extension_id: FfiBytes,
 }
 
-/// Finds the file that the path of an extension URL names, if the access allows it for the requester, and calls
-/// `on_located` with a reader of the file, which the callee owns from then on, or with the contents of a resource that the browser makes
-/// and a null reader. Returns false, as for a file that does not exist, if there is none.
+/// Calls `on_located` with a reader of the file, which the callee owns, or with the contents of a resource that the
+/// browser makes and a null reader. Returns false if there is no file that the access allows.
 ///
 /// # Safety
 /// `extension` must be live, `url_path` and the strings of `requester` must lend their bytes for the call, and
@@ -884,8 +840,7 @@ pub unsafe extern "C" fn web_extensions_extension_locate_resource(
     })
 }
 
-/// Reads the file of a reader that web_extensions_extension_locate_resource() gave, if it is at most `max_length` bytes
-/// long, and calls `on_contents` with it. Returns false if not. Any thread may call this.
+/// Returns false if the file is longer than `max_length`. Any thread may call this.
 ///
 /// # Safety
 /// `file_reader` must be live, and `on_contents` must be safe to call with `ctx`.
@@ -915,9 +870,6 @@ pub unsafe extern "C" fn web_extensions_file_reader_destroy(file_reader: *mut Ff
     });
 }
 
-/// Calls `on_bootstrap` with what the pages of the extension need from their start, see api::bootstrap(), given the
-/// name and the version of the browser.
-///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_bootstrap` must be safe to call
 /// with `ctx`.
@@ -944,9 +896,6 @@ pub unsafe extern "C" fn web_extensions_extension_api_bootstrap(
     });
 }
 
-/// Checks a request of an extension page before the Hub reads its arguments, see api::check_request(), and calls
-/// `on_error` with the message of its error if it fails.
-///
 /// # Safety
 /// The strings must lend their bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -970,7 +919,7 @@ pub unsafe extern "C" fn web_extensions_check_api_request(
     })
 }
 
-/// The milliseconds until the next alarm of the extension is due, 0 if one is due now, or -1 if it has no alarm.
+/// 0 if an alarm is due now, or -1 if the extension has no alarm.
 ///
 /// # Safety
 /// `extension` must be live.
@@ -985,9 +934,6 @@ pub unsafe extern "C" fn web_extensions_extension_milliseconds_until_next_alarm(
     })
 }
 
-/// Calls `on_alarm` with the JSON of the arguments of alarms.onAlarm for each alarm of the extension that is due, see
-/// ExtensionAlarms::take_due().
-///
 /// # Safety
 /// `extension` must be live, and `on_alarm` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1020,8 +966,6 @@ pub enum FfiAnswerKind {
     ResolveHost,
 }
 
-/// Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
-///
 /// # Safety
 /// `extension` must be live and `area` must lend its bytes for the call.
 #[unsafe(no_mangle)]
@@ -1119,9 +1063,6 @@ pub unsafe extern "C" fn web_extensions_extension_handle_api_request(
     });
 }
 
-/// Ends a lookup of dns.resolve() with the arguments, as JSON, and calls `on_answer` with the JSON of the record of the
-/// addresses that were found, one on each line, or with the error, see dns::record().
-///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_answer` must be safe to call with
 /// `ctx`.
@@ -1161,9 +1102,8 @@ pub struct FfiNavigation {
     pub source_frame_id: u64,
 }
 
-/// Calls `on_recipient` for each document of the extension whose webNavigation listeners see the event of the
-/// navigation, with the JSON of the event's arguments. The documents, as pairs of the parts of their IDs, are those of
-/// the extension that are active, and the listeners of any other are forgotten.
+/// `documents` are the active documents of the extension, as pairs of the parts of their IDs; the listeners of any
+/// other are forgotten.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `documents` must point to
@@ -1238,10 +1178,6 @@ pub struct FfiFrame {
     pub error_occurred: bool,
 }
 
-/// Runs webNavigation.getFrame() or webNavigation.getAllFrames() for the extension, with the arguments, on the frames
-/// of all tabs, see web_navigation::handle_frames_request(). Calls `on_answer` with whether the call fails, and its
-/// result as JSON or its error.
-///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `frames` must point to `frame_count`
 /// frames that lend their bytes for the call, and `on_answer` must be safe to call with `ctx`.
@@ -1341,8 +1277,6 @@ unsafe fn headers_of(headers: *const FfiHeader, count: usize) -> Vec<web_request
         .collect()
 }
 
-/// Whether a page of the extension has a listener of the webRequest event.
-///
 /// # Safety
 /// `extension` must be live, and `event` must lend its bytes for the call.
 #[unsafe(no_mangle)]
@@ -1360,9 +1294,7 @@ pub unsafe extern "C" fn web_extensions_extension_has_web_request_listeners(
     })
 }
 
-/// Forgets the webRequest listeners and the content scripts that contentScripts.register() registered of each document of
-/// the extension that is not one of the documents, as pairs of the parts of their IDs, which are those of the extension
-/// that are active.
+/// `documents` are pairs of the parts of the IDs of the active documents.
 ///
 /// # Safety
 /// `extension` must be live, and `documents` must point to `document_count` pairs.
@@ -1390,9 +1322,6 @@ pub unsafe extern "C" fn web_extensions_extension_retain_documents(
     });
 }
 
-/// Whether the extension keeps state of its documents that goes away with them, see
-/// web_extensions_extension_retain_documents().
-///
 /// # Safety
 /// `extension` must be live.
 #[unsafe(no_mangle)]
@@ -1409,9 +1338,6 @@ pub unsafe extern "C" fn web_extensions_extension_keeps_state_of_documents(exten
     })
 }
 
-/// Calls `on_pattern` with each match pattern of the URLs whose requests a webRequest listener of the extension may see,
-/// or of more URLs.
-///
 /// # Safety
 /// `extension` must be live, and `on_pattern` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1430,9 +1356,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_url_patterns(
     });
 }
 
-/// Calls `on_recipient` for each document of the extension whose listeners the event of the request goes to, with
-/// whether those listeners block it and the JSON of the event's arguments. The documents, as pairs of the parts of
-/// their IDs, are those of the extension that are active, and the listeners of any other are forgotten.
+/// As web_extensions_extension_web_navigation_recipients().
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `documents` must point to
@@ -1506,10 +1430,8 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
     });
 }
 
-/// Reads the answer of a blocking listener of the extension to the event of the request with the URL, see
-/// web_request::parse_blocking_response(). Calls `on_response` with whether it cancels the request, the URL it
-/// redirects the request to, if any, and whether it replaces the headers, which `on_header` gets first, one by one.
-/// A listener redirects to its own extension only, to a web-accessible file.
+/// Calls `on_header` with each header that replaces those of the request, and then `on_response`. See
+/// web_request::parse_blocking_response().
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and the callbacks must be safe to call
@@ -1559,9 +1481,6 @@ pub unsafe extern "C" fn web_extensions_extension_parse_blocking_response(
     });
 }
 
-/// Calls `on_error` with why the bytes are not JSON that a page may answer a message with, if they are not, see
-/// api::response_error().
-///
 /// # Safety
 /// `json` must lend its bytes for the call, and `on_error` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1843,14 +1762,12 @@ fn report_placement_events(ctx: *mut c_void, on_event: OnPlacementEvent, events:
     }
 }
 
-/// The window model of the Hub, which lives as long as the Hub does.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_create() -> *mut WindowModel {
     abort_on_panic(|| Box::into_raw(Box::new(WindowModel::new())))
 }
 
-/// Takes the UI's report of a window, see WindowModel::report(), calls `on_event` with each event that it makes, and
-/// tells whether the model took the report.
+/// Returns whether the model took the report.
 ///
 /// # Safety
 /// The report must lend its views for the call, and `on_event` must be safe to call with `ctx`.
@@ -1897,8 +1814,6 @@ pub unsafe extern "C" fn web_extensions_window_model_report(
     })
 }
 
-/// A view that extensions see as a tab opened, see WindowModel::tab_opened().
-///
 /// # Safety
 /// `on_event` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1913,8 +1828,6 @@ pub unsafe extern "C" fn web_extensions_window_model_tab_opened(
     abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_opened(tab_id, has_ui, now)));
 }
 
-/// The view of a tab closed, see WindowModel::tab_closed().
-///
 /// # Safety
 /// `on_event` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1929,8 +1842,6 @@ pub unsafe extern "C" fn web_extensions_window_model_tab_closed(
     abort_on_panic(|| report_placement_events(ctx, on_event, &model.tab_closed(tab_id, has_ui, now)));
 }
 
-/// Time passed, see WindowModel::tick().
-///
 /// # Safety
 /// `on_event` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -1944,13 +1855,12 @@ pub unsafe extern "C" fn web_extensions_window_model_tick(
     abort_on_panic(|| report_placement_events(ctx, on_event, &model.tick(has_ui, now)));
 }
 
-/// The time at which the model needs a tick, or 0 if it needs none, see WindowModel::next_deadline().
+/// 0 if the model needs no tick.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_next_deadline(model: &WindowModel) -> u64 {
     abort_on_panic(|| model.next_deadline().unwrap_or(0))
 }
 
-/// Whether the tab is in a window, with where it is in `placement`.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_placement(
     model: &WindowModel,
@@ -1970,13 +1880,13 @@ pub extern "C" fn web_extensions_window_model_placement(
     })
 }
 
-/// The ID of the window that extensions see that the UI names with the key, or 0.
+/// 0 if there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_window_with_key(model: &WindowModel, key: u64) -> u64 {
     abort_on_panic(|| model.window_with_key(key).map_or(0, |window| window.id))
 }
 
-/// The window that has the focus, or 0.
+/// 0 if there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel) -> u64 {
     abort_on_panic(|| {
@@ -1988,7 +1898,7 @@ pub extern "C" fn web_extensions_window_model_focused_window(model: &WindowModel
     })
 }
 
-/// The window that had the focus last, of the windows that extensions see, or 0.
+/// 0 if there is none.
 #[unsafe(no_mangle)]
 pub extern "C" fn web_extensions_window_model_last_focused_window(model: &WindowModel) -> u64 {
     abort_on_panic(|| windows::last_focused_window_id(model.windows()).unwrap_or(0))
@@ -2115,9 +2025,6 @@ unsafe fn strings_of(ffi_tabs: &[FfiTab]) -> Vec<TabStrings> {
     ffi_tabs.iter().map(|tab| unsafe { tab.strings() }).collect()
 }
 
-/// Calls `on_event` with the name and the JSON of the arguments of each event that tells the extension of the change,
-/// given the tabs in the order of their windows and places, see TabAccess::placement_event_arguments().
-///
 /// # Safety
 /// `extension` must be live, `tabs` must point to `tab_count` tabs that lend their bytes for the call, and `on_event`
 /// must be safe to call with `ctx`.
@@ -2154,10 +2061,7 @@ pub unsafe extern "C" fn web_extensions_extension_placement_event(
     });
 }
 
-/// Runs a request of the tabs API, or of the windows API under its qualified name, of a page of the extension, see
-/// tabs::TabAccess::handle(), given the tabs in the order of their windows and places, the windows of the model, the ID
-/// of the page's tab, or 0, and for a page in no tab, the window that it acts from, or 0, and calls `on_action` with what
-/// to do.
+/// `sender_tab_id` and `sender_window_id` are 0 for none. See tabs::TabAccess::handle().
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `tabs` must point to `tab_count` tabs that
@@ -2462,8 +2366,6 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
     });
 }
 
-/// Calls `on_json` with the tab as the extension sees it, see tabs::TabAccess::tab_json().
-///
 /// # Safety
 /// `extension` must be live, the tab must lend its bytes for the call, and `on_json` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -2480,9 +2382,6 @@ pub unsafe extern "C" fn web_extensions_extension_tab_json(
     });
 }
 
-/// Calls `on_arguments` with the JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension
-/// sees any of them, see tabs::TabAccess::updated_event_arguments().
-///
 /// # Safety
 /// `extension` must be live, the tab must lend its bytes for the call, and `on_arguments` must be safe to call with
 /// `ctx`.
@@ -2518,9 +2417,7 @@ pub unsafe extern "C" fn web_extensions_extension_tab_updated_event(
     });
 }
 
-/// Calls `on_file` with each file of the content scripts of the extension that goes into the document with the URL, with
-/// when it goes in, whether it runs in the world of the page, its path, and its contents, see
-/// content_scripts::ContentScripts::for_each_file_of_document(). An empty `principal_url` is none.
+/// An empty `principal_url` is none.
 ///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, and `on_file` must be safe to call with
@@ -2572,8 +2469,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_of_document(
     });
 }
 
-/// Whether any content script of the manifest of the extension goes into the document with the URL, see
-/// content_scripts::ContentScripts::run_in_document(). An empty `principal_url` is none.
+/// An empty `principal_url` is none.
 ///
 /// # Safety
 /// `extension` must be live, and the strings must lend their bytes for the call.
@@ -2594,8 +2490,7 @@ pub unsafe extern "C" fn web_extensions_extension_content_scripts_run_in_documen
     })
 }
 
-/// Whether the extension may put scripts and style sheets into the document with the URL, see
-/// tabs::TabAccess::may_inject_into(). An empty `principal_url` is none.
+/// An empty `principal_url` is none.
 ///
 /// # Safety
 /// `extension` must be live, and the strings must lend their bytes for the call.
@@ -2637,9 +2532,6 @@ pub struct FfiActionState {
     pub icon_rgba: FfiBytes,
 }
 
-/// Runs a request of the action API of a page of the extension, and calls `on_answer` with its result or its error,
-/// and with whether what the button shows may have changed. `tab_ids` are the tabs that the extension sees.
-///
 /// # Safety
 /// `extension` must be live, the strings must lend their bytes for the call, `tab_ids` must point to `tab_count` IDs,
 /// and `on_answer` must be safe to call with `ctx`.
@@ -2689,8 +2581,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_action_request(
     });
 }
 
-/// Calls `on_state` with what the toolbar button of the extension shows for the tab, or for a tab without values of its
-/// own if `has_tab` is false, if the extension has a toolbar button.
+/// Without `has_tab`, the state for a tab without values of its own.
 ///
 /// # Safety
 /// `extension` must be live, and `on_state` must be safe to call with `ctx`.
@@ -2730,8 +2621,6 @@ pub unsafe extern "C" fn web_extensions_extension_action_state(
     });
 }
 
-/// Calls `on_namespace` with the name of the API of the extension's toolbar button, if it has one.
-///
 /// # Safety
 /// `extension` must be live, and `on_namespace` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -2747,8 +2636,6 @@ pub unsafe extern "C" fn web_extensions_extension_action_namespace(
     });
 }
 
-/// Calls `on_tab` with the ID of each tab for which the toolbar button of the extension has values of its own.
-///
 /// # Safety
 /// `extension` must be live, and `on_tab` must be safe to call with `ctx`.
 #[unsafe(no_mangle)]
@@ -2768,8 +2655,6 @@ pub unsafe extern "C" fn web_extensions_extension_action_tabs(
     });
 }
 
-/// Forgets the values of the toolbar button of the extension for the tab, and returns whether it had any.
-///
 /// # Safety
 /// `extension` must be live.
 #[unsafe(no_mangle)]

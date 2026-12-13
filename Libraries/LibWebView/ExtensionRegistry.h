@@ -25,8 +25,6 @@ struct ExtensionRegistry;
 
 namespace WebView {
 
-// What the user is asked before an extension is installed from a file. The text comes from the package, made fit to
-// show in the browser's UI.
 // A group of what an extension may do, with its heading, in plain words that the UI shows as plain text.
 struct ExtensionPermissionGroup {
     String heading;
@@ -133,7 +131,7 @@ public:
     // files applies.
     ErrorOr<NonnullRefPtr<Extension>, String> load_again(StringView id);
 
-    // The extensions that the user installed from files. See installed.rs.
+    // The warnings about the list of installed extensions, given once. See installed.rs.
     Vector<String> take_installed_warnings();
     // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes
     // those that the user removed, and the packages of installs that were never answered.

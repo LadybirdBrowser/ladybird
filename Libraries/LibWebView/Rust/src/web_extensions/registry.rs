@@ -33,50 +33,37 @@ pub const GENERATED_BACKGROUND_PAGE_PATH: &str = "/_generated_background_page.ht
 /// Why an extension could not be loaded.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum LoadError {
-    /// There is neither a directory nor a regular file at the path.
     NotFound(String),
-    /// The file is not a packed extension that the browser reads.
     InvalidArchive(ArchiveError),
-    /// The extension has no manifest.json that can be read.
     NoManifest,
-    /// A file of a packed extension has corrupt data.
     CorruptFile(String),
     InvalidManifest(ManifestError),
-    /// A file of _locales is missing or not valid.
     InvalidLocale {
         path: String,
         message: String,
     },
-    /// A file that the manifest names is missing, or outside of the extension's directory.
     MissingFile {
         key: String,
         path: String,
     },
-    /// A file that the manifest names is larger than the browser reads.
     FileTooLarge {
         key: String,
         path: String,
     },
-    /// The files of the content scripts are larger together than the browser keeps for an extension.
     ContentScriptsTooLarge {
         key: String,
         path: String,
     },
-    /// An extension with the same ID is loaded.
     AlreadyLoaded(String),
-    /// The UUID of the extension could not be kept.
     Uuid(String),
-    /// The package of an installed extension declares another ID than the one it was installed with.
     IdNotInstalled {
         installed_id: String,
         id: String,
     },
-    /// The extension that loads again declares another ID than the one it was loaded with.
     IdChanged {
         previous_id: String,
         id: String,
     },
-    /// The ID belongs to the extension that was first loaded from another directory.
     IdOfAnotherDirectory {
         id: String,
         bound_directory: String,
@@ -151,23 +138,14 @@ impl LoadError {
 /// Why an extension could not be installed, or an installed one could not load.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum InstallError {
-    /// Another browser owns the profile, which only that one installs to.
     NotOwner,
-    /// The user picked a directory, not a packed extension.
     NotAFile,
-    /// The file could not be read.
     Unreadable(String),
-    /// The file is larger than the browser reads.
     TooLarge,
-    /// The package or the installed extension does not load.
     Load(LoadError),
-    /// The extension asks for more than the prompt can show.
     TooMuchToShow(String),
-    /// No enabled extension with the ID is installed.
     NotInstalled(String),
-    /// The profile could not be read or written.
     Profile(String),
-    /// What the prompt was made for changed before the user answered it, as by another prompt.
     Changed(String),
 }
 
@@ -665,7 +643,6 @@ impl Extension {
         })
     }
 
-    /// The name of the extension, in the user's locale.
     pub fn name(&self) -> &str {
         &self.manifest.name
     }
@@ -784,7 +761,6 @@ fn html_escape_attribute(text: &str) -> String {
 pub struct ExtensionRegistry {
     // NB: If the file of UUIDs cannot be read, no extension loads, so that nothing is written over what it holds.
     uuids: Result<ExtensionUuids, String>,
-    /// The versions of the loaded extensions, by ID.
     loaded_versions: HashMap<String, String>,
     /// The installed extensions that are loaded from their package in the profile, as opposed to an extension that is
     /// developed with the same ID, by ID, with the update time of the package that runs.

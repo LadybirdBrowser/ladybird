@@ -44,9 +44,8 @@ enum class ExtensionResourceAccess : u8 {
     WebAccessibleOnly,
 };
 
-// Who asks for a file of an extension that is not its own, as the Hub knows them: the URL of the document or worker
-// that asks, with whether its origin is opaque, if the Hub knows which one asks. A file that web_accessible_resources of
-// Manifest V3 names is only for the pages that its entry names.
+// Who asks for a file of an extension that is not its own. A file that web_accessible_resources of Manifest V3 names is
+// only for the pages that its entry names.
 struct ExtensionResourceRequester {
     // The origin of the document or worker that asks, if the Hub knows which one does.
     Optional<URL::Origin> origin;
@@ -60,25 +59,18 @@ struct ExtensionResource {
 
 // What the Hub does for a request of an extension page.
 struct ExtensionAPIAnswer {
+    // See api::Answer in LibWebView/Rust/src/web_extensions/api.rs.
     enum class Kind : u8 {
-        // The call resolves with the JSON.
         Result,
-        // The call rejects with the message.
         Error,
-        // The message, as JSON, goes to the other pages of the extension, whose answer the call resolves with.
         SendMessage,
-        // The call resolves with nothing. If the value is not empty, items of the extension's storage changed, and
-        // storage.onChanged fires in its pages with the value as the JSON of its arguments.
+        // The call resolves with nothing. A value that is not empty is the JSON of the arguments of storage.onChanged.
         StorageChanged,
-        // runtime.connect(): opens a port with the name in the value, as JSON, to the other pages of the extension.
         Connect,
-        // Sends the message in the value, as JSON, to the other end of the port with the ID.
         PostPortMessage,
-        // Closes the port with the ID.
         DisconnectPort,
-        // runtime.reload()
         Reload,
-        // dns.resolve(): the browser looks up the hostname in the value, and the call resolves with dns_record().
+        // The browser looks up the hostname in the value, and the call resolves with dns_record().
         ResolveHost,
     };
     Kind kind;
@@ -207,36 +199,24 @@ struct ExtensionTabChanges {
 
 // What the Hub does for a request of the tabs API.
 struct ExtensionTabsAction {
+    // See tabs::Action in LibWebView/Rust/src/web_extensions/tabs.rs.
     enum class Kind : u8 {
-        // The call resolves with the JSON.
         Result,
-        // The call rejects with the message.
         Error,
-        // Opens a tab with the URL, or a blank one, and resolves with it.
         Create,
-        // Loads the URL in the tab, or makes it active, and resolves with it.
         Update,
-        // Closes the tabs.
         Remove,
         Reload,
         GoBack,
         GoForward,
-        // Sets the zoom factor of the tab, or its default one for 0.
         SetZoom,
-        // Sends the message in the string, as JSON, to the content scripts of the extension in the tab, or in its frame
-        // with the ID, and resolves with the first answer.
         SendMessage,
-        // Opens a port with the name in the string, as JSON, to the content scripts of the extension in the tab, or in
-        // its frame with the ID, and resolves with the ID of the port.
         Connect,
-        // Put the scripts or the style sheets into the frames of the tab, or take the style sheets out of them, and
-        // resolve: with the result of the scripts in each frame for ExecuteScript.
         ExecuteScript,
         InsertCSS,
         RemoveCSS,
-        // Requests that the UI of the windows does, see WindowRequest in ExtensionTabs.h, and that resolve with what the
-        // Hub knows once the UI answered: the tabs that moved, the window of the tab that it shows, the new window with
-        // its tabs, the window that changed, or nothing for a window that closed.
+        // Requests that the UI does, see WindowRequest in ExtensionTabs.h. They resolve with what the Hub knows once the
+        // UI answered.
         MoveTabs,
         ActivateTab,
         OpenWindow,
@@ -299,37 +279,29 @@ struct ExtensionTabsAction {
 // A WebExtension, loaded from an unpacked directory. The Hub owns it, and only the Hub decides what it may do.
 class WEBVIEW_API Extension final : public RefCounted<Extension> {
 public:
-    // Takes the extension over.
     static NonnullRefPtr<Extension> create(Badge<ExtensionRegistry>, FFI::FfiExtension*);
     ~Extension();
 
-    // The ID of the manifest's browser_specific_settings, or one made from the path of the directory.
     String const& id() const { return m_id; }
     // The host of the extension's URLs, which the extension has in this profile.
     String const& uuid() const { return m_uuid; }
-    // The URL that the URLs of the extension's files are relative to, as <scheme>://<UUID>/, where the scheme is that
-    // of the extension's flavor.
+    // <scheme>://<UUID>/, with the scheme of the extension's flavor.
     URL::URL const& base_url() const { return m_base_url; }
     String const& name() const { return m_name; }
     String const& version() const { return m_version; }
 
-    // The Content Security Policy of the extension's pages: the manifest's, or the default one.
+    // The manifest's, or the default one.
     String const& content_security_policy() const { return m_content_security_policy; }
 
-    // The URL of the background page, if the extension has one.
     Optional<URL::URL> const& background_page_url() const { return m_background_page_url; }
-    // The page that runs the background scripts, while the extension is loaded.
     ExtensionBackgroundPage* background_page() { return m_background_page.ptr(); }
     void set_background_page(OwnPtr<ExtensionBackgroundPage>);
 
-    // Whether the extension has a button in the toolbar, as browser_action in its manifest asks for.
     bool has_browser_action() const { return m_has_browser_action; }
-    // The path of the extension URL of the icon of the extension's toolbar button, if it has one.
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
     // one of its own, if the extension or the manifest names a file of the extension for it, or why it has none.
     ErrorOr<URL::URL, String> popup_url(Optional<u64> tab_id = {}) const;
-    // The URL of the extension's options page, if it has one.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/manifest.json/options_ui
     Optional<URL::URL> options_url() const;
 
@@ -340,12 +312,10 @@ public:
     Optional<String> action_namespace() const;
     // What the extension's toolbar button shows for the tab, or for any tab without values of its own.
     Optional<ExtensionActionState> action_state(Optional<u64> tab_id) const;
-    // The tabs for which the extension's toolbar button has values of its own.
     Vector<u64> action_tabs() const;
     // Forgets what the extension set its toolbar button to show for the tab. Returns whether it set anything.
     bool clear_action_tab(u64 tab_id);
 
-    // The longest file of an extension that the browser reads.
     static constexpr size_t maximum_resource_size = 64 * MiB;
 
     // Reads the file that the path of an extension URL names, if the access allows it for the requester, off the main
@@ -358,14 +328,13 @@ public:
     // whether the load may get the file at all.
     bool narrow_access_after_redirect(StringView url_path, URL::URL const& url_that_redirected, ExtensionResourceAccess&, ExtensionResourceRequester&) const;
 
-    // What the pages of the extension need from their start, as JSON, from which their renderer builds their API.
+    // The JSON from which the renderer builds the API of the extension's pages.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
     // Who sent a request, which the Hub knows from the process that it came from.
     enum class APIRequester : u8 {
         ExtensionPage,
-        // A content script, which runs in the process of a web page.
         ContentScript,
     };
     // Runs the function of the namespace that a document of the extension called, with its arguments as a JSON array.
@@ -373,14 +342,13 @@ public:
     // Ends the lookup of a call of dns.resolve() with the arguments, and gives its result for the addresses that were
     // found, or its error. Each ResolveHost answer is followed by one call of this.
     ExtensionAPIAnswer dns_record(StringView arguments_json, ReadonlySpan<ByteString> addresses) const;
-    // Whether the content scripts of the extension may use the storage area, such as "local", and hear of its changes.
+    // Whether content scripts may use the storage area, such as "local", and hear of its changes.
     bool storage_area_is_open_to_content_scripts(StringView area_name) const;
 
     // Arms the timer for the next alarm of the extension, if it has one. When alarms are due, alarms.onAlarm fires in
     // the documents of the extension.
     void schedule_alarms();
 
-    // Whether the extension has the webRequest permission.
     bool uses_web_requests() const { return m_uses_web_requests; }
     // Whether a page of the extension has a listener of the webRequest event.
     bool has_web_request_listeners(StringView event_name) const;
@@ -399,7 +367,6 @@ public:
     // What the JSON answer of a blocking webRequest listener of the extension to the event of the request with the URL
     // asks for.
     ExtensionBlockingResponse parse_blocking_response(StringView json, StringView event_name, URL::URL const& request_url) const;
-    // Whether the extension has the webNavigation permission.
     bool uses_web_navigation() const { return m_uses_web_navigation; }
     // Whether the profile had no UUID for the extension before it loaded, so that runtime.onInstalled fires.
     bool is_new_to_profile() const { return m_is_new_to_profile; }
@@ -416,7 +383,6 @@ public:
     // extension called, with its arguments as a JSON array, given the tabs in the order of their windows and places,
     // the windows, and the tab of the document, if it is in one.
     ExtensionTabsAction handle_tabs_request(StringView function_name, StringView arguments_json, ReadonlySpan<ExtensionTab>, FFI::WindowModel const& windows, Optional<u64> sender_tab_id, Optional<u64> sender_window_id = {}) const;
-    // The JSON of the tab, as the extension sees it.
     String tab_json(ExtensionTab const&) const;
     // The JSON of the arguments of tabs.onUpdated for the changes of the tab, if the extension sees any of them.
     Optional<String> tab_updated_event_arguments(ExtensionTab const&, ExtensionTabChanges) const;
@@ -430,7 +396,6 @@ public:
     // Tells this load of the extension apart from its other loads, as each load has a greater serial than those before.
     // An extension that loads again keeps its UUID, but not what was given to it before.
     u64 load_serial() const { return m_load_serial; }
-    // The serial of the last extension that loaded.
     static u64 last_load_serial();
     // Whether any content script of the manifest of the extension goes into the document with the URL.
     bool content_scripts_run_in_document(URL::URL const&, Optional<URL::URL> const& principal_url, bool is_top_level) const;
