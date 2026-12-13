@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<style>
+    body { margin: 0 }
+    div { width: 100px; height: 100px }
+</style>
+<div draggable="true" id="source">Drag me</div>
+<div id="target">Drop here</div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const source = document.getElementById("source");
+        const target = document.getElementById("target");
+        source.ondragstart = event => {
+            const data = event.dataTransfer;
+            const setImage = data.setDragImage.bind(data);
+            for (const args of [[null, 0, 0], [source, 0], [source, 0, Symbol()]]) {
+                try {
+                    setImage(...args);
+                    println("accepted invalid arguments");
+                } catch (error) {
+                    println(error.name);
+                }
+            }
+            setImage(source, -1, 2.5);
+            data.setData("text/plain", "message");
+        };
+        target.ondragover = event => event.preventDefault();
+        target.ondrop = event => {
+            event.preventDefault();
+            println("drop: " + event.dataTransfer.getData("text/plain"));
+        };
+        internals.mouseDown(50, 50);
+        internals.mouseMove(50, 75);
+        internals.mouseMove(50, 150);
+        internals.mouseUp(50, 150);
+    });
+</script>
