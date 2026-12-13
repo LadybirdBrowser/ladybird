@@ -51,7 +51,6 @@ use crate::bindings::world::BrandedCallContext;
 
 unsafe extern "C" {
     fn web_css_rule_create_declarations(rule: *mut c_void) -> *mut c_void;
-    fn web_css_declarations_serialized(declarations: *mut c_void) -> usize;
     fn web_css_declaration_owner(declaration: *mut c_void) -> *mut c_void;
     fn web_css_style_sheet_native_rules(sheet: *mut c_void) -> *const c_void;
     fn web_css_selector_list_text(selectors: *const c_void, sheet: *mut c_void) -> usize;
@@ -183,12 +182,8 @@ impl CSSRule {
     }
 
     /// The text of the declarations of the rule, which is what the CSSStyleDeclaration of the rule serializes to.
-    pub(crate) fn serialized_declarations(&self, vm: &Vm) -> Utf16String {
-        let declarations = self.declarations(vm);
-        // SAFETY: The cell is that of a live CSSStyleDeclaration.
-        let text = unsafe { web_css_declarations_serialized(declarations.as_ptr()) };
-        // SAFETY: LibWeb hands over the string.
-        unsafe { Utf16String::from_raw_owned(text) }
+    pub(crate) fn serialized_declarations(&self) -> Utf16String {
+        self.native_rule().serialized_declarations()
     }
 
     /// The object of an interface implemented in Rust that owns the CSSStyleDeclaration of the rule, which the `style`

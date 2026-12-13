@@ -51,7 +51,6 @@ public:
     OrderedHashMap<Utf16FlyString, StyleProperty> const& custom_properties() const { return m_declarations.custom_properties(); }
     RustDeclarationBlock const& declaration_block() const { return m_declarations; }
     u64 identity() const { return m_declarations.identity(); }
-    u64 revision() const { return m_declarations.revision(); }
 
     virtual Utf16FlyString owner_highlight_name() const override { return m_owner_highlight_name; }
 
@@ -70,7 +69,7 @@ public:
     bool has_valid_cached_transient_pseudo_style(DOM::AbstractElement) const;
 
 protected:
-    CSSStyleProperties(Computed, Readonly, RustDeclarationBlock, Optional<DOM::AbstractElement>);
+    CSSStyleProperties(Computed, RustDeclarationBlock, Optional<DOM::AbstractElement>);
 
     virtual void create_owner() override;
 

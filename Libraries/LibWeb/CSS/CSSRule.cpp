@@ -60,7 +60,6 @@ void web_css_rule_descriptors_changed(void* cell, bool src_changed, bool affects
     }
 }
 
-FlatPtr web_css_declarations_serialized(void* declarations);
 NativeRuleList const* web_css_style_sheet_native_rules(void* sheet);
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
 void* web_css_style_sheet_import_rule(void* sheet, u64 identity);
@@ -142,11 +141,6 @@ void* web_css_rule_create_declarations(void* cell)
     }();
     declarations->set_parent_rule(rule);
     return static_cast<GC::Cell*>(declarations.ptr());
-}
-
-FlatPtr web_css_declarations_serialized(void* declarations)
-{
-    return static_cast<CSSStyleDeclaration*>(static_cast<GC::Cell*>(declarations))->serialized().into_raw();
 }
 
 NativeRuleList const* web_css_style_sheet_native_rules(void* sheet)

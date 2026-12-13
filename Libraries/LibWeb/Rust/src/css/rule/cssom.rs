@@ -292,6 +292,11 @@ impl NativeRule {
         self.set_selector_text(text.as_units().into(), sheet_rules)
     }
 
+    pub fn serialized_declarations(&self) -> Utf16String {
+        self.declaration_block()
+            .map_or_else(Utf16String::default, crate::NativeDeclarationBlock::cssom_serialized)
+    }
+
     /// Whether the rule has an empty block of declarations or descriptors.
     pub fn has_no_declarations(&self) -> bool {
         match &self.payload {

@@ -71,11 +71,11 @@ impl CSSKeyframeRule {
         Ok(self.rule.declarations_object(cx))
     }
 
-    pub(crate) fn serialized(&self, vm: &Vm) -> Utf16String {
+    pub(crate) fn serialized(&self, _: &Vm) -> Utf16String {
         let mut text = RuleText::default();
         text.push(&self.serialized_key_text());
         text.push_str(" { ");
-        text.push(&self.rule.serialized_declarations(vm));
+        text.push(&self.rule.serialized_declarations());
         text.push_str(" }");
         text.finish()
     }
