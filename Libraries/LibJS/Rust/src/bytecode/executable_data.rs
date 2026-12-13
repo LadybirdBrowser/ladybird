@@ -75,7 +75,6 @@ pub struct FunctionSfdMetadata {
     pub function_environment_needed: bool,
     pub function_environment_bindings_count: u32,
     pub var_environment_bindings_count: u32,
-    pub might_need_arguments: bool,
     pub contains_eval: bool,
 }
 

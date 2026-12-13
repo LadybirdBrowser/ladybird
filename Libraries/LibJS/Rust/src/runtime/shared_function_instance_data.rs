@@ -348,7 +348,6 @@ impl SharedFunctionInstanceData {
     ) -> Self {
         // NB: initialize_after_construction()
         let mut metadata = u64::from(formal_parameter_count)
-            | asm_call_metadata::MIGHT_NEED_ARGUMENTS_OBJECT
             | asm_call_metadata::CONTAINS_DIRECT_CALL_TO_EVAL
             | (kind as u64) << asm_call_metadata::FUNCTION_KIND_SHIFT;
         if strict {
@@ -643,10 +642,6 @@ impl SharedFunctionInstanceData {
                 .var_environment_bindings_count
                 .set(metadata.var_environment_bindings_count);
         }
-        self.set_metadata_bit(
-            asm_call_metadata::MIGHT_NEED_ARGUMENTS_OBJECT,
-            metadata.might_need_arguments,
-        );
         self.set_metadata_bit(asm_call_metadata::CONTAINS_DIRECT_CALL_TO_EVAL, metadata.contains_eval);
     }
 
@@ -926,10 +921,6 @@ impl SharedFunctionInstanceData {
             asm_call_metadata::FUNCTION_ENVIRONMENT_NEEDED,
             function_environment_needed,
         );
-    }
-
-    pub fn might_need_arguments_object(&self) -> bool {
-        self.metadata_bit(asm_call_metadata::MIGHT_NEED_ARGUMENTS_OBJECT)
     }
 
     pub fn contains_direct_call_to_eval(&self) -> bool {

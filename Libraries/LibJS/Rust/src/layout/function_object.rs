@@ -153,7 +153,6 @@ pub mod asm_call_metadata {
     pub const STRICT: u64 = 1 << 35;
     pub const FUNCTION_ENVIRONMENT_NEEDED: u64 = 1 << 36;
     pub const THIS_VALUE_NEEDS_ENVIRONMENT_RESOLUTION: u64 = 1 << 37;
-    pub const MIGHT_NEED_ARGUMENTS_OBJECT: u64 = 1 << 38;
     pub const CONTAINS_DIRECT_CALL_TO_EVAL: u64 = 1 << 39;
     pub const IS_ARROW_FUNCTION: u64 = 1 << 40;
     pub const HAS_SIMPLE_PARAMETER_LIST: u64 = 1 << 41;
