@@ -14,7 +14,7 @@ use serde_json::{Map, Value, json};
 
 use super::manifest::Manifest;
 use super::parse_url;
-use super::tabs::{optional_bool, optional_string};
+use super::tabs::{details, optional_bool, optional_string};
 
 /// The ID of the store of the cookies of the session that is not private, as other browsers name it.
 pub const DEFAULT_STORE_ID: &str = "firefox-default";
@@ -270,14 +270,6 @@ enum Store {
 }
 
 const INVALID_PARTITION_KEY: &str = "Invalid value for 'partitionKey' attribute";
-
-fn details(arguments: &[Value]) -> Result<&Map<String, Value>, String> {
-    match arguments {
-        [Value::Object(details)] => Ok(details),
-        [_] => Err("The details are not an object".to_owned()),
-        _ => Err("Wrong number of arguments".to_owned()),
-    }
-}
 
 /// Checks that the details have only the properties, as other browsers check them against their schema.
 fn expect_properties(details: &Map<String, Value>, properties: &[&str]) -> Result<(), String> {
