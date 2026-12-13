@@ -725,7 +725,6 @@ pub(super) enum LoopKind {
 /// The state of a compile, which keeps its memory for the next one on the thread.
 #[derive(Default)]
 pub struct Stream {
-    pub(super) is_active: bool,
     current: Segment,
     /// What comes before everything else, for code that finds out as it goes what has to happen at the start.
     head: Segment,
@@ -780,10 +779,6 @@ impl Stream {
     }
 
     pub(super) fn clear(&mut self) {
-        if !self.is_active {
-            return;
-        }
-        self.is_active = false;
         self.current.clear();
         self.head.clear();
         self.body_head.clear();
@@ -821,11 +816,6 @@ impl Stream {
 
 impl Generator<'_> {
     // --- Emitting ---
-
-    /// Starts sending what gets emitted to the stream.
-    pub(super) fn begin_stream(&mut self) {
-        self.context.stream.is_active = true;
-    }
 
     /// Sends what gets emitted to the head, until `end_head()`.
     pub(super) fn begin_head(&mut self) {
