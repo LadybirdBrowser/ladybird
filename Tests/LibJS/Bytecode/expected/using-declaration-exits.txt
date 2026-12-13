@@ -1,4 +1,4 @@
-$a308166b using-declaration-exits.js:4:1
+$122adb16 using-declaration-exits.js:4:1
   Registers: 7
   Blocks:    4
   Constants:
@@ -25,12 +25,11 @@ block1:
 block2:
   [  4d] Catch value_feedback:4, dst:reg6
   [  51] Mov dst:reg5, src:Undefined
-  [  54] Jump target:block3
 
 block3:
-  [  59] GetGlobal value_feedback:5, dst:reg6, `asyncReturnOnly`
-  [  61] Call call_feedback:4, dst:reg5, callee:reg6, this_value:Undefined, arguments:[Null]
-  [  69] End value:reg5
+  [  54] GetGlobal value_feedback:5, dst:reg6, `asyncReturnOnly`
+  [  5c] Call call_feedback:4, dst:reg5, callee:reg6, this_value:Undefined, arguments:[Null]
+  [  64] End value:reg5
 
 Exception handlers:
   [  38 ..   4d] => handler block2

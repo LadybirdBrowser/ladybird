@@ -14,9 +14,9 @@ block0:
   [  22] End value:reg5
 
 
-tryCatchWithBlocks$e1a4e7e4 try-catch-scoping.js:2:9
+tryCatchWithBlocks$5bd770cf try-catch-scoping.js:2:9
   Registers: 8
-  Blocks:    4
+  Blocks:    3
   Locals:    x~0, y~1, e~2, z~3
   Constants:
     [0] = Int32(1)
@@ -43,10 +43,7 @@ block2:
   [  25] Add arith_feedback:0, dst:reg7, lhs:x~0, rhs:e~2
   [  2b] Add arith_feedback:1, dst:reg7, lhs:reg7, rhs:z~3
   [  31] Call call_feedback:0, dst:reg5, callee:reg6, this_value:reg5, arguments:[reg7]
-  [  39] Jump target:block3
-
-block3:
-  [  3e] End value:Undefined
+  [  39] End value:Undefined
 
 Exception handlers:
   [   4 ..    9] => handler block2

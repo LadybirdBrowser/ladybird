@@ -20,9 +20,9 @@ block0:
   [  50] End value:reg5
 
 
-throwInCatch$1fd4a2a1 catch-scope-boundary.js:2:9
+throwInCatch$418f194b catch-scope-boundary.js:2:9
   Registers: 6
-  Blocks:    7
+  Blocks:    5
   Locals:    result~0, e~1, e2~2
   Constants:
     [0] = String("bad")
@@ -51,13 +51,7 @@ block4:
   [  16] Mov dst:e2~2, src:<Empty>
   [  19] Mov dst:e2~2, src:reg5
   [  1c] Mov dst:result~0, src:String("good")
-  [  1f] Jump target:block5
-
-block5:
-  [  24] Jump target:block6
-
-block6:
-  [  29] Return value:result~0
+  [  1f] Return value:result~0
 
 Exception handlers:
   [   4 ..    6] => handler block2

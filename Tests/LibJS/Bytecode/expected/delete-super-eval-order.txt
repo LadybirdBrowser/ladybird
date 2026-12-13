@@ -1,4 +1,4 @@
-$21a61de3 delete-super-eval-order.js:4:1
+$8b41006e delete-super-eval-order.js:4:1
   Registers: 8
   Blocks:    4
   Constants:
@@ -27,10 +27,9 @@ block2:
   [  53] Catch value_feedback:1, dst:reg6
   [  57] SetLexicalEnvironment environment:reg4
   [  59] Mov dst:reg5, src:Undefined
-  [  5c] Jump target:block3
 
 block3:
-  [  61] End value:reg5
+  [  5c] End value:reg5
 
 Exception handlers:
   [  31 ..   53] => handler block2

@@ -1,6 +1,6 @@
-$719933c5 try-catch-completion-ordering.js:1:1
+$3adb982e try-catch-completion-ordering.js:1:1
   Registers: 7
-  Blocks:    4
+  Blocks:    3
   Locals:    e~0
   Constants:
     [0] = Undefined
@@ -22,10 +22,7 @@ block2:
   [  10] Mov dst:e~0, src:<Empty>
   [  13] Mov dst:e~0, src:reg6
   [  16] Mov dst:reg5, src:Int32(42)
-  [  19] Jump target:block3
-
-block3:
-  [  1e] End value:reg5
+  [  19] End value:reg5
 
 Exception handlers:
   [   7 ..    9] => handler block2

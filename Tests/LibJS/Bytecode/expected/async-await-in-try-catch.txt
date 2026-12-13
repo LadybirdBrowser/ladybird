@@ -13,7 +13,7 @@ block0:
   [  18] End value:reg5
 
 
-f$b15043e8 async-await-in-try-catch.js:2:5
+f$129f5343 async-await-in-try-catch.js:2:5
   Registers: 8
   Blocks:    7
   Locals:    e~0
@@ -47,10 +47,9 @@ block5:
   [  30] SetLexicalEnvironment environment:reg4
   [  32] Mov dst:e~0, src:<Empty>
   [  35] Mov dst:e~0, src:reg5
-  [  38] Jump target:block6
 
 block6:
-  [  3d] Yield value:Undefined
+  [  38] Yield value:Undefined
 
 Exception handlers:
   [   3 ..   2c] => handler block5

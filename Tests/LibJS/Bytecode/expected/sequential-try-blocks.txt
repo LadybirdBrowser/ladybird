@@ -15,9 +15,9 @@ block0:
   [  2a] End value:reg5
 
 
-sequentialTryCatch$c611d865 sequential-try-blocks.js:2:9
+sequentialTryCatch$338d0f93 sequential-try-blocks.js:2:9
   Registers: 6
-  Blocks:    6
+  Blocks:    5
   Locals:    result~0, e~1, e~2
   Constants:
     [0] = String("")
@@ -42,25 +42,21 @@ block2:
   [  10] Mov dst:e~1, src:<Empty>
   [  13] Mov dst:e~1, src:reg5
   [  16] Add arith_feedback:1, dst:result~0, lhs:result~0, rhs:String("b")
-  [  1c] Jump target:block3
 
 block3:
-  [  21] Add arith_feedback:2, dst:result~0, lhs:result~0, rhs:String("c")
-  [  27] Throw src:Int32(2)
+  [  1c] Add arith_feedback:2, dst:result~0, lhs:result~0, rhs:String("c")
+  [  22] Throw src:Int32(2)
 
 block4:
-  [  29] Catch value_feedback:1, dst:reg5
-  [  2d] Mov dst:e~2, src:<Empty>
-  [  30] Mov dst:e~2, src:reg5
-  [  33] Add arith_feedback:3, dst:result~0, lhs:result~0, rhs:String("d")
-  [  39] Jump target:block5
-
-block5:
-  [  3e] Return value:result~0
+  [  24] Catch value_feedback:1, dst:reg5
+  [  28] Mov dst:e~2, src:<Empty>
+  [  2b] Mov dst:e~2, src:reg5
+  [  2e] Add arith_feedback:3, dst:result~0, lhs:result~0, rhs:String("d")
+  [  34] Return value:result~0
 
 Exception handlers:
   [   4 ..    c] => handler block2
-  [  21 ..   29] => handler block4
+  [  1c ..   24] => handler block4
 
 
 "abcd"

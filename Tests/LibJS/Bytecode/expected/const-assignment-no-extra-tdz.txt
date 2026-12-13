@@ -1,4 +1,4 @@
-$35a6a6de const-assignment-no-extra-tdz.js:5:1
+$4521e9ab const-assignment-no-extra-tdz.js:5:1
   Registers: 7
   Blocks:    4
   Locals:    e~0
@@ -21,10 +21,9 @@ block2:
   [  1f] Mov dst:reg5, src:Undefined
   [  22] Mov dst:e~0, src:<Empty>
   [  25] Mov dst:e~0, src:reg6
-  [  28] Jump target:block3
 
 block3:
-  [  2d] End value:reg5
+  [  28] End value:reg5
 
 Exception handlers:
   [   7 ..   1b] => handler block2

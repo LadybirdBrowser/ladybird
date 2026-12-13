@@ -1,4 +1,4 @@
-$b24a3009 using-declaration-non-local-env.js:1:1
+$81147692 using-declaration-non-local-env.js:1:1
   Registers: 7
   Blocks:    4
   Locals:    e~0
@@ -21,10 +21,9 @@ block2:
   [  1c] Mov dst:reg5, src:Undefined
   [  1f] Mov dst:e~0, src:<Empty>
   [  22] Mov dst:e~0, src:reg6
-  [  25] Jump target:block3
 
 block3:
-  [  2a] End value:reg5
+  [  25] End value:reg5
 
 Exception handlers:
   [   7 ..   18] => handler block2

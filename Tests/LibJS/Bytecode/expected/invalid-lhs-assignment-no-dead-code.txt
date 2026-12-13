@@ -1,4 +1,4 @@
-$55382fa3 invalid-lhs-assignment-no-dead-code.js:8:1
+$45bcecd6 invalid-lhs-assignment-no-dead-code.js:8:1
   Registers: 8
   Blocks:    4
   Constants:
@@ -18,10 +18,9 @@ block1:
 block2:
   [  21] Catch value_feedback:1, dst:reg6
   [  25] Mov dst:reg5, src:Undefined
-  [  28] Jump target:block3
 
 block3:
-  [  2d] End value:reg5
+  [  28] End value:reg5
 
 Exception handlers:
   [   7 ..   21] => handler block2

@@ -14,9 +14,9 @@ block0:
   [  22] End value:reg5
 
 
-nested$748dd550 nested-catch-registers.js:5:5
+nested$0f5e7152 nested-catch-registers.js:5:5
   Registers: 6
-  Blocks:    19
+  Blocks:    14
   Constants:
     [0] = Undefined
 
@@ -26,7 +26,7 @@ block0:
 block1:
   [   1] GetGlobal value_feedback:0, dst:reg5, `work`
   [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [  10] Jump target:block18
+  [  10] Jump target:block13
 
 block2:
   [  15] Catch value_feedback:1, dst:reg5
@@ -34,7 +34,7 @@ block2:
 block3:
   [  19] GetGlobal value_feedback:2, dst:reg5, `work`
   [  21] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
-  [  28] Jump target:block17
+  [  28] Jump target:block13
 
 block4:
   [  2d] Catch value_feedback:3, dst:reg5
@@ -42,7 +42,7 @@ block4:
 block5:
   [  31] GetGlobal value_feedback:4, dst:reg5, `work`
   [  39] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
-  [  40] Jump target:block16
+  [  40] Jump target:block13
 
 block6:
   [  45] Catch value_feedback:5, dst:reg5
@@ -50,7 +50,7 @@ block6:
 block7:
   [  49] GetGlobal value_feedback:6, dst:reg5, `work`
   [  51] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
-  [  58] Jump target:block15
+  [  58] Jump target:block13
 
 block8:
   [  5d] Catch value_feedback:7, dst:reg5
@@ -58,7 +58,7 @@ block8:
 block9:
   [  61] GetGlobal value_feedback:8, dst:reg5, `work`
   [  69] Call call_feedback:4, dst:reg5, callee:reg5, this_value:Undefined
-  [  70] Jump target:block14
+  [  70] Jump target:block13
 
 block10:
   [  75] Catch value_feedback:9, dst:reg5
@@ -72,25 +72,9 @@ block12:
   [  8d] Catch value_feedback:11, dst:reg5
   [  91] GetGlobal value_feedback:12, dst:reg5, `recover`
   [  99] Call call_feedback:6, dst:reg5, callee:reg5, this_value:Undefined
-  [  a0] Jump target:block13
 
 block13:
-  [  a5] Jump target:block14
-
-block14:
-  [  aa] Jump target:block15
-
-block15:
-  [  af] Jump target:block16
-
-block16:
-  [  b4] Jump target:block17
-
-block17:
-  [  b9] Jump target:block18
-
-block18:
-  [  be] End value:Undefined
+  [  a0] End value:Undefined
 
 Exception handlers:
   [   1 ..   15] => handler block2
@@ -112,9 +96,9 @@ block0:
   [   1] End value:Undefined
 
 
-bound$75b76cb3 nested-catch-registers.js:33:5
+bound$1e5bbe05 nested-catch-registers.js:33:5
   Registers: 7
-  Blocks:    7
+  Blocks:    6
   Locals:    error~0, message~1
   Constants:
     [0] = Undefined
@@ -126,7 +110,7 @@ block0:
 block1:
   [   1] GetGlobal value_feedback:0, dst:reg5, `work`
   [   9] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [  10] Jump target:block6
+  [  10] Jump target:block5
 
 block2:
   [  15] Catch value_feedback:1, dst:reg5
@@ -145,13 +129,9 @@ block4:
   [  3c] GetById dst:message~1, base:reg5, `message`
   [  43] GetGlobal value_feedback:4, dst:reg5, `recover`
   [  4b] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined, arguments:[error~0, message~1]
-  [  54] Jump target:block5
 
 block5:
-  [  59] Jump target:block6
-
-block6:
-  [  5e] End value:Undefined
+  [  54] End value:Undefined
 
 Exception handlers:
   [   1 ..   15] => handler block2
