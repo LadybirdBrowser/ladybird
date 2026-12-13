@@ -354,7 +354,6 @@ mod tests {
         let specializations = [SpecializedInstruction {
             definition: crate::metadata::InstructionDefinition {
                 name: "Specialized".to_string(),
-                parent: "Instruction".to_string(),
                 fields: Vec::new(),
                 is_terminator: false,
                 falls_through: false,
@@ -381,7 +380,6 @@ mod tests {
         let specializations = [SpecializedInstruction {
             definition: crate::metadata::InstructionDefinition {
                 name: "Specialized".to_string(),
-                parent: "Instruction".to_string(),
                 fields: vec![crate::metadata::Field {
                     name: "m_field".to_string(),
                     ty: "Operand".to_string(),
