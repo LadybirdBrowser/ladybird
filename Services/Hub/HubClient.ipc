@@ -261,6 +261,23 @@ struct Hub::InitialState {
 }
 
 [ExistingCpp]
+struct WebView::ExtensionMenuItem {
+    u64 id;
+    Optional<u64> parent_id;
+    String type;
+    String title;
+    bool enabled;
+    bool checked;
+}
+
+[ExistingCpp]
+struct WebView::ExtensionMenu {
+    String extension_id;
+    String extension_name;
+    Vector<WebView::ExtensionMenuItem> items;
+}
+
+[ExistingCpp]
 struct WebView::ContextMenuRequest {
     WebView::ContextMenuKind kind;
     Gfx::IntPoint widget_position;
@@ -277,6 +294,7 @@ struct WebView::ContextMenuRequest {
     bool image_can_be_copied;
     Optional<String> image_mime_type;
     Optional<Web::MediaContextMenu> media;
+    Vector<WebView::ExtensionMenu> extension_menus;
 }
 
 [ExistingCpp]

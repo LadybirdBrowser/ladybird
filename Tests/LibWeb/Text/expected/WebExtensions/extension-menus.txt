@@ -1,0 +1,72 @@
+same API: true
+page: page
+separator ID: number
+duplicate: ID already exists: page
+no title: A menu item that is no separator needs a title
+update missing: error: Cannot find menu item with id missing
+getTargetElement: null
+without host access: Everywhere
+link: Open %s
+click without host access: ""
+onClicked without host access: {"menuItemId":"everywhere","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
+tab without host access has url: false, title: false
+without host access: Everywhere
+image: Parent, Child (child)
+without host access: Everywhere
+selection: Open hello world, Box, ---
+click Box: ""
+onclick: none
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"box","viewType":"tab","editable":true,"frameId":0,"selectionText":"  hello world  ","wasChecked":false,"checked":true,"modifiers":[],"button":0}
+without host access: Everywhere
+selection after the click: Open hello, Box (checked), ---
+without host access: Everywhere
+page: Page item
+click Page item: ""
+onclick: page
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"page","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
+update: undefined
+without host access: Everywhere
+page after update: Renamed (disabled)
+click disabled: "The item is gone"
+remove parent: undefined
+update removed child: error: Cannot find menu item with id child
+without host access: Everywhere
+image after remove: 
+generated: number, error: undefined
+generated: number, error: undefined
+generated IDs differ: true
+without host access: Everywhere
+video: Generated, Generated
+move first: undefined
+without host access: Everywhere
+audio after a move: Second, First (child)
+update onclick: undefined
+failed update: error: Invalid enumeration value "invalid" for type
+remove p2: undefined
+without host access: Everywhere
+audio: Second, First (child), Callback, C2 again
+click Callback: ""
+onclick: B
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"callback","viewType":"tab","mediaType":"audio","editable":false,"frameId":0,"srcUrl":"https://a.example/a.ogg","modifiers":[],"button":0}
+click C2 again: ""
+onclick: none
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"c2","viewType":"tab","mediaType":"audio","editable":false,"frameId":0,"srcUrl":"https://a.example/a.ogg","modifiers":[],"button":0}
+without host access: Everywhere
+link of this page: Open %s
+click Open %s: ""
+onclick: none
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"linkUrl":"https://a.example/link","modifiers":[],"button":0}
+without host access: Everywhere
+link of a frame of another site: Open %s
+click Open %s: ""
+onclick: none
+pageUrl is this page: true, tab: true
+onClicked: {"menuItemId":"link","viewType":"tab","editable":false,"frameId":0,"modifiers":[],"button":0}
+removeAll: undefined
+without host access: Everywhere
+page after removeAll: 

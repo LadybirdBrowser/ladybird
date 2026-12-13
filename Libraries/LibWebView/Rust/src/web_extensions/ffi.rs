@@ -9,6 +9,8 @@
 
 use std::ffi::c_void;
 
+use serde_json::Value;
+
 use crate::ffi_bytes::FfiBytes;
 use crate::rust_panic::abort_on_panic;
 
@@ -21,7 +23,7 @@ use super::dns;
 use super::extension_files::FileReader;
 use super::installed::InstallPrompt;
 use super::manifest::{ContentScriptWorld, RunAt};
-use super::menus::ExtensionMenus;
+use super::menus::{ExtensionMenus, MenuContext, PageAccess};
 use super::parse_url;
 use super::permission_text;
 use super::popup;
@@ -1009,6 +1011,135 @@ pub unsafe extern "C" fn web_extensions_extension_storage_area_is_open_to_conten
             _ => false,
         }
     })
+}
+
+/// The longest JSON of a context menu that the Hub describes, whose URLs may be long data: URLs.
+const MAX_MENU_CONTEXT_LENGTH: usize = api::MAX_ARGUMENTS_LENGTH;
+
+/// Reads the JSON of a context menu that the Hub describes: the URL of the page, and if they are there, the URL of the
+/// link, the URL and the type of the media, the selected text, and whether the menu is for an editable field. It also
+/// has "documentUrls", the URLs of the documents that the link, the media and the selected text may come from.
+fn menu_context(json: &Value) -> Option<MenuContext<'_>> {
+    let string = |key: &str| json.get(key).and_then(Value::as_str);
+    Some(MenuContext {
+        page_url: string("pageUrl")?,
+        link_url: string("linkUrl"),
+        src_url: string("srcUrl"),
+        media_type: string("mediaType").filter(|media_type| ["image", "video", "audio"].contains(media_type)),
+        selection_text: string("selectionText"),
+        editable: json.get("editable").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+/// Whether a context menu of the page offers the items of the extension: one of an ordinary page, or of the extension's
+/// own pages. Pages of the browser and of other extensions show none.
+fn offers_items_on(extension: &FfiExtension, page_url: &str) -> bool {
+    if page_url.starts_with(&extension.base_url) {
+        return true;
+    }
+    parse_url(page_url).is_some_and(|url| match url.scheme() {
+        "http" | "https" | "file" | "data" | "blob" => true,
+        "about" => url.as_str() == "about:blank",
+        _ => false,
+    })
+}
+
+/// Whether the extension has host access to the URL of a page, or of a document, of a context menu. As other browsers
+/// do, the items are on every page, but without host access a click tells only which item.
+// NB: A click on an item with URL patterns still tells that the page matched them, which is less than the URL that other
+//     browsers tell.
+// FIXME: Grant activeTab on a click, as other browsers do, which then also lets the click tell what is on the page.
+fn sees_page_of_menu(extension: &FfiExtension, url: &str) -> bool {
+    url.starts_with(&extension.base_url) || extension.tabs.may_inject_into(url, None, false)
+}
+
+/// What the extension may learn of a context menu, from the JSON of the menu, see menu_context(): the URL of the page
+/// with host access to it, and what the documents of the menu hold, its link, media and selected text, with host access
+/// to each document that it may come from. The Hub found those from the processes that sent what the menu is for, so
+/// that a document of another site in a frame of the page tells nothing to an extension that may see only the page.
+fn access_to_menu(extension: &FfiExtension, json: &Value, context: &MenuContext) -> PageAccess {
+    let document_urls = json.get("documentUrls").and_then(Value::as_array);
+    PageAccess {
+        page: sees_page_of_menu(extension, context.page_url),
+        documents: document_urls.is_some_and(|urls| {
+            !urls.is_empty()
+                && urls
+                    .iter()
+                    .all(|url| url.as_str().is_some_and(|url| sees_page_of_menu(extension, url)))
+        }),
+    }
+}
+
+/// Calls `on_items` with the JSON of the items that a context menu of a page shows, see menus::shown_items(), for the
+/// JSON of the menu, see menu_context(). An extension without the permission has none, and no page of the browser or of
+/// another extension shows any, see offers_items_on().
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `on_items` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_menu_items(
+    extension: &FfiExtension,
+    context_json: FfiBytes,
+    ctx: *mut c_void,
+    on_items: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let context_json = unsafe { context_json.to_string_lossy() };
+        let items = (context_json.len() <= MAX_MENU_CONTEXT_LENGTH)
+            .then(|| serde_json::from_str::<Value>(&context_json).ok())
+            .flatten()
+            .and_then(|json| {
+                let menus = extension.menus.as_ref()?;
+                let context = menu_context(&json)?;
+                offers_items_on(extension, context.page_url).then(|| menus.shown_items(&context))
+            })
+            .unwrap_or_else(|| Value::Array(Vec::new()));
+        report(ctx, on_items, &items.to_string());
+    });
+}
+
+/// The user clicked the item with the ID, as JSON, in a context menu, see web_extensions_extension_menu_items(). Calls
+/// `on_info` with the JSON of the OnClickData of menus.onClicked, if the item is still there for the menu.
+///
+/// # Safety
+/// `extension` must be live, the bytes must be lent for the call, and `on_info` must be safe to call with `ctx`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn web_extensions_extension_menu_click(
+    extension: &mut FfiExtension,
+    item_id_json: FfiBytes,
+    context_json: FfiBytes,
+    ctx: *mut c_void,
+    on_info: OnString,
+) {
+    abort_on_panic(|| {
+        // SAFETY: The caller lends the bytes.
+        let (item_id_json, context_json) = unsafe { (item_id_json.to_string_lossy(), context_json.to_string_lossy()) };
+        if context_json.len() > MAX_MENU_CONTEXT_LENGTH || item_id_json.len() > MAX_MENU_CONTEXT_LENGTH {
+            return;
+        }
+        let (Ok(item_id), Ok(json)) = (
+            serde_json::from_str::<Value>(&item_id_json),
+            serde_json::from_str::<Value>(&context_json),
+        ) else {
+            return;
+        };
+        let Some(context) = menu_context(&json) else {
+            return;
+        };
+        if !offers_items_on(extension, context.page_url) {
+            return;
+        }
+        let access = access_to_menu(extension, &json, &context);
+        let Some(info) = extension
+            .menus
+            .as_mut()
+            .and_then(|menus| menus.click(&item_id, &context, access))
+        else {
+            return;
+        };
+        report(ctx, on_info, &Value::Object(info).to_string());
+    });
 }
 
 /// The settings of the browser that the privacy and browserSettings APIs tell, see browser_settings::UserSettings.

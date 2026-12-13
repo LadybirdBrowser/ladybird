@@ -333,6 +333,13 @@ public:
 
     // The JSON from which the renderer builds the API of the extension's pages.
     String const& api_bootstrap_json() const { return m_api_bootstrap_json; }
+
+    // The JSON list of the items of the extension that a context menu shows, for the context as JSON, see
+    // LibWebView/Rust/src/web_extensions/menus.rs.
+    String menu_items_json(StringView context_json) const;
+    // The user clicked the item with the ID, as JSON, in a menu for the context. Returns the JSON of the OnClickData of
+    // menus.onClicked, if the item is still there for the menu.
+    Optional<String> click_menu_item(StringView item_id_json, StringView context_json) const;
     // The error of a request that the Hub refuses before it reads its arguments, if it does.
     static Optional<String> check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length);
     // Who sent a request, which the Hub knows from the process that it came from.

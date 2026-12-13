@@ -1,0 +1,141 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // Extensions add items to the context menus of pages, and hear of clicks on them. Only an extension with host access
+    // to the page learns what is on it.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads extensions of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("menus"));
+        const other = JSON.parse(await internals.loadTestExtension("menus-no-hosts"));
+        const messages = [];
+        let waiter = null;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            waiter?.();
+        });
+        const nextMessage = async predicate => {
+            for (;;) {
+                const index = messages.findIndex(predicate);
+                if (index !== -1) return messages.splice(index, 1)[0];
+                await new Promise(resolve => (waiter = resolve));
+            }
+        };
+        const frame = src => {
+            const iframe = document.createElement("iframe");
+            iframe.src = src;
+            document.body.appendChild(iframe);
+            return iframe;
+        };
+        try {
+            const iframe = frame(`moz-extension://${uuid}/war/menus-page.html`);
+            await nextMessage(message => message.ready);
+            frame(`moz-extension://${other.uuid}/page.html`);
+            await nextMessage(message => message.ready);
+            const run = async (command, target = iframe) => {
+                target.contentWindow.postMessage({ command }, "*");
+                const answer = await nextMessage(message => message.command === command);
+                for (const line of answer.lines) println(line);
+                return answer.result;
+            };
+            // NB: The context of the last menu of the tab is the empty string.
+            const items = async (label, context) => {
+                const json = typeof context === "string" ? context : JSON.stringify(context);
+                const all = JSON.parse(await internals.extensionMenuItemsForTesting(json));
+                const without = all.filter(item => item.extension === other.id);
+                println(`without host access: ${without.map(item => item.title).join(", ")}`);
+                const own = all.filter(item => item.extension === id);
+                const describe = item =>
+                    `${item.type === "separator" ? "---" : item.title}${item.parentId !== null ? " (child)" : ""}${item.enabled ? "" : " (disabled)"}${item.checked ? " (checked)" : ""}`;
+                println(`${label}: ${own.map(describe).join(", ")}`);
+                return { own, without };
+            };
+            const click = async item => {
+                const answer = await internals.extensionMenuItemClickForTesting(item.id);
+                println(`click ${item.title}: "${answer}"`);
+                if (answer !== "") return;
+                const { clicked, tabIsNumber } = await nextMessage(message => message.clicked !== undefined);
+                // NB: The onclick of the item runs before the listeners of onClicked.
+                const onclick = messages.findIndex(message => message.onclick !== undefined);
+                println(`onclick: ${onclick === -1 ? "none" : messages.splice(onclick, 1)[0].onclick}`);
+                println(`pageUrl is this page: ${clicked.pageUrl === location.href}, tab: ${tabIsNumber}`);
+                delete clicked.pageUrl;
+                println(`onClicked: ${JSON.stringify(clicked)}`);
+            };
+
+            await run("create");
+            const linkItems = await items("link", { linkUrl: "https://a.example/" });
+            println(`click without host access: "${await internals.extensionMenuItemClickForTesting(linkItems.without[0].id)}"`);
+            const { clickedWithoutHosts, tabHasUrl, tabHasTitle } = await nextMessage(
+                message => message.clickedWithoutHosts !== undefined
+            );
+            println(`onClicked without host access: ${JSON.stringify(clickedWithoutHosts)}`);
+            println(`tab without host access has url: ${tabHasUrl}, title: ${tabHasTitle}`);
+            await items("image", { srcUrl: "https://a.example/a.png", mediaType: "image" });
+            // NB: A click names an item of the last menu.
+            const selectionItems = (await items("selection", { selectionText: "  hello world  ", editable: true })).own;
+            await click(selectionItems.find(item => item.title === "Box"));
+            await items("selection after the click", { selectionText: "hello" });
+            const pageItems = (await items("page", {})).own;
+            await click(pageItems[0]);
+            await run("update");
+            const renamed = (await items("page after update", {})).own;
+            println(`click disabled: "${await internals.extensionMenuItemClickForTesting(renamed[0].id)}"`);
+            await run("remove");
+            await items("image after remove", { srcUrl: "https://a.example/a.png", mediaType: "image" });
+
+            // NB: Two frames of one extension share its items.
+            const second = frame(`moz-extension://${uuid}/war/menus-page.html`);
+            await nextMessage(message => message.ready);
+            const ids = [await run("generated"), await run("generated", second)];
+            println(`generated IDs differ: ${ids[0] !== ids[1]}`);
+            // NB: Each frame hears of every click, so only the first stays.
+            second.remove();
+            await items("video", { srcUrl: "https://a.example/a.webm", mediaType: "video" });
+
+            const audio = { srcUrl: "https://a.example/a.ogg", mediaType: "audio" };
+            await run("order");
+            await items("audio after a move", audio);
+            await run("onclicks");
+            const audioItems = (await items("audio", audio)).own;
+            await click(audioItems.find(item => item.title === "Callback"));
+            await click(audioItems.find(item => item.title === "C2 again"));
+
+            // NB: A link of this page tells its URL, but one of a frame of another site does not.
+            const link = document.createElement("a");
+            link.href = "https://a.example/link";
+            link.textContent = "a link";
+            document.body.prepend(link);
+            const rect = link.getBoundingClientRect();
+            internals.click(rect.left + 2, rect.top + rect.height / 2, 1, internals.BUTTON_RIGHT);
+            await click((await items("link of this page", "")).own[0]);
+
+            // NB: The frame is right below the link, so a right click at its top left is on its link.
+            const server = httpTestServer();
+            const frameUrl = new URL(
+                await server.createEcho("GET", "/menus-frame", {
+                    status: 200,
+                    headers: { "Content-Type": "text/html" },
+                    body: `<!doctype html><style>body { margin: 0 }</style><a href="https://a.example/framed">framed link</a><script>
+                        parent.postMessage({ frameReady: true }, "*");
+                    <\/script>`,
+                })
+            );
+            frameUrl.hostname = "other.localhost";
+            const otherSite = frame(frameUrl.href);
+            link.after(otherSite);
+            await nextMessage(message => message.frameReady);
+            const frameRect = otherSite.getBoundingClientRect();
+            // NB: The frame is in another process, which the input reaches only through the UI process.
+            const [x, y] = [frameRect.left + otherSite.clientLeft + 4, frameRect.top + otherSite.clientTop + 6];
+            await internals.mouseEventThroughUIProcess("mousedown", x, y, { button: internals.BUTTON_RIGHT });
+            await internals.mouseEventThroughUIProcess("mouseup", x, y, { button: internals.BUTTON_RIGHT });
+            await click((await items("link of a frame of another site", "")).own[0]);
+
+            await run("removeAll");
+            await items("page after removeAll", {});
+        } finally {
+            await internals.unloadExtension(id);
+            await internals.unloadExtension(other.id);
+        }
+    });
+</script>
