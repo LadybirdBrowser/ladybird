@@ -256,14 +256,15 @@ pub fn compile_parsed_program_off_thread(parsed: ParsedProgram) -> CompiledProgr
         !parsed.has_errors(),
         "compile_parsed_program_off_thread() needs a program without parse errors"
     );
-    let mut code = parsed.into_code();
+    let code = parsed.into_code();
     // NB: Each directly invoked function compiles in its own job, after the parse job has finished.
     let stack_limit = stack_limit_of_this_thread();
-    for pending in code.executable.shared_function_data.iter_mut() {
-        if pending.should_eager_compile {
-            pending.precompiled_function = compile_function(&pending.description.payload, false, stack_limit)
-                .ok()
-                .map(Arc::new);
+    for pending in &code.executable.shared_function_data {
+        let payload = &pending.description.payload;
+        if pending.should_eager_compile
+            && let Ok(compiled) = compile_function(payload, false, stack_limit)
+        {
+            payload.keep_code(compiled);
         }
     }
 
@@ -920,18 +921,31 @@ pub struct FunctionPayload {
     /// The environment the function closes over, as laid out by the generators of its enclosing functions.
     pub enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
     pub enclosing_code: Arc<EnclosingCode>,
-    /// The function's code, once it compiled, if its script retains compiled functions. Dropped when the code of a
-    /// function compiled from this payload is flushed (see `bytecode::flushing`).
-    pub compiled: Mutex<Option<Arc<bytecode::executable_data::PrecompiledFunction>>>,
+    /// The function's code, if it compiled ahead of its first call, or if it compiled and its script retains compiled
+    /// functions. Dropped when the code of a function compiled from this payload is flushed (see `bytecode::flushing`).
+    pub compiled: Mutex<Option<Box<bytecode::executable_data::PrecompiledFunction>>>,
 }
 
 impl FunctionPayload {
-    /// The code kept for the function, if its script retains compiled functions and it compiled before.
-    pub fn retained_code(&self) -> Option<Arc<bytecode::executable_data::PrecompiledFunction>> {
-        self.compiled
-            .lock()
-            .expect("nothing panics with the retained code")
-            .clone()
+    /// The code kept for the function, if there is some, which only stays if its script retains compiled functions.
+    fn kept_code(&self) -> Option<bytecode::executable_data::PrecompiledFunction> {
+        let mut compiled = self.compiled.lock().expect("nothing panics with the retained code");
+        if self.script.retains_compiled_functions() {
+            return compiled.as_ref().map(|compiled| compiled.shared_copy());
+        }
+        let code = compiled.take()?;
+        drop(compiled);
+        self.script.remove_retained_code_size(code.memory_size());
+        Some(*code)
+    }
+
+    /// Keeps `code` for whatever asks for the function's code next.
+    fn keep_code(&self, code: bytecode::executable_data::PrecompiledFunction) {
+        let mut compiled = self.compiled.lock().expect("nothing panics with the retained code");
+        if compiled.is_none() {
+            self.script.add_retained_code_size(code.memory_size());
+            *compiled = Some(Box::new(code));
+        }
     }
 
     /// Drops the code kept for the function, whose executable that runs `flushed` is flushed, unless another
@@ -951,6 +965,14 @@ impl FunctionPayload {
         let retained = compiled.take().expect("the kept code is there");
         drop(compiled);
         self.script.remove_retained_code_size(retained.memory_size());
+    }
+}
+
+impl Drop for FunctionPayload {
+    fn drop(&mut self) {
+        if let Ok(Some(code)) = self.compiled.get_mut() {
+            self.script.remove_retained_code_size(code.memory_size());
+        }
     }
 }
 
@@ -998,7 +1020,7 @@ fn describe_shared_function(
 }
 
 impl PendingSharedFunctionData {
-    /// The bytes of what is kept for this function, including the code it was precompiled to.
+    /// The bytes of what is kept for this function, without its code.
     pub fn memory_size(&self) -> usize {
         size_of::<Self>()
             + size_of::<FunctionPayload>()
@@ -1006,10 +1028,6 @@ impl PendingSharedFunctionData {
                 .class_field_initializer_name
                 .as_ref()
                 .map_or(0, |field| size_of_val(&**field) + utf16_string_memory_size(&field.0))
-            + self
-                .precompiled_function
-                .as_ref()
-                .map_or(0, |precompiled| precompiled.memory_size())
     }
 
     /// The environment that the function closes over.
@@ -1022,16 +1040,16 @@ impl PendingSharedFunctionData {
 /// walk a binding pattern or the like, which nest no deeper than the parser allows.
 const STACK_FOR_SMALL_WALKS: usize = 1 << 20;
 
-/// Parses the function of `payload` on its own and compiles its body, unless that happened before and the function's
-/// script keeps the result. Like [`compile_parsed_program_off_thread()`], it needs no VM and so can run on any thread.
+/// Parses the function of `payload` on its own and compiles its body, unless that happened before and the result was
+/// kept. Like [`compile_parsed_program_off_thread()`], it needs no VM and so can run on any thread.
 /// `stack_limit` is the lowest address that the stack may reach on the way.
 pub fn compile_function(
     payload: &FunctionPayload,
     builtin_abstract_operations_enabled: bool,
     stack_limit: usize,
 ) -> Result<bytecode::executable_data::PrecompiledFunction, OutOfStack> {
-    if let Some(compiled) = payload.retained_code() {
-        return Ok(compiled.shared_copy());
+    if let Some(compiled) = payload.kept_code() {
+        return Ok(compiled);
     }
 
     let stack_limit = stack_limit.saturating_add(STACK_FOR_SMALL_WALKS);
@@ -1049,11 +1067,7 @@ pub fn compile_function(
 
     // NB: Code with builtin abstract operations is only for the builtins of the engine, whatever asked for it.
     if payload.script.retains_compiled_functions() && !builtin_abstract_operations_enabled {
-        let mut retained = payload.compiled.lock().expect("nothing panics with the retained code");
-        if retained.is_none() {
-            *retained = Some(Arc::new(compiled.shared_copy()));
-            payload.script.add_retained_code_size(compiled.memory_size());
-        }
+        payload.keep_code(compiled.shared_copy());
     }
     Ok(compiled)
 }
@@ -1290,12 +1304,16 @@ mod tests {
         .expect("the stack holds the function")
     }
 
+    fn has_kept_code(payload: &FunctionPayload) -> bool {
+        payload.compiled.lock().expect("nothing panicked").is_some()
+    }
+
     fn precompiled_functions(source: &str) -> Vec<bool> {
         compile(source)
             .executable
             .shared_function_data
             .iter()
-            .map(|function| function.precompiled_function.is_some())
+            .map(|function| has_kept_code(&function.description.payload))
             .collect()
     }
 
@@ -1390,7 +1408,7 @@ mod tests {
         let first = compile_with_enough_stack(&payload, false);
         let second = compile_with_enough_stack(&payload, false);
         assert!(!Arc::ptr_eq(&first.executable, &second.executable));
-        assert!(payload.retained_code().is_none());
+        assert!(!has_kept_code(&payload));
         assert_eq!(program.memory_size(), size);
     }
 
@@ -1400,7 +1418,7 @@ mod tests {
         program.set_retains_compiled_functions(true);
         let payload = first_payload(&program);
         compile_with_enough_stack(&payload, true);
-        assert!(payload.retained_code().is_none());
+        assert!(!has_kept_code(&payload));
     }
 
     #[test]
@@ -1409,9 +1427,9 @@ mod tests {
         program.set_retains_compiled_functions(true);
         let payload = first_payload(&program);
         assert!(compile_function(&payload, false, usize::MAX).is_err());
-        assert!(payload.retained_code().is_none());
+        assert!(!has_kept_code(&payload));
         compile_with_enough_stack(&payload, false);
-        assert!(payload.retained_code().is_some());
+        assert!(has_kept_code(&payload));
     }
 
     #[test]
@@ -1424,6 +1442,33 @@ mod tests {
         assert!(!payload.script.has_reparse_context());
         compile_with_enough_stack(&payload, false);
         assert!(payload.script.has_reparse_context());
+    }
+
+    #[test]
+    fn code_compiled_with_its_program_goes_to_the_first_call() {
+        let program = compile("(() => {})();");
+        let payload = program.executable.shared_function_data[0].description.payload.clone();
+        let size = program.memory_size();
+        let compiled = compile_with_enough_stack(&payload, false);
+        assert!(!has_kept_code(&payload));
+        assert_eq!(Arc::strong_count(&compiled.executable), 1);
+        assert_eq!(program.memory_size(), size - compiled.memory_size());
+    }
+
+    #[test]
+    fn memory_size_shrinks_when_a_function_with_kept_code_goes_away() {
+        let program = compile("function outer() { (() => {})(); }");
+        program.set_retains_compiled_functions(true);
+        let size = program.memory_size();
+        let payload = first_payload(&program);
+        let outer = compile_with_enough_stack(&payload, false);
+        let inner_payload = outer.executable.shared_function_data[0].description.payload.clone();
+        compile_with_enough_stack(&inner_payload, false);
+        assert!(has_kept_code(&inner_payload));
+        drop(inner_payload);
+        payload.forget_retained_code(&outer.executable);
+        drop(outer);
+        assert_eq!(program.memory_size(), size);
     }
 
     #[test]
