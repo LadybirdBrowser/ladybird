@@ -7173,11 +7173,6 @@ pub unsafe extern "C" fn document_host_set_style_record_host_callbacks(
     host.host_tables().style_record_host.set(Some(callbacks));
 }
 
-#[unsafe(no_mangle)]
-pub extern "C" fn render_state_layout_root(host: &DocumentHost, read: &crate::render_state::BegunRead) -> NodeSlotId {
-    read_arena(host, read, (), |arena, ()| arena.layout_root())
-}
-
 /// Whether the layout of `host`'s document is up to date, where the host knows it without asking and no frame brings
 /// layout the host waits for.
 fn known_layout_is_up_to_date(host: &DocumentHost, _: &crate::render_state::NoFrameInFlight) -> Option<bool> {

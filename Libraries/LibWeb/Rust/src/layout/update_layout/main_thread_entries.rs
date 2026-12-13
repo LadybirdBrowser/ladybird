@@ -56,24 +56,6 @@ fn attach_owed_image_resources(main_thread: &MainThread, host: &DocumentHost, re
         .attach_owed_image_resources(main_thread, host, read);
 }
 
-/// Pays what the layout round a frame ran owes the host, where the frame flew with one, landing it first with `read`:
-/// the host's teardown of the layout tree pays it before the tree goes.
-///
-/// # Safety
-///
-/// `host` must be a live document host with registered layout and layout update hosts, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_pay_flown_round(host: &DocumentHost, read: &BegunRead) {
-    // SAFETY: Guaranteed by the entry point's contract.
-    let main_thread = unsafe { main_thread(host) };
-    abort_on_panic(|| {
-        host.take_frame_in_with(read);
-        if let Some(round) = host.take_flown_round() {
-            round.pay(&main_thread, host, read);
-        }
-    });
-}
-
 /// Seals the plan of the clock lane of `host`'s document for the tasks after a rendering update, in `read`: the
 /// elements whose running animations a tick samples, the monotonic time in milliseconds at which the document's
 /// timestamps are zero, the timestamp of the next event of the animations, past which a tick samples nothing, and the

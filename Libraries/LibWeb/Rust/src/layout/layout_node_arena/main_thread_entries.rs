@@ -197,29 +197,31 @@ unsafe fn write_and_pay(host: &DocumentHost, wait: impl crate::render_state::Ren
     written.was_attached
 }
 
-/// Prepares every row of the subtree `root` heads for leaving the layout tree.
+/// Tears down the layout tree of `host`'s document. A frame in flight lands first, and the host is paid the layout
+/// round it ran, whose build may have replaced boxes the host still holds. Then every row of the subtree the layout
+/// root heads is prepared for leaving the layout tree, and the subtree is freed.
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on its document's thread, and `root` a live row.
+/// `host` must be a live document host with registered layout and layout update hosts, on its document's thread.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_prepare_subtree_for_detach(host: &DocumentHost, root: NodeSlotId) {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { write_and_pay(host, node_read(), LayoutWrite::PrepareSubtreeForDetach { root }) };
-}
-
-/// Detaches the layout subtree `root` heads from its parent, if it has one, and frees it, every C++-side detach
-/// preparation that walks the subtree having run. Answers whether the subtree was attached.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on the document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_drop_subtree(
+pub unsafe extern "C" fn render_state_tear_down_layout_tree(
     host: &DocumentHost,
     read: &crate::render_state::BegunRead,
-    root: NodeSlotId,
-) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { write_and_pay(host, read, LayoutWrite::DropSubtree { root }) }
+) {
+    crate::abort_on_panic(|| {
+        host.take_frame_in_with(read);
+        if let Some(round) = host.take_flown_round() {
+            // SAFETY: Guaranteed by the caller.
+            round.pay(&unsafe { main_thread(host) }, host, read);
+        }
+        let root = read_arena(host, read, (), |arena, ()| arena.layout_root());
+        if render_state_node_is_live(host, read, root) {
+            // SAFETY: Guaranteed by the caller.
+            unsafe {
+                write_and_pay(host, read, LayoutWrite::PrepareSubtreeForDetach { root });
+                write_and_pay(host, read, LayoutWrite::DropSubtree { root });
+            }
+        }
+    });
 }
