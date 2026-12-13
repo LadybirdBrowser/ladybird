@@ -9,7 +9,7 @@
 use core::cell::{Cell, OnceCell, RefCell};
 use core::ffi::c_void;
 use core::ops::ControlFlow;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use ak::Zone;
 use libgc_api::Trace;
@@ -273,19 +273,8 @@ impl JitCode {
     ) -> Self {
         let entry = entry_at(&memory, entry_offset);
         let addresses: Vec<u64> = embedded_cells.iter().map(|cell| cell.as_ptr() as u64).collect();
-        let (embedded_cells, function_cells) = split_function_cells(embedded_cells, defer_gc);
-        let index = |index: usize| u32::try_from(index).expect("code embeds fewer than 4 G cells");
-        let mut slots = HashMap::with_capacity(embedded_cells.len() + function_cells.len());
-        for (position, cell) in embedded_cells.iter().enumerate() {
-            slots
-                .entry(cell.as_ptr() as u64)
-                .or_insert(CellSlot::Embedded(index(position)));
-        }
-        for (position, &(_, cell)) in function_cells.iter().enumerate() {
-            slots
-                .entry(cell.as_ptr() as u64)
-                .or_insert(CellSlot::Function(index(position)));
-        }
+        let mut slots = addresses.iter().map(|&address| (address, None)).collect();
+        let (embedded_cells, function_cells) = split_function_cells(embedded_cells, &mut slots, defer_gc);
         // NB: Inlining a particular function embeds it. For calls guarded by shared
         //     code, exits recover the actual closure from the frame. Drop samples
         //     that no call needs so the snapshot does not retain their environments.
@@ -299,7 +288,7 @@ impl JitCode {
         let relocated_cells = addresses
             .into_iter()
             .map(|address| {
-                let slot = *slots.get(&address).expect("the code keeps every cell it embeds");
+                let slot = slots[&address].expect("the code keeps every cell it embeds");
                 RelocatedCell {
                     held: Cell::new(address),
                     slot,
@@ -632,9 +621,11 @@ type FunctionCells = Vec<(Gc<CellHeader>, Gc<CellHeader>)>;
 /// `JitCode::function_cells`), returning the other embedded cells and those cells, with their functions.
 fn split_function_cells(
     mut embedded_cells: Vec<Gc<CellHeader>>,
+    slots: &mut HashMap<u64, Option<CellSlot>>,
     _defer_gc: &DeferGc<'_>,
 ) -> (Vec<Gc<CellHeader>>, FunctionCells) {
-    let embedded: HashSet<usize> = embedded_cells.iter().map(|cell| cell.as_ptr().addr()).collect();
+    // The relocation table initially names exactly the embedded cells, with no slots assigned.
+    // Finish testing membership before adding environments that the code does not embed directly.
     let mut function_cells = Vec::new();
     for function in embedded_cells
         .iter()
@@ -650,13 +641,30 @@ fn split_function_cells(
         ]
         .into_iter()
         .flatten()
-        .filter(|cell| embedded.contains(&cell.as_ptr().addr()));
+        .filter(|cell| slots.contains_key(&(cell.as_ptr() as u64)));
         for cell in environment.into_iter().chain(embedded_code) {
             function_cells.push((function.upcast(), cell));
         }
     }
-    let function_owned: HashSet<usize> = function_cells.iter().map(|&(_, cell)| cell.as_ptr().addr()).collect();
-    embedded_cells.retain(|cell| !function_owned.contains(&cell.as_ptr().addr()));
+    let index = |index: usize| u32::try_from(index).expect("code embeds fewer than 4 G cells");
+    for (position, &(_, cell)) in function_cells.iter().enumerate() {
+        slots
+            .entry(cell.as_ptr() as u64)
+            .or_default()
+            .get_or_insert(CellSlot::Function(index(position)));
+    }
+    let mut retained = 0;
+    embedded_cells.retain(|cell| {
+        let slot = slots
+            .get_mut(&(cell.as_ptr() as u64))
+            .expect("every embedded cell has an entry");
+        if matches!(slot, Some(CellSlot::Function(_))) {
+            return false;
+        }
+        slot.get_or_insert(CellSlot::Embedded(index(retained)));
+        retained += 1;
+        true
+    });
     (embedded_cells, function_cells)
 }
 
