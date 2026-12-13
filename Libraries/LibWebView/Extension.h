@@ -262,14 +262,10 @@ public:
     URL::URL const& base_url() const { return m_base_url; }
     String const& name() const { return m_name; }
     String const& version() const { return m_version; }
-    ByteString const& root_path() const { return m_root_path; }
 
     // The Content Security Policy of the extension's pages: the manifest's, or the default one.
     String const& content_security_policy() const { return m_content_security_policy; }
 
-    // The path of the extension URL of the background page, if the extension has one.
-    Optional<String> const& background_page_url_path() const { return m_background_page_url_path; }
-    bool background_is_persistent() const { return m_background_is_persistent; }
     // The URL of the background page, if the extension has one.
     Optional<URL::URL> const& background_page_url() const { return m_background_page_url; }
     // The page that runs the background scripts, while the extension is loaded.
@@ -406,10 +402,7 @@ private:
     URL::URL m_base_url;
     String m_name;
     String m_version;
-    ByteString m_root_path;
     String m_content_security_policy;
-    Optional<String> m_background_page_url_path;
-    bool m_background_is_persistent { false };
     bool m_uses_web_requests { false };
     bool m_uses_web_navigation { false };
     bool m_is_new_to_profile { false };

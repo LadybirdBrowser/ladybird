@@ -59,11 +59,7 @@ Extension::Extension(FFI::FfiExtension* extension)
     m_base_url = URL::Parser::basic_parse(string_view_of(info.base_url)).release_value();
     m_name = string_of(info.name);
     m_version = string_of(info.version);
-    m_root_path = ByteString { string_view_of(info.root) };
     m_content_security_policy = string_of(info.content_security_policy);
-    if (info.has_background)
-        m_background_page_url_path = string_of(info.background_page_url_path);
-    m_background_is_persistent = info.background_is_persistent;
     m_has_browser_action = info.has_browser_action;
     if (info.action_icon_url_path.length != 0)
         m_action_icon_url_path = string_of(info.action_icon_url_path);
@@ -75,8 +71,8 @@ Extension::Extension(FFI::FfiExtension* extension)
     if (info.was_updated)
         m_previous_version = string_of(info.previous_version);
     // NB: The path is one that the manifest parser made, so it parses as it is.
-    if (m_background_page_url_path.has_value())
-        m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, *m_background_page_url_path));
+    if (info.has_background)
+        m_background_page_url = URL::Parser::basic_parse(ByteString::formatted("{}://{}{}", m_base_url.scheme(), m_uuid, string_view_of(info.background_page_url_path)));
 
     FFI::web_extensions_extension_api_bootstrap(m_extension, bytes_of(BROWSER_NAME ""sv), bytes_of(BROWSER_VERSION ""sv), &m_api_bootstrap_json, [](void* context, FFI::FfiBytes json) {
         *static_cast<String*>(context) = string_of(json);

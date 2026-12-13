@@ -694,11 +694,9 @@ pub struct FfiExtensionInfo {
     pub base_url: FfiBytes,
     pub name: FfiBytes,
     pub version: FfiBytes,
-    pub root: FfiBytes,
     pub content_security_policy: FfiBytes,
     pub has_background: bool,
     pub background_page_url_path: FfiBytes,
-    pub background_is_persistent: bool,
     pub has_browser_action: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
@@ -725,15 +723,9 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             base_url: bytes(&extension.base_url),
             name: bytes(inner.display_name()),
             version: bytes(&inner.manifest.version),
-            root: FfiBytes::from_slice(inner.root.as_os_str().as_encoded_bytes()),
             content_security_policy: bytes(inner.manifest.content_security_policy()),
             has_background: extension.background_page_url_path.is_some(),
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
-            background_is_persistent: inner
-                .manifest
-                .background
-                .as_ref()
-                .is_some_and(|background| background.is_persistent()),
             has_browser_action: inner.manifest.browser_action.is_some(),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),
