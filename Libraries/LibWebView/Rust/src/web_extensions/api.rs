@@ -197,7 +197,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         let Some(menus) = context.menus.filter(|_| !context.is_content_script) else {
             return Answer::Error("The extension does not have the menus permission".to_owned());
         };
-        return match menus.handle(function, &arguments) {
+        return match menus.handle(context.document, function, &arguments) {
             Ok(result) => Answer::Result(result.to_string()),
             Err(error) => Answer::Error(error),
         };

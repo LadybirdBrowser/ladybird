@@ -55,6 +55,11 @@ click C2 again: ""
 onclick: none
 pageUrl is this page: true, tab: true
 onClicked: {"menuItemId":"c2","viewType":"tab","mediaType":"audio","editable":false,"frameId":0,"srcUrl":"https://a.example/a.ogg","modifiers":[],"button":0}
+take onclick: undefined
+without host access: Everywhere
+audio after another frame took the onclick: Second, First (child), Callback, C2 again
+click Callback: ""
+onclicks: taken
 without host access: Everywhere
 link of this page: Open %s
 click Open %s: ""
