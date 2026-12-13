@@ -646,11 +646,19 @@ impl EcmascriptFunctionObject {
     fn get_stack_frame_info(object: &Object, vm: &Vm, stack_frame_info: &mut StackFrameInfo) -> ThrowCompletionOr<()> {
         let function = as_ecmascript_function(object);
         let executable = function.compiled_executable(vm)?;
-        stack_frame_info.registers_and_locals_count = executable.registers_and_locals_count();
-        stack_frame_info.constant_count =
-            u32::try_from(executable.constants().len()).expect("the constant count fits in u32");
-        stack_frame_info.argument_count = stack_frame_info.argument_count.max(function.formal_parameter_count());
+        *stack_frame_info = function.frame_info_for_executable(&executable, stack_frame_info.argument_count as usize);
         Ok(())
+    }
+
+    #[inline]
+    pub(crate) fn frame_info_for_executable(&self, executable: &Executable, argument_count: usize) -> StackFrameInfo {
+        StackFrameInfo {
+            registers_and_locals_count: executable.registers_and_locals_count(),
+            constant_count: u32::try_from(executable.constants().len()).expect("the constant count fits in u32"),
+            argument_count: u32::try_from(argument_count)
+                .expect("the argument count fits in u32")
+                .max(self.formal_parameter_count()),
+        }
     }
 
     // 10.2.1 [[Call]] ( thisArgument, argumentsList ), https://tc39.es/ecma262/#sec-ecmascript-function-objects-call-thisargument-argumentslist
