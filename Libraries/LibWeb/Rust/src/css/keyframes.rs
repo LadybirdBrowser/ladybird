@@ -37,8 +37,3 @@ impl FfiKeyframe {
         }
     }
 }
-
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_keyframe_declarations(frame: &FfiKeyframe) -> *mut DeclarationBlock {
-    Box::into_raw(Box::new(frame.declaration_block().clone()))
-}

@@ -119,26 +119,8 @@ GC::Ref<CSSStyleDeclaration> CSSRule::declarations() const
 
 void* web_css_rule_create_declarations(void* cell)
 {
-    using namespace Parser::ValueParserFFI;
-
     auto& rule = *static_cast<CSSRule*>(cell);
-    auto native_rule = rule.native_rule();
-    auto payload = native_rule.payload();
-
-    auto declarations = [&]() -> GC::Ref<CSSStyleDeclaration> {
-        switch (native_rule.type()) {
-        case CSSRule::Type::Style:
-            return CSSStyleProperties::create(RustDeclarationBlock { rust_rule_declarations(native_rule.handle()) });
-        case CSSRule::Type::NestedDeclarations:
-        case CSSRule::Type::Margin:
-        case CSSRule::Type::PositionTry:
-            return CSSStyleProperties::create(RustDeclarationBlock { rust_declaration_block_retain(payload.declarations) });
-        case CSSRule::Type::Keyframe:
-            return CSSStyleProperties::create(RustDeclarationBlock { rust_keyframe_declarations(payload.keyframe) });
-        default:
-            VERIFY_NOT_REACHED();
-        }
-    }();
+    auto declarations = CSSStyleProperties::create(RustDeclarationBlock { Parser::ValueParserFFI::rust_rule_declarations(rule.native_rule().handle()) });
     declarations->set_parent_rule(rule);
     return static_cast<GC::Cell*>(declarations.ptr());
 }
