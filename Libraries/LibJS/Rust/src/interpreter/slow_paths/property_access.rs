@@ -254,7 +254,7 @@ pub fn put_by_id_with_this(
             value,
             || None,
             name,
-            put_kind_from_operand(instruction.kind),
+            PutKind::Normal,
             strict_at(vm, pc),
             Some(cache),
             0,
@@ -443,34 +443,6 @@ pub fn get_length(vm: &Vm, pc: u32, instruction: &op::GetLength, values: &mut op
     values.dst = value;
     feedback::record_cache_value(vm, instruction.cache, values.dst);
     SlowPathControl::continue_at(pc + op::GetLength::LENGTH)
-}
-
-pub fn get_length_with_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::GetLengthWithThis,
-    values: &mut op::GetLengthWithThisValues,
-) -> SlowPathControl {
-    let base_value = values.base;
-    let this_value = values.this_value;
-    let executable = vm.current_executable();
-    let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let value = asm_try!(
-        vm,
-        pc,
-        property_access::get_by_id(
-            vm,
-            GetByIdMode::Length,
-            || None,
-            &vm.names.length,
-            base_value,
-            this_value,
-            cache,
-        )
-    );
-    values.dst = value;
-    feedback::record_cache_value(vm, instruction.cache, values.dst);
-    SlowPathControl::continue_at(pc + op::GetLengthWithThis::LENGTH)
 }
 
 pub fn get_method(vm: &Vm, pc: u32, instruction: &op::GetMethod, values: &mut op::GetMethodValues) -> SlowPathControl {
@@ -697,12 +669,7 @@ fn put_by_value_with_keyed_store_cache(
     Ok(())
 }
 
-pub fn put_by_value_with_this(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::PutByValueWithThis,
-    values: &mut op::PutByValueWithThisValues,
-) -> SlowPathControl {
+pub fn put_by_value_with_this(vm: &Vm, pc: u32, values: &mut op::PutByValueWithThisValues) -> SlowPathControl {
     let value = values.src;
     let base = values.base;
     let this_value = values.this_value;
@@ -723,7 +690,7 @@ pub fn put_by_value_with_this(
             value,
             || None,
             &property_key,
-            put_kind_from_operand(instruction.kind),
+            PutKind::Normal,
             strict_at(vm, pc),
             None,
             0,

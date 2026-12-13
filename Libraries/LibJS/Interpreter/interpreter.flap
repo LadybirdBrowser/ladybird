@@ -3567,7 +3567,6 @@ handler PutByIdWithThis(
     this_value: Operand,
     property: PropertyKeyTableIndex,
     src: Operand,
-    kind: PutKind,
     cache: PropertyLookupCacheIndex
 ) @cold = call_slow_path(put_by_id_with_this);
 
@@ -3814,8 +3813,7 @@ handler PutByValueWithThis(
     base: Operand,
     property: Operand,
     this_value: Operand,
-    src: Operand,
-    kind: PutKind
+    src: Operand
 ) @cold = call_slow_path(put_by_value_with_this);
 
 handler PutBySpread(
@@ -3875,13 +3873,6 @@ handler GetLength(
     store(dst, value);
     dispatch_next;
 }
-
-handler GetLengthWithThis(
-    dst: out Operand,
-    base: Operand,
-    this_value: Operand,
-    cache: ProfiledPropertyLookupCacheIndex
-) @cold = call_slow_path(get_length_with_this);
 
 handler GetMethod(
     dst: out Operand,

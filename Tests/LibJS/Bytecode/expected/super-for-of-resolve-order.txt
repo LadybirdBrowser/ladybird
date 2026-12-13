@@ -19,7 +19,7 @@ block0:
   [  31] End value:reg5
 
 
-C$a3fe90a8 super-for-of-resolve-order.js:3:20
+C$f42acfb9 super-for-of-resolve-order.js:3:20
   Registers: 10
   Blocks:    5
   Constants:
@@ -36,16 +36,16 @@ block1:
 
 block2:
   [  2a] ResolveSuperBase dst:reg9
-  [  2c] PutByIdWithThis base:reg9, this_value:this, `prop`, src:reg5, kind:Normal
-  [  35] JumpLoop target:block1
+  [  2c] PutByIdWithThis base:reg9, this_value:this, `prop`, src:reg5
+  [  34] JumpLoop target:block1
 
 block3:
-  [  3a] Catch value_feedback:0, dst:reg9
-  [  3e] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  45] Throw src:reg9
+  [  39] Catch value_feedback:0, dst:reg9
+  [  3d] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  44] Throw src:reg9
 
 block4:
-  [  47] End value:Undefined
+  [  46] End value:Undefined
 
 Exception handlers:
-  [  2a ..   3a] => handler block3
+  [  2a ..   39] => handler block3

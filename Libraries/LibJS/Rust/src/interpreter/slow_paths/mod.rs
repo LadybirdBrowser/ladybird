@@ -63,13 +63,12 @@ pub(crate) use operators::{
 pub(crate) use property_access::{
     add_private_name, copy_object_excluding_properties, create_data_property_or_throw, delete_by_id, delete_by_value,
     get_by_id, get_by_id_cached_accessor, get_by_id_from_jit, get_by_id_with_this, get_by_value, get_by_value_from_jit,
-    get_by_value_uncached, get_by_value_with_this, get_length, get_length_with_this, get_method,
-    get_object_property_iterator, get_private_by_id, has_private_id, init_object_literal_property, new_object,
-    new_object_with_no_prototype, object_property_iterator_next, put_by_id, put_by_id_with_this, put_by_spread,
-    put_by_value, put_by_value_from_jit, put_by_value_uncached, put_by_value_with_this, put_private_by_id,
-    try_get_by_id_cache_on_primitive, try_get_by_value_cache, try_get_by_value_typed_array,
-    try_inline_get_by_id_accessor, try_put_by_id_cache, try_put_by_value_cache, try_put_by_value_holey_array,
-    try_put_by_value_typed_array,
+    get_by_value_uncached, get_by_value_with_this, get_length, get_method, get_object_property_iterator,
+    get_private_by_id, has_private_id, init_object_literal_property, new_object, new_object_with_no_prototype,
+    object_property_iterator_next, put_by_id, put_by_id_with_this, put_by_spread, put_by_value, put_by_value_from_jit,
+    put_by_value_uncached, put_by_value_with_this, put_private_by_id, try_get_by_id_cache_on_primitive,
+    try_get_by_value_cache, try_get_by_value_typed_array, try_inline_get_by_id_accessor, try_put_by_id_cache,
+    try_put_by_value_cache, try_put_by_value_holey_array, try_put_by_value_typed_array,
 };
 
 /// Values lent by their storage.
