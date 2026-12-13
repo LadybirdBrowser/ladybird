@@ -140,3 +140,84 @@ describe("calls forwarded to inlined functions", () => {
         expect(run(elements, make(5), false)).toBe(8);
     });
 });
+
+test("dynamic calls of functions bound to different receivers", () => {
+    function invoke(fn, x) {
+        return fn(x, 2);
+    }
+    function add(x, y) {
+        return this.base + x + y;
+    }
+    function strict(x, y) {
+        "use strict";
+        return this + x * y;
+    }
+    function capture(x) {
+        return () => this.base + x;
+    }
+    for (let i = 0; i < iterations; ++i) {
+        const receiver = { base: i };
+        expect(invoke(add.bind(receiver), 3)).toBe(i + 5);
+        expect(invoke(strict.bind(i), 3)).toBe(i + 6);
+        expect(invoke(capture.bind(receiver), 3)()).toBe(i + 3);
+    }
+    const bound = add.bind({ base: 10 });
+    expect(invoke(bound.bind({ base: 20 }), 3)).toBe(15);
+    expect(invoke(bound.bind(null, 4), 3)).toBe(17);
+    expect(invoke(Math.max.bind(null), 3)).toBe(3);
+    const throwing = function () {
+        throw this;
+    }.bind(bound);
+    let thrown;
+    try {
+        invoke(throwing, 3);
+    } catch (error) {
+        thrown = error;
+    }
+    expect(thrown).toBe(bound);
+});
+
+test("bound calls preserve primitive receivers and arguments on fallback", () => {
+    const invoke = new Function("f", "x", "return f(x, 2)");
+    const strict = new Function("x", "y", '"use strict"; return [this, x, y, arguments.length]');
+    const sloppy = new Function("return this");
+    jit.prepare(invoke);
+    for (let i = 0; i < 30; ++i) invoke((i % 2 ? strict : sloppy).bind({ i }), i);
+    expect(jit.compile(invoke)).toBe(jit.enabled);
+    for (const value of [null, undefined, false, 3, "hello", Symbol("a"), 4n]) {
+        const result = invoke(strict.bind(value), 9);
+        expect(result[0]).toBe(value);
+        expect(result.slice(1)).toEqual([9, 2, 2]);
+        const receiver = invoke(sloppy.bind(value), 9);
+        if (value == null) expect(receiver).toBe(globalThis);
+        else expect(receiver.valueOf()).toBe(value);
+    }
+    const target = { x: 30 };
+    function capture(x) {
+        gc();
+        return () => this.x + x;
+    }
+    for (let i = 0; i < 5; i++) {
+        const closure = invoke(capture.bind(target), i);
+        gc();
+        expect(closure()).toBe(30 + i);
+    }
+    const spy = new Proxy(strict, {
+        apply(fn, receiver, args) {
+            return [receiver, ...args];
+        },
+    });
+    expect(invoke(spy.bind(target), 4)).toEqual([target, 4, 2]);
+    class Constructor {}
+    expect(() => invoke(Constructor.bind(null), 1)).toThrow(TypeError);
+    expect(invoke(strict.bind(target, 7), 3)).toEqual([target, 7, 3, 3]);
+});
+
+test("stack overflow unwinds bound calls", () => {
+    function bounce(f) {
+        return f(f);
+    }
+    const bound = bounce.bind({});
+    expect(() => bounce(bound)).toThrowWithMessage(InternalError, "Call stack size limit exceeded");
+    expect(bounce(() => 42)).toBe(42);
+});

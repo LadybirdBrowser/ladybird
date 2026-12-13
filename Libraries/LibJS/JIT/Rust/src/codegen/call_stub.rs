@@ -436,13 +436,50 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             ecmascript_function,
         );
         if !construct && layout.object_flag_is_raw_native_function != 0 && runtime.raw_native_exception != 0 {
+            let not_native = self.masm.new_label();
             self.masm.branch_test32(
                 Condition::Zero,
                 temp,
                 u32::from(layout.object_flag_is_raw_native_function),
-                slow,
+                not_native,
             );
             self.emit_stub_native_call(slow, leave)?;
+            self.masm.bind(not_native);
+        }
+
+        // Binding only a receiver leaves the argument list intact. Use the ordinary ECMAScript
+        // call path for the target, including its realm and environment checks. A fallback still
+        // reads the original call from the caller's frame.
+        if !construct && layout.bound_function_class != 0 {
+            self.emit_load_class(temp, function_register);
+            self.masm
+                .branch64_imm(Condition::NotEqual, temp, layout.bound_function_class as i64, slow);
+            self.masm.load32(
+                temp,
+                &Address::new(function_register, layout.bound_function_argument_count as i32),
+            );
+            self.masm.branch32_imm(Condition::NotEqual, temp, 0, slow);
+            self.masm.load64(
+                receiver,
+                &Address::new(function_register, layout.bound_function_this as i32),
+            );
+            self.emit_load_compressed_cell(
+                function_register,
+                &Address::new(function_register, layout.bound_function_target as i32),
+            );
+            self.masm
+                .load16(temp, &Address::new(function_register, offsets.object_flags as i32));
+            self.masm.branch_test32(
+                Condition::Zero,
+                temp,
+                u32::from(layout.object_flag_is_ecmascript_function),
+                slow,
+            );
+            let this_local = self.stub_local(local::THIS);
+            self.masm.store64(&this_local, receiver);
+            let callee_local = self.stub_local(local::CALLEE);
+            self.box_cell_with_tag(temp, function_register, value::OBJECT_TAG);
+            self.masm.store64(&callee_local, temp);
         } else {
             self.masm.jump(slow);
         }

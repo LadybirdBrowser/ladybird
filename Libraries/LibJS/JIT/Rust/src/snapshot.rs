@@ -1436,6 +1436,11 @@ pub struct DynamicCallLayout {
     pub executable_registers_and_locals_and_constants_count: u32,
     /// `Shape::realm` (pointer).
     pub shape_realm: u32,
+    /// The exact class and fields of bound functions, or 0 without bound call support.
+    pub bound_function_class: u64,
+    pub bound_function_target: u32,
+    pub bound_function_this: u32,
+    pub bound_function_argument_count: u32,
     /// `Object::Flag::IsRawNativeFunction`, or 0 if JIT code makes no
     /// dynamic calls of raw native functions.
     pub object_flag_is_raw_native_function: u16,
