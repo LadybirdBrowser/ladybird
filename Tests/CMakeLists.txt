@@ -102,7 +102,6 @@ if (NOT WIN32)
             "${RUST_CARGO}" test
                 --manifest-path "${LADYBIRD_SOURCE_DIR}/Libraries/LibJS/Flap/Cargo.toml"
                 --target "${RUST_TARGET_TRIPLE}"
-                --all-targets
     )
 
     set(rust_tests_stamp "${CMAKE_CURRENT_BINARY_DIR}/rust-tests.stamp")
@@ -112,7 +111,7 @@ if (NOT WIN32)
     add_custom_command(
         COMMAND ${rust_workspace_test_command} --no-run --quiet
         COMMAND ${wasm_engine_test_command} --no-run --quiet
-        COMMAND ${flap_test_command} --no-run --quiet
+        COMMAND ${flap_test_command} --all-targets --no-run --quiet
         COMMAND
             "${Python3_EXECUTABLE}" "${rust_tests_merge_depfiles}"
             --output "${rust_tests_depfile}"
@@ -142,7 +141,7 @@ if (NOT WIN32)
 
     add_test(NAME RustWorkspace COMMAND ${rust_workspace_test_command})
     add_test(NAME RustWasmEngine COMMAND ${wasm_engine_test_command})
-    add_test(NAME Flap COMMAND ${flap_test_command})
+    add_test(NAME Flap COMMAND ${flap_test_command} --lib --bins --tests)
     # cargo test already uses every core.
     set_tests_properties(RustWorkspace RustWasmEngine Flap PROPERTIES RUN_SERIAL TRUE)
 endif()
