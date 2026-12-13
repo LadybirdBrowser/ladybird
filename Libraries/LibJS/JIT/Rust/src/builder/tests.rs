@@ -424,6 +424,45 @@ fn instructions_whose_feedback_is_empty_never_ran() {
 }
 
 #[test]
+fn no_feedback_exit_covers_the_rest_of_its_block_only() {
+    let program = assemble(|label| {
+        let add = |slot| Instruction::Add {
+            arith_feedback: slot,
+            dst: r(5),
+            lhs: a(0),
+            rhs: a(0),
+        };
+        vec![
+            add(0),
+            add(1),
+            Instruction::JumpIf {
+                condition: r(5),
+                true_target: label(3),
+                false_target: label(5),
+            },
+            add(2),
+            Instruction::Return { value: r(5) },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+    let mut snapshot = snapshot_for(&program, test_layout());
+    snapshot.executables[0].feedback.arith = snapshot.add(&[0, 0, 0]);
+    snapshot.executables[0].exit_sites = snapshot.add(&[(program.offsets[0], crate::code::ExitKind::NoFeedback)]);
+    let graph = optimized_graph(&snapshot);
+    let exits = graph
+        .nodes
+        .iter()
+        .filter_map(|node| match node.op {
+            Op::Exit {
+                kind: crate::code::ExitKind::NoFeedback,
+            } => Some(node.pc),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(exits, [program.offsets[3]]);
+}
+
+#[test]
 fn unsupported_instructions_fail_cleanly() {
     let program = assemble(|_| {
         vec![

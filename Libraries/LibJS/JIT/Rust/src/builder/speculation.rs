@@ -237,6 +237,8 @@ impl Operation {
 }
 
 impl<'a> GraphBuilder<'a, '_> {
+    /// A short-circuiting builtin like Array.prototype.every may have returned from the first
+    /// iteration on every call so far. Still build the loop counter update with int32 checks.
     pub(super) fn is_builtin_counter_update(&self, instruction: &Instruction) -> bool {
         self.function.executable.builtin
             && matches!(
