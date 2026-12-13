@@ -28,9 +28,9 @@ block0:
   [  7c] End value:reg5
 
 
-eval$0aae64f5 line 1, column 8
-  Registers: 8
-  Blocks:    4
+eval$79d129a0 line 1, column 8
+  Registers: 7
+  Blocks:    3
   Locals:    x~0
   Constants:
     [0] = Undefined
@@ -44,22 +44,19 @@ block0:
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
   [   a] Mov dst:x~0, src:<Empty>
-  [   d] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block2, false_target:block1
+  [   d] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
 
 block1:
-  [  1a] Jump target:block3
+  [  1a] Mov dst:reg5, src:String("hello")
+  [  1d] Mov dst:x~0, src:Int32(1)
 
 block2:
-  [  1f] Mov dst:reg5, src:String("hello")
-  [  22] Mov dst:x~0, src:Int32(1)
-
-block3:
-  [  25] End value:reg5
+  [  20] End value:reg5
 
 
-eval$5adaa406 line 1, column 8
-  Registers: 8
-  Blocks:    4
+eval$894c6c6d line 1, column 8
+  Registers: 7
+  Blocks:    3
   Constants:
     [0] = Undefined
     [1] = Int32(1)
@@ -71,22 +68,19 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
-  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block2, false_target:block1
+  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
 
 block1:
-  [  17] Jump target:block3
+  [  17] Mov dst:reg5, src:String("first")
+  [  1a] Mov dst:reg5, src:String("second")
 
 block2:
-  [  1c] Mov dst:reg5, src:String("first")
-  [  1f] Mov dst:reg5, src:String("second")
-
-block3:
-  [  22] End value:reg5
+  [  1d] End value:reg5
 
 
-eval$ebb7df5b line 1, column 8
-  Registers: 8
-  Blocks:    5
+eval$5adaa406 line 1, column 8
+  Registers: 7
+  Blocks:    4
   Constants:
     [0] = Undefined
     [1] = Int32(1)
@@ -98,20 +92,17 @@ block0:
   [   1] Mov dst:reg5, src:Undefined
   [   4] Mov dst:reg6, src:Int32(1)
   [   7] Mov dst:reg5, src:Undefined
-  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block2, false_target:block1
+  [   a] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg6, true_target:block1, false_target:block2
 
 block1:
-  [  17] Jump target:block3
+  [  17] Mov dst:reg5, src:String("matched")
+  [  1a] Jump target:block3
 
 block2:
-  [  1c] Mov dst:reg5, src:String("matched")
-  [  1f] Jump target:block4
+  [  1f] Mov dst:reg5, src:String("default")
 
 block3:
-  [  24] Mov dst:reg5, src:String("default")
-
-block4:
-  [  27] End value:reg5
+  [  22] End value:reg5
 
 
 "hello"
