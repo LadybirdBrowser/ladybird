@@ -41,6 +41,13 @@ static_assert(offsetof(RustFFI::RangeCore, flags) == 16);
 
 AbstractRange::~AbstractRange() = default;
 
+// https://dom.spec.whatwg.org/#dom-range-commonancestorcontainer
+GC::Ref<Node> AbstractRange::common_ancestor_container() const
+{
+    // NB: libweb_rust runs the steps, see Rust/src/dom/range.rs.
+    return const_cast<Node&>(*RustFFI::rust_dom_range_common_ancestor(this));
+}
+
 void AbstractRange::visit_edges(GC::Cell::Visitor& visitor)
 {
     Base::visit_edges(visitor);

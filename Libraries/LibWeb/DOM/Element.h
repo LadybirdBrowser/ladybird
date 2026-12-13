@@ -88,7 +88,7 @@ WEB_API bool cached_reflected_element_array_contains_same_elements(GC::Ptr<GC::F
 
 namespace Web::DOM {
 
-using ScrollIntoViewTarget = Variant<Element*, Range*>;
+using ScrollIntoViewTarget = Variant<Element*, AbstractRange*>;
 
 enum class ScrollIntoViewMode {
     Always,

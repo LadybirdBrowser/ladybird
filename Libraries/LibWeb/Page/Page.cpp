@@ -2798,7 +2798,7 @@ void Page::update_find_in_page_active_match(Vector<GC::Root<DOM::Range>> const& 
     Layout::ForcedReadScope read { document };
     DOM::scroll_a_target_into_view(
         read,
-        DOM::ScrollIntoViewTarget { current_range.ptr() },
+        DOM::ScrollIntoViewTarget { static_cast<DOM::AbstractRange*>(current_range.ptr()) },
         DOM::Element::ScrollBehavior::Instant,
         DOM::Element::ScrollLogicalPosition::Nearest,
         DOM::Element::ScrollLogicalPosition::Nearest);

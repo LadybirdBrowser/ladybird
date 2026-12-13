@@ -62,8 +62,6 @@ public:
 
     GC::Ref<Range> clone_range() const;
 
-    GC::Ref<Node> common_ancestor_container() const;
-
     bool intersects_node(GC::Ref<Node>) const;
     WebIDL::ExceptionOr<bool> is_point_in_range(GC::Ref<Node>, WebIDL::UnsignedLong offset) const;
 
