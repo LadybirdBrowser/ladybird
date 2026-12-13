@@ -268,6 +268,8 @@ endpoint HubServer
     active_view_changed(Optional<u64> view_id) =|
     // A complete report of a window, at each change of it. See LibWebView/ExtensionTabs.h.
     window_did_report(WebView::WindowReport report) =|
+    // The UI did the request of window_request() with the ID, after it reported the windows that changed, or could not.
+    window_request_done(u64 request_id, Optional<String> error, Optional<u64> window_key) =|
     answer_clipboard_text(u64 request_id, Utf16String text) =|
     answer_clipboard_item(u64 request_id, Web::Clipboard::SystemClipboardItem item) =|
     answer_download_path(u64 request_id, Optional<ByteString> path) =|
