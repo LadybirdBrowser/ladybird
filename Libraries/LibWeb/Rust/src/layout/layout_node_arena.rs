@@ -2713,35 +2713,38 @@ impl LayoutNodeArena {
             pseudo_element_scroll_offsets,
             writing_suggestion,
         } = &mut self.style_node_tables;
-        counters_sets.forget(style_node);
-        generated_content.forget(style_node);
-        let removed_svg_attribute_facts = svg_attribute_facts.remove(&style_node);
-        svg_points.remove(&style_node);
-        svg_text_positions.remove(&style_node);
-        math_attribute_facts.remove(&style_node);
-        implicit_anchor_elements.retain(|element, anchor| *element != style_node && *anchor != style_node);
-        let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
+        // A text node can belong to the focused control and carry a writing suggestion,
+        // but only elements and their pseudo-elements have entries in the other tables.
         identities_in_focused_text_control.remove(&style_node);
-        element_scroll_offsets.remove(&style_node);
-        pseudo_element_scroll_offsets.remove(&style_node);
-        if writing_suggestion
+        if style_node.element_index().is_some() {
+            counters_sets.forget(style_node);
+            generated_content.forget(style_node);
+            let removed_svg_attribute_facts = svg_attribute_facts.remove(&style_node);
+            svg_points.remove(&style_node);
+            svg_text_positions.remove(&style_node);
+            math_attribute_facts.remove(&style_node);
+            implicit_anchor_elements.retain(|element, anchor| *element != style_node && *anchor != style_node);
+            let removed_implicit_anchor = implicit_anchor_candidates.remove(&style_node);
+            element_scroll_offsets.remove(&style_node);
+            pseudo_element_scroll_offsets.remove(&style_node);
+            // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
+            // scope it can no longer name.
+            anchor_name_elements.retain(|name, _| name.scope_host != Some(style_node));
+            if removed_implicit_anchor {
+                self.record_partial_relayout_escape();
+            }
+            // The SVG facts let go of the reference atoms they hold as they leave.
+            if let Some(removed) = removed_svg_attribute_facts {
+                self.retain_published_reference_atoms(
+                    [0; PUBLISHED_REFERENCE_ATOM_COUNT],
+                    Self::published_reference_atoms(&removed),
+                );
+            }
+        } else if writing_suggestion
             .as_ref()
             .is_some_and(|suggestion| suggestion.text == style_node)
         {
             *writing_suggestion = None;
-        }
-        // A retired shadow host takes its tree scope with it. The registry withdraws no names from a
-        // scope it can no longer name.
-        anchor_name_elements.retain(|name, _| name.scope_host != Some(style_node));
-        if removed_implicit_anchor {
-            self.record_partial_relayout_escape();
-        }
-        // The SVG facts let go of the reference atoms they hold as they leave.
-        if let Some(removed) = removed_svg_attribute_facts {
-            self.retain_published_reference_atoms(
-                [0; PUBLISHED_REFERENCE_ATOM_COUNT],
-                Self::published_reference_atoms(&removed),
-            );
         }
         loop {
             let row = self.first_rows_by_style_node.head(style_node);
@@ -7754,6 +7757,34 @@ mod tests {
         arena
             .free_subtree(content)
             .destroy_shells_and_invoke_callbacks(&crate::stage::MainThread::for_test());
+    }
+
+    #[test]
+    fn retiring_a_text_node_clears_its_editing_state() {
+        use crate::css::style::tree::StyleNodeID;
+        let mut arena = LayoutNodeArena::new();
+        let text = StyleNodeID::text(2);
+        let element = StyleNodeID::element(2);
+        arena.set_identity_in_focused_text_control(text, true);
+        arena.set_writing_suggestion(Some(super::PublishedWritingSuggestion {
+            text,
+            offset: 1,
+            remainder: vec![u16::from(b'a')],
+        }));
+
+        let in_control = |arena: &LayoutNodeArena| {
+            arena
+                .style_node_tables
+                .identities_in_focused_text_control
+                .contains(&text)
+        };
+        arena.forget_style_node(element);
+        assert!(arena.writing_suggestion().is_some());
+        assert!(in_control(&arena));
+
+        arena.forget_style_node(text);
+        assert!(arena.writing_suggestion().is_none());
+        assert!(!in_control(&arena));
     }
 
     #[test]
