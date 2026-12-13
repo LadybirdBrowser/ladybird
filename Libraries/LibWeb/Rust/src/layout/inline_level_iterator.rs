@@ -514,12 +514,12 @@ impl Item {
     }
 
     pub(super) fn ruby(column: ruby::Column) -> Self {
-        let first = column.base.first().unwrap_or(&column.annotation[0]);
+        let first = column.items().next().unwrap();
         let mut item = Self::new(ItemType::Ruby, column.container, first.prepared_item_index as usize);
         item.can_break_before = first.can_break_before;
         // https://drafts.csswg.org/css-ruby-1/#ruby-overhang
         // AD-HOC: Reserve the full annotation width until line fitting can check adjacent content for collisions.
-        item.inline_size = inline_extent(&column.base).max(inline_extent(&column.annotation));
+        item.inline_size = column.width(|items| inline_extent(items));
         item.details = Some(Box::new(ItemDetails::Ruby(column)));
         item
     }
@@ -535,7 +535,7 @@ impl Item {
         if self.type_ == ItemType::Element {
             visit(self.node);
         } else if let Some(column) = self.ruby_column() {
-            for child in column.base.iter().chain(&column.annotation) {
+            for child in column.items() {
                 child.for_each_atomic_inline(visit);
             }
         }
@@ -575,7 +575,7 @@ impl Item {
                         (item, item.inline_size - width)
                     }))
                 };
-                Some(minimum(&column.base).max(minimum(&column.annotation)))
+                Some(column.width(minimum))
             }
         }
     }
