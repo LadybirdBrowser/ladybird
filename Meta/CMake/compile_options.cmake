@@ -268,6 +268,13 @@ if (NOT WIN32)
     if (NOT ENABLE_FUZZERS)
         add_cxx_link_option_if_supported(LINKER:-Bsymbolic-non-weak-functions)
     endif()
+
+    # A folded function appears under another function's name in stack traces.
+    if (CMAKE_BUILD_TYPE STREQUAL "Release" AND NOT ENABLE_FUZZERS AND NOT ENABLE_FUZZERS_LIBFUZZER
+        AND NOT ENABLE_FUZZERS_OSSFUZZ AND NOT ENABLE_ADDRESS_SANITIZER AND NOT ENABLE_MEMORY_SANITIZER
+        AND NOT ENABLE_THREAD_SANITIZER AND NOT ENABLE_UNDEFINED_SANITIZER)
+        add_cxx_link_option_if_supported(LINKER:--icf=safe)
+    endif()
 endif()
 
 if (NOT WIN32 AND NOT APPLE AND NOT ENABLE_FUZZERS)
