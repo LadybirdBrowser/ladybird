@@ -15,9 +15,9 @@ use crate::layout::object::Object;
 use crate::layout::value::Value;
 use crate::layout_forward::RawNativeFunctionPointer;
 use crate::runtime::abstract_operations::{call_function_object, checked_js_string_length_sum, species_constructor};
-use crate::runtime::array::{Holes, sort_indexed_properties};
 use crate::runtime::array_buffer::{ElementType, Order, clone_array_buffer};
 use crate::runtime::array_iterator::ArrayIterator;
+use crate::runtime::array_prototype::array_merge_sort;
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
 use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::error::ErrorKind;
@@ -58,6 +58,39 @@ define_object_class!(TypedArrayPrototype, extends: [Object], methods: {
 fn typed_array_from_this(vm: &Vm) -> ThrowCompletionOr<Gc<TypedArrayBase>> {
     let this_value = vm.this_value();
     typed_array_from(vm, this_value)
+}
+
+/// SortIndexedProperties and writeback for sort and toSorted. The source has just been validated
+/// for `length` elements and the target is either the source itself or a fresh array of its kind.
+fn sort_typed_array(
+    vm: &Vm,
+    source: &TypedArrayBase,
+    target: &TypedArrayBase,
+    length: usize,
+    compare: &dyn Fn(Value, Value) -> ThrowCompletionOr<f64>,
+) -> ThrowCompletionOr<()> {
+    // All integer indices below length are own elements. Reading them cannot run script or
+    // shrink the buffer. Keep the snapshot rooted while the comparator runs.
+    let items = MarkedVec::with_capacity(vm, length);
+    let offset = source.byte_offset();
+    let stride = source.element_size();
+    for index in 0..length {
+        items.push(source.get_value_from_buffer(vm, offset + index * stride, Order::Unordered));
+    }
+    array_merge_sort(vm, compare, &items)?;
+
+    // The comparator may have detached or resized the buffer. Stores outside the new view
+    // have no effect. All the values came from this kind of typed array, so conversion cannot
+    // run script, and a shared buffer can only grow.
+    let record = make_typed_array_with_buffer_witness_record(target, Order::SeqCst);
+    if !is_typed_array_out_of_bounds(&record) {
+        let offset = target.byte_offset();
+        for index in 0..length.min(typed_array_length(&record)) {
+            let value = items.get(index).expect("the index is in bounds");
+            target.set_value_in_buffer(vm, offset + index * stride, value, Order::Unordered);
+        }
+    }
+    Ok(())
 }
 
 fn callback_from_args(vm: &Vm, prototype_name: &str) -> ThrowCompletionOr<Gc<FunctionObject>> {
@@ -2204,24 +2237,8 @@ impl TypedArrayPrototype {
         };
 
         // 7. Let sortedList be ? SortIndexedProperties(obj, len, SortCompare, read-through-holes).
-        let sorted_list =
-            sort_indexed_properties(vm, &typed_array, length as u64, &sort_compare, Holes::ReadThroughHoles)?;
-
-        // 8. Let j be 0.
-        // 9. Repeat, while j < len,
-        for j in 0..length as usize {
-            // a. Perform ! Set(obj, ! ToString(𝔽(j)), sortedList[j], true).
-            typed_array
-                .set(
-                    vm,
-                    &PropertyKey::from_number(j as u64),
-                    sorted_list.get(j).expect("the index is in bounds"),
-                    ShouldThrowExceptions::Yes,
-                )
-                .must();
-
-            // b. Set j to j + 1.
-        }
+        // NB: The helper also writes the sorted elements back to the original view.
+        sort_typed_array(vm, &typed_array, &typed_array, length, &sort_compare)?;
 
         // 10. Return obj.
         Ok(Value::from_object(typed_array))
@@ -2483,24 +2500,8 @@ impl TypedArrayPrototype {
         };
 
         // 8. Let sortedList be ? SortIndexedProperties(O, len, SortCompare, read-through-holes).
-        let sorted_list =
-            sort_indexed_properties(vm, &typed_array, length as u64, &sort_compare, Holes::ReadThroughHoles)?;
-
-        // 9. Let j be 0.
-        // 10. Repeat, while j < len,
-        for j in 0..length as usize {
-            // a. Perform ! Set(A, ! ToString(𝔽(j)), sortedList[j], true).
-            array
-                .set(
-                    vm,
-                    &PropertyKey::from_number(j as u64),
-                    sorted_list.get(j).expect("the index is in bounds"),
-                    ShouldThrowExceptions::Yes,
-                )
-                .must();
-
-            // b. Set j to j + 1.
-        }
+        // NB: The helper also writes the sorted elements to the new view.
+        sort_typed_array(vm, &typed_array, &array, length, &sort_compare)?;
 
         // 11. Return A.
         Ok(Value::from_object(array))
