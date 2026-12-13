@@ -1470,7 +1470,17 @@ pub(crate) mod property_access {
             snapshot.add(&[crate::snapshot::KeyedFeedbackSnapshot { bits: keyed_bits }]);
         snapshot.executables[0].exit_sites = snapshot.add(&exit_sites);
         snapshot.runtime.layout.typed_array_kind_uint16 = 3;
+        snapshot.runtime.layout.typed_array_kind_float32 = 10;
+        snapshot.runtime.layout.typed_array_kind_float64 = 11;
         dump(&optimized_graph(&snapshot), &test_layout())
+    }
+
+    #[test]
+    fn unprofiled_indexed_loads_cover_sparse_typed_array_kind_ids() {
+        let text = dump_element_loads(0, vec![(0, ExitKind::NoFeedback)]);
+        for element in ["Float32", "Float64"] {
+            assert!(text.contains(&format!("LoadElementAt TypedArray({element})")), "{text}");
+        }
     }
 
     #[test]
@@ -1646,22 +1656,28 @@ pub(crate) mod property_access {
         layout.typed_array_kind_uint8_clamped = 1;
         layout.typed_array_kind_uint16 = 2;
         layout.typed_array_kind_uint32 = 3;
-        layout.typed_array_kind_int8 = 4;
-        layout.typed_array_kind_int16 = 5;
-        layout.typed_array_kind_int32 = 6;
-        layout.typed_array_kind_float32 = 7;
-        layout.typed_array_kind_float64 = 8;
+        layout.typed_array_kind_int8 = 5;
+        layout.typed_array_kind_int16 = 6;
+        layout.typed_array_kind_int32 = 7;
+        layout.typed_array_kind_float32 = 10;
+        layout.typed_array_kind_float64 = 11;
+        snapshot.executables[0].exit_sites = snapshot.add(&[(0, ExitKind::NoFeedback)]);
+        let unprofiled = dump(&optimized_graph(&snapshot), &test_layout());
         for (kind, element) in [
             (0, TypedArrayElement::Uint8),
             (1, TypedArrayElement::Uint8Clamped),
             (2, TypedArrayElement::Uint16),
             (3, TypedArrayElement::Uint32),
-            (4, TypedArrayElement::Int8),
-            (5, TypedArrayElement::Int16),
-            (6, TypedArrayElement::Int32),
-            (7, TypedArrayElement::Float32),
-            (8, TypedArrayElement::Float64),
+            (5, TypedArrayElement::Int8),
+            (6, TypedArrayElement::Int16),
+            (7, TypedArrayElement::Int32),
+            (10, TypedArrayElement::Float32),
+            (11, TypedArrayElement::Float64),
         ] {
+            assert!(
+                unprofiled.contains(&format!("StoreElementAt TypedArray({element:?})")),
+                "{unprofiled}"
+            );
             snapshot.executables[0].feedback.keyed = snapshot.add(&[crate::snapshot::KeyedFeedbackSnapshot {
                 bits: 1 | (1 << (9 + kind)),
             }]);
