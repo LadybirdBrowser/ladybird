@@ -24,7 +24,6 @@ use super::RegisterList;
 use super::probes::CacheRegisters;
 use super::slow_path_calls::slow_path_saved_registers;
 use crate::asm::Address;
-use crate::asm::Architecture;
 use crate::asm::Condition;
 use crate::asm::Gpr;
 use crate::asm::Label;
@@ -117,7 +116,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         for growth in growths {
             self.annotate(super::CodeAnnotation::Deferred(growth.node));
             self.masm.bind(growth.entry);
-            let (object_input, needed_input) = (self.growth_save_address(0, 0), self.growth_save_address(1, 0));
+            let (object_input, needed_input) = (self.save_address(0), self.save_address(1));
             self.masm.store64(&object_input, growth.object);
             self.masm.store64(&needed_input, growth.needed);
             self.masm.call(subroutine);
@@ -132,19 +131,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.emit_storage_growth_subroutine(&registers);
     }
 
-    /// Slot `index` of the slow path save area, as the subroutine (which
-    /// runs with `return_address_bytes` more on the stack on some targets)
-    /// or its callers see it.
-    fn growth_save_address(&self, index: u32, return_address_bytes: u32) -> Address {
-        self.note_saves_area_use();
-        self.local_address(self.locals.saves + 8 * index + return_address_bytes)
-    }
-
     fn emit_storage_growth_subroutine(&mut self, registers: &[Gpr]) {
-        let return_address_bytes = match M::ARCHITECTURE {
-            Architecture::X86_64 => 8,
-            Architecture::AArch64 => 0,
-        };
         let info = self.runtime.array_allocation;
         let objects = self.runtime.object_allocation;
         let offsets = self.runtime.offsets;
@@ -154,10 +141,10 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             |base: Gpr, index: Gpr| Address::indexed(base, index, Scale::Eight, info.storage_values_offset as i32);
         let work = &registers[..WORK_REGISTER_COUNT];
         let (object, storage, old_capacity, capacity, cell) = (work[0], work[1], work[2], work[3], work[4]);
-        let save = |index: usize| 2 + index as u32;
+        let save = |index: usize| 2 + index;
 
         for (index, register) in work.iter().enumerate() {
-            let address = self.growth_save_address(save(index), return_address_bytes);
+            let address = self.save_address(save(index));
             self.masm.store64(&address, *register);
         }
         let fail = self.masm.new_label();
@@ -166,8 +153,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         // The capacity of the old storage, inline or a storage cell.
         let heap_storage = self.masm.new_label();
         let have_capacity = self.masm.new_label();
-        self.masm
-            .load64(object, &self.growth_save_address(0, return_address_bytes));
+        self.masm.load64(object, &self.save_address(0));
         self.masm.load64(storage, &at(object, offsets.object_named_properties));
         // NB: Inline storage starts at one of two offsets, within the object. Heap storage is outside of it.
         self.masm.sub64(scratch, storage, object);
@@ -187,8 +173,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
 
         // The size class for half again the old capacity, or the new property
         // count if that is more.
-        self.masm
-            .load32(capacity, &self.growth_save_address(1, return_address_bytes));
+        self.masm.load32(capacity, &self.save_address(1));
         self.masm.shr32_imm(scratch, old_capacity, 1);
         self.masm.add32(scratch, scratch, old_capacity);
         let at_least_needed = self.masm.new_label();
@@ -242,8 +227,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.store_imm64(&values(cell, capacity), value::UNDEFINED);
         self.masm.jump(fill);
         self.masm.bind(filled);
-        self.masm
-            .load64(object, &self.growth_save_address(0, return_address_bytes));
+        self.masm.load64(object, &self.save_address(0));
         self.masm.load64(storage, &at(object, offsets.object_named_properties));
         let copy = self.masm.new_label();
         let copied = self.masm.new_label();
@@ -273,7 +257,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.move_imm32(scratch, 0);
         self.masm.bind(done);
         for (index, register) in work.iter().enumerate() {
-            let address = self.growth_save_address(save(index), return_address_bytes);
+            let address = self.save_address(save(index));
             self.masm.load64(*register, &address);
         }
         self.masm.ret();
