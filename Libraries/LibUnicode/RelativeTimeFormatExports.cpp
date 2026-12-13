@@ -84,6 +84,12 @@ extern "C" void unicode_relative_time_format_format_to_parts(void const* relativ
     }
 }
 
+extern "C" size_t unicode_relative_time_format_memory_size(void const* relative_time_format)
+{
+    VERIFY(relative_time_format);
+    return static_cast<Unicode::RelativeTimeFormat const*>(relative_time_format)->memory_size();
+}
+
 extern "C" void unicode_relative_time_format_destroy(void* relative_time_format)
 {
     VERIFY(relative_time_format);

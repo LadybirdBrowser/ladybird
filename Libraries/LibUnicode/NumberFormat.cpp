@@ -318,6 +318,12 @@ static void flatten_partitions(Vector<PartitionRange>& partitions)
     quick_sort(partitions);
 }
 
+// What ICU allocates for a number format that has formatted a few numbers, for its plural rules, and for the range
+// format created when it first formats a range. TestICUMemory checks these against ICU's allocations.
+static constexpr size_t number_format_icu_memory_size = 5 * KiB;
+static constexpr size_t plural_rules_icu_memory_size = 1 * KiB;
+static constexpr size_t number_range_format_icu_memory_size = 16 * KiB;
+
 class NumberFormatImpl : public NumberFormat {
 public:
     NumberFormatImpl(icu::Locale const& locale, icu::number::LocalizedNumberFormatter formatter, bool is_unit)
@@ -328,6 +334,13 @@ public:
     }
 
     virtual ~NumberFormatImpl() override = default;
+
+    virtual size_t memory_size() const override
+    {
+        return number_format_icu_memory_size
+            + (m_plural_rules ? plural_rules_icu_memory_size : 0)
+            + (m_range_formatter.has_value() ? number_range_format_icu_memory_size : 0);
+    }
 
     virtual Utf16String format(Value const& value) const override
     {

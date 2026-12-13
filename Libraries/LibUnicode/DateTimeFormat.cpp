@@ -537,6 +537,11 @@ static bool is_formatted_range_actually_a_range(icu::FormattedDateInterval const
     return has_range;
 }
 
+// What ICU allocates for a date-time format, and for the interval format created when it first formats a range.
+// TestICUMemory checks these against ICU's allocations.
+static constexpr size_t date_time_format_icu_memory_size = 25 * KiB;
+static constexpr size_t date_time_range_format_icu_memory_size = 51 * KiB;
+
 class DateTimeFormatImpl : public DateTimeFormat {
 public:
     DateTimeFormatImpl(icu::Locale const& locale, icu::UnicodeString const& pattern, Utf16View time_zone_identifier, NonnullOwnPtr<icu::SimpleDateFormat> formatter)
@@ -548,6 +553,11 @@ public:
     }
 
     virtual ~DateTimeFormatImpl() override = default;
+
+    virtual size_t memory_size() const override
+    {
+        return date_time_format_icu_memory_size + (m_range_formatter ? date_time_range_format_icu_memory_size : 0);
+    }
 
     virtual CalendarPattern const& chosen_pattern() const override { return m_pattern; }
 

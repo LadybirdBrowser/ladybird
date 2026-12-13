@@ -180,7 +180,7 @@ impl PluralRulesConstructor {
         );
 
         formatter.create_plural_rules(plural_rules.type_());
-        plural_rules.set_formatter(formatter);
+        plural_rules.set_formatter(vm, formatter);
 
         // 14. Return pluralRules.
         Ok(plural_rules.upcast())

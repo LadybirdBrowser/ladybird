@@ -43,6 +43,7 @@ unsafe extern "C" {
         context: *mut c_void,
         append_part: UnicodeAppendRelativeTimeFormatPart,
     );
+    fn unicode_relative_time_format_memory_size(relative_time_format: *const c_void) -> usize;
     fn unicode_relative_time_format_destroy(relative_time_format: *mut c_void);
 }
 
@@ -141,6 +142,12 @@ pub struct RelativeTimeFormat {
 }
 
 impl RelativeTimeFormat {
+    /// The memory that ICU holds for the format.
+    pub fn memory_size(&self) -> usize {
+        // SAFETY: The format is alive.
+        unsafe { unicode_relative_time_format_memory_size(self.relative_time_format.as_ptr()) }
+    }
+
     /// Unicode::RelativeTimeFormat::create.
     pub fn create(locale: Utf16View<'_>, style: Style) -> Self {
         // SAFETY: The locale is valid for its length.

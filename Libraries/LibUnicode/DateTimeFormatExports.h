@@ -49,5 +49,6 @@ void unicode_date_time_format_format(void const* date_time_format, double time, 
 void unicode_date_time_format_format_to_parts(void const* date_time_format, double time, void* context, UnicodeAppendDateTimeFormatPart);
 void unicode_date_time_format_format_range(void const* date_time_format, double start, double end, UnicodeTextMappingOutput);
 void unicode_date_time_format_format_range_to_parts(void const* date_time_format, double start, double end, void* context, UnicodeAppendDateTimeFormatPart);
+size_t unicode_date_time_format_memory_size(void const* date_time_format);
 void unicode_date_time_format_destroy(void* date_time_format);
 }

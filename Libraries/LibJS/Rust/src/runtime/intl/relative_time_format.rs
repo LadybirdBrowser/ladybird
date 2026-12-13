@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -49,7 +49,13 @@ pub struct RelativeTimeFormat {
     formatter: RefCell<Option<unicode_relative_time_format::RelativeTimeFormat>>,
 }
 
-define_cell!(RelativeTimeFormat, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    RelativeTimeFormat,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for RelativeTimeFormat {
     type Target = Object;
@@ -62,6 +68,15 @@ impl Deref for RelativeTimeFormat {
 impl Finalize for RelativeTimeFormat {
     fn finalize(&self) {
         drop(self.formatter.replace(None));
+    }
+}
+
+impl ExternalMemorySize for RelativeTimeFormat {
+    fn external_memory_size(&self) -> usize {
+        self.formatter
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode_relative_time_format::RelativeTimeFormat::memory_size)
     }
 }
 
@@ -137,7 +152,8 @@ impl RelativeTimeFormat {
         )
     }
 
-    pub fn set_formatter(&self, formatter: unicode_relative_time_format::RelativeTimeFormat) {
+    pub fn set_formatter(&self, vm: &Vm, formatter: unicode_relative_time_format::RelativeTimeFormat) {
+        vm.heap().did_allocate_external_memory(formatter.memory_size());
         self.formatter.replace(Some(formatter));
     }
 }

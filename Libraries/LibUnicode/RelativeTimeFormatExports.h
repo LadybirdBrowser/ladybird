@@ -18,5 +18,6 @@ extern "C" {
 void* unicode_relative_time_format_create(UnicodeIntlText locale, u8 style);
 void unicode_relative_time_format_format(void const* relative_time_format, double value, u8 unit, u8 numeric_display, UnicodeTextMappingOutput);
 void unicode_relative_time_format_format_to_parts(void const* relative_time_format, double value, u8 unit, u8 numeric_display, void* context, UnicodeAppendRelativeTimeFormatPart);
+size_t unicode_relative_time_format_memory_size(void const* relative_time_format);
 void unicode_relative_time_format_destroy(void* relative_time_format);
 }

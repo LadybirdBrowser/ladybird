@@ -50,6 +50,7 @@ pub const EXPOSED_GLOBAL_FUNCTIONS: &[(&str, RawNativeFunctionPointer)] = &[
         "getStringExternalMemorySize",
         raw_native!(get_string_external_memory_size),
     ),
+    ("getExternalMemorySize", raw_native!(get_external_memory_size)),
     ("setDictionaryGeneration", raw_native!(set_dictionary_generation)),
     ("gc", raw_native!(collect_garbage)),
     ("flushCode", raw_native!(flush_code)),
@@ -137,6 +138,19 @@ fn have_same_shape(vm: &Vm) -> ThrowCompletionOr<Value> {
 fn get_string_external_memory_size(vm: &Vm) -> ThrowCompletionOr<Value> {
     let string = vm.argument(0).to_primitive_string(vm)?;
     Ok(Value::from_f64(string.external_memory_size() as f64))
+}
+
+fn get_external_memory_size(vm: &Vm) -> ThrowCompletionOr<Value> {
+    let object = vm.argument(0).to_object(vm)?;
+    let size = object
+        .class()
+        .type_info
+        .external_memory_size
+        // SAFETY: The entry of the object's class takes cells of that class.
+        .map_or(0, |external_memory_size| unsafe {
+            external_memory_size(object.as_ptr().cast())
+        });
+    Ok(Value::from_f64(size as f64))
 }
 
 fn set_dictionary_generation(vm: &Vm) -> ThrowCompletionOr<Value> {

@@ -217,7 +217,7 @@ impl CollatorConstructor {
             collator.numeric(),
             ignore_punctuation,
         );
-        collator.set_collator(icu_collator);
+        collator.set_collator(vm, icu_collator);
 
         collator.set_sensitivity(collator.with_collator(unicode::Collator::sensitivity));
         collator.set_ignore_punctuation(collator.with_collator(unicode::Collator::ignore_punctuation));

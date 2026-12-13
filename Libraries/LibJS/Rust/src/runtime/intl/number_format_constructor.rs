@@ -285,7 +285,7 @@ impl NumberFormatConstructor {
             &number_format.display_options(),
             &number_format.rounding_options(),
         );
-        number_format.set_formatter(formatter);
+        number_format.set_formatter(vm, formatter);
 
         // 27. Return numberFormat.
         Ok(number_format.upcast())

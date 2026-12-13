@@ -91,6 +91,7 @@ unsafe extern "C" {
         context: *mut c_void,
         append_part: UnicodeAppendDateTimeFormatPart,
     );
+    fn unicode_date_time_format_memory_size(date_time_format: *const c_void) -> usize;
     fn unicode_date_time_format_destroy(date_time_format: *mut c_void);
 }
 
@@ -464,6 +465,12 @@ pub struct DateTimeFormat {
 }
 
 impl DateTimeFormat {
+    /// The memory that ICU holds for the format.
+    pub fn memory_size(&self) -> usize {
+        // SAFETY: The format is alive.
+        unsafe { unicode_date_time_format_memory_size(self.date_time_format.as_ptr()) }
+    }
+
     fn from_raw(date_time_format: *mut c_void) -> Self {
         Self {
             date_time_format: NonNull::new(date_time_format).expect("Unicode::DateTimeFormat::create returns a format"),

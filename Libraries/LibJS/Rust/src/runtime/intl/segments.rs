@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -32,7 +32,13 @@ pub struct Segments {
     segments_string: Utf16String,  // [[SegmentsString]]
 }
 
-define_cell!(Segments, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    Segments,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for Segments {
     type Target = Object;
@@ -45,6 +51,15 @@ impl Deref for Segments {
 impl Finalize for Segments {
     fn finalize(&self) {
         drop(self.segments_segmenter.replace(None));
+    }
+}
+
+impl ExternalMemorySize for Segments {
+    fn external_memory_size(&self) -> usize {
+        self.segments_segmenter
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode::Segmenter::memory_size)
     }
 }
 
@@ -64,6 +79,7 @@ impl Segments {
         // 5. Return segments.
         let segments_string = string.utf16_string();
         segmenter.set_segmented_text(Utf16View::of_string(&segments_string));
+        vm.heap().did_allocate_external_memory(segmenter.memory_size());
         realm.create_object(vm, |_| Segments {
             base: Object::new_with_prototype(
                 vm,

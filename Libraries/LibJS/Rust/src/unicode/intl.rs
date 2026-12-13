@@ -136,6 +136,7 @@ unsafe extern "C" {
     fn unicode_collator_compare(collator: *const c_void, lhs: UnicodeIntlText, rhs: UnicodeIntlText) -> u8;
     fn unicode_collator_sensitivity(collator: *const c_void) -> u8;
     fn unicode_collator_ignore_punctuation(collator: *const c_void) -> bool;
+    fn unicode_collator_memory_size(collator: *const c_void) -> usize;
     fn unicode_collator_destroy(collator: *mut c_void);
 
     fn unicode_list_format_create(locale: UnicodeIntlText, type_: u8, style: u8) -> *mut c_void;
@@ -205,6 +206,7 @@ unsafe extern "C" {
         boundary: *mut usize,
     ) -> bool;
     fn unicode_segmenter_is_current_boundary_word_like(segmenter: *const c_void) -> bool;
+    fn unicode_segmenter_memory_size(segmenter: *const c_void) -> usize;
     fn unicode_segmenter_destroy(segmenter: *mut c_void);
 }
 
@@ -877,6 +879,12 @@ pub struct Collator {
 }
 
 impl Collator {
+    /// The memory that ICU holds for the collator.
+    pub fn memory_size(&self) -> usize {
+        // SAFETY: The collator is alive.
+        unsafe { unicode_collator_memory_size(self.collator.as_ptr()) }
+    }
+
     /// Unicode::Collator::create.
     pub fn create(
         locale: Utf16View<'_>,
@@ -1199,6 +1207,12 @@ pub struct Segmenter {
 }
 
 impl Segmenter {
+    /// The memory that the segmenter holds, including its copy of the text.
+    pub fn memory_size(&self) -> usize {
+        // SAFETY: The segmenter is alive.
+        unsafe { unicode_segmenter_memory_size(self.segmenter.as_ptr()) }
+    }
+
     /// Unicode::Segmenter::create(locale, granularity).
     pub fn create(locale: Utf16View<'_>, segmenter_granularity: SegmenterGranularity) -> Self {
         // SAFETY: The locale is valid for its length.

@@ -41,6 +41,7 @@ public:
     SegmenterGranularity segmenter_granularity() const { return m_segmenter_granularity; }
 
     virtual NonnullOwnPtr<Segmenter> clone() const = 0;
+    virtual size_t memory_size() const = 0;
 
     virtual void set_segmented_text(String) = 0;
     virtual void set_segmented_text(Utf16View const&) = 0;

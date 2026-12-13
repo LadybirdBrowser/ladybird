@@ -10,7 +10,7 @@ use core::ops::Deref;
 use ak::Utf16String;
 use libgc_api::Trace;
 
-use crate::gc::class::{Finalize, GcCell, define_cell};
+use crate::gc::class::{ExternalMemorySize, Finalize, GcCell, define_cell};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;
@@ -48,7 +48,13 @@ pub struct Collator {
     collator: RefCell<Option<unicode::Collator>>,
 }
 
-define_cell!(Collator, Object, extends: [Object], finalize: finalize);
+define_cell!(
+    Collator,
+    Object,
+    extends: [Object],
+    finalize: finalize,
+    external_memory_size: external_memory_size
+);
 
 impl Deref for Collator {
     type Target = Object;
@@ -61,6 +67,15 @@ impl Deref for Collator {
 impl Finalize for Collator {
     fn finalize(&self) {
         drop(self.collator.replace(None));
+    }
+}
+
+impl ExternalMemorySize for Collator {
+    fn external_memory_size(&self) -> usize {
+        self.collator
+            .borrow()
+            .as_ref()
+            .map_or(0, unicode::Collator::memory_size)
     }
 }
 
@@ -172,7 +187,8 @@ impl Collator {
         )
     }
 
-    pub fn set_collator(&self, collator: unicode::Collator) {
+    pub fn set_collator(&self, vm: &Vm, collator: unicode::Collator) {
+        vm.heap().did_allocate_external_memory(collator.memory_size());
         self.collator.replace(Some(collator));
     }
 }

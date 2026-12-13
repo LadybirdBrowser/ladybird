@@ -190,6 +190,12 @@ extern "C" void unicode_date_time_format_format_range_to_parts(void const* date_
     append_parts(date_time_format_of(date_time_format).format_range_to_parts(start, end), context, append_part);
 }
 
+extern "C" size_t unicode_date_time_format_memory_size(void const* date_time_format)
+{
+    VERIFY(date_time_format);
+    return static_cast<Unicode::DateTimeFormat const*>(date_time_format)->memory_size();
+}
+
 extern "C" void unicode_date_time_format_destroy(void* date_time_format)
 {
     VERIFY(date_time_format);

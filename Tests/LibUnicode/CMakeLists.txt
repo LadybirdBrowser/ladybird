@@ -5,6 +5,7 @@ set(TEST_SOURCES
     TestCollator.cpp
     TestDisplayNames.cpp
     TestFullwidthMapping.cpp
+    TestICUMemory.cpp
     TestIDNA.cpp
     TestLocale.cpp
     TestSegmenter.cpp

@@ -181,6 +181,12 @@ extern "C" void unicode_number_format_available_plural_categories(void const* nu
         append_category(context, to_underlying(category));
 }
 
+extern "C" size_t unicode_number_format_memory_size(void const* number_format)
+{
+    VERIFY(number_format);
+    return static_cast<Unicode::NumberFormat const*>(number_format)->memory_size();
+}
+
 extern "C" void unicode_number_format_destroy(void* number_format)
 {
     VERIFY(number_format);

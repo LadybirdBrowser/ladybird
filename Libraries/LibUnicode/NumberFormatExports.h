@@ -69,6 +69,7 @@ void unicode_number_format_create_plural_rules(void* number_format, u8 plural_fo
 u8 unicode_number_format_select_plural(void const* number_format, UnicodeNumberFormatValue value);
 u8 unicode_number_format_select_plural_range(void const* number_format, UnicodeNumberFormatValue start, UnicodeNumberFormatValue end);
 void unicode_number_format_available_plural_categories(void const* number_format, void* context, UnicodeAppendPluralCategory);
+size_t unicode_number_format_memory_size(void const* number_format);
 void unicode_number_format_destroy(void* number_format);
 
 // Unicode::get_currency_code: whether the currency is in the list, and if so, its minor unit if it has one.
