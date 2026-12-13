@@ -18,9 +18,7 @@ use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
 use crate::ast::UnaryOp;
-use crate::bytecode::constant_fold::ascii_code_units_to_string;
 use crate::bytecode::constant_fold::constant_to_string;
-use crate::bytecode::constant_fold::parse_bigint;
 use crate::bytecode::executable_data::PendingClassBlueprint;
 use crate::bytecode::executable_data::PendingClassElement;
 use crate::bytecode::executable_data::PendingLiteralValue;
@@ -29,7 +27,6 @@ use crate::bytecode::operand::*;
 use crate::bytecode::source_map::SourceOffset;
 use crate::parser::literals::EscapeMode;
 use crate::u32_from_usize;
-use crate::utf16::Utf16StringBuilder;
 use libjs_parser::base::OutOfStack;
 use libjs_parser::columns::tag;
 
@@ -57,29 +54,6 @@ use crate::parser::literals::raw_template_value;
 
 /// Where the parameters of the function that a tree is of start.
 const FIRST_ROW_OF_REPARSED_FUNCTION: usize = 1;
-
-/// The name of a field whose key is not computed, which a computed key gets only when the class is defined.
-fn class_field_name(tree: &SyntaxTree<'_>, field: NodeId) -> Option<ak::Utf16String> {
-    if tree.node_tag(field) == tag::COMPUTED_CLASS_FIELD {
-        return None;
-    }
-    let key = NodeId(tree.node_a(field));
-    match tree.node_tag(key) {
-        tag::PRIVATE_NAME => {
-            let mut text = Utf16StringBuilder::new();
-            text.append_ascii("#");
-            text.append(tree.name_text(Name(tree.node_a(key))));
-            Some(text.to_utf16_string())
-        }
-        tag::IDENT | tag::IDENT_KEY | tag::STR_KEY | tag::NUM_KEY => Some(tree.pattern_key_text(key).view().into()),
-        _ => {
-            let literal = tree.source_range_units(tree.node_pos(key), tree.node_a(key));
-            let digits = ascii_code_units_to_string(crate::ast::bigint_literal_digits(literal))?;
-            let value = parse_bigint(&digits).expect("the lexer only produces valid BigInt literals");
-            Some(ak::Utf16String::from_utf8(&value.to_string()))
-        }
-    }
-}
 
 /// What the targets of a pattern are.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -418,17 +392,7 @@ impl Generator<'_> {
         key: Option<ClassElementKey>,
     ) -> PendingClassElement {
         let tree = self.tree;
-        let identifier = key.and_then(|key| match key {
-            ClassElementKey::Private(name) => {
-                let mut text = Utf16StringBuilder::new();
-                text.append_ascii("#");
-                text.append(tree.name_text(name));
-                Some(text.to_utf16_string())
-            }
-            ClassElementKey::Name(name) => Some(tree.name_text(name).into()),
-            ClassElementKey::Literal(key) => Some(tree.pattern_key_text(key).view().into()),
-            ClassElementKey::Computed(_) => None,
-        });
+        let identifier = key.and_then(|key| key.identifier(tree));
         let is_private = matches!(key, Some(ClassElementKey::Private(_)));
         match element {
             ClassElementData::Method {
@@ -494,7 +458,8 @@ impl Generator<'_> {
         let initializer = NodeId(tree.node_a(NodeId(tree.node_b(field))));
         let is_computed = tree.node_tag(field) == tag::COMPUTED_CLASS_FIELD;
         let first_row = key.index() + 1 + usize::from(is_computed || tree.node_tag(key) == tag::BIGINT);
-        let value = if let Some(name) = class_field_name(tree, field) {
+        let key = tree.class_element_key(key, is_computed);
+        let value = if let Some(name) = key.identifier(tree) {
             let name = self.intern_identifier_text(crate::utf16::Utf16View::of_string(&name));
             self.set_pending_function_name(initializer, Some(name));
             self.sweep_value(first_row, initializer)?

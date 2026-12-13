@@ -405,6 +405,14 @@ impl SyntaxTree<'_> {
         self.script.names.text(name)
     }
 
+    /// The name with its `#`.
+    pub(crate) fn private_name_text(&self, name: Name) -> Utf16String {
+        let mut text = Utf16StringBuilder::new();
+        text.append_ascii("#");
+        text.append(self.name_text(name));
+        text.to_utf16_string()
+    }
+
     fn identifier(&self, name: Name, offset: u32, node: u32) -> Identifier<'_> {
         Identifier::new(self, name, offset, self.resolution(node))
     }
@@ -436,12 +444,7 @@ impl SyntaxTree<'_> {
     pub fn eval_referenced_private_names(&self) -> Vec<Utf16String> {
         self.eval_referenced_private_names
             .iter()
-            .map(|&name| {
-                let mut text = Utf16StringBuilder::new();
-                text.append_ascii("#");
-                text.append(self.name_text(name));
-                text.to_utf16_string()
-            })
+            .map(|&name| self.private_name_text(name))
             .collect()
     }
 
@@ -931,10 +934,7 @@ pub struct PrivateIdentifier<'a> {
 impl PrivateIdentifier<'_> {
     /// The name with its `#`.
     pub fn name(&self) -> Utf16String {
-        let mut text = Utf16StringBuilder::new();
-        text.append_ascii("#");
-        text.append(self.tree.name_text(self.name));
-        text.to_utf16_string()
+        self.tree.private_name_text(self.name)
     }
 
     pub fn range(&self) -> SourceRange {

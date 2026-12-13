@@ -9,7 +9,6 @@
 use libjs_abi::PutKind;
 
 use crate::ast::Name;
-use crate::utf16::Utf16StringBuilder;
 use crate::utf16::Utf16View;
 
 use crate::bytecode::instruction::typed as op;
@@ -141,9 +140,6 @@ pub(super) fn emit_put_by_value(
 
 /// A private name as the tables hold it, with its `#`.
 pub(super) fn intern_private_name(generator: &mut Generator<'_>, name: Name) -> IdentifierTableIndex {
-    let mut text = Utf16StringBuilder::new();
-    text.append_ascii("#");
-    text.append(generator.tree.name_text(name));
-    let text = text.to_utf16_string();
+    let text = generator.tree.private_name_text(name);
     generator.intern_identifier_text(Utf16View::of_string(&text))
 }
