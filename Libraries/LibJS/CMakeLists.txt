@@ -32,7 +32,6 @@ endif()
 set(SOURCES
     Console.cpp
     CyclicModule.cpp
-    Debugger.cpp
     Heap/Cell.cpp
     Module.cpp
     ParserError.cpp

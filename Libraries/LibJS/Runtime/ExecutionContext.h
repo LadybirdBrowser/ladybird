@@ -24,7 +24,6 @@
 #include <LibJS/Forward.h>
 #include <LibJS/Module.h>
 #include <LibJS/Runtime/Value.h>
-#include <LibJS/SourceRange.h>
 
 namespace JS {
 
@@ -257,11 +256,6 @@ JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT(new_target, NEW_TARGET)
 #undef JS_ASSERT_EXECUTION_CONTEXT_FIELD_LAYOUT
 static_assert(sizeof(ExecutionContext) == JS_LAYOUT_EXECUTION_CONTEXT_SIZE);
 static_assert(alignof(ExecutionContext) == JS_LAYOUT_EXECUTION_CONTEXT_ALIGN);
-
-struct StackTraceElement {
-    ExecutionContext* execution_context { nullptr };
-    Optional<SourceRange> source_range;
-};
 
 }
 

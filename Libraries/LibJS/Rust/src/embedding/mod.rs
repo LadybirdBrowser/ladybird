@@ -12,7 +12,7 @@
 //!
 //! The rules of the boundary:
 //! - Every `extern "C"` function the ABI exports lives under this module, and so does every call through a function
-//!   pointer an embedder supplied: host class hooks, host hooks, sinks, and console and debugger callbacks. The rest
+//!   pointer an embedder supplied: host class hooks, host hooks, sinks, and console callbacks. The rest
 //!   of the crate reaches an embedder only through Rust functions defined here.
 //! - Exported functions are named js_<area>_<operation>, where the area is the file they live in, as in
 //!   js_object_get in object.rs or js_host_object_create in host/host_object.rs.
@@ -29,7 +29,6 @@ pub mod compile;
 pub mod completion;
 pub mod console;
 pub mod date;
-pub mod debugger;
 pub mod environment;
 pub mod error;
 pub mod execution_context;

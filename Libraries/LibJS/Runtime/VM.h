@@ -29,7 +29,6 @@
 #include <LibGC/Heap.h>
 #include <LibGC/RootHashMap.h>
 #include <LibGC/RootVector.h>
-#include <LibJS/Breakpoint.h>
 #include <LibJS/CyclicModule.h>
 #include <LibJS/Embedding/Layout.h>
 #include <LibJS/Export.h>
@@ -135,13 +134,6 @@ public:
     [[nodiscard]] Object& global_object() { return realm().global_object(); }
 
     ThrowCompletionOr<Value> run(Script&, GC::Ptr<Environment> lexical_environment_override = nullptr);
-
-    void enable_debugging();
-    void disable_debugging();
-    [[nodiscard]] bool debugging_enabled() const;
-    // The runtime's debugger, which is attached while debugging is enabled. A Debugger handle has the VM's address.
-    [[nodiscard]] Debugger* debugger();
-    [[nodiscard]] Debugger const* debugger() const;
 
     // Stops script on this VM for good: it unwinds past every handler, finally blocks included, up to the native code
     // that ran it, and nothing runs on this VM anymore. Native code sees a thrown exception, and whatever it tries to
@@ -399,12 +391,6 @@ public:
     Function<void(PromiseJob, GC::Ptr<Realm>)> host_enqueue_promise_job;
     Function<GC::Ref<JobCallback>(FunctionObject&)> host_make_job_callback;
     Function<bool()> host_promise_job_queue_is_empty;
-
-    // The frames of the execution context stack from the running one down, with where in its source code each one is.
-    [[nodiscard]] Vector<StackTraceElement> stack_trace() const;
-
-    // The source range of the innermost frame on the stack that has one, as the first such element of stack_trace().
-    [[nodiscard]] Optional<SourceRange> innermost_source_range() const;
 
 private:
     friend struct HostHookThunks;
