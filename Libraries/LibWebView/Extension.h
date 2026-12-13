@@ -315,7 +315,7 @@ public:
     ExtensionBackgroundPage* background_page() { return m_background_page.ptr(); }
     void set_background_page(OwnPtr<ExtensionBackgroundPage>);
     // The background page starts again after a crash, see LibWebView/Rust/src/web_extensions/ffi.rs.
-    void background_page_will_restart();
+    void pages_process_lost();
 
     bool has_browser_action() const { return m_has_browser_action; }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }

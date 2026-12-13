@@ -389,10 +389,10 @@ void Extension::set_background_page(OwnPtr<ExtensionBackgroundPage> background_p
     m_background_page = move(background_page);
 }
 
-void Extension::background_page_will_restart()
+void Extension::pages_process_lost()
 {
     if (m_extension)
-        FFI::web_extensions_extension_background_page_will_restart(m_extension);
+        FFI::web_extensions_extension_pages_process_lost(m_extension);
 }
 
 Optional<String> Extension::check_api_request(StringView namespace_name, StringView function_name, size_t arguments_length)

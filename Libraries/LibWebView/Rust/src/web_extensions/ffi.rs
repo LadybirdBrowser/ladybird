@@ -932,21 +932,25 @@ pub unsafe extern "C" fn web_extensions_check_api_request(
     })
 }
 
-/// The background page of the extension starts again after a crash, which took the other pages of the extension with
-/// it, as they run in one process. The menu items go, as after a reload, but those of a background page that is not
-/// persistent outlive it, as in other browsers.
+/// The process of the pages of the extension is gone, with all of them, as after a crash. The menu items go, as after a
+/// reload, but those of a background page that is not persistent outlive it, as in other browsers. Such pages give
+/// every item an ID, while the other pages may have items with IDs that the process made, and that a new process
+/// makes again.
 ///
 /// # Safety
 /// `extension` must be live.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_extensions_extension_background_page_will_restart(extension: &mut FfiExtension) {
+pub unsafe extern "C" fn web_extensions_extension_pages_process_lost(extension: &mut FfiExtension) {
     abort_on_panic(|| {
         use super::manifest::Background;
-        let persistent = matches!(
-            extension.extension.manifest.background,
-            Some(Background::Page { persistent: true, .. } | Background::Scripts { persistent: true, .. })
-        );
-        if persistent && let Some(menus) = &mut extension.menus {
+        let manifest = &extension.extension.manifest;
+        let keeps_items = match manifest.background {
+            Some(Background::Page { persistent, .. } | Background::Scripts { persistent, .. }) => {
+                manifest.manifest_version != 2 || !persistent
+            }
+            None => false,
+        };
+        if !keeps_items && let Some(menus) = &mut extension.menus {
             *menus = ExtensionMenus::default();
         }
     });

@@ -799,6 +799,19 @@ void WebContentClient::did_lose_process()
     // Removing pages can release the last reference to this client.
     RefPtr self = this;
     forget_webdriver_bidi_observed_fetches();
+    // NB: A new process may already host pages of the extension, and have made items, while an old one exits.
+    if (auto extension = hosted_extension()) {
+        bool is_last_host = true;
+        for_each_client([&](WebContentClient& client) {
+            if (&client != this && client.is_open() && !client.has_requested_close() && client.hosted_extension() == extension) {
+                is_last_host = false;
+                return IterationDecision::Break;
+            }
+            return IterationDecision::Continue;
+        });
+        if (is_last_host)
+            extension->pages_process_lost();
+    }
     // A close request the client made before the loss; one its lost pages' release makes now is not one.
     auto requested_close = m_requested_close;
 

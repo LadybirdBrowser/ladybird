@@ -201,7 +201,7 @@ void ExtensionBackgroundPage::did_crash()
     ++m_restarts_after_crashes;
     ++m_restarts_in_total;
     warnln("The background page of the extension {} crashed, starting it again", m_extension.id());
-    m_extension.background_page_will_restart();
+    m_extension.pages_process_lost();
     start();
 }
 
