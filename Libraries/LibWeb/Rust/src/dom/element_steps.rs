@@ -741,9 +741,15 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::SVGSetElement, SVG_ANIMATION_ELEMENT),
     (
         NodeClassId::SVGAElement,
-        ElementSteps::NONE.with_activation_behavior(hyperlink::activation_behavior),
+        ElementSteps::NONE
+            .with_box_kind(BoxKindStep::Of(svg::box_kinds::a))
+            .with_attribute_change_steps(hyperlink::svg_a_attribute_change_steps)
+            .with_activation_behavior(hyperlink::activation_behavior),
     ),
-    (NodeClassId::SVGForeignObjectElement, ElementSteps::NONE),
+    (
+        NodeClassId::SVGForeignObjectElement,
+        ElementSteps::NONE.with_box_kind(BoxKindStep::Of(svg::box_kinds::foreign_object)),
+    ),
     (
         NodeClassId::SVGGElement,
         ElementSteps::box_kind(ElementBoxKind::SvgGraphics),

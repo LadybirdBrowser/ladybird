@@ -472,11 +472,9 @@ set(SOURCES
     StorageAPI/StorageManager.cpp
     Streams/ReadableStream.cpp
     SVG/AttributeNames.cpp
-    SVG/SVGAElement.cpp
     SVG/SVGDecodedImageData.cpp
     SVG/SVGElement.cpp
     SVG/SVGFEImageElement.cpp
-    SVG/SVGForeignObjectElement.cpp
     SVG/SVGGeometryElement.cpp
     SVG/SVGGraphicsElement.cpp
     SVG/SVGImageElement.cpp
@@ -714,6 +712,7 @@ sync_rust_crate_ffi_headers(
         MathML/MathMLAnchorElement.h
         MathML/MathMLMiElement.h
         MathML/MathMLMspaceElement.h
+        SVG/SVGAElement.h
         SVG/SVGAnimateElement.h
         SVG/SVGAnimateMotionElement.h
         SVG/SVGDefsElement.h
@@ -745,6 +744,7 @@ sync_rust_crate_ffi_headers(
         SVG/SVGFESpotLightElement.h
         SVG/SVGFETurbulenceElement.h
         SVG/SVGFilterElement.h
+        SVG/SVGForeignObjectElement.h
         SVG/SVGGElement.h
         SVG/SVGLinearGradientElement.h
         SVG/SVGLineElement.h

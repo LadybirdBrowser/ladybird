@@ -776,6 +776,23 @@ pub(crate) fn set_text(main_thread: &mut MainThread<'_>, anchor: NodeRef, value:
     unsafe { with_rooted_node_list(|list| string_replace_all(main_thread, anchor, value, list)) };
 }
 
+/// The attribute change steps of an SVG a element.
+pub(crate) fn svg_a_attribute_change_steps(
+    main_thread: &mut MainThread<'_>,
+    element: NodeRef,
+    name: &QualifiedNameImpl,
+    _old_value: Option<BorrowedString>,
+    _value_changed: bool,
+) {
+    if units_equal_ascii(name.local_name().units(), "href")
+        && name
+            .namespace()
+            .is_none_or(|namespace| units_equal_ascii(namespace.units(), XLINK_NAMESPACE))
+    {
+        href_attribute_changed(main_thread, element);
+    }
+}
+
 /// The attribute change steps of an a or area element.
 pub(crate) fn attribute_change_steps(
     main_thread: &mut MainThread<'_>,
