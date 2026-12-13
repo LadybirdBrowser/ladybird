@@ -2549,6 +2549,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             derived_construct,
         });
 
+        // NB: Charge the callee before its nested calls can spend the same budget.
+        self.inlined_instructions += instruction_count;
+
         // NB: Walk the callee's bytecode, then continue in the caller.
         callee_function.start_walk();
         let caller = core::mem::replace(&mut self.function, callee_function);
@@ -2560,7 +2563,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let caller = self.callers.pop().expect("the caller was suspended");
         let callee_function = core::mem::replace(&mut self.function, caller);
         result?;
-        self.inlined_instructions += instruction_count;
 
         let call = callee_function.inline.expect("inlined functions have a call");
         let Some(continuation) = call.continuation else {
