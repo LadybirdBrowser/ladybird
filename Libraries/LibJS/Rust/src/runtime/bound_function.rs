@@ -108,6 +108,10 @@ pub const BOUND_FUNCTION_LENGTH_OFFSET: u32 = 0;
 pub const BOUND_FUNCTION_NAME_OFFSET: u32 = 1;
 
 impl BoundFunction {
+    pub(crate) const TARGET_OFFSET: usize = core::mem::offset_of!(Self, bound_target_function);
+    pub(crate) const THIS_OFFSET: usize = core::mem::offset_of!(Self, bound_this);
+    pub(crate) const ARGUMENT_COUNT_OFFSET: usize = core::mem::offset_of!(Self, bound_arguments.count);
+
     // 10.4.1.3 BoundFunctionCreate ( targetFunction, boundThis, boundArgs ), https://tc39.es/ecma262/#sec-boundfunctioncreate
     // OPTIMIZATION: Function.prototype.bind, the only caller, goes on to define "length" and "name" on the new function.
     //               When its prototype is %Function.prototype%, it is created with a premade shape that has both

@@ -1,0 +1,30 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const iframe = document.createElement("iframe");
+        document.body.append(iframe);
+        const other = iframe.contentWindow;
+        const getThis = other.Function("return this");
+        const globalReceiver = Function.prototype.bind.call(getThis, null);
+        const boxedReceiver = getThis.bind(2);
+        const fail = other.Function("throw new TypeError()").bind(null);
+
+        function invoke(fn) {
+            return fn();
+        }
+
+        let passed = 0;
+        for (let i = 0; i < 100; ++i) {
+            if (invoke(globalReceiver) !== other || Object.getPrototypeOf(invoke(boxedReceiver)) !== other.Number.prototype)
+                throw new Error("Wrong receiver realm");
+            try {
+                invoke(fail);
+            } catch (error) {
+                if (error instanceof other.TypeError)
+                    ++passed;
+            }
+        }
+        println(passed);
+    });
+</script>
