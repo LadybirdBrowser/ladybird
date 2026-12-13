@@ -25,9 +25,11 @@
     ])
         report(`${name}: ${typeof browser[name]}`);
 
+    const closed = new Promise(resolve => browser.notifications.onClosed.addListener((...args) => resolve(args)));
     report(
         `notifications.create(): ${await settle(browser.notifications.create({ type: "basic", title: "t", message: "m" }))}`
     );
+    report(`notifications.onClosed: ${JSON.stringify(await closed)}`);
     report(
         `notifications.create("id"): ${await settle(browser.notifications.create("id", { type: "basic", title: "t", message: "m" }))}`
     );

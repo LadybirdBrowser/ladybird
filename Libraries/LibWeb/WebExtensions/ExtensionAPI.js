@@ -1225,19 +1225,28 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/notifications
-        // NB: A stub. No notification is shown, so none is ever clicked or closed.
+        // INTEROP: No notification is shown, so each one closes at once, as in a browser on a system that shows none:
+        //          onClosed fires for it once the call resolved, and it is never one of the notifications that are
+        //          there.
+        // FIXME: Show the notifications of extensions as the browser shows those of web pages.
         if (hasPermission("notifications")) {
             let nextNotificationId = 1;
+            const onNotificationClosed = makeEvent();
             api.notifications = {
-                create: stubFunction(takesCallbacks, args =>
-                    typeof args[0] === "string" ? args[0] : `notification-${nextNotificationId++}`
-                ),
+                create: stubFunction(takesCallbacks, args => {
+                    const id = typeof args[0] === "string" ? args[0] : `notification-${nextNotificationId++}`;
+                    // NB: What waits for the call runs in the job after this one, and the event fires after that.
+                    const settled = new PromiseConstructor(resolve => resolve());
+                    const afterTheCall = call(PromisePrototypeThen, settled, nothing);
+                    call(PromisePrototypeThen, afterTheCall, () => dispatchEvent(onNotificationClosed, [id, true]));
+                    return id;
+                }),
                 update: stubFunction(takesCallbacks, () => false),
                 clear: stubFunction(takesCallbacks, () => false),
                 getAll: stubFunction(takesCallbacks, () => ({})),
                 onClicked: makeEvent().event,
                 onButtonClicked: makeEvent().event,
-                onClosed: makeEvent().event,
+                onClosed: onNotificationClosed.event,
                 onShown: makeEvent().event,
                 // NB: The browser asks for no permission level, and has no settings for notifications.
                 onPermissionLevelChanged: makeEvent().event,
@@ -1452,6 +1461,8 @@
             sendMessage: asyncFunction("runtime", "sendMessage", takesCallbacks, normalizeSendMessageArguments),
             onMessage: onMessage.event,
             getManifest: () => JSONParse(manifestJSON),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/getVersion
+            getVersion: () => bootstrap.manifest.version,
             connect: connectToExtension,
             onConnect: onConnect.event,
         };
@@ -1541,6 +1552,12 @@
                 );
             };
         }
+        const acceptLanguages = () => {
+            const languages = call(navigatorLanguagesGetter, navigatorObject);
+            const copy = [];
+            for (let i = 0; i < languages.length; ++i) call(ArrayPrototypePush, copy, languages[i]);
+            return copy;
+        };
         const i18n = {
             getMessage,
             getUILanguage() {
@@ -1548,12 +1565,11 @@
             },
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getAcceptLanguages
             // NB: These are the languages that the browser asks web servers for, which pages read as navigator.languages.
-            getAcceptLanguages: stubFunction(takesCallbacks, () => {
-                const languages = call(navigatorLanguagesGetter, navigatorObject);
-                const copy = [];
-                for (let i = 0; i < languages.length; ++i) call(ArrayPrototypePush, copy, languages[i]);
-                return copy;
-            }),
+            getAcceptLanguages: stubFunction(takesCallbacks, acceptLanguages),
+            // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getPreferredSystemLanguages
+            // NB: The browser takes its languages from the system until the user sets others, and keeps no other
+            //     list of the languages of the system.
+            getPreferredSystemLanguages: stubFunction(takesCallbacks, acceptLanguages),
         };
         const tabs = {
             TAB_ID_NONE: -1,
