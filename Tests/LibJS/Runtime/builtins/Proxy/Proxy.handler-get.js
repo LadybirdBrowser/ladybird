@@ -18,6 +18,36 @@ describe("[[Get]] trap normal behavior", () => {
         p.foo;
     });
 
+    test("nested calls restore the caller after a trap throws", () => {
+        const sentinel = {};
+        const inner = new Proxy(
+            {},
+            {
+                get(target, key, receiver, missing) {
+                    if (key === "fail") throw sentinel;
+                    return missing === undefined && receiver === inner ? key : "wrong frame";
+                },
+            }
+        );
+        const outer = new Proxy(inner, {
+            get(target, key) {
+                return target[key];
+            },
+        });
+
+        for (let i = 0; i < 10; ++i) {
+            expect(outer.ok).toBe("ok");
+            let caught;
+            try {
+                outer.fail;
+            } catch (error) {
+                caught = error;
+            }
+            expect(caught).toBe(sentinel);
+        }
+        expect(outer.after).toBe("after");
+    });
+
     test("correct arguments passed to trap even for number", () => {
         let o = {};
         let p = new Proxy(o, {
