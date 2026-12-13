@@ -51,8 +51,10 @@ ctest --output-on-failure
 ### C++ unit tests
 
 Ordinary unit tests share one executable per library. Each original test source runs in a separate
-process so its setup function and process-wide state remain isolated. Dedicated runners such as
-`test-js` and `test-web`, custom event-loop runners, and incompatible Rust panic fixtures remain separate.
+process so its setup function and process-wide state remain isolated. As many of these processes run
+at once as there are cores, or as `--jobs` says, and the output of each is printed as a whole.
+Dedicated runners such as `test-js` and `test-web`, custom event-loop runners, and incompatible Rust
+panic fixtures remain separate.
 
 LibTest executables accept `--list`, an optional case-name pattern, and `--suite` to select a suite
 by its source file name without the extension:
