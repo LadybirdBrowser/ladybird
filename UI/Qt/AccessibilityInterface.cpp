@@ -826,7 +826,9 @@ QStringList AccessibilityInterface::actionNames() const
 
 void AccessibilityInterface::doAction(QString const& actionName)
 {
-    if (actionName == QAccessibleActionInterface::pressAction())
+    if (actionName == QAccessibleActionInterface::pressAction()
+        || actionName == QAccessibleActionInterface::toggleAction()
+        || actionName == QAccessibleActionInterface::showMenuAction())
         m_view->perform_accessibility_action(m_node_id, "press"_string);
     else if (actionName == QAccessibleActionInterface::setFocusAction())
         m_view->perform_accessibility_action(m_node_id, "focus"_string);
