@@ -1,0 +1,9 @@
+The Edit menu’s Copy and Cut, and the context menu’s Copy, run the
+page’s copy and cut actions in Ladybird, so the page hears copy or cut
+first and can set the clipboard data, as with the keyboard shortcuts.
+Blink does the same: WebFrameWidgetImpl::Copy() runs the Copy editor
+command on the focused frame, and ClipboardCommands::ExecuteCopy()
+starts with DispatchCopyOrCutEvent(). Gecko’s cmd_copy, in
+nsGlobalWindowCommands.cpp, calls nsCopySupport::FireClipboardEvent(),
+and WebKit’s Editor::copy() calls tryDHTMLCopy() before it copies the
+selection itself. (From reading their sources.)
