@@ -311,6 +311,20 @@ public slots:
     void enter_fullscreen();
     void exit_fullscreen();
 
+public:
+    // Holds the reports of the window back while one action makes several changes to its tabs, such as an insertion and
+    // a selection, and sends one report of all of them as the guard goes, so that the Hub never sees the steps between.
+    [[nodiscard]] auto batch_reports_to_hub()
+    {
+        ++m_hub_report_batch_depth;
+        return ScopeGuard([this] {
+            if (--m_hub_report_batch_depth == 0 && m_hub_report_is_held_back) {
+                m_hub_report_is_held_back = false;
+                report_window_to_hub(exchange(m_held_back_moved_view_id, {}));
+            }
+        });
+    }
+
 private:
     void update_pointer_lock_toast();
     bool close_tab(int index, SessionStore::KeepForReopening);
@@ -338,18 +352,6 @@ private:
     // Sends the Hub a complete report of the window, as each change of its tabs, its state or its focus does, with the
     // view of the tab that the user moved, if a move made the report.
     void report_window_to_hub(Optional<u64> moved_view_id = {});
-    // Holds the reports of the window back while one action makes several changes to its tabs, such as an insertion and
-    // a selection, and sends one report of all of them as the guard goes, so that the Hub never sees the steps between.
-    [[nodiscard]] auto batch_reports_to_hub()
-    {
-        ++m_hub_report_batch_depth;
-        return ScopeGuard([this] {
-            if (--m_hub_report_batch_depth == 0 && m_hub_report_is_held_back) {
-                m_hub_report_is_held_back = false;
-                report_window_to_hub(exchange(m_held_back_moved_view_id, {}));
-            }
-        });
-    }
     void begin_window_close_preflight(Function<void(bool approved)> on_complete = {});
 
     void set_current_tab(Tab* tab);

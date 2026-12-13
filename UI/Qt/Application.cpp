@@ -1396,9 +1396,11 @@ Optional<String> Application::system_font_family() const
 #endif
 }
 
-BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation)
+BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, WindowConfiguration const& configuration, BrowserWindow::IsPopupWindow is_popup_window, WebView::IsPrivate is_private, Optional<u64> hub_view_id, ShowWindow show_window, Optional<Web::HTML::PreparedNavigationDescriptor> initial_navigation, Function<void(BrowserWindow&)> const& arrange)
 {
     auto* window = new BrowserWindow(initial_urls, is_popup_window, is_private, hub_view_id);
+    // NB: The Hub hears of the window once, as it shows, with its tabs and its frame as arrange() left them.
+    auto batch = window->batch_reports_to_hub();
 
     auto should_focus_location_editor = initial_urls.size() == 1 && initial_urls.first() == Application::settings().new_tab_page_url();
     if (should_focus_location_editor) {
@@ -1417,6 +1419,8 @@ BrowserWindow& Application::new_window(Vector<URL::URL> const& initial_urls, Win
         else
             tab.navigate(initial_urls[initial_url_index - 1]);
     });
+    if (arrange)
+        arrange(*window);
 
     if (should_focus_location_editor && show_window == ShowWindow::Yes) {
         QTimer::singleShot(0, window, [window] {
@@ -2300,13 +2304,14 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         auto urls = request.urls;
         if (!tab && urls.is_empty())
             urls.append(Application::settings().new_tab_page_url());
-        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, WebView::IsPrivate::No);
-        if (tab)
-            window->move_tab_to_window(window->tab_index(tab), new_window, 0);
-        if (has_bounds)
-            set_window_frame(new_window, request);
-        if (request.state.has_value())
-            set_window_state(new_window, *request.state);
+        auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, WebView::IsPrivate::No, {}, ShowWindow::Yes, {}, [&](BrowserWindow& new_window) {
+            if (tab)
+                window->move_tab_to_window(window->tab_index(tab), new_window, 0);
+            if (has_bounds)
+                set_window_frame(new_window, request);
+            if (request.state.has_value())
+                set_window_state(new_window, *request.state);
+        });
         on_done({}, new_window.hub_window_key());
         return;
     }
