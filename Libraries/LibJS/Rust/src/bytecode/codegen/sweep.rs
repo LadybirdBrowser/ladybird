@@ -11,8 +11,6 @@
 //! What does not happen in the order of its rows has a mark at its start that says where it ends. That goes to `constructs`,
 //! which walks it by what it is and comes back here for the pieces of code in it.
 
-use libjs_abi::FunctionNamePrefix;
-
 use crate::ast::AssignmentOp;
 use crate::ast::BinaryOp;
 use crate::ast::DeclarationKind;
@@ -409,7 +407,7 @@ impl Generator<'_> {
                             continue;
                         }
                         _ => {
-                            self.object_computed_method(kind, function_name_prefix_of_method(row_tag));
+                            self.object_computed_property(kind, true);
                             row += 1;
                             continue;
                         }
@@ -417,12 +415,7 @@ impl Generator<'_> {
                     self.object_put_by_id(property_key, kind);
                 }
                 tag::COMPUTED_METHOD | tag::COMPUTED_GETTER | tag::COMPUTED_SETTER => {
-                    let (kind, prefix) = match row_tag {
-                        tag::COMPUTED_GETTER => (libjs_abi::PutKind::Getter, FunctionNamePrefix::Get),
-                        tag::COMPUTED_SETTER => (libjs_abi::PutKind::Setter, FunctionNamePrefix::Set),
-                        _ => (libjs_abi::PutKind::Own, FunctionNamePrefix::None),
-                    };
-                    self.object_computed_method(kind, prefix);
+                    self.object_computed_property(put_kind_of_method(row_tag), true);
                 }
                 tag::MARK_COMPUTED_KEY => self.object_computed_key(),
                 tag::FUNCTION => {
@@ -601,7 +594,7 @@ impl Generator<'_> {
             // NB: A class has its name before its static elements run, which `NewClass` sees to.
             _ => false,
         };
-        self.object_computed_property(is_anonymous_definition);
+        self.object_computed_property(libjs_abi::PutKind::Own, is_anonymous_definition);
     }
 
     fn sweep_function_expression(&mut self, node: NodeId, row: usize) {
@@ -741,18 +734,10 @@ fn logical_operator_of_assignment(token: u8) -> LogicalOp {
     }
 }
 
-fn function_name_prefix_of_method(method_tag: u8) -> FunctionNamePrefix {
-    match method_tag {
-        tag::GETTER => FunctionNamePrefix::Get,
-        tag::SETTER => FunctionNamePrefix::Set,
-        _ => FunctionNamePrefix::None,
-    }
-}
-
 fn put_kind_of_method(method_tag: u8) -> libjs_abi::PutKind {
     match method_tag {
-        tag::GETTER => libjs_abi::PutKind::Getter,
-        tag::SETTER => libjs_abi::PutKind::Setter,
+        tag::GETTER | tag::COMPUTED_GETTER => libjs_abi::PutKind::Getter,
+        tag::SETTER | tag::COMPUTED_SETTER => libjs_abi::PutKind::Setter,
         _ => libjs_abi::PutKind::Own,
     }
 }
