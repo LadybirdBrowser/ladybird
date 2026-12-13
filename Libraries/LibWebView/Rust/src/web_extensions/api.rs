@@ -20,7 +20,7 @@ use super::registered_content_scripts::{ExtensionFileSource, RegisteredContentSc
 use super::registry::Extension;
 use super::storage::{self, AccessLevel, AreaName, ExtensionStorage, Outcome};
 use super::web_navigation::WebNavigationListeners;
-use super::web_request::{self, DocumentKey, WebRequestListeners};
+use super::web_request::{DocumentKey, WebRequestListeners};
 
 /// The longest JSON of the arguments of a request that the Hub reads, for the functions that take the most.
 pub const MAX_ARGUMENTS_LENGTH: usize = 64 * 1024 * 1024;
@@ -90,11 +90,6 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
     } else {
         Value::Null
     };
-    let web_request = if permissions.has("webRequest") {
-        json!({ "resourceTypes": web_request::RESOURCE_TYPES })
-    } else {
-        Value::Null
-    };
     json!({
         "id": extension.id,
         "baseURL": base_url,
@@ -105,7 +100,7 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "messages": extension.messages.bootstrap_catalog(),
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
-        "webRequest": web_request,
+        "webRequest": permissions.has("webRequest"),
         "alarms": permissions.has("alarms"),
         "webNavigation": permissions.has("webNavigation"),
         "publicSuffix": permissions.has("publicSuffix"),

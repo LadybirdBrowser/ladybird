@@ -1,0 +1,23 @@
+webRequest.OnBeforeRequestOptions: {"BLOCKING":"blocking","REQUESTBODY":"requestBody"}
+webRequest.OnAuthRequiredOptions: {"RESPONSEHEADERS":"responseHeaders","BLOCKING":"blocking","ASYNCBLOCKING":"asyncBlocking"}
+webRequest.ResourceType.SPECULATIVE: "speculative"
+webRequest.ResourceType.JSON: "json"
+scripting.ExecutionWorld: {"ISOLATED":"ISOLATED","MAIN":"MAIN"}
+tabs.TabStatus: {"LOADING":"loading","COMPLETE":"complete"}
+tabs.ZoomSettingsScope: {"PER-ORIGIN":"per-origin","PER-TAB":"per-tab"}
+windows.CreateType: {"NORMAL":"normal","POPUP":"popup","PANEL":"panel","DETACHED_PANEL":"detached_panel"}
+runtime.PlatformArch.X86-64: "x86-64"
+runtime.OnInstalledReason: {"INSTALL":"install","UPDATE":"update","BROWSER_UPDATE":"browser_update"}
+runtime.ContextType: {"BACKGROUND":"BACKGROUND","POPUP":"POPUP","SIDE_PANEL":"SIDE_PANEL","TAB":"TAB"}
+extension.ViewType: {"TAB":"tab","POPUP":"popup","SIDEBAR":"sidebar"}
+privacy.network.IPHandlingPolicy: {"DEFAULT":"default","DEFAULT_PUBLIC_AND_PRIVATE_INTERFACES":"default_public_and_private_interfaces","DEFAULT_PUBLIC_INTERFACE_ONLY":"default_public_interface_only","DISABLE_NON_PROXIED_UDP":"disable_non_proxied_udp","PROXY_ONLY":"proxy_only"}
+browserSettings.ColorManagementMode: {"OFF":"off","FULL":"full","TAGGED_ONLY":"tagged_only"}
+contextMenus.ContextType.BROWSER_ACTION: "browser_action"
+contextMenus.ContextType.ACTION: absent
+idle.IdleState: {"ACTIVE":"active","IDLE":"idle"}
+management.ExtensionInstallType: {"DEVELOPMENT":"development","NORMAL":"normal","SIDELOAD":"sideload","ADMIN":"admin","OTHER":"other"}
+notifications.PermissionLevel: {"GRANTED":"granted","DENIED":"denied"}
+publicSuffix.DomainEncoding: {"PUNYCODE":"punycode","DISPLAY":"display"}
+webNavigation.TransitionQualifier: {"CLIENT_REDIRECT":"client_redirect","SERVER_REDIRECT":"server_redirect","FORWARD_BACK":"forward_back","FROM_ADDRESS_BAR":"from_address_bar"}
+cookies: absent
+frozen: true, same in chrome: loading

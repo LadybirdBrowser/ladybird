@@ -12,6 +12,9 @@ addEventListener("message", async event => {
     lines.push(`no such frame: ${await run({ code: "1", frameId: 2 ** 53 })}`);
     lines.push(`not JSON: ${await run({ code: "undefined" })}`);
     lines.push(`page globals: ${await run({ code: "typeof pageGlobal" })}`);
+    lines.push(
+        `enums: ${await run({ code: "[browser.runtime.PlatformOs.LINUX, typeof browser.runtime.ContextType, typeof browser.extension.ViewType]" })}`
+    );
     // NB: The result runs script as it turns into JSON, here to navigate.
     lines.push(`result that navigates: ${await run({ code: "({ toJSON() { location.hash = 'x'; return 1; } })" })}`);
 
