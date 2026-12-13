@@ -14,7 +14,7 @@ use super::StyleEngine;
 use super::atoms::{AtomKey, AtomLease};
 use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
-    FfiRecordDemand, FfiRecordDemandAnswer, FfiStateDelta, FfiTreeDelta, borrow,
+    FfiRecordDemand, FfiRecordDemandAnswer, FfiStateDelta, borrow,
 };
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::inputs::RetainedCustomPropertyData;
@@ -467,16 +467,6 @@ pub(crate) struct TextArrival {
     pub(super) data: ak::Utf16String,
     pub(super) is_in_user_agent_shadow_tree: bool,
     pub(super) is_password_input: bool,
-}
-
-/// Writes the tree delta `delta` into the host's projection rows.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_stage_tree_delta(host: &DocumentHost, delta: &FfiTreeDelta) {
-    host.engine_memo()
-        .projection
-        .borrow_mut()
-        .writes()
-        .record_ffi_tree_delta(delta);
 }
 
 /// Whether the host's projection row of `node` holds the attribute `name`.
@@ -1552,7 +1542,7 @@ pub(crate) unsafe fn decide_transitions(
 #[cfg(test)]
 mod hover_replay_tests {
     use super::*;
-    use crate::css::style::bridge::{FfiTreeRelations, element_adjustment_fact};
+    use crate::css::style::bridge::{FfiTreeDelta, FfiTreeRelations, element_adjustment_fact};
     use crate::css::style::input_types::TreeRelations;
     use crate::css::style::tests::{
         assert_staged_hover_facts, discard_transaction, staged_hover_pending_shadow_fixture,

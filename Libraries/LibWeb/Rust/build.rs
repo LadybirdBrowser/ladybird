@@ -3654,7 +3654,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("NodeCell", "Web::DOM::Node"),
         ("NodeRef", "GC::Ref<Web::DOM::Node>"),
         ("RawNullableNodeRef", "Web::DOM::Node*"),
-        ("FfiNullableNode", "const void*"),
         ("FlyStringField", "AK::Utf16FlyString"),
         ("StringField", "AK::Utf16String"),
         ("HostElement", "Web::DOM::Element"),

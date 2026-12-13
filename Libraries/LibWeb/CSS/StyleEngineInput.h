@@ -59,13 +59,6 @@ void move_style_hover(DOM::Document&, GC::Ptr<DOM::Node> node);
 
 WEB_API void publish_withheld_element_features(StyleEngine&, StyleComputer&, Layout::BegunRead const&);
 
-// Report that an element moved without leaving the tree. `moveBefore()` keeps the element's state
-// and its identity, so nothing disconnects and nothing connects, and only its relations move.
-WEB_API void record_element_moved(DOM::Element&, DOM::Node* old_parent, DOM::Element* old_previous_sibling, DOM::Element* old_next_sibling, DOM::Element* old_assigned_slot);
-
-// Report that an element or text node moved without leaving the tree, which moves its place in the
-// DOM child sequence even where its element relations stay the same.
-
 // A slottable's assigned slot is its parent in the flat tree, and a slot's name changing reassigns
 // it there without any DOM mutation. Nothing else says so: the element did not move, so no tree
 // delta carries it.

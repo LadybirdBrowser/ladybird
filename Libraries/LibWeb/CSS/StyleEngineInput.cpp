@@ -98,22 +98,6 @@ static StyleEngine* style_engine_for_published(DOM::Element& element)
     return style_engine && !element.initial_style_features_pending() ? style_engine : nullptr;
 }
 
-// A relation is only nameable if the element on its other end already has an identity. Naming a
-// node the engine has never seen would be worse than naming none: it would assert on a relation
-// column that was never allocated.
-static StyleNodeID identity_of(GC::Ptr<DOM::Element> element)
-{
-    if (!element)
-        return no_style_node;
-    return element->style_node_id();
-}
-
-// The identity of the slot the element is assigned to, or none.
-static StyleNodeID assigned_slot_identity_of(DOM::Element const& element)
-{
-    return identity_of(element.assigned_slot_in_core());
-}
-
 // A shadow root's identity, minted on first use.
 //
 // The root is not an element and gets no style, but it is the parent its children's relations name.
@@ -143,14 +127,6 @@ static TreeScopeID tree_scope_of(DOM::Node& document_or_shadow_root)
 TreeScopeID style_engine_tree_scope_for(DOM::Node& document_or_shadow_root)
 {
     return tree_scope_of(document_or_shadow_root);
-}
-
-// A shadow root is the style-tree parent of its top-level children, and takes its identity and its link to its host as
-// they name it. The engine reads every other relation of an element from the DOM itself.
-static void identify_style_tree_parent_of(DOM::Element& element, StyleEngine& style_engine)
-{
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(element.parent()))
-        (void)identity_of_shadow_root(*shadow_root, style_engine);
 }
 
 static void record_feature(
@@ -836,84 +812,45 @@ void StyleEngineFFI::web_css_finish_subtree_arrivals(DOM::Node const* document_n
     document.set_needs_highlight_style_update(PseudoElement::SpellingError);
 }
 
-void record_element_moved(DOM::Element& element, DOM::Node* old_parent, DOM::Element* old_previous_sibling, DOM::Element* old_next_sibling, DOM::Element* old_assigned_slot)
+void StyleEngineFFI::web_css_republish_context_of_moved_subtree(DOM::Node const* element_node)
 {
-    auto* style_engine = style_engine_for_identified(element);
-    if (!style_engine)
-        return;
+    auto& element = const_cast<DOM::Element&>(as<DOM::Element>(*element_node));
+    auto& style_engine = element.document().style_computer().style_engine();
 
-    identify_style_tree_parent_of(element, *style_engine);
-    StyleEngineFFI::FfiOldPlace old_place {
-        .parent = old_parent,
-        .previous_sibling = old_previous_sibling,
-        .next_sibling = old_next_sibling,
-        .assigned_slot = identity_of(old_assigned_slot).value(),
-    };
-    auto delta = StyleEngineFFI::style_engine_element_move(style_engine->host(), &element, assigned_slot_identity_of(element).value(), &old_place);
-    auto const& previous = delta.old_relations;
-    auto const& relations = delta.new_relations;
-    if (previous.parent == relations.parent
-        && previous.previous_element_sibling == relations.previous_element_sibling
-        && previous.next_element_sibling == relations.next_element_sibling
-        && previous.assigned_slot == relations.assigned_slot) {
-        return;
-    }
+    // Language and directionality resolve through the parent chain, but are published facts
+    // rather than computed values. Republish them for the moved subtree from its new place.
+    Invalidation::invalidate_style_after_language_change(element);
 
-    // A heading's level counts the heading offset its ancestors declare, so moving under a
-    // different ancestor can change it without the element itself changing at all.
-    record_heading_levels_in_subtree(element);
-
-    if (previous.parent != relations.parent) {
-        // Language and directionality resolve through the parent chain, but are published facts
-        // rather than computed values. Republish them for the moved subtree from its new place.
-        Invalidation::invalidate_style_after_language_change(element);
-
-        // Whether an SVG element's position must become static, and whether it gets a box at all, depends on the
-        // elements above it. A preserved move changes that chain without giving the moved subtree another arrival
-        // notification.
-        element.for_each_shadow_including_inclusive_descendant([&](auto& node) {
-            if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::SVG && descendant->style_node_id() != no_style_node) {
-                StyleEngineFFI::style_engine_set_element_adjustment_facts(style_engine->host(), descendant->style_node_id(), element_style_adjustment_facts(*descendant));
-                StyleEngineFFI::style_engine_set_element_box_kind(style_engine->host(), descendant->style_node_id(), to_underlying(box_kind_for_layout(*descendant)));
-                style_engine->record_derived_element_style_input_change(descendant->style_node_id(), StyleEngine::RecomputeStyle);
-            }
-            // A table cell's hints come from the table it is now under.
-            if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::HTML && descendant->style_node_id() != no_style_node
-                && first_is_one_of(descendant->local_name(), HTML::TagNames::td, HTML::TagNames::th))
-                republish_presentational_hints(*descendant);
-            return TraversalDecision::Continue;
-        });
-
-        // Moving to a different parent changes the inherited input even if the moved element
-        // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
-        // propagation carry any change through its light and shadow subtrees.
-        style_engine->record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
-
-        // The tree the element's light descendants stand in moved with it, which they answer for themselves. Their own
-        // shadow trees are scopes of their own.
-        if (previous.tree_scope != relations.tree_scope) {
-            element.for_each_in_subtree_of_type<DOM::Element>([&](DOM::Element& descendant) {
-                if (descendant.style_node_id() == no_style_node)
-                    return TraversalDecision::Continue;
-                auto assigned_slot = assigned_slot_identity_of(descendant);
-                style_engine->record_element_relinked(descendant, assigned_slot, assigned_slot, TreeScopeID { previous.tree_scope });
-                return TraversalDecision::Continue;
-            });
-            // The hosts it and those below it are exposed to as parts are those of the tree it stands in now.
-            element.for_each_shadow_including_inclusive_descendant([](DOM::Node& node) {
-                if (auto* moved = as_if<DOM::Element>(node))
-                    record_element_parts_changed(*moved);
-                return TraversalDecision::Continue;
-            });
+    // Whether an SVG element's position must become static, and whether it gets a box at all, depends on the
+    // elements above it. A preserved move changes that chain without giving the moved subtree another arrival
+    // notification.
+    element.for_each_shadow_including_inclusive_descendant([&](auto& node) {
+        if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::SVG && descendant->style_node_id() != no_style_node) {
+            StyleEngineFFI::style_engine_set_element_adjustment_facts(style_engine.host(), descendant->style_node_id(), element_style_adjustment_facts(*descendant));
+            StyleEngineFFI::style_engine_set_element_box_kind(style_engine.host(), descendant->style_node_id(), to_underlying(box_kind_for_layout(*descendant)));
+            style_engine.record_derived_element_style_input_change(descendant->style_node_id(), StyleEngine::RecomputeStyle);
         }
-    }
+        // A table cell's hints come from the table it is now under.
+        if (auto* descendant = as_if<DOM::Element>(node); descendant && descendant->namespace_uri() == Namespace::HTML && descendant->style_node_id() != no_style_node
+            && first_is_one_of(descendant->local_name(), HTML::TagNames::td, HTML::TagNames::th))
+            republish_presentational_hints(*descendant);
+        return TraversalDecision::Continue;
+    });
 
-    // The relinking path rather than the neighbour one. A move rewrites the DOM's own links without
-    // going through insertion or removal, so nothing has told the engine's relation columns that
-    // anything happened: they are the engine's copy of the child sequence, and only a delta splices
-    // them. Publishing this as a neighbour change leaves the columns holding the order the element
-    // left, which is the order every positional question is then answered in.
-    style_engine->record_tree_delta(delta);
+    // Moving to a different parent changes the inherited input even if the moved element
+    // matches exactly the same rules. Recomputing its style lets ordinary inherited-style
+    // propagation carry any change through its light and shadow subtrees.
+    style_engine.record_derived_element_style_input_change(element.style_node_id(), StyleEngine::RecomputeStyle);
+}
+
+// The hosts an element and those below it are exposed to as parts are those of the tree it stands in.
+void StyleEngineFFI::web_css_republish_parts_of_subtree(DOM::Node const* element)
+{
+    const_cast<DOM::Element&>(as<DOM::Element>(*element)).for_each_shadow_including_inclusive_descendant([](DOM::Node& node) {
+        if (auto* moved = as_if<DOM::Element>(node))
+            record_element_parts_changed(*moved);
+        return TraversalDecision::Continue;
+    });
 }
 
 void record_element_assigned_slot_changed(DOM::Element& element, DOM::Element* old_slot)

@@ -323,21 +323,6 @@ bool StyleEngineFFI::web_css_element_matches_state_fact(DOM::Node const* element
     return SelectorMatching::element_matches_state(as<DOM::Element>(*element), pseudo_classes_by_state_fact[fact]);
 }
 
-void StyleEngine::record_tree_delta(StyleEngineFFI::FfiTreeDelta const& delta)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    StyleEngineFFI::style_engine_stage_tree_delta(host(), &delta);
-}
-
-void StyleEngine::record_element_relinked(DOM::Element const& element, StyleNodeID assigned_slot, StyleNodeID old_assigned_slot, Optional<TreeScopeID> old_tree_scope)
-{
-    flush_deferred_geometry_transaction_before_non_replayable_input(*this, m_style_computer);
-    request_frame_for_first_recorded_input(*this, m_style_computer);
-    auto old_tree_scope_value = old_tree_scope.map([](TreeScopeID tree_scope) { return tree_scope.value(); });
-    StyleEngineFFI::style_engine_stage_element_relinked(host(), &element, assigned_slot.value(), old_assigned_slot.value(), old_tree_scope_value.has_value() ? &old_tree_scope_value.value() : nullptr);
-}
-
 void StyleEngine::record_local_feature_delta(StyleEngineFFI::FfiLocalFeatureDelta const& delta)
 {
     request_frame_for_first_recorded_input(*this, m_style_computer);

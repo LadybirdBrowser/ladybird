@@ -22,19 +22,12 @@ use super::projection_writes::ElementArrivalFacts;
 use super::tree::StyleNodeID;
 use crate::dom::element::Element;
 use crate::dom::element_core::ELEMENT_INITIAL_STYLE_FEATURES_PENDING;
-use crate::dom::node::{Node, NodeCell};
+use crate::dom::node::Node;
 use crate::dom::node_core::NodeType;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::strings::{FlyStringField, StringField};
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
-
-crate::stage::main_thread_ffi_entries!();
-
-/// A node or null that a struct holds, which C++ sees as an opaque pointer: the GC plugin rejects a raw cell pointer
-/// field.
-#[repr(transparent)]
-pub struct FfiNullableNode<'a>(Option<&'a NodeCell>);
 
 /// A text node of an arriving subtree, and its identity and what it is beyond the characters it holds.
 pub(crate) struct ArrivingText {
@@ -190,18 +183,6 @@ const DETACHED: FfiTreeRelations = FfiTreeRelations {
     assigned_slot: 0,
 };
 
-/// The element a cell an entry is handed is.
-///
-/// # Safety
-///
-/// `cell` must be a live element, and the DOM must not change for `'a`.
-unsafe fn element_of<'a>(cell: &'a NodeCell, main_thread: &'a crate::stage::MainThread<'_>) -> Element<'a> {
-    // SAFETY: Guaranteed by the caller.
-    unsafe { Node::from_cell(cell, main_thread) }
-        .as_element()
-        .expect("the node is an element")
-}
-
 /// Writes the arrival of each element of an arriving subtree into the host's projection rows in one call, as a tree
 /// delta from standing in no tree, and the unique node ids the document names them by: each element, which has taken
 /// its identity, with its unique node id and the identity of the slot it is assigned to, or zero. The DOM must not
@@ -291,27 +272,6 @@ pub(crate) fn stage_shadow_root_departure(host: &DocumentHost, shadow_root: Node
 /// Writes the relinking of the element `element`, which stays in the tree where its core places it, assigned to the
 /// slot whose identity is `assigned_slot`, or zero: before, it was assigned to the slot whose identity is
 /// `old_assigned_slot`, and stood in the tree scope `old_tree_scope` where one is given, and otherwise as it does now.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, `element` a live element that holds its identity,
-/// and the DOM must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_stage_element_relinked(
-    host: &DocumentHost,
-    element: &NodeCell,
-    assigned_slot: u32,
-    old_assigned_slot: u32,
-    old_tree_scope: Option<&u32>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { element_of(element, &main_thread) };
-    stage_element_relinked(host, element, assigned_slot, old_assigned_slot, old_tree_scope.copied());
-}
-
-/// See [`style_engine_stage_element_relinked`].
 pub(crate) fn stage_element_relinked(
     host: &DocumentHost,
     element: Element<'_>,
@@ -339,42 +299,22 @@ pub(crate) fn stage_element_relinked(
 }
 
 /// Where an element stood before a move that kept it in the tree: its parent, and its previous and next siblings, each
-/// as it is now or null, and the identity of the slot it was assigned to, or zero.
-#[repr(C)]
-pub struct FfiOldPlace<'a> {
-    pub parent: FfiNullableNode<'a>,
-    pub previous_sibling: FfiNullableNode<'a>,
-    pub next_sibling: FfiNullableNode<'a>,
-    pub assigned_slot: u32,
+/// as it is now, and the identity of the slot it was assigned to, or zero.
+pub(super) struct OldPlace<'a> {
+    pub(super) parent: Option<Node<'a>>,
+    pub(super) previous_sibling: Option<Node<'a>>,
+    pub(super) next_sibling: Option<Node<'a>>,
+    pub(super) assigned_slot: u32,
 }
 
 /// The relinking of the element `element`, which moved from `old_place` to where its core places it now, assigned to
 /// the slot whose identity is `assigned_slot`, or zero, for the host to stage once it has published what else the move
 /// moves. A sibling relation on either side names the nearest sibling that has an identity, starting at the sibling
 /// itself.
-///
-/// # Safety
-///
-/// `host` must be a live document host, on its document's thread, `element` a live element that holds its identity, the
-/// nodes of `old_place` live, and the DOM must not change for the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_element_move(
-    host: &DocumentHost,
-    element: &NodeCell,
-    assigned_slot: u32,
-    old_place: &FfiOldPlace<'_>,
-) -> FfiTreeDelta {
-    // SAFETY: Guaranteed by the caller.
-    let main_thread = unsafe { main_thread(host) };
-    // SAFETY: Guaranteed by the caller.
-    let element = unsafe { element_of(element, &main_thread) };
-    fn node<'a>(cell: Option<&'a NodeCell>, main_thread: &'a crate::stage::MainThread<'_>) -> Option<Node<'a>> {
-        // SAFETY: Guaranteed by the caller of the entry.
-        cell.map(|cell| unsafe { Node::from_cell(cell, main_thread) })
-    }
+pub(super) fn element_move(element: Element<'_>, assigned_slot: u32, old_place: &OldPlace<'_>) -> FfiTreeDelta {
     let raw = |node: Option<StyleNodeID>| node.map_or(0, StyleNodeID::raw);
     let new_relations = relations_of(element, PreviousSiblings::Arrived, assigned_slot);
-    let old_parent = node(old_place.parent.0, &main_thread);
+    let old_parent = old_place.parent;
     // NB: The parent the element left is a node of the style tree whether or not it is an element: a shadow root is
     //     one, and reporting no parent at all would say the element crossed out of the tree rather than moved inside
     //     it.
@@ -382,14 +322,8 @@ pub unsafe extern "C" fn style_engine_element_move(
         parent: raw(old_parent
             .filter(|parent| parent.is_element() || parent.is_shadow_root())
             .and_then(|parent| parent.core().style_node_id())),
-        previous_element_sibling: raw(arrived_element_at_or_before(node(
-            old_place.previous_sibling.0,
-            &main_thread,
-        ))),
-        next_element_sibling: raw(arrived_element_at_or_after(node(
-            old_place.next_sibling.0,
-            &main_thread,
-        ))),
+        previous_element_sibling: raw(arrived_element_at_or_before(old_place.previous_sibling)),
+        next_element_sibling: raw(arrived_element_at_or_after(old_place.next_sibling)),
         tree_scope: old_parent.map_or(new_relations.tree_scope, |parent| tree_scope_of(parent.root()).0),
         assigned_slot: old_place.assigned_slot,
     };

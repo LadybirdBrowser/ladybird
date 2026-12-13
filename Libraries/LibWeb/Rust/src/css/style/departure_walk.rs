@@ -4,14 +4,15 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The departure of subtrees leaving the tree: every node in them gives up its style node identity, and every element
-//! records its departure while the relations it leaves are still readable.
+//! The departure of subtrees leaving the tree, where every node in them gives up its style node identity and every
+//! element records its departure while the relations it leaves are still readable, and the move of an element that
+//! stays in the tree.
 
 use super::arrival_walk::{self, assigned_slot_identity_of, identify_style_tree_parent_of};
 use super::arrivals;
-use super::boundary::StyleChange;
+use super::boundary::{self, StyleChange};
 use super::bridge::{FfiFeatureKind, FfiFeatureValueKind, FfiLocalFeatureDelta};
-use super::dom_inputs;
+use super::dom_inputs::{self, OldPlace};
 use super::dom_tree_relations::PreviousSiblings;
 use super::engine_calls::EngineWrite;
 use super::tree::StyleNodeID;
@@ -23,6 +24,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::is_shadow_including_inclusive_descendant_of;
 use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::slots;
+use crate::html::html_element;
 use crate::render_state::{ArenaChange, DocumentHost};
 use crate::stage::MainThread;
 
@@ -31,6 +33,12 @@ crate::stage::main_thread_ffi_entries!(without_host);
 unsafe extern "C" {
     /// Answers the element the hover of `document` is on or inside of, or null.
     fn web_css_hovered_element(document: &NodeCell) -> *const NodeCell;
+    /// Republishes what the ancestors of `element`, which moved to another parent, decide for it and the shadow-including
+    /// descendants: its language and directionality, the adjustment facts and box kinds of SVG elements, the hints of
+    /// table cells, and its inherited input.
+    fn web_css_republish_context_of_moved_subtree(element: &NodeCell);
+    /// Republishes the parts of `element` and of its shadow-including descendants, which moved to another tree.
+    fn web_css_republish_parts_of_subtree(element: &NodeCell);
 }
 
 fn is_text(node: NodeRef) -> bool {
@@ -379,4 +387,112 @@ fn record_emptiness(element: NodeRef) {
             new_kind: FfiFeatureValueKind::Present,
             new_atom: 0,
         });
+}
+
+/// Republishes the heading level of `root`, whose ancestors' heading offsets changed, and of its shadow-including
+/// descendants.
+fn record_heading_levels_in_subtree(main_thread: &MainThread<'_>, host: &DocumentHost, root: NodeRef) {
+    let mut next = Some(root);
+    while let Some(node) = next {
+        next = next_shadow_including(node, root);
+        let Some(style_node) = node.style_node_id() else {
+            continue;
+        };
+        let Some(core) = node.element_core() else {
+            continue;
+        };
+        if core.flags() & ELEMENT_INITIAL_STYLE_FEATURES_PENDING != 0 {
+            continue;
+        }
+        let level = match node.class_id().is_a(NodeClassId::HTMLHeadingElement) {
+            true => html_element::computed_heading_level(main_thread, node).min(255) as u8,
+            false => 0,
+        };
+        // SAFETY: The values are plain.
+        unsafe { boundary::set_element_heading_level(host, style_node.raw(), level) };
+    }
+}
+
+/// Records that `element` moved without leaving the tree, from `old_parent` between `old_previous_sibling` and
+/// `old_next_sibling`, assigned to `old_assigned_slot`. A move keeps the element's state and its identity, so nothing
+/// disconnects and nothing connects, and only its relations move.
+///
+/// # Safety
+///
+/// `element` must be a live element, and each other node live or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn style_engine_record_element_moved(
+    element: &NodeCell,
+    old_parent: Option<&NodeCell>,
+    old_previous_sibling: Option<&NodeCell>,
+    old_next_sibling: Option<&NodeCell>,
+    old_assigned_slot: Option<&NodeCell>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (main_thread, element) = unsafe { main_thread_and_node(element) };
+    let Some(host) = arrival_walk::identified_host(&element) else {
+        return;
+    };
+    identify_style_tree_parent_of(host, element);
+    // SAFETY: Guaranteed by the caller.
+    let node = |cell: Option<&NodeCell>| cell.map(|cell| unsafe { NodeRef::from_cell(cell, &main_thread) });
+    let old_place = OldPlace {
+        parent: node(old_parent).map(|node| node.read(&main_thread)),
+        previous_sibling: node(old_previous_sibling).map(|node| node.read(&main_thread)),
+        next_sibling: node(old_next_sibling).map(|node| node.read(&main_thread)),
+        assigned_slot: arrival_walk::style_node_of(node(old_assigned_slot)),
+    };
+    let read = element.read(&main_thread).as_element().expect("the node is an element");
+    let delta = dom_inputs::element_move(read, assigned_slot_identity_of(element), &old_place);
+    let (previous, relations) = (&delta.old_relations, &delta.new_relations);
+    if previous.parent == relations.parent
+        && previous.previous_element_sibling == relations.previous_element_sibling
+        && previous.next_element_sibling == relations.next_element_sibling
+        && previous.assigned_slot == relations.assigned_slot
+    {
+        return;
+    }
+
+    // A heading's level counts the heading offset its ancestors declare, so moving under a different ancestor can
+    // change it without the element itself changing at all.
+    record_heading_levels_in_subtree(&main_thread, host, element);
+
+    if previous.parent != relations.parent {
+        // SAFETY: The element is live.
+        unsafe { web_css_republish_context_of_moved_subtree(element.cell()) };
+
+        // The tree the element's light descendants stand in moved with it, which they answer for themselves. Their own
+        // shadow trees are scopes of their own.
+        if previous.tree_scope != relations.tree_scope {
+            let mut next = element.next_in_subtree(element);
+            while let Some(descendant) = next {
+                next = descendant.next_in_subtree(element);
+                if !descendant.is_element() || descendant.style_node_id().is_none() {
+                    continue;
+                }
+                let assigned_slot = assigned_slot_identity_of(descendant);
+                host.engine_memo()
+                    .arrivals
+                    .request_frame_for_first_recorded_input(host, descendant.document(), true);
+                let read = descendant
+                    .read(&main_thread)
+                    .as_element()
+                    .expect("the node is an element");
+                dom_inputs::stage_element_relinked(host, read, assigned_slot, assigned_slot, Some(previous.tree_scope));
+            }
+            // SAFETY: The element is live.
+            unsafe { web_css_republish_parts_of_subtree(element.cell()) };
+        }
+    }
+
+    // The relinking path rather than the neighbour one: a move rewrites the DOM's own links without going through
+    // insertion or removal, and only a delta splices the engine's relation columns.
+    host.engine_memo()
+        .arrivals
+        .request_frame_for_first_recorded_input(host, element.document(), true);
+    host.engine_memo()
+        .projection
+        .borrow_mut()
+        .writes()
+        .record_ffi_tree_delta(&delta);
 }
