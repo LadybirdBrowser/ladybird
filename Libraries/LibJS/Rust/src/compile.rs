@@ -1062,22 +1062,6 @@ fn describe_shared_function(
 }
 
 impl PendingSharedFunctionData {
-    /// A function that code creates, at `row` of `script`, that has not been compiled yet.
-    pub(crate) fn new(
-        script: &Arc<ScriptData>,
-        row: FunctionRow,
-        name: ak::Utf16FlyString,
-        enclosing_environment_scope: Option<Arc<bytecode::codegen::EnclosingEnvironmentScope>>,
-        enclosing_code: &Arc<EnclosingCode>,
-    ) -> Self {
-        Self {
-            description: SharedFunctionDescription::new(script, row, name, enclosing_environment_scope, enclosing_code),
-            class_field_initializer_name: None,
-            should_eager_compile: false,
-            precompiled_function: None,
-        }
-    }
-
     /// The bytes of what is kept for this function, including the code it was precompiled to.
     pub fn memory_size(&self) -> usize {
         size_of::<Self>()
@@ -1155,7 +1139,7 @@ pub struct LexicalBinding {
 pub struct ScriptDeclarations {
     pub var_names: Vec<ak::Utf16FlyString>,
     /// The last declaration of each function name, in source order.
-    pub functions_to_initialize: Vec<PendingSharedFunctionData>,
+    pub functions_to_initialize: Vec<SharedFunctionDescription>,
     pub var_scoped_names: Vec<ak::Utf16FlyString>,
     pub annex_b_candidate_names: Vec<ak::Utf16FlyString>,
     pub lexical_bindings: Vec<LexicalBinding>,
@@ -1163,16 +1147,13 @@ pub struct ScriptDeclarations {
 
 impl ScriptDeclarations {
     fn memory_size(&self) -> usize {
-        let functions_size = self
-            .functions_to_initialize
-            .iter()
-            .map(PendingSharedFunctionData::memory_size);
         // NB: The names are interned, so only the records that refer to them count.
         size_of::<Self>()
             + size_of_val(&*self.var_names)
             + size_of_val(&*self.var_scoped_names)
             + size_of_val(&*self.annex_b_candidate_names)
-            + functions_size.sum::<usize>()
+            + self.functions_to_initialize.len()
+                * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>())
             + size_of_val(&*self.lexical_bindings)
     }
 }
@@ -1217,7 +1198,7 @@ fn collect_script_declarations(tree: &SyntaxTree<'_>) -> ScriptDeclarations {
             && let Some(name) = function.name
             && last_position.get(&name.name).copied() == Some(index)
         {
-            functions_to_initialize.push(PendingSharedFunctionData::new(
+            functions_to_initialize.push(SharedFunctionDescription::new(
                 &tree.script,
                 tree.function_row(function.function_id),
                 name.text().to_utf16_fly_string(),
@@ -1360,10 +1341,7 @@ mod tests {
 
     fn first_payload(program: &CompiledProgram) -> Arc<FunctionPayload> {
         let script = program.clone().into_script();
-        script.declarations.functions_to_initialize[0]
-            .description
-            .payload
-            .clone()
+        script.declarations.functions_to_initialize[0].payload.clone()
     }
 
     fn compile_with_enough_stack(

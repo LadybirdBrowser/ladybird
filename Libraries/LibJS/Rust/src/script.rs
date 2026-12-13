@@ -179,7 +179,7 @@ impl Script {
         // The functions stay rooted until the script that holds them is allocated.
         let rooted_shared_data = MarkedVec::with_capacity(vm, declarations.functions_to_initialize.len());
         for function in &declarations.functions_to_initialize {
-            rooted_shared_data.push(SharedFunctionInstanceData::create_from_pending_shared_function_data(
+            rooted_shared_data.push(SharedFunctionInstanceData::create(
                 vm,
                 function,
                 is_strict,

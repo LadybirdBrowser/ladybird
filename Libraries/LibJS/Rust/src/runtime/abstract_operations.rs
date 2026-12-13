@@ -1373,12 +1373,8 @@ fn compile_eval(
     let functions_to_initialize = MarkedVec::with_capacity(vm, declarations.functions_to_initialize.len());
     let mut declared_function_names = HashSet::new();
     for function in declarations.functions_to_initialize {
-        let shared_data = SharedFunctionInstanceData::create_from_owned_pending_shared_function_data(
-            vm,
-            function,
-            is_strict,
-            Some(&source_code),
-        );
+        let shared_data =
+            SharedFunctionInstanceData::create_from_owned_description(vm, function, is_strict, Some(&source_code));
         declared_function_names.insert(shared_data.name());
         functions_to_initialize.push(shared_data);
     }
