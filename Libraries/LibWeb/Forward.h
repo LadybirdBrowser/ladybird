@@ -95,7 +95,6 @@ namespace Web::Animations {
 class Animatable;
 class AnimationRef;
 class EffectRef;
-class KeyframeSetView;
 class TimelineView;
 
 }

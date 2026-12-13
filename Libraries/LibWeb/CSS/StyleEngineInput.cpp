@@ -1923,12 +1923,12 @@ Layout::RustFFI::DocumentHost const* style_engine_host_for_identified(DOM::Eleme
     return style_engine ? style_engine->host() : nullptr;
 }
 
-void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::KeyframeSetView const& keyframe_set)
+void record_attr_names_read_by_keyframes(DOM::Element& element, Animations::RustFFI::KeyframeSet const* keyframe_set)
 {
     auto* style_engine = style_engine_for(element);
     if (!style_engine || !keyframe_set)
         return;
-    bool reads_more_attributes = Animations::RustFFI::animations_note_attr_names_read_by_keyframe_set(style_engine->host(), keyframe_set.ptr());
+    bool reads_more_attributes = Animations::RustFFI::animations_note_attr_names_read_by_keyframe_set(style_engine->host(), keyframe_set);
     // NB: An effect is sampled against what the engine holds as a read begins, so the attributes go over
     //     now. Only a script's keyframes get here with a new name, between reads: the keyframes of a CSS
     //     animation were noted as their rule was published.

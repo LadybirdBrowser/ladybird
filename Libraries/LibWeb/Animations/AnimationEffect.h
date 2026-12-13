@@ -12,7 +12,6 @@
 #include <AK/Variant.h>
 #include <LibGC/RootHashMap.h>
 #include <LibGC/RootVector.h>
-#include <LibWeb/Animations/KeyframeSetHandle.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Animations/RustFFI.h>
 #include <LibWeb/CSS/EasingFunction.h>

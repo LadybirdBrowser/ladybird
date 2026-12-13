@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <AK/ScopeGuard.h>
 #include <LibGC/RootVector.h>
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/Bindings/Wrappable.h>
@@ -110,14 +111,17 @@ void web_animation_effect_set_target(RustFFI::AnimationEffectCell const* record,
 }
 
 // Sets the keyframes the effect runs, invalidating the style it produces where they change.
-void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const* record, RustFFI::KeyframeSet const* keyframe_set_pointer)
+void web_animation_effect_set_keyframe_set(RustFFI::AnimationEffectCell const* record, RustFFI::KeyframeSet const* keyframe_set)
 {
     EffectRef effect { *record };
-    auto keyframe_set = KeyframeSetHandle::adopt(keyframe_set_pointer);
+    ScopeGuard release_keyframe_set = [&] {
+        if (keyframe_set)
+            RustFFI::animations_keyframe_set_release(keyframe_set);
+    };
     if (effect.keyframe_set() == keyframe_set)
         return;
 
-    RustFFI::animations_effect_set_keyframe_set(record, keyframe_set.ptr());
+    RustFFI::animations_effect_set_keyframe_set(record, keyframe_set);
     if (auto* target = effect.target())
         CSS::record_attr_names_read_by_keyframes(*target, effect.keyframe_set());
     effect.invalidate();
