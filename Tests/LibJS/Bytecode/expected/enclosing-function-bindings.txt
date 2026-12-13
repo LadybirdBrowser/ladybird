@@ -19,7 +19,7 @@ block0:
   [  34] End value:reg5
 
 
-outer$22ce8db6 enclosing-function-bindings.js:4:9
+outer$d2a24ea5 enclosing-function-bindings.js:4:9
   Registers: 7
   Blocks:    1
   Constants:
@@ -27,17 +27,17 @@ outer$22ce8db6 enclosing-function-bindings.js:4:9
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_global:false, is_strict:false
-  [   8] InitializeLexicalBinding `a`, src:arg0
-  [   f] CreateVariable `b`, is_immutable:false, is_global:false, is_strict:false
-  [  16] CreateVariable `callee`, is_immutable:false, is_global:false, is_strict:false
-  [  1d] InitializeVariableBinding `callee`, src:Undefined
-  [  24] NewFunction dst:reg5, shared_function_data_index:0 (callee)
-  [  29] SetVariableBinding `callee`, src:reg5
-  [  30] GetInitializedBinding value_feedback:0, dst:reg5, `a`
-  [  39] InitializeLexicalBinding `b`, src:reg5
-  [  40] NewFunction dst:reg6, shared_function_data_index:1
-  [  45] Return value:reg6
+  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
+  [   7] InitializeLexicalBinding `a`, src:arg0
+  [   e] CreateVariable `b`, is_immutable:false, is_strict:false
+  [  14] CreateVariable `callee`, is_immutable:false, is_strict:false
+  [  1a] InitializeVariableBinding `callee`, src:Undefined
+  [  21] NewFunction dst:reg5, shared_function_data_index:0 (callee)
+  [  26] SetVariableBinding `callee`, src:reg5
+  [  2d] GetInitializedBinding value_feedback:0, dst:reg5, `a`
+  [  36] InitializeLexicalBinding `b`, src:reg5
+  [  3d] NewFunction dst:reg6, shared_function_data_index:1
+  [  42] Return value:reg6
 
 
 $9f716739 enclosing-function-bindings.js:8:12
@@ -77,7 +77,7 @@ block0:
   [   a] Return value:reg5
 
 
-blockFunctions$a663653c enclosing-function-bindings.js:16:9
+blockFunctions$714d5722 enclosing-function-bindings.js:16:9
   Registers: 7
   Blocks:    1
   Locals:    first~0
@@ -87,17 +87,17 @@ blockFunctions$a663653c enclosing-function-bindings.js:16:9
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `c`, is_immutable:false, is_global:false, is_strict:false
-  [   8] GetLexicalEnvironment dst:reg4
-  [   a] InitializeLexicalBinding `c`, src:Int32(1)
-  [  11] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  1d] CreateVariable `second`, is_immutable:false, is_global:false, is_strict:false
-  [  24] NewFunction dst:first~0, shared_function_data_index:0 (first)
-  [  29] NewFunction dst:reg6, shared_function_data_index:1 (second)
-  [  2e] InitializeLexicalBinding `second`, src:reg6
-  [  35] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
-  [  3c] SetLexicalEnvironment environment:reg4
-  [  3e] Return value:reg6
+  [   1] CreateVariable `c`, is_immutable:false, is_strict:false
+  [   7] GetLexicalEnvironment dst:reg4
+  [   9] InitializeLexicalBinding `c`, src:Int32(1)
+  [  10] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
+  [  1c] CreateVariable `second`, is_immutable:false, is_strict:false
+  [  22] NewFunction dst:first~0, shared_function_data_index:0 (first)
+  [  27] NewFunction dst:reg6, shared_function_data_index:1 (second)
+  [  2c] InitializeLexicalBinding `second`, src:reg6
+  [  33] Call call_feedback:0, dst:reg6, callee:first~0, this_value:Undefined
+  [  3a] SetLexicalEnvironment environment:reg4
+  [  3c] Return value:reg6
 
 
 first$38901fd0 enclosing-function-bindings.js:19:13

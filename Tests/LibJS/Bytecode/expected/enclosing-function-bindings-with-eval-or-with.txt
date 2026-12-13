@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-outer$6465194a enclosing-function-bindings-with-eval-or-with.js:2:9
+outer$54e9d67d enclosing-function-bindings-with-eval-or-with.js:2:9
   Registers: 10
   Blocks:    1
   Constants:
@@ -21,25 +21,25 @@ outer$6465194a enclosing-function-bindings-with-eval-or-with.js:2:9
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `a`, is_immutable:false, is_global:false, is_strict:false
-  [   8] CreateVariable `evaluates`, is_immutable:false, is_global:false, is_strict:false
-  [   f] InitializeVariableBinding `evaluates`, src:Undefined
-  [  16] NewFunction dst:reg5, shared_function_data_index:0 (evaluates)
-  [  1b] SetVariableBinding `evaluates`, src:reg5
-  [  22] CreateVariable `withObject`, is_immutable:false, is_global:false, is_strict:false
-  [  29] InitializeVariableBinding `withObject`, src:Undefined
-  [  30] NewFunction dst:reg6, shared_function_data_index:1 (withObject)
-  [  35] SetVariableBinding `withObject`, src:reg6
-  [  3c] InitializeLexicalBinding `a`, src:Int32(1)
-  [  43] GetInitializedBinding value_feedback:0, dst:reg7, `evaluates`
-  [  4c] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
-  [  53] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
-  [  5a] GetInitializedBinding value_feedback:1, dst:reg8, `withObject`
-  [  63] NewObject dst:reg9
-  [  67] Call call_feedback:2, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
-  [  6f] Call call_feedback:3, dst:reg8, callee:reg8, this_value:Undefined
-  [  76] NewArray dst:reg9, elements:[reg7, reg8]
-  [  7b] Return value:reg9
+  [   1] CreateVariable `a`, is_immutable:false, is_strict:false
+  [   7] CreateVariable `evaluates`, is_immutable:false, is_strict:false
+  [   d] InitializeVariableBinding `evaluates`, src:Undefined
+  [  14] NewFunction dst:reg5, shared_function_data_index:0 (evaluates)
+  [  19] SetVariableBinding `evaluates`, src:reg5
+  [  20] CreateVariable `withObject`, is_immutable:false, is_strict:false
+  [  26] InitializeVariableBinding `withObject`, src:Undefined
+  [  2d] NewFunction dst:reg6, shared_function_data_index:1 (withObject)
+  [  32] SetVariableBinding `withObject`, src:reg6
+  [  39] InitializeLexicalBinding `a`, src:Int32(1)
+  [  40] GetInitializedBinding value_feedback:0, dst:reg7, `evaluates`
+  [  49] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
+  [  50] Call call_feedback:1, dst:reg7, callee:reg7, this_value:Undefined
+  [  57] GetInitializedBinding value_feedback:1, dst:reg8, `withObject`
+  [  60] NewObject dst:reg9
+  [  64] Call call_feedback:2, dst:reg8, callee:reg8, this_value:Undefined, arguments:[reg9]
+  [  6c] Call call_feedback:3, dst:reg8, callee:reg8, this_value:Undefined
+  [  73] NewArray dst:reg9, elements:[reg7, reg8]
+  [  78] Return value:reg9
 
 
 evaluates$18b2d732 enclosing-function-bindings-with-eval-or-with.js:4:13

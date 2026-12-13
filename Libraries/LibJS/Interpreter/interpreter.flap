@@ -2509,7 +2509,6 @@ handler CreateVariable(
     identifier: IdentifierTableIndex,
     mode: EnvironmentMode,
     is_immutable: bool,
-    is_global: bool,
     is_strict: bool
 ) @cold = call_slow_path(create_variable);
 

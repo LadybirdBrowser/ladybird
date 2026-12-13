@@ -1,4 +1,4 @@
-$ce7cc493 private-identifier-access-patterns.js:1:1
+$ddf80760 private-identifier-access-patterns.js:1:1
   Registers: 8
   Blocks:    1
   Constants:
@@ -9,11 +9,11 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `C`, is_immutable:true, is_global:false, is_strict:true
-  [  19] CreatePrivateEnvironment
-  [  1a] AddPrivateName `#x`
-  [  1d] SetLexicalEnvironment environment:reg4
-  [  1f] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  2d] LeavePrivateEnvironment
-  [  2e] DynamicInitializeLexicalBinding `C`, src:reg6
-  [  34] End value:reg5
+  [  12] CreateVariable `C`, is_immutable:true, is_strict:true
+  [  18] CreatePrivateEnvironment
+  [  19] AddPrivateName `#x`
+  [  1c] SetLexicalEnvironment environment:reg4
+  [  1e] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  2c] LeavePrivateEnvironment
+  [  2d] DynamicInitializeLexicalBinding `C`, src:reg6
+  [  33] End value:reg5

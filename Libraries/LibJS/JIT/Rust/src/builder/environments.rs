@@ -124,7 +124,6 @@ impl GraphBuilder<'_, '_> {
                 identifier,
                 mode,
                 is_immutable,
-                is_global: false,
                 is_strict,
             } if !self.function.is_virtual() => {
                 let field = if mode == ENVIRONMENT_MODE_LEXICAL {

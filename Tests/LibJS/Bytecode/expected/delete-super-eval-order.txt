@@ -1,4 +1,4 @@
-$71d25cf4 delete-super-eval-order.js:4:1
+$21a61de3 delete-super-eval-order.js:4:1
   Registers: 8
   Blocks:    4
   Constants:
@@ -10,30 +10,30 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:Undefined
   [   6] CreateLexicalEnvironment dst:reg7, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `A`, is_immutable:true, is_global:false, is_strict:true
-  [  19] SetLexicalEnvironment environment:reg4
-  [  1b] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
-  [  29] DynamicInitializeLexicalBinding `A`, src:reg6
-  [  2f] Mov dst:reg5, src:Undefined
+  [  12] CreateVariable `A`, is_immutable:true, is_strict:true
+  [  18] SetLexicalEnvironment environment:reg4
+  [  1a] NewClass dst:reg6, class_environment:reg7, class_blueprint_index:0, element_keys_are_in_array:false
+  [  28] DynamicInitializeLexicalBinding `A`, src:reg6
+  [  2e] Mov dst:reg5, src:Undefined
 
 block1:
-  [  32] GetGlobal value_feedback:0, dst:reg6, `A`
-  [  3a] CallConstruct call_feedback:0, dst:reg6, callee:reg6
-  [  40] GetById dst:reg7, base:reg6, `m`
-  [  47] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
-  [  4f] Jump target:block3
+  [  31] GetGlobal value_feedback:0, dst:reg6, `A`
+  [  39] CallConstruct call_feedback:0, dst:reg6, callee:reg6
+  [  3f] GetById dst:reg7, base:reg6, `m`
+  [  46] Call call_feedback:1, dst:reg5, callee:reg7, this_value:reg6, arguments:[String("x")]
+  [  4e] Jump target:block3
 
 block2:
-  [  54] Catch value_feedback:1, dst:reg6
-  [  58] SetLexicalEnvironment environment:reg4
-  [  5a] Mov dst:reg5, src:Undefined
-  [  5d] Jump target:block3
+  [  53] Catch value_feedback:1, dst:reg6
+  [  57] SetLexicalEnvironment environment:reg4
+  [  59] Mov dst:reg5, src:Undefined
+  [  5c] Jump target:block3
 
 block3:
-  [  62] End value:reg5
+  [  61] End value:reg5
 
 Exception handlers:
-  [  32 ..   54] => handler block2
+  [  31 ..   53] => handler block2
 
 
 A$5e284e97

@@ -2241,7 +2241,6 @@ fn create_variable() {
                     identifier: crate::bytecode::IdentifierTableIndex(identifier),
                     mode,
                     is_immutable,
-                    is_global: false,
                     is_strict,
                 },
                 Instruction::Return { value: c(0) },

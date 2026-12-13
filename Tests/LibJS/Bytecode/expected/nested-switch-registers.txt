@@ -124,7 +124,7 @@ block0:
   [   1] End value:Undefined
 
 
-scoped$2c1f7abd nested-switch-registers.js:44:13
+scoped$dbf33bac nested-switch-registers.js:44:13
   Registers: 8
   Blocks:    4
   Constants:
@@ -136,18 +136,18 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] Mov dst:reg5, src:arg0
   [   6] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
-  [  12] CreateVariable `captured`, is_immutable:false, is_global:false, is_strict:false
-  [  19] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg5, true_target:block2, false_target:block1
+  [  12] CreateVariable `captured`, is_immutable:false, is_strict:false
+  [  18] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg5, true_target:block2, false_target:block1
 
 block1:
-  [  26] Jump target:block3
+  [  25] Jump target:block3
 
 block2:
-  [  2b] InitializeLexicalBinding `captured`, src:arg0
-  [  32] NewFunction dst:reg7, shared_function_data_index:0
-  [  37] SetLexicalEnvironment environment:reg4
-  [  39] Return value:reg7
+  [  2a] InitializeLexicalBinding `captured`, src:arg0
+  [  31] NewFunction dst:reg7, shared_function_data_index:0
+  [  36] SetLexicalEnvironment environment:reg4
+  [  38] Return value:reg7
 
 block3:
-  [  3b] SetLexicalEnvironment environment:reg4
-  [  3d] End value:Undefined
+  [  3a] SetLexicalEnvironment environment:reg4
+  [  3c] End value:Undefined

@@ -18,18 +18,18 @@ block0:
   [  2e] End value:reg5
 
 
-f$e81c8118 destructuring-param-no-param-expressions.js:6:12
+f$3848c029 destructuring-param-no-param-expressions.js:6:12
   Registers: 7
   Blocks:    1
   Locals:    local~0
 
 block0:
   [   0] Enter
-  [   1] CreateVariable `captured`, is_immutable:false, is_global:false, is_strict:false
-  [   8] ThrowIfNullish src:arg0
-  [   a] Mov dst:reg5, src:arg0
-  [   d] GetById dst:reg6, base:reg5, `captured`
-  [  14] InitializeLexicalBinding `captured`, src:reg6
-  [  1b] GetById dst:local~0, base:reg5, `local`
-  [  22] NewFunction dst:reg5, shared_function_data_index:0
-  [  27] Return value:reg5
+  [   1] CreateVariable `captured`, is_immutable:false, is_strict:false
+  [   7] ThrowIfNullish src:arg0
+  [   9] Mov dst:reg5, src:arg0
+  [   c] GetById dst:reg6, base:reg5, `captured`
+  [  13] InitializeLexicalBinding `captured`, src:reg6
+  [  1a] GetById dst:local~0, base:reg5, `local`
+  [  21] NewFunction dst:reg5, shared_function_data_index:0
+  [  26] Return value:reg5

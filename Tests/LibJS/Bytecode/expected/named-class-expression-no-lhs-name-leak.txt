@@ -1,4 +1,4 @@
-$e52776fd named-class-expression-no-lhs-name-leak.js:1:1
+$7340c142 named-class-expression-no-lhs-name-leak.js:1:1
   Registers: 13
   Blocks:    10
   Constants:
@@ -17,34 +17,34 @@ block1:
 
 block2:
   [  21] CreateLexicalEnvironment dst:reg12, parent:reg4, capacity:1, is_catch_environment:false
-  [  2d] CreateVariable `Foo`, is_immutable:true, is_global:false, is_strict:true
-  [  34] SetLexicalEnvironment environment:reg4
-  [  36] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
-  [  44] Mov dst:reg10, src:reg11
+  [  2d] CreateVariable `Foo`, is_immutable:true, is_strict:true
+  [  33] SetLexicalEnvironment environment:reg4
+  [  35] NewClass dst:reg11, class_environment:reg12, class_blueprint_index:0, element_keys_are_in_array:false
+  [  43] Mov dst:reg10, src:reg11
 
 block3:
-  [  47] SetGlobal `C`, src:reg10
+  [  46] SetGlobal `C`, src:reg10
 
 block4:
-  [  4d] JumpTrue condition:reg9, target:block9
+  [  4c] JumpTrue condition:reg9, target:block9
 
 block5:
-  [  53] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:Undefined
-  [  5b] Jump target:block9
+  [  52] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:Undefined
+  [  5a] Jump target:block9
 
 block6:
-  [  60] Catch value_feedback:0, dst:reg10
-  [  64] SetLexicalEnvironment environment:reg4
-  [  66] JumpTrue condition:reg9, target:block8
+  [  5f] Catch value_feedback:0, dst:reg10
+  [  63] SetLexicalEnvironment environment:reg4
+  [  65] JumpTrue condition:reg9, target:block8
 
 block7:
-  [  6c] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:reg10
+  [  6b] IteratorClose iterator_object:reg7, iterator_next:reg8, iterator_done:reg9, completion_value:reg10
 
 block8:
-  [  74] Throw src:reg10
+  [  73] Throw src:reg10
 
 block9:
-  [  76] End value:reg5
+  [  75] End value:reg5
 
 Exception handlers:
-  [  17 ..   4d] => handler block6
+  [  17 ..   4c] => handler block6

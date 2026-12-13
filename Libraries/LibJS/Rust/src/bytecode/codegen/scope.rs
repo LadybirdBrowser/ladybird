@@ -752,7 +752,6 @@ impl Generator<'_> {
                 identifier,
                 mode: libjs_abi::EnvironmentMode::Lexical as u8,
                 is_immutable: is_const,
-                is_global: false,
                 is_strict: is_const,
             });
         });
@@ -857,7 +856,6 @@ impl Generator<'_> {
                     identifier,
                     mode: libjs_abi::EnvironmentMode::Var as u8,
                     is_immutable: false,
-                    is_global: false,
                     is_strict: false,
                 });
                 emit_initialize_variable_binding(generator, identifier, value);
@@ -914,7 +912,6 @@ impl Generator<'_> {
                     identifier,
                     mode: libjs_abi::EnvironmentMode::Lexical as u8,
                     is_immutable: is_const,
-                    is_global: false,
                     is_strict: is_const,
                 });
             });
@@ -1096,7 +1093,6 @@ impl Generator<'_> {
                             identifier,
                             mode: libjs_abi::EnvironmentMode::Lexical as u8,
                             is_immutable: false,
-                            is_global: false,
                             is_strict: false,
                         });
                     }
@@ -1162,7 +1158,6 @@ impl Generator<'_> {
                     identifier,
                     mode: libjs_abi::EnvironmentMode::Lexical as u8,
                     is_immutable: false,
-                    is_global: false,
                     is_strict: false,
                 });
                 emit_initialize_lexical_binding(generator, identifier, Operand::argument(index));
@@ -1211,7 +1206,6 @@ impl Generator<'_> {
                     identifier,
                     mode: libjs_abi::EnvironmentMode::Lexical as u8,
                     is_immutable: false,
-                    is_global: false,
                     is_strict: false,
                 });
             });
@@ -1464,7 +1458,6 @@ impl Generator<'_> {
                     identifier,
                     mode: libjs_abi::EnvironmentMode::Lexical as u8,
                     is_immutable: is_const,
-                    is_global: false,
                     is_strict: is_const,
                 });
             });
@@ -1853,7 +1846,6 @@ impl Generator<'_> {
             identifier,
             mode: libjs_abi::EnvironmentMode::Lexical as u8,
             is_immutable: true,
-            is_global: false,
             is_strict: false,
         });
         let shared_function_data_index = self.register_nested_function(row, None);
@@ -2030,7 +2022,6 @@ impl Generator<'_> {
             identifier,
             mode: libjs_abi::EnvironmentMode::Lexical as u8,
             is_immutable: true,
-            is_global: false,
             is_strict: true,
         });
         let scope = &mut self.context.scope;
