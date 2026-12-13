@@ -1081,11 +1081,17 @@ impl RetainedState {
             view.dependency_flags & crate::css::computed_longhand_table::IN_DISPLAY_NONE_SUBTREE != 0
         });
         let display_is_none = crate::css::style_compute::display_of(values.value(prop::DISPLAY)).is_none();
-        let facts = super::pipeline::RecordFacts::of_values(
+        let mut facts = super::pipeline::RecordFacts::of_values(
             |property| values.value(property),
             dependency_flags,
             parent_in_display_none_subtree || display_is_none,
         );
+        // https://drafts.csswg.org/css-display-3/#transformations
+        // If an inline box (inline flow) is inlinified, it recursively inlinifies all of its in-flow children, so that
+        // no block-level descendants break up the inline formatting context in which it participates.
+        if box_type_input.parent_inlinifies {
+            facts.set_in_ruby_context();
+        }
         // Every group but the font group builds from the element's group values.
         let group_values = crate::css::table_group_builder::LonghandSource::Values {
             values: &values,
