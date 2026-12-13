@@ -463,8 +463,8 @@ impl TabAccess {
         let host_permissions =
             MatchPatternSet::parse(manifest.permissions.hosts.iter().map(String::as_str)).unwrap_or_default();
         Self {
-            has_tabs_permission: manifest.permissions.api.iter().any(|name| name == "tabs"),
-            has_scripting_permission: manifest.permissions.api.iter().any(|name| name == "scripting"),
+            has_tabs_permission: manifest.permissions.has("tabs"),
+            has_scripting_permission: manifest.permissions.has("scripting"),
             host_permissions,
             uuid: uuid.to_owned(),
             flavor,

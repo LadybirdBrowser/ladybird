@@ -188,8 +188,7 @@ fn origin_of(url: &Url) -> Option<String> {
 impl WebRequestListeners {
     /// The listeners of the extension with the manifest, the flavor and the UUID, if it has the webRequest permission.
     pub fn new(manifest: &Manifest, flavor: ExtensionFlavor, uuid: &str) -> Option<Self> {
-        let has_permission = |name: &str| manifest.permissions.api.iter().any(|permission| permission == name);
-        if !has_permission("webRequest") {
+        if !manifest.permissions.has("webRequest") {
             return None;
         }
         // NB: The manifest parser left out each host permission that is not a valid match pattern.
@@ -197,7 +196,7 @@ impl WebRequestListeners {
         Some(Self {
             host_permissions,
             host_permission_patterns: manifest.permissions.hosts.clone(),
-            may_block: has_permission("webRequestBlocking"),
+            may_block: manifest.permissions.has("webRequestBlocking"),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
         })

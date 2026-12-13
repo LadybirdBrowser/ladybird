@@ -234,20 +234,21 @@ fn ffi_extension_of(registry: &ExtensionRegistry, extension: Extension) -> *mut 
         .options_ui
         .as_ref()
         .and_then(|options| popup::popup_file_url_path(&extension, &options.page).ok());
-    let storage = api::has_permission(&extension, "storage").then(|| {
+    let permissions = &extension.manifest.permissions;
+    let storage = permissions.has("storage").then(|| {
         ExtensionStorage::new(
             registry.storage_directory(&extension.uuid),
-            api::has_permission(&extension, "unlimitedStorage"),
+            permissions.has("unlimitedStorage"),
         )
     });
     let web_requests = WebRequestListeners::new(&extension.manifest, extension.flavor, &extension.uuid);
-    let alarms = api::has_permission(&extension, "alarms").then(ExtensionAlarms::default);
-    let web_navigation = api::has_permission(&extension, "webNavigation").then(WebNavigationListeners::default);
+    let alarms = permissions.has("alarms").then(ExtensionAlarms::default);
+    let web_navigation = permissions.has("webNavigation").then(WebNavigationListeners::default);
     let tabs = TabAccess::new(&extension.manifest, extension.flavor, &extension.uuid);
     let content_scripts = ContentScripts::new(extension.content_scripts.iter().map(|script| &script.entry));
     // NB: The scripting API keeps the content scripts that persist across sessions. Those of contentScripts, of
     //     Manifest V2, go away with their pages.
-    let has_scripting_permission = api::has_permission(&extension, "scripting");
+    let has_scripting_permission = permissions.has("scripting");
     // NB: A version that keeps no content scripts still makes those of other versions go away.
     if !has_scripting_permission && let Some(directory) = registry.storage_directory(&extension.uuid) {
         registered_content_scripts::forget_other_versions(

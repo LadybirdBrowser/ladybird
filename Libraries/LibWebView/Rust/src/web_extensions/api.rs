@@ -57,21 +57,17 @@ pub struct BrowserInfo<'a> {
     pub version: &'a str,
 }
 
-/// Whether the manifest asks for the API permission, such as "storage".
-pub fn has_permission(extension: &Extension, permission: &str) -> bool {
-    extension.manifest.permissions.api.iter().any(|name| name == permission)
-}
-
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
 /// extension's ID, the base of its URLs, its manifest and the permissions it asks for, its messages in the user's
 /// locale, what the browser is, and the quotas of its storage if it may use storage.
 pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -> String {
-    let storage = if has_permission(extension, "storage") {
+    let permissions = &extension.manifest.permissions;
+    let storage = if permissions.has("storage") {
         storage::quota_constants()
     } else {
         Value::Null
     };
-    let web_request = if has_permission(extension, "webRequest") {
+    let web_request = if permissions.has("webRequest") {
         json!({ "resourceTypes": web_request::RESOURCE_TYPES })
     } else {
         Value::Null
@@ -87,10 +83,10 @@ pub fn bootstrap(extension: &Extension, base_url: &str, browser: &BrowserInfo) -
         "uiLanguage": extension.messages.ui_locale(),
         "storage": storage,
         "webRequest": web_request,
-        "alarms": has_permission(extension, "alarms"),
-        "webNavigation": has_permission(extension, "webNavigation"),
-        "publicSuffix": has_permission(extension, "publicSuffix"),
-        "nativeMessaging": has_permission(extension, "nativeMessaging"),
+        "alarms": permissions.has("alarms"),
+        "webNavigation": permissions.has("webNavigation"),
+        "publicSuffix": permissions.has("publicSuffix"),
+        "nativeMessaging": permissions.has("nativeMessaging"),
         // NB: The name of the API of the extension's toolbar button, if it has one.
         "action": action::namespace_of(&extension.manifest),
         "permissions": { "api": extension.manifest.permissions.api, "hosts": extension.manifest.permissions.hosts },
@@ -178,7 +174,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
     if namespace == "scripting" {
         let Some((registered_content_scripts, files)) = context
             .registered_content_scripts
-            .filter(|_| context.permissions.api.iter().any(|name| name == "scripting"))
+            .filter(|_| context.permissions.has("scripting"))
         else {
             return Answer::Error("The extension does not have the scripting permission".to_owned());
         };
@@ -243,7 +239,7 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
         ("runtime", "connectNative" | "sendNativeMessage") => {
             native_application(context.permissions, &arguments).map(|never| match never {})
         }
-        ("dns", "resolve") if !context.permissions.api.iter().any(|name| name == "dns") => {
+        ("dns", "resolve") if !context.permissions.has("dns") => {
             Err("The extension does not have the dns permission".to_owned())
         }
         ("dns", "resolve") => dns::resolve(&arguments).map(|resolution| match resolution {
@@ -468,7 +464,7 @@ fn storage_request(
 // The native application that runtime.connectNative() and runtime.sendNativeMessage() name, which is never found, as
 // the browser starts no other program for an extension.
 fn native_application(permissions: &Permissions, arguments: &[Value]) -> Result<std::convert::Infallible, String> {
-    if !permissions.api.iter().any(|name| name == "nativeMessaging") {
+    if !permissions.has("nativeMessaging") {
         return Err("The extension does not have the nativeMessaging permission".to_owned());
     }
     let [Value::String(name)] = arguments else {
