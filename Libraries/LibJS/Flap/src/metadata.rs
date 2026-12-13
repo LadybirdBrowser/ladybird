@@ -657,6 +657,9 @@ impl SpecializationParser<'_> {
             }
             self.expect(",")?;
         }
+        if parameters.is_empty() {
+            return Err(self.error("a specialization requires at least one parameter"));
+        }
         Ok(parameters)
     }
 
@@ -1090,6 +1093,10 @@ specialize JumpLessThan(rhs: Int32);
     #[test]
     fn rejects_invalid_specialization_declarations() {
         for (source, message) in [
+            (
+                "specialize Add() as AddAlias;",
+                "a specialization requires at least one parameter",
+            ),
             ("specialize Add(rhs: Mystery);", "unknown specialization constraint"),
             ("specialize Add(rhs: Int32)", "unterminated specialization declaration"),
         ] {

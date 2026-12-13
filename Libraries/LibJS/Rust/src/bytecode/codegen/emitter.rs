@@ -6,6 +6,7 @@
 
 //! What the emission core writes instructions with, and what it leaves when it is done.
 
+use super::ConstantTable;
 use crate::bytecode::executable_data::{ExceptionHandler, StrictRange};
 use crate::bytecode::operand::Operand;
 use crate::bytecode::operand::OperandType;
@@ -40,6 +41,7 @@ pub(super) struct OperandPosition {
 /// What the generated encoder writes an instruction with: the bytes of its block, and the notes for `finish()`.
 pub struct BlockEncoder<'a> {
     pub bytes: &'a mut Vec<u8>,
+    pub(crate) constants: &'a ConstantTable,
     operand_positions: &'a mut Vec<OperandPosition>,
     label_positions: &'a mut Vec<u32>,
     /// One past the highest argument that an instruction refers to so far.
@@ -53,6 +55,7 @@ impl<'a> BlockEncoder<'a> {
     #[inline(always)]
     pub(super) fn for_stream(
         bytes: &'a mut Vec<u8>,
+        constants: &'a ConstantTable,
         operand_positions: &'a mut Vec<OperandPosition>,
         label_positions: &'a mut Vec<u32>,
         number_of_arguments: &'a mut u32,
@@ -60,6 +63,7 @@ impl<'a> BlockEncoder<'a> {
     ) -> Self {
         Self {
             bytes,
+            constants,
             operand_positions,
             label_positions,
             number_of_arguments,

@@ -17,7 +17,6 @@ use flapc::metadata::ParameterMode;
 use flapc::metadata::SlowPathAbi as FlapSlowPathAbi;
 use flapc::metadata::SlowPathLayout;
 use flapc::metadata::field_type_info;
-use flapc::rust_bytecode::ArrayFields;
 use flapc::rust_bytecode::InstructionSet;
 use flapc::rust_bytecode::count_field_name;
 use flapc::rust_bytecode::generate_encode_method;
@@ -460,7 +459,7 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     generate_opcode_enum(&mut w, ops)?;
     generate_num_opcodes_const(&mut w, ops)?;
     generate_opcode_impl(&mut w, ops)?;
-    generate_instruction_enum(&mut w, ops, "Debug, Clone, Copy, PartialEq, Eq", ArrayFields::Borrowed)?;
+    generate_instruction_enum(&mut w, ops, "Debug, Clone, Copy, PartialEq, Eq")?;
     generate_instruction_length_from_bytes(&mut w, ops, "DecodeErrorKind")?;
     generate_decode_function(&mut w, ops)?;
     generate_feedback_slots_from_bytes_function(&mut w, ops)?;
@@ -479,7 +478,7 @@ fn generate_rust_code(mut w: impl Write, ops: &[InstructionDefinition], record_f
     writeln!(w, "#[cfg(test)]")?;
     writeln!(w, "#[allow(dead_code)]")?;
     writeln!(w, "impl Instruction<'_> {{")?;
-    generate_encode_method(&mut w, ops, "encode_with", "TestEncoder<'_>", ArrayFields::Borrowed)?;
+    generate_encode_method(&mut w, ops, "encode_with", "TestEncoder<'_>")?;
     generate_encoded_size_method(&mut w, ops)?;
     writeln!(
         w,
