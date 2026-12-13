@@ -7,14 +7,11 @@
 //! Snapshots of executables for compile jobs, captured on the main thread straight from the runtime's structures.
 //! A snapshot refers to cells only by address; the cells it captured are kept alive by whoever owns the job.
 
-use ak::Zone;
 use core::num::NonZeroU64;
 use libjs_abi::Builtin;
 use std::collections::HashMap;
 
-use libjs_jit::bytecode::{
-    EnvironmentCoordinate, ExceptionHandler, FrameLayout, Instruction, OpCode, decode_instruction,
-};
+use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, OpCode};
 use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
@@ -35,6 +32,7 @@ use super::code::{CapturedBindingAccesses, InlinedFunction, SnapshotExecutable, 
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags};
 use crate::bytecode::instruction::instruction_length_from_bytes;
+use crate::bytecode::{instruction_at, op};
 use crate::gc::class::Extends;
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::root::MarkedVec;
@@ -1549,7 +1547,7 @@ impl SnapshotBuilder<'_> {
         let loads = &executable
             .jit_state()
             .captured_binding_accesses
-            .get_or_init(|| captured_binding_accesses(&executable, self.snapshot.scratch()))
+            .get_or_init(|| captured_binding_accesses(&executable))
             .loads;
         let exit_sites = executable.jit_exit_sites();
         let changed: Vec<EnvironmentCoordinate> = loads
@@ -1607,7 +1605,7 @@ fn mutable_bindings(
     let stores = &executable
         .jit_state()
         .captured_binding_accesses
-        .get_or_init(|| captured_binding_accesses(&executable, snapshot.scratch()))
+        .get_or_init(|| captured_binding_accesses(&executable))
         .stores;
     let bindings = snapshot.begin();
     for &coordinate in stores {
@@ -1632,8 +1630,8 @@ fn mutable_bindings(
 }
 
 /// The loads and stores of bindings of environments in `executable`, or none if its code may change its lexical
-/// environment, so that they are not the environments of its closure. `zone` holds nothing after this.
-fn captured_binding_accesses(executable: &Executable, zone: &mut Zone) -> CapturedBindingAccesses {
+/// environment, so that they are not the environments of its closure.
+fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses {
     let bytecode = executable.bytecode();
     let Ok(end) = u32::try_from(bytecode.len()) else {
         return CapturedBindingAccesses::default();
@@ -1641,40 +1639,50 @@ fn captured_binding_accesses(executable: &Executable, zone: &mut Zone) -> Captur
     let mut loads = Vec::new();
     let mut stores = Vec::new();
     let mut pc = 0;
-    // NB: This reads the instructions one at a time: a list of all of them would be a large block of the heap. The
-    //     arrays of the instructions go in the zone, which drops each one when the next instruction is read. The
-    //     zone is one that captures share: a zone of its own would take memory from the system for each walk.
+    // NB: Read the binding instructions in place. Decoding the other instructions would also copy their
+    //     variable-length operands, which this walk never needs.
     while pc < end {
-        let next_pc = zone.scope(|zone| {
-            let decoded = decode_instruction(bytecode, pc, zone).ok()?;
-            let changes_environment = matches!(
-                decoded.instruction.opcode(),
-                OpCode::SetLexicalEnvironment
-                    | OpCode::CreateLexicalEnvironment
-                    | OpCode::CreateVariableEnvironment
-                    | OpCode::EnterObjectEnvironment
-                    | OpCode::NewClass
-                    | OpCode::CallDirectEval
-                    | OpCode::CallDirectEvalWithArgumentArray
-                    | OpCode::Debugger
-            );
-            if changes_environment {
-                return None;
-            }
-            match decoded.instruction {
-                Instruction::GetBinding { cache: coordinate, .. }
-                | Instruction::GetInitializedBinding { cache: coordinate, .. } => {
-                    loads.push((coordinate, decoded.pc));
-                }
-                Instruction::SetLexicalBinding { cache: coordinate, .. } => stores.push(coordinate),
-                _ => {}
-            }
-            Some(decoded.next_pc())
-        });
-        let Some(next_pc) = next_pc else {
+        let at = pc as usize;
+        let opcode = bytecode[at];
+        let Some(opcode_kind) = OpCode::from_u8(opcode) else {
             return CapturedBindingAccesses::default();
         };
-        pc = next_pc;
+        match opcode_kind {
+            OpCode::SetLexicalEnvironment
+            | OpCode::CreateLexicalEnvironment
+            | OpCode::CreateVariableEnvironment
+            | OpCode::EnterObjectEnvironment
+            | OpCode::NewClass
+            | OpCode::CallDirectEval
+            | OpCode::CallDirectEvalWithArgumentArray
+            | OpCode::Debugger => return CapturedBindingAccesses::default(),
+            OpCode::GetBinding | OpCode::GetInitializedBinding => {
+                let coordinate = if opcode_kind == OpCode::GetBinding {
+                    instruction_at::<op::GetBinding>(executable, pc).cache.get()
+                } else {
+                    instruction_at::<op::GetInitializedBinding>(executable, pc).cache.get()
+                };
+                loads.push((
+                    EnvironmentCoordinate {
+                        hops: coordinate.hops,
+                        index: coordinate.index,
+                    },
+                    pc,
+                ));
+            }
+            OpCode::SetLexicalBinding => {
+                let coordinate = instruction_at::<op::SetLexicalBinding>(executable, pc).cache.get();
+                stores.push(EnvironmentCoordinate {
+                    hops: coordinate.hops,
+                    index: coordinate.index,
+                });
+            }
+            _ => {}
+        }
+        let Ok(length) = instruction_length_from_bytes(opcode, bytecode, at) else {
+            return CapturedBindingAccesses::default();
+        };
+        pc += length as u32;
     }
     CapturedBindingAccesses {
         loads: loads.into_boxed_slice(),
