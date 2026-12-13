@@ -3,7 +3,6 @@ include(libweb_generators)
 set(SOURCES
     Animations/Animatable.cpp
     Animations/AnimationEffect.cpp
-    Animations/NamedTimelines.cpp
     Animations/RecordHandles.cpp
     ARIA/ARIAMixin.cpp
     ARIA/AttributeNames.cpp

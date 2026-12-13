@@ -10,7 +10,7 @@
 use super::animation::AnimationCell;
 use super::document_animations::DocumentAnimations;
 use super::effect::EffectFlag;
-use super::ffi::{FfiKeepAlive, FfiScrollTimelineSource, FfiTimelineDescription, HostEffectPerformer, run_procedure};
+use super::ffi::{FfiKeepAlive, FfiScrollTimelineSource, HostEffectPerformer, run_procedure};
 use super::procedures::update_leaves_animation_as_it_is;
 use super::rendering_trace::note_rendering_trace_event;
 use super::throttling::can_skip_per_frame_animation_tick;
@@ -203,7 +203,7 @@ fn host_source(timeline: &TimelineCell) -> (FfiScrollTimelineSource, bool) {
 
 /// Updates the current time of the scroll timeline `timeline` from where the render state lays out the boxes it
 /// follows, unless that leaves it as it was where `only_if_stale`, answering whether it updated it.
-fn update_current_time_from_layout(
+pub(crate) fn update_current_time_from_layout(
     timeline: &TimelineCell,
     only_if_stale: bool,
     host: &TimelineUpdateHost<'_>,
@@ -464,42 +464,6 @@ pub extern "C" fn animations_document_animations_timeline_at(
     animations.timelines.get(index).map_or(std::ptr::null(), |timeline| {
         std::ptr::from_ref::<TimelineCell>(timeline)
     })
-}
-
-/// A new timeline associated with the host's `DOM::Document` `document`, as `description` describes it, which the
-/// document keeps alive.
-///
-/// # Safety
-/// The calculations of a view timeline's inset must be null or live style values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_document_create_timeline(
-    document: NonNull<c_void>,
-    description: &FfiTimelineDescription,
-) -> *const TimelineCell {
-    // SAFETY: Guaranteed by the caller.
-    let timeline = unsafe { super::ffi::timeline_of_description(document, description) };
-    associate_new_timeline(&timeline);
-    // NB: The document keeps the timeline alive.
-    std::ptr::from_ref::<TimelineCell>(&*timeline)
-}
-
-/// Sets the axis of the scroll timeline `timeline` to `axis`, the host's `ScrollAxis`, and the inset of a view
-/// timeline to `inset`, updating its current time through `host` where that changed either.
-///
-/// # Safety
-/// The calculations of `inset` must be null or live style values.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn animations_scroll_timeline_set_axis_and_inset(
-    timeline: &TimelineCell,
-    axis: u8,
-    inset: Option<&super::ffi::FfiViewTimelineInset>,
-    host: &FfiTimelineAnimationsHost,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let inset = inset.map(|inset| unsafe { inset.retained() });
-    if timeline.set_axis_and_inset(axis, inset) {
-        host.with(|host| update_current_time_from_layout(timeline, false, host));
-    }
 }
 
 /// Runs `run` with `context`, with the timelines associated with a document whose animations are `animations` that

@@ -5700,26 +5700,19 @@ pub(crate) fn script_view_timeline_inset(value: &StyleValueData) -> FfiViewTimel
 
 /// One named timeline an element declares with `scroll-timeline` or `view-timeline`.
 /// https://drafts.csswg.org/scroll-animations-1/#timeline-scoping
-#[repr(C)]
-pub struct FfiTimelineDeclaration {
-    /// The name, as a CSS string.
-    pub name: *const CssString,
-    pub is_view: bool,
-    pub axis: u8,
-    pub view_inset: FfiViewTimelineInset,
+pub(crate) struct TimelineDeclaration<'a> {
+    pub(crate) name: &'a CssString,
+    pub(crate) is_view: bool,
+    pub(crate) axis: u8,
+    pub(crate) view_inset: FfiViewTimelineInset,
 }
 
 /// Hands `declare` the named timelines `values` declares. Of the timelines that share a name, the one handed last is
 /// the one the element defines: names declared later in the naming property take precedence, and scroll progress
 /// timelines take precedence over view progress timelines.
-///
-/// # Safety
-/// `values` must point at a live animation style group, and `declare` must be safe to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_animation_values_timeline_declarations(
+pub(crate) fn timeline_declarations(
     values: &crate::css::computed_value_types::AnimationValues,
-    context: *mut c_void,
-    declare: unsafe extern "C" fn(*mut c_void, *const FfiTimelineDeclaration),
+    mut declare: impl FnMut(TimelineDeclaration<'_>),
 ) {
     let items = |handle: &crate::css::computed_value_types::ComputedStyleValueHandle| -> Vec<&StyleValueData> {
         // SAFETY: A computed style group's handles point at retained style values it owns.
@@ -5735,20 +5728,18 @@ pub unsafe extern "C" fn rust_animation_values_timeline_declarations(
         Some(StyleValueData::Keyword { keyword }) => keyword_to_axis(*keyword).unwrap_or(axis::BLOCK),
         _ => axis::BLOCK,
     };
-    let declare_names =
+    let mut declare_names =
         |names: Vec<&StyleValueData>, is_view: bool, axes: Vec<&StyleValueData>, insets: Vec<&StyleValueData>| {
             for (index, name) in names.iter().enumerate() {
                 let StyleValueData::CustomIdent { custom_ident } = name else {
                     continue;
                 };
-                let declaration = FfiTimelineDeclaration {
-                    name: custom_ident.as_ptr(),
+                declare(TimelineDeclaration {
+                    name: custom_ident,
                     is_view,
                     axis: axis_of(&axes, index),
                     view_inset: view_timeline_inset(insets.get(index % insets.len().max(1)).copied()),
-                };
-                // SAFETY: Guaranteed by the caller.
-                unsafe { declare(context, &raw const declaration) };
+                });
             }
         };
     declare_names(
@@ -5767,37 +5758,30 @@ pub unsafe extern "C" fn rust_animation_values_timeline_declarations(
 
 /// The names `timeline-scope` in `values` scopes: none, all of them, or those handed to `scope`.
 /// https://drafts.csswg.org/scroll-animations-1/#timeline-scope
-///
-/// # Safety
-/// `values` must point at a live animation style group, and `scope` must be safe to call with `context`.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_animation_values_timeline_scope(
+pub(crate) fn timeline_scope(
     values: &crate::css::computed_value_types::AnimationValues,
-    context: *mut c_void,
-    scope: unsafe extern "C" fn(*mut c_void, *const CssString),
-) -> FfiTimelineScope {
+    mut scope: impl FnMut(&CssString),
+) -> TimelineScope {
     // SAFETY: A computed style group's handles point at retained style values it owns.
     let Some(value) = (unsafe { values.timeline_scope.pointer.cast::<StyleValueData>().as_ref() }) else {
-        return FfiTimelineScope::None;
+        return TimelineScope::None;
     };
     let names: Vec<&StyleValueData> = match value {
-        StyleValueData::Keyword { keyword } if *keyword == keyword::ALL => return FfiTimelineScope::All,
-        StyleValueData::Keyword { .. } => return FfiTimelineScope::None,
+        StyleValueData::Keyword { keyword } if *keyword == keyword::ALL => return TimelineScope::All,
+        StyleValueData::Keyword { .. } => return TimelineScope::None,
         StyleValueData::ValueList { values, .. } => values.as_slice().iter().map(|value| value.data()).collect(),
         value => vec![value],
     };
     for name in names {
         if let StyleValueData::CustomIdent { custom_ident } = name {
-            // SAFETY: Guaranteed by the caller.
-            unsafe { scope(context, custom_ident.as_ptr()) };
+            scope(custom_ident);
         }
     }
-    FfiTimelineScope::Names
+    TimelineScope::Names
 }
 
-#[repr(u8)]
 #[derive(Clone, Copy, PartialEq)]
-pub enum FfiTimelineScope {
+pub(crate) enum TimelineScope {
     None,
     All,
     Names,

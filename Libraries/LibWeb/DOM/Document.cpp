@@ -38,7 +38,6 @@
 #include <LibURL/Parser.h>
 #include <LibUnicode/Segmenter.h>
 #include <LibWeb/ARIA/AttributeNames.h>
-#include <LibWeb/Animations/NamedTimelines.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/CSS.h>
 #include <LibWeb/Bindings/Document.h>
@@ -1152,7 +1151,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_visual_viewport);
-    visitor.visit(m_named_timelines);
     visitor.visit(m_scripts_to_execute_when_parsing_has_finished);
     visitor.visit(m_scripts_to_execute_in_order_as_soon_as_possible);
     visitor.visit(m_scripts_to_execute_as_soon_as_possible);
@@ -8014,18 +8012,6 @@ Vector<Animations::TimelineView> Document::associated_animation_timelines() cons
             return timelines;
         timelines.append(Animations::TimelineView { *timeline });
     }
-}
-
-bool Document::update_named_timelines_of_animations(Animations::RustFFI::FfiNamedTimelinesHost const& host)
-{
-    return Animations::RustFFI::animations_document_animations_update_named_timelines(m_animations, &host);
-}
-
-Animations::NamedTimelines& Document::named_timelines()
-{
-    if (!m_named_timelines)
-        m_named_timelines = Animations::NamedTimelines::create(*this);
-    return *m_named_timelines;
 }
 
 int Document::compare_elements_in_tree_order_for_composite_order(Element& first, Element& second)

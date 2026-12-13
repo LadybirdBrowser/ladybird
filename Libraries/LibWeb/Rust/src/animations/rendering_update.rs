@@ -269,7 +269,8 @@ pub enum DocumentAnimationsQuery {
     AssociatedCount,
     /// Whether the associated effect of one of them can skip its per-frame style update, as one or zero.
     AnyCanSkipPerFrameStyleUpdate,
-    /// Whether a scroll timeline is associated with the document, as one or zero.
+    /// Whether a scroll timeline is associated with the document, or an animation looked up the timelines its elements
+    /// declare by name, as one or zero.
     AnyScrollTimeline,
 }
 
@@ -301,7 +302,8 @@ pub unsafe extern "C" fn animations_document_animations_query(
             document
                 .timelines
                 .iter()
-                .any(|timeline| timeline.borrow().scroll().is_some()),
+                .any(|timeline| timeline.borrow().scroll().is_some())
+                || document.named_timelines.is_some(),
         ),
     }
 }

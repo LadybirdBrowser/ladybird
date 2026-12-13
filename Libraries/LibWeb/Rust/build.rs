@@ -4069,14 +4069,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     ] {
         animations_config.export.exclude.push(name.to_string());
     }
-    // The timing the host publishes of an effect it samples, an effect it samples, and a timeline it creates through
-    // the bindings, which no function here takes.
+    // The timing the host publishes of an effect it samples, an effect it samples, and the source of a scroll timeline
+    // the host is asked about, which no function here takes.
     animations_config.export.include.extend(
         [
             "EffectTimingSnapshot",
             "FfiSampledEffect",
             "FfiTargetFacts",
-            "FfiTimelineDescription",
+            "FfiScrollTimelineSource",
             "FfiDocumentClock",
             "FfiScrollTimelineBoxes",
         ]

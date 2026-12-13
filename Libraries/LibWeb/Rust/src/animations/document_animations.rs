@@ -6,9 +6,13 @@
 
 //! What a document knows of the animations associated with it.
 
+use core::cell::RefCell;
+use std::rc::Rc;
+
 use super::animation::{AnimationCell, AnimationHandle, WeakAnimationSet};
 use super::compositor_update::ForcedCompositorFrames;
 use super::effect::{AnimationEffectCell, EffectHandle, WeakEffectSet};
+use super::named_timelines::NamedTimelines;
 use super::pending_animation_events::PendingAnimationEvents;
 use super::provisional_transitions::ProvisionalTransitions;
 use super::timeline::TimelineHandle;
@@ -45,6 +49,8 @@ pub struct DocumentAnimations {
     pub(crate) forced_compositor_frames: ForcedCompositorFrames,
     /// Whether the document is in its outermost style stabilization epoch, whose events are provisional.
     pub(crate) in_style_stabilization_epoch: bool,
+    /// The timelines the elements of the document declare by name, once an animation looked one up.
+    pub(crate) named_timelines: Option<Rc<RefCell<NamedTimelines>>>,
 }
 
 /// One of the sets of animations a document knows of.

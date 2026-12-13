@@ -28,7 +28,6 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/FontStyleMapping.h>
 #include <LibWeb/Animations/AnimationEffect.h>
-#include <LibWeb/Animations/NamedTimelines.h>
 #include <LibWeb/Animations/RecordHandles.h>
 #include <LibWeb/Bindings/PrincipalHostDefined.h>
 #include <LibWeb/CSS/CSSImportRule.h>
@@ -790,16 +789,6 @@ void StyleComputer::invalidate_animated_custom_property_readers(DOM::AbstractEle
     //     itself, as the engine learns of the element's new environment.
 }
 
-// https://drafts.csswg.org/scroll-animations-1/#target-timeline
-static Animations::RustFFI::TimelineCell const* named_timeline_of_owner(void* owner_pointer, size_t name)
-{
-    if (!name)
-        return nullptr;
-    auto& owner = *static_cast<DOM::AbstractElement*>(owner_pointer);
-    auto timeline = owner.document().named_timelines().target_timeline(owner, Utf16FlyString::from_raw(name));
-    return timeline.has_value() ? &timeline->record() : nullptr;
-}
-
 // https://drafts.csswg.org/css-animations-1/#animations
 // Applies the animation definitions a style computation computed for `owner`, which is in a display: none subtree where
 // `in_display_none_subtree`, to the CSS animations it owns.
@@ -813,15 +802,11 @@ static void apply_css_animation_definitions(DOM::AbstractElement owner, Readonly
         return;
 
     GC::RootVector<Animations::AnimationRef> animations;
-    struct Context {
-        DOM::AbstractElement owner;
-        GC::RootVector<Animations::AnimationRef>& animations;
-    } context { owner, animations };
     Animations::RustFFI::FfiCssAnimationHost host {
-        .context = &context,
-        .named_timeline = [](void* context, size_t name) { return named_timeline_of_owner(&static_cast<Context*>(context)->owner, name); },
+        .context = &animations,
+        .timeline_declarations_generation = owner.document().timeline_declarations_generation(),
         .invalidate_composite_order = [](void*, void* element) { static_cast<DOM::Element*>(element)->invalidate_associated_animation_composite_order(); },
-        .keep_alive = [](void* context, Animations::RustFFI::AnimationCell const* animation) { Animations::keep_animation_alive_in(&static_cast<Context*>(context)->animations, animation); },
+        .keep_alive = Animations::keep_animation_alive_in,
         .in_execution_context = Animations::in_execution_context_of_animation,
         .perform = Animations::web_animation_perform_host_effect,
     };
