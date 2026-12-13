@@ -1,0 +1,2 @@
+abspos: 200x100
+inner: 100x10
