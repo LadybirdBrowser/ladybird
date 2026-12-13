@@ -27,18 +27,18 @@ use crate::dom::node_core::{
 use crate::dom::node_ref::NodeRef;
 use crate::dom::prefix::CONTENT_EDITABLE_STATE_PLAINTEXT_ONLY;
 use crate::dom::range::{RangeCell, range_boundary_points};
-use crate::dom::rooted_nodes::with_rooted_nodes;
+use crate::dom::rooted_nodes::{RootedNodes, with_rooted_nodes};
 use crate::dom::strings::{equals_ignoring_ascii_case, units_equal_ascii};
 use crate::dom::tree_version::{character_data_version, dom_tree_version};
 use crate::editing::algorithms::{
-    BoundaryPoint, ascii, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_text,
-    is_whitespace_node, next_in_pre_order, remove_extraneous_line_breaks_at_the_end_of_node,
+    ascii, block_node_of_node, is_invisible_node, is_non_list_single_line_container, is_text, is_whitespace_node,
+    remove_extraneous_line_breaks_at_the_end_of_node,
 };
 use crate::editing::command_table::{
     EditingCommand, is_indeterminate, state as command_state, take_the_action, value as command_value,
 };
 use crate::editing::commands::{
-    RecordedOverride, RestoreOverrides, canonicalize_collapsed_selection_for_editing, record_current_overrides,
+    RestoreOverrides, canonicalize_collapsed_selection_for_editing, record_current_overrides,
     restore_recorded_overrides,
 };
 use crate::editing::deletion::active_range_points;
@@ -342,11 +342,7 @@ pub fn exec_command<E>(
     }
 
     let content_versions_before = content_versions(document);
-    let found = if is_clipboard_command(command) {
-        None
-    } else {
-        EditingCommand::named(command)
-    };
+    let found = EditingCommand::named(command).filter(|_| !is_clipboard_command(command));
     let result = exec_command_internal(main_thread, document, found, &value, None, 0, None, None);
     // NB: A page that edits for the user in an editing host, such as from a keydown or paste handler or a toolbar
     //     button's click handler, makes the user's edit.
@@ -411,22 +407,17 @@ pub struct NotAnHtmlDocument;
 /// `fragment` would find it.
 fn has_descendant_with_class(fragment: NodeRef, class_name: &str) -> bool {
     let ignoring_ascii_case = fragment.document().document_core().in_quirks_mode();
-    let mut node = next_in_pre_order(fragment, Some(fragment));
-    while let Some(current) = node {
-        if let Some(element) = current.element_core()
-            && element.classes().iter().any(|class| {
+    fragment.descendants().any(|node| {
+        node.element_core().is_some_and(|element| {
+            element.classes().iter().any(|class| {
                 if ignoring_ascii_case {
                     equals_ignoring_ascii_case(class.units(), ascii(class_name))
                 } else {
                     units_equal_ascii(class.units(), class_name)
                 }
             })
-        {
-            return true;
-        }
-        node = next_in_pre_order(current, Some(fragment));
-    }
-    false
+        })
+    })
 }
 
 /// Whether the string `value` contains `needle`.
@@ -539,7 +530,37 @@ fn exec_command_internal(
     }
     // NB: The affected editing host stays on the stack, where the conservative scan finds it, for as long as the
     //     command runs.
+    with_rooted_nodes(main_thread, |main_thread, roots| {
+        Ok(run_command(
+            main_thread,
+            document,
+            editing_command,
+            value,
+            user_input_type,
+            services,
+            deletion_range,
+            pasted_fragment,
+            affected_editing_host,
+            roots,
+        ))
+    })
+}
 
+/// The steps of execCommand() from the recording of current overrides on, which [`exec_command_internal`] runs,
+/// keeping the nodes it holds on to in `roots`.
+#[allow(clippy::too_many_arguments)]
+fn run_command(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    editing_command: EditingCommand,
+    value: &Utf16String,
+    user_input_type: Option<&Utf16FlyString>,
+    services: u8,
+    deletion_range: Option<NonNull<RangeCell>>,
+    pasted_fragment: Option<NodeRef>,
+    affected_editing_host: Option<NodeRef>,
+    roots: &mut RootedNodes<'_>,
+) -> bool {
     // https://w3c.github.io/editing/docs/execCommand/#preserves-overrides
     // If a command preserves overrides, then before taking its action, the user agent must record current overrides.
     let overrides = if editing_command.preserves_overrides()
@@ -565,53 +586,12 @@ fn exec_command_internal(
             Some(fragment) => has_descendant_with_class(fragment, "Apple-interchange-newline"),
             None => contains_ascii(value, "Apple-interchange-newline"),
         };
-
-    with_rooted_nodes(main_thread, |main_thread, roots| {
-        if paste_started_in_text_node {
-            let (start, _) = range_before_command.expect("a paste that started in a text node has an active range");
-            if let Some(block) = block_node_of_node(main_thread, start.0) {
-                roots.push(block);
-            }
-        }
-        let paste_start_block = if roots.is_empty() { None } else { Some(roots.get(0)) };
-        Ok(run_command(
-            main_thread,
-            document,
-            editing_command,
-            value,
-            user_input_type,
-            services,
-            deletion_range,
-            pasted_fragment,
-            affected_editing_host,
-            overrides,
-            range_before_command,
-            paste_started_in_text_node,
-            paste_start_block,
-        ))
-    })
-}
-
-/// The steps of execCommand() from the deletion at the edge of the editing host on, which
-/// [`exec_command_internal`] runs.
-#[allow(clippy::too_many_arguments)]
-fn run_command(
-    main_thread: &mut MainThread<'_>,
-    document: NodeRef,
-    editing_command: EditingCommand,
-    value: &Utf16String,
-    user_input_type: Option<&Utf16FlyString>,
-    services: u8,
-    deletion_range: Option<NonNull<RangeCell>>,
-    pasted_fragment: Option<NodeRef>,
-    affected_editing_host: Option<NodeRef>,
-    overrides: Vec<RecordedOverride>,
-    range_before_command: Option<(BoundaryPoint, BoundaryPoint)>,
-    paste_started_in_text_node: bool,
-    paste_start_block: Option<NodeRef>,
-) -> bool {
-    let is_user_input_type =
-        |name: &str| user_input_type.is_some_and(|input_type| units_equal_ascii(input_type.as_units(), name));
+    let paste_start_block = range_before_command
+        .filter(|_| paste_started_in_text_node)
+        .and_then(|(start, _)| block_node_of_node(main_thread, start.0));
+    if let Some(block) = paste_start_block {
+        roots.push(block);
+    }
 
     // INTEROP: Deleting out of the first or last ordinary paragraph is a no-op, including when the DOM caret
     //          lies in collapsed whitespace. Do this before canonicalization so neither the DOM nor the selection
@@ -625,28 +605,15 @@ fn run_command(
             && block.parent() == Some(affected_editing_host)
             && is_non_list_single_line_container(block)
         {
-            let mut previous = block.previous_sibling();
-            while let Some(sibling) = previous
-                && (is_invisible_node(main_thread, sibling) || is_whitespace_node(main_thread, sibling))
-            {
-                previous = sibling.previous_sibling();
-            }
-            let mut next = block.next_sibling();
-            while let Some(sibling) = next
-                && (is_invisible_node(main_thread, sibling) || is_whitespace_node(main_thread, sibling))
-            {
-                next = sibling.next_sibling();
-            }
-            if editing_command == EditingCommand::Delete
-                && previous.is_none()
-                && adjacent_content_for_editing(main_thread, document, position, false)
-                    == Some(AdjacentContent::BlockBoundary)
-            {
-                return true;
-            }
-            if editing_command == EditingCommand::ForwardDelete
-                && next.is_none()
-                && adjacent_content_for_editing(main_thread, document, position, true)
+            let mut is_skippable =
+                |sibling: NodeRef| is_invisible_node(main_thread, sibling) || is_whitespace_node(main_thread, sibling);
+            let previous = core::iter::successors(block.previous_sibling(), |node| node.previous_sibling())
+                .find(|&sibling| !is_skippable(sibling));
+            let next = core::iter::successors(block.next_sibling(), |node| node.next_sibling())
+                .find(|&sibling| !is_skippable(sibling));
+            let forward = editing_command == EditingCommand::ForwardDelete;
+            if (if forward { next } else { previous }).is_none()
+                && adjacent_content_for_editing(main_thread, document, position, forward)
                     == Some(AdjacentContent::BlockBoundary)
             {
                 return true;
@@ -655,8 +622,7 @@ fn run_command(
     }
 
     // NOTE: Step 7 below asks us whether the DOM tree was modified, so keep track of the document versions.
-    let old_dom_tree_version = dom_tree_version(document);
-    let old_character_data_version = character_data_version(document);
+    let old_content_versions = content_versions(document);
 
     // NB: Canonicalize the caret before the command acts and records its starting selection, so that e.g. typing at an
     //     element-level caret inserts into the adjacent content like Chromium does. Inline formatting commands with a
@@ -690,21 +656,17 @@ fn run_command(
     // NB: The early return below ends the recording itself, before the recording is ended explicitly.
     let is_cut_or_paste = is_user_input_type("deleteByCut") || is_user_input_type("insertFromPaste");
     if let Some(affected_editing_host) = affected_editing_host {
-        let mut category = UndoStepCategory::Other;
         // INTEROP: Cut and paste are standalone undo units in Chromium: they never coalesce with typing or deletion
         //          runs, so they categorize as Other even though they run the delete and insertText commands.
-        if !is_cut_or_paste && deletion_range.is_none() {
-            if matches!(
-                editing_command,
-                EditingCommand::InsertText | EditingCommand::InsertLineBreak | EditingCommand::InsertParagraph
-            ) {
-                category = UndoStepCategory::Insertion;
-            } else if editing_command == EditingCommand::Delete {
-                category = UndoStepCategory::BackwardDeletion;
-            } else if editing_command == EditingCommand::ForwardDelete {
-                category = UndoStepCategory::ForwardDeletion;
+        let category = match editing_command {
+            _ if is_cut_or_paste || deletion_range.is_some() => UndoStepCategory::Other,
+            EditingCommand::InsertText | EditingCommand::InsertLineBreak | EditingCommand::InsertParagraph => {
+                UndoStepCategory::Insertion
             }
-        }
+            EditingCommand::Delete => UndoStepCategory::BackwardDeletion,
+            EditingCommand::ForwardDelete => UndoStepCategory::ForwardDeletion,
+            _ => UndoStepCategory::Other,
+        };
         history::begin_recording(main_thread, document, affected_editing_host, category);
     }
 
@@ -758,9 +720,7 @@ fn run_command(
     //     command actually performed an edit; Chromium leaves the caret alone otherwise.
     // INTEROP: A user cut or paste counts as an edit whenever its command ran: Chromium fires the input event and
     //          settles the caret even when the pasted fragment reduces to nothing but transport markers.
-    let tree_was_modified = dom_tree_version(document) != old_dom_tree_version
-        || character_data_version(document) != old_character_data_version
-        || (is_cut_or_paste && command_result);
+    let tree_was_modified = content_versions(document) != old_content_versions || (is_cut_or_paste && command_result);
     if affected_editing_host.is_some() && has_selection_object() && tree_was_modified {
         canonicalize_collapsed_selection_for_editing(main_thread, document);
     }
@@ -852,9 +812,7 @@ fn run_command(
         _ => hooks::finish_editing_command(main_thread, document, tasks),
     }
     if preserves_selection_offsets {
-        document
-            .document_core()
-            .remove_flags(DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT);
+        core.remove_flags(DOCUMENT_PRESERVES_SELECTION_OFFSETS_DURING_IDENTICAL_REPLACEMENT);
     }
 
     // 8. Return true.
@@ -935,11 +893,9 @@ fn command_is_enabled(main_thread: &mut MainThread<'_>, document: NodeRef, comma
     // FIXME: the editing host of its end node is not an EditContext editing host,
 
     // and there is some editing host that is an inclusive ancestor of both its start node and its end node.
-    let Some(inclusive_ancestor_editing_host) =
-        core::iter::successors(Some(start_node), |node| node.parent()).find(|&ancestor| {
-            is_editing_host(main_thread, ancestor) && (ancestor == end_node || ancestor.is_ancestor_of(end_node))
-        })
-    else {
+    let Some(inclusive_ancestor_editing_host) = start_node.inclusive_ancestors().find(|&ancestor| {
+        is_editing_host(main_thread, ancestor) && (ancestor == end_node || ancestor.is_ancestor_of(end_node))
+    }) else {
         return false;
     };
 
