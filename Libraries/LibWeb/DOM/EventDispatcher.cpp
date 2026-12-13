@@ -5,7 +5,6 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <AK/NeverDestroyed.h>
 #include <AK/Optional.h>
 #include <AK/TypeCasts.h>
 #include <LibWeb/Bindings/WrapperWorld.h>
@@ -231,9 +230,7 @@ struct RustEventHooks {
             return HTML::EventNames::webkitAnimationStart.raw_identity();
         if (type == HTML::EventNames::transitionend)
             return HTML::EventNames::webkitTransitionEnd.raw_identity();
-        // NB: The legacy type of a trusted wheel event, which the dispatch in libweb_rust asks for no other type.
-        static NeverDestroyed<Utf16FlyString> mousewheel_event_type { "mousewheel"_utf16_fly_string };
-        return mousewheel_event_type->raw_identity();
+        return UIEvents::EventNames::mousewheel.raw_identity();
     }
 
     static void note_dispatched_scroll_event(EventTarget* target)

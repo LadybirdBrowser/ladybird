@@ -63,6 +63,8 @@ interface mixin GlobalEventHandlers {
     attribute EventHandler onmouseout;
     attribute EventHandler onmouseover;
     attribute EventHandler onmouseup;
+    // AD-HOC: Not in HTML, but pages check document.onmousewheel to choose which wheel event to listen for.
+    attribute EventHandler onmousewheel;
     attribute EventHandler onpaste;
     attribute EventHandler onpause;
     attribute EventHandler onplay;

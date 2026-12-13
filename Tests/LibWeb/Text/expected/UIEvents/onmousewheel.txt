@@ -1,0 +1,4 @@
+detected listener: mousewheel 40, mousewheel -5
+property: mousewheel 20
+attribute: 10
+standard attribute: -10

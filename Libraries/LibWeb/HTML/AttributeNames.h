@@ -215,6 +215,7 @@ namespace AttributeNames {
     __ENUMERATE_HTML_ATTRIBUTE(onmouseout, "onmouseout")                                           \
     __ENUMERATE_HTML_ATTRIBUTE(onmouseover, "onmouseover")                                         \
     __ENUMERATE_HTML_ATTRIBUTE(onmouseup, "onmouseup")                                             \
+    __ENUMERATE_HTML_ATTRIBUTE(onmousewheel, "onmousewheel")                                       \
     __ENUMERATE_HTML_ATTRIBUTE(onoffline, "onoffline")                                             \
     __ENUMERATE_HTML_ATTRIBUTE(ononline, "ononline")                                               \
     __ENUMERATE_HTML_ATTRIBUTE(onpagehide, "onpagehide")                                           \

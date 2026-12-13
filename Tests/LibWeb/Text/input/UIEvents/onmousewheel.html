@@ -1,0 +1,36 @@
+<!doctype html>
+<script src="../include.js"></script>
+<iframe></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        const doc = frame.contentDocument;
+        const canvas = doc.body.appendChild(doc.createElement("canvas"));
+        const type = doc.onmousewheel !== undefined ? "mousewheel" : "DOMMouseScroll";
+        const events = [];
+        const record = event => {
+            events.push(`${event.type} ${event.deltaY}`);
+            event.preventDefault();
+        };
+        canvas.addEventListener(type, record);
+        await internals.wheel(50, 50, 0, 40);
+        await internals.wheel(50, 50, 0, -5, true);
+        println(`detected listener: ${events.join(", ")}`);
+
+        canvas.removeEventListener(type, record);
+        events.length = 0;
+        canvas.onmousewheel = record;
+        await internals.wheel(50, 50, 0, 20);
+        canvas.onmousewheel = null;
+        await internals.wheel(50, 50, 0, 30);
+        println(`property: ${events.join(", ")}`);
+
+        canvas.setAttribute("onmousewheel", "this.dataset.delta = event.deltaY");
+        await internals.wheel(50, 50, 0, 10);
+        println(`attribute: ${canvas.dataset.delta}`);
+        canvas.removeAttribute("onmousewheel");
+        canvas.setAttribute("onwheel", "this.dataset.delta = event.deltaY");
+        await internals.wheel(50, 50, 0, -10);
+        println(`standard attribute: ${canvas.dataset.delta}`);
+    });
+</script>
