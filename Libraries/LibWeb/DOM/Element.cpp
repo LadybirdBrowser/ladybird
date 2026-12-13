@@ -4509,7 +4509,7 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
     //         is, and the style engine is told a language moved by being told, not by asking.
     if (namespace_.has_value()) {
         if (namespace_ == Namespace::XML && local_name == HTML::AttributeNames::lang)
-            CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::Language);
+            CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
         return;
     }
 
@@ -4623,17 +4623,17 @@ void Element::attribute_changed(Utf16FlyString const& local_name, Optional<Utf16
         set_inline_style_declarations_from_text(*value, true);
     } else if (local_name == HTML::AttributeNames::dir) {
         // NB: libweb_rust reads the state of the dir attribute from its value, see Rust/src/html/directionality.rs.
-        CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::DirAttribute);
+        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::DirAttribute);
     } else if (local_name == HTML::AttributeNames::lang) {
-        CSS::StyleEngineFFI::style_engine_record_language_input_changed(this, CSS::StyleEngineFFI::LanguageInputChange::Language);
+        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Language);
     } else if (local_name == HTML::AttributeNames::part) {
         if (auto* rare_data = element_rare_data(); rare_data && rare_data->part_list)
             rare_data->part_list->associated_attribute_changed();
         // NB: libweb_rust parses the part names of the element before it publishes them, see
         //     Rust/src/css/style/element_parts.rs.
-        CSS::StyleEngineFFI::style_engine_record_element_parts_changed(this);
+        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::Part);
     } else if (local_name == HTML::AttributeNames::exportparts) {
-        CSS::StyleEngineFFI::style_engine_record_exportparts_changed(this);
+        CSS::StyleEngineFFI::style_engine_record_element_input_changed(this, CSS::StyleEngineFFI::ElementInputChange::ExportParts);
     }
 
     // https://html.spec.whatwg.org/multipage/common-dom-interfaces.html#reflecting-content-attributes-in-idl-attributes:concept-element-attributes-change-ext

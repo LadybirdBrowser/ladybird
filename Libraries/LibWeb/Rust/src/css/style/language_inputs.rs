@@ -32,8 +32,6 @@ unsafe extern "C" {
     fn web_css_mark_boxes_after_language_change(node: &NodeCell);
 }
 
-crate::stage::main_thread_ffi_entries!(without_host);
-
 /// Publishes the language `element` now has, and its directionality, where its initial features are published.
 fn record_element_language_and_directionality(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let host = match element.is_connected() {
@@ -155,14 +153,14 @@ pub(crate) fn invalidate_style_after_directionality_change(main_thread: &mut Mai
     }
 }
 
-fn invalidate_style_after_slot_assignment_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
+pub(super) fn invalidate_style_after_slot_assignment_change(main_thread: &mut MainThread<'_>, slot: NodeRef) {
     publish_directionality_dependent_ancestors(main_thread, slot, &mut HashSet::new());
 }
 
 /// dir=auto resolves an element's effective directionality from the text under it, so text arriving, leaving, or
 /// changing its data can flip it. Every ancestor holding dir=auto republishes what it now resolves to, for its whole
 /// subtree, because a directionality inherits.
-fn invalidate_style_after_text_change_under(main_thread: &mut MainThread<'_>, parent_of_text: NodeRef) {
+pub(super) fn invalidate_style_after_text_change_under(main_thread: &mut MainThread<'_>, parent_of_text: NodeRef) {
     if !parent_of_text.document_core().has_element_with_auto_directionality() {
         return;
     }
@@ -180,46 +178,4 @@ fn invalidate_style_after_text_change_under(main_thread: &mut MainThread<'_>, pa
     }
 
     publish_directionality_dependent_ancestors(main_thread, parent_of_text, &mut HashSet::new());
-}
-
-/// What changed that the language or the directionality of elements resolve from.
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[expect(dead_code, reason = "C++ constructs the variants")]
-pub enum LanguageInputChange {
-    /// The lang or xml:lang attribute of an element, or the default language of its document.
-    Language,
-    /// The dir attribute of an element.
-    DirAttribute,
-    /// Something of an element that its own directionality resolves from, other than its dir attribute.
-    Directionality,
-    /// The text under an element, which an element with auto directionality above it resolves from.
-    TextUnder,
-    /// The nodes assigned to a slot.
-    SlotAssignment,
-}
-
-/// Republishes the languages or the directionalities that `change` to `node`, an element, moves.
-///
-/// # Safety
-///
-/// The element must be live, and the call must be made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_language_input_changed(node: &NodeCell, change: LanguageInputChange) {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { NodeRef::from_cell(node, &main_thread) };
-    match change {
-        LanguageInputChange::Language => invalidate_style_after_language_change(&mut main_thread, node),
-        LanguageInputChange::DirAttribute => {
-            if node.is_connected() && has_auto_directionality(&main_thread, node) {
-                node.document_core().set_has_element_with_auto_directionality();
-            }
-            invalidate_style_after_directionality_change(&mut main_thread, node);
-        }
-        LanguageInputChange::Directionality => invalidate_style_after_directionality_change(&mut main_thread, node),
-        LanguageInputChange::TextUnder => invalidate_style_after_text_change_under(&mut main_thread, node),
-        LanguageInputChange::SlotAssignment => invalidate_style_after_slot_assignment_change(&mut main_thread, node),
-    }
 }

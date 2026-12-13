@@ -252,35 +252,21 @@ pub unsafe extern "C" fn style_engine_element_part_names(element: &NodeCell, cou
 
 /// Parses the part names of `element` and publishes the names it is exposed under as a part, as its `part` attribute
 /// changed.
-///
-/// # Safety
-///
-/// `element` must be a live element, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_element_parts_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub(super) fn record_part_attribute_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let core = element.element_core().expect("the node is an element");
     let value = core.attributes().iter().find_map(|attribute| {
         let name = attribute.name();
         (name.namespace().is_none() && units_equal_ascii(name.local_name().units(), "part"))
             .then(|| attribute.value().units())
     });
-    update_part_names(&mut main_thread, element, value);
-    record_element_parts_changed(&mut main_thread, element);
+    update_part_names(main_thread, element, value);
+    record_element_parts_changed(main_thread, element);
 }
 
 /// What an `exportparts` change moves is how far out of the tree each part reaches, which is a fact about the elements
 /// exposing parts rather than about the host. Nested hosts forward outwards in turn, so the whole hosted tree is walked
 /// and each of them republishes its own reach.
-///
-/// # Safety
-///
-/// `element` must be a live element, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_exportparts_changed(element: &NodeCell) {
-    // SAFETY: Guaranteed by the caller.
-    let (mut main_thread, element) = unsafe { main_thread_and_node(element) };
+pub(super) fn record_exportparts_changed(main_thread: &mut MainThread<'_>, element: NodeRef) {
     let Some(shadow_root) = element.shadow_root() else {
         return;
     };
@@ -291,7 +277,7 @@ pub unsafe extern "C" fn style_engine_record_exportparts_changed(element: &NodeC
             continue;
         }
         if !with_part_names(node, <[ak::Utf16FlyString]>::is_empty) {
-            record_element_parts_changed(&mut main_thread, node);
+            record_element_parts_changed(main_thread, node);
         }
     }
 }
