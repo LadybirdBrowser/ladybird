@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 449 tests
+Found 457 tests
 
-437 Pass
+445 Pass
 12 Fail
 Pass	Setup
 Pass	isolation (type: discrete) has testInterpolation function
@@ -214,6 +214,14 @@ Pass	resize (type: discrete) has testInterpolation function
 Pass	resize uses discrete animation when animating between "both" and "horizontal" with linear easing
 Pass	resize uses discrete animation when animating between "both" and "horizontal" with effect easing
 Pass	resize uses discrete animation when animating between "both" and "horizontal" with keyframe easing
+Pass	ruby-align (type: discrete) has testInterpolation function
+Pass	ruby-align uses discrete animation when animating between "start" and "center" with linear easing
+Pass	ruby-align uses discrete animation when animating between "start" and "center" with effect easing
+Pass	ruby-align uses discrete animation when animating between "start" and "center" with keyframe easing
+Pass	ruby-position (type: discrete) has testInterpolation function
+Pass	ruby-position uses discrete animation when animating between "under" and "over" with linear easing
+Pass	ruby-position uses discrete animation when animating between "under" and "over" with effect easing
+Pass	ruby-position uses discrete animation when animating between "under" and "over" with keyframe easing
 Pass	scroll-behavior (type: discrete) has testInterpolation function
 Pass	scroll-behavior uses discrete animation when animating between "auto" and "smooth" with linear easing
 Pass	scroll-behavior uses discrete animation when animating between "auto" and "smooth" with effect easing

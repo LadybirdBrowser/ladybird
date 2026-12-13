@@ -525,7 +525,6 @@ rt {
 rtc, rt {
     font-size: 50%;
     text-indent: 0;
-    text-wrap-mode: nowrap;
 }
 
 rtc > rt {

@@ -2810,6 +2810,8 @@ pub(crate) fn group_field_descriptors(group: usize) -> &'static [GroupFieldDescr
             LIST_STYLE_TYPE => RequireInitialValue,
             LIST_STYLE_IMAGE => RequireKeyword(k::NONE),
             QUOTES => RequireKeyword(k::AUTO),
+            RUBY_ALIGN @ ruby_align => EnumKeyword(enums::keyword_to_ruby_align),
+            RUBY_POSITION @ ruby_position => EnumKeyword(enums::keyword_to_ruby_position),
             BORDER_SPACING => RequireInitialValue,
         },
         group_index::CONTENT => fields! { ContentValues:
@@ -6563,6 +6565,8 @@ impl InheritedListTableValues {
             list_style_type: initial(property_id::LIST_STYLE_TYPE),
             list_style_image: initial(property_id::LIST_STYLE_IMAGE),
             quotes: initial(property_id::QUOTES),
+            ruby_align: crate::css::css_enums::ruby_align::SPACE_AROUND,
+            ruby_position: crate::css::css_enums::ruby_position::OVER,
             border_spacing_horizontal: 0,
             border_spacing_vertical: 0,
         }

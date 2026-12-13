@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<link rel="match" href="../expected/ruby-position-and-leading-ref.html">
+<style>
+    @font-face { font-family: Ahem; src: url(../data/fonts/Ahem.ttf); }
+    body { margin: 0; font: 20px/1 Ahem; }
+    rt { color: blue; }
+    .under { ruby-position: under; }
+</style>
+<div class="under"><ruby>X<rt style="ruby-position: over">YY</rt></ruby></div>
+<div style="line-height: 1.5">X<br><ruby>X<rt>YY</rt></ruby><br>X</div>
+<div><ruby>X<rt>YY</rt></ruby><ruby class="under">X<rt>YY</rt></ruby></div>
