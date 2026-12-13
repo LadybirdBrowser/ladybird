@@ -76,7 +76,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.jump(not_equal);
 
         if check_rhs {
-            self.deferred_string_comparisons.push((node, slow, done));
+            self.deferred_same_value_calls.push((node, slow, done));
         } else {
             self.masm.bind(slow);
             self.masm.move_imm64(output, value::EMPTY);
@@ -90,9 +90,34 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         self.masm.bind(done);
     }
 
-    /// Only two strings can get here. SameValue on them cannot run JavaScript or collect.
-    pub(super) fn emit_deferred_string_comparisons(&mut self) {
-        for (node, slow, done) in self.deferred_string_comparisons.take() {
+    /// Object.is of unchanged values needs only a bit comparison. Different objects and
+    /// different int32s can never compare equal. Other pairs may need value comparisons,
+    /// including numbers represented as both an int32 and a double.
+    pub(super) fn emit_same_value(&mut self, node: NodeId) {
+        let (lhs, rhs, output) = (self.input(node, 0), self.input(node, 1), self.output(node));
+        let scratch = self.pinned.scratch;
+        let equal = self.masm.new_label();
+        let different = self.masm.new_label();
+        let slow = self.masm.new_label();
+        let done = self.masm.new_label();
+
+        self.masm.branch64(Condition::Equal, lhs, rhs, equal);
+        self.branch_on_tag(Condition::Equal, lhs, value::OBJECT_TAG, scratch, different);
+        self.masm
+            .branch32_imm(Condition::NotEqual, scratch, i32::from(value::INT32_TAG), slow);
+        self.branch_on_tag(Condition::NotEqual, rhs, value::INT32_TAG, scratch, slow);
+        self.masm.bind(different);
+        self.masm.move_imm64(output, 0);
+        self.masm.jump(done);
+        self.masm.bind(equal);
+        self.masm.move_imm64(output, 1);
+        self.masm.bind(done);
+        self.deferred_same_value_calls.push((node, slow, done));
+    }
+
+    /// SameValue cannot run JavaScript or collect.
+    pub(super) fn emit_deferred_same_value_calls(&mut self) {
+        for (node, slow, done) in self.deferred_same_value_calls.take() {
             self.annotate(super::CodeAnnotation::Deferred(node));
             self.masm.bind(slow);
             let output = self.output(node);
@@ -110,7 +135,11 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.masm.move_imm64(args[1], value::UNDEFINED);
             let helper = (self.runtime.helper_calls.0)(crate::snapshot::Intrinsic::ObjectIs);
             self.masm.call_absolute(helper);
-            self.emit_box_bool(output, M::RETURN_GPRS[0]);
+            if matches!(self.graph.node(node).op, crate::ir::Op::SameValue) {
+                self.masm.move32(output, M::RETURN_GPRS[0]);
+            } else {
+                self.emit_box_bool(output, M::RETURN_GPRS[0]);
+            }
             self.emit_restore_registers(&saved, None);
             self.masm.jump(done);
         }
