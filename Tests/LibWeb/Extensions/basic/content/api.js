@@ -44,6 +44,9 @@
         report(`i18n: ${browser.i18n.getMessage("greeting", "content script")}`);
         const acceptLanguages = await browser.i18n.getAcceptLanguages();
         report(`i18n.getAcceptLanguages(): ${acceptLanguages.join() === navigator.languages.join()}`);
+        report(
+            `i18n.getPreferredSystemLanguages(): ${JSON.stringify(await browser.i18n.getPreferredSystemLanguages())}`
+        );
         report(`echo: ${echo.message}`);
         report(
             `sender: id ${sender.id === browser.runtime.id}, url ${sender.url === location.href}, frameId ${sender.frameId}`

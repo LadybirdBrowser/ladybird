@@ -57,6 +57,24 @@ pub struct BrowserInfo<'a> {
     pub version: &'a str,
 }
 
+/// The most languages of the operating system that extensions see.
+const MAX_SYSTEM_LANGUAGES: usize = 32;
+
+/// The languages of the operating system, as i18n.getPreferredSystemLanguages() gives them.
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/i18n/getPreferredSystemLanguages
+fn system_languages(languages: &str) -> Vec<&str> {
+    let languages: Vec<&str> = languages
+        .split(',')
+        .filter(|language| !language.is_empty() && language.len() <= 64)
+        .take(MAX_SYSTEM_LANGUAGES)
+        .collect();
+    // NB: The other browser falls back to this when the system tells no language.
+    if languages.is_empty() {
+        return vec!["en-US"];
+    }
+    languages
+}
+
 /// What the pages of the extension need from their start, as JSON, from which the renderer builds their API: the
 /// extension's ID, the base of its URLs, its manifest and the permissions it asks for, its messages in the user's
 /// locale, what the browser is, and the quotas of its storage if it may use storage.
@@ -141,6 +159,9 @@ pub struct Context<'a> {
     /// The permissions that the extension has, and those that its manifest names as optional.
     pub permissions: &'a Permissions,
     pub optional_permissions: &'a Permissions,
+    /// The languages of the operating system, most preferred first, separated by commas, for a request of the i18n
+    /// API. They go to no process before an extension asks, as a page cannot learn them.
+    pub system_languages: &'a str,
 }
 
 /// Runs the function of the namespace that a page of the extension called, with the arguments, a JSON array.
@@ -236,6 +257,8 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             _ => Err("Wrong number of arguments".to_owned()),
         },
         ("runtime", "reload") => expect_no_arguments(&arguments).map(|()| Answer::Reload),
+        ("i18n", "getPreferredSystemLanguages") => expect_no_arguments(&arguments)
+            .map(|()| Answer::Result(json!(system_languages(context.system_languages)).to_string())),
         ("runtime", "connectNative" | "sendNativeMessage") => {
             native_application(context.permissions, &arguments).map(|never| match never {})
         }
@@ -283,6 +306,7 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
         ("permissions", "contains" | "request" | "remove") => Some(MAX_WEB_REQUEST_FILTER_LENGTH),
         ("permissions", "getAll") => Some(SMALL_ARGUMENTS_LENGTH),
         ("dns", "resolve") => Some(SMALL_ARGUMENTS_LENGTH),
+        ("i18n", "getPreferredSystemLanguages") => Some(SMALL_ARGUMENTS_LENGTH),
         ("tabs", "sendMessage" | "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("scripting", "executeScript" | "insertCSS" | "removeCSS") => Some(MAX_ARGUMENTS_LENGTH),
         ("contentScripts", "register") => Some(MAX_ARGUMENTS_LENGTH),
@@ -540,11 +564,37 @@ mod tests {
             manifest_version: 2,
             permissions: &NO_PERMISSIONS,
             optional_permissions: &NO_PERMISSIONS,
+            system_languages: "",
         }
     }
 
     fn is_error(answer: &Answer) -> bool {
         matches!(answer, Answer::Error(_))
+    }
+
+    #[test]
+    fn system_languages_go_only_to_a_script_that_asks() {
+        // NB: BrowserInfo, which the bootstrap of pages and content scripts comes from, has no languages of the system.
+        let languages = |is_content_script: bool, system_languages: &str| {
+            let context = Context {
+                is_content_script,
+                system_languages,
+                ..context(None)
+            };
+            handle_request(context, "i18n", "getPreferredSystemLanguages", "[]")
+        };
+        assert_eq!(
+            languages(false, "sv-SE,en-GB"),
+            Answer::Result(r#"["sv-SE","en-GB"]"#.to_owned())
+        );
+        assert_eq!(languages(true, "sv-SE"), Answer::Result(r#"["sv-SE"]"#.to_owned()));
+        assert_eq!(languages(false, ""), Answer::Result(r#"["en-US"]"#.to_owned()));
+        assert!(is_error(&handle_request(
+            context(None),
+            "i18n",
+            "getPreferredSystemLanguages",
+            "[1]"
+        )));
     }
 
     #[test]
