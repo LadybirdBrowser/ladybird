@@ -1208,6 +1208,12 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
         return;
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/create
     case ExtensionTabsAction::Kind::Create: {
+        // NB: A tab opens as a window of its own only where no UI places tabs in windows. A UI would put it in the window
+        //     of its opener, which it did not report.
+        if (action.opens_window && has_ui()) {
+            reject("The browser cannot open such a window"_string);
+            return;
+        }
         // NB: A copy of a tab opens in the window of that tab.
         auto opener = action.tab_id != 0 ? Optional<ViewImplementation&> { *view_of_tab(action.tab_id) } : sender_view;
         auto view = opener.has_value() ? opener->open_blank_new_tab_for_extension(action.active == true ? Web::HTML::ActivateTab::Yes : Web::HTML::ActivateTab::No) : Optional<ViewImplementation&> {};
