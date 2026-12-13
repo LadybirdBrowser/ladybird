@@ -62,7 +62,8 @@ use libcompositing_rust::visual_context::{
     EntriesWorkedOutAsRead, SpatialNodeTransforms, VisualContextTree, WorldTransformsWorkedOutAsRead,
 };
 use libgfx_rust::{
-    AffineTransform, Color, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, multiply_affine,
+    AffineTransform, Color, CornerRadii, FloatMatrix4x4, FloatPoint, IntPoint, IntRect, affine_to_matrix,
+    multiply_affine,
 };
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -681,10 +682,15 @@ impl ContextLayers {
 /// How a space whose rasters a frame composites through `space_to_frame` shows in the frame, where the frame maps the
 /// raster of the page to its pixels through `raster_to_frame`.
 fn space_to_frame_through(raster_to_frame: AffineTransform, space_to_frame: SpaceToFrame) -> SpaceToFrame {
-    SpaceToFrame::Transform(match space_to_frame {
-        SpaceToFrame::Offset(offset) => raster_to_frame.translated(offset.x as f32, offset.y as f32),
-        SpaceToFrame::Transform(transform) => multiply_affine(raster_to_frame, transform),
-    })
+    match space_to_frame {
+        SpaceToFrame::Offset(offset) => {
+            SpaceToFrame::Transform(raster_to_frame.translated(offset.x as f32, offset.y as f32))
+        }
+        SpaceToFrame::Transform(transform) => SpaceToFrame::Transform(multiply_affine(raster_to_frame, transform)),
+        SpaceToFrame::Projective(matrix) => {
+            SpaceToFrame::Projective(affine_to_matrix(raster_to_frame).multiplied(matrix))
+        }
+    }
 }
 
 /// Has what is drawn into the surface next go from the pixels of the raster to those of the frame, through
@@ -989,13 +995,12 @@ fn damage_of_layers_moved_by_animated_transforms(
         if window_server_shows_layer_in_both_frames {
             continue;
         }
-        let moved_by_animated_transform = matches!(
-            (latest.space_to_frame, current.space_to_frame),
-            (SpaceToFrame::Transform(_), SpaceToFrame::Transform(_))
-        ) && LayerCompositingInFrame {
-            space_to_frame: current.space_to_frame,
-            ..latest.clone()
-        } == *current;
+        let moved_by_animated_transform = !matches!(latest.space_to_frame, SpaceToFrame::Offset(_))
+            && !matches!(current.space_to_frame, SpaceToFrame::Offset(_))
+            && LayerCompositingInFrame {
+                space_to_frame: current.space_to_frame,
+                ..latest.clone()
+            } == *current;
         if !moved_by_animated_transform {
             return None;
         }
@@ -2323,10 +2328,11 @@ impl ContextPresenting {
                         rounded_rects: &compositing.rounded_composite_clips,
                         paths: &compositing.paths_of_composite_clips,
                     };
-                    let (layer_to_frame_offset, layer_to_frame_transform) = match compositing.space_to_frame {
-                        SpaceToFrame::Offset(offset) => (offset, None),
-                        SpaceToFrame::Transform(transform) => (IntPoint::default(), Some(transform)),
+                    let layer_to_frame_offset = match compositing.space_to_frame {
+                        SpaceToFrame::Offset(offset) => offset,
+                        SpaceToFrame::Transform(_) | SpaceToFrame::Projective(_) => IntPoint::default(),
                     };
+                    let layer_to_frame_transform = compositing.space_to_frame.matrix();
                     for draw in self
                         .layers
                         .tiles
@@ -2626,6 +2632,55 @@ mod tests {
         .expect("only an animated transform moved the layer");
         assert!(damage.contains_rect(latest.rect_in_frame(long_label, VIEWPORT)));
         assert!(damage.contains_rect(current.rect_in_frame(short_label, VIEWPORT)));
+    }
+
+    // A plane of 200 by 100 pixels whose far side recedes in perspective: a point at x of the plane lands at
+    // (x + 100) / (1 + x / 1000), so the plane's horizon is at x = 1000 of the frame.
+    #[test]
+    fn a_plane_composited_in_perspective_shows_and_damages_where_it_projects() {
+        let receding = |offset: f32| {
+            SpaceToFrame::Projective(FloatMatrix4x4 {
+                elements: [
+                    [1.0, 0.0, 0.0, offset],
+                    [0.0, 1.0, 0.0, offset],
+                    [0.0, 0.0, 1.0, 0.0],
+                    [0.001, 0.0, 0.0, 1.0],
+                ],
+            })
+        };
+        let plane = IntRect::new(0, 0, 200, 100);
+        assert_eq!(receding(100.0).rect_in_frame(plane), IntRect::new(100, 83, 150, 117));
+        assert!(
+            receding(100.0)
+                .rect_in_space(IntRect::new(100, 83, 150, 117))
+                .contains_rect(plane)
+        );
+        // Past the horizon the frame shows no point of the plane in front of the eye, so the frame can show any of it.
+        assert!(receding(100.0).rect_in_space(IntRect::new(900, 0, 200, 100)).width > 1_000_000);
+
+        let tree = tree_of_viewport();
+        let display_list = empty_display_list(&tree);
+        let stack = one_layer_of(&display_list, plane);
+        let composited_at = |offset: f32| LayerCompositingInFrame {
+            layer_index: LayerIndex(0),
+            identity: stack.layer(LayerIndex(0)).identity,
+            space_to_frame: receding(offset),
+            composite_clip: None,
+            rounded_composite_clips: Vec::new(),
+            paths_of_composite_clips: Vec::new(),
+            presentation: LayerPresentation::HeldByFrame,
+        };
+        let (latest, current) = (composited_at(100.0), composited_at(300.0));
+        let layer_update = layer_update_of(Arc::new(stack), vec![current.clone()], Vec::new());
+        let damage = damage_of_layers_moved_by_animated_transforms(
+            std::slice::from_ref(&latest),
+            |_| plane,
+            &layer_update,
+            VIEWPORT,
+        )
+        .expect("only the matrix of the plane changed");
+        assert!(damage.contains_rect(latest.rect_in_frame(plane, VIEWPORT)));
+        assert!(damage.contains_rect(current.rect_in_frame(plane, VIEWPORT)));
     }
 
     // The layer update of a frame that shows no tiles, of a stack whose layers it each composites.

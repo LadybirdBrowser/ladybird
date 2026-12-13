@@ -26,7 +26,7 @@ use libcompositing_rust::display_list::layers::{
 use libcompositing_rust::display_list::placement::RasterSpaceGeometry;
 use libcompositing_rust::display_list::reach::Reach;
 use libcompositing_rust::visual_context::VisualContextTree;
-use libgfx_rust::{Color, IntPoint, IntRect, IntSize};
+use libgfx_rust::{Color, IntPoint, IntRect, IntSize, translation_matrix};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::rc::Rc;
@@ -155,6 +155,10 @@ impl HasherOfSurfaceContent {
             SpaceToFrame::Transform(transform) => {
                 let [a, b, c, d, e, f] = transform.values;
                 self.write([a, b, c, d, e - top_left.x as f32, f - top_left.y as f32].map(f32::to_bits));
+            }
+            SpaceToFrame::Projective(matrix) => {
+                let from_top_left = translation_matrix(-top_left.x as f32, -top_left.y as f32, 0.0).multiplied(matrix);
+                self.write(from_top_left.elements.map(|row| row.map(f32::to_bits)));
             }
         }
     }
