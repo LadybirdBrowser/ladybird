@@ -116,6 +116,7 @@ pub struct ObjectPropertyIteratorCacheData {
     pub shape_is_dictionary: Cell<bool>,
     pub fast_path: Cell<ObjectPropertyIteratorFastPath>,
     pub receiver_has_magical_length: Cell<bool>,
+    pub prototype_chain_needs_enumeration_check: bool,
     pub indexed_property_count: Cell<u32>,
     pub shape_dictionary_generation: Cell<u32>,
     pub shape: NullableMember<Shape>,

@@ -2275,10 +2275,12 @@ impl Object {
         (self.methods().is_cacheable_across_realms)(self)
     }
 
+    pub(crate) fn own_property_enumeration_check(&self) -> Option<fn(&Object) -> bool> {
+        self.methods().eligible_for_own_property_enumeration_fast_path
+    }
+
     pub fn eligible_for_own_property_enumeration_fast_path(&self) -> bool {
-        self.methods()
-            .eligible_for_own_property_enumeration_fast_path
-            .is_none_or(|check| check(self))
+        self.own_property_enumeration_check().is_none_or(|check| check(self))
     }
 
     /// Whether this object's own string-keyed properties are exactly the properties of its shape, in the shape's
