@@ -1,0 +1,12 @@
+On Linux, Ladybird hands a page a wheel turned with Alt held as the
+wheel turned, with altKey set, undoing Qt’s own swap: Qt’s xcb backend
+transposes the angle and pixel deltas whenever Alt is held (in
+qxcbconnection_xi2.cpp and qxcbwindow.cpp), as does its Wayland
+backend’s QWaylandInputDevice. On Windows, Qt’s pointer handler makes
+a vertical step horizontal while Alt is held, which looks the same as
+a tilting wheel’s WM_MOUSEHWHEEL step, so Ladybird passes it on as Qt
+hands it over. Blink doesn’t swap the axes on Linux, in its X11 or
+Wayland event code. Gecko doesn’t either, though its default Alt+wheel
+action is history navigation (mousewheel.with_alt.action = 2); its
+page still gets deltaY. All of this is from source only; no engine was
+run with Alt and the wheel.
