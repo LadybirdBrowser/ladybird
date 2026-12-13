@@ -88,7 +88,11 @@ function(import_rust_crate)
             IMPORTED_LOCATION "${output_lib}"
             INTERFACE_INCLUDE_DIRECTORIES "${ARG_FFI_OUTPUT_DIR}"
     )
-    add_dependencies(${ARG_CRATE_NAME} ${ARG_CRATE_NAME}-build)
+    # Only links against the crate wait for its archive. Compiles wait for its FFI headers.
+    if (ffi_output)
+        add_custom_target(${ARG_CRATE_NAME}-ffi-headers DEPENDS ${ffi_output})
+        add_dependencies(${ARG_CRATE_NAME} ${ARG_CRATE_NAME}-ffi-headers)
+    endif()
 
     foreach(symbol IN LISTS ARG_KEEP_SYMBOLS)
         if (APPLE)
