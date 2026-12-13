@@ -989,62 +989,28 @@ pub(crate) struct DerivedBaselines {
     pub(crate) inline_alignment: Option<CssPixels>,
 }
 
-/// The first, last and inline-alignment baselines of a line, relative to the content box of its block container.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct LineBaselines {
-    pub(crate) first: CssPixels,
-    pub(crate) last: CssPixels,
-    pub(crate) inline_alignment: CssPixels,
-}
-
-/// The baselines a line gives its block container where it holds `box_`, a block-level box with `cells` and
-/// `content_baselines` whose content box sits `content_block_offset` into the container's content box.
-pub(crate) fn baselines_of_block_level_box_on_line(
-    pass: &LayoutPass<'_>,
-    box_: Node,
-    cells: &used_values::RootInputCells,
-    content_baselines: DerivedBaselines,
-    content_block_offset: CssPixels,
-) -> LineBaselines {
-    let offset_from_margin_edge = content_block_offset - cells.margin_box_top(cells.uses_collapsing_borders_model);
-    let baseline = |baseline_set, purpose| {
-        offset_from_margin_edge + box_baseline_for_purpose(pass, box_, cells, baseline_set, content_baselines, purpose)
-    };
-    LineBaselines {
-        first: baseline(BaselineSet::First, BaselinePurpose::Container),
-        last: baseline(BaselineSet::Last, BaselinePurpose::Container),
-        inline_alignment: baseline(BaselineSet::Last, BaselinePurpose::InlineAlignment),
-    }
-}
-
 /// The baselines of `lines`, relative to the content box of the block container that holds them.
 pub(crate) fn derive_baselines_from_lines(lines: &[line_box::LineBoxData]) -> DerivedBaselines {
-    let mut remaining_lines = lines.iter();
-    let first = remaining_lines.find(|line| !line.is_empty()).or_else(|| lines.first());
-    if let Some(first) = first {
-        let last = remaining_lines.rfind(|line| !line.is_empty()).unwrap_or(first);
-        let baselines_of_line = |line: &line_box::LineBoxData| {
-            if !line.has_block_level_box {
-                let baseline = line.physical_vertical_end() - line.block_length + line.baseline;
-                return LineBaselines {
-                    first: baseline,
-                    last: baseline,
-                    inline_alignment: baseline,
-                };
-            }
-            assert_eq!(line.fragments.len(), 1);
-            line.block_level_box
-                .expect("a line interrupted for a block-level box keeps the box")
-                .baselines
-        };
-        return DerivedBaselines {
-            first: Some(baselines_of_line(first).first),
-            last: Some(baselines_of_line(last).last),
-            inline_alignment: Some(baselines_of_line(last).inline_alignment),
-        };
+    // https://drafts.csswg.org/css-align-3/#baseline-export
+    // The first/last baseline set of a block container is taken from the first/last in-flow line box in the block
+    // container or the first/last in-flow block-level child in the block container that contributes a set of first/last
+    // baselines, whichever comes first/last.
+    let baselines = lines.iter().filter(|line| !line.is_empty()).map(|line| {
+        if let Some(block) = &line.block_level_box {
+            return block.baselines;
+        }
+        let baseline = Some(line.physical_vertical_end() - line.block_length + line.baseline);
+        DerivedBaselines {
+            first: baseline,
+            last: baseline,
+            inline_alignment: baseline,
+        }
+    });
+    DerivedBaselines {
+        first: baselines.clone().find_map(|line| line.first),
+        last: baselines.clone().rev().find_map(|line| line.last),
+        inline_alignment: baselines.rev().find_map(|line| line.inline_alignment),
     }
-
-    DerivedBaselines::default()
 }
 
 impl DerivedBaselines {
@@ -1088,31 +1054,50 @@ pub(crate) fn baselines_laid_out_child_gives_container(
     child: LaidOutChild<'_, impl BoxMetricCells>,
 ) -> DerivedBaselines {
     let baseline = |baseline_set, purpose| {
-        if purpose == BaselinePurpose::InlineAlignment {
-            let facts = NodeFacts::new(pass, child.node);
-            let display = facts.display();
-            // Block-level tables don't contribute line baselines to their containing block. Ordinary blocks
-            // preserve that absence through nesting; scroll containers can synthesize a margin-edge baseline.
-            // https://www.w3.org/TR/CSS22/visudet.html#leading
-            if facts.is_table_wrapper()
-                || (facts.is_block_container()
-                    && (display.is_flow_inside() || display.is_flow_root_inside())
-                    && !facts.uses_button_layout()
-                    && !facts.is_scroll_container()
-                    && StyleValues::for_node(pass, child.node).baseline_source()
-                        == crate::css::css_enums::baseline_source::AUTO
-                    && child.content_baselines.inline_alignment.is_none())
-            {
-                return None;
-            }
-        }
         baseline_of_laid_out_child_for_purpose(pass, child, baseline_set, ChildBaselineSource::Own, purpose)
     };
-    DerivedBaselines {
+    let auto_block_baseline = |facts: &NodeFacts<'_>| {
+        let display = facts.display();
+        facts.is_block_container()
+            && (display.is_flow_inside() || display.is_flow_root_inside())
+            && !facts.uses_button_layout()
+            && facts.style().baseline_source() == crate::css::css_enums::baseline_source::AUTO
+    };
+    let mut baselines = DerivedBaselines {
         first: baseline(BaselineSet::First, BaselinePurpose::Container),
-        last: baseline(BaselineSet::Last, BaselinePurpose::Container),
-        inline_alignment: baseline(BaselineSet::Last, BaselinePurpose::InlineAlignment),
+        ..Default::default()
+    };
+    if child.content_baselines.last.is_none() {
+        let facts = NodeFacts::new(pass, child.node);
+        if facts.is_scroll_container() && !facts.is_in_user_agent_shadow_tree() && auto_block_baseline(&facts) {
+            // https://drafts.csswg.org/css-align-3/#baseline-export
+            // However, for legacy reasons if its baseline-source is auto (the initial value) a block-level or
+            // inline-level block container that is a block-axis scroll container always has a last baseline set, whose
+            // baselines all correspond to its block-end margin edge.
+            // AD-HOC: The tracks inside <progress> and <meter> clip their fills. Using a track's margin edge would
+            // align the control by the track instead of the control's own bottom edge.
+            let collapsed = child.metrics.uses_collapsing_borders_model();
+            let edge = child.content_offset.y
+                + child.metrics.content_block_size()
+                + child.metrics.margin_box_bottom(collapsed);
+            baselines.last = Some(edge);
+            baselines.inline_alignment = Some(edge);
+        }
+        return baselines;
     }
+
+    baselines.last = baseline(BaselineSet::Last, BaselinePurpose::Container);
+    if pass.node_data(child.node).kind.get() == NodeKind::TableWrapper {
+        return baselines;
+    }
+    if child.content_baselines.inline_alignment.is_none() {
+        let facts = NodeFacts::new(pass, child.node);
+        if !facts.is_scroll_container() && auto_block_baseline(&facts) {
+            return baselines;
+        }
+    }
+    baselines.inline_alignment = baseline(BaselineSet::Last, BaselinePurpose::InlineAlignment);
+    baselines
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

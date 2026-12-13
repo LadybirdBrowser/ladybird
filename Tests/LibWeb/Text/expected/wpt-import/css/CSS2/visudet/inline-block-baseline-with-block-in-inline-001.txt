@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	The inline-block is as tall as its two line boxes
+Pass	The block level box sits on the inline-block's last line box
+Pass	An inline-block whose last line box holds a block level box exports that line's baseline
