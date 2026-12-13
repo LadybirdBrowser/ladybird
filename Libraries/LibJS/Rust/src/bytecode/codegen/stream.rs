@@ -3275,15 +3275,7 @@ impl Generator<'_> {
                     emit_put_normal_by_value_with_this(self, base, key, this_value, value);
                 } else {
                     let key = self.intern_property_key(Name(target.name));
-                    let cache = self.next_property_lookup_cache();
-                    self.put(op::PutByIdWithThis {
-                        base,
-                        this_value,
-                        property: key,
-                        src: value,
-                        cache,
-                        kind: libjs_abi::PutKind::Normal as u8,
-                    });
+                    emit_put_normal_by_id_with_this(self, base, key, this_value, value);
                 }
             }
             ValKind::PrivateTarget => {

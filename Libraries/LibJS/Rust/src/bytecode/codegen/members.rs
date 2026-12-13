@@ -78,6 +78,24 @@ pub(super) fn emit_get_by_value_with_this(
     });
 }
 
+pub(super) fn emit_put_normal_by_id_with_this(
+    generator: &mut Generator<'_>,
+    base: Operand,
+    property: PropertyKeyTableIndex,
+    this_value: Operand,
+    src: Operand,
+) {
+    let cache = generator.next_property_lookup_cache();
+    generator.put(op::PutByIdWithThis {
+        base,
+        this_value,
+        property,
+        src,
+        cache,
+        kind: PutKind::Normal as u8,
+    });
+}
+
 /// Emit a normal property write by value with explicit this, optimizing constant string properties.
 pub(super) fn emit_put_normal_by_value_with_this(
     generator: &mut Generator<'_>,
@@ -87,15 +105,7 @@ pub(super) fn emit_put_normal_by_value_with_this(
     src: Operand,
 ) {
     if let Some(key) = generator.try_constant_string_to_property_key(property) {
-        let cache = generator.next_property_lookup_cache();
-        generator.put(op::PutByIdWithThis {
-            base,
-            this_value,
-            property: key,
-            src,
-            cache,
-            kind: PutKind::Normal as u8,
-        });
+        emit_put_normal_by_id_with_this(generator, base, key, this_value, src);
         return;
     }
     generator.put(op::PutByValueWithThis {
