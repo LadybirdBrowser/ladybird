@@ -1099,6 +1099,19 @@ void LocationEdit::keyPressEvent(QKeyEvent* event)
         return;
     }
 
+#ifdef AK_OS_MACOS
+    if ((event->modifiers() & ~Qt::ShiftModifier) == Qt::ControlModifier && (event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Delete)) {
+        if (event->key() == Qt::Key_Backspace && !isReadOnly() && (hasSelectedText() || cursorPosition() > 0)) {
+            m_omnibox.will_delete_text();
+            if (!hasSelectedText())
+                home(true);
+            del();
+        }
+        event->accept();
+        return;
+    }
+#endif
+
     if (event->key() == Qt::Key_Backspace || event->key() == Qt::Key_Delete)
         m_omnibox.will_delete_text();
 

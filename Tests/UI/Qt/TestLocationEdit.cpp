@@ -10,6 +10,7 @@
 
 #include <QAction>
 #include <QCoreApplication>
+#include <QKeyEvent>
 #include <QToolButton>
 #include <QWidget>
 
@@ -64,3 +65,32 @@ TEST_CASE(zoom_indicator_hides_while_editing_or_when_the_url_is_hidden)
     EXPECT(zoom_button->isVisible());
     EXPECT(zoom_button->text() == QStringLiteral("130%"));
 }
+
+#ifdef AK_OS_MACOS
+TEST_CASE(command_backspace_deletes_to_the_start_of_the_address)
+{
+    auto settings = WebView::Settings::create_from_json(JsonObject {});
+    QWidget window;
+    Ladybird::LocationEdit field(&window, settings, make<EmptySuggestionProvider>());
+    field.setText("hello world!");
+    field.setCursorPosition(11);
+    QKeyEvent backspace { QEvent::KeyPress, Qt::Key_Backspace, Qt::ControlModifier };
+    QCoreApplication::sendEvent(&field, &backspace);
+    EXPECT(field.text() == "!");
+    EXPECT_EQ(field.cursorPosition(), 0);
+    field.undo();
+    EXPECT(field.text() == "hello world!");
+
+    field.setCursorPosition(5);
+    QKeyEvent forward_delete { QEvent::KeyPress, Qt::Key_Delete, Qt::ControlModifier };
+    QCoreApplication::sendEvent(&field, &forward_delete);
+    EXPECT(field.text() == "hello world!");
+
+    field.setSelection(6, 5);
+    QCoreApplication::sendEvent(&field, &backspace);
+    EXPECT(field.text() == "hello !");
+    field.setReadOnly(true);
+    QCoreApplication::sendEvent(&field, &backspace);
+    EXPECT(field.text() == "hello !");
+}
+#endif
