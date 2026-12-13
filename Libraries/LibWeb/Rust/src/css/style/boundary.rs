@@ -433,12 +433,6 @@ style_boundary! {
     // render owner takes at the host's next barrier (see `pipeline::projection::ProjectionWriter`).
     |host|
     host_writes {
-        set_slot_assigned_nodes { slot: StyleNodeID, assigned: Box<[StyleNodeID]> } => {
-            host.engine_memo().projection.borrow_mut().writes().set_slot_assigned_nodes(slot, &assigned);
-            // NB: The hover's chain reads the slot's assigned nodes as the host wrote them.
-            host.publish_element_writes();
-            host.queue_change(ArenaChange::Engine(EngineWrite::SlotAssignedNodes));
-        };
         set_element_directionality { node: StyleNodeID, directionality: StyleAtomID } =>
             host.engine_memo().projection.borrow_mut().writes().set_element_directionality(node, directionality);
         set_element_custom_states { node: StyleNodeID, states: Box<[StyleAtomID]> } =>

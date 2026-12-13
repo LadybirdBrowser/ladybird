@@ -198,18 +198,6 @@ void invalidate_style_after_subtree_connecting(DOM::Node& subtree)
     }
 }
 
-// A slot's assigned nodes and its fallback content stand in the flat tree below it by turns, so what it is assigned moves
-// the chain of a source among either of them.
-void invalidate_style_after_slot_assignment_changed(DOM::Element& slot)
-{
-    for (auto const& [pseudo_class, source] : propagating_states(slot.document())) {
-        if (!source)
-            continue;
-        republish_propagating_state(pseudo_class, source);
-        republish_propagating_state(pseudo_class, &slot);
-    }
-}
-
 // Whether the focused element takes keyboard input decides whether it indicates focus, which then moves without focus
 // moving, so the element is asked its own answer.
 void invalidate_style_after_focused_element_keyboard_input_change(DOM::Document& document)

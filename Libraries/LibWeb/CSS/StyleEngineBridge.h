@@ -43,7 +43,6 @@ void style_engine_set_custom_highlight_observing_elements(DocumentHost const*, R
 void style_engine_set_fold_id_and_class_name_case(DocumentHost const*, bool fold);
 void style_engine_set_html_element_namespace(DocumentHost const*, StyleAtomID namespace_atom);
 void style_engine_mark_relation_only_style_node(DocumentHost const*, StyleNodeID node);
-void style_engine_set_slot_assigned_nodes(DocumentHost const*, StyleNodeID slot, ReadonlySpan<StyleNodeID> assigned);
 void style_engine_set_node_dom_paint_facts(DocumentHost const*, StyleNodeID node, u8 facts);
 void style_engine_set_element_unique_node_id(DocumentHost const*, StyleNodeID node, u64 unique_node_id);
 void style_engine_record_environment_change(DocumentHost const*, u8 changes);
@@ -273,7 +272,6 @@ public:
     // nothing reads is withheld instead.
     // NB: libweb_rust stages a change of an element's ID or classes itself, see Rust/src/dom/attributes.rs.
     void record_element_attribute_change(DOM::Element const&, bool is_published, Utf16FlyString const& local_name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& value);
-    void record_state_delta(StyleEngineFFI::FfiStateDelta const&);
     // Requests a frame for the first input libweb_rust staged since the last barrier, unless an arrival does.
     void note_staged_first_input();
     // The hover moves to `target`, or off the document for none, as the events of a mouse move hover it, once the rest

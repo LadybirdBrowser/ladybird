@@ -61,8 +61,8 @@ mod dom_tree_relations;
 pub(crate) mod drag_selection;
 pub(crate) mod effect_descriptions;
 mod element_declarations;
-pub(crate) mod element_parts;
 mod element_host_facts;
+pub(crate) mod element_parts;
 mod engine;
 pub mod engine_calls;
 pub(crate) mod engine_sample;
@@ -117,6 +117,7 @@ pub mod input_types;
 pub mod selector;
 pub mod selector_evaluation;
 mod size_container_invalidation;
+pub(crate) mod slot_assignment;
 mod specified_value;
 
 /// Whether the host has to note what `value` reads of its element's attributes.

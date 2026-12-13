@@ -117,6 +117,13 @@ fn remove_from_list(list: &NodeListField, element: NodeRef) {
 }
 
 #[inline(always)]
+/// Whether `element` is rendered in the top layer.
+pub(crate) fn rendered_in_top_layer(element: NodeRef) -> bool {
+    element
+        .element_core()
+        .is_some_and(|core| core.extra_flags() & ELEMENT_EXTRA_RENDERED_IN_TOP_LAYER != 0)
+}
+
 fn has_flag(element: NodeRef, flag: u8) -> bool {
     element
         .element_core()

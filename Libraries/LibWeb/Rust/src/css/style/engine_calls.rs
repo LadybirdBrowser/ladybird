@@ -14,7 +14,7 @@ use super::StyleEngine;
 use super::atoms::{AtomKey, AtomLease};
 use super::bridge::{
     FfiDemandedPseudoElement, FfiElementDeclarationDelta, FfiLocalFeatureDelta, FfiPseudoElementRecordDemand,
-    FfiRecordDemand, FfiRecordDemandAnswer, FfiStateDelta, borrow,
+    FfiRecordDemand, FfiRecordDemandAnswer, borrow,
 };
 use super::font_resolution::{FontResolverHost, PublishedFontFaces};
 use super::inputs::RetainedCustomPropertyData;
@@ -477,16 +477,6 @@ pub extern "C" fn style_engine_stage_local_feature_delta(host: &DocumentHost, de
         .borrow_mut()
         .writes()
         .record_ffi_local_feature(delta);
-}
-
-/// Writes the state delta `delta` into the host's projection rows.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_stage_state_delta(host: &DocumentHost, delta: &FfiStateDelta) {
-    host.engine_memo()
-        .projection
-        .borrow_mut()
-        .writes()
-        .record_ffi_state(delta);
 }
 
 /// Keeps the element declaration delta `delta` for the host's next barrier.

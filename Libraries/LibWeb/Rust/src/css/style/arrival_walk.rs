@@ -63,7 +63,6 @@ unsafe extern "C" {
     /// Publishes what is published of `element` beside its row: its inline style, and the hints and replaced content
     /// input `publishes` names.
     fn web_css_publish_element_beside_row(element: &NodeCell, publishes: u8);
-    fn web_css_record_slot_assignment_changed(slot: &NodeCell);
     /// Publishes the DOM paint facts of each of `nodes`, which arrived in tree order.
     fn web_css_publish_dom_paint_facts_of_arrivals(document: &NodeCell, nodes: *const NodeRef, count: usize);
     /// Marks each of `roots` for the layout tree build, then where `publishes`, takes the marks off the focus-within
@@ -909,8 +908,7 @@ fn republish_assigned_slots_of(main_thread: &mut MainThread<'_>, nodes: &RootedN
             }
         }
         for index in 0..slot_list.len() {
-            // SAFETY: The slot is live, and the list roots it.
-            unsafe { web_css_record_slot_assignment_changed(slot_list.get(index).cell()) };
+            super::slot_assignment::record_slot_assignment_changed(main_thread, slot_list.get(index));
         }
     });
 }

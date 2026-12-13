@@ -2815,10 +2815,6 @@ public:
             queue_mutation_observer_microtask(HTML::relevant_similar_origin_window_agent(slot_element));
         }
 
-        // AD-HOC: The style engine is told the whole ordered list of the slot's assigned nodes.
-        if (steps & RustFFI::SLOT_CHANGE_RECORD_ASSIGNED_NODES)
-            CSS::record_slot_assignment_changed(slot_element);
-
         if (steps & RustFFI::SLOT_CHANGE_INVALIDATE) {
             slot_element.set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::SlotAssignmentChange);
             CSS::Invalidation::invalidate_style_after_slot_assignment_change(slot_element);

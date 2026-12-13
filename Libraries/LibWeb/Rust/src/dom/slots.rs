@@ -39,7 +39,6 @@ use super::element_objects::RustPayload;
 use super::element_objects::payload_class;
 use super::hooks;
 use super::hooks::SLOT_CHANGE_INVALIDATE;
-use super::hooks::SLOT_CHANGE_RECORD_ASSIGNED_NODES;
 use super::hooks::SLOT_CHANGE_SIGNAL;
 use super::id_map::IdMapField;
 use super::node::NodeCell;
@@ -56,6 +55,7 @@ use super::strings::BorrowedString;
 use super::strings::OptionalFlyStringField;
 use super::strings::raw_strings_equal;
 use super::strings::units_equal;
+use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
 use crate::stage::MainThread;
 
@@ -602,7 +602,7 @@ fn settle_slot(main_thread: &mut MainThread<'_>, slot: NodeRef, shadow_root: Nod
         core.assigned_nodes().set_to(&assigned_nodes);
     }
     if slot.core().style_node_id().is_some() {
-        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_RECORD_ASSIGNED_NODES);
+        slot_assignment::record_slot_assignment_changed(main_thread, slot);
     }
 }
 
@@ -699,15 +699,14 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
     // AD-HOC: The whole ordered list is published to the style engine, which only the list tells in what order the
     //         slot projects its slottables, and which Text nodes are among them. A changed assignment also invalidates
     //         the slot's layout and style.
-    let mut steps = 0;
     if assignment_changed {
-        steps |= SLOT_CHANGE_SIGNAL | SLOT_CHANGE_INVALIDATE;
+        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_SIGNAL);
     }
     if slot.core().style_node_id().is_some() {
-        steps |= SLOT_CHANGE_RECORD_ASSIGNED_NODES;
+        slot_assignment::record_slot_assignment_changed(main_thread, slot);
     }
-    if steps != 0 {
-        hooks::slot_changed(main_thread, slot, steps);
+    if assignment_changed {
+        hooks::slot_changed(main_thread, slot, SLOT_CHANGE_INVALIDATE);
     }
 }
 
