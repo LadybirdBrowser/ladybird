@@ -1,3 +1,5 @@
 concat: TypeError, length 0
 slice: TypeError, length 0
 splice: TypeError, length 0
+map: TypeError, length 0
+filter: TypeError, length 0
