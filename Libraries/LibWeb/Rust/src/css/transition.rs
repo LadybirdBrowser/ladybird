@@ -738,16 +738,16 @@ impl TransitionDecision {
             })
             .map(|existing| (existing.property_id, None, Some(existing)));
         // OPTIMIZATION: A `transition: all` entry names every longhand, and a style change moves few of them. A
-        //               longhand that both records hold the very same value of, with no overlay over either, no
+        //               longhand that both records hold the very same value of, with no overlay entry for it, no
         //               animated value to inherit and no transition to act on, is one the step leaves alone.
-        let shared_longhands = (before_overlay.is_none() && after_overlay.is_none())
-            .then(|| before_longhands.shared_with(after_longhands))
-            .flatten();
+        let shared_longhands = before_longhands.shared_with(after_longhands);
         matched
             .chain(unmatched)
             .filter(|&(property_id, _, existing)| {
                 let holds_the_same_value = existing.is_none()
                     && shared_longhands.is_some_and(|shared| shared.holds(property_id))
+                    && before_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
+                    && after_overlay.is_none_or(|overlay| overlay.get(property_id).is_none())
                     && !element.is_some_and(|element| {
                         after_longhands.is_inherited(property_id) && inherits_animated_values(element)
                     });
