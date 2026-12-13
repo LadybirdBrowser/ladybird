@@ -8,14 +8,11 @@
 //! what a generating function needs of it right then: nothing here builds a view of a whole node, and the small structs
 //! are the fields of one tag, which are gone again once inlined.
 
-use crate::ast::AssignmentOp;
 use crate::ast::ClassMethodKind;
 use crate::ast::DeclarationKind;
 use crate::ast::LocalType;
 use crate::ast::Name;
 use crate::ast::SyntaxTree;
-use crate::ast::UnaryOp;
-use crate::ast::UpdateOp;
 use crate::parser::literals;
 pub(super) use crate::parser::literals::EscapeMode;
 pub(super) use crate::parser::literals::StringLiteralText;
@@ -24,7 +21,6 @@ use crate::utf16::Utf16View;
 use ak::Utf16String;
 use libjs_parser::columns::NONE;
 use libjs_parser::columns::tag;
-use libjs_parser::token::T;
 
 /// A node of the tree. Zero stands for no node.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -306,37 +302,6 @@ impl SyntaxTree<'_> {
         }
         let element = self.skip_parens(element);
         self.node_tag(element) == tag::STR && self.string_literal_text(element).view().length_in_code_units() == 0
-    }
-
-    /// The operator of an assignment tag. A default of a pattern in expression position is a plain assignment.
-    #[inline(always)]
-    pub(super) fn assignment_operator(node_tag: u8) -> AssignmentOp {
-        if node_tag == tag::ASSIGN_PATTERN {
-            return AssignmentOp::Assignment;
-        }
-        crate::ast::ASSIGNMENT_OPERATORS[(node_tag - tag::ASSIGN_BASE) as usize]
-    }
-
-    #[inline(always)]
-    pub(super) fn unary_operator(&self, node: NodeId) -> UnaryOp {
-        match self.node_b(node) {
-            token if token == T::Not as u32 => UnaryOp::Not,
-            token if token == T::Tilde as u32 => UnaryOp::BitwiseNot,
-            token if token == T::Plus as u32 => UnaryOp::Plus,
-            token if token == T::Minus as u32 => UnaryOp::Minus,
-            token if token == T::KTypeof as u32 => UnaryOp::Typeof,
-            token if token == T::KVoid as u32 => UnaryOp::Void,
-            _ => UnaryOp::Delete,
-        }
-    }
-
-    #[inline(always)]
-    pub(super) fn update_operator(&self, node: NodeId) -> UpdateOp {
-        if self.node_b(node) == T::Inc as u32 {
-            UpdateOp::Increment
-        } else {
-            UpdateOp::Decrement
-        }
     }
 
     /// The cases of a switch statement.
