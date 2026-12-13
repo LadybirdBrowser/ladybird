@@ -2223,6 +2223,19 @@ static Optional<String> move_tabs_for_extension(Vector<WebView::TabMove> const& 
     return {};
 }
 
+// NB: The bounds are those of the frame, as the window reports them, and the geometry is that of the inside. A bound that
+//     the request does not give stays as it is.
+static void set_window_frame(BrowserWindow& window, WebView::WindowRequest const& request)
+{
+    auto frame = window.frameGeometry();
+    auto inside = window.geometry();
+    auto left = request.left.value_or(frame.x()) + (inside.x() - frame.x());
+    auto top = request.top.value_or(frame.y()) + (inside.y() - frame.y());
+    auto width = request.width.value_or(frame.width()) - (frame.width() - inside.width());
+    auto height = request.height.value_or(frame.height()) - (frame.height() - inside.height());
+    window.setGeometry(left, top, max(width, 1), max(height, 1));
+}
+
 static void set_window_state(BrowserWindow& window, WebView::WindowState state)
 {
     // NB: A page in full screen leaves it first, as that gives the window back the state it had before the page.
@@ -2290,6 +2303,8 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         auto& new_window = this->new_window(tab ? Vector<URL::URL> {} : urls, configuration, is_popup, WebView::IsPrivate::No);
         if (tab)
             window->move_tab_to_window(window->tab_index(tab), new_window, 0);
+        if (has_bounds)
+            set_window_frame(new_window, request);
         if (request.state.has_value())
             set_window_state(new_window, *request.state);
         on_done({}, new_window.hub_window_key());
@@ -2307,14 +2322,7 @@ void Application::do_window_request(WebView::WindowRequest const& request, Funct
         if (request.left.has_value() || request.top.has_value() || request.width.has_value() || request.height.has_value()) {
             if (!request.state.has_value() && (target->isMaximized() || target->isFullScreen() || target->isMinimized()))
                 target->showNormal();
-            // NB: The bounds are those of the frame, as the window reports them, and the geometry is that of the inside.
-            auto frame = target->frameGeometry();
-            auto inside = target->geometry();
-            auto left = request.left.value_or(frame.x()) + (inside.x() - frame.x());
-            auto top = request.top.value_or(frame.y()) + (inside.y() - frame.y());
-            auto width = request.width.value_or(frame.width()) - (frame.width() - inside.width());
-            auto height = request.height.value_or(frame.height()) - (frame.height() - inside.height());
-            target->setGeometry(left, top, max(width, 1), max(height, 1));
+            set_window_frame(*target, request);
         }
         if (request.focused == true)
             target->bring_to_front();
