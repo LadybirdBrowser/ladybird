@@ -114,6 +114,7 @@ pub(super) enum EnvironmentCoordinateScopeKind {
 }
 
 pub(super) struct EnvironmentCoordinateScope {
+    environment: Operand,
     bindings: HashMap<Utf16FlyString, u32>,
     next_binding_index: u32,
     kind: EnvironmentCoordinateScopeKind,
@@ -134,21 +135,18 @@ impl Drop for EnvironmentCoordinateScope {
 }
 
 impl Generator<'_> {
-    pub(super) fn current_lexical_environment(&mut self) -> Operand {
+    pub(super) fn current_lexical_environment(&self) -> Operand {
         self.context
-            .lexical_environment_register_stack
+            .environment_coordinate_scope_stack
             .last()
-            .cloned()
+            .map(|scope| scope.environment)
             .unwrap_or_else(|| Operand::register(Register::SAVED_LEXICAL_ENVIRONMENT))
     }
 
     pub(super) fn capture_saved_lexical_environment_with_coordinates(&mut self, has_function_environment: bool) {
-        let env_reg = Operand::register(Register::SAVED_LEXICAL_ENVIRONMENT);
-        if !has_function_environment {
-            self.push_untracked_lexical_environment(env_reg);
-            return;
+        if has_function_environment {
+            self.push_static_variable_environment(Operand::register(Register::SAVED_LEXICAL_ENVIRONMENT));
         }
-        self.push_static_variable_environment(env_reg);
     }
 
     /// Makes `environment` the running one again, on the way out of an environment or at the start of a handler, where
@@ -179,18 +177,12 @@ impl Generator<'_> {
         new_env
     }
 
-    pub(super) fn push_untracked_lexical_environment(&mut self, environment: Operand) {
-        self.context.lexical_environment_register_stack.push(environment);
-    }
-
     pub(super) fn push_static_lexical_environment(&mut self, environment: Operand) {
-        self.push_untracked_lexical_environment(environment);
-        self.push_environment_coordinate_scope(EnvironmentCoordinateScopeKind::Static);
+        self.push_environment_coordinate_scope(environment, EnvironmentCoordinateScopeKind::Static);
     }
 
     pub(super) fn push_dynamic_lexical_environment(&mut self, environment: Operand) {
-        self.push_untracked_lexical_environment(environment);
-        self.push_environment_coordinate_scope(EnvironmentCoordinateScopeKind::Dynamic);
+        self.push_environment_coordinate_scope(environment, EnvironmentCoordinateScopeKind::Dynamic);
     }
 
     pub(super) fn push_static_variable_environment(&mut self, environment: Operand) {
@@ -201,20 +193,12 @@ impl Generator<'_> {
         self.variable_environment_coordinate_scope_index = Some(scope_index);
     }
 
-    pub(super) fn pop_untracked_lexical_environment(&mut self) -> Option<Operand> {
-        self.context.lexical_environment_register_stack.pop()
-    }
-
-    pub(super) fn pop_tracked_lexical_environment(&mut self) -> Option<Operand> {
-        self.pop_environment_coordinate_scope();
-        self.pop_untracked_lexical_environment()
-    }
-
-    fn push_environment_coordinate_scope(&mut self, kind: EnvironmentCoordinateScopeKind) {
+    fn push_environment_coordinate_scope(&mut self, environment: Operand, kind: EnvironmentCoordinateScopeKind) {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         self.context
             .environment_coordinate_scope_stack
             .push(EnvironmentCoordinateScope {
+                environment,
                 bindings: HashMap::default(),
                 next_binding_index: 0,
                 kind,
@@ -249,7 +233,7 @@ impl Generator<'_> {
         self.context.environment_coordinate_scope_stack.clear();
     }
 
-    fn pop_environment_coordinate_scope(&mut self) {
+    pub(super) fn pop_lexical_environment(&mut self) {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         self.context.environment_coordinate_scope_stack.pop();
     }

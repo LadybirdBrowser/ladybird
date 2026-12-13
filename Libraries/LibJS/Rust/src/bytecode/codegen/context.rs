@@ -58,7 +58,6 @@ pub struct CodegenContext {
     pub(super) constants: ConstantTable,
     pub(super) names: NameTables,
 
-    pub(super) lexical_environment_register_stack: Vec<Operand>,
     pub(super) environment_coordinate_scope_stack: Vec<EnvironmentCoordinateScope>,
     pub(super) initialized_locals: Vec<bool>,
     pub(super) initialized_arguments: Vec<bool>,
@@ -75,7 +74,6 @@ pub struct CodegenContext {
 impl CodegenContext {
     /// Drops what the last compile left, so that the next one starts from nothing.
     fn clear(&mut self) {
-        self.lexical_environment_register_stack.clear();
         self.environment_coordinate_scope_stack.clear();
         self.initialized_locals.clear();
         self.initialized_arguments.clear();
