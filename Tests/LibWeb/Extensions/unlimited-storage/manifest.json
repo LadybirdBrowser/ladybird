@@ -1,0 +1,7 @@
+{
+    "manifest_version": 2,
+    "name": "Unlimited storage test extension",
+    "version": "1.0",
+    "permissions": ["storage", "unlimitedStorage"],
+    "web_accessible_resources": ["war/*"]
+}
