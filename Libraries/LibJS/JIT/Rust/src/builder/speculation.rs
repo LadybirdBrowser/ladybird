@@ -997,12 +997,12 @@ impl<'a> GraphBuilder<'a, '_> {
         )
     }
 
-    /// Makes the cold edges of a bitwise operation with `feedback` exit
+    /// Makes the cold edges of an operation with `feedback` exit
     /// instead of running its slow path, if the feedback saw nothing but
     /// numbers and booleans: the slow path then only handles operands that
     /// never came, and running it would make the code after the operation
     /// forget what it knew (see `exit_instead_of_slow_path()`).
-    fn exit_for_rare_bitwise_operands(&mut self, paths: &mut SlowPaths<'a>, feedback: u8) {
+    fn exit_for_rare_numeric_operands(&mut self, paths: &mut SlowPaths<'a>, feedback: u8) {
         if feedback & (arith_feedback::STRING | arith_feedback::BIG_INT | arith_feedback::OTHER) == 0 {
             self.exit_instead_of_slow_path(paths);
         }
@@ -1051,7 +1051,13 @@ impl<'a> GraphBuilder<'a, '_> {
     ) -> Result<Option<SlowPaths<'a>>, CompileFailure> {
         let int32_results =
             self.may_speculate_int32_results(feedback) && op != BinaryOp::Div && self.may_be_int32(&[lhs, rhs]);
-        if op.is_bitwise() {
+        // Comparators often subtract two predicates. For booleans and int32s,
+        // ToNumber and ToInt32 agree, so we can share the bitwise operand checks.
+        // Keep the overflow check in case int32 operands arrive later.
+        let boolean_arithmetic = matches!(op, BinaryOp::Add | BinaryOp::Sub)
+            && feedback == arith_feedback::BOOLEAN
+            && self.may_speculate(ExitKind::Overflow);
+        if op.is_bitwise() || boolean_arithmetic {
             // NB: ToInt32 of a boolean is 0 or 1, like `(a < b) & (c < d)`
             //     of compiled asm.js code reads it.
             let known_int32 = [lhs, rhs]
@@ -1067,9 +1073,11 @@ impl<'a> GraphBuilder<'a, '_> {
                 return Ok(None);
             }
             let (lhs, rhs) = (self.boolean_as_int32(lhs), self.boolean_as_int32(rhs));
-            let doubles = feedback & arith_feedback::DOUBLE != 0 || !self.may_be_int32(&[lhs, rhs]);
+            // Only bitwise operations may truncate a double.
+            let doubles =
+                op.is_bitwise() && (feedback & arith_feedback::DOUBLE != 0 || !self.may_be_int32(&[lhs, rhs]));
             let mut paths = self.start_slow_paths(Some(Repr::Tagged))?;
-            self.exit_for_rare_bitwise_operands(&mut paths, feedback);
+            self.exit_for_rare_numeric_operands(&mut paths, feedback);
             let lhs = self.int32_of_operand_on_path(&mut paths, lhs, doubles, booleans);
             let rhs = self.int32_of_operand_on_path(&mut paths, rhs, doubles, booleans);
             let result = if op == BinaryOp::UnsignedRightShift && !int32_results {
@@ -1237,7 +1245,7 @@ impl<'a> GraphBuilder<'a, '_> {
         }
         let mut paths = self.start_slow_paths(Some(Repr::Tagged))?;
         if matches!(op, UnaryOp::BitwiseNot | UnaryOp::ToInt32) {
-            self.exit_for_rare_bitwise_operands(&mut paths, feedback);
+            self.exit_for_rare_numeric_operands(&mut paths, feedback);
         }
         match op {
             UnaryOp::Plus => {
