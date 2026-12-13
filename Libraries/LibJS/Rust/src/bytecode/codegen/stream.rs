@@ -3516,17 +3516,7 @@ impl Generator<'_> {
             }
             self.before_write_to_local(local);
             if prefixed || !value_is_used {
-                let arith_feedback = self.next_arith_feedback();
-                match operator {
-                    UpdateOp::Increment => self.put(op::Increment {
-                        arith_feedback,
-                        dst: local,
-                    }),
-                    UpdateOp::Decrement => self.put(op::Decrement {
-                        arith_feedback,
-                        dst: local,
-                    }),
-                }
+                self.put_prefix_update(operator, local);
                 self.push_value(local, target.first_temporary);
                 return;
             }
@@ -3539,17 +3529,7 @@ impl Generator<'_> {
         // NB: The old value is in a temporary of its own by now.
         let value = old_value;
         let result = if prefixed || !value_is_used {
-            let arith_feedback = self.next_arith_feedback();
-            match operator {
-                UpdateOp::Increment => self.put(op::Increment {
-                    arith_feedback,
-                    dst: value,
-                }),
-                UpdateOp::Decrement => self.put(op::Decrement {
-                    arith_feedback,
-                    dst: value,
-                }),
-            }
+            self.put_prefix_update(operator, value);
             value
         } else {
             let dst = self.temporary();
@@ -3559,6 +3539,14 @@ impl Generator<'_> {
         self.store_to_target(target, value, false);
         self.release_temporaries_from(result.index() + 1);
         self.push_value(result, target.first_temporary);
+    }
+
+    fn put_prefix_update(&mut self, operator: UpdateOp, dst: Operand) {
+        let arith_feedback = self.next_arith_feedback();
+        match operator {
+            UpdateOp::Increment => self.put(op::Increment { arith_feedback, dst }),
+            UpdateOp::Decrement => self.put(op::Decrement { arith_feedback, dst }),
+        }
     }
 
     fn put_postfix_update(&mut self, operator: UpdateOp, dst: Operand, src: Operand) {
