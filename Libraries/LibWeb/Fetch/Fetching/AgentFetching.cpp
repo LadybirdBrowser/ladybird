@@ -55,7 +55,6 @@
 #include <LibWeb/FileAPI/BlobURLStore.h>
 #include <LibWeb/HTML/EventLoop/EventLoop.h>
 #include <LibWeb/HTML/LocalNavigable.h>
-#include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/Scripting/Agent.h>
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HTML/Scripting/ScriptCompilation.h>
@@ -87,6 +86,17 @@ void web_fetch_process_response_consume_body(GC::Cell& process_response_consume_
 
 // Called by Bindings/Rust/src/fetch/fetching.rs.
 Infrastructure::FetchController* web_fetch_fetch(HTML::EnvironmentSettingsObject&, Infrastructure::Request&, Engine::BodyIntent, GC::Cell* process_response_consume_body, bool use_parallel_queue);
+
+// Defined in Bindings/Rust/src/html/preload_entry.rs.
+bool web_html_consume_a_preloaded_resource(DOM::Document&, Infrastructure::Request*, GC::Cell& on_response_available, bool consumer_is_sync_xhr, bool& preload_reports_timing);
+
+// Called by Bindings/Rust/src/html/preload_entry.rs.
+void web_fetch_call_on_preloaded_response_available(GC::Function<void(RefPtr<Infrastructure::Response>)>& on_response_available, Infrastructure::Response* response);
+}
+
+void web_fetch_call_on_preloaded_response_available(GC::Function<void(RefPtr<Infrastructure::Response>)>& on_response_available, Infrastructure::Response* response)
+{
+    on_response_available.function()(response);
 }
 
 // The view of the body of response, for the document that loads it, which takes the channel the body's bytes arrive
@@ -261,15 +271,11 @@ static GC::Ref<Infrastructure::FetchController> fetch_with_body_streams(HTML::En
         //    window, given request’s URL, request’s destination, request’s mode, request’s credentials mode,
         //    request’s integrity metadata, and onPreloadedResponseAvailable.
         bool preload_reports_timing = false;
-        auto found_preloaded_resource = HTML::consume_a_preloaded_resource(
-            *client_window,
-            request.url(),
-            request.destination(),
-            request.mode(),
-            request.credentials_mode(),
-            request.integrity_metadata(),
+        auto found_preloaded_resource = web_html_consume_a_preloaded_resource(
+            client_window->associated_document(),
+            &NonnullRefPtr { request }.leak_ref(),
             on_preloaded_response_available,
-            fetch_params->control_block().body_intent(),
+            fetch_params->control_block().body_intent() == Engine::BodyIntent::SyncAccumulate,
             preload_reports_timing);
         controller->set_preload_reports_timing(preload_reports_timing);
 

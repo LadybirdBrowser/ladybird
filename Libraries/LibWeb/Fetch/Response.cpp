@@ -38,6 +38,7 @@ Infrastructure::Response* web_fetch_response_record_create_network_error(FlatPtr
 void web_fetch_response_record_set_unsafe_body(Infrastructure::Response*, Core::ImmutableBytes const*);
 void web_fetch_immutable_bytes(Core::ImmutableBytes const&, ReadonlyBytes& out_bytes);
 bool web_fetch_response_record_is_network_error(Infrastructure::Response const*);
+void web_fetch_response_record_ref(Infrastructure::Response const*);
 void web_fetch_response_record_unref(Infrastructure::Response const*);
 }
 
@@ -145,6 +146,11 @@ void web_fetch_immutable_bytes(Core::ImmutableBytes const& immutable_bytes, Read
 bool web_fetch_response_record_is_network_error(Infrastructure::Response const* response)
 {
     return response->is_network_error();
+}
+
+void web_fetch_response_record_ref(Infrastructure::Response const* response)
+{
+    response->ref();
 }
 
 void web_fetch_response_record_unref(Infrastructure::Response const* response)

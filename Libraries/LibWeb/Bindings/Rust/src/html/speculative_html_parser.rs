@@ -8,7 +8,6 @@
 //! The fetches of the speculative HTML parser,
 //! https://html.spec.whatwg.org/multipage/parsing.html#speculative-html-parser
 
-use ak::Utf16String;
 use libhttp_rust::cache::{contains_cache_control_directive, vary_field_names};
 use libhttp_rust::header_list::HeaderListView;
 use libjs_rust::api::{Trace, Vm};
@@ -36,7 +35,7 @@ use crate::html::fetching::{
     create_a_potential_cors_request, resolve_a_module_integrity_metadata, set_up_the_module_script_request,
 };
 use crate::html::html_link_element::{fetch_priority_state, referrer_policy_state};
-use crate::html::preload_entry::{CppPreloadEntry, CppPreloadKey, has_preloaded_resource, set_preloaded_resource};
+use crate::html::preload_entry::{PreloadEntry, PreloadKey, has_preloaded_resource, set_preloaded_resource};
 use crate::html::script_fetch_options::ScriptFetchOptions;
 use crate::loader::resource_loader;
 
@@ -125,7 +124,7 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
             return;
         }
 
-        let key = CppPreloadKey::create(&self.request);
+        let key = PreloadKey::create(&self.request);
         if has_preloaded_resource(document, &key) {
             return;
         }
@@ -153,10 +152,8 @@ impl ProcessResponseConsumeBody for SpeculativeResourceFetch {
         let preloaded_response = CppResponse::clone_of(response);
         preloaded_response.set_unsafe_body(byte_sequence);
 
-        let entry = CppPreloadEntry::create(&Utf16String::default());
-        entry.set_response(&preloaded_response);
-        entry.set_is_speculative();
-        set_preloaded_resource(document, &key, &entry);
+        let entry = PreloadEntry::create_speculative(vm, preloaded_response);
+        set_preloaded_resource(vm, document, key, entry);
     }
 }
 

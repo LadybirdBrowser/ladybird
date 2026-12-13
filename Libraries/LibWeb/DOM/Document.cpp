@@ -262,6 +262,10 @@ extern "C" {
 // Defined in Bindings/Rust/src/animations/animation.rs.
 void web_animation_dispatch_pending_animation_events(Document*, Animations::RustFFI::DocumentAnimations*, PendingAnimationEventHost const*);
 
+// Called by Bindings/Rust/src/html/preload_entry.rs.
+GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const&);
+void web_dom_document_set_map_of_preloaded_resources(Document&, GC::ForeignCell& preloads);
+
 // Defined in Bindings/Rust/src/css/image_resources.rs.
 void* web_rust_css_image_resources_create(Document&);
 void web_rust_css_image_resources_remove_unused(GC::ForeignCell&);
@@ -1161,8 +1165,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
             static_cast<Cell::Visitor*>(visitor)->visit(static_cast<HTML::DecodedImageData*>(image_data));
         });
     }
-    for (auto& it : m_map_of_preloaded_resources)
-        visitor.visit(it.value);
+    visitor.visit(m_map_of_preloaded_resources);
 
     visitor.visit(m_potentially_named_elements);
     m_anchor_name_map.visit_edges(visitor);
@@ -7547,6 +7550,16 @@ HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>>&
 HashMap<HTML::SharedResourceRequest::Key, GC::Ptr<HTML::SharedResourceRequest>> const& Document::shared_resource_requests() const
 {
     return m_shared_resource_requests;
+}
+
+GC::ForeignCell* web_dom_document_map_of_preloaded_resources(Document const& document)
+{
+    return document.map_of_preloaded_resources().ptr();
+}
+
+void web_dom_document_set_map_of_preloaded_resources(Document& document, GC::ForeignCell& preloads)
+{
+    document.set_map_of_preloaded_resources(preloads);
 }
 
 GC::ForeignCell& Document::css_image_resources()

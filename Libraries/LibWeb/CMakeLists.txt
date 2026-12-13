@@ -322,7 +322,6 @@ set(SOURCES
     HTML/PreparedNavigationDescriptor.cpp
     HTML/PopStateEvent.cpp
     HTML/PotentialCORSRequest.cpp
-    HTML/PreloadEntry.cpp
     HTML/RadioNodeList.cpp
     HTML/RemoteNavigable.cpp
     HTML/RemoteWindow.cpp

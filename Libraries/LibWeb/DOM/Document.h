@@ -56,7 +56,6 @@
 #include <LibWeb/HTML/GlobalEventHandlers.h>
 #include <LibWeb/HTML/PaintConfig.h>
 #include <LibWeb/HTML/Parser/HTMLParser.h>
-#include <LibWeb/HTML/PreloadEntry.h>
 #include <LibWeb/HTML/Scripting/ScriptRegistry.h>
 #include <LibWeb/HTML/SessionHistoryEntry.h>
 #include <LibWeb/HTML/SharedResourceRequest.h>
@@ -1333,8 +1332,8 @@ public:
     DOM::RustFFI::AvailableImages const& list_of_available_images() const { return *m_list_of_available_images; }
 
     // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-    HashMap<HTML::PreloadKey, GC::Ref<HTML::PreloadEntry>>& map_of_preloaded_resources() { return m_map_of_preloaded_resources; }
-    HashMap<HTML::PreloadKey, GC::Ref<HTML::PreloadEntry>> const& map_of_preloaded_resources() const { return m_map_of_preloaded_resources; }
+    GC::Ptr<GC::ForeignCell> map_of_preloaded_resources() const { return m_map_of_preloaded_resources; }
+    void set_map_of_preloaded_resources(GC::ForeignCell& preloads) { m_map_of_preloaded_resources = preloads; }
 
     bool has_intersection_observation_targets() const;
 
@@ -2265,8 +2264,7 @@ private:
     DOM::RustFFI::AvailableImages* m_list_of_available_images { nullptr };
 
     // https://html.spec.whatwg.org/multipage/links.html#map-of-preloaded-resources
-    // FIXME: Entries leak until document destruction if a <link rel=preload> is never consumed.
-    HashMap<HTML::PreloadKey, GC::Ref<HTML::PreloadEntry>> m_map_of_preloaded_resources;
+    GC::Ptr<GC::ForeignCell> m_map_of_preloaded_resources;
 
     GC::Ptr<CSS::VisualViewport> m_visual_viewport;
 

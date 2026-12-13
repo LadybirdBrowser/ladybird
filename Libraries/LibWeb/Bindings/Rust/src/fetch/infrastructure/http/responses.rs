@@ -19,6 +19,7 @@ unsafe extern "C" {
     fn web_fetch_response_record_set_unsafe_body(response: *mut c_void, bytes: *const ImmutableBytes);
     fn web_fetch_immutable_bytes(immutable_bytes: &ImmutableBytes, out_bytes: *mut ak::Span<'_, u8>);
     fn web_fetch_response_record_is_network_error(response: *mut c_void) -> bool;
+    fn web_fetch_response_record_ref(response: *mut c_void);
     fn web_fetch_response_record_unref(response: *mut c_void);
 }
 
@@ -94,6 +95,14 @@ impl CppResponse {
     pub(crate) fn is_network_error(&self) -> bool {
         // SAFETY: This holds a reference to the response.
         unsafe { web_fetch_response_record_is_network_error(self.as_ptr()) }
+    }
+}
+
+impl Clone for CppResponse {
+    fn clone(&self) -> Self {
+        // SAFETY: This holds a reference to the response, so it is live.
+        unsafe { web_fetch_response_record_ref(self.as_ptr()) };
+        Self(self.0)
     }
 }
 
