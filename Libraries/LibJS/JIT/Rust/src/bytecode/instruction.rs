@@ -323,8 +323,13 @@ pub fn decode_instruction<'a>(bytes: &[u8], pc: u32, zone: &'a Zone) -> Result<D
 
 /// The feedback slots of the instruction starting at byte offset `pc`, or `None` if it cannot be decoded.
 pub fn feedback_slots_at(bytes: &[u8], pc: u32) -> Option<FeedbackSlots> {
-    let (opcode, _) = opcode_and_length(bytes, pc).ok()?;
-    Some(feedback_slots_from_bytes(opcode, bytes, pc as usize))
+    feedback_slots_and_length_at(bytes, pc).map(|(slots, _)| slots)
+}
+
+/// Read the feedback slots and encoded length together when walking the bytecode.
+pub fn feedback_slots_and_length_at(bytes: &[u8], pc: u32) -> Option<(FeedbackSlots, u32)> {
+    let (opcode, length) = opcode_and_length(bytes, pc).ok()?;
+    Some((feedback_slots_from_bytes(opcode, bytes, pc as usize), length as u32))
 }
 
 /// Decodes a whole instruction stream into `zone`.
