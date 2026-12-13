@@ -307,6 +307,8 @@ struct AdjustedInsertionLocation {
 /// The offset of an insertion location that appends to the children of its parent.
 pub const APPEND_CHILD_OFFSET: usize = usize::MAX;
 
+const MAX_NESTING_DEPTH: usize = 512;
+
 struct FragmentParsingContext {
     root: usize,
     root_insertion_target: usize,
@@ -3654,7 +3656,7 @@ impl TreeBuilder {
     ) {
         // 1. Let (targetParent, referenceChild) be the adjusted insertion location given overrideLocation.
         // NB: The implementation names overrideLocation insertion_location.
-        let insertion_location = self.adjusted_insertion_location(insertion_location);
+        let insertion_location = self.limit_nesting_depth(self.adjusted_insertion_location(insertion_location));
 
         // 2. If any of the following are true:
         //    - element's parent is non-null;
@@ -4000,7 +4002,7 @@ impl TreeBuilder {
         self.flush_character_insertions();
 
         // 3. Let (targetParent, referenceChild) be the adjusted insertion location given insertionLocation.
-        let insertion_location = self.adjusted_insertion_location(insertion_location);
+        let insertion_location = self.limit_nesting_depth(self.adjusted_insertion_location(insertion_location));
 
         // 4. Let comment be the result of creating a comment node given targetParent's node document and data.
         // NB: The host creates the comment in the parser document; insertion adopts it into targetParent's document.
@@ -4525,6 +4527,27 @@ impl TreeBuilder {
             adjusted_insertion_location.offset = APPEND_CHILD_OFFSET;
         }
         adjusted_insertion_location
+    }
+
+    fn limit_nesting_depth(&self, location: AdjustedInsertionLocation) -> AdjustedInsertionLocation {
+        // AD-HOC: Once the stack of open elements holds more than 512 elements, elements and comments are inserted into
+        //         the parent of targetParent instead, so that parsing does not nest elements any deeper. Only a parent
+        //         that has a parent of its own takes them, so nothing goes into a document, template contents or a
+        //         shadow root this way, and what goes into an element the sanitizer removed stays there.
+        if self.stack_of_open_elements.len() <= MAX_NESTING_DEPTH
+            || location.offset != APPEND_CHILD_OFFSET
+            || location.parent == self.root_insertion_target
+        {
+            return location;
+        }
+        let parent = self.parent_node(location.parent);
+        if parent == 0 || self.parent_node(parent) == 0 {
+            return location;
+        }
+        AdjustedInsertionLocation {
+            parent,
+            offset: APPEND_CHILD_OFFSET,
+        }
     }
 
     fn adjusted_insertion_location_for_text(&self) -> AdjustedInsertionLocation {
