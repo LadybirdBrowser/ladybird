@@ -1,0 +1,9 @@
+before zoom: right
+under pointer: left, hovered: left
+clicked: left
+under pointer: right, hovered: right
+clicked: right
+iframe before zoom: right
+iframe after zoom and layout: left
+iframe mousemove: small move
+iframe pointermove: small move

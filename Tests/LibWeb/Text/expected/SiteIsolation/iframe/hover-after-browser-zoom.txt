@@ -1,0 +1,6 @@
+WebContent#0
+  iframe#0: remote WebContent#1
+zoom 1: right, mousemoves: 1
+zoom 2: left, mousemoves: 1
+zoom 3: none, mousemoves: 1
+zoom 1: right, mousemoves: 1

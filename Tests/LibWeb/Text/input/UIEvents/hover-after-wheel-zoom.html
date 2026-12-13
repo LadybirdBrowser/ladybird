@@ -1,0 +1,69 @@
+<!doctype html>
+<script src="../include.js"></script>
+<style>
+    body { margin: 0; }
+    a { display: inline-block; width: 285px; height: 200px; }
+    iframe { position: absolute; top: 200px; left: 150px; border: 0; }
+</style>
+<a href="#left" id="left">left</a><a href="#right" id="right">right</a>
+<iframe></iframe>
+<script>
+    promiseTest(async () => {
+        const frame = document.querySelector("iframe");
+        const doc = frame.contentDocument;
+        doc.body.style.margin = "0";
+        doc.body.innerHTML = `
+            <style>a { display: inline-block; width: 135px; height: 100px; }</style>
+            <a id="left">left</a><a id="right">right</a>`;
+
+        const ratio = devicePixelRatio;
+        const x = () => 300 * ratio / devicePixelRatio;
+        const y = () => 100 * ratio / devicePixelRatio;
+
+        async function zoom(delta, clientY = y()) {
+            await internals.wheelThroughUIProcess(x(), clientY, 0, delta, false, "none", {}, internals.MOD_PLATFORM_CTRL);
+            await waitForCondition(() => (delta < 0 ? devicePixelRatio > ratio : devicePixelRatio === ratio));
+        }
+
+        let clicked;
+        document.addEventListener("click", event => {
+            clicked = event.target;
+            event.preventDefault();
+        });
+        await internals.mouseEventThroughUIProcess("mousemove", x(), y());
+        println(`before zoom: ${document.querySelector("a:hover")?.id}`);
+        for (const delta of [-120, 120]) {
+            await zoom(delta);
+            const target = document.elementFromPoint(x(), y());
+            await waitForCondition(() => target.matches(":hover"), 100);
+            println(`under pointer: ${target.id}, hovered: ${document.querySelector("a:hover")?.id}`);
+            clicked = null;
+            await internals.clickThroughUIProcess(x(), y());
+            println(`clicked: ${clicked?.id}`);
+        }
+
+        const pen = { pointer: { pointerType: "pen", pointerId: 20 } };
+        await internals.mouseEventThroughUIProcess("mousemove", 300, 280, pen);
+        await internals.mouseEventThroughUIProcess("mousemove", 300, 280);
+        await waitForCondition(() => doc.getElementById("right").matches(":hover"), 100);
+        println(`iframe before zoom: ${doc.querySelector("a:hover")?.id}`);
+        await zoom(-120, 280);
+        await waitForCondition(() => doc.getElementById("left").matches(":hover"), 100);
+        doc.body.style.paddingTop = "1px";
+        await animationFrame();
+        await animationFrame();
+        println(`iframe after zoom and layout: ${doc.querySelector("a:hover")?.id}`);
+
+        function checkMovement({ type, movementX, movementY }) {
+            const smallMove = Math.abs(movementX - 4) < 1 && Math.abs(movementY + 4) < 1;
+            println(`iframe ${type}: ${smallMove ? "small move" : `${movementX}, ${movementY}`}`);
+        }
+        const nextX = x() + 4;
+        const nextY = 280 * ratio / devicePixelRatio - 4;
+        doc.addEventListener("mousemove", checkMovement, { once: true });
+        await internals.mouseEventThroughUIProcess("mousemove", nextX, nextY);
+        doc.addEventListener("pointermove", checkMovement, { once: true });
+        await internals.mouseEventThroughUIProcess("mousemove", nextX, nextY, pen);
+        internals.setBrowserZoom(1);
+    });
+</script>

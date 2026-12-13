@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../../include.js"></script>
+<style>
+    iframe {
+        position: absolute;
+        left: 100px;
+        transform: translateX(50px);
+        top: 0;
+        width: 300px;
+        height: 100px;
+        border: 0;
+    }
+</style>
+<script>
+    promiseTest(async () => {
+        const url = new URL(
+            await httpTestServer().createEcho("GET", "/hover-after-browser-zoom", {
+                status: 200,
+                headers: { "Content-Type": "text/html" },
+                body: `<!DOCTYPE html>
+                    <style>body { margin: 0; } a { display: inline-block; width: 100px; height: 90px; }</style>
+                    <a id="left">left</a><a id="middle">middle</a><a id="right">right</a>
+                    <script>
+                        const hovered = () => document.querySelector("a:hover")?.id ?? "none";
+                        let moves = 0;
+                        addEventListener("mousemove", () => ++moves);
+                        addEventListener("message", async event => {
+                            for (let i = 0; i < 100 && hovered() !== event.data; ++i)
+                                await new Promise(resolve => setTimeout(resolve, 25));
+                            document.body.style.paddingTop = document.body.style.paddingTop ? "" : "1px";
+                            requestAnimationFrame(() => requestAnimationFrame(() => parent.postMessage({ hovered: hovered(), moves }, "*")));
+                        });
+                        parent.postMessage("ready", "*");
+                    <\/script>`,
+            })
+        );
+        url.hostname = uniqueLocalhostHostname("hover-after-browser-zoom");
+
+        const nextMessage = () =>
+            new Promise(resolve => addEventListener("message", event => resolve(event.data), { once: true }));
+        const ready = nextMessage();
+        const iframe = document.createElement("iframe");
+        iframe.src = url;
+        document.body.appendChild(iframe);
+        await ready;
+        println(internals.dumpSiteIsolationProcessTree().trimEnd());
+
+        await internals.mouseEventThroughUIProcess("mousemove", 400, 60);
+        for (const [zoom, expected] of [
+            [1, "right"],
+            [2, "left"],
+            [3, "none"],
+            [1, "right"],
+        ]) {
+            internals.setBrowserZoom(zoom);
+            const reply = nextMessage();
+            iframe.contentWindow.postMessage(expected, "*");
+            const { hovered, moves } = await reply;
+            println(`zoom ${zoom}: ${hovered}, mousemoves: ${moves}`);
+        }
+    });
+</script>
