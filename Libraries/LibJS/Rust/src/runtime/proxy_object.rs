@@ -85,7 +85,8 @@ fn get_trap(
     trap_name: &PropertyKey,
     site: Site,
 ) -> ThrowCompletionOr<Option<Gc<FunctionObject>>> {
-    Value::from_object(handler).get_method_with_cache(vm, trap_name, vm.static_property_lookup_cache(site))
+    let trap = handler.get_with_cache(vm, trap_name, vm.static_property_lookup_cache(site))?;
+    Value::finish_get_method(vm, trap)
 }
 
 /// Whether a trap may report that `target` has no own property `property_key`: the invariants of [[GetOwnProperty]],
