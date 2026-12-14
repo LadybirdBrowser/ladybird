@@ -143,6 +143,11 @@ void RemoteDownloads::show_in_folder(u64 id)
     open_path(download->destination.dirname(), "Unable to show downloaded file: path cannot be represented by this frontend"sv);
 }
 
+void RemoteDownloads::remove_inactive_download(u64 id)
+{
+    HubConnection::the().async_remove_inactive_download(id);
+}
+
 void RemoteDownloads::prune_inactive_downloads(WebView::IsPrivate is_private)
 {
     HubConnection::the().async_prune_inactive_downloads(is_private);
