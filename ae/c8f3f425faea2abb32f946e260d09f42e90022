@@ -1,0 +1,19 @@
+For object-fit:fill, Ladybird keeps the aspect ratio of the SVG
+image’s content box when it fits the viewBox to its viewport. With
+a 1.02 scale on an 800px by 20px image and its transpose, the first
+green square stayed in place in Chrome 159.0.8154.58, Firefox 151.0
+and WebKit 26.5, as it does in Ladybird.
+
+With fractional CSS sizes, only Chrome kept all ten sprite frames
+aligned. Blink’s SVGImage::PaintRecordForCurrentFrame() sets the
+layout root’s container size separately from the rounded frame
+size. Gecko’s VectorImage::Draw() passes on a viewport size, and
+WebKit’s SVGImage::drawImage() adjusts the source rect for container
+rounding. Ladybird follows CSS Images and the WPT here, so rounding
+the raster doesn’t change the aspect ratio of the SVG viewport.
+
+Ladybird maps the fractional SVG viewport to the rounded recording
+size after layout. Chrome 159.0.8154.58 and WebKit 26.5 also filled
+the last row of a 100px by 20.5px image and the last column of a
+20.5px by 100px image. Firefox 151.0 filled the last row but left
+the last column partly covered with the default aspect ratio.
