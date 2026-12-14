@@ -6,7 +6,7 @@
     // injects nothing, a navigation that no listener sees, a frame that a listener removes as the frame commits, or
     // whose document the parent opens then, and an extension that unloads as its listener runs, let the page load. A
     // listener whose regular expression matches injects too, and one whose regular expression does not match keeps
-    // no page waiting.
+    // no page waiting. An about:srcdoc frame waits for a listener that injects through the page that holds it.
     promiseTest(async () => {
         // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
         //     only on the navigations that name its ID, and uses paths of its own.
@@ -75,6 +75,14 @@
         println(`regular expression: "${await inPopup("regexp", await regExpPage("regexp-match", "regexp"))}"`);
         const regExpMiss = await regExpPage("regexp-miss", "regexp miss");
         println(`regular expression does not match: "${await inPopup("regexp miss", regExpMiss)}"`);
+
+        const srcdocParent = await page(
+            "srcdoc",
+            `<!DOCTYPE html><iframe srcdoc="<script>
+                parent.opener.postMessage({ copy: '${copy}', step: 'srcdoc', value: window.name }, '*');
+            <\/script>"></iframe>`
+        );
+        println(`srcdoc frame: "${await inPopup("srcdoc", srcdocParent)}"`);
 
         println(`nothing injected: "${await inPopup("nothing", await page("plain", firstScript("nothing")))}"`);
         const unseen = await page("inject-unseen", firstScript("unseen"), "page.unseen.localhost");
