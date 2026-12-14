@@ -203,7 +203,7 @@ extern "C" fn string_ends_with(_vm: &Vm, string_value: u64, search_string: u64, 
 /// `string.slice(start, end)`.
 #[jit_abi]
 extern "C" fn string_slice(vm: &Vm, string_value: u64, start: i32, end: i32) -> u64 {
-    StringPrototype::slice_string(vm, string(string_value).as_string(), f64::from(start), f64::from(end)).0
+    StringPrototype::slice_string(vm, string(string_value).as_string(), start, end).0
 }
 
 /// `string.substring(start, end)`.

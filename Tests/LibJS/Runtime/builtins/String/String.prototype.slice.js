@@ -16,6 +16,17 @@ test("basic functionality", () => {
     expect("hello friends".slice(-1000)).toBe("hello friends");
 });
 
+test("indices outside the signed 32-bit range", () => {
+    const string = "hello";
+    expect(string.slice(-Infinity, Infinity)).toBe(string);
+    expect(string.slice(Infinity)).toBe("");
+    expect(string.slice(0, -Infinity)).toBe("");
+    expect(string.slice(-(2 ** 32), -1)).toBe("hell");
+    expect(string.slice(1, 2 ** 32)).toBe("ello");
+    expect(string.slice(2 ** 32, 2 ** 32 + 1)).toBe("");
+    expect(string.slice(-(2 ** 31), 2 ** 31 - 1)).toBe(string);
+});
+
 test("UTF-16", () => {
     var s = "😀";
     expect(s).toHaveLength(2);

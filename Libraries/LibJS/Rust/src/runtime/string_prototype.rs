@@ -1431,46 +1431,36 @@ impl StringPrototype {
         let string = primitive_string_from(vm)?;
 
         // 4. Let intStart be ? ToIntegerOrInfinity(start).
-        let int_start = start.to_integer_or_infinity(vm)?;
+        // NB: Converting to i32 saturates at either end, including for infinities. No string
+        //     can be long enough to distinguish indices beyond that range.
+        let int_start = start.to_integer_or_infinity(vm)? as i32;
 
         // 8. If end is undefined, let intEnd be len; else let intEnd be ? ToIntegerOrInfinity(end).
-        // NB: An intEnd of +∞ ends at len too.
         let int_end = if end.is_undefined() {
-            f64::INFINITY
+            i32::MAX
         } else {
-            end.to_integer_or_infinity(vm)?
+            end.to_integer_or_infinity(vm)? as i32
         };
 
         Ok(Self::slice_string(vm, string, int_start, int_end))
     }
 
-    /// `S.slice(intStart, intEnd)` of the string `S` and integral `intStart` and `intEnd` (∞ for none), which runs no
-    /// code.
-    pub fn slice_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: f64, int_end: f64) -> Value {
+    /// `S.slice(intStart, intEnd)` of the string `S` and integral indices, which runs no code.
+    pub fn slice_string(vm: &Vm, string: Gc<PrimitiveString>, int_start: i32, int_end: i32) -> Value {
         // 3. Let len be the length of S.
-        let string_length = string.length_in_utf16_code_units() as f64;
+        const { assert!(crate::utf16::MAX_STRING_LENGTH <= i32::MAX as usize) };
+        let string_length = string.length_in_utf16_code_units() as i32;
 
-        // 5. If intStart = -∞, let from be 0.
-        // 6. Else if intStart < 0, let from be max(len + intStart, 0).
-        // 7. Else, let from be min(intStart, len).
-        let from = if int_start == f64::NEG_INFINITY {
-            0.0
-        } else if int_start < 0.0 {
-            (string_length + int_start).max(0.0)
-        } else {
-            int_start.min(string_length)
+        // 5-7, 9-11. Count negative indices from the end of the string and clamp to [0, len].
+        let relative_index = |index: i32| {
+            if index < 0 {
+                (string_length + index).max(0)
+            } else {
+                index.min(string_length)
+            }
         };
-
-        // 9. If intEnd = -∞, let to be 0.
-        // 10. Else if intEnd < 0, let to be max(len + intEnd, 0).
-        // 11. Else, let to be min(intEnd, len).
-        let to = if int_end == f64::NEG_INFINITY {
-            0.0
-        } else if int_end < 0.0 {
-            (string_length + int_end).max(0.0)
-        } else {
-            int_end.min(string_length)
-        };
+        let from = relative_index(int_start);
+        let to = relative_index(int_end);
 
         // 12. If from ≥ to, return the empty String.
         if from >= to {
