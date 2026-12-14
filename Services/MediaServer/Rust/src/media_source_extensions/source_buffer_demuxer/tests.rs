@@ -111,6 +111,28 @@ fn seek_provides_the_active_codec_configuration() {
     );
 }
 
+#[test]
+fn the_first_frame_after_a_seek_keeps_its_alpha_discard_and_scene_luminance() {
+    let track = track_of_type(TrackType::Video, 1);
+    let configuration = [1u8];
+    let demuxer = SourceBufferDemuxer::new(std::slice::from_ref(&track));
+
+    let mut frame = coded_frame_at(0, Some(&configuration), CodecID::VP9);
+    frame.set_alpha_data(Box::new([9, 9]));
+    frame.set_leading_discard(Duration::from_milliseconds(5));
+    frame.set_trailing_discard(Duration::from_milliseconds(2));
+    frame.set_maximum_scene_luminance(Some(400.0));
+    demuxer.add_coded_frame(&track, frame);
+
+    seek_to_start(&demuxer, &track);
+    let after_seek = demuxer.get_next_sample_for_track(&track).unwrap();
+    assert_eq!(after_seek.new_codec_configuration(), Some(&configuration[..]));
+    assert_eq!(after_seek.alpha_data(), Some(&[9u8, 9][..]));
+    assert_eq!(after_seek.leading_discard(), Duration::from_milliseconds(5));
+    assert_eq!(after_seek.trailing_discard(), Duration::from_milliseconds(2));
+    assert_eq!(after_seek.maximum_scene_luminance(), Some(400.0));
+}
+
 // Frames one second apart coalesce into a run, so a three second gap starts a new one that is still close
 // enough for playback to continue across.
 #[test]

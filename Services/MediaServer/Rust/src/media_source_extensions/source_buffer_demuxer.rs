@@ -1356,15 +1356,10 @@ impl SourceBufferDemuxer {
                 if configuration_is_new {
                     new_codec_configuration = data.last_delivered_codec_configuration.clone();
                 }
-                let frame = CodedFrame::new(
-                    stored_frame.codec_id(),
-                    stored_frame.presentation_timestamp(),
-                    stored_frame.decode_timestamp(),
-                    stored_frame.duration(),
-                    stored_frame.flags(),
-                    Box::from(stored_frame.data()),
-                    new_codec_configuration,
-                );
+                let mut frame = stored_frame.with_data(Box::from(stored_frame.data()), new_codec_configuration);
+                if let Some(alpha_data) = stored_frame.alpha_data() {
+                    frame.set_alpha_data(Box::from(alpha_data));
+                }
                 data.cursor.presentation_timestamp = Some(frame.presentation_timestamp());
                 Self::note_delivered_frame(data, &frame);
                 data.cursor.frame = data.cursor.frame.wrapping_add(1);
