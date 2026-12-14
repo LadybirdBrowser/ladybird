@@ -172,7 +172,7 @@ impl VideoDecoder for EchoingVideoDecoder {
             8,
             Subsampling::yuv420(),
             color_metadata,
-            buffer.storage,
+            buffer.into_storage(),
             None,
         ));
         self.frames.pop_front();

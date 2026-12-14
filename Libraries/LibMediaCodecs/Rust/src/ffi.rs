@@ -232,12 +232,20 @@ fn storage_freed_callback_to_ffi(callback: Option<StorageFreedCallback>) -> FfiS
 // A slot of a VideoFramePool. Another process may still have the slot's memory mapped from an earlier frame, so the
 // bytes are only reached through a pointer and by copying.
 pub struct AcquiredSlot {
-    pub storage: Arc<VideoFrameStorage>,
+    storage: Arc<VideoFrameStorage>,
     bytes: *mut u8,
     size: usize,
 }
 
 impl AcquiredSlot {
+    pub fn storage(&self) -> &Arc<VideoFrameStorage> {
+        &self.storage
+    }
+
+    pub fn into_storage(self) -> Arc<VideoFrameStorage> {
+        self.storage
+    }
+
     pub fn as_mut_ptr(&mut self) -> *mut u8 {
         self.bytes
     }

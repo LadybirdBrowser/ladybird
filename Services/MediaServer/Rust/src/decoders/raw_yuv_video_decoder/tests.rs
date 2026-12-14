@@ -168,7 +168,7 @@ fn slots_past_the_byte_budget_are_refused_once_the_minimum_are_held() {
     let frame_pool = VideoFramePool::create_with_byte_budget(1024).unwrap();
     let mut held_slots = Vec::new();
     for _ in 0..VideoFramePool::MIN_SLOT_COUNT {
-        held_slots.push(frame_pool.try_acquire(1024).unwrap().storage);
+        held_slots.push(frame_pool.try_acquire(1024).unwrap().into_storage());
     }
     assert!(frame_pool.try_acquire(1024).is_none());
     held_slots.pop();

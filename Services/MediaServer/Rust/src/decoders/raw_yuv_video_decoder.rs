@@ -186,7 +186,7 @@ impl VideoDecoder for RawYUVVideoDecoder {
             pending.format.bit_depth,
             pending.format.subsampling,
             color_metadata,
-            acquired_slot.storage,
+            acquired_slot.into_storage(),
             None,
         ));
         self.pending_frames.pop_front();
