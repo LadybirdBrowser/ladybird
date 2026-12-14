@@ -20,6 +20,7 @@
 #include <LibWebView/URL.h>
 #include <LibWebView/Utilities.h>
 #include <LibWebView/WebContentClient.h>
+#include <LibWebView/WebUI.h>
 #include <UI/Qt/Application.h>
 #include <UI/Qt/BookmarkPopover.h>
 #include <UI/Qt/Bookmarks.h>
@@ -437,7 +438,12 @@ void Tab::initialize(Optional<u64> hub_view_id)
         return qformatted("{}:// says", qstring_from_ak_string(view().url().scheme()));
     };
 
+    // NB: The browser's own about: pages ask with dialogs before what they do, so their dialogs are never blocked. A
+    //     page of a site may be about:blank or about:srcdoc, which are no such page.
     auto offer_to_block_further_dialogs = [this] {
+        auto const& url = view().url();
+        if (url.scheme() == "about"sv && WebView::WebUI::page_for_host(url.serialize_path()).has_value())
+            return JavaScriptDialog::OfferToBlockFurtherDialogs::No;
         return m_javascript_dialogs_shown_by_document++ > 0 ? JavaScriptDialog::OfferToBlockFurtherDialogs::Yes : JavaScriptDialog::OfferToBlockFurtherDialogs::No;
     };
 
