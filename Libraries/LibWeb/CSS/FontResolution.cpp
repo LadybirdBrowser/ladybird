@@ -656,6 +656,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
 
     auto font_list = Gfx::FontCascadeListBuilder::create();
 
+    using FamilyKind = Gfx::FontCascadeListBuilder::FamilyKind;
     for (auto const& family : font_families) {
         auto other_font_list = with_font_size_adjust([&] {
             if (family.has<GenericFontFamily>())
@@ -664,7 +665,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
         });
 
         if (other_font_list)
-            font_list->extend(move(*other_font_list));
+            font_list->extend(move(*other_font_list), family.has<GenericFontFamily>() ? FamilyKind::Generic : FamilyKind::Named);
     }
 
     // NB: @font-feature-values can't apply to the default font since it's not loaded from CSS
@@ -681,7 +682,7 @@ NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_cascade(FontFaceSnapshot 
     if (font_list->is_empty()) {
         // NB: When no family in the list matches, use the same generic family as the initial value of font-family.
         if (auto fallback_font_list = with_font_size_adjust([&] { return find_generic_font(GenericFontFamily::Serif); }))
-            font_list->extend(move(*fallback_font_list));
+            font_list->extend(move(*fallback_font_list), FamilyKind::Generic);
     }
     if (font_list->is_empty()) {
         // This is needed to make sure we check default font before reaching to emojis.

@@ -91,6 +91,40 @@ TEST_CASE(monochrome_emoji_font_is_not_emoji_font)
     EXPECT(!font_is_emoji(TEST_INPUT("fonts/mono-emoji.ttf"sv)));
 }
 
+TEST_CASE(generic_family_defers_to_color_emoji_for_default_emoji_presentation)
+{
+    auto load = [](StringView path) {
+        return MUST(Gfx::Typeface::try_load_from_mapped_file(MUST(Core::MappedFile::map(path)), 0))->font(12);
+    };
+    auto text = load(TEST_INPUT("fonts/mono-emoji.ttf"sv));
+    auto color = load(TEST_INPUT("fonts/colrv1-noname.ttf"sv));
+    using FamilyKind = Gfx::FontCascadeListBuilder::FamilyKind;
+    auto make_cascade = [&](FamilyKind kind, bool with_color) {
+        auto builder = Gfx::FontCascadeListBuilder::create();
+        auto family = Gfx::FontCascadeListBuilder::create();
+        family->add(text);
+        builder->extend(move(*family), kind);
+        if (with_color)
+            builder->add(color);
+        return builder->build();
+    };
+    auto generic = make_cascade(FamilyKind::Generic, true);
+    auto named = make_cascade(FamilyKind::Named, true);
+    auto outline_only = make_cascade(FamilyKind::Generic, false);
+    EXPECT(!generic->equals(*named));
+    constexpr u32 grin = 0x1f600;
+    auto normal = Gfx::emoji_presentation_for_code_point(grin, {});
+    auto emoji = Gfx::emoji_presentation_for_code_point(grin, 0xfe0f);
+    auto outline = Gfx::emoji_presentation_for_code_point(grin, 0xfe0e);
+    for (auto lookup : { Gfx::FontCascadeList::Lookup::Live, Gfx::FontCascadeList::Lookup::Frozen }) {
+        EXPECT_EQ(&generic->font_for_code_point(grin, normal, lookup), color.ptr());
+        EXPECT_EQ(&generic->font_for_code_point(grin, outline, lookup), text.ptr());
+        EXPECT_EQ(&named->font_for_code_point(grin, normal, lookup), text.ptr());
+        EXPECT_EQ(&named->font_for_code_point(grin, emoji, lookup), color.ptr());
+        EXPECT_EQ(&outline_only->font_for_code_point(grin, normal, lookup), text.ptr());
+    }
+}
+
 // A regular text font is not an emoji font.
 TEST_CASE(text_font_is_not_emoji_font)
 {
