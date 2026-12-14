@@ -775,6 +775,8 @@ private:
     bool m_content_blocker_list_update_had_success { false };
 
     OwnPtr<ExtensionRegistry> m_extension_registry;
+    // Uninstall URLs of extensions that stopped for a removal that is not done yet, by extension ID.
+    HashMap<String, String> m_uninstall_urls_of_removed_extensions;
     // Whether the extensions that load now do so as the browser starts.
     bool m_loads_extensions_at_start { false };
     bool m_network_prediction_enabled { true };

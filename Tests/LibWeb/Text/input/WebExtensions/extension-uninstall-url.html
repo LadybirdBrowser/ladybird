@@ -34,6 +34,8 @@
         await set("toJSON");
         // NB: Each of these characters takes six bytes of JSON.
         await set(`https://example.com/#${"\u0001".repeat(1002)}`);
+        // NB: A lone surrogate becomes U+FFFD, as URL parsing does.
+        await set("https://example.com/\uD800");
         await set("");
         await set(null);
         await internals.unloadExtension(id);
