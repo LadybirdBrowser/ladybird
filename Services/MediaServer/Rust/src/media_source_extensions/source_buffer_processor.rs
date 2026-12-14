@@ -1320,3 +1320,6 @@ impl SourceBufferProcessor {
         demuxer.track_buffered_ranges()
     }
 }
+
+#[cfg(test)]
+mod tests;

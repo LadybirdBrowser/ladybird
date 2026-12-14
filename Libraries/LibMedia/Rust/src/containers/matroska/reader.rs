@@ -1948,7 +1948,7 @@ fn parse_codec_private_data(codec_id: CodecID, codec_private_data: &[u8]) -> Opt
     }
 }
 
-fn block_timestamp_to_duration(
+pub fn block_timestamp_to_duration(
     cluster_timestamp: Duration,
     segment_timestamp_scale: u64,
     context: &TrackBlockContext,
