@@ -79,6 +79,7 @@ fn parse_command_line() -> Result<CommandLine, String> {
     let mut has_jscvt = false;
     let mut has_lzcnt = false;
     let mut has_bmi1 = false;
+    let mut has_lse = false;
     let mut enable_assertions = false;
     let mut optimization_report_path = None;
     let mut dump_changed_ir = false;
@@ -90,6 +91,7 @@ fn parse_command_line() -> Result<CommandLine, String> {
             "--has-jscvt" => has_jscvt = true,
             "--has-lzcnt" => has_lzcnt = true,
             "--has-bmi1" => has_bmi1 = true,
+            "--has-lse" => has_lse = true,
             "--enable-assertions" => enable_assertions = true,
             "--dump-changed-ir" => dump_changed_ir = true,
             "--profiling" => profiling = true,
@@ -138,6 +140,7 @@ fn parse_command_line() -> Result<CommandLine, String> {
             has_jscvt,
             has_lzcnt,
             has_bmi1,
+            has_lse,
             enable_assertions,
             profiling,
             profile,

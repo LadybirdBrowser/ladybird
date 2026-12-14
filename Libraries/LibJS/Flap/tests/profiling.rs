@@ -29,6 +29,7 @@ fn compile(architecture: Architecture, profiling: bool) -> String {
         has_jscvt: false,
         has_lzcnt: false,
         has_bmi1: false,
+        has_lse: false,
         enable_assertions: true,
         profiling,
         profile: flapc::Profile::JavaScript,

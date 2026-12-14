@@ -9,19 +9,21 @@
 //! The vector operations are specified by the x86-64 instructions they map to (see `VectorOperation`), so their
 //! expansions here reproduce those instructions' results exactly, including how they treat NaNs, out-of-range
 //! conversions, and shift counts. v16 to v19 are scratch vector registers that no handler allocates; x9 and x10 are
-//! the usual scratch registers.
+//! the usual scratch registers. The atomics of targets without LSE also use x16 and x17, which nothing allocates
+//! either.
 
 use super::{Opcode, Slot};
 use crate::intrinsic::{
-    AtomicOperation, AtomicOperationKind, NumericOperation, OrderedFloatComparison, VectorOperation,
+    AtomicOperation, AtomicOperationKind, IntegerWidth, NumericOperation, OrderedFloatComparison, VectorOperation,
 };
 use crate::low_ir::Label;
+use crate::target::description::ZeroCondition;
 use crate::target::finalize_support::{AllocatedOperands, Emit, machine_address};
 use crate::target::ir::{AllocatedOperand, MachineCondition, MachineInstruction, MachineOpcode, MachineOperand};
 use crate::target::machine_verify::emit_machine_instructions as emit;
 use crate::target::registers::{
     PhysicalRegister,
-    aarch64::{D16, D17, D18, D19, X9, X10},
+    aarch64::{D16, D17, D18, D19, X9, X10, X16, X17},
 };
 use crate::{CompileError, ObjectFormat};
 
@@ -378,7 +380,6 @@ pub(crate) fn finalize_atomic(
     operation: AtomicOperation,
     operands: &[AllocatedOperand],
 ) -> Result<(), CompileError> {
-    use crate::intrinsic::IntegerWidth;
     let width = operation.width();
     let (suffix, gpr): (&'static str, fn(PhysicalRegister) -> Part) = match width {
         IntegerWidth::U8 => ("b", w),
@@ -422,6 +423,10 @@ pub(crate) fn finalize_atomic(
         X9
     };
     let memory = Part::Register("[x", "]", base);
+    if !emit.has_lse && operation.kind() != AtomicOperationKind::Load {
+        exclusive_loop(emit, operation, operands, base);
+        return Ok(());
+    }
     // The acquire-release forms make every atomic access sequentially consistent with the others.
     match operation.kind() {
         AtomicOperationKind::Load => {
@@ -456,6 +461,57 @@ pub(crate) fn finalize_atomic(
         AtomicOperationKind::Fence => unreachable!(),
     }
     Ok(())
+}
+
+/// A read-modify-write or compare-exchange of the memory at `base` for targets without LSE: a loop of an exclusive
+/// load and an exclusive store, which only stores if nothing else stored there in between. The old value goes to x10
+/// and the new one to x16, and x17 has the store's status.
+///
+/// The acquire load and release store make the operation sequentially consistent with the other atomic accesses, as
+/// the acquire-release LSE instructions do. A compare-exchange that fails only loads, as `casal` does.
+fn exclusive_loop(
+    emit: &mut Emit<'_>,
+    operation: AtomicOperation,
+    operands: &[AllocatedOperand],
+    base: PhysicalRegister,
+) {
+    let width = operation.width();
+    let (load, store, gpr): (&'static str, &'static str, fn(PhysicalRegister) -> Part) = match width {
+        IntegerWidth::U8 => ("ldaxrb", "stlxrb", w),
+        IntegerWidth::U16 => ("ldaxrh", "stlxrh", w),
+        IntegerWidth::U32 => ("ldaxr", "stlxr", w),
+        IntegerWidth::U64 => ("ldaxr", "stlxr", x),
+    };
+    let destination = operands.physical_register(0);
+    let memory = Part::Register("[x", "]", base);
+    let retry = emit.unique_label("atomic_retry");
+    let done = emit.unique_label("atomic_done");
+    emit!(emit.output, Aarch64; Opcode::Label => [label retry.clone()];);
+    instruction(emit, load, &[gpr(X10), memory]);
+    let stored = match operation.kind() {
+        AtomicOperationKind::CompareExchange => {
+            // NB: Only the low bytes of the expected value are compared, as `casalb` and `casalh` do.
+            match width {
+                IntegerWidth::U8 => instruction(emit, "cmp", &[w(X10), w(destination), Part::Literal("uxtb")]),
+                IntegerWidth::U16 => instruction(emit, "cmp", &[w(X10), w(destination), Part::Literal("uxth")]),
+                _ => instruction(emit, "cmp", &[gpr(X10), gpr(destination)]),
+            }
+            emit!(emit.output, Aarch64; Opcode::BranchCondition(MachineCondition::NotEqual) => [label done.clone()];);
+            operands.physical_register(2)
+        }
+        AtomicOperationKind::Exchange => destination,
+        AtomicOperationKind::FetchAdd => {
+            instruction(emit, "add", &[gpr(X16), gpr(X10), gpr(destination)]);
+            X16
+        }
+        AtomicOperationKind::Load | AtomicOperationKind::Fence => unreachable!(),
+    };
+    instruction(emit, store, &[w(X17), gpr(stored), memory]);
+    emit!(emit.output, Aarch64;
+        Opcode::CompareAndBranchZero { width: IntegerWidth::U32, condition: ZeroCondition::NonZero } => [register X17, label retry];
+        Opcode::Label => [label done];
+    );
+    instruction(emit, "mov", &[x(destination), x(X10)]);
 }
 
 pub(crate) fn finalize_vector(

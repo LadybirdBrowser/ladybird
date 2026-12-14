@@ -15,6 +15,7 @@ fn compiler(architecture: Architecture) -> Compiler {
         has_jscvt: false,
         has_lzcnt: true,
         has_bmi1: true,
+        has_lse: true,
         enable_assertions: true,
         profiling: false,
         profile: Profile::WebAssembly,
@@ -155,11 +156,16 @@ fn compile_for(target: Target, source: &str) -> Result<String, String> {
 }
 
 fn compile_for_with_constants(target: Target, source: &str, constants: &str) -> Result<String, String> {
+    compile_with_options(target, true, source, constants)
+}
+
+fn compile_with_options(target: Target, has_lse: bool, source: &str, constants: &str) -> Result<String, String> {
     Compiler::new(CompileOptions {
         target,
         has_jscvt: false,
         has_lzcnt: false,
         has_bmi1: false,
+        has_lse,
         enable_assertions: true,
         profiling: false,
         profile: Profile::WebAssembly,
@@ -486,6 +492,57 @@ handler Fallback() @fallback {
     ] {
         assert!(atomics.contains(expected), "missing {expected}: {atomics}");
     }
+    assert!(assembly.contains(".arch_extension lse"), "{assembly}");
+}
+
+#[test]
+fn compiles_atomic_operations_to_exclusive_loops_on_aarch64_without_lse() {
+    let target = Target {
+        architecture: Architecture::Aarch64,
+        object_format: ObjectFormat::Elf,
+    };
+    let assembly = compile_with_options(
+        target,
+        false,
+        r#"
+handler Atomics() @opcode(0x01) {
+    let slots: Sequence<u64> = alias(vsp);
+    let address = slots[0];
+    let value = slots[1];
+    let old = atomic_cmpxchg8([address, 4], value, 7);
+    let swapped = atomic_xchg16([address, 0], old);
+    let added = atomic_add64([address, 8], swapped);
+    let loaded = atomic_load16([address, 0]);
+    atomic_fence();
+    slots[2] = added + loaded;
+    dispatch_next;
+}
+
+handler Fallback() @fallback {
+    exit();
+}
+"#,
+        "",
+    )
+    .unwrap();
+    let atomics = handler(&assembly, "Atomics");
+    for expected in [
+        "ldaxrb w10, [x9]\n    cmp w10, w",
+        ", uxtb\n    b.ne ",
+        "stlxrb w17, w",
+        "ldaxrh w10, [x",
+        "stlxrh w17, w",
+        "ldaxr x10, [x9]\n    add x16, x10, x",
+        "stlxr w17, x16, [x9]\n    cbnz w17, ",
+        "ldarh w",
+        "dmb ish",
+    ] {
+        assert!(atomics.contains(expected), "missing {expected}: {atomics}");
+    }
+    for unexpected in ["casal", "swpal", "ldaddal"] {
+        assert!(!atomics.contains(unexpected), "{unexpected} needs LSE: {atomics}");
+    }
+    assert!(!assembly.contains(".arch_extension lse"), "{assembly}");
 }
 
 #[test]

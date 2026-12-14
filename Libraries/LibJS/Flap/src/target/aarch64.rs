@@ -846,8 +846,11 @@ pub(crate) fn generate(program: &Program, options: &CompileOptions) -> String {
     emit_file_header(&mut out, "//", false);
 
     if program.profile == crate::Profile::WebAssembly {
-        // The atomic operations use the large system extensions, which the runtime checks for.
-        w!(out, ".arch_extension lse");
+        // With LSE, the atomic operations use the large system extensions, which the runtime checks for. Without it,
+        // the assembler rejects any that would.
+        if options.has_lse {
+            w!(out, ".arch_extension lse");
+        }
         return emit_program(
             out,
             program,
@@ -1461,6 +1464,7 @@ mod tests {
             has_jscvt: false,
             has_lzcnt: false,
             has_bmi1: false,
+            has_lse: false,
             enable_assertions: false,
             profiling: false,
             profile: crate::Profile::JavaScript,
