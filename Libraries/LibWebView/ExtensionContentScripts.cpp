@@ -169,6 +169,8 @@ struct PendingInjection {
     Vector<Result> results;
     // The message of what the scripts threw first.
     Optional<String> first_error;
+    // The length of the JSON of the results that the Hub holds, in bytes.
+    size_t results_length { 0 };
     // Whether a document did the injection, rather than go away before it.
     bool was_done { false };
 };
@@ -329,6 +331,7 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
         .awaited_documents = {},
         .results = {},
         .first_error = {},
+        .results_length = 0,
         .was_done = false,
     };
     pending.results.ensure_capacity(targets.size());
@@ -344,6 +347,10 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
 
 // The longest message of a throw that the Hub takes from a document.
 static constexpr size_t max_error_message_length = 64 * KiB;
+
+// The most bytes of JSON of the results of one injection that the Hub holds, over all its documents, as each document
+// may send a result of up to that length.
+static constexpr size_t max_results_length = 64 * MiB;
 
 // NB: The process may be compromised, so the Hub takes the answer only of a document it awaits, from its page, once,
 //     and only a result that is valid JSON of a bounded length, or a message of a bounded length.
@@ -365,10 +372,17 @@ void did_inject(WebContentPage& page, Web::HTML::CrossProcessId document_id, u64
             injection.first_error = message;
         injection.results[index].error = move(message);
     } else if (injection.is_script && result.has_value()) {
-        if (!Extension::message_response_error(*result).has_value())
+        if (result->bytes().size() > max_results_length - injection.results_length) {
+            auto message = "The results are too long"_string;
+            if (!injection.first_error.has_value())
+                injection.first_error = message;
+            injection.results[index].error = move(message);
+        } else if (!Extension::message_response_error(*result).has_value()) {
+            injection.results_length += result->bytes().size();
             injection.results[index].json = move(result);
-        else
+        } else {
             injection.results[index].json = "null"_string;
+        }
     }
     if (!injection.awaited_documents.is_empty())
         return;
