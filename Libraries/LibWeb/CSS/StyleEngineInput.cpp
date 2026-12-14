@@ -867,8 +867,11 @@ bool can_record_element_state_change(DOM::Element& element)
 {
     // A state an element waiting in a display:none subtree takes matters where a `:has()` argument may reach the
     // element by a state, for style_engine_record_element_state_changed() to release the children waiting with it.
-    if (element.style_node_id() == no_style_node)
+    if (element.style_node_id() == no_style_node) {
+        if (!element.is_connected() || element.document().style_engine_notes_arrivals_without_waiting_children())
+            return false;
         return StyleEngineFFI::style_engine_waiting_element_state_change_matters(&element);
+    }
     return style_engine_for_published(element);
 }
 

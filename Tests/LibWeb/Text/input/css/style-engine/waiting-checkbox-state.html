@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    main { padding-left: 0; }
+    main:has(:checked) { padding-left: 1px; }
+    main:has(section:empty) { padding-left: 2px; }
+    section { display: none; }
+</style>
+<main><section></section></main>
+<script>
+    test(() => {
+        const container = document.querySelector("main");
+        const section = container.firstElementChild;
+        function check(label) {
+            println(`${label}: ${getComputedStyle(container).paddingLeft}`);
+        }
+
+        check("Empty");
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.checked = true;
+        section.append(checkbox);
+        check("Checked before insertion");
+
+        checkbox.checked = false;
+        check("Unchecked while hidden");
+
+        section.innerHTML = "<div><input type=checkbox></div>";
+        section.querySelector("input").checked = true;
+        check("Checked before style update");
+
+        section.replaceChildren();
+        check("Removed");
+    });
+</script>
