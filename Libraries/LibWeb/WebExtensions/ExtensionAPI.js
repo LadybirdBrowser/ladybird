@@ -415,15 +415,18 @@
                 // NB: The filter is serialized as it is read, so that the code of the extension that serializing it may
                 //     run, such as a toJSON() of a nested value, runs before the listener has an ID. A filter that
                 //     cannot be serialized fails as the arguments of other listeners do.
+                // NB: What serializing throws may be any value, null and undefined too, so its failure is kept apart.
                 let urlFilterJSON = null;
-                let serializationError = null;
+                let serializationFailed = false;
+                let serializationError;
                 try {
                     urlFilterJSON = serialize(urlFilter);
                 } catch (error) {
+                    serializationFailed = true;
                     serializationError = error;
                 }
                 return id => {
-                    if (serializationError !== null) throw serializationError;
+                    if (serializationFailed) throw serializationError;
                     call(MapPrototypeSet, webNavigationRegExps, id, regExps);
                     return `[${serialize(eventName)},${id},${urlFilterJSON}]`;
                 };
