@@ -294,6 +294,13 @@ static Optional<SystemFontMatch> match_installed_code_point(u32 code_point, u16 
         for (auto const& font : system_fonts(config)) {
             if (!FcCharSetHasChar(font.char_set, code_point))
                 continue;
+#ifdef AK_OS_LINUX
+            if (prefer_color_emoji) {
+                FcBool color = FcFalse;
+                if (FcPatternGetBool(font.pattern, FC_COLOR, 0, &color) != FcResultMatch || !color)
+                    continue;
+            }
+#endif
             FcPatternReference(font.pattern);
             FcFontSetAdd(candidates.get(), font.pattern);
         }
@@ -350,8 +357,11 @@ Optional<SystemFontMatch> match_code_point(u32 code_point, StringView, u16 weigh
 {
     auto match = match_installed_code_point(code_point, weight, width, slope, prefer_color_emoji);
 #ifdef AK_OS_LINUX
-    if (!match.has_value() && prefer_color_emoji)
-        return loadable_match(bundled_emoji_font(code_point));
+    if (!match.has_value() && prefer_color_emoji) {
+        if (auto bundled = loadable_match(bundled_emoji_font(code_point)); bundled.has_value())
+            return bundled;
+        return match_installed_code_point(code_point, weight, width, slope, false);
+    }
 #endif
     return match;
 }
