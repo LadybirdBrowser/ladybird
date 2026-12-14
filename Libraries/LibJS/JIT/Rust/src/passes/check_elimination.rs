@@ -434,13 +434,9 @@ fn facts_at_entry<'f>(
             }
         }
     }
-    // NB: Each predecessor brings the facts along its one edge here.
-    let knows_phi_inputs = !has_back_edge
-        && !phis.is_empty()
-        && incoming.len() == predecessors.len()
-        && predecessors
-            .iter()
-            .all(|predecessor| incoming.iter().filter(|(source, _)| source == predecessor).count() == 1);
+    // A block with phis is the only successor of each of its predecessors (see verify_edges()).
+    // With facts from every predecessor, we have one set per input, in the order of the inputs.
+    let knows_phi_inputs = !has_back_edge && !phis.is_empty() && incoming.len() == predecessors.len();
     if !knows_phi_inputs {
         return match incoming.len() {
             0 => None,
@@ -448,20 +444,15 @@ fn facts_at_entry<'f>(
             _ => Some(Facts::merge(zone, incoming.drain_all().map(|(_, facts)| facts))),
         };
     }
+    debug_assert!(incoming.iter().map(|(from, _)| from).eq(predecessors.iter()));
     let mut facts = Facts::merge(zone, incoming.iter_mut().map(|(_, facts)| facts.share()));
     for phi in phis {
         let inputs = graph
             .node(*phi)
             .inputs
             .iter()
-            .zip(predecessors)
-            .map(|(input, predecessor)| {
-                let (_, facts) = incoming
-                    .iter()
-                    .find(|(source, _)| source == predecessor)
-                    .expect("each predecessor brings facts");
-                (facts, decisions.value(graph, *input))
-            });
+            .zip(incoming.iter())
+            .map(|(input, (_, facts))| (facts, decisions.value(graph, *input)));
         facts.set_phi_kinds(graph, *phi, inputs);
     }
     incoming.clear();
