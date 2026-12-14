@@ -126,10 +126,6 @@
 #    include <LibWebView/HelperOutputRelay.h>
 #endif
 
-#ifdef USE_DIRECTX
-#    include <LibGfx/Direct3DContext.h>
-#endif
-
 #if !defined(AK_OS_WINDOWS)
 #    include <signal.h>
 #    include <sys/wait.h>
@@ -2878,12 +2874,7 @@ ErrorOr<void> Application::launch_compositor_process()
 
     update_compositor_high_dynamic_range_surfaces();
 
-    m_reported_compositor_gpu_presentation_unavailable = false;
-    Optional<u64> gpu_presentation_adapter_luid;
-#ifdef USE_DIRECTX
-    gpu_presentation_adapter_luid = Gfx::default_dxgi_adapter_luid();
-#endif
-    auto presentation_or_error = m_compositor_client->try_create_presentation_connection(!platform_reports_scroll_momentum(), platform_scrolls_elastically(), gpu_presentation_adapter_luid);
+    auto presentation_or_error = m_compositor_client->try_create_presentation_connection(!platform_reports_scroll_momentum(), platform_scrolls_elastically());
     if (presentation_or_error.is_error())
         return Error::from_string_literal("Compositor process disconnected while creating presentation connection");
     auto presentation = presentation_or_error.release_value();
@@ -2949,15 +2940,6 @@ void Application::send_motion_preference_to_compositor()
         return;
     auto reduces_motion = m_motion == Web::CSS::PreferredMotion::Reduce || (m_motion == Web::CSS::PreferredMotion::Auto && platform_prefers_reduced_motion());
     m_compositor_presentation_client->async_set_reduces_motion(reduces_motion);
-}
-
-void Application::notify_compositor_gpu_presentation_unavailable()
-{
-    if (m_reported_compositor_gpu_presentation_unavailable)
-        return;
-    m_reported_compositor_gpu_presentation_unavailable = true;
-    if (m_compositor_presentation_client)
-        m_compositor_presentation_client->async_set_client_gpu_presentation_capability(false, 0);
 }
 
 void Application::handle_compositor_process_death()

@@ -49,8 +49,6 @@ public:
     Core::IOSurfaceHandle const& iosurface_handle() const { return m_iosurface_handle; }
 #elif defined(USE_VULKAN_DMABUF_IMAGES)
     LinuxDmaBufHandle const* linux_dmabuf_handle() const { return m_linux_dmabuf_handle.has_value() ? &m_linux_dmabuf_handle.value() : nullptr; }
-#elif defined(USE_DIRECTX)
-    WindowsD3DHandle const* windows_d3d_handle() const { return m_windows_d3d_handle.has_value() ? &m_windows_d3d_handle.value() : nullptr; }
 #endif
 
 private:
@@ -62,10 +60,6 @@ private:
 #    ifdef USE_VULKAN_DMABUF_IMAGES
     SharedImageBuffer(RefPtr<Bitmap>, LinuxDmaBufHandle&&);
     Optional<LinuxDmaBufHandle> m_linux_dmabuf_handle;
-#    endif
-#    ifdef USE_DIRECTX
-    explicit SharedImageBuffer(WindowsD3DHandle&&);
-    Optional<WindowsD3DHandle> m_windows_d3d_handle;
 #    endif
 #endif
     RefPtr<Bitmap> m_bitmap;

@@ -67,13 +67,6 @@ SharedImageBuffer::SharedImageBuffer(RefPtr<Bitmap> bitmap, LinuxDmaBufHandle&& 
 {
 }
 #    endif
-
-#    ifdef USE_DIRECTX
-SharedImageBuffer::SharedImageBuffer(WindowsD3DHandle&& d3d_handle)
-    : m_windows_d3d_handle(move(d3d_handle))
-{
-}
-#    endif
 #endif
 
 SharedImageBuffer SharedImageBuffer::create(IntSize size)
@@ -129,16 +122,6 @@ ErrorOr<SharedImageBuffer> SharedImageBuffer::import_from_shared_image(SharedIma
             return SharedImageBuffer(move(bitmap), move(dmabuf));
 #    else
             (void)dmabuf;
-            VERIFY_NOT_REACHED();
-#    endif
-        },
-        [](WindowsD3DHandle& d3d_handle) -> SharedImageBuffer {
-#    ifdef USE_DIRECTX
-            // NOTE: D3D12 default-heap textures cannot be mapped for CPU access, so unlike the
-            //       other backing types this buffer has no bitmap view of the pixels.
-            return SharedImageBuffer(move(d3d_handle));
-#    else
-            (void)d3d_handle;
             VERIFY_NOT_REACHED();
 #    endif
         });

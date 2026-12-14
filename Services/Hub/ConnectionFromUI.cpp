@@ -944,11 +944,6 @@ void ConnectionFromUI::reset_private_browsing_session()
     Application::the().reset_private_browsing_session();
 }
 
-void ConnectionFromUI::notify_compositor_gpu_presentation_unavailable()
-{
-    Application::the().notify_compositor_gpu_presentation_unavailable();
-}
-
 void ConnectionFromUI::ui_info_changed(Hub::UIInfo info)
 {
     Application::the().set_ui_info(move(info));

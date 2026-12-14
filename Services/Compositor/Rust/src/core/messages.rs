@@ -33,7 +33,7 @@ use libcompositing_rust::ipc_types::compositor_control_server::messages::{
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
     HandleAndDispatchKeyEvent, HandleAndDispatchMouseEvent, HandleAndDispatchPinchEvent, PresentedBitmapReadyToPaint,
-    SetClientGpuPresentationCapability, SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
+    SetReducesMotion, SetScrollbarTrackPressJumps, SetScrollbarsAlwaysShown,
 };
 use libcompositing_rust::ipc_types::compositor_web_content_server::messages::{
     ApplyScrollRequests, BeginInputTraceForTesting, BeginInputTraceForTestingResponse,
@@ -1111,19 +1111,6 @@ impl compositor_presentation_server::Stub for MessagesFromPresentation<'_> {
             self.core
                 .presented_store_released(message.context_id, message.bitmap_id, self.now);
         }
-        Ok(())
-    }
-
-    fn set_client_gpu_presentation_capability(
-        &mut self,
-        message: SetClientGpuPresentationCapability,
-    ) -> Result<(), Misbehavior> {
-        self.core.set_presentation_gpu_capability(
-            self.presentation_id,
-            message.supported,
-            message.adapter_luid,
-            self.now,
-        );
         Ok(())
     }
 

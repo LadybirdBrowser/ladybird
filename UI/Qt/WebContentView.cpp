@@ -1385,7 +1385,6 @@ void WebContentView::schedule_repaint()
         update();
 #else
 #    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    m_frame_read_from_gpu = {};
     if (m_page_host)
         m_page_host->overlays_of_view_may_have_changed(*this);
 #    endif
@@ -1497,7 +1496,7 @@ void WebContentView::paintEvent(QPaintEvent*)
 }
 #endif
 
-#if !defined(LADYBIRD_QT_USE_VULKAN_WINDOW) && !defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW)
+#ifndef LADYBIRD_QT_USE_VULKAN_WINDOW
 RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_of(Paintable const& paintable) const
 {
     if (!paintable.shared_image_buffer)
@@ -1507,6 +1506,11 @@ RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_of(Paintable const& paintab
 
 RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_to_paint(Paintable const& paintable) const
 {
+#    ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
+    // The page's window covers the view while it shows the page, so there is nothing of the frame for Qt to paint then.
+    if (m_page_host && m_page_host->page_window_shows_page_of(*this))
+        return {};
+#    endif
     return cpu_bitmap_of(paintable);
 }
 #endif
@@ -1543,12 +1547,7 @@ QImage WebContentView::visible_snapshot() const
 bool WebContentView::holds_displayed_frame() const
 {
     auto paintable = current_paintable();
-#ifdef LADYBIRD_QT_USE_WIN32_PAGE_WINDOW
-    // A frame that lives in GPU memory is the Compositor's to read back.
-    return paintable.has_value() && paintable->shared_image_buffer && paintable->shared_image_buffer->bitmap_if_present();
-#else
     return paintable.has_value() && paintable->shared_image_buffer;
-#endif
 }
 
 void WebContentView::take_visible_snapshot(Function<void(QImage)> on_snapshot)

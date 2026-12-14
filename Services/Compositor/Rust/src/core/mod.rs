@@ -35,7 +35,7 @@ use libcompositing_rust::display_list::summary::DisplayListSummary;
 use libcompositing_rust::ipc_types::Compositing_ContextVisibility as ContextVisibility;
 use libcompositing_rust::scrolling::{CompositorContextId, KeyboardScrollState, ScrollStateSnapshot};
 use libgfx_rust::{FloatPoint, IntPoint, IntSize};
-use presenting::{GpuBackend, PendingAsyncPresent, PresentationCapabilities};
+use presenting::{PendingAsyncPresent, PresentationCapabilities};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -45,7 +45,7 @@ use std::sync::Arc;
 pub struct CompositorCore {
     host: Rc<Host>,
     raster: RasterHost,
-    gpu: GpuBackend,
+    has_gpu: bool,
     contexts: HashMap<CompositorContextId, RefCell<ContextState>>,
     presenting: HashMap<CompositorContextId, RefCell<ContextPresenting>>,
     presentations: RefCell<HashMap<PresentationId, PresentationCapabilities>>,
@@ -166,7 +166,7 @@ impl CompositorCore {
         host: Rc<Host>,
         raster: RasterHost,
         scrollbars_always_shown: bool,
-        gpu: GpuBackend,
+        has_gpu: bool,
     ) -> Self {
         let worker_count = (std::thread::available_parallelism().map_or(1, usize::from) / 2).clamp(1, 4);
         let client_work_queue_host = Arc::new(work_queue_host);
@@ -179,7 +179,7 @@ impl CompositorCore {
         Self {
             host,
             raster,
-            gpu,
+            has_gpu,
             contexts: HashMap::new(),
             presenting: HashMap::new(),
             presentations: RefCell::new(HashMap::new()),
@@ -447,42 +447,6 @@ impl CompositorCore {
         self.finish_entry(now);
     }
 
-    pub fn set_presentation_gpu_capability(
-        &self,
-        presentation_id: PresentationId,
-        supported: bool,
-        adapter_luid: u64,
-        now: MonotonicTime,
-    ) {
-        let _entered = self.enter();
-
-        {
-            let mut presentations = self.presentations.borrow_mut();
-            let Some(capabilities) = presentations.get_mut(&presentation_id) else {
-                return;
-            };
-            let gpu_presentation_adapter_luid = supported.then_some(adapter_luid);
-            if capabilities.gpu_presentation_adapter_luid == gpu_presentation_adapter_luid
-                && capabilities.cannot_present_gpu_images == !supported
-            {
-                return;
-            }
-            capabilities.gpu_presentation_adapter_luid = gpu_presentation_adapter_luid;
-            capabilities.cannot_present_gpu_images = !supported;
-        }
-        // Reallocate the backing stores of the presentation's contexts so they match the new capability.
-        let bound_context_ids: Vec<CompositorContextId> = self
-            .contexts
-            .iter()
-            .filter(|(_, context)| context.borrow().bound_presentation() == Some(presentation_id))
-            .map(|(&context_id, _)| context_id)
-            .collect();
-        for context_id in bound_context_ids {
-            self.invalidate_and_resize_backing_stores(context_id, now);
-        }
-        self.finish_entry(now);
-    }
-
     pub fn set_scrollbar_track_press_jumps(&self, presentation_id: PresentationId, jumps: bool, now: MonotonicTime) {
         let _entered = self.enter();
 
@@ -628,10 +592,9 @@ impl CompositorCore {
         if presenting.borrow().presents_from_cpu_memory == presents_from_cpu_memory {
             return;
         }
-        let previous_gpu_sharing = self.gpu_sharing_allowed(context_id);
         presenting.borrow_mut().presents_from_cpu_memory = presents_from_cpu_memory;
         // NB: Without a GPU, the backing stores are in CPU memory either way.
-        if !self.gpu.has_gpu || self.gpu_sharing_allowed(context_id) == previous_gpu_sharing {
+        if !self.has_gpu {
             return;
         }
         // NB: Otherwise, the presentation would read every frame back from GPU memory on its main thread.

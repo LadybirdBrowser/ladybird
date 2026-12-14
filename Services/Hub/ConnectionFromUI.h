@@ -88,7 +88,6 @@ private:
     virtual void crash_compositor_process() override;
     virtual void launch_devtools_client() override;
     virtual void reset_private_browsing_session() override;
-    virtual void notify_compositor_gpu_presentation_unavailable() override;
     virtual void ui_info_changed(Hub::UIInfo info) override;
     virtual Messages::HubServer::ProcessSnapshotsResponse process_snapshots() override;
     virtual Messages::HubServer::TerminateProcessResponse terminate_process(u64 child_id) override;

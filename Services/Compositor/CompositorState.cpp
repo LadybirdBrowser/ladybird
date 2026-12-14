@@ -115,7 +115,7 @@ NonnullRefPtr<CompositorState> CompositorState::create(RefPtr<Gfx::SkiaBackendCo
 CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, bool scrollbars_always_shown)
     : m_skia_backend_context(move(skia_backend_context))
     , m_client_work_queue_wake(make_ref_counted<ClientWorkQueueWake>(*this))
-    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, gpu_backend(m_skia_backend_context)))
+    , m_core(RustFFI::compositor_core_create(core_host(*this), raster_host(*this), m_client_work_queue_wake->to_ffi_with_one_reference(), scrollbars_always_shown, m_skia_backend_context != nullptr))
 {
 #ifdef USE_DIRECTX
     if (m_skia_backend_context) {
@@ -128,21 +128,6 @@ CompositorState::CompositorState(RefPtr<Gfx::SkiaBackendContext> skia_backend_co
             m_gpu_completion_fence = fence.release_value();
     }
 #endif
-}
-
-RustFFI::GpuBackend CompositorState::gpu_backend([[maybe_unused]] RefPtr<Gfx::SkiaBackendContext> const& skia_backend_context)
-{
-    RustFFI::GpuBackend backend {
-        .has_gpu = skia_backend_context != nullptr,
-        .shared_stores_need_the_same_adapter = false,
-        .adapter_luid = 0,
-    };
-#ifdef USE_DIRECTX
-    backend.shared_stores_need_the_same_adapter = true;
-    if (skia_backend_context)
-        backend.adapter_luid = skia_backend_context->direct3d_context().adapter_luid();
-#endif
-    return backend;
 }
 
 static bool prepares_web_content_message(i32 message_id)

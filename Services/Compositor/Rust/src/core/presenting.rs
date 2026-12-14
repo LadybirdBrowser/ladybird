@@ -67,20 +67,6 @@ pub struct PresentationCapabilities {
     pub scrollbar_track_press_jumps: bool,
     pub scrollbars_always_shown: bool,
     pub reduces_motion: bool,
-    // LUID of the GPU adapter the presentation can present shared GPU textures on, if any.
-    pub gpu_presentation_adapter_luid: Option<u64>,
-    // Whether the presentation found it cannot present the shared GPU images it was given.
-    pub cannot_present_gpu_images: bool,
-}
-
-/// The GPU the compositor renders with, as presenting shared stores depends on it.
-#[derive(Clone, Copy, Debug, Default)]
-#[repr(C)]
-pub struct GpuBackend {
-    pub has_gpu: bool,
-    // Whether a presentation opens shared GPU stores only on the adapter they were made on.
-    pub shared_stores_need_the_same_adapter: bool,
-    pub adapter_luid: u64,
 }
 
 // The frames of the contexts nested in a context, which its replay draws, painted at once where they are behind.
@@ -141,7 +127,7 @@ impl CompositorCore {
             raster: &self.raster,
             host: &self.host,
             now,
-            has_gpu: self.gpu.has_gpu,
+            has_gpu: self.has_gpu,
             window_server_may_show_high_dynamic_range: self.window_server_may_show_high_dynamic_range.get(),
             nested_contexts,
         }
@@ -617,7 +603,7 @@ impl CompositorCore {
         // the next refresh. A client that reads frames from CPU memory does not wait for that work, so it gets each frame
         // once it is done.
         let hands_off_early = presenting.presents_to_client
-            && self.gpu.has_gpu
+            && self.has_gpu
             && !presenting.presents_from_cpu_memory
             && self.frame_hand_off(context_id) == FrameHandOff::OnceGpuWorkIsScheduled;
         drop(presenting);
@@ -890,26 +876,6 @@ impl CompositorCore {
         self.schedule_pending_present_frame_if_unblocked(context_id, now);
     }
 
-    pub(super) fn gpu_sharing_allowed(&self, context_id: CompositorContextId) -> bool {
-        if self
-            .presenting_of(context_id)
-            .is_some_and(|presenting| presenting.borrow().presents_from_cpu_memory)
-        {
-            return false;
-        }
-        let capabilities = self
-            .context_if_present(context_id)
-            .and_then(|context| context.borrow().bound_presentation())
-            .and_then(|presentation| self.presentations.borrow().get(&presentation).copied());
-        if self.gpu.shared_stores_need_the_same_adapter {
-            // Shared GPU textures can only be opened by the presentation if it presents on the same adapter.
-            return capabilities.is_some_and(|capabilities| {
-                self.gpu.has_gpu && capabilities.gpu_presentation_adapter_luid == Some(self.gpu.adapter_luid)
-            });
-        }
-        !capabilities.is_some_and(|capabilities| capabilities.cannot_present_gpu_images)
-    }
-
     pub(super) fn resize_backing_stores_if_needed(
         &self,
         context_id: CompositorContextId,
@@ -937,7 +903,7 @@ impl CompositorCore {
         } else {
             StorePublication::Unpublished
         };
-        let gpu_sharing_allowed = self.gpu_sharing_allowed(context_id);
+        let gpu_sharing_allowed = !presenting.borrow().presents_from_cpu_memory;
         let environment = self.environment(context_id, now, &NoCompositedContexts);
         let outcome = presenting.borrow_mut().resize_backing_stores_if_needed(
             &environment,

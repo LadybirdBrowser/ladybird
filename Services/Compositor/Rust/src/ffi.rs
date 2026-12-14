@@ -8,7 +8,7 @@
 //! loop only.
 
 use crate::core::messages::{MessagesFromControl, MessagesFromPresentation, MessagesFromWebContent};
-use crate::core::presenting::{GpuBackend, PresentationCapabilities};
+use crate::core::presenting::PresentationCapabilities;
 use crate::core::{CompositorCore, ContextOwnerCheckResult};
 use crate::host::{
     ClientWorkQueueHost, FfiClientWorkQueueHost, FfiCompositorCoreHost, Host, PresentationId, WebContentClientId,
@@ -40,7 +40,7 @@ pub unsafe extern "C" fn compositor_core_create(
     raster_host: FfiRasterHost,
     work_queue_host: FfiClientWorkQueueHost,
     scrollbars_always_shown: bool,
-    gpu: GpuBackend,
+    has_gpu: bool,
 ) -> *mut CompositorCore {
     // SAFETY: The caller keeps the hosts alive for as long as the core, and their entry points out of the core.
     let (host, raster_host) = unsafe { (Rc::new(Host::new(host)), RasterHost::new(raster_host)) };
@@ -51,7 +51,7 @@ pub unsafe extern "C" fn compositor_core_create(
         host,
         raster_host,
         scrollbars_always_shown,
-        gpu,
+        has_gpu,
     )))
 }
 
@@ -124,8 +124,6 @@ pub extern "C" fn compositor_core_bound_presentation(
 pub struct FfiPresentationCapabilities {
     pub synthesizes_scroll_momentum: bool,
     pub scrolls_elastically: bool,
-    pub has_gpu_presentation_adapter: bool,
-    pub gpu_presentation_adapter_luid: u64,
 }
 
 #[unsafe(no_mangle)]
@@ -142,10 +140,6 @@ pub extern "C" fn compositor_core_register_presentation(
             scrollbar_track_press_jumps: false,
             scrollbars_always_shown: false,
             reduces_motion: false,
-            gpu_presentation_adapter_luid: capabilities
-                .has_gpu_presentation_adapter
-                .then_some(capabilities.gpu_presentation_adapter_luid),
-            cannot_present_gpu_images: false,
         },
     );
 }
