@@ -535,6 +535,19 @@ fn demuxer_seeks_video_to_the_keyframe_the_target_depends_on() {
     }
 }
 
+#[test]
+fn demuxer_seeks_video_past_the_end_to_the_last_keyframe() {
+    let demuxer = demuxer_for(&read_fixture("Ogg/theora_vorbis_10fps.ogg")).unwrap();
+    let (_track, mut reader) = track_of_type(&*demuxer, TrackType::Video);
+
+    reader
+        .seek_to_most_recent_keyframe(Duration::max(), DemuxerSeekOptions::None)
+        .unwrap();
+    let frame = reader.get_next_sample_for_track().unwrap();
+    assert!(frame.is_keyframe());
+    assert_eq!(frame.presentation_timestamp(), Duration::from_milliseconds(2000));
+}
+
 // A seek lands before its target, early enough for Opus to have converged by then, and no more than a page earlier.
 #[test]
 fn demuxer_seeks_audio_before_the_target() {
