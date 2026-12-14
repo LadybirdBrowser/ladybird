@@ -349,7 +349,7 @@ public:
     GC::Ref<WebIDL::Promise> wait_for_before_unload_prompt(Utf16String const& origin);
     GC::Ref<WebIDL::Promise> answer_before_unload_prompt(Utf16String const& origin, bool accept);
     GC::Ref<WebIDL::Promise> extension_menu_items_for_testing(Utf16String const& context);
-    GC::Ref<WebIDL::Promise> extension_menu_item_click_for_testing(u64 id);
+    GC::Ref<WebIDL::Promise> extension_menu_item_click_for_testing(u64 id, u32 modifiers);
     String virtual_authenticator_command_for_testing(Utf16String const& command, Utf16String const& parameters);
     void click_notification_for_testing(NotificationsAPI::Notification&);
     void click_notification_by_id_for_testing(WebIDL::UnsignedLongLong browser_notification_id);

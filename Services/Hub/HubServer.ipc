@@ -209,7 +209,7 @@ endpoint HubServer
     view_learn_misspelling(u64 view_id, Utf16String word) =|
     view_do_context_menu_media_action(u64 view_id, WebView::ContextMenuMediaAction action) =|
     view_copy_context_menu_image(u64 view_id) =|
-    view_click_extension_menu_item(u64 view_id, u64 item_id) =|
+    view_click_extension_menu_item(u64 view_id, u64 item_id, u32 modifiers) =|
     view_set_context_menu_media_playback_rate(u64 view_id, double playback_rate) =|
     view_set_reports_session_history(u64 view_id, bool reports_session_history) =|
     view_set_compositor_layer_hidden(u64 view_id, u64 layer_id, bool hidden) =|
