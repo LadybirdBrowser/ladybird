@@ -70,7 +70,7 @@ const COMPOSITE_OPERATOR_XOR: u8 = 5;
 const COMPOSITE_OPERATOR_ARITHMETIC: u8 = 6;
 const COMPOSITE_OPERATOR_LIGHTER: u8 = 7;
 
-// Gfx::MorphologyOperator.
+// https://drafts.fxtf.org/filter-effects-1/#InterfaceSVGFEMorphologyElement
 const MORPHOLOGY_OPERATOR_ERODE: u8 = 1;
 const MORPHOLOGY_OPERATOR_DILATE: u8 = 2;
 

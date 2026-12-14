@@ -26,16 +26,6 @@ FloatPoint AffineTransform::scale() const
     return { x_scale(), y_scale() };
 }
 
-float AffineTransform::x_translation() const
-{
-    return e();
-}
-
-float AffineTransform::y_translation() const
-{
-    return f();
-}
-
 AffineTransform& AffineTransform::scale(float sx, float sy)
 {
     m_values[0] *= sx;
@@ -62,13 +52,6 @@ AffineTransform& AffineTransform::set_scale(float sx, float sy)
 AffineTransform& AffineTransform::set_scale(FloatPoint s)
 {
     return set_scale(s.x(), s.y());
-}
-
-AffineTransform& AffineTransform::skew_radians(float x_radians, float y_radians)
-{
-    AffineTransform skew_transform(1, AK::tan(y_radians), AK::tan(x_radians), 1, 0, 0);
-    multiply(skew_transform);
-    return *this;
 }
 
 AffineTransform& AffineTransform::translate(float tx, float ty)
@@ -112,16 +95,6 @@ AffineTransform& AffineTransform::multiply(AffineTransform const& other)
     result.m_values[4] = other.e() * a() + other.f() * c() + e();
     result.m_values[5] = other.e() * b() + other.f() * d() + f();
     *this = result;
-    return *this;
-}
-
-AffineTransform& AffineTransform::rotate_radians(float radians)
-{
-    float sin_angle;
-    float cos_angle;
-    AK::sincos(radians, sin_angle, cos_angle);
-    AffineTransform rotation(cos_angle, sin_angle, -sin_angle, cos_angle, 0, 0);
-    multiply(rotation);
     return *this;
 }
 

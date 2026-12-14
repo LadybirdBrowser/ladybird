@@ -195,13 +195,6 @@ NonnullRefPtr<Font> Font::invisible_variant() const
     return m_typeface->invisible_font(m_point_height, m_font_variation_settings, m_shape_features, m_synthesis, m_metrics_overrides, m_palette);
 }
 
-NonnullRefPtr<Font> Font::with_palette(FontPalette palette) const
-{
-    if (m_is_invisible)
-        return m_typeface->invisible_font(m_point_height, m_font_variation_settings, m_shape_features, m_synthesis, m_metrics_overrides, move(palette));
-    return m_typeface->font(m_point_height, m_font_variation_settings, m_shape_features, m_synthesis, m_metrics_overrides, move(palette));
-}
-
 static bool aat_feature_has_selector(hb_face_t* face, hb_aat_layout_feature_type_t type, hb_aat_layout_feature_selector_t selector)
 {
     Array<hb_aat_layout_feature_selector_info_t, 16> selectors;
