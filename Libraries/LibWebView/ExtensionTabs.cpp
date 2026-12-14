@@ -1293,7 +1293,9 @@ static void place_created_tab(PendingCall const& call, u64 view_id, u64 window_k
         }
         WindowRequest request;
         request.kind = WindowRequest::Kind::MoveTabs;
-        request.moves.append({ view_id, window_key, *index });
+        // NB: The strip may have changed since the call, such as by another tab that a call opened, so the index
+        //     becomes a position in it only now.
+        request.moves.append({ view_id, window_key, FFI::web_extensions_window_model_strip_position(&window_model(), view_id, window_key, *index) });
         send_window_request(window_key, move(request), [answer = move(answer)](Optional<String> error, Optional<u64>) { answer(move(error)); });
     };
     if (!pinned) {
