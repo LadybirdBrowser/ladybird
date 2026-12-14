@@ -1216,6 +1216,35 @@ impl<'a> RasterSpaceGeometry<'a> {
             .unwrap_or(false)
     }
 
+    /// Whether the clips that a replay in the space applies to content of `clip` are known to cut nothing of `rect`,
+    /// of the raster's pixels. That is known of rect clips without rounded corners that lie along the raster's axes.
+    pub(crate) fn rastered_clips_leave_all_of(
+        &self,
+        tree: &VisualContextTree,
+        mut clip: ClipNodeIndex,
+        rect: FloatRect,
+    ) -> bool {
+        while !clip.is_none() {
+            let node = &tree.clip_nodes[clip.0 as usize];
+            if !self.clip_is_left_to_composite(clip) {
+                let ClipNodeData::Rect(data) = &node.data else {
+                    return false;
+                };
+                let matrix = self.world.draw_matrix(node.spatial);
+                if data.mode != ClipMode::Intersect || data.corner_radii.has_any_radius() || !matrix.is_2d_affine() {
+                    return false;
+                }
+                let to_raster = matrix.extract_2d_affine();
+                let lies_along_axes_of_raster = to_raster.b() == 0.0 && to_raster.c() == 0.0;
+                if !lies_along_axes_of_raster || !to_raster.map_rect(data.rect).contains_rect(rect) {
+                    return false;
+                }
+            }
+            clip = node.parent;
+        }
+        true
+    }
+
     fn shows_nothing_of(&self, drawn_within: FloatRect, context: ContextRef) -> bool {
         drawn_within.is_empty()
             || self

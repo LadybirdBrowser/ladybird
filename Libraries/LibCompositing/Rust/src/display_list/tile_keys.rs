@@ -29,7 +29,10 @@ use super::placement::{
     enclosing_int_rect_within_extent_limit, is_finite_rect,
 };
 use super::reach::Reach;
-use super::replay::{ScrollbarShownByFrame, caret_is_visible_at_time, scrollbar_shown_by_frame};
+use super::replay::{
+    ScrollbarPart, ScrollbarShownByFrame, caret_is_visible_at_time, scrollbar_presented_by_frame,
+    scrollbar_shown_by_frame,
+};
 use super::storage::{ChunkIndexInList, DisplayListStorage, ListChunk, ListPosition, ListSpan, RunIndexInChunk};
 use super::summary::{LiveContent, live_content_of};
 use super::tiles::{CellRange, TileCoord, entries_within, for_each_entry_within, with_tile_border};
@@ -1074,6 +1077,18 @@ enum EffectHashScope {
     WhatPlacingReads,
 }
 
+/// A surface that the layer of a caret, a scroll bar or a nested context shows what a frame draws of it from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SurfaceOfMedia {
+    /// The part of a scroll bar the surface holds, or none for a caret or a nested context, which one surface holds.
+    pub scrollbar_part: Option<ScrollbarPart>,
+    /// The pixels of the raster of the layer's space that the surface holds.
+    pub rect: IntRect,
+    /// The hash of what the frame draws into the surface, which tells it from anything else drawn into a surface of
+    /// the same size.
+    pub content_hash: ContentHash,
+}
+
 pub struct TileKeyingOfRasterSpace<'a> {
     list: &'a TileKeyingOfList<'a>,
     geometry: &'a RasterSpaceGeometry<'a>,
@@ -1615,6 +1630,112 @@ impl<'a> TileKeyingOfRasterSpace<'a> {
     pub fn content_hash_of_media(&self, media: &PlacedMedia) -> ContentHash {
         let (chunk, run_index) = media.chunk_and_run(self.list.display_list);
         self.content_hash_of_run(chunk, run_index).hash
+    }
+
+    /// The surfaces that the layer of `media`, a caret, a scroll bar or a nested context, shows what the frame draws of
+    /// it from, in paint order. A scroll bar has one for its gutter, where the frame fills it, and one for its thumb.
+    /// The content hash of the thumb tells how it looks and not where it is, unless a clip can cut it, so a thumb
+    /// that moves along its track keeps its surface.
+    pub fn surfaces_of_media(&self, media: &PlacedMedia) -> [Option<SurfaceOfMedia>; 2] {
+        let list = self.list;
+        let (chunk, run_index) = media.chunk_and_run(list.display_list);
+        let context = chunk.runs()[run_index.0 as usize].context;
+        let table = chunk.record_table();
+        let records = table.records_in(table.record_indices_of_run(run_index));
+        let mut scroll_bar = None;
+        for record in records {
+            let record_bytes = &chunk.records()[record.offset as usize..record.end_offset as usize];
+            for_each_command_including_nested(record_bytes, &mut |command_type, _, payload| {
+                if command_type == DisplayListCommandType::PaintScrollBar {
+                    scroll_bar = Some(read_command::<PaintScrollBar>(payload));
+                }
+            });
+        }
+        let Some(scroll_bar) = scroll_bar else {
+            let mut hasher = ContentHasher::new();
+            hasher.write_content_hash(self.content_hash_of_run(chunk, run_index).hash);
+            hasher.write_int_rect(media.reach);
+            return [
+                Some(SurfaceOfMedia {
+                    scrollbar_part: None,
+                    rect: media.reach,
+                    content_hash: hasher.finish(),
+                }),
+                None,
+            ];
+        };
+        let scrollbar = scrollbar_presented_by_frame(
+            list.frame_state.scrollbars,
+            self.geometry.raster_scroll_offsets(),
+            &scroll_bar,
+        );
+        if scrollbar.opacity <= 0.0 {
+            return [None, None];
+        }
+        let content_hash_of_records = self.content_hash_of_records_without_frame_state(context, records);
+        let surface_drawn_within =
+            |part: ScrollbarPart,
+             drawn_within: FloatRect,
+             write_what_is_drawn: &dyn Fn(&mut ContentHasher, IntRect)| {
+                let rect = self.reach_of_content_within(drawn_within, context).part_of(media.reach);
+                if drawn_within.is_empty() || rect.is_empty() {
+                    return None;
+                }
+                let mut hasher = ContentHasher::new();
+                hasher.write_content_hash(content_hash_of_records);
+                hasher.write_u32(part as u32);
+                hasher.write_f32(scrollbar.opacity);
+                hasher.write_i32(rect.width);
+                hasher.write_i32(rect.height);
+                write_what_is_drawn(&mut hasher, rect);
+                Some(SurfaceOfMedia {
+                    scrollbar_part: Some(part),
+                    rect,
+                    content_hash: hasher.finish(),
+                })
+            };
+        let gutter = (scrollbar.track_color.alpha() != 0)
+            .then(|| {
+                surface_drawn_within(ScrollbarPart::Gutter, scrollbar.gutter_rect, &|hasher, rect| {
+                    hasher.write_u32(scrollbar.track_color.0);
+                    hasher.write_float_rect(scrollbar.gutter_rect);
+                    hasher.write_i32(rect.x);
+                    hasher.write_i32(rect.y);
+                })
+            })
+            .flatten();
+        let thumb = scrollbar.thumb_rect;
+        // Half of the outline of a thumb, which is a pixel wide, is outside the thumb.
+        let thumb_with_outline = thumb.inflated(1.0, 1.0);
+        let thumb = surface_drawn_within(ScrollbarPart::Thumb, thumb_with_outline, &|hasher, rect| {
+            hasher.write_f32(thumb.width);
+            hasher.write_f32(thumb.height);
+            // A thumb with an edge between pixels is antialiased.
+            hasher.write_f32(thumb.x.fract());
+            hasher.write_f32(thumb.y.fract());
+            let matrix = self.geometry.world.draw_matrix(context.spatial);
+            let looks_the_same_wherever_it_is = matrix.is_2d_affine()
+                && self
+                    .geometry
+                    .rastered_clips_leave_all_of(list.tree, context.clip, rect.to_float());
+            hasher.write_bool(looks_the_same_wherever_it_is);
+            if looks_the_same_wherever_it_is {
+                let to_raster = matrix.extract_2d_affine();
+                let thumb_origin_in_raster = to_raster.map_point(FloatPoint { x: thumb.x, y: thumb.y });
+                hasher.write_f32(to_raster.a());
+                hasher.write_f32(to_raster.b());
+                hasher.write_f32(to_raster.c());
+                hasher.write_f32(to_raster.d());
+                hasher.write_f32(thumb_origin_in_raster.x - rect.x as f32);
+                hasher.write_f32(thumb_origin_in_raster.y - rect.y as f32);
+            } else {
+                hasher.write_f32(thumb.x);
+                hasher.write_f32(thumb.y);
+                hasher.write_i32(rect.x);
+                hasher.write_i32(rect.y);
+            }
+        });
+        [gutter, thumb]
     }
 
     /// The hash of what compositing the layers of a node inside `effect` reads of the effect: its values, where it is,
