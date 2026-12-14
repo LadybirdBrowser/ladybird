@@ -991,7 +991,11 @@ impl Server {
                 self.keep_request(&client, request.request_id, connect_request);
             }
             Message::ResolveHost(request) => {
-                let options = self.lookup_options();
+                let options = LookupOptions {
+                    cache_only: request.cache_only,
+                    bypass_cache: request.bypass_cache,
+                    ..self.lookup_options()
+                };
                 // Whatever connects to the host would bypass a proxy, and a proxy that resolves names would never see
                 // this lookup, so nothing is looked up while one is configured.
                 let is_proxied = !self.proxy_configuration.borrow().is_empty();

@@ -146,11 +146,11 @@ void RequestClient::ensure_connection(URL::URL const& url, RequestServer::CacheL
     async_ensure_connection(request_id, url, cache_level);
 }
 
-void RequestClient::resolve_host(ByteString const& host, Function<void(Vector<ByteString>, ByteString)> on_resolved)
+void RequestClient::resolve_host(ByteString const& host, HostCacheUse cache_use, Function<void(Vector<ByteString>, ByteString)> on_resolved)
 {
     auto lookup_id = m_next_host_lookup_id++;
     m_host_lookups.set(lookup_id, move(on_resolved));
-    async_resolve_host(lookup_id, host);
+    async_resolve_host(lookup_id, host, cache_use == HostCacheUse::Only, cache_use == HostCacheUse::Bypass);
 }
 
 void RequestClient::fail_host_lookups()
