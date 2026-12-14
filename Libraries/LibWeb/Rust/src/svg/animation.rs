@@ -329,7 +329,7 @@ fn begin_time_container_once_loaded(
     // AD-HOC: The timeline of an SVG document fragment should begin when the load event for its outermost svg element
     //         is triggered. Begin it once the document has completely loaded instead, which comes after that event,
     //         or right away for a fragment that is inserted after that.
-    if hooks::form_step(main_thread, document, FormStep::IsCompletelyLoaded, None, false) {
+    if hooks::form_step(main_thread, document, FormStep::IsCompletelyLoaded, None) {
         time_container.begin(document);
         return;
     }

@@ -3427,7 +3427,7 @@ public:
         return as<HTML::HTMLInputElement>(*input).before_stepping_by_user_interaction(Utf16String::adopt_raw(value));
     }
 
-    static bool form_step(Node* target, RustFFI::FormStep step, Node* other, bool flag)
+    static bool form_step(Node* target, RustFFI::FormStep step, Node* other)
     {
         switch (step) {
         case RustFFI::FormStep::FireSubmitEvent: {
@@ -3437,23 +3437,8 @@ public:
         }
         case RustFFI::FormStep::ShowValidationMessage:
             return as<HTML::HTMLElement>(*target).show_validation_message();
-        case RustFFI::FormStep::SetUserValidity:
-            // NB: Only input, select and textarea elements have a user validity flag, and libweb_rust keeps that of a
-            //     select element.
-            //     See https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#user-validity
-            if (auto* input = as_if<HTML::HTMLInputElement>(*target))
-                input->set_user_validity(flag);
-            else if (auto* text_area = as_if<HTML::HTMLTextAreaElement>(*target))
-                text_area->set_user_validity(flag);
-            return false;
         case RustFFI::FormStep::IsSandboxedForms:
             return has_flag(as<Document>(*target).active_sandboxing_flag_set(), HTML::SandboxingFlagSet::SandboxedForms);
-        case RustFFI::FormStep::HasActivationBehavior:
-            return target->has_activation_behavior();
-        case RustFFI::FormStep::Checkedness:
-            return as<HTML::HTMLInputElement>(*target).checked();
-        case RustFFI::FormStep::HasLtrDirectionality:
-            return as<Element>(*target).directionality() == Element::Directionality::Ltr;
         case RustFFI::FormStep::IsCompletelyLoaded:
             return as<Document>(*target).is_completely_loaded();
         }
@@ -3467,12 +3452,6 @@ public:
             return as<Document>(*target).encoding_or_default().into_raw();
         case RustFFI::FormString::DocumentUrl:
             return as<Document>(*target).url_string_for_bindings().into_raw();
-        case RustFFI::FormString::OptionalValue:
-            if (auto value = as<HTML::HTMLElement>(*target).optional_value(); value.has_value())
-                return move(*value).into_raw();
-            return 0;
-        case RustFFI::FormString::Value:
-            return as<HTML::FormAssociatedElement>(*target).form_value().into_raw();
         }
         VERIFY_NOT_REACHED();
     }

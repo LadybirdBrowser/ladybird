@@ -28,6 +28,7 @@ use crate::dom::element_core::INPUT_TYPE_STATE_IMAGE_BUTTON;
 use crate::dom::element_core::INPUT_TYPE_STATE_RADIO_BUTTON;
 use crate::dom::element_steps;
 use crate::dom::hooks;
+use crate::dom::hooks::DIRECTIONALITY_LTR;
 use crate::dom::hooks::FaceSubmissionValueKind;
 use crate::dom::hooks::FormNavigation;
 use crate::dom::hooks::FormPostResource;
@@ -42,6 +43,7 @@ use crate::dom::node_ref::NodeRef;
 use crate::dom::rooted_nodes::with_rooted_node_list;
 use crate::dom::strings::StringField;
 use crate::html::button::is_button;
+use crate::html::directionality::directionality;
 use crate::html::directionality::is_auto_directionality_form_associated_element;
 use crate::html::form::FORM_ENCTYPE_FORM_DATA;
 use crate::html::form::FORM_ENCTYPE_TEXT_PLAIN;
@@ -59,6 +61,7 @@ use crate::html::option;
 use crate::html::option::first_ancestor_of_class;
 use crate::html::presentational_hints::attribute;
 use crate::html::presentational_hints::equals_ignoring_case;
+use crate::html::radio_button_group;
 use crate::html::select::for_each_option;
 use crate::stage::MainThread;
 use libwebcommon_rust::infra::character_types::is_ascii_whitespace;
@@ -232,10 +235,9 @@ fn non_empty_attribute(main_thread: &MainThread<'_>, element: NodeRef, name: &st
 /// The value of `element`, a form control.
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
 fn value_of(main_thread: &mut MainThread<'_>, element: NodeRef) -> Utf16String {
-    if let Some(form_value) = element_steps::form_value(element.class_id()) {
-        return form_value(main_thread, element).unwrap_or_default();
-    }
-    hooks::form_string(main_thread, element, FormString::Value).unwrap_or_default()
+    element_steps::form_value(element.class_id())
+        .and_then(|form_value| form_value(main_thread, element))
+        .unwrap_or_default()
 }
 
 /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#constructing-the-form-data-set
@@ -309,7 +311,7 @@ fn append_entries_of_field(
         || (matches!(
             input_type,
             Some(INPUT_TYPE_STATE_CHECKBOX | INPUT_TYPE_STATE_RADIO_BUTTON)
-        ) && !hooks::form_step(main_thread, field, FormStep::Checkedness, None, false))
+        ) && !radio_button_group::is_checked(field))
     {
         return;
     }
@@ -430,7 +432,7 @@ fn append_entries_of_field(
 
         // 2. Let dir be the string "ltr" if the directionality of the element is 'ltr', and "rtl" otherwise (i.e., when
         //    the directionality of the element is 'rtl').
-        let dir = if hooks::form_step(main_thread, field, FormStep::HasLtrDirectionality, None, false) {
+        let dir = if directionality(main_thread, field) == DIRECTIONALITY_LTR {
             Utf16String::from_ascii(b"ltr")
         } else {
             Utf16String::from_ascii(b"rtl")
@@ -602,7 +604,7 @@ pub(crate) fn submit_entry_list(
     // 25. If form document equals targetNavigable's active document, and form document has not yet completely loaded,
     //     then set historyHandling to "replace".
     let replace = active_document_is_form_document
-        && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded, None, false);
+        && !hooks::form_step(main_thread, form_document, FormStep::IsCompletelyLoaded, None);
 
     let submission = Submission {
         form,

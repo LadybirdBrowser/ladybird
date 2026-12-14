@@ -107,11 +107,6 @@ Utf16String FormAssociatedElement::form_value() const
     return form_associated_element_to_html_element().form_value();
 }
 
-Optional<Utf16String> FormAssociatedElement::optional_value() const
-{
-    return form_associated_element_to_html_element().optional_value();
-}
-
 void FormAssociatedElement::clear_algorithm()
 {
     form_associated_element_to_html_element().clear_algorithm();

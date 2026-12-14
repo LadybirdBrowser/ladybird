@@ -50,9 +50,6 @@ public:
     // NB: libweb_rust runs these for the element, see Rust/src/dom/hooks.rs.
     void run_text_area_step(DOM::RustFFI::TextAreaStep);
 
-    bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
-    void set_user_validity(bool);
-
     WebIDL::UnsignedLong cols() const;
     WebIDL::UnsignedLong rows() const;
 

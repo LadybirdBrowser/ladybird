@@ -92,9 +92,6 @@ public:
     bool run_input_step(DOM::RustFFI::InputStep, bool flag, DOM::Node* other);
     Utf16String input_string(DOM::RustFFI::InputString);
 
-    bool user_validity() const { return has_text_control_flag(DOM::RustFFI::TEXT_CONTROL_USER_VALIDITY); }
-    void set_user_validity(bool);
-
     bool has_uncommitted_changes() const { return has_text_control_flag(DOM::RustFFI::INPUT_HAS_UNCOMMITTED_CHANGES); }
 
     void ensure_user_agent_shadow_tree(Badge<Internals::Internals>) { DOM::RustFFI::rust_html_input_shadow_tree_step(this, DOM::RustFFI::InputShadowTreeStep::CreateIfNeeded, false); }

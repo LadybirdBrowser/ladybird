@@ -756,8 +756,7 @@ pub struct ElementStepHooks {
     /// See [`before_stepping_by_user_interaction`].
     pub before_stepping_by_user_interaction: unsafe extern "C" fn(input: RawNodeRef, value: usize) -> bool,
     /// See [`form_step`].
-    pub form_step:
-        unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef, flag: bool) -> bool,
+    pub form_step: unsafe extern "C" fn(target: RawNodeRef, step: FormStep, other: RawNullableNodeRef) -> bool,
     /// See [`form_string`].
     pub form_string: unsafe extern "C" fn(target: RawNodeRef, string: FormString) -> usize,
     /// See [`fire_formdata_event`].
@@ -1264,14 +1263,8 @@ pub enum InputStep {
     /// Empties the list of selected files of the target, as setting its value to the empty string in the filename mode
     /// does.
     ClearSelectedFiles,
-    /// Forgets the undo history of the target, a text control whose value a script sets.
-    ForgetUndoHistory,
-    /// Whether the value of the target parses as a URL.
-    ValueParsesAsAURL,
     /// Removes the shadow root of the target.
     RemoveShadowRoot,
-    /// Tells the style engine which box the target asks for, which may have changed.
-    RecordBoxKind,
     /// Tells the style engine what the replaced content of the target shows, which may have changed.
     RecordReplacedContentInput,
     /// Whether the style that the target installed needs its shadow tree.
@@ -1420,8 +1413,6 @@ pub enum TextAreaStep {
     DefaultPreferredSizeAttributeChanged,
     /// Fires the input event of the clear algorithm at the target.
     FireClearInputEvent,
-    /// Forgets the undo history of the target, a text control whose value a script sets.
-    ForgetUndoHistory,
     /// Updates the layout of the text node of the target, where the rendering wraps the text that the target's value
     /// wraps at hard.
     UpdateLayoutForHardWrap,
@@ -1519,22 +1510,14 @@ pub enum FormStep {
     FireSubmitEvent,
     /// Reports the problems with the constraints of the target to the user, and answers whether it did.
     ShowValidationMessage,
-    /// Sets the user validity of the target, a submittable element, to the flag, where it has one.
-    SetUserValidity,
     /// Answers whether the active sandboxing flag set of the target, a document, has its sandboxed forms browsing
     /// context flag set.
     IsSandboxedForms,
-    /// Answers whether the target, a default button, has activation behavior.
-    HasActivationBehavior,
-    /// Answers the checkedness of the target, an input element.
-    Checkedness,
-    /// Answers whether the directionality of the target, an element, is 'ltr'.
-    HasLtrDirectionality,
     /// Answers whether the target, a document, has completely loaded.
     IsCompletelyLoaded,
 }
 
-/// Runs `step` for `target`, with `other` and `flag` as `step` says.
+/// Runs `step` for `target`, with `other` as `step` says.
 ///
 /// Can run script, allocate and change the tree, where `step` fires an event or clicks.
 #[inline]
@@ -1543,10 +1526,9 @@ pub(crate) fn form_step(
     target: NodeRef,
     step: FormStep,
     other: Option<NodeRef>,
-    flag: bool,
 ) -> bool {
     // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).element_steps.form_step)(target, step, other.into(), flag) }
+    unsafe { (hooks(main_thread).element_steps.form_step)(target, step, other.into()) }
 }
 
 /// A string that C++ works out for a form element or one of its controls, see [`form_string`].
@@ -1559,12 +1541,6 @@ pub enum FormString {
     /// The URL of the target, a document, serialized.
     /// https://dom.spec.whatwg.org/#concept-document-url
     DocumentUrl,
-    /// The optional value of the target, a submit button whose class keeps its value in C++.
-    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-optional-value
-    OptionalValue,
-    /// The value of the target, a form control whose class keeps its value in C++.
-    /// https://html.spec.whatwg.org/multipage/form-control-infrastructure.html#concept-fe-value
-    Value,
 }
 
 /// The string `string` of `target`, or none where it is null.
