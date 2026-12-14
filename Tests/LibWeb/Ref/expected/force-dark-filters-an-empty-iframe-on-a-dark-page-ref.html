@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<style>
+    body { background: rgb(46, 51, 55); }
+    iframe { position: fixed; inset: 0; margin: auto; border: 0; width: 56vw; height: 73vh; background: #232323; }
+</style>
+<iframe></iframe>
+<script>
+    window.onload = () => {
+        internals.setForceDarkEnabled(false);
+        requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+    };
+</script>

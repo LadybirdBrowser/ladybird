@@ -2,6 +2,7 @@
 <html class="reftest-wait">
 <link rel="mismatch" href="../expected/force-dark-filters-a-light-flex-item-over-a-dark-one-by-order-notref.html">
 <style>
+    @media (prefers-color-scheme: dark) {}
     body { margin: 0; }
     .row { display: flex; }
     .row > div { flex: none; width: 100vw; height: 100vh; margin-right: -100vw; }

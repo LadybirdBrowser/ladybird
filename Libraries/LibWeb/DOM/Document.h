@@ -1011,6 +1011,9 @@ public:
         m_needs_media_query_list_evaluation = true;
         m_needs_media_rule_evaluation = true;
     }
+    bool has_matching_dark_color_scheme_query() const;
+    void note_matching_dark_color_scheme_query();
+    void invalidate_dark_color_scheme_query_cache();
     void add_media_query_list(GC::Ref<CSS::MediaQueryList>);
 
     GC::Ref<CSS::VisualViewport> visual_viewport();
@@ -2088,6 +2091,9 @@ private:
 
     // Viewport axes whose readers have been marked since the last style update.
     StyleEnvironmentChange m_invalidated_viewport_axes {};
+    bool m_script_matched_dark_color_scheme { false };
+    mutable u64 m_dark_color_scheme_query_generation { 0 };
+    mutable Optional<bool> m_style_sheets_match_dark_color_scheme;
     Vector<GC::Weak<CSS::MediaQueryList>> m_media_query_lists;
 
     bool m_has_completed_style_update { false };

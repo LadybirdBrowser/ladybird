@@ -5269,33 +5269,6 @@ static bool lists_a_dark_scheme(ReadonlySpan<Utf16FlyString> schemes)
     return false;
 }
 
-// Decided the way canvas_color_scheme() decides it: The root element's own list wins outright, and the meta tag only
-// gets to weigh in when the root says nothing.
-bool LocalNavigable::active_document_opts_out_of_force_dark() const
-{
-    auto document = active_document();
-    if (!document)
-        return false;
-    Layout::ForcedReadScope read { *document };
-
-    if (auto* html_element = document->html_element(); html_element && html_element->layout_node(read)) {
-        auto const& layout_node = *html_element->layout_node(read);
-        if (layout_node.color_scheme_only())
-            return true;
-        auto schemes = layout_node.color_schemes();
-        if (!schemes.is_empty())
-            return lists_a_dark_scheme(schemes);
-    }
-
-    if (document->supported_color_schemes_are_only())
-        return true;
-
-    if (auto supported = document->supported_color_schemes(); supported.has_value())
-        return lists_a_dark_scheme(supported->span());
-
-    return false;
-}
-
 // Each point takes the topmost opaque background, or the canvas where no box covers it. A background image makes
 // the color underneath it unreliable, so its points don't count toward the dark majority.
 static bool visible_page_background_is_dark(DOM::Document const& document, Layout::BegunRead const& read)
@@ -5463,21 +5436,41 @@ static bool visible_page_background_is_dark(DOM::Document const& document, Layou
     return popcount(dark_samples) > 32;
 }
 
-bool LocalNavigable::active_document_is_already_dark() const
+// Decided the way canvas_color_scheme() decides it: The root element's own list wins outright, and the meta tag only
+// gets to weigh in when the root says nothing.
+bool LocalNavigable::active_document_opts_out_of_force_dark() const
 {
-    if (m_cached_document_is_already_dark.has_value())
-        return *m_cached_document_is_already_dark;
     auto document = active_document();
     if (!document)
         return false;
     Layout::ForcedReadScope read { *document };
-    m_cached_document_is_already_dark = visible_page_background_is_dark(*document, read);
-    return *m_cached_document_is_already_dark;
+
+    auto has_dark_theme = [&](ReadonlySpan<Utf16FlyString> schemes) {
+        if (!lists_a_dark_scheme(schemes) && !document->has_matching_dark_color_scheme_query())
+            return false;
+        if (!m_cached_document_is_already_dark.has_value())
+            m_cached_document_is_already_dark = visible_page_background_is_dark(*document, read);
+        return *m_cached_document_is_already_dark;
+    };
+    if (auto* html_element = document->html_element(); html_element && html_element->layout_node(read)) {
+        auto const& layout_node = *html_element->layout_node(read);
+        if (layout_node.color_scheme_only())
+            return true;
+        auto schemes = layout_node.color_schemes();
+        if (!schemes.is_empty())
+            return has_dark_theme(schemes);
+    }
+
+    if (document->supported_color_schemes_are_only())
+        return true;
+    if (auto supported = document->supported_color_schemes(); supported.has_value())
+        return has_dark_theme(supported->span());
+    return has_dark_theme({});
 }
 
 bool LocalNavigable::force_dark_applies_to_active_document() const
 {
-    return m_force_dark_enabled && !active_document_opts_out_of_force_dark() && !active_document_is_already_dark();
+    return m_force_dark_enabled && !active_document_opts_out_of_force_dark();
 }
 
 bool LocalNavigable::commit_frame(PaintConfig paint_config)

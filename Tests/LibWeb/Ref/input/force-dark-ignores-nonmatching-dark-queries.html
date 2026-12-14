@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../expected/force-dark-ignores-nonmatching-dark-queries-ref.html">
+<style>
+    body { background: #111; }
+    div { width: 100px; height: 40px; background: white; }
+    @media (prefers-color-scheme: dark) and (max-width: 1px), (min-width: 2px) {
+        div { height: 40px; }
+    }
+</style>
+<div></div>
+<script>
+    internals.setForceDarkEnabled(true);
+    matchMedia("(prefers-color-scheme: light)").matches;
+    requestAnimationFrame(() => requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait")));
+</script>

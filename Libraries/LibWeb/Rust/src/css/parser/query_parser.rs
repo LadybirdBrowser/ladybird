@@ -1668,6 +1668,30 @@ impl FfiQueryHandle {
         container_requirements(expression)
     }
 
+    pub(crate) fn matches_dark_color_scheme(&self, environment: MediaEnvironment<'_>) -> bool {
+        use crate::css::css_enums::keyword;
+
+        fn matches_dark(condition: &Expression, environment: MediaEnvironment<'_>) -> bool {
+            match condition {
+                Expression::QueryFeature(QueryFeature::Plain { id, value, .. }) => {
+                    usize::from(*id) == media_feature_id::PREFERS_COLOR_SCHEME && value.keyword == Some(keyword::DARK)
+                }
+                Expression::InParens(inner) => matches_dark(inner, environment),
+                Expression::And(children) => children.iter().any(|child| matches_dark(child, environment)),
+                Expression::Or(children) => children.iter().any(|child| {
+                    matches_dark(child, environment)
+                        && environment.values.is_some_and(|values| {
+                            evaluate_media_expression(child, values, environment.length_context) == MatchResult::True
+                        })
+                }),
+                _ => false,
+            }
+        }
+
+        matches!(&self.tree, QueryTree::MediaQuery(query)
+            if !query.negated && query.condition.as_ref().is_some_and(|condition| matches_dark(condition, environment)))
+    }
+
     pub(crate) fn matches_media(&self, environment: MediaEnvironment<'_>) -> bool {
         let QueryTree::MediaQuery(query) = &self.tree else {
             return false;

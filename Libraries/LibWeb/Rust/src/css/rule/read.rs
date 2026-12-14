@@ -395,6 +395,20 @@ impl<'a> RuleRef<'a> {
         }
     }
 
+    pub(crate) fn matches_dark_color_scheme(self, environment: MediaEnvironment<'_>) -> bool {
+        match self {
+            Self::Materialized(rule) => match &rule.payload {
+                RulePayload::Media { list } => list.matches_dark_color_scheme(environment),
+                _ => unreachable!(),
+            },
+            Self::Shared(rule, list) => list.media_results.borrow().get(&self.identity()).is_some_and(|result| {
+                rule.media()
+                    .unwrap()
+                    .matches_dark_color_scheme(&result.matches, environment)
+            }),
+        }
+    }
+
     pub(crate) fn evaluate_media(self, environment: MediaEnvironment<'_>) -> bool {
         match self {
             Self::Materialized(rule) => match &rule.payload {

@@ -672,6 +672,43 @@ pub(crate) fn style_sheet_import(sheet: &NativeStyleSheet, rule_identity: u64) -
         .map_or(std::ptr::null(), |imported| Rc::into_raw(imported.clone()))
 }
 
+#[unsafe(no_mangle)]
+pub extern "C" fn rust_style_sheet_matches_dark_color_scheme(
+    sheet: &NativeStyleSheet,
+    environment: FfiMediaEnvironment<'_>,
+) -> bool {
+    fn visit(sheet: &NativeStyleSheet, rule: RuleRef<'_>, environment: MediaEnvironment<'_>) -> ControlFlow<()> {
+        if !rule.cached_condition_holds() {
+            return ControlFlow::Continue(());
+        }
+        match rule.rule_type() {
+            NativeRuleType::Media if rule.matches_dark_color_scheme(environment) => ControlFlow::Break(()),
+            NativeRuleType::Import => {
+                if let Some(imported) = sheet.imported_sheet(rule.identity()) {
+                    visit_sheet(&imported, environment)?;
+                }
+                ControlFlow::Continue(())
+            }
+            _ => rule.visit_children(&mut |child| visit(sheet, child, environment)),
+        }
+    }
+
+    fn visit_sheet(sheet: &NativeStyleSheet, environment: MediaEnvironment<'_>) -> ControlFlow<()> {
+        if !sheet.media.matches() || sheet.flag(NativeStyleSheetFlag::Disabled) {
+            return ControlFlow::Continue(());
+        }
+        if sheet.media.matches_dark_color_scheme(environment) {
+            return ControlFlow::Break(());
+        }
+        let rules = sheet.rule_sheet();
+        rules
+            .rules
+            .visit_media_holding_rules(&mut |rule| visit(&rules, rule, environment))
+    }
+
+    visit_sheet(sheet, environment.borrow()).is_break()
+}
+
 /// Queue inherited condition gates for the document engine, and, where `gates_non_author_sheet`, whether the conditions of
 /// the sheet, a user-agent or user sheet, hold.
 pub(crate) fn publish_conditions(
