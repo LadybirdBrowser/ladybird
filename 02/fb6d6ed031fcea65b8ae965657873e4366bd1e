@@ -1,0 +1,14 @@
+Ladybird leaves 7px after inside and outside list-style images at any
+font size and zoom. Blink’s ListMarker::InlineMarginsForInside() and
+InlineMarginsForOutside() both use kCMarkerPaddingPx. WebKit uses
+listMarkerImagePadding in RenderListItem::updateMarkerContent() and
+RenderListOutsideMarker::inlineMargins(). Both constants are 7. Gecko’s
+nsCSSFrameConstructor::CreateGeneratedContentFromListStyle() adds
+a space after the image, as CSS Lists specifies.
+
+Chrome 159.0.8154.58 and WebKit 26.5 left 7px after a 12px inside
+image with both 16px and 32px text. Firefox 151.0 left 6.4px and
+12.8px. For outside images, Chrome and WebKit left 7px at 14px and
+24px, and at 200% zoom with 16px text. Firefox left 6px, 10px, and
+13px. Chrome and Firefox left no gap for an image set by the marker’s
+own content property. WebKit 26.5 ignored that property in the probe.
