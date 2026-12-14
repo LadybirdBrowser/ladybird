@@ -2623,6 +2623,9 @@ pub enum SelectStep {
     /// Answers whether the element meets the rendering requirements of a focusable area, which treats an element
     /// outside a display: none subtree as being rendered, without forcing layout.
     MeetsFocusableAreaRenderingRequirements,
+    /// Has the box of the element built again, as it switched between rendering as a drop-down box and as a list box,
+    /// which its construction facts record.
+    RebuildBox,
 }
 
 /// Runs `step` for `select`, a select element, or an input element for the steps that say so, with `other` as `step`

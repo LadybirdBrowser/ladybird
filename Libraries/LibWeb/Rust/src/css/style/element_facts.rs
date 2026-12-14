@@ -244,6 +244,10 @@ pub(crate) fn open_construction_facts(
             construction::IS_TEXT_FIELD,
         );
     }
+    set(
+        class.is_a(NodeClassId::HTMLSelectElement) && !crate::html::select::renders_as_list_box(main_thread, element),
+        construction::IS_DROP_DOWN_SELECT_ELEMENT,
+    );
     let may_be_editable_or_editing_host = editability::is_in_editable_subtree(main_thread, element)
         || element.parent().is_some_and(|parent| {
             editability::is_in_editable_subtree(main_thread, parent) || parent.node_type() == NodeType::DOCUMENT_NODE

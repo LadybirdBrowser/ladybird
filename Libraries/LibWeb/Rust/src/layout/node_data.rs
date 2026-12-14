@@ -273,6 +273,7 @@ impl NodeFlag {
 #[repr(u8)]
 pub(crate) enum ElementFact {
     IsHtmlSelectElement = 1 << 0,
+    IsDropDownSelectElement = 1 << 1,
 }
 
 /// Facts a node takes from its ancestors. They are derived when the node is attached or its

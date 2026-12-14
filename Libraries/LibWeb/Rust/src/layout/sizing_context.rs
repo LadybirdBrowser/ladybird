@@ -535,6 +535,27 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
                 size.height = None;
             }
         }
+        // NB: A size-contained drop-down box sizes as if it had no options, but it still shows its chevron icon, which
+        //     takes up space beside the empty label in the box's own inline axis.
+        // NB: A select that is a size-contained grid still measures its explicit tracks.
+        if facts.is_drop_down_select_box()
+            && facts.node_has_size_containment()
+            && !self.measures_tracks_under_size_containment(node)
+        {
+            let style = facts.style();
+            if style.appearance() != crate::css::css_enums::appearance::NONE {
+                let chevron_space =
+                    CssPixels::from_integer(i64::from(crate::html::select_rendering::CHEVRON_ICON_INLINE_SPACE))
+                        .scaled(f64::from(style.effective_zoom()));
+                if !self.establishes_orthogonal_flow(node) {
+                    if !style.contain_intrinsic_width_has_length() {
+                        size.width = Some(chevron_space);
+                    }
+                } else if !style.contain_intrinsic_height_has_length() {
+                    size.height = Some(chevron_space);
+                }
+            }
+        }
         size
     }
 

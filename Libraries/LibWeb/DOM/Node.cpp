@@ -4146,6 +4146,9 @@ public:
         case RustFFI::SelectStep::ClosePicker:
             element.document().page().close_select_dropdown_of(element);
             return false;
+        case RustFFI::SelectStep::RebuildBox:
+            element.set_needs_layout_tree_update(true, DOM::SetNeedsLayoutTreeUpdateReason::StyleChange);
+            return false;
         case RustFFI::SelectStep::ListenForListBoxMousedown: {
             auto mousedown_callback = WebIDL::create_native_callback(HTML::relevant_settings_object(element), GC::create_function(GC::Heap::the(), GC::captures(element), [](HTML::HTMLSelectElement& self, Event* event) {
                 if (!event)
