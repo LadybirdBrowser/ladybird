@@ -198,18 +198,18 @@ pub trait BranchGroups<'a>: Sized {
     ///
     /// NB: `emit` runs again after the padding, so it may not bind labels or have other effects.
     fn branch_group(&mut self, emit: impl Fn(&mut Self)) {
-        if self.branch_assembler().in_branch_group {
+        let assembler = self.branch_assembler();
+        if !assembler.pad_branches || assembler.in_branch_group {
             emit(self);
             return;
         }
-        let assembler = self.branch_assembler();
         assembler.in_branch_group = true;
         let checkpoint = assembler.buffer.checkpoint();
         emit(self);
         let assembler = self.branch_assembler();
         let (start, end) = (checkpoint.offset(), assembler.offset());
         let crosses = start / BRANCH_WINDOW != (end - 1) / BRANCH_WINDOW || end.is_multiple_of(BRANCH_WINDOW);
-        if assembler.pad_branches && end > start && end - start < BRANCH_WINDOW && crosses {
+        if end > start && end - start < BRANCH_WINDOW && crosses {
             assembler.buffer.rewind(checkpoint);
             assembler.nops(start.next_multiple_of(BRANCH_WINDOW) - start);
             emit(self);
