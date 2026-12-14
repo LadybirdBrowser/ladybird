@@ -432,6 +432,28 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         let tag = self.tape.tags[slot].tag;
         let markup_start = self.offset;
         let first_attribute = self.tape.attributes.len();
+        // Even when the values change, the names at the start of the list often stay the same.
+        // Each name we recognize this way is distinct from all the ones before it.
+        if let Some(run) = &self.tape.tags[slot].first_attributes {
+            for index in run.start..run.start + run.length {
+                let previous = self.tape.attributes[index as usize];
+                let start = self.offset;
+                let length = previous.name_length as usize;
+                let Some(&next) = self.input[start..].get(length) else {
+                    break;
+                };
+                if next.into() != u16::from(b'=')
+                    || !runs_are_equal(self.input, previous.name_start as usize, start, length)
+                {
+                    break;
+                }
+                self.offset += length;
+                if !self.scan_attribute_value(tag, start, previous.known_name) {
+                    return None;
+                }
+                self.skip_whitespace();
+            }
+        }
         while self.peek() != u16::from(b'>') && self.peek() != u16::from(b'/') {
             if !self.scan_attribute(tag, first_attribute) {
                 return None;
@@ -479,6 +501,13 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
             return false;
         }
 
+        self.scan_attribute_value(tag, name_start, known_attribute_name_identity(name))
+    }
+
+    #[inline(always)]
+    fn scan_attribute_value(&mut self, tag: TagId, name_start: usize, known_name: usize) -> bool {
+        let input = self.input;
+        let name = &input[name_start..self.offset];
         self.skip_whitespace();
         let mut value = scan::Run {
             length: 0,
@@ -513,7 +542,7 @@ impl<'a, T: CodeUnit> Scanner<'a, T> {
         }
 
         self.tape.attributes.push(RustFfiHtmlFragmentAttribute {
-            known_name: known_attribute_name_identity(name),
+            known_name,
             name_start: name_start as u32,
             name_length: name.len() as u32,
             value_start: value_start as u32,
@@ -729,6 +758,33 @@ mod tests {
         assert!(!accepts("<a href='x'><a href='x'></a></a>"));
         assert!(!accepts("<input checked><input checked checked>"));
         assert!(!accepts("<input checked><input checked"));
+    }
+
+    #[test]
+    fn repeated_attribute_names_with_different_values() {
+        let first = "<input type='text' class='a' data-id='1'>";
+        for second in [
+            "<input type='checkbox' class='b' data-id='2'>",
+            "<input type='checkbox' class='水' disabled>",
+            "<input type='text'>",
+            "<input type='text' classes='b' class='c'>",
+            "<input type='text' class = 'd' hidden>",
+        ] {
+            assert_eq!(
+                scan_str(&format!("{first}{second}")).unwrap(),
+                scan_str(first).unwrap() + &scan_str(second).unwrap()
+            );
+        }
+        for invalid in [
+            "<input type='file'>",
+            "<input type='checkbox' class='a' type='text'>",
+            "<input type='text' class='a' id='b' id='c'>",
+            "<input type='text' class='a&amp;b'>",
+            "<input type='text' class='a' is='custom-input'>",
+            "<input type='text' class='a' data-id=",
+        ] {
+            assert!(!accepts(&format!("{first}{invalid}")), "{invalid}");
+        }
     }
 
     #[test]
