@@ -27,3 +27,38 @@ fn opus_isobmff_configuration_rejects_invalid_wrapper() {
     assert!(codec_initialization_data_from_isobmff_configuration(&unsupported_version).is_err());
     assert!(codec_initialization_data_from_isobmff_configuration(&configuration[..10]).is_err());
 }
+
+fn duration_in_samples_of_packet(packet: &[u8]) -> DecoderErrorOr<u32> {
+    let mut cursor = ReadonlyBytesCursor::new(packet);
+    parse_frame_duration_in_samples(&mut cursor, packet.len())
+}
+
+#[test]
+fn opus_code_3_packets_hold_between_one_frame_and_120ms_of_frames() {
+    // The TOC bytes of code 3 packets in configurations 31 and 16, which are CELT-only.
+    let code_3_with_20ms_frames = (31 << 3) | 3;
+    let code_3_with_2_5ms_frames = (16 << 3) | 3;
+    assert_eq!(
+        duration_in_samples_of_packet(&[code_3_with_20ms_frames, 1]).unwrap(),
+        960
+    );
+    assert_eq!(
+        duration_in_samples_of_packet(&[code_3_with_20ms_frames, 6]).unwrap(),
+        5760
+    );
+    assert_eq!(
+        duration_in_samples_of_packet(&[code_3_with_2_5ms_frames, 48]).unwrap(),
+        5760
+    );
+
+    for packet in [
+        [code_3_with_20ms_frames, 0],
+        [code_3_with_20ms_frames, 7],
+        [code_3_with_2_5ms_frames, 49],
+    ] {
+        assert_eq!(
+            duration_in_samples_of_packet(&packet).unwrap_err().category(),
+            DecoderErrorCategory::Corrupted
+        );
+    }
+}
