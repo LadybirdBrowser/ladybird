@@ -593,9 +593,11 @@ public:
     {
         auto icu_boundary = align_boundary(boundary);
 
+        // ICU's isBoundary() moves the iterator to the first boundary at or
+        // after the offset, including when the offset isn't a boundary itself.
         if (inclusive == Inclusive::Yes) {
-            if (static_cast<bool>(m_segmenter->isBoundary(icu_boundary)))
-                return static_cast<size_t>(icu_boundary);
+            m_segmenter->isBoundary(icu_boundary);
+            return static_cast<size_t>(m_segmenter->current());
         }
 
         if (auto index = m_segmenter->following(icu_boundary); index != icu::BreakIterator::DONE)
