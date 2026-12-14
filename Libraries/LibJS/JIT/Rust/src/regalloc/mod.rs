@@ -1104,6 +1104,9 @@ impl<'w> Allocator<'_, 'w> {
         match state_predecessor(self.graph, successor) {
             Some(predecessor) if predecessor != block => self.add_merge_moves(block, successor, predecessor),
             merge => {
+                if self.graph.block(successor).phis.is_empty() {
+                    return Run::default();
+                }
                 if merge.is_some() {
                     self.place_merge_phis(block, successor);
                 }
