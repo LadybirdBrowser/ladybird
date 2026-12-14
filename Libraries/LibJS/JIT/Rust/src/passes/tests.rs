@@ -789,9 +789,17 @@ fn check_elimination_revisits_a_block_when_a_back_edge_brings_fewer_facts() {
     check_across_back_edges([Some(3), Some(4), None, Some(2), Some(3)]);
 }
 
+/// The edge from b3 to b2 changes first, but b6 also has a backward edge.
+/// Its facts must still reach b4. The edges into b7 can wait until both
+/// backward edges have settled.
+#[test]
+fn check_elimination_waits_for_the_last_backward_edge() {
+    check_across_back_edges([Some(3), Some(5), Some(7), Some(2), Some(7), Some(6), Some(4), None]);
+}
+
 /// Each block jumps to the given target, except the one that returns.
 /// Check an object at the normal entry and again just before returning.
-fn check_across_back_edges(targets: [Option<usize>; 5]) {
+fn check_across_back_edges<const N: usize>(targets: [Option<usize>; N]) {
     let mut graph = Graph::default();
     for _ in targets {
         graph.add_block(Block::default());

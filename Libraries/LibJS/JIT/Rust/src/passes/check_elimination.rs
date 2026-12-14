@@ -265,8 +265,9 @@ struct Round<'a, 'g, 'w> {
     edges: ZoneVec<'w, EdgeSlots<'w>>,
     /// The slots of the store that are free.
     free: ZoneVec<'w, u32>,
-    /// Whether the facts carried into the next round differ from what this one started with.
-    changed: bool,
+    /// The first block to skip once a backward edge brings different facts
+    /// into the next round. The block count means we have to visit them all.
+    restart_at: Option<usize>,
     /// The block to visit next in this round.
     next: usize,
 }
@@ -279,7 +280,7 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
             decisions,
             edges: ZoneVec::from_iter_in((0..block_count).map(|_| ZoneVec::new_in(work)), work),
             free: ZoneVec::new_in(work),
-            changed: false,
+            restart_at: None,
             next: 0,
         }
     }
@@ -288,12 +289,25 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
     /// before a visit, and returns false. It goes on where it stopped when it is called again.
     fn run(&mut self, store: &mut Store, limit: usize) -> bool {
         loop {
-            if self.next == self.graph.blocks.len() {
-                if !self.changed {
+            if self.next == self.restart_at.unwrap_or(self.graph.blocks.len()) {
+                let Some(end) = self.restart_at.take() else {
                     return true;
+                };
+                // Every forward edge into a block we visited has been taken. Free
+                // the ones into the blocks that we skipped, leaving the backward
+                // edges alone for the next round.
+                if end < self.graph.blocks.len() {
+                    for edges in &mut self.edges[..end] {
+                        edges.retain(|(target, slot)| {
+                            if target.index() < end {
+                                return true;
+                            }
+                            store.take(*slot, &mut self.free);
+                            false
+                        });
+                    }
                 }
                 self.decisions.clear();
-                self.changed = false;
                 self.next = 0;
                 continue;
             }
@@ -303,6 +317,20 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
             self.visit(store, self.next);
             self.next += 1;
         }
+    }
+
+    /// Only backward edges carry facts to the next round. Once we know it will
+    /// replace this one's decisions, stop after the last block that has one.
+    fn note_change(&mut self, block: usize) {
+        let mut end = self.graph.blocks.len();
+        while end > block + 1 {
+            let from = BlockId::from_index(end - 1);
+            if self.graph.successors(from).iter().any(|to| to.index() <= from.index()) {
+                break;
+            }
+            end -= 1;
+        }
+        self.restart_at = Some(end);
     }
 
     /// Frees the slots of the edges out of `block`.
@@ -325,7 +353,9 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
         store.incoming = incoming;
         let Some(facts) = facts else {
             // If this block became unreachable, its old backward edges disappear too.
-            self.changed |= !self.edges[block].is_empty();
+            if self.restart_at.is_none() && !self.edges[block].is_empty() {
+                self.note_change(block);
+            }
             self.clear_edges(store, block);
             return;
         };
@@ -334,7 +364,7 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
         // Only backward edges carry facts across rounds. If they bring the same facts,
         // every block would see the same inputs again. The forward edges from our last
         // visit have all been taken by now.
-        if !self.changed {
+        if self.restart_at.is_none() {
             let previous = self.edges[block]
                 .iter()
                 .map(|(target, slot)| (*target, store.get(*slot)));
@@ -342,7 +372,9 @@ impl<'a, 'g, 'w> Round<'a, 'g, 'w> {
                 .iter()
                 .filter(|(target, _)| target.index() <= block)
                 .map(|(target, facts)| (*target, facts));
-            self.changed = !previous.eq(current);
+            if !previous.eq(current) {
+                self.note_change(block);
+            }
         }
         self.clear_edges(store, block);
         for (target, facts) in outgoing.drain_all() {
