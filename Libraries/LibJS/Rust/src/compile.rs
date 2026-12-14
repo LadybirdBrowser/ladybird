@@ -27,8 +27,10 @@ use crate::ast::StatementKind;
 use crate::ast::SyntaxTree;
 use crate::ast_dump;
 use crate::bytecode;
+use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::executable_data::ExecutableData;
 use crate::bytecode::executable_data::PendingSharedFunctionData;
+use crate::layout::environment::{BINDING_FLAG_INITIALIZED_TO_UNDEFINED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT};
 use crate::parser::EnclosingCode;
 use crate::parser::FunctionRow;
 use crate::parser::ParseError;
@@ -550,14 +552,6 @@ impl ModuleExportEntry {
     }
 }
 
-/// A lexical declaration of a module; `function_index` refers to the function it is initialized with.
-#[derive(Clone)]
-pub struct ModuleLexicalBinding {
-    pub name: ak::Utf16FlyString,
-    pub is_constant: bool,
-    pub function_index: Option<usize>,
-}
-
 /// What a Source Text Module Record needs from a module's code.
 /// https://tc39.es/ecma262/#sec-parsemodule
 pub struct ModuleDeclarations {
@@ -566,9 +560,9 @@ pub struct ModuleDeclarations {
     pub local_export_entries: Vec<ModuleExportEntry>,
     pub indirect_export_entries: Vec<ModuleExportEntry>,
     pub star_export_entries: Vec<ModuleExportEntry>,
-    pub var_names: Vec<ak::Utf16FlyString>,
-    pub functions_to_initialize: Vec<SharedFunctionDescription>,
-    pub lexical_bindings: Vec<ModuleLexicalBinding>,
+    pub environment_layout: Option<Arc<EnvironmentLayout>>,
+    /// The slot and function for each declaration instantiated at linking, in source order.
+    pub functions_to_initialize: Vec<(usize, SharedFunctionDescription)>,
     /// In source order.
     pub requested_modules: Vec<ast::ModuleRequest>,
 }
@@ -581,10 +575,12 @@ impl ModuleDeclarations {
             + size_of_val(&*self.local_export_entries)
             + size_of_val(&*self.indirect_export_entries)
             + size_of_val(&*self.star_export_entries)
-            + size_of_val(&*self.var_names)
-            + self.functions_to_initialize.len()
-                * (size_of::<SharedFunctionDescription>() + size_of::<FunctionPayload>())
-            + size_of_val(&*self.lexical_bindings)
+            + self
+                .environment_layout
+                .as_deref()
+                .map_or(0, EnvironmentLayout::memory_size)
+            + size_of_val(&*self.functions_to_initialize)
+            + self.functions_to_initialize.len() * size_of::<FunctionPayload>()
             + size_of_val(&*self.requested_modules)
     }
 }
@@ -602,9 +598,8 @@ fn collect_module_declarations(
         local_export_entries: Vec::new(),
         indirect_export_entries: Vec::new(),
         star_export_entries: Vec::new(),
-        var_names: Vec::new(),
+        environment_layout: None,
         functions_to_initialize: Vec::new(),
-        lexical_bindings: Vec::new(),
         requested_modules: Vec::new(),
     };
 
@@ -698,14 +693,24 @@ fn collect_module_declarations(
         }
     }
 
-    let mut var_names = indexmap::IndexSet::new();
+    // InitializeEnvironment ( ), https://tc39.es/ecma262/#sec-source-text-module-record-initialize-environment
+    // 19. Let varDeclarations be the VarScopedDeclarations of code.
+    // 20. Let declaredVarNames be a new empty List.
+    // 21. For each element d of varDeclarations, do
+    // OPTIMIZATION: The layout's set of names deduplicates the BoundNames. Every
+    // var slot is mutable and initialized to undefined when the record is allocated.
+    let mut layout = EnvironmentLayout::default();
     for child in &scope {
         collect_module_var_names(&child, &mut |name| {
-            var_names.insert(name.to_utf16_fly_string());
+            layout.names.insert(name.to_utf16_fly_string());
         });
     }
-    declarations.var_names = var_names.into_iter().collect();
+    layout.flags.resize(
+        layout.names.len(),
+        BINDING_FLAG_MUTABLE | BINDING_FLAG_INITIALIZED_TO_UNDEFINED,
+    );
 
+    // Steps 22-24. Lexical bindings start in the TDZ. Only functions need a value at link time.
     let mut functions = Vec::new();
     for child in &scope {
         let (declaration, is_exported) = match child.kind() {
@@ -718,59 +723,45 @@ fn collect_module_declarations(
         match declaration {
             // An export default AssignmentExpression binds its value to "*default*".
             StatementKind::Expression(_) if is_exported => {
-                declarations.lexical_bindings.push(ModuleLexicalBinding {
-                    name: ak::Utf16FlyString::from_utf8("*default*"),
-                    is_constant: false,
-                    function_index: None,
-                });
+                layout.add_binding(ak::Utf16FlyString::from_utf8("*default*"), BINDING_FLAG_MUTABLE);
             }
             StatementKind::FunctionDeclaration(function_declaration) => {
                 let Some(binding_name) = function_declaration.name.map(|name| name.text()) else {
                     continue;
                 };
-                let function_name = if is_exported && binding_name == "*default*" {
+                let is_default = is_exported && binding_name == "*default*";
+                let binding_name = binding_name.to_utf16_fly_string();
+                let function_name = if is_default {
                     ak::Utf16FlyString::from_utf8("default")
                 } else {
-                    binding_name.to_utf16_fly_string()
+                    binding_name.clone()
                 };
-                declarations.lexical_bindings.push(ModuleLexicalBinding {
-                    name: binding_name.to_utf16_fly_string(),
-                    is_constant: false,
-                    function_index: Some(functions.len()),
-                });
-                functions.push((tree.function_row(function_declaration.function_id), function_name));
+                let slot = layout.add_binding(binding_name, BINDING_FLAG_MUTABLE);
+                functions.push((slot, tree.function_row(function_declaration.function_id), function_name));
             }
             StatementKind::ClassDeclaration(class_data) => {
                 if let Some(name) = class_data.name {
-                    declarations.lexical_bindings.push(ModuleLexicalBinding {
-                        name: name.text().to_utf16_fly_string(),
-                        is_constant: false,
-                        function_index: None,
-                    });
+                    layout.add_binding(name.text().to_utf16_fly_string(), BINDING_FLAG_MUTABLE);
                 }
             }
             StatementKind::VariableDeclaration(variable_declaration)
                 if variable_declaration.kind != ast::DeclarationKind::Var =>
             {
-                let is_constant = variable_declaration.kind == ast::DeclarationKind::Const;
+                let flags = if variable_declaration.kind == ast::DeclarationKind::Const {
+                    BINDING_FLAG_STRICT
+                } else {
+                    BINDING_FLAG_MUTABLE
+                };
                 for declarator in &variable_declaration.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
-                        declarations.lexical_bindings.push(ModuleLexicalBinding {
-                            name: name.to_utf16_fly_string(),
-                            is_constant,
-                            function_index: None,
-                        });
+                        layout.add_binding(name.to_utf16_fly_string(), flags);
                     });
                 }
             }
             StatementKind::UsingDeclaration(using_declarations) => {
                 for declarator in &using_declarations.declarations {
                     for_each_bound_name(&declarator.target, &mut |name| {
-                        declarations.lexical_bindings.push(ModuleLexicalBinding {
-                            name: name.to_utf16_fly_string(),
-                            is_constant: true,
-                            function_index: None,
-                        });
+                        layout.add_binding(name.to_utf16_fly_string(), BINDING_FLAG_STRICT);
                     });
                 }
             }
@@ -778,18 +769,18 @@ fn collect_module_declarations(
         }
     }
 
+    declarations.environment_layout = (!layout.names.is_empty()).then(|| Arc::new(layout));
     let module_environment_scope = bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(&declarations);
     let enclosing_code = EnclosingCode::of_program();
-    for (row, name) in functions {
-        declarations
-            .functions_to_initialize
-            .push(SharedFunctionDescription::new(
-                &tree.script,
-                row,
-                name,
-                Some(module_environment_scope.clone()),
-                &enclosing_code,
-            ));
+    for (slot, row, name) in functions {
+        let description = SharedFunctionDescription::new(
+            &tree.script,
+            row,
+            name,
+            Some(module_environment_scope.clone()),
+            &enclosing_code,
+        );
+        declarations.functions_to_initialize.push((slot, description));
     }
 
     (declarations, module_environment_scope)
@@ -1270,9 +1261,14 @@ mod tests {
     fn module_var_names_keep_the_first_occurrence_of_each_name() {
         let source = Utf16String::from_utf8("var a, b; if (false) { var b, c; } for (var a of []);");
         let module = compile_module(parse(&source, ProgramType::Module, 1));
+        let layout = module.declarations.environment_layout.as_ref().unwrap();
         assert_eq!(
-            module.declarations.var_names,
+            layout.names.iter().cloned().collect::<Vec<_>>(),
             ["a", "b", "c"].map(ak::Utf16FlyString::from_utf8)
+        );
+        assert_eq!(
+            layout.flags.as_slice(),
+            &[BINDING_FLAG_MUTABLE | BINDING_FLAG_INITIALIZED_TO_UNDEFINED; 3]
         );
     }
 

@@ -76,7 +76,14 @@ pub struct EnvironmentLayout {
 }
 
 impl EnvironmentLayout {
-    fn memory_size(&self) -> usize {
+    pub(crate) fn add_binding(&mut self, name: ak::Utf16FlyString, flags: u8) -> usize {
+        let (index, inserted) = self.names.insert_full(name);
+        assert!(inserted);
+        self.flags.push(flags);
+        index
+    }
+
+    pub(crate) fn memory_size(&self) -> usize {
         size_of::<Self>()
             + self.names.capacity() * size_of::<ak::Utf16FlyString>()
             + if self.flags.spilled() { self.flags.capacity() } else { 0 }
