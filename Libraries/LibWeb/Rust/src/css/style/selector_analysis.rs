@@ -132,7 +132,13 @@ fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
         | SimpleSelector::Id(_)
         | SimpleSelector::Class(_) => false,
         SimpleSelector::PseudoClass(pseudo_class) => match pseudo_class.pseudo_class {
-            PseudoClassType::Root => false,
+            // The style sharing key already compares the element's language, directionality
+            // and heading level. SharingCache::find() also compares the custom states.
+            PseudoClassType::Root
+            | PseudoClassType::Lang
+            | PseudoClassType::Dir
+            | PseudoClassType::Heading
+            | PseudoClassType::State => false,
             PseudoClassType::Is | PseudoClassType::Where | PseudoClassType::Not => {
                 any(pseudo_class.argument_selector_list)
             }
