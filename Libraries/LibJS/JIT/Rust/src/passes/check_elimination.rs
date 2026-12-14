@@ -71,7 +71,7 @@ struct Decisions<'w> {
     assumptions: ZoneVec<'w, NodeId>,
     /// The stable shapes the code relies on staying stable.
     stable_shapes: ZoneVec<'w, CellId>,
-    /// The inputs of the node being visited, as the analysis knows them.
+    /// The inputs of the branch being visited, as the analysis knows them.
     inputs: ZoneVec<'w, NodeId>,
     /// The cases of the shape switch being visited that can match.
     possible: ZoneVec<'w, (ShapeCheck, BlockId)>,
@@ -649,34 +649,12 @@ fn visit_node(
     facts: &mut Facts,
     decisions: &mut Decisions,
 ) {
-    let mut inputs = decisions.inputs.take();
-    inputs.clear();
-    inputs.extend(
-        graph
-            .node(node_id)
-            .inputs
-            .iter()
-            .map(|input| decisions.value(graph, *input)),
-    );
-    visit_node_with_inputs(graph, constants, node_id, &inputs, facts, decisions);
-    decisions.inputs = inputs;
-}
-
-/// `visit_node()`, with the inputs of the node as the analysis knows them.
-fn visit_node_with_inputs(
-    graph: &mut Graph,
-    constants: &mut Constants,
-    node_id: NodeId,
-    inputs: &[NodeId],
-    facts: &mut Facts,
-    decisions: &mut Decisions,
-) {
     let node = graph.node(node_id);
-    let input = |index: usize| inputs[index];
+    let input = |index: usize| decisions.value(graph, node.inputs[index]);
     if facts.has_unexposed_objects() {
-        for (index, &input) in inputs.iter().enumerate() {
+        for (index, &value) in node.inputs.iter().enumerate() {
             if !accesses_properties(&node.op, index) {
-                facts.expose(input);
+                facts.expose(decisions.value(graph, value));
             }
         }
         for value in graph.legacy_argument_values_read_by(node_id, |_| true) {
@@ -685,15 +663,13 @@ fn visit_node_with_inputs(
     }
     // NB: A check known to pass is replaced by what refined its input
     //     before (see `Facts::refinement()`), and stays where nothing did.
-    let refines = node.op.refined_input().is_some() && node.repr.is_some();
-    let anchor = if refines {
+    let refined = (node.op.refined_input().is_some() && node.repr.is_some()).then(|| input(0));
+    let anchor = refined.and_then(|value| {
         facts
-            .refinement(input(0))
-            .or_else(|| graph.constant_value(input(0)).map(|_| input(0)))
-    } else {
-        None
-    };
-    let removable = !refines || anchor.is_some();
+            .refinement(value)
+            .or_else(|| graph.constant_value(value).map(|_| value))
+    });
+    let removable = refined.is_none() || anchor.is_some();
     let mut remove = false;
     let mut becomes_assumption = false;
     match node.op {
@@ -881,8 +857,10 @@ fn visit_node_with_inputs(
             decisions.replacements.replace(node_id, anchor);
         }
         decisions.removed.insert(node_id.index());
-    } else if refines && !becomes_assumption {
-        facts.set_refinement(input(0), node_id);
+    } else if let Some(value) = refined
+        && !becomes_assumption
+    {
+        facts.set_refinement(value, node_id);
     }
 }
 
