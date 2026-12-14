@@ -323,7 +323,7 @@ impl ThreadData {
         let mut state = self.mutex.lock().unwrap();
         let direct_seek_timestamp = state.direct_seek_timestamp;
         state.direct_seek_timestamp = None;
-        state.frames_to_lend_again.clear();
+        let superseded_frames_to_lend_again = std::mem::take(&mut state.frames_to_lend_again);
         state.actual_seek_id = state.actual_seek_id.wrapping_add(1);
 
         let seek_was_given_directly =
@@ -340,6 +340,9 @@ impl ThreadData {
         }
         state.wake_pending = true;
         self.wait_condition.notify_all();
+        // The frames are dropped outside the lock, since releasing their storage may wake their decoder.
+        drop(state);
+        drop(superseded_frames_to_lend_again);
     }
 
     fn consumer_may_satisfy_seek_locally(&self, state: &State, timestamp: Duration) -> bool {
@@ -439,15 +442,16 @@ impl ThreadData {
     }
 
     fn request_exit(&self) {
-        let input = {
+        let (input, frames_to_lend_again) = {
             let mut state = self.mutex.lock().unwrap();
             state.exit_requested = true;
             let input = state.input.take();
-            state.frames_to_lend_again.clear();
+            let frames_to_lend_again = std::mem::take(&mut state.frames_to_lend_again);
             state.wake_pending = true;
             self.wait_condition.notify_all();
-            input
+            (input, frames_to_lend_again)
         };
+        drop(frames_to_lend_again);
         if let Some(input) = input {
             input.set_wake_handler(None);
         }
@@ -525,9 +529,10 @@ impl ThreadData {
         loop {
             if let Some(lent_frame) = &unconsumed_lent_frame {
                 let lent_seek_id = lent_frame.seek_id;
+                let peeked_frame;
                 {
                     let mut state = self.mutex.lock().unwrap();
-                    state.peeked_frame = None;
+                    peeked_frame = state.peeked_frame.take();
                     if state.exit_requested {
                         break;
                     }
@@ -538,6 +543,9 @@ impl ThreadData {
                         continue;
                     }
                     if state.direct_seek_timestamp.is_some() {
+                        drop(state);
+                        drop(peeked_frame);
+                        let state = self.mutex.lock().unwrap();
                         drop(self.wait_on_pump_thread(state));
                         continue;
                     }
@@ -547,6 +555,7 @@ impl ThreadData {
                         input.consume();
                     }
                 }
+                drop(peeked_frame);
                 self.publish_status(PublishedStatus {
                     status: PipelineStatus::Pending,
                     seek_id: lent_seek_id,
@@ -619,8 +628,9 @@ impl ThreadData {
                 let was_lent = self.lend_frame(&frame, seek_id);
                 drop(frame);
                 if !was_lent {
-                    let mut state = self.mutex.lock().unwrap();
-                    state.peeked_frame = None;
+                    let peeked_frame = self.mutex.lock().unwrap().peeked_frame.take();
+                    drop(peeked_frame);
+                    let state = self.mutex.lock().unwrap();
                     drop(self.wait_on_pump_thread(state));
                     continue;
                 }
@@ -640,10 +650,13 @@ impl ThreadData {
             drop(self.wait_on_pump_thread(state));
         }
 
-        let mut state = self.mutex.lock().unwrap();
-        state.peeked_frame = None;
-        state.pump_thread_exited = true;
-        self.wait_condition.notify_all();
+        let peeked_frame = {
+            let mut state = self.mutex.lock().unwrap();
+            state.pump_thread_exited = true;
+            self.wait_condition.notify_all();
+            state.peeked_frame.take()
+        };
+        drop(peeked_frame);
     }
 }
 
