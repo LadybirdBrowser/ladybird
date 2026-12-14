@@ -192,11 +192,43 @@ fn single_non_whitespace_value(values: &[ComponentValue]) -> Option<&ComponentVa
     values.next().is_none().then_some(value)
 }
 
+/// Whether `values` has more components than one, one of which is a CSS-wide keyword, which a shorthand whose components
+/// never take one as an identifier rejects.
+/// https://drafts.csswg.org/css-cascade-5/#defaulting-keywords
+fn combines_css_wide_keyword(values: &[ComponentValue]) -> bool {
+    values.iter().filter(|value| !value.is_whitespace()).count() > 1
+        && values.iter().any(|value| {
+            value
+                .ident()
+                .and_then(keyword_from_ascii_case_insensitive)
+                .is_some_and(|keyword| is_css_wide_keyword_value(&StyleValueData::Keyword { keyword }))
+        })
+}
+
+fn is_css_wide_keyword_value(value: &StyleValueData) -> bool {
+    matches!(
+        value,
+        StyleValueData::Keyword {
+            keyword: keyword::INHERIT
+                | keyword::INITIAL
+                | keyword::UNSET
+                | keyword::REVERT
+                | keyword::REVERT_LAYER
+                | keyword::REVERT_RULE
+        }
+    )
+}
+
 fn parse_builtin_value(values: &[ComponentValue]) -> Option<StyleValueData> {
     let keyword = keyword_from_ascii_case_insensitive(single_non_whitespace_value(values)?.ident()?)?;
     matches!(
         keyword,
-        keyword::INHERIT | keyword::INITIAL | keyword::UNSET | keyword::REVERT | keyword::REVERT_LAYER
+        keyword::INHERIT
+            | keyword::INITIAL
+            | keyword::UNSET
+            | keyword::REVERT
+            | keyword::REVERT_LAYER
+            | keyword::REVERT_RULE
     )
     .then_some(StyleValueData::Keyword { keyword })
 }
@@ -357,7 +389,12 @@ pub(crate) fn equals_ascii_case_insensitive(value: &[u16], expected: &[u8]) -> b
 pub(crate) fn is_css_wide_keyword(keyword: u16) -> bool {
     matches!(
         keyword,
-        keyword::INHERIT | keyword::INITIAL | keyword::UNSET | keyword::REVERT | keyword::REVERT_LAYER
+        keyword::INHERIT
+            | keyword::INITIAL
+            | keyword::UNSET
+            | keyword::REVERT
+            | keyword::REVERT_LAYER
+            | keyword::REVERT_RULE
     )
 }
 
@@ -365,9 +402,16 @@ fn is_valid_custom_ident_matching<F>(matches: F, blacklist: &[&str]) -> bool
 where
     F: Fn(&[u8]) -> bool,
 {
-    if [b"inherit".as_slice(), b"initial", b"unset", b"revert", b"revert-layer"]
-        .iter()
-        .any(|keyword| matches(keyword))
+    if [
+        b"inherit".as_slice(),
+        b"initial",
+        b"unset",
+        b"revert",
+        b"revert-layer",
+        b"revert-rule",
+    ]
+    .iter()
+    .any(|keyword| matches(keyword))
         || matches(b"default")
     {
         return false;
@@ -4114,6 +4158,11 @@ fn parse_positional_value_list_shorthand(
     let Some(parsed) = parsed.filter(|parsed| !parsed.is_empty() && parsed.len() <= longhands.len()) else {
         return ParseOutcome::Invalid;
     };
+    // https://drafts.csswg.org/css-cascade-5/#defaulting-keywords
+    // NB: A CSS-wide keyword is valid only as the entire value of a declaration.
+    if parsed.len() > 1 && parsed.iter().any(is_css_wide_keyword_value) {
+        return ParseOutcome::Invalid;
+    }
 
     let expanded = match longhands.len() {
         2 => match parsed.as_slice() {
@@ -4364,6 +4413,9 @@ fn parse_unordered_shorthand(context: &ParseContext, property: u16, values: &[Co
 fn parse_line_clamp_shorthand(context: &ParseContext, property: u16, values: &[ComponentValue]) -> ParseOutcome {
     if !matches!(property, property_id::_WEBKIT_LINE_CLAMP | property_id::LINE_CLAMP) {
         return ParseOutcome::NotHandled;
+    }
+    if combines_css_wide_keyword(values) {
+        return ParseOutcome::Invalid;
     }
 
     let mut values = values.iter().filter(|value| !value.is_whitespace()).collect::<Vec<_>>();
@@ -4710,6 +4762,9 @@ fn parse_columns_shorthand(context: &ParseContext, values: &[ComponentValue]) ->
 }
 
 fn parse_container_shorthand(context: &ParseContext, values: &[ComponentValue]) -> ParseOutcome {
+    if combines_css_wide_keyword(values) {
+        return ParseOutcome::Invalid;
+    }
     let slash = values.iter().position(|value| value.is_delim(b'/'));
     let (name_values, type_values) = match slash {
         Some(slash) => (&values[..slash], Some(&values[slash + 1..])),
@@ -4744,6 +4799,9 @@ fn parse_container_shorthand(context: &ParseContext, values: &[ComponentValue]) 
 // https://drafts.csswg.org/css-anchor-position-1/#position-try-prop
 // <'position-try-order'>? <'position-try-fallbacks'>
 fn parse_position_try_shorthand(context: &ParseContext, values: &[ComponentValue]) -> ParseOutcome {
+    if combines_css_wide_keyword(values) {
+        return ParseOutcome::Invalid;
+    }
     let first = values.iter().position(|value| !value.is_whitespace());
     let order_and_fallbacks = first.and_then(|first| {
         let ParseOutcome::Parsed(order) =
@@ -4780,6 +4838,9 @@ fn parse_place_shorthand(context: &ParseContext, property: u16, values: &[Compon
         property_id::PLACE_SELF => (property_id::ALIGN_SELF, property_id::JUSTIFY_SELF),
         _ => return ParseOutcome::NotHandled,
     };
+    if combines_css_wide_keyword(values) {
+        return ParseOutcome::Invalid;
+    }
     if let (ParseOutcome::Parsed(align_value), ParseOutcome::Parsed(justify_value)) = (
         parse_css_value(context, align, values),
         parse_css_value(context, justify, values),
@@ -8439,6 +8500,7 @@ mod tests {
             ("unset", keyword::UNSET),
             ("revert", keyword::REVERT),
             ("revert-layer", keyword::REVERT_LAYER),
+            ("revert-rule", keyword::REVERT_RULE),
         ] {
             let values = consume_a_list_of_component_values(tokenize_for_parser(source.as_bytes())).unwrap();
             let ParseOutcome::Parsed(value) = parse_css_value(&context(), property_id::WIDTH, &values) else {

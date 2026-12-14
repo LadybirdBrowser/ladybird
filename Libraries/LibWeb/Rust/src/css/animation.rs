@@ -478,7 +478,9 @@ fn animation_specified_value_source(value: &StyleValueData, is_inherited: bool) 
     }
     if matches!(
         *keyword,
-        crate::css::style_compute::keyword::REVERT | crate::css::style_compute::keyword::REVERT_LAYER
+        crate::css::style_compute::keyword::REVERT
+            | crate::css::style_compute::keyword::REVERT_LAYER
+            | crate::css::style_compute::keyword::REVERT_RULE
     ) {
         return FfiAnimationSpecifiedValueSource::Underlying;
     }

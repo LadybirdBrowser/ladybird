@@ -93,7 +93,7 @@ fn split_on_commas(mut values: Values<'_>) -> Vec<Values<'_>> {
 }
 
 fn is_css_wide_keyword(value: &[u16]) -> bool {
-    ["initial", "inherit", "unset", "revert", "revert-layer"]
+    ["initial", "inherit", "unset", "revert", "revert-layer", "revert-rule"]
         .iter()
         .any(|keyword| ascii_eq(value, keyword))
 }

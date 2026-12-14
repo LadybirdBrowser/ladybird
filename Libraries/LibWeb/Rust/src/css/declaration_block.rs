@@ -63,6 +63,9 @@ pub(crate) fn declaration_operator(value: &StyleValueData) -> CascadeOperator {
         StyleValueData::Keyword {
             keyword: keyword::REVERT_LAYER,
         } => CascadeOperator::RevertLayer,
+        StyleValueData::Keyword {
+            keyword: keyword::REVERT_RULE,
+        } => CascadeOperator::RevertRule,
         _ => CascadeOperator::Declared,
     }
 }
@@ -1879,6 +1882,7 @@ mod tests {
             ("unset", keyword::UNSET),
             ("revert", keyword::REVERT),
             ("revert-layer", keyword::REVERT_LAYER),
+            ("revert-rule", keyword::REVERT_RULE),
         ] {
             let data = parsed_declarations(&format!("font-synthesis: {source} !important"));
             assert_eq!(data.properties().len(), 4, "{source}");

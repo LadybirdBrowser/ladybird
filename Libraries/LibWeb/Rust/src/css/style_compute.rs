@@ -7982,7 +7982,12 @@ pub(crate) fn value_is_css_wide_keyword(value: &StyleValueData) -> bool {
     match value {
         StyleValueData::Keyword { keyword } => matches!(
             *keyword,
-            keyword::INHERIT | keyword::INITIAL | keyword::UNSET | keyword::REVERT | keyword::REVERT_LAYER
+            keyword::INHERIT
+                | keyword::INITIAL
+                | keyword::UNSET
+                | keyword::REVERT
+                | keyword::REVERT_LAYER
+                | keyword::REVERT_RULE
         ),
         _ => false,
     }

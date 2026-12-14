@@ -301,9 +301,16 @@ fn parse_single_name(values: &[ComponentValue], validate: impl Fn(&[u16]) -> boo
 }
 
 fn is_css_wide_identifier(value: &[u16]) -> bool {
-    [b"inherit".as_slice(), b"initial", b"unset", b"revert", b"revert-layer"]
-        .iter()
-        .any(|keyword| equals_ascii_case_insensitive(value, keyword))
+    [
+        b"inherit".as_slice(),
+        b"initial",
+        b"unset",
+        b"revert",
+        b"revert-layer",
+        b"revert-rule",
+    ]
+    .iter()
+    .any(|keyword| equals_ascii_case_insensitive(value, keyword))
 }
 
 fn parse_layer_name(values: &[ComponentValue], allow_blank: bool) -> Option<ParserString> {

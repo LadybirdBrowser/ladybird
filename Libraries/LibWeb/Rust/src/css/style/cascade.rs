@@ -141,6 +141,18 @@ impl CascadePriority {
                         _ => other.layer_rank() >= self.layer_rank(),
                     }
             }
+            // https://drafts.csswg.org/css-cascade-5/#revert-rule-keyword
+            // The cascaded value is rolled back such that the specified value is calculated as if the current style
+            // rule had not been present at all.
+            // NB: The declarations of a rule share its sheet and rule ranks, whatever their importance. The inline
+            //     style of an element is one block, and counts as one rule.
+            CascadeOperator::RevertRule => {
+                other.origin() == self.origin()
+                    && other.context_depth() == self.context_depth()
+                    && other.element_attachment == self.element_attachment
+                    && other.sheet_rank == self.sheet_rank
+                    && other.rule_rank == self.rule_rank
+            }
             _ => false,
         }
     }
@@ -203,11 +215,13 @@ pub enum CascadeOperator {
     Revert,
     /// Resumes below the current layer in the applicable origin and importance ordering.
     RevertLayer,
+    /// Resumes below the current style rule.
+    RevertRule,
 }
 
 impl CascadeOperator {
     /// The operator of the largest number.
-    pub(crate) const LAST: Self = Self::RevertLayer;
+    pub(crate) const LAST: Self = Self::RevertRule;
 
     /// The operator `bits` numbers, which is one.
     pub(crate) fn from_bits(bits: u8) -> Self {
@@ -218,6 +232,7 @@ impl CascadeOperator {
             3 => Self::Unset,
             4 => Self::Revert,
             5 => Self::RevertLayer,
+            6 => Self::RevertRule,
             _ => unreachable!("not a cascade operator"),
         }
     }

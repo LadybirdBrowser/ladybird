@@ -1,8 +1,8 @@
 Harness status: OK
 
-Found 77 tests
+Found 78 tests
 
-77 Pass
+78 Pass
 Pass	 style(--inner: true)
 Pass	 style(--inner:true)
 Pass	 style(--inner:true )
@@ -59,6 +59,7 @@ Pass	Query custom property including unknown var() reference with matching fallb
 Pass	Query custom property matching guaranteed-invalid values
 Pass	Style query with revert keyword is false
 Pass	Style query with revert-layer keyword is false
+Pass	Style query with revert-rule keyword is false
 Pass	Style query 'initial' matching
 Pass	Style query matching negated value-less query against initial value
 Pass	Style query 'initial' not matching

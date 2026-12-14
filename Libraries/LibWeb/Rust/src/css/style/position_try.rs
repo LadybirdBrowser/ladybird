@@ -948,9 +948,14 @@ impl RetainedState {
                     })),
                     // As with the Animation Origin, revert-layer has no special behavior and acts as specified,
                     // reverting to the base styles.
+                    // NB: revert-rule behaves like revert-layer where revert-layer has no special behavior. An earlier
+                    //     declaration of the same longhand in the rule is rolled back with it, keeping the base value.
                     Some(StyleValueData::Keyword {
-                        keyword: keyword::REVERT_LAYER,
-                    }) => return,
+                        keyword: keyword::REVERT_LAYER | keyword::REVERT_RULE,
+                    }) => {
+                        declared.retain(|(property, _)| *property != longhand);
+                        return;
+                    }
                     // Similar to the Animation Origin, use of the revert value acts as if the property was part of
                     // the Author Origin, so that it instead reverts back to the User Origin.
                     // NB: No user style sheet sets an accepted @position-try property, so this is unset.

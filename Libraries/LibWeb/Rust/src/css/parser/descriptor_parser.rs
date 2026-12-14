@@ -53,7 +53,12 @@ fn is_css_wide_keyword(value: &StyleValueData) -> bool {
     matches!(
         value,
         StyleValueData::Keyword {
-            keyword: keyword::INHERIT | keyword::INITIAL | keyword::UNSET | keyword::REVERT | keyword::REVERT_LAYER
+            keyword: keyword::INHERIT
+                | keyword::INITIAL
+                | keyword::UNSET
+                | keyword::REVERT
+                | keyword::REVERT_LAYER
+                | keyword::REVERT_RULE
         }
     )
 }
