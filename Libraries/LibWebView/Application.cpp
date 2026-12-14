@@ -927,6 +927,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     if (!extension)
         return MUST(String::formatted("No extension with the ID {} is loaded", id));
     auto uuid = extension->uuid();
+    m_extensions_held_from_start_for_testing.remove(extension->id());
 
     // NB: The pages of the extension close, as the extension is gone: its popups, and the tabs that show its pages. Its
     //     background page closes as the registry forgets it.
