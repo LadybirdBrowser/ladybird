@@ -1034,6 +1034,8 @@ ErrorOr<void, String> Application::start_extension_background_page_for_testing(S
 
 void Application::did_load_extension(NonnullRefPtr<Extension> const& extension)
 {
+    // NB: An extension that loads again sets the URL anew, if it sets one.
+    m_uninstall_urls_of_removed_extensions.remove(extension->id());
     ExtensionTabs::extension_did_load();
     ExtensionWebNavigation::extension_did_load(*extension);
     if (extension->background_page_url().has_value()) {
@@ -1149,10 +1151,13 @@ void Application::remove_installed_extension(StringView id)
     auto change = m_extension_registry->remove_installed(id);
     // NB: A loaded extension stops first, so that what it keeps can be deleted with it. Only a running extension can
     //     have set the URL to open once it is removed, as in other browsers.
-    Optional<String> uninstall_url;
+    //     The URL is kept until the removal is done, so that a retry after a failed removal still opens it.
     if (!change.is_error() && change.value() == InstalledExtensionChange::UnloadNow) {
-        if (auto extension = m_extension_registry->find_by_id(id))
-            uninstall_url = extension->uninstall_url();
+        auto extension = m_extension_registry->find_by_id(id);
+        if (auto url = extension ? extension->uninstall_url() : Optional<String> {}; url.has_value())
+            m_uninstall_urls_of_removed_extensions.set(MUST(String::from_utf8(id)), url.release_value());
+        else
+            m_uninstall_urls_of_removed_extensions.remove(id);
         (void)unload_extension(id);
         change = m_extension_registry->remove_installed(id);
     }
@@ -1161,6 +1166,7 @@ void Application::remove_installed_extension(StringView id)
         show_extension_error(*this, "Couldn’t remove extension"_string, { "Some files couldn’t be deleted."_string, change.release_error() });
         return;
     }
+    auto uninstall_url = m_uninstall_urls_of_removed_extensions.take(id);
     // NB: A removal that waits for the next start, as in a browser that does not own the profile, opens nothing.
     if (change.value() != InstalledExtensionChange::Done)
         return;
