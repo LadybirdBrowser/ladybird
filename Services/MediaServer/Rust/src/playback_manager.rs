@@ -819,10 +819,10 @@ impl PlaybackManagerInner {
     }
 
     fn disable_video_sink_by_handle(&mut self, handle: VideoSinkHandle) {
-        unregister_video_sink_handle(handle);
         let Some(index) = self.core.find_video_data_for_handle(handle) else {
             return;
         };
+        unregister_video_sink_handle(handle);
         let track_data = &mut self.core.video_track_datas[index];
         if track_data.video_sink.is_some() {
             PlaybackManagerCore::disconnect_video_sink(track_data);

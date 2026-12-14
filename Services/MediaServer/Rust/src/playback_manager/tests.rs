@@ -1277,6 +1277,18 @@ fn a_reserved_handle_enables_a_track_before_its_sink_is_attached() {
     assert!(!manager.track_is_enabled(&playback.track));
 }
 
+#[test]
+fn disabling_a_handle_of_another_manager_leaves_it_registered() {
+    let (playback, handle, edge) = VideoPlayback::create_with_edge(false);
+    assert_eq!(edge.take_events(), [EdgeEvent::Ticking(false)]);
+
+    let other_playback = VideoPlayback::create();
+    other_playback.manager.disable_video_sink_by_handle(handle);
+    PlaybackManager::set_video_sink_ticking(handle, true);
+    assert_eq!(edge.take_events(), [EdgeEvent::Ticking(true)]);
+    assert!(playback.manager.track_is_enabled(&playback.track));
+}
+
 // An owner that has not observed the end has a track change resume playback as if it never ended.
 #[test]
 fn a_track_enabled_in_ended_playback_resumes_it_for_an_owner_that_did_not_see_the_end() {
