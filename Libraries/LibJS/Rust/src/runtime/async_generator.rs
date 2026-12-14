@@ -49,7 +49,6 @@ pub struct AsyncGenerator {
     async_generator_queue: GcRefCell<VecDeque<AsyncGeneratorRequest>>, // [[AsyncGeneratorQueue]]
     generator_brand: Option<&'static str>,            // [[GeneratorBrand]]
 
-    current_promise: Cell<Option<Gc<Promise>>>,
     pending_completion: PendingCompletion,
 }
 
@@ -97,7 +96,6 @@ impl AsyncGenerator {
             async_generator_context: GcRefCell::new(Some(execution_context)),
             async_generator_queue: GcRefCell::new(VecDeque::new()),
             generator_brand: None,
-            current_promise: Cell::new(None),
             pending_completion: PendingCompletion::default(),
         })
     }
@@ -245,11 +243,10 @@ impl AsyncGenerator {
         );
 
         // 7. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-        let current_promise = promise_object
+        let promise = promise_object
             .downcast::<Promise>()
             .expect("PromiseResolve of %Promise% returns a Promise");
-        self.current_promise.set(Some(current_promise));
-        current_promise.perform_then(
+        promise.perform_then(
             vm,
             Value::from_object(on_fulfilled),
             Value::from_object(on_rejected),
@@ -510,13 +507,10 @@ impl AsyncGenerator {
         );
 
         // 15. Perform PerformPromiseThen(promise, onFulfilled, onRejected).
-        // NOTE: await_return should only be called when the generator is draining its queue,
-        //       so an await shouldn't be running currently, so it should be safe to overwrite m_current_promise.
-        let current_promise = promise
+        let promise = promise
             .downcast::<Promise>()
             .expect("PromiseResolve of %Promise% returns a Promise");
-        self.current_promise.set(Some(current_promise));
-        current_promise.perform_then(
+        promise.perform_then(
             vm,
             Value::from_object(on_fulfilled),
             Value::from_object(on_rejected),
