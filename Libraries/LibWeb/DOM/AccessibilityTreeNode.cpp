@@ -181,6 +181,9 @@ void AccessibilityTreeNode::serialize_tree_as_json(JsonObjectSerializer<Utf16Str
 // nearest laid-out ancestor's box — which is known to contain all of it — is reported instead.
 static Gfx::IntRect accessibility_bounds(Layout::BegunRead const& read, Element const& element)
 {
+    if (element.document().layout_is_known_stale())
+        const_cast<Document&>(element.document()).update_layout(UpdateLayoutReason::InspectAccessibilityTree);
+
     if (element.layout_node(read))
         return element.bounding_client_rect_assuming_layout_clean().to_type<int>();
 
