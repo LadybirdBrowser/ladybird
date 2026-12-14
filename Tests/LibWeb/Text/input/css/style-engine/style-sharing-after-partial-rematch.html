@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../../include.js"></script>
+<style>
+    #list { font-size: 10px; }
+    #list.large { font-size: 20px; }
+    [data-mark] { padding-left: 1em; }
+    [data-mark] + span { padding-right: 2em; }
+    .large span:nth-child(odd)::before { content: "odd"; }
+</style>
+<div id="list">
+    <span data-mark></span><span></span><span></span>
+    <span data-mark></span><span></span><span></span>
+</div>
+<script>
+    test(() => {
+        function dump() {
+            const values = Array.from(list.children, item => {
+                const style = getComputedStyle(item);
+                const before = getComputedStyle(item, "::before").content;
+                return `${style.paddingLeft} ${style.paddingRight} ${before}`;
+            });
+            println(values.join(", "));
+        }
+
+        dump();
+        // Keep the matches for the attribute and sibling selectors while changing the
+        // inherited font size and the matches for the pseudo-element.
+        list.className = "large";
+        dump();
+        list.firstElementChild.removeAttribute("data-mark");
+        list.children[1].setAttribute("data-mark", "");
+        list.className = "";
+        dump();
+        list.prepend(document.createElement("span"));
+        list.className = "large";
+        dump();
+    });
+</script>

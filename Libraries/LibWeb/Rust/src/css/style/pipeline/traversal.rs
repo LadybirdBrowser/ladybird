@@ -953,11 +953,11 @@ impl<'a> Scratch<'a> {
         let key = facts
             .filter(|_| backed.is_none() && context.uses_caches)
             .and_then(|facts| super::sharing::key_of(state, context.index, context.records, node, facts));
-        // The ancestor filter holds the element's ancestors in its own tree, which the rules of
-        // that tree test, and not the flat tree ancestors it inherits from. An element keeping
-        // its matches tests rules only to share a style.
-        let parent = state.projection.parent(node);
-        if !rematched || key.is_some() {
+        // A rematched element already has all its matches, including the ones that
+        // revalidate for style sharing. Only a fresh match needs the ancestor filter.
+        if !rematched {
+            // Match against the ancestors in the element's own tree, even when it inherits along the flat tree.
+            let parent = state.projection.parent(node);
             self.enter_parent(context, parent);
             debug_assert!(
                 self.ancestors
@@ -973,6 +973,9 @@ impl<'a> Scratch<'a> {
             let (matcher, filter, revalidation_matches) =
                 (&mut self.matcher, &self.filter, &mut self.revalidation_matches);
             let shared = self.sharing.find(&context.state.projection, key, facts, || {
+                if rematched {
+                    return Some(super::sharing::revalidation_of(context.index, &self.matches));
+                }
                 revalidation_matches.clear();
                 matcher
                     .match_revalidation_entries(node, facts, filter, revalidation_matches)
