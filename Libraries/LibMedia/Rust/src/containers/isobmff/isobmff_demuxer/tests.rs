@@ -1669,6 +1669,41 @@ fn rejects_unsupported_track_run_version() {
 }
 
 #[test]
+fn rejects_track_fragment_decode_time_after_a_track_run() {
+    let mut bytes = Vec::new();
+    let movie_fragment = begin_box(&mut bytes, b"moof");
+    append_movie_fragment_header(&mut bytes);
+    let track_fragment = begin_box(&mut bytes, b"traf");
+
+    let track_fragment_header = begin_box(&mut bytes, b"tfhd");
+    append_full_box_header(&mut bytes, 0, 0x020000);
+    append_u32(&mut bytes, 1);
+    finish_box(&mut bytes, track_fragment_header);
+
+    let track_run = begin_box(&mut bytes, b"trun");
+    append_full_box_header(&mut bytes, 0, 0x000001);
+    append_u32(&mut bytes, 1);
+    append_u32(&mut bytes, 0);
+    finish_box(&mut bytes, track_run);
+
+    let decode_time = begin_box(&mut bytes, b"tfdt");
+    append_full_box_header(&mut bytes, 0, 0);
+    append_u32(&mut bytes, 1_000);
+    finish_box(&mut bytes, decode_time);
+
+    let track_run = begin_box(&mut bytes, b"trun");
+    append_full_box_header(&mut bytes, 0, 0x000001);
+    append_u32(&mut bytes, 1);
+    append_u32(&mut bytes, 1);
+    finish_box(&mut bytes, track_run);
+
+    finish_box(&mut bytes, track_fragment);
+    finish_box(&mut bytes, movie_fragment);
+
+    assert!(parse_fragment(&bytes).is_err());
+}
+
+#[test]
 fn rejects_movie_fragment_without_header() {
     let mut bytes = Vec::new();
     let movie_fragment = begin_box(&mut bytes, b"moof");
