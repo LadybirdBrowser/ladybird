@@ -18,7 +18,6 @@ use ak::ZoneVec;
 use super::dominators::Dominators;
 use super::edit;
 use super::edit::Replacements;
-use crate::ir::BlockId;
 use crate::ir::Graph;
 use crate::ir::Node;
 use crate::ir::NodeId;
@@ -76,25 +75,14 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
     let mut heads = ZoneVec::from_elem_in(0usize, bucket_count, work);
     let mut added: ZoneVec<(u64, NodeId, usize)> = ZoneVec::new_in(work);
 
-    // Iterative preorder walk of the dominator tree; leaving a block drops
-    // what its nodes made available.
-    enum Step {
-        Enter(BlockId),
-        Leave(usize),
-    }
-    let mut steps = ZoneVec::from_iter_in(dominators.roots().iter().rev().copied().map(Step::Enter), work);
-    while let Some(step) = steps.pop() {
-        let block = match step {
-            Step::Enter(block) => block,
-            Step::Leave(checkpoint) => {
-                while added.len() > checkpoint {
-                    let (key, _, previous) = added.pop().expect("the scope added a node");
-                    heads[bucket(key)] = previous;
-                }
-                continue;
-            }
-        };
-        let checkpoint = added.len();
+    // Visit each block with the entries available at the end of its immediate dominator.
+    // Back up to that checkpoint when we cross from one subtree to the next.
+    let mut steps = ZoneVec::from_iter_in(dominators.roots().iter().rev().copied().map(|block| (block, 0)), work);
+    while let Some((block, checkpoint)) = steps.pop() {
+        while added.len() > checkpoint {
+            let (key, _, previous) = added.pop().expect("the scope added a node");
+            heads[bucket(key)] = previous;
+        }
         for node_id in graph.block(block).body.iter().copied() {
             let node = graph.node(node_id);
             if !is_numbered(&node.op) {
@@ -134,9 +122,8 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
             added.push((key, node_id, *head));
             *head = added.len();
         }
-        steps.push(Step::Leave(checkpoint));
         for child in dominators.children(block).iter().rev() {
-            steps.push(Step::Enter(*child));
+            steps.push((*child, added.len()));
         }
     }
     if !changed {
