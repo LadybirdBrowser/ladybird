@@ -4407,7 +4407,7 @@ impl Object {
         // Grow by at least 50% to reduce copying during dense fills.
         let old_capacity = self.indexed_elements_capacity();
         let new_capacity = needed_capacity
-            .max(old_capacity.saturating_add(old_capacity / 2))
+            .max(old_capacity.saturating_add(old_capacity.div_ceil(2)))
             .max(2);
 
         let new_elements = self.allocate_indexed_elements(new_capacity);
