@@ -1296,7 +1296,7 @@ impl<'text> TextChunker<'text> {
         self.splits_at_orientation_changes && code_point_is_upright_in_mixed_orientation(self.current_code_point())
     }
 
-    fn advance_to_next_chunk_boundary(&mut self) {
+    fn advance_to_next_chunk_boundary(&mut self, font_index: u16) {
         // A preserved tab run can already have advanced to the end of the text.
         if self.current_index >= self.text.len() {
             return;
@@ -1312,18 +1312,21 @@ impl<'text> TextChunker<'text> {
                         .unwrap_or(self.text.len())
                 };
         }
-        let mut next = self.grapheme_end;
-        if let Some(levels) = self.bidi_levels {
+        let current_level = bidi::resolved_level(self.current_bidi_level());
+        let mut next = self.current_index + 1;
+        while next < self.grapheme_end {
             // UAX #9 limits shaping to a single level run, even inside a grapheme cluster.
             // A change in the line-end tag alone does not split the cluster (for example, at a ZWJ).
-            let start = self.current_index + 1;
-            let current_level = bidi::resolved_level(levels[self.current_index]);
-            if let Some(change) = levels[start..next]
-                .iter()
-                .position(|&level| bidi::resolved_level(level) != current_level)
+            if let Some(levels) = self.bidi_levels
+                && bidi::resolved_level(levels[next]) != current_level
             {
-                next = start + change;
+                break;
             }
+            let unit = self.text[next];
+            if matches!(unit, 0xff9e | 0xff9f) && !self.fonts[usize::from(font_index)].contains_glyph(u32::from(unit)) {
+                break;
+            }
+            next += 1;
         }
         self.current_index = next;
     }
@@ -1603,7 +1606,7 @@ impl<'text> TextChunker<'text> {
                     }
 
                     // Otherwise, commit the newline!
-                    self.advance_to_next_chunk_boundary();
+                    self.advance_to_next_chunk_boundary(pending.font_index);
                     self.next_forced_break = self.current_index
                         + next_forced_line_break(&self.text[self.current_index..], self.should_respect_linebreaks);
                     let chunk = self.try_commit_chunk(
@@ -1627,7 +1630,7 @@ impl<'text> TextChunker<'text> {
 
                     while self.current_index < self.next_forced_break && self.is_collapsible(self.current_code_point())
                     {
-                        self.advance_to_next_chunk_boundary();
+                        self.advance_to_next_chunk_boundary(pending.font_index);
                     }
 
                     if let Some(chunk) = chunk {
@@ -1669,7 +1672,7 @@ impl<'text> TextChunker<'text> {
                         }
 
                         // Otherwise, commit the whitespace!
-                        self.advance_to_next_chunk_boundary();
+                        self.advance_to_next_chunk_boundary(pending.font_index);
                         let space_font = self.font_for_space(code_point);
                         let space_font_index = self.index_of_font(space_font);
                         if let Some(chunk) = self.try_commit_chunk(
@@ -1699,7 +1702,7 @@ impl<'text> TextChunker<'text> {
                     }
                 }
 
-                self.advance_to_next_chunk_boundary();
+                self.advance_to_next_chunk_boundary(pending.font_index);
             }
 
             // Commit the rest of the text.
