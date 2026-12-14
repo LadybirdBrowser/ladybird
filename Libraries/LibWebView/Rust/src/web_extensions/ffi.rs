@@ -1737,6 +1737,8 @@ pub struct FfiWebRequest {
     /// The headers of the response, for onHeadersReceived, as `response_header_count` names and values each.
     pub response_headers: *const FfiHeader,
     pub response_header_count: usize,
+    /// Whether the response is one that the HTTP cache stored.
+    pub from_cache: bool,
     /// The ID of the tab that the request is for, or -1.
     pub tab_id: i64,
     /// The ID of the window of that tab, or -1.
@@ -1996,6 +1998,7 @@ pub unsafe extern "C" fn web_extensions_extension_web_request_recipients(
             document_url: (!document_url.is_empty()).then_some(document_url.as_str()),
             request_headers: &request_headers,
             status_code: (request.status_code != 0).then_some(request.status_code),
+            from_cache: request.from_cache,
             response_headers: &response_headers,
             tab_id: request.tab_id,
             window_id: request.window_id,

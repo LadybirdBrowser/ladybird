@@ -145,6 +145,7 @@ impl WebSocketWebRequest {
                 document_local_id,
                 status_code: SWITCHING_PROTOCOLS,
                 response_headers: to_wire_headers(headers),
+                from_cache: false,
             }),
         };
         if !is_sent {
@@ -199,6 +200,7 @@ impl WebSocketWebRequest {
             network_error,
             was_stopped,
             awaited_web_request_id,
+            from_cache: false,
         });
     }
 }

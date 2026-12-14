@@ -1,0 +1,9 @@
+ready
+first load
+onHeadersReceived: false
+onResponseStarted: false
+onCompleted: false
+second load
+onHeadersReceived: true
+onResponseStarted: true
+onCompleted: true

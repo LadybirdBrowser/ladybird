@@ -662,6 +662,7 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
         .status_code = request.status_code.value_or(0),
         .response_headers = response_headers.data(),
         .response_header_count = response_headers.size(),
+        .from_cache = request.from_cache,
         .tab_id = request.tab_id.has_value() ? static_cast<i64>(*request.tab_id) : -1,
         .window_id = window_id.has_value() ? static_cast<i64>(*window_id) : -1,
         .redirect_url = bytes_of(redirect_url),
