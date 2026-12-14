@@ -207,9 +207,4 @@ bool CellAllocator::has_local_block() const
     return FFI::rust_gc_allocator_local_block(m_allocator);
 }
 
-bool CellAllocator::has_blocks_pending_sweep() const
-{
-    return FFI::rust_gc_allocator_has_blocks_pending_sweep(m_allocator);
-}
-
 }

@@ -165,7 +165,6 @@ public:
     bool is_large() const { return m_descriptor.is_large(); }
     bool is_local_block(HeapBlock const&) const;
     bool has_local_block() const;
-    bool has_blocks_pending_sweep() const;
 
     IntrusiveListNode<CellAllocator> m_list_node;
     using List = IntrusiveList<&CellAllocator::m_list_node>;
