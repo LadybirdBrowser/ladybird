@@ -96,19 +96,13 @@ static void test_crash_overlay(bool bidi_reload_only)
 
     auto check_bidi_reload = [&] {
         // A BiDi reload recovers the active document with its command's navigation ID, and dismisses the crash screen
-        // once the replacement document paints.
+        // once a frame is presented. Frames reach the UI over the compositor's connection, so the replacement
+        // document's frame can be presented before the UI hears that the document activated.
         auto document_before_crash = view->traversable().active_document().id();
-        // NB: The callback is cleared below before its captured state leaves scope.
-        IGNORE_USE_IN_ESCAPING_LAMBDA bool recovered_document_painted = false;
-        view->on_ready_to_paint = [view = view->make_weak_ptr(), document_before_crash, &recovered_document_painted] {
-            if (view && view->traversable().active_document().id() != document_before_crash)
-                recovered_document_painted = true;
-        };
         auto navigation_id = Utf16String::from_utf8(generate_random_uuid());
         crash_and_load([view = view.ptr(), navigation_id] { view->reload_for_webdriver_bidi(WebView::BypassCache::No, navigation_id); });
-        Core::EventLoop::current().spin_until([&] { return recovered_document_painted; });
-        VERIFY(!view->crash_overlay_active());
-        view->on_ready_to_paint = nullptr;
+        VERIFY(view->traversable().active_document().id() != document_before_crash);
+        Core::EventLoop::current().spin_until([&] { return !view->crash_overlay_active(); });
     };
 
     if (bidi_reload_only) {
