@@ -7,7 +7,7 @@
 //! Field reads shared by specialized getters, property cache probes and the fast path of native accessor calls.
 
 use super::Codegen;
-use crate::asm::{Address, Condition, Gpr, Label, PortableMacroAssembler, Scale};
+use crate::asm::{Address, Condition, Fpr, Gpr, Label, PortableMacroAssembler, Scale};
 use crate::code::Repr;
 use crate::ir::{NodeId, value};
 use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink};
@@ -182,6 +182,35 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         }
     }
 
+    pub(super) fn emit_specialized_getter(&mut self, node: NodeId, fields: DirectGetterFields) {
+        let exit = self.exit_site(node);
+        let receiver = self.input(node, 0);
+        let implementation = self.temp(node, 0);
+        let repr = crate::snapshot::direct_getter_repr(fields.value);
+        if repr == Repr::Float64 {
+            self.load_checked_implementation(
+                receiver,
+                fields.class,
+                fields.wrapper_implementation,
+                [implementation, self.temp(node, 1)],
+                exit,
+            );
+            self.load_floating_point_field(implementation, fields, self.float_output(node));
+        } else {
+            let output = self.output(node);
+            self.emit_direct_getter_load(receiver, fields, [implementation, output], (output, repr), exit);
+        }
+    }
+
+    fn load_floating_point_field(&mut self, implementation: Gpr, fields: DirectGetterFields, output: Fpr) {
+        let address = Address::new(implementation, fields.implementation_value as i32);
+        match fields.value {
+            DirectGetterValue::Float32 => self.masm.load_float_as_double(output, &address),
+            DirectGetterValue::Float64 => self.masm.load_double(output, &address),
+            _ => unreachable!("only floating point fields produce doubles"),
+        }
+    }
+
     /// Reads a platform object attribute without calling the getter. Branches
     /// to `slow` for an invalid receiver or where the getter needs to run. `temp` may be `output`.
     pub(super) fn emit_direct_getter_load(
@@ -213,6 +242,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             DirectGetterValue::HasCompressedPointer => {
                 self.masm.load32(temp, &value);
                 self.masm.compare32_imm_set(Condition::NotEqual, temp, temp, 0);
+            }
+            DirectGetterValue::Float32 | DirectGetterValue::Float64 => {
+                let number = Self::lowering_fpr(0);
+                self.load_floating_point_field(implementation, fields, number);
+                self.box_number(output, number);
+                return;
             }
             DirectGetterValue::Int16 => self.masm.load16_sign_extend(temp, &value),
             DirectGetterValue::Int32 => self.masm.load32(temp, &value),

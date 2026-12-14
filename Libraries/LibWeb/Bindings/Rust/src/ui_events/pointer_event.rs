@@ -264,6 +264,17 @@ impl PointerEventInit<'_> {
 }
 
 impl PointerEvent {
+    pub(crate) const WIDTH_GETTER: Field = Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, width));
+    pub(crate) const HEIGHT_GETTER: Field =
+        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, height));
+    pub(crate) const PRESSURE_GETTER: Field =
+        Field::Float32(offset_of!(Self, data) + offset_of!(PointerEventData, pressure));
+    pub(crate) const TANGENTIAL_PRESSURE_GETTER: Field =
+        Field::Float32(offset_of!(Self, data) + offset_of!(PointerEventData, tangential_pressure));
+    pub(crate) const ALTITUDE_ANGLE_GETTER: Field =
+        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, altitude_angle));
+    pub(crate) const AZIMUTH_ANGLE_GETTER: Field =
+        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, azimuth_angle));
     pub(crate) const POINTER_ID_GETTER: Field =
         Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, pointer_id));
     pub(crate) const TILT_X_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, tilt_x));

@@ -21,8 +21,8 @@ interface MouseEvent : UIEvent {
     [DirectGetter] readonly attribute boolean metaKey;
 
     // https://w3c.github.io/pointerlock/#extensions-to-the-mouseevent-interface
-    readonly attribute double movementX;
-    readonly attribute double movementY;
+    [DirectGetter] readonly attribute double movementX;
+    [DirectGetter] readonly attribute double movementY;
 
     [DirectGetter] readonly attribute short button;
     [DirectGetter] readonly attribute unsigned short buttons;

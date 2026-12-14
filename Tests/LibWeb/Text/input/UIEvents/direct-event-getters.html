@@ -26,6 +26,19 @@
         return event.isComposing;
     }
 
+    function movement(event) {
+        return [event.movementX, event.movementY].join(", ");
+    }
+
+    function contact(event) {
+        return [event.width, event.height, event.pressure, event.tangentialPressure,
+                event.altitudeAngle, event.azimuthAngle].join(", ");
+    }
+
+    function deltas(event) {
+        return [event.deltaX, event.deltaY, event.deltaZ].join(", ");
+    }
+
     test(() => {
         const key = new KeyboardEvent("keydown", {
             key: "a", location: 3, ctrlKey: true, altKey: true, repeat: true, isComposing: true,
@@ -37,6 +50,12 @@
         const mouse = new MouseEvent("mousemove", { button: -32768 });
         const ui = new UIEvent("example", { detail: -2147483648 });
         const input = new InputEvent("input", { isComposing: true });
+        const move = new MouseEvent("mousemove", { movementX: 2.5, movementY: -1.25 });
+        const tip = new PointerEvent("pointermove", {
+            width: 4.5, height: 7.25, pressure: 0.75, tangentialPressure: -0.5,
+            altitudeAngle: 0.75, azimuthAngle: 1.25,
+        });
+        const trackpad = new WheelEvent("wheel", { deltaX: 0.25, deltaY: -3.5, deltaZ: 1.75 });
 
         for (let i = 0; i < 1000; ++i) {
             keyboard(key);
@@ -45,6 +64,9 @@
             button(mouse);
             detail(ui);
             composing(input);
+            movement(move);
+            contact(tip);
+            deltas(trackpad);
         }
 
         println(`keyboard: ${keyboard(key)}`);
@@ -57,5 +79,8 @@
         ui.initUIEvent("changed", false, false, null, 2147483647);
         println(`changed detail: ${detail(ui)}`);
         println(`input composing: ${composing(input)}`);
+        println(`movement: ${movement(move)}`);
+        println(`pointer contact: ${contact(tip)}`);
+        println(`deltas: ${deltas(trackpad)}`);
     });
 </script>

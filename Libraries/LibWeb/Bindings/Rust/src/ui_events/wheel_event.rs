@@ -93,6 +93,9 @@ fn legacy_wheel_delta_from_wheel_tick_120ths(wheel_tick_120ths: f64) -> i32 {
 }
 
 impl WheelEvent {
+    pub(crate) const DELTA_X_GETTER: Field = Field::Float64(offset_of!(Self, delta_x));
+    pub(crate) const DELTA_Y_GETTER: Field = Field::Float64(offset_of!(Self, delta_y));
+    pub(crate) const DELTA_Z_GETTER: Field = Field::Float64(offset_of!(Self, delta_z));
     pub(crate) const DELTA_MODE_GETTER: Field = Field::Uint32(offset_of!(Self, delta_mode));
     pub(crate) const WHEEL_DELTA_X_GETTER: Field = Field::Int32(offset_of!(Self, wheel_delta_x));
     pub(crate) const WHEEL_DELTA_Y_GETTER: Field = Field::Int32(offset_of!(Self, wheel_delta_y));

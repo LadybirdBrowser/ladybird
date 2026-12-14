@@ -6,3 +6,6 @@ signed button: -32768, 32767
 detail: -2147483648
 changed detail: 2147483647
 input composing: true
+movement: 2.5, -1.25
+pointer contact: 4.5, 7.25, 0.75, -0.5, 0.75, 1.25
+deltas: 0.25, -3.5, 1.75
