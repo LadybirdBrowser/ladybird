@@ -13,6 +13,7 @@
 #include <AK/NeverDestroyed.h>
 #include <AK/QuickSort.h>
 #include <AK/TemporaryChange.h>
+#include <AK/Weakable.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/Timer.h>
 #include <LibWebView/Application.h>
@@ -1102,7 +1103,8 @@ static ErrorOr<void, String> listen(Web::HTML::CrossProcessId document_id, Strin
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/remove
 // The check of tabs.remove() whether a tab may close, over each document of the tab in whichever process hosts it, with
 // one prompt for all of them. The tab closes once the calls that wait for the check heard its answer.
-class TabCloseCheck : public RefCounted<TabCloseCheck> {
+class TabCloseCheck : public RefCounted<TabCloseCheck>
+    , public Weakable<TabCloseCheck> {
 public:
     using OnAnswer = Function<void(bool closes)>;
 
@@ -1206,8 +1208,10 @@ private:
     //     watched again until it is.
     void watch(WebContentPage& page)
     {
-        m_responsiveness_watches.append(ResponsivenessWatch::create(page, [self = NonnullRefPtr { *this }, page = NonnullRefPtr { page }] {
-            if (running_checks().get(self->m_view_id) != self.ptr() || !self->m_check_id.has_value() || !self->m_view)
+        m_responsiveness_watches.append(ResponsivenessWatch::create(page, [weak_self = make_weak_ptr(), page = NonnullRefPtr { page }] {
+            // NB: The check owns its watches, so a strong reference here would keep it alive for ever.
+            RefPtr self = weak_self.strong_ref();
+            if (!self || running_checks().get(self->m_view_id) != self.ptr() || !self->m_check_id.has_value() || !self->m_view)
                 return;
             self->m_view->traversable().did_receive_beforeunload_check_result(*page, *self->m_check_id, Web::HTML::CheckIfUnloadingIsCanceledResult::Continue, Web::HTML::UnloadPromptShown::No);
             if (running_checks().get(self->m_view_id) == self.ptr() && page->is_open())
