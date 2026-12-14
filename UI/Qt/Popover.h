@@ -56,7 +56,7 @@ public:
     void close_immediately();
 
 protected:
-    explicit Popover(QWidget* parent);
+    explicit Popover(QWidget* parent, Qt::WindowType = Qt::Popup);
 
     virtual void showEvent(QShowEvent*) override;
     virtual void hideEvent(QHideEvent*) override;
