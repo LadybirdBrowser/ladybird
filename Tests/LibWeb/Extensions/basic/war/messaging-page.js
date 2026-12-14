@@ -13,7 +13,7 @@
     // NB: The page is in a frame of the tab of the test, whose IDs differ from run to run.
     const echoed = send({ kind: "echo", value: { b: 1, a: [2, null] } }).then(({ message, sender }) => ({
         message,
-        sender: { ...sender, tab: typeof sender.tab, frameId: typeof sender.frameId },
+        sender: { ...sender, windowId: typeof sender.windowId, tab: typeof sender.tab, frameId: typeof sender.frameId },
     }));
     report(`echo: ${await describe(echoed)}`);
     report(`promise: ${await describe(send({ kind: "promise" }))}`);

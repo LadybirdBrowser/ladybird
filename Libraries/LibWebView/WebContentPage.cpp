@@ -1963,7 +1963,10 @@ static JsonObject extension_page_sender(Extension const& extension, WebContentPa
     message_sender.set("url"sv, sender.url.serialize());
     message_sender.set("origin"sv, sender.document.origin().serialize());
     if (auto tab = ExtensionTabs::tab_json_of_page(extension, page); tab.has_value()) {
-        message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
+        auto tab_json = MUST(JsonValue::from_string(*tab));
+        if (auto window_id = tab_json.as_object().get("windowId"sv); window_id.has_value())
+            message_sender.set("windowId"sv, *window_id);
+        message_sender.set("tab"sv, move(tab_json));
         message_sender.set("frameId"sv, sender.navigable.extension_frame_id());
     }
     return message_sender;
@@ -2215,8 +2218,12 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         message_sender.set("url"sv, sender->url.serialize());
         message_sender.set("origin"sv, sender->document.origin().serialize());
         message_sender.set("frameId"sv, sender->navigable.extension_frame_id());
-        if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value())
-            message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
+        if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value()) {
+            auto tab_json = MUST(JsonValue::from_string(*tab));
+            if (auto window_id = tab_json.as_object().get("windowId"sv); window_id.has_value())
+                message_sender.set("windowId"sv, *window_id);
+            message_sender.set("tab"sv, move(tab_json));
+        }
         if (answer.kind == ExtensionAPIAnswer::Kind::Connect)
             ExtensionPorts::connect(*extension, { this, document_id, extension_uuid }, message_sender.serialized(), request_id, answer.value);
         else
