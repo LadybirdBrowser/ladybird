@@ -2109,6 +2109,50 @@ fn a_coded_frame_that_does_not_fit_the_ring_is_submitted_in_a_larger_one() {
     }
 }
 
+// A decoder that is replaced on a new server is created with the last configuration that was submitted, so a frame
+// that fails to be submitted leaves that configuration as it was.
+#[test]
+fn a_coded_frame_that_is_not_submitted_does_not_change_the_configuration_for_a_new_server() {
+    let mut decoder = RemoteVideoDecoder::new(
+        test_codec(),
+        b"first".to_vec(),
+        0,
+        DecoderSearch::FromIndexOnward,
+        Arc::new(SharedState::new()),
+    );
+    decoder.bitstream_analysis = Some(VideoBitstreamAnalysis::new(CodecID::RawYUV, &[], false).unwrap());
+    let frame_with_configuration = |data: Box<[u8]>, configuration: &[u8]| {
+        CodedFrame::new(
+            CodecID::RawYUV,
+            Duration::zero(),
+            Duration::zero(),
+            TEST_FRAME_DURATION,
+            FrameFlags::Keyframe,
+            data,
+            Some(configuration.into()),
+        )
+    };
+
+    // The data is never read, so its pages are never touched.
+    let oversized_data = vec![0u8; MAXIMUM_RING_SIZE + 1].into_boxed_slice();
+    let error = decoder
+        .receive_coded_data(
+            &frame_with_configuration(oversized_data, b"second"),
+            DecodeIntent::Output,
+        )
+        .unwrap_err();
+    assert_eq!(error.category(), DecoderErrorCategory::Memory);
+    assert_eq!(decoder.codec_configuration, b"first");
+
+    decoder
+        .receive_coded_data(
+            &frame_with_configuration(Box::new([0u8; 16]), b"third"),
+            DecodeIntent::Output,
+        )
+        .unwrap();
+    assert_eq!(decoder.codec_configuration, b"third");
+}
+
 struct RingWriter {
     decoder: RemoteVideoDecoder,
     next_byte: u8,
