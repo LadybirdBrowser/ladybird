@@ -34,6 +34,8 @@
 //! check that relies on that after other code ran becomes an `AssumeValid`,
 //! and the code depends on the stable shapes known from then on.
 
+use core::ops::ControlFlow;
+
 use super::edit;
 use super::edit::Constants;
 use super::edit::Replacements;
@@ -592,15 +594,15 @@ fn visit_value_branch<'f>(
     let Some(key) = BranchKey::of(graph, condition, inputs) else {
         return Some(facts);
     };
-    if let Some(holds) = facts.branch_outcome(&key) {
-        let target = if holds { if_true } else { if_false };
-        decisions.controls.push((control, NewControl::Jump { target }));
-        edges.push((target, facts));
-        return None;
-    }
-    let mut passed = facts.share();
-    passed.set_branch_outcome(key, true);
-    facts.set_branch_outcome(key, false);
+    let mut passed = match facts.split_on_branch(key) {
+        ControlFlow::Break(holds) => {
+            let target = if holds { if_true } else { if_false };
+            decisions.controls.push((control, NewControl::Jump { target }));
+            edges.push((target, facts));
+            return None;
+        }
+        ControlFlow::Continue(passed) => passed,
+    };
     // Strings that are the empty value where only the slow path makes
     // them are strings where they are not.
     if let BranchCondition::TaggedEquals { equal } = condition
