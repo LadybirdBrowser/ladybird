@@ -910,7 +910,7 @@ impl<'a> GraphBuilder<'a, '_> {
 
     /// Whether `values` may all be numbers: they are no constants of other
     /// kinds.
-    fn may_be_number(&self, values: &[NodeId]) -> bool {
+    pub(super) fn may_be_number(&self, values: &[NodeId]) -> bool {
         values
             .iter()
             .all(|value| self.may_be_int32(&[*value]) || self.double_constant_of(*value).is_some())

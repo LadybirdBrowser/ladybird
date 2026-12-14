@@ -842,6 +842,59 @@ impl<'a> GraphBuilder<'a, '_> {
         Ok(Some(Flow::Continue))
     }
 
+    pub(super) fn try_build_is_nan(&mut self, instruction: &Instruction) -> Result<Option<Flow>, CompileFailure> {
+        let Instruction::Call {
+            call_feedback,
+            dst,
+            callee,
+            arguments,
+            ..
+        } = *instruction
+        else {
+            return Ok(None);
+        };
+        let Some((target, intrinsic @ (Intrinsic::GlobalIsNaN | Intrinsic::NumberIsNaN))) = self
+            .call_feedback(call_feedback)
+            .and_then(|feedback| feedback.monomorphic_intrinsic())
+        else {
+            return Ok(None);
+        };
+        let Some(&argument) = arguments.first() else {
+            return Ok(None);
+        };
+        if self.holds_virtual_arguments(argument) || !self.may_speculate(ExitKind::BadCallTarget) {
+            return Ok(None);
+        }
+        let value = self.read_value(argument)?;
+        if intrinsic == Intrinsic::GlobalIsNaN
+            && (!self.may_speculate(ExitKind::BadType) || !self.may_be_number(&[value]))
+        {
+            return Ok(None);
+        }
+        self.check_callee(callee, target)?;
+        let result = if self.int32_value_of(value).is_some() {
+            self.typed_constant(0, Repr::Bool)
+        } else if intrinsic == Intrinsic::GlobalIsNaN || self.float64_value_of(value).is_some() {
+            // The global function applies ToNumber. Exit before coercing a non-number.
+            let number = self.number(value);
+            self.emit(
+                Op::Float64Compare {
+                    comparison: Comparison::StrictlyInequals,
+                },
+                &[number, number],
+                Some(Repr::Bool),
+            )
+        } else {
+            // Number.isNaN never coerces its argument. Only the canonical NaN has these bits.
+            let value = self.tagged(value);
+            let nan = self.constant(crate::ir::value::CANONICAL_NAN);
+            self.emit(Op::TaggedEquals { equal: true }, &[value, nan], Some(Repr::Bool))
+        };
+        let boolean = self.emit(Op::BoxBool, &[result], Some(Repr::Tagged));
+        self.write(dst, boolean)?;
+        Ok(Some(Flow::Continue))
+    }
+
     /// Builds `Array.isArray(argument)`, a `Call` of the builtin, as a
     /// boolean of whether the argument is an array, which branches on it can
     /// test directly. The code exits for proxies, which the call checks (and

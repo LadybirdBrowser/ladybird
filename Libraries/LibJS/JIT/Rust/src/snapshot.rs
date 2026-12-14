@@ -942,6 +942,10 @@ pub enum Intrinsic {
     ObjectConstructor,
     /// `Number`, the constructor, called as a function.
     NumberConstructor,
+    /// `isNaN`.
+    GlobalIsNaN,
+    /// `Number.isNaN`.
+    NumberIsNaN,
     /// `Boolean`, the constructor, called as a function.
     BooleanConstructor,
     /// The getter of `%TypedArray%.prototype.length`.
