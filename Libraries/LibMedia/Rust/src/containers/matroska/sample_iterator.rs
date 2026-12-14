@@ -171,21 +171,24 @@ impl SampleIterator {
 
             for _ in 0..frame_count.wrapping_sub(2) {
                 let frame_size_difference = streamer.read_variable_size_signed_integer()?;
-                // FIXME: x - (-y) == x + y?
-                let frame_size = if frame_size_difference < 0 {
-                    previous_frame_size.wrapping_sub(frame_size_difference.wrapping_neg() as u64)
-                } else {
-                    previous_frame_size.wrapping_add(frame_size_difference as u64)
+                let Some(frame_size) = previous_frame_size.checked_add_signed(frame_size_difference) else {
+                    return Err(DecoderError::corrupted("Laced frame size is negative"));
+                };
+                let Some(new_frame_size_sum) = frame_size_sum.checked_add(frame_size) else {
+                    return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
                 };
                 frame_sizes.push(frame_size);
-                frame_size_sum = frame_size_sum.wrapping_add(frame_size);
+                frame_size_sum = new_frame_size_sum;
                 previous_frame_size = frame_size;
             }
-            frame_sizes.push(
-                (block.data_size() as u64)
-                    .wrapping_sub(frame_size_sum)
-                    .wrapping_sub(streamer.position().wrapping_sub(frames_start_position) as u64),
-            );
+            let lacing_header_size = streamer.position().wrapping_sub(frames_start_position) as u64;
+            let last_frame_size = (block.data_size() as u64)
+                .checked_sub(lacing_header_size)
+                .and_then(|laced_data_size| laced_data_size.checked_sub(frame_size_sum));
+            let Some(last_frame_size) = last_frame_size else {
+                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
+            };
+            frame_sizes.push(last_frame_size);
 
             for i in 0..frame_count {
                 let current_frame_size = frame_sizes[i as usize];
@@ -193,7 +196,11 @@ impl SampleIterator {
             }
         } else if block.lacing() == Lacing::FixedSize {
             let frame_count = i32::from(streamer.read_octet()?).wrapping_add(1);
-            let frames_data_size = block.data_size().wrapping_sub(1);
+            let Some(frames_data_size) = block.data_size().checked_sub(1) else {
+                return Err(DecoderError::corrupted(
+                    "Block with fixed-size frames has no frame count",
+                ));
+            };
             if frames_data_size.checked_rem(frame_count as usize).unwrap() != 0 {
                 return Err(DecoderError::corrupted(
                     "Block with fixed-size frames has non-divisible size",
@@ -222,16 +229,25 @@ impl SampleIterator {
                 frame_sizes.push(frame_size as usize);
             }
 
+            let lacing_header_size = streamer.position().wrapping_sub(frames_start_position);
+            let Some(frame_size_sum) = frame_sizes
+                .iter()
+                .try_fold(0usize, |sum, &frame_size| sum.checked_add(frame_size))
+            else {
+                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
+            };
+            let last_frame_size = block
+                .data_size()
+                .checked_sub(lacing_header_size)
+                .and_then(|laced_data_size| laced_data_size.checked_sub(frame_size_sum));
+            let Some(last_frame_size) = last_frame_size else {
+                return Err(DecoderError::corrupted("Laced frame sizes exceed the block size"));
+            };
+
             for frame_size in frame_sizes {
                 frames.push(streamer.read_raw_octets(frame_size)?);
             }
-            frames.push(
-                streamer.read_raw_octets(
-                    block
-                        .data_size()
-                        .wrapping_sub(streamer.position().wrapping_sub(frames_start_position)),
-                )?,
-            );
+            frames.push(streamer.read_raw_octets(last_frame_size)?);
         } else {
             frames.push(streamer.read_raw_octets(block.data_size())?);
         }
