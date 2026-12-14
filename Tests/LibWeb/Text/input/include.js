@@ -292,6 +292,18 @@ class HTTPTestServer {
         }
         return `${this.baseURL}${echoPath}`;
     }
+    // Runs the function while this test holds the named lock, which other tests that take it wait for. Tests that
+    // change state of the whole browser take one, so that their copies that run at the same time see none of it.
+    async withLock(name, f) {
+        const lock = await fetch(`${this.baseURL}/lock/${encodeURIComponent(name)}`);
+        if (!lock.ok) throw new Error("Error taking lock: " + lock.statusText);
+        const token = await lock.text();
+        try {
+            return await f();
+        } finally {
+            await fetch(`${this.baseURL}/unlock/${encodeURIComponent(name)}?token=${encodeURIComponent(token)}`);
+        }
+    }
     recordedRequestHeadersURL(echoURL) {
         return `${this.baseURL}/recorded-request-headers${new URL(echoURL).pathname}`;
     }
