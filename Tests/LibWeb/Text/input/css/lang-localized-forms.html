@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<style>
+    @font-face {
+        font-family: LocalizedForms;
+        src: url("../../../Assets/LocalizedForms.ttf");
+    }
+    span {
+        display: inline-block;
+        font: 100px LocalizedForms;
+    }
+</style>
+<div id="parent"><span id="sample"></span></div>
+<script src="../include.js"></script>
+<script>
+promiseTest(async () => {
+    await document.fonts.load("100px LocalizedForms");
+    const container = document.getElementById("parent");
+    for (const [text, languages] of [
+        ["\u0431", ["ru", "sr", "sr-Cyrl", "ru"]],
+        ["\u9AA8", ["zh-Hans", "zh-Hant", "ja", "ko", "zh-Hans"]],
+    ]) {
+        sample.textContent = text;
+        for (const language of languages) {
+            container.lang = language;
+            println(`${language}: ${sample.getBoundingClientRect().width}`);
+        }
+    }
+});
+</script>
