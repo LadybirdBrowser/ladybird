@@ -102,7 +102,8 @@ fn buffered_scan_reports_completeness_even_if_time_ranges_do_not_change() {
             duration: Duration::from_seconds(1),
             ..DemuxerScanState::default()
         }),
-    );
+    )
+    .unwrap();
     scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
     pump_until_deadline(&event_loop, || scan.main_thread_state().duration == Duration::zero());
     assert_eq!(scan.main_thread_state().duration, Duration::from_seconds(1));
@@ -142,7 +143,8 @@ fn close_during_buffered_scan_requires_another_pass() {
                 }
             }
         }),
-    );
+    )
+    .unwrap();
     scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
     pump_until_deadline(&event_loop, || !scan.main_thread_state().resource_is_complete);
     assert!(scan.main_thread_state().resource_is_complete);
@@ -168,7 +170,8 @@ fn expected_size_changes_request_buffered_scans() {
             reached_end_of_stream: availability.closing_bytes_are_available(),
             ..DemuxerScanState::default()
         }),
-    );
+    )
+    .unwrap();
     scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
     let await_size = |size: u64| {
         let duration = Duration::from_seconds(size as i64);
@@ -227,7 +230,8 @@ fn eviction_during_scan_does_not_change_its_availability_snapshot() {
                 }
             }
         }),
-    );
+    )
+    .unwrap();
     scan.set_change_handler(event_loop.handle(), Some(Box::new(|| {})));
     pump_until_deadline(&event_loop, || {
         scan.main_thread_state().duration < Duration::from_seconds(2)

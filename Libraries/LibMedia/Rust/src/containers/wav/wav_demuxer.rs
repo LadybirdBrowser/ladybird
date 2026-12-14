@@ -81,7 +81,7 @@ impl WAVDemuxer {
     pub fn from_stream(stream: &Arc<dyn MediaStream>) -> DecoderErrorOr<Arc<dyn Demuxer>> {
         let reader = Reader::from_stream(&mut *stream.create_cursor())?;
         let mut demuxer = WAVDemuxer::new(stream, reader, create_track(&reader));
-        demuxer.start_buffered_scan_thread();
+        demuxer.start_buffered_scan_thread()?;
         Ok(Arc::new(demuxer))
     }
 
@@ -104,7 +104,7 @@ impl WAVDemuxer {
         }
     }
 
-    fn start_buffered_scan_thread(&mut self) {
+    fn start_buffered_scan_thread(&mut self) -> DecoderErrorOr<()> {
         let initial_state = DemuxerScanState {
             duration: self.reader.duration(),
             ..DemuxerScanState::default()
@@ -121,7 +121,8 @@ impl WAVDemuxer {
                     availability.closing_bytes_are_available(),
                 )
             }),
-        ));
+        )?);
+        Ok(())
     }
 
     fn buffered_scan_thread(&self) -> &Arc<DemuxerScanThread> {

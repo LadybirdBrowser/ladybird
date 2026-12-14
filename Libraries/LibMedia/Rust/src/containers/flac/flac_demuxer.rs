@@ -120,21 +120,21 @@ impl FLACDemuxer {
     pub fn from_stream(stream: &Arc<dyn MediaStream>) -> DecoderErrorOr<Arc<dyn Demuxer>> {
         let reader = Reader::from_stream(&mut *stream.create_cursor())?;
         let track = create_track(&reader);
-        Ok(Arc::new(FLACDemuxer::new(stream, reader, track)))
+        Ok(Arc::new(FLACDemuxer::new(stream, reader, track)?))
     }
 
-    fn new(stream: &Arc<dyn MediaStream>, reader: Reader, track: Track) -> Self {
+    fn new(stream: &Arc<dyn MediaStream>, reader: Reader, track: Track) -> DecoderErrorOr<Self> {
         let reader = Arc::new(reader);
         let scanned_anchors = Arc::new(ScannedAnchors::default());
-        let buffered_scan_thread = start_buffered_scan_thread(stream, &reader, &scanned_anchors);
-        Self {
+        let buffered_scan_thread = start_buffered_scan_thread(stream, &reader, &scanned_anchors)?;
+        Ok(Self {
             stream: stream.clone(),
             reader,
             track,
             buffered_scan_thread,
             scanned_anchors,
             has_track_status: AtomicBool::new(false),
-        }
+        })
     }
 }
 
@@ -148,7 +148,7 @@ fn start_buffered_scan_thread(
     stream: &Arc<dyn MediaStream>,
     reader: &Arc<Reader>,
     scanned_anchors: &Arc<ScannedAnchors>,
-) -> Arc<DemuxerScanThread> {
+) -> DecoderErrorOr<Arc<DemuxerScanThread>> {
     let mut scan_cursor = stream.create_cursor();
     scan_cursor.set_is_blocking(false);
 

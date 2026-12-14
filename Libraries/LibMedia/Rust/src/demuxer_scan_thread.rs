@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::decoder_error::DecoderErrorOr;
 use crate::demuxer_scan_state::DemuxerScanState;
 use crate::media_stream::{Availability, MediaStream};
 use libcore_rust::event_loop_handle::EventLoopHandle;
@@ -35,7 +36,11 @@ pub struct DemuxerScanThread {
 }
 
 impl DemuxerScanThread {
-    pub fn start(stream: Arc<dyn MediaStream>, initial_state: DemuxerScanState, scan: ScanFunction) -> Arc<Self> {
+    pub fn start(
+        stream: Arc<dyn MediaStream>,
+        initial_state: DemuxerScanState,
+        scan: ScanFunction,
+    ) -> DecoderErrorOr<Arc<Self>> {
         let scan_thread = Arc::new(Self {
             stream,
             mutex: Mutex::new(State {
@@ -61,12 +66,15 @@ impl DemuxerScanThread {
             })));
 
         let running_scan_thread = scan_thread.clone();
-        std::thread::Builder::new()
+        let thread = std::thread::Builder::new()
             .name("Buffered Scan".into())
-            .spawn(move || running_scan_thread.run(scan))
-            .expect("the buffered scan thread to start");
+            .spawn(move || running_scan_thread.run(scan));
+        if thread.is_err() {
+            scan_thread.stream.set_available_ranges_change_observer(None);
+        }
+        drop(crate::decoder_try_alloc!(thread));
 
-        scan_thread
+        Ok(scan_thread)
     }
 
     pub fn shutdown(&self) {
@@ -218,7 +226,8 @@ mod tests {
                     ..Default::default()
                 }
             }),
-        );
+        )
+        .unwrap();
         assert_eq!(scan_thread.main_thread_state().duration, Duration::zero());
 
         // Nothing is delivered until there is an event loop to deliver it on.

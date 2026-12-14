@@ -185,7 +185,7 @@ impl ADTSDemuxer {
         let track = create_track(&reader, &codec_configuration)?;
 
         let mut demuxer = ADTSDemuxer::new(stream, reader, track, codec_configuration);
-        demuxer.start_buffered_scan_thread();
+        demuxer.start_buffered_scan_thread()?;
         Ok(Arc::new(demuxer))
     }
 
@@ -211,7 +211,7 @@ impl ADTSDemuxer {
         }
     }
 
-    fn start_buffered_scan_thread(&mut self) {
+    fn start_buffered_scan_thread(&mut self) -> DecoderErrorOr<()> {
         let mut scan_cursor = self.stream.create_cursor();
         scan_cursor.set_is_blocking(false);
 
@@ -236,7 +236,8 @@ impl ADTSDemuxer {
                     availability.closing_bytes_are_available(),
                 )
             }),
-        ));
+        )?);
+        Ok(())
     }
 
     fn buffered_scan_thread(&self) -> &Arc<DemuxerScanThread> {
