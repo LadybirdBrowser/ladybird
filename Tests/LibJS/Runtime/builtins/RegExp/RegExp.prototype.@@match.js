@@ -67,3 +67,35 @@ describe("global match on an unmodified RegExp", () => {
         expect(("x" + "a".repeat(32) + "!z").match(/x(?:(a|aa)+)+b|z/g)).toEqual(["z"]);
     });
 });
+
+describe("non-global match on an unmodified RegExp", () => {
+    test("a sticky Unicode match returns captures and indices and converts lastIndex once", () => {
+        const regexp = /(.)/duy;
+        let reads = 0;
+        regexp.lastIndex = {
+            valueOf() {
+                ++reads;
+                return 1;
+            },
+        };
+        const result = "x😀".match(regexp);
+        expect(reads).toBe(1);
+        expect(result[1]).toBe("😀");
+        expect(result.index).toBe(1);
+        expect(result.indices[1]).toEqual([1, 3]);
+        expect(regexp.lastIndex).toBe(3);
+        expect("x😀".match(regexp)).toBeNull();
+        expect(regexp.lastIndex).toBe(0);
+    });
+
+    test("coercing the argument can override exec before matching", () => {
+        const regexp = /a/;
+        const argument = {
+            toString() {
+                regexp.exec = () => null;
+                return "a";
+            },
+        };
+        expect(regexp[Symbol.match](argument)).toBeNull();
+    });
+});

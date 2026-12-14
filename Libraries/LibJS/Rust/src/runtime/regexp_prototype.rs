@@ -1032,7 +1032,7 @@ impl RegExpPrototype {
         )))
     }
 
-    /// The fast path of symbol_match(): a global match on an unmodified RegExp that's neither sticky nor Unicode-aware.
+    /// The fast path of symbol_match() on an unmodified RegExp.
     /// Returns None when it doesn't apply, in which case the generic path runs.
     fn symbol_match_fast_path(
         vm: &Vm,
@@ -1041,8 +1041,10 @@ impl RegExpPrototype {
         string: Gc<PrimitiveString>,
     ) -> ThrowCompletionOr<Option<Value>> {
         let flag_bits = typed_regexp.flag_bits();
-        if !flag_bits.has(RegExpFlags::GLOBAL)
-            || flag_bits.has(RegExpFlags::STICKY)
+        if !flag_bits.has(RegExpFlags::GLOBAL) {
+            return regexp_builtin_exec(vm, typed_regexp, string).map(Some);
+        }
+        if flag_bits.has(RegExpFlags::STICKY)
             || flag_bits.has(RegExpFlags::UNICODE)
             || flag_bits.has(RegExpFlags::UNICODE_SETS)
         {
