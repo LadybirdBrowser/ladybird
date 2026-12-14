@@ -341,12 +341,15 @@ if (!hasTestWaitClass()) {{
         wait_class, wait_for_images == WaitForImages::Yes ? "true"sv : "false"sv, on_finish_script));
 }
 
+static constexpr auto dispatch_test_rendered = R"(
+    afterFontsAndPaint(() => document.documentElement.dispatchEvent(new Event("TestRendered", { bubbles: true })));
+)"sv;
+
 static auto wait_for_test_completion = generate_wait_for_test_string("test-wait"sv);
+static auto wait_for_wpt_crash_test_completion = generate_wait_for_test_string("test-wait"sv, WaitForImages::No, dispatch_test_rendered);
 
 // https://web-platform-tests.org/writing-tests/reftests.html#waiting-for-content-to-render
-static auto wait_for_reftest_completion = generate_wait_for_test_string("reftest-wait"sv, WaitForImages::Yes, R"(
-    afterFontsAndPaint(() => document.documentElement.dispatchEvent(new Event("TestRendered", { bubbles: true })));
-)"sv);
+static auto wait_for_reftest_completion = generate_wait_for_test_string("reftest-wait"sv, WaitForImages::Yes, dispatch_test_rendered);
 
 // For PDF tests: this script waits until the text and annotation layers are rendered for the first page.
 // It runs once the viewer document has loaded. But ladybirdpdf has already fired by then, so openPdf() may have gone on
@@ -689,7 +692,8 @@ static void run_dump_test(TestWebView& view, TestRunContext& context, Test& test
 
             auto& test = context.tests[test_index];
             test.did_finish_loading = true;
-            view.run_javascript(wait_for_test_completion);
+            auto const is_wpt_test = test.input_path.replace("\\"sv, "/"sv).contains("/wpt-import/"sv);
+            view.run_javascript(is_wpt_test ? wait_for_wpt_crash_test_completion : wait_for_test_completion);
 
             if (test.did_finish_test)
                 on_test_complete();
