@@ -437,6 +437,14 @@ impl<'w> Allocation<'w> {
         self.nodes.len()
     }
 
+    pub(crate) fn inputs(&self, node: NodeId) -> &[Location] {
+        &self.locations[self.nodes[node.index()].inputs.range()]
+    }
+
+    pub(crate) fn output(&self, node: NodeId) -> Option<Location> {
+        self.nodes[node.index()].output
+    }
+
     pub fn node(&self, node: NodeId) -> NodeAllocation<'_> {
         let row = &self.nodes[node.index()];
         NodeAllocation {
