@@ -1,0 +1,15 @@
+Ladybird lets a label activate its control with text selected on
+a link. It suppresses a single click ending a mouse selection if
+the selection spans a range. Chrome 159.0.8154.58, Firefox 151.0
+and WebKit 26.5 all checked the box on the first click inside a
+button and on a label with user-select:none.
+
+Blink’s HTMLLabelElement::DefaultEventHandlerInternal() checks if
+the click target can start a selection. Gecko’s HTMLLabelElement::
+PostHandleEvent() checks how far the pointer moved since the press.
+Both left the box unchecked after a drag. WebKit’s HTMLLabelElement::
+defaultEventHandler() forwarded the click even after a drag.
+
+Canceling mousedown left the box unchecked in Chrome. Ladybird agrees
+with Firefox and WebKit here — the press didn’t start a selection, so
+the label still activates its control.
