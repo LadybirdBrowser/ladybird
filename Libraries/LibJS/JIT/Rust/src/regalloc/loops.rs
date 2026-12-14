@@ -67,17 +67,13 @@ impl<'w> Loops<'w> {
             loops: ZoneVec::new_in(work),
             blocks: ZoneVec::new_in(work),
             words_for_each_loop: block_count.div_ceil(64),
-            innermost: ZoneVec::from_elem_in(NO_LOOP, block_count, work),
-            position_blocks: ZoneVec::with_capacity_in(graph.nodes.len(), work),
+            innermost: ZoneVec::new_in(work),
+            position_blocks: ZoneVec::new_in(work),
             carried_through: Lists::new_in(work),
             back_edge_sources: ZoneVec::new_in(work),
             pending: ZoneVec::new_in(work),
             by_size: ZoneVec::new_in(work),
         };
-        for (index, block) in graph.blocks.iter().enumerate() {
-            let end = loops.position_blocks.len() + block.nodes().count();
-            loops.position_blocks.resize(end, index as u32);
-        }
         // NB: Cold blocks are left out of loops, so only the edges from hot blocks make loops. Cold blocks come after
         //     the hot ones, so their edges back into hot code would otherwise look like loops wherever they rejoin it.
         let is_hot = |block: BlockId| !graph.blocks[block.index()].is_cold;
@@ -124,7 +120,18 @@ impl<'w> Loops<'w> {
                 header_live_values += liveness.live_in.get(index).len();
             }
         }
+        // Leave both lookup tables empty for a graph without loops. No position or block is in a loop.
+        if loop_count == 0 {
+            return Ok(());
+        }
         check_items(loop_count * self.words_for_each_loop)?;
+        self.innermost = ZoneVec::from_elem_in(NO_LOOP, block_count, work);
+        self.position_blocks = ZoneVec::with_capacity_in(graph.nodes.len(), work);
+        for (index, block) in graph.blocks.iter().enumerate() {
+            let end = self.position_blocks.len() + block.nodes().count();
+            self.position_blocks.resize(end, index as u32);
+        }
+
         self.loops = ZoneVec::with_capacity_in(loop_count, work);
         self.blocks = ZoneVec::with_capacity_in(loop_count * self.words_for_each_loop, work);
         self.carried_through = Lists::with_capacity_in(loop_count, header_live_values, work);
@@ -227,7 +234,7 @@ impl<'w> Loops<'w> {
     }
 
     fn loop_around(&self, block: usize) -> Option<&Loop> {
-        let index = self.innermost[block];
+        let index = *self.innermost.get(block)?;
         (index != NO_LOOP).then(|| &self.loops[index as usize])
     }
 
