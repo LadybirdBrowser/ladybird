@@ -29,6 +29,10 @@ void handle_request(WebContentPage&, Extension&, Web::HTML::CrossProcessId docum
 // of the extension, unless the extension disabled the button for the tab.
 WEBVIEW_API ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id);
 
+// The user chose the browser's own entry for the options page in the menu of the toolbar button of the extension in the
+// tab: it opens the page as runtime.openOptionsPage() does.
+WEBVIEW_API ErrorOr<void, String> open_options_page(ViewImplementation& tab, StringView extension_id);
+
 // What the test of the tab asked for: a click on the toolbar button of the extension, which answers with the empty string
 // or why it did nothing, and what the button shows for the tab, as JSON.
 String click_for_testing(ViewImplementation& tab, StringView extension_id);

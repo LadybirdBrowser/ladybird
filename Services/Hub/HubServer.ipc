@@ -232,6 +232,7 @@ endpoint HubServer
     extension_action_clicked(u64 owner_view_id, String extension_id) =|
     // The items of the extension for the menu of its toolbar button, which a click names as those of a context menu.
     extension_button_menu_items(u64 owner_view_id, String extension_id) => (Vector<WebView::ExtensionMenu> menus)
+    open_extension_options_page(u64 owner_view_id, String extension_id) =|
     set_extension_pinned(String extension_id, bool pinned) =|
     extension_popup_did_show(u64 view_id) =|
     extension_popup_dismissed(u64 view_id) =|
