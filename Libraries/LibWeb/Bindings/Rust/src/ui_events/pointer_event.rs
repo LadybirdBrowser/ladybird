@@ -17,7 +17,7 @@ use core::ptr::NonNull;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{MarkedVec, Trace, Vm};
-use libweb_rust::dom::direct_getters::Field;
+use libweb_rust::dom::direct_getters::{Field, FieldKind};
 
 use super::mouse_event::{MouseEvent, MouseEventData, MouseEventInit};
 use crate::bindings::WebIdlResult;
@@ -264,26 +264,21 @@ impl PointerEventInit<'_> {
 }
 
 impl PointerEvent {
-    pub(crate) const WIDTH_GETTER: Field = Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, width));
-    pub(crate) const HEIGHT_GETTER: Field =
-        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, height));
-    pub(crate) const PRESSURE_GETTER: Field =
-        Field::Float32(offset_of!(Self, data) + offset_of!(PointerEventData, pressure));
+    pub(crate) const WIDTH_GETTER: Field = Field::new(offset_of!(Self, data.width), FieldKind::Float64);
+    pub(crate) const HEIGHT_GETTER: Field = Field::new(offset_of!(Self, data.height), FieldKind::Float64);
+    pub(crate) const PRESSURE_GETTER: Field = Field::new(offset_of!(Self, data.pressure), FieldKind::Float32);
     pub(crate) const TANGENTIAL_PRESSURE_GETTER: Field =
-        Field::Float32(offset_of!(Self, data) + offset_of!(PointerEventData, tangential_pressure));
+        Field::new(offset_of!(Self, data.tangential_pressure), FieldKind::Float32);
     pub(crate) const ALTITUDE_ANGLE_GETTER: Field =
-        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, altitude_angle));
-    pub(crate) const AZIMUTH_ANGLE_GETTER: Field =
-        Field::Float64(offset_of!(Self, data) + offset_of!(PointerEventData, azimuth_angle));
-    pub(crate) const POINTER_ID_GETTER: Field =
-        Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, pointer_id));
-    pub(crate) const TILT_X_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, tilt_x));
-    pub(crate) const TILT_Y_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, tilt_y));
-    pub(crate) const TWIST_GETTER: Field = Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, twist));
-    pub(crate) const IS_PRIMARY_GETTER: Field =
-        Field::Flag(offset_of!(Self, data) + offset_of!(PointerEventData, is_primary), 1);
+        Field::new(offset_of!(Self, data.altitude_angle), FieldKind::Float64);
+    pub(crate) const AZIMUTH_ANGLE_GETTER: Field = Field::new(offset_of!(Self, data.azimuth_angle), FieldKind::Float64);
+    pub(crate) const POINTER_ID_GETTER: Field = Field::new(offset_of!(Self, data.pointer_id), FieldKind::Int32);
+    pub(crate) const TILT_X_GETTER: Field = Field::new(offset_of!(Self, data.tilt_x), FieldKind::Int32);
+    pub(crate) const TILT_Y_GETTER: Field = Field::new(offset_of!(Self, data.tilt_y), FieldKind::Int32);
+    pub(crate) const TWIST_GETTER: Field = Field::new(offset_of!(Self, data.twist), FieldKind::Int32);
+    pub(crate) const IS_PRIMARY_GETTER: Field = Field::flag(offset_of!(Self, data.is_primary), 1);
     pub(crate) const PERSISTENT_DEVICE_ID_GETTER: Field =
-        Field::Int32(offset_of!(Self, data) + offset_of!(PointerEventData, persistent_device_id));
+        Field::new(offset_of!(Self, data.persistent_device_id), FieldKind::Int32);
 
     fn create(
         vm: &Vm,

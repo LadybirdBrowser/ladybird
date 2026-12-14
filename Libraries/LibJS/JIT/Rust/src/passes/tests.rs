@@ -415,6 +415,18 @@ fn loads_of_slots_that_nothing_writes_move_out_of_loops_that_call() {
     verify(&graph).unwrap();
 }
 
+fn direct_getter(field: crate::snapshot::DirectGetterField) -> &'static crate::snapshot::DirectGetter {
+    crate::test_zone().alloc(crate::snapshot::DirectGetter {
+        class: crate::snapshot::DirectGetterClass {
+            host: 0x1234,
+            ..Default::default()
+        },
+        wrapper_implementation: 8,
+        wrappers: Default::default(),
+        field,
+    })
+}
+
 #[test]
 fn direct_getter_loads_are_reused_until_a_call_may_change_the_field() {
     let mut graph = Graph::default();
@@ -434,9 +446,11 @@ fn direct_getter_loads_are_reused_until_a_call_may_change_the_field() {
     let load = |graph: &mut Graph, getter, immutable| {
         let op = Op::LoadDirectGetter {
             getter: crate::snapshot::CellId::from_address(getter),
-            fields: crate::snapshot::List::empty(),
-            immutable,
-            offset: 16,
+            descriptor: direct_getter(if immutable {
+                crate::snapshot::DirectGetterField::immutable(16, crate::snapshot::FieldKind::Uint16)
+            } else {
+                crate::snapshot::DirectGetterField::new(16, crate::snapshot::FieldKind::Uint16)
+            }),
         };
         node(graph, op, vec![address], Some(Repr::Int32))
     };
@@ -954,9 +968,10 @@ fn truthiness_of_a_wrapper_link_checks_the_osr_input_once() {
         &mut graph,
         Op::LoadDirectGetter {
             getter: crate::snapshot::CellId::from_address(8),
-            fields: crate::snapshot::List::empty(),
-            immutable: false,
-            offset: 16,
+            descriptor: direct_getter(crate::snapshot::DirectGetterField::new(
+                16,
+                crate::snapshot::FieldKind::CompressedPointer,
+            )),
         },
         vec![address],
         Some(Repr::Tagged),

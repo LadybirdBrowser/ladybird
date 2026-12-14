@@ -15,3 +15,5 @@ method rejects a plain object: true
 ordinary object rejected: true
 other platform object rejected: true
 replacing and restoring the getter: 42, 1
+replacing an own getter: 1, false
+incompatible own getter rejected: true

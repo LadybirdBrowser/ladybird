@@ -129,21 +129,23 @@ For example, the IDL of `ImageData` declares
 and the Rust implementation declares the field in its `impl ImageData` block.
 
 ```rust
-pub(crate) const WIDTH_GETTER: Field = Field::ImmutableUint32(offset_of!(Self, width));
+pub(crate) const WIDTH_GETTER: Field = Field::immutable(offset_of!(Self, width), FieldKind::Uint32);
 ```
 
-For a Rust getter on a C++ interface, declare `Field::INTERFACE_ATTRIBUTE`
+For a Rust getter on a C++ interface, declare `Fields::INTERFACE_ATTRIBUTE`
 in [direct_getters.rs](../Libraries/LibWeb/Rust/src/dom/direct_getters.rs)
 or next to the field, as in [event.rs](../Libraries/LibWeb/Rust/src/dom/event.rs).
 Mixins and aliases can name a shared field explicitly. For example,
-`[DirectGetter=first_element_child]` selects `Field::FIRST_ELEMENT_CHILD`
+`[DirectGetter=first_element_child]` selects `Fields::FIRST_ELEMENT_CHILD`
 for both `ParentNode.firstElementChild` and `Document.documentElement`.
 Use offsets from the start of the wrappable and match the actual storage
 width. Choose an immutable field only when its value stays constant for
 the lifetime of the implementation. A readonly attribute can change after
 a DOM operation.
 
-The bindings generator supplies the receiver check. Node classes use their
+The bindings generator builds one static description per binding. Both
+the interpreter and the JIT read it. The generator supplies the receiver
+check based on the interface. Node classes use their
 class id range, other C++ interfaces use the host class chain, and Rust
 implementations in host data require an exact class match. The JIT checks
 the actual getter and the receiver before reading the field. This allows
@@ -151,14 +153,15 @@ different node types to share one fast path while respecting JavaScript
 overrides. For a link, it reuses a live main-world wrapper only when the
 receiver is also its implementation's main-world wrapper.
 
-Indexed getters are independent of named attributes. `NodeList` and
-`HTMLCollection` register the storage for their indexed properties in
-[`install_direct_indexed_getters`](../Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs).
-The JIT checks the exact host class and the same cache generation as for
-`length` before using a live collection's array. Without an array,
-`childNodes` and `children` can follow the collection's cursor for
-sequential reads. A static list owns a fixed vector. Missing indices
-go through ordinary lookup so inherited properties are still visible.
+`NodeList` and `HTMLCollection` share a storage description for `length`
+and indexed reads. See
+[`install_direct_indexed_getter`](../Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs).
+For indexed reads the JIT requires an exact host class match. It can read
+a static list's vector or, after checking the generation of a live
+collection, a cached item or array. LibWeb handles traversal and cache
+updates. For example, `childNodes` and `children` can keep an array when
+a second walk starts. A miss goes through ordinary lookup so inherited
+properties are still visible.
 
 ## Preservation and wrapper state
 

@@ -11,6 +11,7 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 use libjs_abi::Builtin;
+use libjs_abi::direct_getter::{DirectGetter, FieldKind, WrapperLink};
 
 use crate::gc::class::{Class, GcCell, cast_ref, define_cell};
 use crate::gc::visitor::Visitor;
@@ -19,8 +20,7 @@ use crate::layout::cell::Gc;
 use crate::layout::execution_context::ExecutionContext;
 use crate::layout::function_object::FUNCTION_LENGTH_AND_NAME_SLOTS;
 pub use crate::layout::function_object::{
-    DirectGetterFunction, DirectGetterKind, NativeFunction, NativeFunctionTableEntry, NativeFunctionType,
-    RawNativeFunction,
+    DirectGetterFunction, NativeFunction, NativeFunctionTableEntry, NativeFunctionType, RawNativeFunction,
 };
 use crate::layout::member::Member;
 use crate::layout::object::Object;
@@ -822,10 +822,6 @@ impl RawNativeFunction {
     }
 }
 
-pub use libjs_abi::direct_getter::{
-    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink,
-};
-
 define_cell!(
     DirectGetterFunction,
     Object,
@@ -854,11 +850,11 @@ impl DirectGetterFunction {
         behaviour: RawNativeFunctionPointer,
         length: i32,
         name: &PropertyKey,
-        fields: DirectGetterFields,
+        descriptor: &'static DirectGetter,
         prefix: Option<&str>,
     ) -> Gc<DirectGetterFunction> {
         let function = allocate_object(vm, |_| {
-            Self::new(vm, behaviour, realm.function_prototype(), realm, fields)
+            Self::new(vm, behaviour, realm.function_prototype(), realm, descriptor)
         });
         function.unsafe_set_shape(realm.native_function_shape());
         function.initialize_direct(realm.native_function_length_offset(), Value::from_i32(length));
@@ -872,69 +868,26 @@ impl DirectGetterFunction {
         native_function: RawNativeFunctionPointer,
         prototype: Gc<Object>,
         realm: Gc<Realm>,
-        fields: DirectGetterFields,
+        descriptor: &'static DirectGetter,
     ) -> DirectGetterFunction {
         let base = RawNativeFunction::new_with_realm(vm, Self::CLASS, native_function, Some(prototype), realm, None);
-        let word_size = size_of::<usize>() as u32;
-        let mut flag_mask = 0;
-        let (kind, main_world_wrapper, weak_impl_value) = match fields.value {
-            DirectGetterValue::Wrapper {
-                link,
-                main_world_wrapper,
-                weak_impl_value,
-            } => {
-                let (kind, alignment) = match link {
-                    WrapperLink::Pointer => (Some(DirectGetterKind::Pointer), word_size),
-                    WrapperLink::CompressedPointer => (Some(DirectGetterKind::CompressedPointer), 4),
-                    WrapperLink::Lazy { .. } => (None, word_size),
-                    WrapperLink::OtherThanSelf | WrapperLink::OfClass { .. } => (None, 4),
-                };
-                assert!(fields.implementation_value.is_multiple_of(alignment));
-                (kind, main_world_wrapper, weak_impl_value)
-            }
-            DirectGetterValue::ImmutableUint16 => (Some(DirectGetterKind::ImmutableUint16), 0, 0),
-            DirectGetterValue::Flag(mask) => {
-                assert!(mask.is_power_of_two());
-                flag_mask = u32::from(mask);
-                (Some(DirectGetterKind::Flag), 0, 0)
-            }
-            _ => (None, 0, 0),
-        };
-        let (class_id_offset, first_class_id, last_class_id) = if let Some(DirectGetterClass::Id(class)) = fields.class
-        {
-            assert!(class.offset.is_multiple_of(2));
-            assert!(class.first != 0 && class.first <= class.last);
-            (class.offset, class.first, class.last)
-        } else {
-            (0, 0, 0)
-        };
-        let host_class = match fields.class {
-            Some(DirectGetterClass::Host { address, .. }) => address,
-            _ => 0,
-        };
-        let word_offset = |offset: u32| {
-            assert!(offset.is_multiple_of(word_size));
-            Cell::new(offset / word_size)
-        };
-        let function = DirectGetterFunction {
-            base,
-            wrapper_implementation_word_offset: word_offset(fields.wrapper_implementation),
-            implementation_value_offset: Cell::new(fields.implementation_value),
-            main_world_wrapper_word_offset: word_offset(main_world_wrapper),
-            weak_impl_value_word_offset: word_offset(weak_impl_value),
-            kind: kind.unwrap_or_default(),
-            class_id_offset,
-            first_class_id,
-            last_class_id,
-            flag_mask,
-            host_class,
-            fields,
-        };
-        // The interpreter only reads fields from a validated wrappable. Host data can depend on the exact
-        // wrapper class even when a derived class passes the ordinary getter's check.
-        if kind.is_some()
-            && !matches!(fields.class, Some(DirectGetterClass::Host { subclasses: false, .. }))
-            && fields.wrapper_implementation == crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32
+        let aligned = |offset: u32| offset.is_multiple_of(size_of::<usize>() as u32);
+        assert!(aligned(descriptor.wrapper_implementation));
+        assert!(aligned(descriptor.wrappers.main_world_wrapper) && aligned(descriptor.wrappers.weak_impl_value));
+        let ids = descriptor.class.ids;
+        assert_ne!(
+            ids.first != 0,
+            descriptor.class.host != 0,
+            "a getter requires one receiver check"
+        );
+        assert!(ids.offset.is_multiple_of(2) && ids.first <= ids.last);
+        let function = DirectGetterFunction { base, descriptor };
+        // Flap handles only plain links and the most frequent scalar loads, all from wrappables.
+        use FieldKind::*;
+        if descriptor.wrapper_implementation == crate::layout::host_object::JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32
+            && (descriptor.class.host == 0 || descriptor.class.subclasses)
+            && matches!(descriptor.field.kind, Pointer | CompressedPointer | Uint16 | Flag)
+            && descriptor.field.link == WrapperLink::Plain
         {
             function.set_is_direct_getter_function();
         }

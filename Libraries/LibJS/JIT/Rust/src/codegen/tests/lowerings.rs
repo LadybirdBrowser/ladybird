@@ -3254,9 +3254,19 @@ fn get_by_id_reads_direct_getter_wrappers_of_compressed_fields_inline() {
 
 fn read_direct_getter(
     fake: &FakeCachedObject,
-    getters: &[(&[u64], crate::snapshot::DirectGetterFields)],
+    getters: &[(&[u64], crate::snapshot::DirectGetter)],
     kind: crate::snapshot::PropertyCacheKind,
     exit: Option<crate::code::ExitKind>,
+) -> u64 {
+    read_direct_getter_with_indexed_storage(fake, getters, kind, exit, None)
+}
+
+fn read_direct_getter_with_indexed_storage(
+    fake: &FakeCachedObject,
+    getters: &[(&[u64], crate::snapshot::DirectGetter)],
+    kind: crate::snapshot::PropertyCacheKind,
+    exit: Option<crate::code::ExitKind>,
+    indexed: Option<libjs_abi::direct_getter::DirectIndexedGetter>,
 ) -> u64 {
     use crate::builder::tests::property_access::{add_caches, cache, own};
     use crate::snapshot::{AccessorFunctionSnapshot, CellId, NativeCallTarget, PropertyCacheEntryType};
@@ -3276,6 +3286,7 @@ fn read_direct_getter(
         &program,
         &[fake.value()],
         |snapshot| {
+            snapshot.runtime.direct_indexed_getter = indexed.map(|storage| &*crate::test_zone().alloc(storage));
             let mut entries = Vec::new();
             for (index, &(function, fields)) in getters.iter().enumerate() {
                 let shape = if index == 0 { &*fake.shape } else { low_cell(&[0; 12]) };
@@ -3291,7 +3302,7 @@ fn read_direct_getter(
                         function,
                         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
                         entry: core::num::NonZeroU64::new(fake_native_getter as *const () as u64),
-                        direct_getter: snapshot.add(&[fields]),
+                        direct_getter: Some(crate::test_zone().alloc(fields)),
                     }),
                 });
                 entries.push(entry);
@@ -3311,7 +3322,9 @@ fn read_direct_getter(
 
 #[test]
 fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
-    use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    use crate::snapshot::{
+        ClassIdRange, DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, PropertyCacheKind,
+    };
     let function = low_cell(&[0; 4]);
     let mut accessor = [0, compressed(function)];
     let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
@@ -3319,15 +3332,18 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
     let mut implementation = [0_u16, 0xffff, 0, 0];
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     fake.object[10] = implementation.as_ptr() as u64;
-    let fields = DirectGetterFields {
+    let fields = DirectGetter {
         wrapper_implementation: 80,
-        implementation_value: 2,
-        class: Some(DirectGetterClass::Id(ClassIdRange {
-            offset: 0,
-            first: 3,
-            last: 5,
-        })),
-        value: DirectGetterValue::ImmutableUint16,
+        class: DirectGetterClass {
+            ids: ClassIdRange {
+                offset: 0,
+                first: 3,
+                last: 5,
+            },
+            ..Default::default()
+        },
+        field: DirectGetterField::immutable(2, FieldKind::Uint16),
+        wrappers: Default::default(),
     };
     let get = |fake: &FakeCachedObject, kind| read_direct_getter(fake, &[(function, fields)], kind, None);
     // The megamorphic cache has one recent entry and two hash tables of 16 entries each.
@@ -3367,7 +3383,9 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
 
 #[test]
 fn property_cache_uses_the_field_of_the_matching_getter() {
-    use crate::snapshot::{ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    use crate::snapshot::{
+        ClassIdRange, DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, PropertyCacheKind,
+    };
     let first = low_cell(&[0; 4]);
     let second = low_cell(&[0; 4]);
     let mut accessor = [0, compressed(first)];
@@ -3376,15 +3394,18 @@ fn property_cache_uses_the_field_of_the_matching_getter() {
     let implementation = [1_u16, 23, 45, 0];
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     fake.object[10] = implementation.as_ptr() as u64;
-    let field = |offset| DirectGetterFields {
+    let field = |offset| DirectGetter {
         wrapper_implementation: 80,
-        implementation_value: offset,
-        class: Some(DirectGetterClass::Id(ClassIdRange {
-            offset: 0,
-            first: 1,
-            last: 1,
-        })),
-        value: DirectGetterValue::Uint16,
+        class: DirectGetterClass {
+            ids: ClassIdRange {
+                offset: 0,
+                first: 1,
+                last: 1,
+            },
+            ..Default::default()
+        },
+        field: DirectGetterField::new(offset, FieldKind::Uint16),
+        wrappers: Default::default(),
     };
     let read = || {
         read_direct_getter(
@@ -3404,50 +3425,27 @@ fn property_cache_uses_the_field_of_the_matching_getter() {
 
 #[test]
 fn direct_indexed_getters_check_the_class_bounds_and_cache() {
-    use libjs_abi::direct_getter::{ClassIdRange, DirectIndexedGetter, FixedUint32, IndexedCursor, Uint32Cache};
+    use libjs_abi::direct_getter::{DirectIndexedGetter, FixedIndexedStorage};
 
     static GENERATION: u64 = 1 << 32;
-    let first = DirectIndexedGetter {
-        host_class: 0x1234,
+    let getter = DirectIndexedGetter {
+        classes: &[0x1234, 0x5678],
         wrapper_implementation: 80,
-        main_world_wrapper: 0,
-        weak_impl_value: 0,
-        cache: Uint32Cache {
-            generation: 8,
-            current_generation: core::ptr::from_ref(&GENERATION) as u64,
-            extra_state: 16,
-            fixed: Some(FixedUint32 {
-                flags: 17,
-                mask: 8,
-                offset: 24,
-            }),
-        },
+        wrappers: Default::default(),
+        generation: 8,
+        current_generation: core::ptr::from_ref(&GENERATION) as u64,
+        extra_state: 16,
+        fixed: Some(FixedIndexedStorage {
+            flags: 17,
+            mask: 8,
+            length: 24,
+            items: 40,
+        }),
         length: 20,
         items: 32,
-        fixed_items: 40,
-        cursor: None,
+        cached_item: 48,
+        cached_index: 52,
     };
-    let getters: &'static [DirectIndexedGetter] = Box::leak(Box::new([
-        first,
-        DirectIndexedGetter {
-            host_class: 0x5678,
-            cursor: Some(IndexedCursor {
-                mode: 18,
-                mode_value: 0x102,
-                root: 48,
-                cell: 52,
-                index: 56,
-                first: 8,
-                next: 8,
-                class: Some(ClassIdRange {
-                    offset: 12,
-                    first: 5,
-                    last: 6,
-                }),
-            }),
-            ..first
-        },
-    ]));
     let program = assemble(|_| {
         vec![
             Instruction::Enter,
@@ -3464,9 +3462,9 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
 
     for fallback in [EXITED, MARKER] {
         let (snapshot, compiled) = compile_program(&program, |snapshot| {
-            snapshot.runtime.direct_indexed_getters = getters;
+            snapshot.runtime.direct_indexed_getter = Some(crate::test_zone().alloc(getter));
             snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
-                bits: keyed_feedback_bits::INT32_INDEX | 3 << keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT,
+                bits: keyed_feedback_bits::INT32_INDEX | keyed_feedback_bits::DIRECT_INDEXED_GETTER,
             }]);
             if fallback == MARKER {
                 snapshot.executables[0].exit_sites =
@@ -3487,11 +3485,10 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
             1,
             items.as_ptr() as u64,
             fixed_items.as_ptr() as u64,
-            0, // Root and cursor
-            0, // Cursor index
+            0, // A single cached entry and its index
         ];
         object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
-        object[9] = getters[0].host_class;
+        object[9] = getter.classes[0];
         object[10] = implementation.as_mut_ptr() as u64;
         let read = |object: &[u64], index| {
             let arguments = [object_value(object), value::int32(index)];
@@ -3501,7 +3498,7 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         for index in [-1, 0, 2, i32::MAX] {
             assert_eq!(read(&object, index), fallback);
         }
-        object[9] = getters[1].host_class;
+        object[9] = getter.classes[1];
         assert_eq!(read(&object, 1), object_value(&result));
         object[9] += 1;
         assert_eq!(read(&object, 1), fallback);
@@ -3520,37 +3517,28 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         result_weak[0] = 0;
         assert_eq!(read(&object, 0), fallback);
 
-        // A live list with no array or known length. The middle cell is outside the selected class.
+        // A live list with no known length or no cached items needs the ordinary getter.
         result_weak[0] = result.as_ptr() as u64;
-        let last = low_cell(&[result_weak.as_ptr() as u64, 6 << 32]);
-        let skipped = low_cell(&[0, compressed(last) | (2 << 32)]);
-        let first = low_cell(&[result_weak.as_ptr() as u64, compressed(skipped) | (5 << 32)]);
-        let root = low_cell(&[0, compressed(first)]);
         implementation[1] = GENERATION;
         implementation[2] = u64::from(u32::MAX) << 32;
+        assert_eq!(read(&object, 1), fallback);
+        implementation[2] = 2 << 32;
         implementation[4] = 0;
-        implementation[6] = compressed(root);
-        assert_eq!(read(&object, 0), fallback); // Wrong filter
-        implementation[2] |= 0x102 << 16;
-        assert_eq!(read(&object, 1), fallback); // No cursor yet
-        assert_eq!(read(&object, 0), object_value(&result));
-        assert_eq!(implementation[6] >> 32, compressed(first));
-        assert_eq!(read(&object, 2), fallback); // Non-adjacent
+        assert_eq!(read(&object, 1), fallback);
+        implementation[6] = compressed(target) | (1 << 32);
         assert_eq!(read(&object, 1), object_value(&result));
-        assert_eq!(implementation[6] >> 32, compressed(last));
-        assert_eq!(implementation[7], 1);
-        assert_eq!(read(&object, 1), object_value(&result));
-        assert_eq!(read(&object, 2), fallback); // End of list
+        assert_eq!(read(&object, 0), fallback);
+        assert_eq!(implementation[6], compressed(target) | (1 << 32));
         implementation[1] = 0;
-        assert_eq!(read(&object, 1), fallback); // Stale cursor
+        assert_eq!(read(&object, 1), fallback);
         std::hint::black_box((&object, &weak, &implementation, &items, &fixed_items, &result_weak));
     }
 }
 
 #[test]
 fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
-    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind};
-    use libjs_abi::direct_getter::{FixedUint32, Uint32Cache};
+    use crate::snapshot::{DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, PropertyCacheKind};
+    use libjs_abi::direct_getter::{DirectIndexedGetter, FixedIndexedStorage};
 
     #[repr(C)]
     struct Implementation {
@@ -3575,68 +3563,84 @@ fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
         extra_state: 0,
     };
     fake.object[10] = core::ptr::from_ref(&implementation) as u64;
-    let cache = Uint32Cache {
-        generation: 0,
-        current_generation: core::ptr::from_ref(&generation) as u64,
-        extra_state: 17,
-        fixed: Some(FixedUint32 {
-            flags: 16,
-            mask: 8,
-            offset: 12,
-        }),
-    };
-    let read = |cache| {
-        let fields = DirectGetterFields {
+    let fixed = Some(FixedIndexedStorage {
+        flags: 16,
+        mask: 8,
+        length: 12,
+        items: 0,
+    });
+    fake.object[9] = 0x1234;
+    let read = |fixed| {
+        let storage = DirectIndexedGetter {
+            classes: &[0x1234],
             wrapper_implementation: 80,
-            implementation_value: 8,
-            class: None,
-            value: DirectGetterValue::CachedUint32(cache),
+            wrappers: Default::default(),
+            generation: 0,
+            current_generation: core::ptr::from_ref(&generation) as u64,
+            extra_state: 17,
+            fixed,
+            length: 8,
+            items: 0,
+            cached_item: 0,
+            cached_index: 0,
         };
-        read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, None)
+        let fields = DirectGetter {
+            wrapper_implementation: 80,
+            class: DirectGetterClass {
+                host: storage.classes[0],
+                subclasses: true,
+                ..Default::default()
+            },
+            field: DirectGetterField::new(8, FieldKind::IndexedLength),
+            wrappers: Default::default(),
+        };
+        read_direct_getter_with_indexed_storage(
+            &fake,
+            &[(function, fields)],
+            PropertyCacheKind::Monomorphic,
+            None,
+            Some(storage),
+        )
     };
-    assert_eq!(read(cache), value::int32(21));
+    assert_eq!(read(fixed), value::int32(21));
     implementation.extra_state = 1;
-    assert_eq!(read(cache), EXITED);
+    assert_eq!(read(fixed), EXITED);
     implementation.extra_state = 0;
     implementation.generation = 0;
-    assert_eq!(read(cache), EXITED);
+    assert_eq!(read(fixed), EXITED);
     implementation.flags = 8;
-    assert_eq!(read(cache), value::int32(42));
-    assert_eq!(read(Uint32Cache { fixed: None, ..cache }), EXITED);
+    assert_eq!(read(fixed), value::int32(42));
+    assert_eq!(read(None), EXITED);
     implementation.generation = generation;
     implementation.cached = u32::MAX;
-    assert_eq!(read(Uint32Cache { fixed: None, ..cache }), EXITED);
+    assert_eq!(read(None), EXITED);
     std::hint::black_box((&accessor, &implementation, &generation));
 }
 
 #[test]
 fn floating_point_getters_box_numbers_just_like_arithmetic() {
-    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    use crate::snapshot::{DirectGetter, DirectGetterField, FieldKind, PropertyCacheKind};
     let function = low_cell(&[0; 4]);
     let accessor = [0, compressed(function)];
     let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
     let mut fake = FakeCachedObject::new(&[value::int32(10), accessor_value]);
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[9] = 0x1234;
     for (value, bits, expected) in [
-        (
-            DirectGetterValue::Float32,
-            u64::from(0.75f32.to_bits()),
-            0.75f64.to_bits(),
-        ),
-        (DirectGetterValue::Float64, 42.0f64.to_bits(), value::int32(42)),
-        (DirectGetterValue::Float64, NEGATIVE_ZERO, NEGATIVE_ZERO),
-        (
-            DirectGetterValue::Float64,
-            f64::INFINITY.to_bits(),
-            f64::INFINITY.to_bits(),
-        ),
-        (DirectGetterValue::Float64, u64::MAX, CANONICAL_NAN),
+        (FieldKind::Float32, u64::from(0.75f32.to_bits()), 0.75f64.to_bits()),
+        (FieldKind::Float64, 42.0f64.to_bits(), value::int32(42)),
+        (FieldKind::Float64, NEGATIVE_ZERO, NEGATIVE_ZERO),
+        (FieldKind::Float64, f64::INFINITY.to_bits(), f64::INFINITY.to_bits()),
+        (FieldKind::Float64, u64::MAX, CANONICAL_NAN),
     ] {
-        let fields = DirectGetterFields {
+        let fields = DirectGetter {
             wrapper_implementation: 80,
-            implementation_value: 0,
-            class: None,
-            value,
+            class: crate::snapshot::DirectGetterClass {
+                host: 0x1234,
+                ..Default::default()
+            },
+            field: DirectGetterField::new(0, value),
+            wrappers: Default::default(),
         };
         fake.object[10] = core::ptr::from_ref(&bits) as u64;
         // Exercise both an unboxed load and the tagged result of the accessor call's inline path.
@@ -3653,7 +3657,7 @@ fn floating_point_getters_box_numbers_just_like_arithmetic() {
 
 #[test]
 fn direct_getters_check_the_host_class_and_unsigned_range() {
-    use crate::snapshot::{DirectGetterClass, DirectGetterFields, DirectGetterValue, PropertyCacheKind};
+    use crate::snapshot::{DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, PropertyCacheKind};
     let function = low_cell(&[0; 4]);
     let accessor = [0, compressed(function)];
     let accessor_value = u64::from(value::ACCESSOR_TAG) << 48 | accessor.as_ptr() as u64;
@@ -3664,49 +3668,65 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
     fake.object[9] = host_class.as_ptr() as u64;
     fake.object[10] = implementation.as_ptr() as u64;
-    let read = |class: &[u64], subclasses: bool, value, exit| {
-        let fields = DirectGetterFields {
+    let read = |class: &[u64], subclasses: bool, field, exit| {
+        let fields = DirectGetter {
             wrapper_implementation: 80,
-            implementation_value: 0,
-            class: Some(DirectGetterClass::Host {
-                address: class.as_ptr() as u64,
+            class: DirectGetterClass {
+                host: class.as_ptr() as u64,
                 subclasses,
-            }),
-            value,
+                ..Default::default()
+            },
+            field,
+            wrappers: Default::default(),
         };
         read_direct_getter(&fake, &[(function, fields)], PropertyCacheKind::Monomorphic, exit)
     };
     implementation[0] = u32::from_ne_bytes([0x84, 0, 0, 0]);
-    assert_eq!(read(&host_class, false, DirectGetterValue::Flag(4), None), value::TRUE);
-    assert_eq!(read(&host_class, false, DirectGetterValue::Flag(2), None), value::FALSE);
-    assert_eq!(read(&parent_class, false, DirectGetterValue::Uint8, None), EXITED);
     assert_eq!(
-        read(&parent_class, true, DirectGetterValue::Uint8, None),
+        read(&host_class, false, DirectGetterField::flag(0, 4), None),
+        value::TRUE
+    );
+    assert_eq!(
+        read(&host_class, false, DirectGetterField::flag(0, 2), None),
+        value::FALSE
+    );
+    assert_eq!(
+        read(&parent_class, false, DirectGetterField::new(0, FieldKind::Uint8), None),
+        EXITED
+    );
+    assert_eq!(
+        read(&parent_class, true, DirectGetterField::new(0, FieldKind::Uint8), None),
         value::int32(0x84)
     );
-    assert_eq!(read(&[1], true, DirectGetterValue::Uint8, None), EXITED);
+    assert_eq!(
+        read(&[1], true, DirectGetterField::new(0, FieldKind::Uint8), None),
+        EXITED
+    );
     implementation[0] = u32::MAX;
     assert_eq!(
-        read(&host_class, false, DirectGetterValue::Int16, None),
+        read(&host_class, false, DirectGetterField::new(0, FieldKind::Int16), None),
         value::int32(-1)
     );
     implementation[0] = i32::MIN as u32;
     assert_eq!(
-        read(&host_class, false, DirectGetterValue::Int32, None),
+        read(&host_class, false, DirectGetterField::new(0, FieldKind::Int32), None),
         value::int32(i32::MIN)
     );
     implementation[0] = i32::MAX as u32;
     assert_eq!(
-        read(&host_class, false, DirectGetterValue::Uint32, None),
+        read(&host_class, false, DirectGetterField::new(0, FieldKind::Uint32), None),
         value::int32(i32::MAX)
     );
     implementation[0] += 1;
-    assert_eq!(read(&host_class, false, DirectGetterValue::Uint32, None), EXITED);
+    assert_eq!(
+        read(&host_class, false, DirectGetterField::new(0, FieldKind::Uint32), None),
+        EXITED
+    );
     assert_eq!(
         read(
             &host_class,
             false,
-            DirectGetterValue::Uint32,
+            DirectGetterField::new(0, FieldKind::Uint32),
             Some(crate::code::ExitKind::SlowPath)
         ),
         NATIVE_GETTER_RESULT,
@@ -3715,7 +3735,7 @@ fn direct_getters_check_the_host_class_and_unsigned_range() {
 }
 
 fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
-    use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind, WrapperLink};
+    use crate::snapshot::{DirectGetter, DirectGetterField, FieldKind, PropertyCacheKind, WrapperOffsets};
 
     // A wrapper whose implementation is in its word 10, with an accessor
     // property 1 whose getter reads the implementation's word 2 (or, as a
@@ -3738,17 +3758,20 @@ fn get_by_id_reads_direct_getter_wrappers_inline_from(compressed_field: bool) {
     let mut weak = vec![0, fake.object.as_ptr() as u64];
     let mut implementation = vec![0, weak.as_ptr() as u64, result_implementation_field];
     fake.object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+    fake.object[9] = 0x1234;
     fake.object[10] = implementation.as_ptr() as u64;
-    let fields = DirectGetterFields {
+    let fields = DirectGetter {
         wrapper_implementation: 80,
-        implementation_value: if compressed_field { 20 } else { 16 },
-        class: None,
-        value: DirectGetterValue::Wrapper {
-            link: if compressed_field {
-                WrapperLink::CompressedPointer
-            } else {
-                WrapperLink::Pointer
-            },
+        class: crate::snapshot::DirectGetterClass {
+            host: 0x1234,
+            ..Default::default()
+        },
+        field: if compressed_field {
+            DirectGetterField::new(20, FieldKind::CompressedPointer)
+        } else {
+            DirectGetterField::new(16, FieldKind::Pointer)
+        },
+        wrappers: WrapperOffsets {
             main_world_wrapper: 8,
             weak_impl_value: 8,
         },
@@ -3826,7 +3849,7 @@ fn put_by_id_calls_native_setters_of_prototypes() {
         function: CellId::from_address(function.as_ptr() as u64),
         realm: CellId::from_address(crate::builder::tests::inlining::REALM),
         entry: core::num::NonZeroU64::new(fake_native_setter as *const () as u64),
-        direct_getter: crate::snapshot::List::empty(),
+        direct_getter: None,
     };
     let mut entry = own(
         PropertyCacheEntryType::ChangePropertyInPrototypeChain,

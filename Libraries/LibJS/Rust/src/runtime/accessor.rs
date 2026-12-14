@@ -19,11 +19,12 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
 use crate::layout::member::NullableMember;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::native_function::{DirectGetterFields, DirectGetterFunction, RawNativeFunction};
+use crate::runtime::native_function::{DirectGetterFunction, RawNativeFunction};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
 use crate::runtime::symbol::Symbol;
+use libjs_abi::direct_getter::DirectGetter;
 
 define_cell!(Accessor, Accessor);
 
@@ -299,7 +300,7 @@ pub enum NativeAccessorFunctions {
     /// A getter with a field description and an optional ordinary native setter. Build the description only
     /// when the getter is first requested, without storing it in every native accessor record.
     Direct {
-        getter: fn() -> (RawNativeFunctionPointer, DirectGetterFields),
+        getter: fn() -> (RawNativeFunctionPointer, &'static DirectGetter),
         setter: RawNativeFunctionPointer,
     },
     /// Functions that an embedder makes, both of which exist.
@@ -320,8 +321,8 @@ impl NativeAccessorFunctions {
         match (self, part) {
             (Self::Made { maker, payload }, _) => Some(maker(vm, realm, key, payload, part)),
             (Self::Direct { getter, .. }, AccessorPart::Getter) => {
-                let (getter, fields) = getter();
-                Some(DirectGetterFunction::create(vm, realm, getter, 0, key, fields, Some("get")).upcast())
+                let (getter, descriptor) = getter();
+                Some(DirectGetterFunction::create(vm, realm, getter, 0, key, descriptor, Some("get")).upcast())
             }
             (Self::Raw { getter, .. }, AccessorPart::Getter) => getter.map(|getter| {
                 RawNativeFunction::create(vm, Some(getter), 0, key, Some(realm), Some("get"), None).upcast()

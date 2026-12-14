@@ -25,6 +25,7 @@ use crate::layout::shape::*;
 use crate::layout::value::*;
 use crate::layout::vm::*;
 use crate::layout_forward::Utf16StringDataHeader;
+use libjs_abi::direct_getter::{DirectGetter, FieldKind};
 use libjs_abi::{PutKind, register, value as nan_box};
 
 /// The imports the static assertions need to name the same types as the table.
@@ -44,6 +45,7 @@ use crate::layout::shape::*;
 use crate::layout::value::*;
 use crate::layout::vm::*;
 use crate::layout_forward::Utf16StringDataHeader;
+use libjs_abi::direct_getter::DirectGetter;
 ";
 
 /// Build configuration that the layout depends on but Rust's own cfg cannot see.
@@ -144,14 +146,14 @@ macro_rules! size {
 
 /// Emits a field the interpreter accesses, checking that its Rust type has the size the interpreter accesses it with.
 macro_rules! field {
-    ($writer:expr, $name:literal, $field:literal, $flap_type:literal, $type:path, $member:ident, $size:expr, $storage:literal, $representation:literal) => {{
+    ($writer:expr, $name:literal, $field:literal, $flap_type:literal, $type:path, $($member:ident).+, $size:expr, $storage:literal, $representation:literal) => {{
         assert_eq!(
-            size_of_field(|object: &$type| &object.$member),
+            size_of_field(|object: &$type| &object.$($member).+),
             $size,
             "size of {}",
             $field
         );
-        offset!($writer, $name, $type, $member);
+        offset!($writer, $name, $type, $($member).+);
         $writer.field($field, $flap_type, $name, $storage, $representation);
     }};
     ($writer:expr, $name:literal, $field:literal, $flap_type:literal, $type:path, $member:ident, $size:expr, $storage:literal, $representation:literal, $pair:literal) => {{
@@ -197,6 +199,7 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.constant("OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION", object_flag::IS_RAW_NATIVE_FUNCTION);
     w.constant("OBJECT_FLAG_IS_DIRECT_GETTER_FUNCTION", object_flag::IS_DIRECT_GETTER_FUNCTION);
     w.constant("OBJECT_FLAG_IS_PLATFORM_OBJECT", object_flag::IS_PLATFORM_OBJECT);
+    w.constant("DIRECT_GETTER_RECEIVER_MASK", object_flag::IS_PLATFORM_OBJECT | object_flag::IS_FUNCTION | object_flag::HAS_MAGICAL_LENGTH_PROPERTY);
     w.constant("OBJECT_FLAG_IS_GLOBAL_OBJECT", object_flag::IS_GLOBAL_OBJECT);
     w.constant("OBJECT_FLAG_IS_HTMLDDA", object_flag::IS_HTMLDDA);
 
@@ -510,21 +513,22 @@ pub fn generate(configuration: &LayoutConfiguration) -> LayoutWriter {
     w.line("field NativeFunctionTableEntry.type u32 NATIVE_FUNCTION_TABLE_ENTRY_TYPE nullable scalar native_function_table_entry");
 
     w.section("DirectGetterFunction layout");
-    field!(w, "DIRECT_GETTER_FUNCTION_WRAPPER_IMPLEMENTATION_WORD_OFFSET", "DirectGetterFunction.wrapper_implementation_word_offset", "u32", DirectGetterFunction, wrapper_implementation_word_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_IMPLEMENTATION_VALUE_OFFSET", "DirectGetterFunction.implementation_value_offset", "u32", DirectGetterFunction, implementation_value_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_MAIN_WORLD_WRAPPER_WORD_OFFSET", "DirectGetterFunction.main_world_wrapper_word_offset", "u32", DirectGetterFunction, main_world_wrapper_word_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_WEAK_IMPL_VALUE_WORD_OFFSET", "DirectGetterFunction.weak_impl_value_word_offset", "u32", DirectGetterFunction, weak_impl_value_word_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_KIND", "DirectGetterFunction.kind", "u32", DirectGetterFunction, kind, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_CLASS_ID_OFFSET", "DirectGetterFunction.class_id_offset", "u32", DirectGetterFunction, class_id_offset, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_FIRST_CLASS_ID", "DirectGetterFunction.first_class_id", "u16", DirectGetterFunction, first_class_id, 2, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_LAST_CLASS_ID", "DirectGetterFunction.last_class_id", "u16", DirectGetterFunction, last_class_id, 2, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_FLAG_MASK", "DirectGetterFunction.flag_mask", "u32", DirectGetterFunction, flag_mask, 4, "nullable", "scalar");
-    field!(w, "DIRECT_GETTER_FUNCTION_HOST_CLASS", "DirectGetterFunction.host_class", "u64", DirectGetterFunction, host_class, 8, "nullable", "scalar");
+    offset!(w, "HOST_OBJECT_WRAPPABLE", crate::layout::host_object::HostObject, wrappable);
+    field!(w, "DIRECT_GETTER_FUNCTION_DESCRIPTOR", "DirectGetterFunction.descriptor", "DirectGetter", DirectGetterFunction, descriptor, 8, "nonnull", "scalar");
+    field!(w, "DIRECT_GETTER_IMPLEMENTATION_VALUE_OFFSET", "DirectGetter.implementation_value_offset", "u32", DirectGetter, field.offset, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_MAIN_WORLD_WRAPPER_OFFSET", "DirectGetter.main_world_wrapper_offset", "u32", DirectGetter, wrappers.main_world_wrapper, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_WEAK_IMPL_VALUE_OFFSET", "DirectGetter.weak_impl_value_offset", "u32", DirectGetter, wrappers.weak_impl_value, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_KIND", "DirectGetter.kind", "u8", DirectGetter, field.kind, 1, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_CLASS_ID_OFFSET", "DirectGetter.class_id_offset", "u32", DirectGetter, class.ids.offset, 4, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FIRST_CLASS_ID", "DirectGetter.first_class_id", "u16", DirectGetter, class.ids.first, 2, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_LAST_CLASS_ID", "DirectGetter.last_class_id", "u16", DirectGetter, class.ids.last, 2, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_FLAG_MASK", "DirectGetter.flag_mask", "u8", DirectGetter, field.mask, 1, "nullable", "scalar");
+    field!(w, "DIRECT_GETTER_HOST_CLASS", "DirectGetter.host_class", "u64", DirectGetter, class.host, 8, "nullable", "scalar");
     offset!(w, "HOST_OBJECT_HOST_CLASS", crate::layout::host_object::HostObject, host_class);
     offset!(w, "HOST_CLASS_PARENT", crate::layout::host_class::JSHostClass, parent);
-    w.constant("DIRECT_GETTER_COMPRESSED_POINTER", DirectGetterKind::CompressedPointer as u32);
-    w.constant("DIRECT_GETTER_IMMUTABLE_UINT16", DirectGetterKind::ImmutableUint16 as u32);
-    w.constant("DIRECT_GETTER_FLAG", DirectGetterKind::Flag as u32);
+    w.constant("DIRECT_GETTER_COMPRESSED_POINTER", FieldKind::CompressedPointer as u32);
+    w.constant("DIRECT_GETTER_UINT16", FieldKind::Uint16 as u32);
+    w.constant("DIRECT_GETTER_FLAG", FieldKind::Flag as u32);
 
     w.section("ECMAScriptFunctionObject layout");
     w.constant("ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA", ECMASCRIPT_FUNCTION_OBJECT_SHARED_DATA_OFFSET);

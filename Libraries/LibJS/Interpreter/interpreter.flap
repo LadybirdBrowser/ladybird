@@ -57,14 +57,15 @@ inline fn box_object(object: Object) -> Value<Object> {
 }
 
 # The field a direct getter returns is a compressed cell pointer for a GC::Member, and a full one otherwise.
-inline fn load_direct_getter_implementation_value(address: u64, kind: u32) -> u64 {
-    if kind == DIRECT_GETTER_COMPRESSED_POINTER {
+inline fn load_direct_getter_implementation_value(direct_getter: DirectGetter, implementation: u64) -> u64 {
+    let offset = direct_getter.implementation_value_offset;
+    if direct_getter.kind == DIRECT_GETTER_COMPRESSED_POINTER {
         let mut value: u64;
-        load_compressed_cell_ptr(value, [address]);
+        load_compressed_cell_ptr(value, [implementation, offset, 1]);
         value
     } else {
         let mut value: u64;
-        load64(value, [address]);
+        load64(value, [implementation, offset, 1]);
         value
     }
 }
@@ -74,49 +75,46 @@ inline fn load_direct_getter_value(
     receiver_object: Object,
     else failure: Label
 ) -> Value {
-    let direct_getter: DirectGetterFunction = alias(function);
-    # The validated cache entry only pins the receiver's shape, and an ordinary object created from a wrapper's
+    let getter: DirectGetterFunction = alias(function);
+    let direct_getter = getter.descriptor;
+    # The cache entry only pins the receiver's shape, and an ordinary object created from a wrapper's
     # prototype shares that shape while being too small to have an implementation slot.
-    let flags = receiver_object.flags;
-    guard flags has OBJECT_FLAG_IS_PLATFORM_OBJECT else failure;
-    # Only ordinary host objects have a wrappable slot.
-    guard flags lacks OBJECT_FLAG_IS_FUNCTION else failure;
-    guard flags lacks OBJECT_FLAG_HAS_MAGICAL_LENGTH else failure;
-    let wrapper_words: Sequence<u64> = alias(receiver_object);
-    let implementation = wrapper_words[direct_getter.wrapper_implementation_word_offset];
+    # Only ordinary platform objects have a wrappable slot.
+    let flags: i32 = alias(receiver_object.flags);
+    let receiver_kind = flags & DIRECT_GETTER_RECEIVER_MASK;
+    guard receiver_kind == OBJECT_FLAG_IS_PLATFORM_OBJECT else failure;
+    let mut implementation: u64;
+    load64(implementation, [receiver_object, HOST_OBJECT_WRAPPABLE]);
     guard implementation != 0 else failure;
     let first = direct_getter.first_class_id;
     if first != 0 {
-        let class_ids: Sequence<u16> = alias(implementation + alias(direct_getter.class_id_offset));
-        let class_id = class_ids[0];
+        let class_id_offset = direct_getter.class_id_offset;
+        let mut class_id: u16;
+        load16(class_id, [implementation, class_id_offset, 1]);
         guard class_id >= first else failure;
         guard class_id <= direct_getter.last_class_id else failure;
     } else {
         let expected = direct_getter.host_class;
-        if expected != 0 {
-            let mut class: u64;
-            let host_class: u64 = alias(receiver_object) + HOST_OBJECT_HOST_CLASS;
-            load64(class, [host_class]);
-            while class != expected {
-                let parent = class + HOST_CLASS_PARENT;
-                load64(class, [parent]);
-                guard class != 0 else failure;
-            }
+        let mut class: u64;
+        load64(class, [receiver_object, HOST_OBJECT_HOST_CLASS]);
+        while class != expected {
+            load64(class, [class, HOST_CLASS_PARENT]);
+            guard class != 0 else failure;
         }
     }
 
-    let address: u64 = implementation + alias(direct_getter.implementation_value_offset);
+    let offset = direct_getter.implementation_value_offset;
     let kind = direct_getter.kind;
-    if kind == DIRECT_GETTER_IMMUTABLE_UINT16 {
+    if kind == DIRECT_GETTER_UINT16 {
         let mut integer: i32;
-        load16(integer, [address]);
+        load16(integer, [implementation, offset, 1]);
         let value: Value = box_i32(integer);
         value
     } else {
         if kind == DIRECT_GETTER_FLAG {
             let mut bits: u32;
-            load8(bits, [address]);
-            let bit = bits & direct_getter.flag_mask;
+            load8(bits, [implementation, offset, 1]);
+            let bit = bits & alias(direct_getter.flag_mask);
             if bit == 0 {
                 let value: Value = Value<False>;
                 value
@@ -125,40 +123,41 @@ inline fn load_direct_getter_value(
                 value
             }
         } else {
-            guard let value = load_direct_getter_wrapper(direct_getter, receiver_object, implementation, address, kind) else failure;
+            guard let value = load_direct_getter_wrapper(direct_getter, receiver_object, implementation) else failure;
             value
         }
     }
 }
 
+inline fn load_main_world_wrapper(direct_getter: DirectGetter, implementation: u64, else failure: Label) -> u64 {
+    let wrapper_offset = direct_getter.main_world_wrapper_offset;
+    let weak_offset = direct_getter.weak_impl_value_offset;
+    let mut weak: u64;
+    load64(weak, [implementation, wrapper_offset, 1]);
+    guard weak != 0 else failure;
+    let mut cached: u64;
+    load64(cached, [weak, weak_offset, 1]);
+    cached
+}
+
 inline fn load_direct_getter_wrapper(
-    direct_getter: DirectGetterFunction,
+    direct_getter: DirectGetter,
     receiver_object: Object,
     implementation: u64,
-    address: u64,
-    kind: u32,
     else failure: Label
 ) -> Value {
     # Directly reuse wrappers only in the main world.
-    let implementation_words: Sequence<u64> = alias(implementation);
-    let receiver_weak_impl = implementation_words[direct_getter.main_world_wrapper_word_offset];
-    guard receiver_weak_impl != 0 else failure;
-    let receiver_weak_impl_words: Sequence<u64> = alias(receiver_weak_impl);
-    let cached_receiver = receiver_weak_impl_words[direct_getter.weak_impl_value_word_offset];
+    guard let cached_receiver = load_main_world_wrapper(direct_getter, implementation) else failure;
     let receiver_pointer: u64 = alias(receiver_object);
     guard cached_receiver == receiver_pointer else failure;
 
-    let result_implementation = load_direct_getter_implementation_value(address, kind);
+    let result_implementation = load_direct_getter_implementation_value(direct_getter, implementation);
     if result_implementation == 0 {
         let mut null_value: Value;
         mov(null_value, NULL_VALUE);
         null_value
     } else {
-        let result_implementation_words: Sequence<u64> = alias(result_implementation);
-        let result_weak_impl = result_implementation_words[direct_getter.main_world_wrapper_word_offset];
-        guard result_weak_impl != 0 else failure;
-        let result_weak_impl_words: Sequence<u64> = alias(result_weak_impl);
-        let cached_result = result_weak_impl_words[direct_getter.weak_impl_value_word_offset];
+        guard let cached_result = load_main_world_wrapper(direct_getter, result_implementation) else failure;
         guard cached_result != 0 else failure;
         let result_object: Object = alias(cached_result);
         let result_flags = result_object.flags;
@@ -3386,13 +3385,14 @@ handler GetById(
         guard flags has OBJECT_FLAG_IS_RAW_NATIVE_FUNCTION else invoke_accessor_slow;
 
         if flags has OBJECT_FLAG_IS_DIRECT_GETTER_FUNCTION {
-            if property_cache.getter == getter {
-                guard let result = load_direct_getter_value(function, receiver_object) else invoke_accessor_slow;
-                record_cache_value_feedback(cache, result);
-                store(dst, result);
-                dispatch_next;
+            # The JIT learns the getter of an own property from the slow path.
+            if property_cache.prototype == 0 {
+                guard property_cache.getter == getter else invoke_accessor_slow;
             }
-            goto invoke_accessor_slow();
+            guard let result = load_direct_getter_value(function, receiver_object) else invoke_accessor_slow;
+            record_cache_value_feedback(cache, result);
+            store(dst, result);
+            dispatch_next;
         }
 
         let raw_native_function: RawNativeFunction = alias(function);

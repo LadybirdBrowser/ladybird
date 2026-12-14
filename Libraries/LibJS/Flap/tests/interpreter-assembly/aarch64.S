@@ -5726,7 +5726,7 @@ asm_handler_GetById:
     ldr x2, [x2, x4, lsl #3]
     cbz x2, .Lasm_GetById.ssa_block_1
     and x2, x2, #0xfffffffffffffffc
-    cbz x2, .Lasm_GetById.assert_predicate_failure_337
+    cbz x2, .Lasm_GetById.assert_predicate_failure_345
     ldr x9, [x2, #24]
     cmp x9, x0
     b.eq .Lasm_GetById.ssa_block_20
@@ -14949,7 +14949,7 @@ asm_handler_GetById_cold:
     b.hs .Lasm_GetById.assert_predicate_failure_263
     cbnz x1, .Lasm_GetById.ssa_block_6
     ldr x1, [x28, #96]
-    cbz x1, .Lasm_GetById.assert_predicate_failure_272
+    cbz x1, .Lasm_GetById.assert_predicate_failure_280
     mov x2, x20
     str x1, [x2]
     ldr x3, [x28, #8]
@@ -14964,74 +14964,67 @@ asm_handler_GetById_cold:
     ldr x10, [x19, x9, lsl #3]
     br x10
 .Lasm_GetById.ssa_block_24:
+    ldr x0, [x2, #32]
+    cbnz x0, .Lasm_GetById.ssa_block_27
     ldr x9, [x2, #56]
     cmp x9, x1
     b.ne .Lasm_GetById.ssa_block_3
-    ldrh w0, [x3, #12]
-    tbnz x0, #9, 1f
-    b .Lasm_GetById.ssa_block_3
-1:
-    tbz x0, #7, 1f
-    b .Lasm_GetById.ssa_block_3
-1:
-    tbz x0, #2, 1f
-    b .Lasm_GetById.ssa_block_3
-1:
-    ldr w0, [x1, #96]
-    ldr x2, [x3, x0, lsl #3]
-    cbz x2, .Lasm_GetById.ssa_block_3
-    ldrh w0, [x1, #120]
-    cbnz x0, .Lasm_GetById.ssa_block_48
-    ldr x4, [x1, #128]
-    cbz x4, .Lasm_GetById.ssa_block_50
-    mov x0, x3
-    add x0, x0, #64
-    ldr x0, [x0]
-.Lasm_GetById.ssa_block_57:
-    cmp x0, x4
-    b.eq .Lasm_GetById.ssa_block_50
-    add x0, x0, #24
-    ldr x0, [x0]
-    cbz x0, .Lasm_GetById.ssa_block_3
-    b .Lasm_GetById.ssa_block_57
-.Lasm_GetById.ssa_block_48:
-    ldr w4, [x1, #116]
-    adds x4, x4, x2
-    ldrh w4, [x4]
-    cmp x4, x0
-    b.lo .Lasm_GetById.ssa_block_3
-    ldrh w0, [x1, #122]
-    cmp x4, x0
-    b.hi .Lasm_GetById.ssa_block_3
-.Lasm_GetById.ssa_block_50:
-    ldr w0, [x1, #100]
-    ldr w4, [x1, #112]
-    adds x0, x0, x2
-    cmp w4, #2
-    b.eq .Lasm_GetById.ssa_block_59
-    cmp w4, #3
-    b.eq .Lasm_GetById.ssa_block_62
-    ldr w5, [x1, #104]
-    ldr x2, [x2, x5, lsl #3]
-    cbz x2, .Lasm_GetById.ssa_block_3
-    ldr w1, [x1, #108]
-    ldr x2, [x2, x1, lsl #3]
-    cmp x2, x3
+.Lasm_GetById.ssa_block_27:
+    ldr x0, [x1, #96]
+    cbz x0, .Lasm_GetById.assert_failure_11
+    ldrh w1, [x3, #12]
+    mov w9, #644
+    and w1, w1, w9
+    cmp x1, #512
     b.ne .Lasm_GetById.ssa_block_3
-    cmp w4, #1
-    b.eq .Lasm_GetById.ssa_block_77
-    ldr x0, [x0]
-    b .Lasm_GetById.ssa_block_79
-.Lasm_GetById.ssa_block_77:
-    ldr w0, [x0]
+    ldr x1, [x3, #72]
+    cbz x1, .Lasm_GetById.ssa_block_3
+    ldrh w2, [x0, #12]
+    cbnz x2, .Lasm_GetById.ssa_block_46
+    ldr x4, [x0, #16]
+    ldr x2, [x3, #64]
+.Lasm_GetById.ssa_block_53:
+    cmp x2, x4
+    b.eq .Lasm_GetById.ssa_block_48
+    ldr x2, [x2, #24]
+    cbz x2, .Lasm_GetById.ssa_block_3
+    b .Lasm_GetById.ssa_block_53
+.Lasm_GetById.ssa_block_46:
+    ldr w4, [x0, #8]
+    ldrh w4, [x1, x4]
+    cmp x4, x2
+    b.lo .Lasm_GetById.ssa_block_3
+    ldrh w2, [x0, #14]
+    cmp x4, x2
+    b.hi .Lasm_GetById.ssa_block_3
+.Lasm_GetById.ssa_block_48:
+    ldr w2, [x0, #32]
+    ldrb w4, [x0, #36]
+    cmp x4, #9
+    b.eq .Lasm_GetById.ssa_block_55
+    cmp x4, #2
+    b.eq .Lasm_GetById.ssa_block_58
+    ldr w6, [x0, #56]
+    ldr w5, [x0, #60]
+    ldr x0, [x1, x6]
+    cbz x0, .Lasm_GetById.ssa_block_3
+    ldr x0, [x0, x5]
+    cmp x0, x3
+    b.ne .Lasm_GetById.ssa_block_3
+    cmp x4, #1
+    b.eq .Lasm_GetById.ssa_block_73
+    ldr x0, [x1, x2]
+    b .Lasm_GetById.ssa_block_75
+.Lasm_GetById.ssa_block_73:
+    ldr w0, [x1, x2]
     add x9, x24, w0, uxtw #3
     cmp w0, #0
     csel x0, x9, xzr, ne
-.Lasm_GetById.ssa_block_79:
-    cbz x0, .Lasm_GetById.ssa_block_71
-    ldr x0, [x0, x5, lsl #3]
+.Lasm_GetById.ssa_block_75:
+    cbz x0, .Lasm_GetById.ssa_block_66
+    ldr x0, [x0, x6]
     cbz x0, .Lasm_GetById.ssa_block_3
-    ldr x0, [x0, x1, lsl #3]
+    ldr x0, [x0, x5]
     cbz x0, .Lasm_GetById.ssa_block_3
     ldrh w1, [x0, #12]
     tbz x1, #11, 1f
@@ -15040,25 +15033,25 @@ asm_handler_GetById_cold:
     and x0, x0, #0x7ffffffff
     movz x1, #0xfff9, lsl #48
     orr x0, x0, x1
-    b .Lasm_GetById.ssa_block_61
-.Lasm_GetById.ssa_block_71:
+    b .Lasm_GetById.ssa_block_57
+.Lasm_GetById.ssa_block_66:
     movz x0, #0x7fff, lsl #48
-    b .Lasm_GetById.ssa_block_61
-.Lasm_GetById.ssa_block_62:
-    ldrb w0, [x0]
-    ldr w1, [x1, #124]
-    and w0, w0, w1
-    cbz w0, .Lasm_GetById.ssa_block_65
+    b .Lasm_GetById.ssa_block_57
+.Lasm_GetById.ssa_block_58:
+    ldrb w1, [x1, x2]
+    ldrb w0, [x0, #37]
+    and w1, w1, w0
+    cbz w1, .Lasm_GetById.ssa_block_61
     movz x0, #0x1, lsl #0
     movk x0, #0x7ff9, lsl #48
-    b .Lasm_GetById.ssa_block_61
-.Lasm_GetById.ssa_block_65:
-    movz x0, #0x7ff9, lsl #48
-    b .Lasm_GetById.ssa_block_61
-.Lasm_GetById.ssa_block_59:
-    ldrh w0, [x0]
-    movk x0, #0x7ffa, lsl #48
+    b .Lasm_GetById.ssa_block_57
 .Lasm_GetById.ssa_block_61:
+    movz x0, #0x7ff9, lsl #48
+    b .Lasm_GetById.ssa_block_57
+.Lasm_GetById.ssa_block_55:
+    ldrh w0, [x1, x2]
+    movk x0, #0x7ffa, lsl #48
+.Lasm_GetById.ssa_block_57:
     ldrb w9, [x21, #1]
     str x0, [x27, x9, lsl #3]
     ldrb w9, [x21, #7]
@@ -15071,17 +15064,17 @@ asm_handler_GetById_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #2]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetById.scalar_value_ready_11:
+.Lasm_GetById.scalar_value_ready_12:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_get_by_id_cached_accessor)
     tbz x0, #63, 1f
-    b .Lasm_GetById.scalar_result_done_12
+    b .Lasm_GetById.scalar_result_done_13
 1:
     tbnz x0, #32, 1f
-    b .Lasm_GetById.scalar_result_done_12
+    b .Lasm_GetById.scalar_result_done_13
 1:
     ldrb w9, [x21, #1]
     str x1, [x27, x9, lsl #3]
@@ -15089,18 +15082,18 @@ asm_handler_GetById_cold:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetById.scalar_result_done_12:
+.Lasm_GetById.scalar_result_done_13:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_GetById.slow_path_transfer_13
+    b .Lasm_GetById.slow_path_transfer_14
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetById.slow_path_transfer_13:
+.Lasm_GetById.slow_path_transfer_14:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -15113,7 +15106,7 @@ asm_handler_GetById_cold:
     sub sp, sp, #16
     ldrb w12, [x21, #2]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_GetById.value_ready_15:
+.Lasm_GetById.value_ready_16:
     str x11, [sp, #8]
     mov x0, x20
     sub w1, w21, w26
@@ -15122,17 +15115,17 @@ asm_handler_GetById_cold:
     bl CSYM(asm_try_get_by_id_cache_on_primitive)
     ldr x9, [x20]
     cmp x9, x28
-    b.ne .Lasm_GetById.values_restore_stack_16
-    cbnz x0, .Lasm_GetById.values_exceptional_outputs_17
+    b.ne .Lasm_GetById.values_restore_stack_17
+    cbnz x0, .Lasm_GetById.values_exceptional_outputs_18
     ldrb w12, [x21, #1]
     ldr x11, [sp]
     str x11, [x27, x12, lsl #3]
-.Lasm_GetById.skip_output_value_18:
-    b .Lasm_GetById.values_restore_stack_16
-.Lasm_GetById.values_exceptional_outputs_17:
-.Lasm_GetById.values_restore_stack_16:
+.Lasm_GetById.skip_output_value_19:
+    b .Lasm_GetById.values_restore_stack_17
+.Lasm_GetById.values_exceptional_outputs_18:
+.Lasm_GetById.values_restore_stack_17:
     add sp, sp, #16
-.Lasm_GetById.values_call_done_14:
+.Lasm_GetById.values_call_done_15:
     cbnz w0, .Lasm_GetById.ssa_block_2
     ldrb w9, [x21, #7]
     add x21, x21, #7
@@ -15153,7 +15146,7 @@ asm_handler_GetById_cold:
 .Lasm_GetById.ssa_block_1:
     ldr x0, [x28, #88]
     ldr x1, [x0, #152]
-    cbz x1, .Lasm_GetById.assert_failure_19
+    cbz x1, .Lasm_GetById.assert_failure_20
     ldurh w2, [x21, #5]
     ldrb w0, [x21, #2]
     ldr x0, [x27, x0, lsl #3]
@@ -15199,7 +15192,7 @@ asm_handler_GetById_cold:
     ldr x0, [x28, #88]
     cbz x0, .Lasm_GetById.assert_predicate_failure_60
     ldr x26, [x0, #40]
-    cbz x26, .Lasm_GetById.assert_failure_20
+    cbz x26, .Lasm_GetById.assert_failure_21
     ldr w25, [x28, #64]
     add x21, x26, w25, uxtw
     ldrb w9, [x21]
@@ -15209,7 +15202,7 @@ asm_handler_GetById_cold:
     sub sp, sp, #16
     ldrb w12, [x21, #2]
     ldr x11, [x27, x12, lsl #3]
-.Lasm_GetById.value_ready_22:
+.Lasm_GetById.value_ready_23:
     str x11, [sp, #8]
     mov x0, x20
     sub w1, w21, w26
@@ -15218,17 +15211,17 @@ asm_handler_GetById_cold:
     bl CSYM(asm_try_inline_get_by_id_accessor)
     ldr x9, [x20]
     cmp x9, x28
-    b.ne .Lasm_GetById.values_restore_stack_23
-    cbnz x0, .Lasm_GetById.values_exceptional_outputs_24
+    b.ne .Lasm_GetById.values_restore_stack_24
+    cbnz x0, .Lasm_GetById.values_exceptional_outputs_25
     ldrb w12, [x21, #1]
     ldr x11, [sp]
     str x11, [x27, x12, lsl #3]
-.Lasm_GetById.skip_output_value_25:
-    b .Lasm_GetById.values_restore_stack_23
-.Lasm_GetById.values_exceptional_outputs_24:
-.Lasm_GetById.values_restore_stack_23:
+.Lasm_GetById.skip_output_value_26:
+    b .Lasm_GetById.values_restore_stack_24
+.Lasm_GetById.values_exceptional_outputs_25:
+.Lasm_GetById.values_restore_stack_24:
     add sp, sp, #16
-.Lasm_GetById.values_call_done_21:
+.Lasm_GetById.values_call_done_22:
     cbnz w0, .Lasm_GetById.ssa_block_4
     mov x0, x20
     ldr x28, [x0]
@@ -15237,7 +15230,7 @@ asm_handler_GetById_cold:
     ldr x0, [x28, #88]
     cbz x0, .Lasm_GetById.assert_predicate_failure_32
     ldr x26, [x0, #40]
-    cbz x26, .Lasm_GetById.assert_failure_26
+    cbz x26, .Lasm_GetById.assert_failure_27
     mov w25, #0
     add x21, x26, w25, uxtw
     ldrb w9, [x21]
@@ -15249,17 +15242,17 @@ asm_handler_GetById_cold:
     str w1, [x28, #64]
     ldrb w9, [x21, #2]
     ldr x10, [x27, x9, lsl #3]
-.Lasm_GetById.scalar_value_ready_27:
+.Lasm_GetById.scalar_value_ready_28:
     mov x3, x10
     mov x0, x20
     sub w1, w21, w26
     mov x2, x21
     bl CSYM(asm_slow_path_get_by_id)
     tbz x0, #63, 1f
-    b .Lasm_GetById.scalar_result_done_28
+    b .Lasm_GetById.scalar_result_done_29
 1:
     tbnz x0, #32, 1f
-    b .Lasm_GetById.scalar_result_done_28
+    b .Lasm_GetById.scalar_result_done_29
 1:
     ldrb w9, [x21, #1]
     str x1, [x27, x9, lsl #3]
@@ -15267,18 +15260,18 @@ asm_handler_GetById_cold:
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetById.scalar_result_done_28:
+.Lasm_GetById.scalar_result_done_29:
     tbz x0, #63, 1f
     b .Lexit
 1:
     tbnz x0, #32, 1f
-    b .Lasm_GetById.slow_path_transfer_29
+    b .Lasm_GetById.slow_path_transfer_30
 1:
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]
     br x10
-.Lasm_GetById.slow_path_transfer_29:
+.Lasm_GetById.slow_path_transfer_30:
     ldr x28, [x20]
     ldr x9, [x28, #88]
     ldr x26, [x9, #40]
@@ -21830,7 +21823,7 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetById.assert_failure_1:
     brk #0
-.Lasm_GetById.assert_predicate_failure_337:
+.Lasm_GetById.assert_predicate_failure_345:
     brk #0
 .Lasm_GetById.assert_failure_2:
     brk #0
@@ -21860,21 +21853,23 @@ asm_assertion_failure_traps:
     brk #0
 .Lasm_GetById.assert_predicate_failure_263:
     brk #0
-.Lasm_GetById.assert_predicate_failure_272:
+.Lasm_GetById.assert_predicate_failure_280:
     brk #0
-.Lasm_GetById.assert_failure_19:
+.Lasm_GetById.assert_failure_11:
+    brk #0
+.Lasm_GetById.assert_failure_20:
     brk #0
 .Lasm_GetById.assert_predicate_failure_54:
     brk #0
 .Lasm_GetById.assert_predicate_failure_60:
     brk #0
-.Lasm_GetById.assert_failure_20:
+.Lasm_GetById.assert_failure_21:
     brk #0
 .Lasm_GetById.assert_predicate_failure_26:
     brk #0
 .Lasm_GetById.assert_predicate_failure_32:
     brk #0
-.Lasm_GetById.assert_failure_26:
+.Lasm_GetById.assert_failure_27:
     brk #0
 .Lasm_GetByIdWithThis.assert_failure_0:
     brk #0

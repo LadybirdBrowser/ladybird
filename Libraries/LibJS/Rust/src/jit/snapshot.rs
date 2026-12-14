@@ -15,13 +15,13 @@ use libjs_jit::bytecode::{EnvironmentCoordinate, ExceptionHandler, FrameLayout, 
 use libjs_jit::code::ExitKind;
 use libjs_jit::snapshot::{
     AccessorFunctionSnapshot, CallFeedbackSnapshot, CellId, ClosureTemplateSnapshot, CompileOptions, ConstructTarget,
-    DerivedInstanceFields, DirectCallTarget, DirectGetterFields, EnvironmentTemplateSnapshot, ExecutableSnapshot,
-    FeedbackSnapshot, ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot,
-    GlobalsSnapshot, InlinedFunctionSnapshot, InliningLimits, Intrinsic, KeyedFeedbackSnapshot,
-    LexicalEnvironmentTemplateSnapshot, List, NativeCallTarget, ObjectShapeCacheSnapshot, OrdinaryHasInstanceSnapshot,
-    PrimitiveMethodSnapshot, PrimitiveReceiver, PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind,
-    PropertyCacheSnapshot, Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot,
-    SuperConstructTarget, TypedArraySnapshot,
+    DerivedInstanceFields, DirectCallTarget, EnvironmentTemplateSnapshot, ExecutableSnapshot, FeedbackSnapshot,
+    ForwardedCallSnapshot, Forwarding, FunctionFrameFields, GlobalCacheSnapshot, GlobalValueSnapshot, GlobalsSnapshot,
+    InlinedFunctionSnapshot, InliningLimits, Intrinsic, KeyedFeedbackSnapshot, LexicalEnvironmentTemplateSnapshot,
+    List, NativeCallTarget, ObjectShapeCacheSnapshot, OrdinaryHasInstanceSnapshot, PrimitiveMethodSnapshot,
+    PrimitiveReceiver, PropertyCacheEntrySnapshot, PropertyCacheEntryType, PropertyCacheKind, PropertyCacheSnapshot,
+    Row, ShapeSnapshot, Snapshot, SnapshotWriter, StressOptions, SuperBaseSnapshot, SuperConstructTarget,
+    TypedArraySnapshot,
 };
 
 use super::allocation::{
@@ -562,7 +562,7 @@ impl SnapshotBuilder<'_> {
                         Some(Value::from_object(function.upcast::<Object>()).as_cell()),
                         caller,
                     ),
-                    native: self.native_accessor_target(function, cell, entry.getter),
+                    native: self.native_accessor_target(function, cell),
                 }
             });
             let row = PropertyCacheEntrySnapshot {
@@ -956,7 +956,7 @@ impl SnapshotBuilder<'_> {
                 function: self.cell(function),
                 realm: self.cell(function.realm()),
                 entry,
-                direct_getter: List::empty(),
+                direct_getter: None,
             });
         }
         // NB: Only calls of inlining candidates use the bound values.
@@ -1275,24 +1275,12 @@ impl SnapshotBuilder<'_> {
                 function: self.cell(function),
                 realm: self.cell(function.realm()),
                 entry,
-                direct_getter: self.direct_getter(function.upcast(), None),
+                direct_getter: function
+                    .downcast::<DirectGetterFunction>()
+                    .map(|getter| getter.descriptor),
             });
         }
         snapshot
-    }
-
-    /// A getter without a class check is only valid for a cache entry on which the getter ran.
-    /// A method call has no such entry and always needs a class check.
-    fn direct_getter(
-        &mut self,
-        function: Gc<FunctionObject>,
-        validated_getter: Option<Gc<FunctionObject>>,
-    ) -> List<DirectGetterFields> {
-        let fields = function
-            .downcast::<DirectGetterFunction>()
-            .map(|getter| getter.fields)
-            .filter(|fields| fields.class.is_some() || validated_getter == Some(function));
-        self.snapshot.add(fields.as_slice())
     }
 
     /// The target through which JIT code may call an accessor's function, whose cell is `function_cell`, directly,
@@ -1301,7 +1289,6 @@ impl SnapshotBuilder<'_> {
         &mut self,
         function: Gc<FunctionObject>,
         function_cell: CellId,
-        validated_getter: Option<Gc<FunctionObject>>,
     ) -> Option<NativeCallTarget> {
         let native_function = function.downcast::<RawNativeFunction>()?;
         let entry = NonZeroU64::new(native_function.native_function(self.vm)? as usize as u64)?;
@@ -1309,7 +1296,9 @@ impl SnapshotBuilder<'_> {
             function: function_cell,
             realm: self.cell(native_function.realm()),
             entry: Some(entry),
-            direct_getter: self.direct_getter(function, validated_getter),
+            direct_getter: function
+                .downcast::<DirectGetterFunction>()
+                .map(|getter| getter.descriptor),
         })
     }
 

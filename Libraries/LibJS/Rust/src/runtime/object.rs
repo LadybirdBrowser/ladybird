@@ -3965,10 +3965,6 @@ impl Object {
         self.set_flag(object_flag::IS_RAW_NATIVE_FUNCTION);
     }
 
-    pub fn is_direct_getter_function(&self) -> bool {
-        self.has_flag(object_flag::IS_DIRECT_GETTER_FUNCTION)
-    }
-
     pub fn set_is_direct_getter_function(&self) {
         self.set_flag(object_flag::IS_DIRECT_GETTER_FUNCTION);
     }

@@ -654,7 +654,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         };
         let slots_offset = u64::from(self.runtime.offsets.execution_context_slots);
         if let Some(native) = feedback.native_call.filter(|native| native.entry.is_some()) {
-            if !native.direct_getter.is_empty()
+            if let Some(descriptor) = native.direct_getter
                 && arguments.is_empty()
                 && self.call_operands_are_values(&[*callee, *this_value])
                 && self.may_speculate(ExitKind::BadCallTarget)
@@ -664,7 +664,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 self.check_callee(*callee, native.function)?;
                 let receiver = self.read(*this_value)?;
                 let object = self.check_object(receiver);
-                let result = self.build_direct_getter(object, native);
+                let result = self.build_direct_getter(object, native.function, descriptor);
                 self.write(*dst, result)?;
                 return Ok(Some(Flow::Continue));
             }

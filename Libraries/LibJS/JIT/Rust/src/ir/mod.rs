@@ -37,9 +37,8 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::code::ResumeMode;
 use crate::snapshot::CellId;
-use crate::snapshot::DirectGetterFields;
+use crate::snapshot::DirectGetter;
 use crate::snapshot::Intrinsic;
-use crate::snapshot::List;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::SampleSlot;
 
@@ -924,7 +923,7 @@ define_ops! {
         CheckIdentityComparable,
         /// Exits unless input 0 is an object.
         CheckObject,
-        /// Exits unless input 0 is an object or null, as for a wrapper link at an OSR entry.
+        /// Exits unless input 0 is an object or null.
         CheckObjectOrNull,
         /// Exits with `ExitKind::BadCallTarget` unless input 0 is an ECMAScript
         /// function object with the `SharedFunctionInstanceData` `shared_data`:
@@ -1023,15 +1022,12 @@ define_ops! {
             offset: u32,
             part: AccessorPart,
         },
-        /// The value of a direct getter that checks its receiver's class or
-        /// ran for every checked shape. Input 0 is the receiver's CellAddress.
+        /// Checks the receiver class and reads its field. Input 0 is the receiver's CellAddress.
         /// A tagged result is always an object or null. Scalar loads produce unboxed values.
         /// Exits before the access if the native getter needs to run.
         LoadDirectGetter {
             getter: CellId,
-            fields: List<DirectGetterFields>,
-            immutable: bool,
-            offset: u32,
+            descriptor: &'static DirectGetter,
         },
         /// Loads the named property at `offset` of the object in input 0. Exits
         /// if the property holds an accessor, unless checks before it ensure
@@ -1350,18 +1346,17 @@ define_ops! {
         /// the executable's property key table, or `u32::MAX` if the access
         /// has none there: megamorphic caches with one also look in the VM's
         /// keyed property lookup cache, which the runtime fills for them.
-        /// If a direct getter can check its receiver class, the probe may
-        /// also read its value after checking the actual accessor.
+        /// For a direct getter the probe checks the actual accessor and receiver class,
+        /// then reads the field.
         ProbePropertyCache {
             executable: u32,
             cache: u32,
             property: u32,
-            direct_getters: &'z [(CellId, List<DirectGetterFields>)],
+            direct_getters: &'z [(CellId, &'static DirectGetter)],
         },
         /// The object returned by a host object's indexed getter (tagged receiver, int32 index), or
         /// the empty sentinel on a miss. An out-of-bounds index may name an inherited property.
-        /// Bit i of `getters` selects entry i of `RuntimeInfo::direct_indexed_getters`.
-        ProbeDirectIndexedGetter { getters: u32 },
+        ProbeDirectIndexedGetter,
         /// The value of the own data property (or, for a missing property,
         /// `undefined`) that the string or symbol input 1 names on the object in
         /// input 0, where keyed property lookup cache `cache` of executable

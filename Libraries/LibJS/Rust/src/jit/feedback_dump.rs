@@ -166,10 +166,7 @@ fn append_keyed_feedback(out: &mut String, feedback: &KeyedFeedback) {
         (keyed_feedback_bits::HOLEY, "Holey"),
         (keyed_feedback_bits::OTHER_ELEMENTS, "Other"),
         (keyed_feedback_bits::MAGICAL_LENGTH, "MagicalLength"),
-        (
-            u32::MAX << keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT,
-            "DirectIndexedGetter",
-        ),
+        (keyed_feedback_bits::DIRECT_INDEXED_GETTER, "DirectIndexedGetter"),
     ];
     let typed_array_names = TYPED_ARRAY_KINDS.map(|kind| format!("{kind:?}"));
     for (kind, name) in TYPED_ARRAY_KINDS.iter().zip(&typed_array_names) {

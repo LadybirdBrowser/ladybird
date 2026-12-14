@@ -47,11 +47,9 @@ pub struct PropertyLookupCacheEntry {
     /// GetByValue, or 0 for the caches of named accesses like GetById, whose instruction determines the property. Like
     /// the cells above, the key is not kept alive by the cache.
     pub key: Cell<u64>,
-    /// For entries of named accesses that get an accessor property, a getter the interpreter called through the entry.
-    /// For an own property, it is the last one, for JIT code to speculate on. A DirectGetterFunction is only recorded
-    /// once it returned for an object of the entry's shape. Not kept alive either, and forgotten when it dies. It also
-    /// makes entries 64 bytes, so that JIT code finds an entry in the megamorphic tables by masking bits of its hash
-    /// (see megamorphic_hash() of the bytecode executable).
+    /// For an own accessor property, the getter the interpreter last saw, for JIT code to speculate on.
+    /// Not kept alive either, and forgotten when it dies. It also makes entries 64 bytes, so that JIT code finds
+    /// an entry in the megamorphic tables by masking bits of its hash (see megamorphic_hash() of the executable).
     pub getter: Cell<Option<Gc<FunctionObject>>>,
 }
 
