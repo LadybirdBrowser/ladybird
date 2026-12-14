@@ -1174,6 +1174,29 @@ fn an_unticked_track_ends_at_its_verified_end_time() {
     assert_eq!(manager.current_time(), manager.duration());
 }
 
+// A duration from the owner that is before the end of the track's last frame ends the track when playback reaches it.
+#[test]
+fn an_unticked_track_ends_at_a_duration_before_its_verified_end_time() {
+    let (playback, _, edge) = VideoPlayback::create_with_edge(false);
+    let manager = &playback.manager;
+    let end_time = verified_end_time(&playback);
+    let duration = end_time - Duration::from_milliseconds(20);
+    manager.set_duration(duration);
+    manager.start();
+    manager.seek(duration - Duration::from_milliseconds(100), SeekMode::Accurate);
+    edge.report(PipelineStatus::HaveData);
+    assert_eq!(manager.state(), PlaybackState::Paused);
+
+    manager.play();
+    assert_eq!(manager.state(), PlaybackState::Playing);
+    assert!(
+        playback
+            .event_loop
+            .pump_until(|| manager.state() == PlaybackState::Ended, Duration::from_seconds(2))
+    );
+    assert_eq!(manager.current_time(), duration);
+}
+
 // A status the sink can no longer change keeps the end of the track to the sink, so no timer ends playback early.
 #[test]
 fn an_unticked_track_whose_sink_reports_an_error_does_not_end() {
