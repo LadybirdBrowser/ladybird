@@ -254,6 +254,12 @@ impl NodeRef {
         self.node_type() == NodeType::ELEMENT_NODE
     }
 
+    /// https://dom.spec.whatwg.org/#concept-document
+    #[inline(always)]
+    pub fn is_document(self) -> bool {
+        self.node_type() == NodeType::DOCUMENT_NODE
+    }
+
     /// https://dom.spec.whatwg.org/#concept-shadow-root
     #[inline(always)]
     pub fn is_shadow_root(self) -> bool {

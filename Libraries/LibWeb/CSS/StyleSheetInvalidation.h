@@ -10,11 +10,6 @@
 
 namespace Web::CSS {
 
-// Drop the rule cache of the scope a sheet was added to or removed from, either via a <style> element or via
-// adoptedStyleSheets. The caller is responsible for updating the sheet's owning_documents_or_shadow_roots and any
-// list-membership before invoking this.
-void invalidate_rule_cache_after_style_sheet_change(DOM::Node& document_or_shadow_root, StyleSheetState const& sheet);
-
 // Drop the rule cache of a scope one of its sheets changed in, and the scope's counter styles when the sheet can
 // change them.
 void invalidate_rule_cache_after_style_sheet_change(StyleScope&, StyleSheetState const& sheet);

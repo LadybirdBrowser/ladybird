@@ -2054,7 +2054,7 @@ void EventLoop::add_stats(JsonObject& values) const
             ++destroyed_documents;
         available_images += DOM::RustFFI::rust_html_available_images_count(&document->list_of_available_images());
         shared_image_requests += document->shared_resource_requests().size();
-        style_sheets += document->style_scope().style_sheets().size();
+        document->style_scope().for_each_css_style_sheet([&](auto&) { ++style_sheets; });
         font_faces += document->fonts()->set_size();
     }
     values.set("dom.documents"sv, m_documents.size());

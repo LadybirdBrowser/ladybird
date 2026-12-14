@@ -1412,13 +1412,13 @@ void ConnectionFromClient::debug_request(Web::PageId page_id, ByteString request
     if (request == "dump-style-sheets") {
         if (auto doc = page->page().local_traversable()->active_document()) {
             dbgln("=== In document: ===");
-            for (auto& sheet : doc->style_scope().style_sheets()) {
+            doc->style_scope().for_each_css_style_sheet([&](auto& sheet) {
                 Web::dump_sheet(sheet);
-            }
+            });
 
             doc->for_each_shadow_root([&](auto& shadow_root) {
                 dbgln("=== In shadow root {}: ===", shadow_root.host()->debug_description());
-                shadow_root.for_each_css_style_sheet([&](auto& sheet) {
+                shadow_root.style_scope().for_each_css_and_adopted_style_sheet([&](auto& sheet) {
                     Web::dump_sheet(sheet);
                 });
             });

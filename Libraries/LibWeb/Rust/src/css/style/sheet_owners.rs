@@ -219,6 +219,34 @@ impl NativeStyleSheet {
         has_import || self.parent().is_some()
     }
 
+    pub(super) fn has_document_owner(&self) -> bool {
+        (0..self.engine.owner_count()).any(|index| self.engine.owner(index).is_document())
+    }
+
+    /// Calls `callback` with the sheet each import rule of the sheet in effect loaded, in order.
+    pub(super) fn for_each_loaded_import(&self, mut callback: impl FnMut(&NativeStyleSheet)) {
+        // "Any @import rules must precede all other valid at-rules and style rules in a style sheet (ignoring @charset
+        // and @layer statement rules) and must not have any other valid at-rules or style rules between it and
+        // previous @import rules, or else the @import rule is invalid."
+        // https://drafts.csswg.org/css-cascade-5/#at-import
+        let mut imports = Vec::new();
+        let mut seen_namespace = false;
+        let _ = self.rules().visit_rules(&mut |rule| {
+            match rule.rule_type() {
+                NativeRuleType::Import if !seen_namespace => imports.push(rule.identity()),
+                NativeRuleType::Import => {}
+                NativeRuleType::Namespace => seen_namespace = true,
+                _ => return std::ops::ControlFlow::Break(()),
+            }
+            std::ops::ControlFlow::Continue(())
+        });
+        for identity in imports {
+            if let Some(imported) = self.imported_sheet(identity) {
+                callback(&imported);
+            }
+        }
+    }
+
     /// The document of the first owner, or else of the owner node, or none.
     pub(super) fn owning_document(&self) -> Option<NodeRef> {
         if self.engine.owner_count() != 0 {

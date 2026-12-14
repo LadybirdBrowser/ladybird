@@ -136,7 +136,7 @@ fn compare_tree_positions(node1: NodeRef, node2: NodeRef, attr1: bool, attr2: bo
 }
 
 /// https://dom.spec.whatwg.org/#dom-node-comparedocumentposition
-pub(super) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
+pub(crate) fn compare_document_position(this: NodeRef, other: NodeRef) -> u16 {
     // The compareDocumentPosition(other) method steps are:
 
     // 1. If this is other, then return zero.

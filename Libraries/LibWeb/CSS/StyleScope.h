@@ -32,6 +32,7 @@ struct RegisteredCounterStyles;
 
 namespace Web::CSS::StyleEngineFFI {
 
+enum class RecordInEngine : u8;
 struct PublishedPositionTryRules;
 struct StyleRuleCache;
 
@@ -99,18 +100,11 @@ public:
     DOM::Node& node() const { return m_node; }
     DOM::Document& document() const;
 
-    Vector<NonnullRefPtr<StyleSheetState>> const& style_sheets() const { return m_style_sheets; }
+    // Calls the callback with each sheet of the list of document or shadow root CSS style sheets.
+    WEB_API void for_each_css_style_sheet(Function<void(StyleSheetState&)> const&) const;
+    // Calls the callback with each of those sheets, then with each adopted sheet.
+    WEB_API void for_each_css_and_adopted_style_sheet(Function<void(StyleSheetState&)> const&) const;
 
-    enum class StyleEngineUpdate : u8 {
-        Record,
-        Defer,
-    };
-    void add_a_css_style_sheet(StyleSheetState&, StyleEngineUpdate = StyleEngineUpdate::Record);
-    void remove_a_css_style_sheet(StyleSheetState&, StyleEngineUpdate = StyleEngineUpdate::Record);
-    void move_sheet(StyleSheetState&, StyleScope& destination);
-    void attach_sheet_to_style_engine(StyleSheetState&);
-    // The sheet that follows the sheet in cascade order, or null.
-    StyleSheetState* following_sheet(StyleSheetState&);
     enum class Alternate : u8 {
         No,
         Yes,
@@ -119,12 +113,12 @@ public:
         No,
         Yes,
     };
-    NonnullRefPtr<StyleSheetState> create_a_css_style_sheet(Utf16View css_text, DOM::Element* owner_node, Utf16View media, Utf16String title, Alternate, OriginClean, Optional<::URL::URL> location, StyleSheetState* parent_style_sheet, StyleSheetImport* owner_import, StyleEngineUpdate = StyleEngineUpdate::Record);
-    void initialize_a_css_style_sheet(StyleSheetState&, DOM::Element* owner_node, Utf16View media, Utf16String title, Alternate, OriginClean, StyleSheetState* parent_style_sheet, StyleSheetImport* owner_import, StyleEngineUpdate = StyleEngineUpdate::Record);
+    // https://www.w3.org/TR/cssom/#create-a-css-style-sheet
+    void initialize_a_css_style_sheet(StyleSheetState&, DOM::Element& owner_node, Utf16View media, Utf16String title, Alternate, OriginClean, StyleEngineFFI::RecordInEngine);
 
     [[nodiscard]] StyleRuleCache const& rule_cache() const;
     void invalidate_style_cache();
-    void publish_cascade_layer_order(StyleSheetState* pending_attachment = nullptr);
+    void publish_cascade_layer_order();
     void publish_animation_keyframes();
     void publish_position_try_rules();
     void invalidate_user_style_sheet();
@@ -133,21 +127,13 @@ public:
     // cascade with their origin, but are not in any StyleSheetList and no script of the document can reach them. Those
     // of the user origin follow the user style sheet, and apply in shadow trees as it does. Those of the author origin
     // follow every author style sheet of the document, the adopted ones included, and apply to the document tree only.
-    // Only a document's scope holds them.
-    struct InjectedStyleSheet {
-        u64 handle { 0 };
-        CascadeOrigin origin { CascadeOrigin::Author };
-        Utf16String text;
-        NonnullRefPtr<StyleSheetState> sheet;
-    };
+    // Only a document's scope holds them, in Rust.
     // Parses and adds a sheet, and returns the handle that removes it, which no other sheet of the process has.
     u64 add_injected_style_sheet(Utf16String text, CascadeOrigin);
     // Removes the sheet with the handle, and returns whether there was one.
     bool remove_injected_style_sheet(u64 handle);
     // Removes every sheet added with the text and origin, and returns whether there was one.
     bool remove_injected_style_sheets(Utf16View text, CascadeOrigin);
-    void for_each_injected_style_sheet(CascadeOrigin, Function<void(StyleSheetState&)> const&) const;
-    [[nodiscard]] StyleSheetState* first_injected_author_style_sheet() const;
     // Changes whenever the injected sheets of the user origin do.
     [[nodiscard]] u64 injected_user_style_sheets_version() const { return m_injected_user_style_sheets_version; }
 
@@ -206,7 +192,6 @@ public:
     bool m_is_doing_counter_style_cache_update : 1 { false };
     bool m_sheets_define_counter_styles : 1 { false };
     bool m_has_built_counter_style_cache : 1 { false };
-    bool m_has_published_named_layer_order : 1 { false };
     // Whether the style engine holds this scope's layer order and keyframes as the rule cache resolved them.
     bool m_has_published_rule_cache : 1 { false };
     u64 m_counter_style_environment_identity { 0 };
@@ -232,17 +217,7 @@ private:
 
     void injected_user_style_sheets_did_change();
 
-    void add_sheet(StyleSheetState&, StyleEngineUpdate);
-    void remove_sheet(StyleSheetState&, StyleEngineUpdate);
-    void insert_sheet_in_tree_order(StyleSheetState&);
-
-    Vector<NonnullRefPtr<StyleSheetState>> m_style_sheets;
-    Vector<InjectedStyleSheet> m_injected_style_sheets;
     u64 m_injected_user_style_sheets_version { 0 };
-    // https://www.w3.org/TR/cssom/#preferred-css-style-sheet-set-name
-    Utf16String m_preferred_css_style_sheet_set_name;
-    // https://www.w3.org/TR/cssom/#last-css-style-sheet-set-name
-    Optional<Utf16String> m_last_css_style_sheet_set_name;
 };
 
 }

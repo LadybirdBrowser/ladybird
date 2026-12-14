@@ -99,9 +99,6 @@ WEB_API bool non_author_stylesheets_are_recorded(DOM::Document const&);
 // has the render owner take their rules in beside the caller.
 WEB_API void prepare_non_author_stylesheets(DOM::Document&);
 
-// Called once a sheet has taken its place in the sheet list, so its successor is known.
-WEB_API void record_stylesheet_attached(StyleSheetState&, DOM::Node& document_or_shadow_root, StyleSheetState* before);
-
 WEB_API TreeScopeID style_engine_tree_scope_for(DOM::Node&);
 
 // A sheet's rules are not immutable, and each of these is one rule moving rather than the sheet
@@ -114,7 +111,7 @@ WEB_API void record_stylesheet_rules_replaced(StyleSheetState&);
 WEB_API void record_stylesheet_detached(StyleSheetState&, DOM::Node& document_or_shadow_root);
 
 // Called once a sheet's media queries have been evaluated.
-WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root, bool conditions_hold);
+WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root);
 void record_stylesheet_conditions_for_owners(StyleSheetState&);
 void publish_user_agent_sheet(StyleSheetState const&, DOM::Document const&);
 // A user-agent or user sheet also gates its rules as a whole with whether its own conditions hold.

@@ -206,6 +206,7 @@ ffi_entry!(crate::css::style::departure_walk::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::element_facts::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::element_parts::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::style_nodes::MainThreadFfiEntry);
+ffi_entry!(crate::css::style::scope_sheets::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::sheet_input::MainThreadFfiEntry);
 ffi_entry!(crate::css::style::reaction_application::MainThreadFfiEntry);
 ffi_entry!(crate::dom::dispatch::MainThreadFfiEntry);

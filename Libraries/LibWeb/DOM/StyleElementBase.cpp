@@ -24,6 +24,7 @@
 #include <LibWeb/HTML/Scripting/Environments.h>
 #include <LibWeb/HighResolutionTime/TimeOrigin.h>
 #include <LibWeb/SVG/SVGStyleElement.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWebCommon/Infra/Strings.h>
 
 namespace Web::DOM {
@@ -66,7 +67,7 @@ void StyleElementBase::style_element_moved()
 
     VERIFY(m_style_sheet_scope);
     auto& destination = as_element().document_or_shadow_root_style_scope();
-    m_style_sheet_scope->move_sheet(*m_associated_css_style_sheet, destination);
+    CSS::StyleEngineFFI::rust_style_scope_move_sheet(&m_style_sheet_scope->node(), m_associated_css_style_sheet->native_sheet().handle(), &destination.node());
     m_style_sheet_scope = &destination;
 }
 
@@ -103,9 +104,8 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
         defer_style_engine_update = m_associated_css_style_sheet->style_engine_sheet_id() != 0 && !m_associated_css_style_sheet->shares_compiled_style_sheet();
         replaced_sheet = m_associated_css_style_sheet;
         replaced_sheet_root = GC::Root { m_style_sheet_scope->node() };
-        m_style_sheet_scope->remove_a_css_style_sheet(
-            *m_associated_css_style_sheet,
-            defer_style_engine_update ? CSS::StyleScope::StyleEngineUpdate::Defer : CSS::StyleScope::StyleEngineUpdate::Record);
+        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&m_style_sheet_scope->node(), m_associated_css_style_sheet->native_sheet().handle(),
+            defer_style_engine_update ? CSS::StyleEngineFFI::RecordInEngine::No : CSS::StyleEngineFFI::RecordInEngine::Yes);
         m_style_sheet_scope = nullptr;
 
         // FIXME: This should probably be handled by StyleSheet::set_owner_node().
@@ -177,27 +177,23 @@ void StyleElementBase::update_a_style_block(UpdateSource update_source)
     auto media_attribute_view = media_attribute.has_value() ? media_attribute->utf16_view() : u""sv;
     auto title_attribute = style_element.in_a_document_tree() ? style_element.attribute(HTML::AttributeNames::title) : Optional<Utf16String> {};
     m_style_sheet_scope = &style_element.document_or_shadow_root_style_scope();
-    m_associated_css_style_sheet = m_style_sheet_scope->create_a_css_style_sheet(
-        child_text.utf16_view(),
-        &style_element,
+    // AD-HOC: The spec never tells us when to parse this style sheet, but the most logical place is here.
+    m_associated_css_style_sheet = parse_css_stylesheet(CSS::Parser::ParsingParams { style_element.document() }, child_text.utf16_view(), {});
+    m_style_sheet_scope->initialize_a_css_style_sheet(
+        *m_associated_css_style_sheet,
+        style_element,
         media_attribute_view,
         title_attribute.has_value() ? title_attribute.release_value() : Utf16String {},
         CSS::StyleScope::Alternate::No,
         CSS::StyleScope::OriginClean::Yes,
-        {},
-        nullptr,
-        nullptr,
-        defer_style_engine_update ? CSS::StyleScope::StyleEngineUpdate::Defer : CSS::StyleScope::StyleEngineUpdate::Record);
+        defer_style_engine_update ? CSS::StyleEngineFFI::RecordInEngine::No : CSS::StyleEngineFFI::RecordInEngine::Yes);
 
     if (defer_style_engine_update) {
         m_associated_css_style_sheet->set_style_engine_sheet_id((*replaced_sheet)->style_engine_sheet_id());
         m_associated_css_style_sheet->set_style_engine_occurrence_id((*replaced_sheet)->style_engine_occurrence_id());
         CSS::record_stylesheet_rules_replaced(*m_associated_css_style_sheet);
         m_associated_css_style_sheet->evaluate_media_queries(style_element.document());
-        CSS::record_stylesheet_conditions(
-            *m_associated_css_style_sheet,
-            m_style_sheet_scope->node(),
-            !m_associated_css_style_sheet->disabled() && m_associated_css_style_sheet->native_media_list().matches());
+        CSS::record_stylesheet_conditions(*m_associated_css_style_sheet, m_style_sheet_scope->node());
         defer_style_engine_update = false;
     }
 

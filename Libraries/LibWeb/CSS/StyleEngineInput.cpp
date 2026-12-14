@@ -7,6 +7,8 @@
 #include <LibWeb/Animations/AnimationEffect.h>
 #include <LibWeb/CSS/CSSStyleRule.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
+#include <LibWeb/CSS/FontComputer.h>
+#include <LibWeb/CSS/FontFaceSet.h>
 #include <LibWeb/CSS/Invalidation/FormControlInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/Selector.h>
@@ -681,17 +683,30 @@ void StyleEngineFFI::web_css_sheet_lend_share_base_url(void const* companion, DO
 
 void StyleEngineFFI::web_css_sheet_fonts(void const* companion, DOM::Node const* document, FfiSheetFontsChange change)
 {
-    auto& sheet = state_of(companion);
     switch (change) {
     case FfiSheetFontsChange::Rules:
-        sheet.synchronize_fonts_after_rule_change();
+        state_of(companion).synchronize_fonts_after_rule_change();
         break;
     case FfiSheetFontsChange::MediaQueries:
-        sheet.reload_fonts_after_media_query_change();
+        state_of(companion).reload_fonts_after_media_query_change();
         break;
     case FfiSheetFontsChange::Enabled:
     case FfiSheetFontsChange::Disabled:
-        sheet.synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
+        state_of(companion).synchronize_fonts_after_disabled_change(document ? &document_of(document) : nullptr);
+        break;
+    case FfiSheetFontsChange::OwnerAddedLoadingFonts:
+        document_of(document).font_computer().load_fonts_from_sheet(state_of(companion));
+        state_of(companion).forget_font_feature_values();
+        break;
+    case FfiSheetFontsChange::OwnerRemovedUnloadingFonts:
+        document_of(document).font_computer().unload_fonts_from_sheet(state_of(companion));
+        state_of(companion).forget_font_feature_values();
+        break;
+    case FfiSheetFontsChange::OwnersChanged:
+        state_of(companion).forget_font_feature_values();
+        break;
+    case FfiSheetFontsChange::ConnectedFontOrder:
+        document_of(document).fonts()->synchronize_css_connected_font_order();
         break;
     }
 }
@@ -729,14 +744,12 @@ void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void
     state_of(companion).visit_edges(*static_cast<GC::Cell::Visitor*>(visitor));
 }
 
-void StyleEngineFFI::web_css_scope_publish_cascade_layer_order(DOM::Node const* scope, void const* pending_attachment)
+void StyleEngineFFI::web_css_scope_sheet_changed(DOM::Node const* scope, bool has_counter_style_rules)
 {
-    style_scope_of(scope).publish_cascade_layer_order(pending_attachment ? &state_of(pending_attachment) : nullptr);
-}
-
-void const* StyleEngineFFI::web_css_scope_following_sheet(DOM::Node const* scope, void const* companion)
-{
-    return native_of(style_scope_of(scope).following_sheet(state_of(companion)));
+    auto& style_scope = style_scope_of(scope);
+    style_scope.invalidate_style_cache();
+    if (has_counter_style_rules || style_scope.sheets_define_counter_styles())
+        style_scope.invalidate_counter_style_cache();
 }
 
 void StyleEngineFFI::web_css_scope_invalidate_counter_style_cache(DOM::Node const* scope)
@@ -766,11 +779,6 @@ void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetStat
 void record_stylesheet_rules_replaced(StyleSheetState& sheet)
 {
     StyleEngineFFI::rust_sheet_record_rules_replaced(native_of(&sheet));
-}
-
-void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, StyleSheetState* before)
-{
-    StyleEngineFFI::rust_sheet_record_attached(native_of(&sheet), &document_or_shadow_root, native_of(before));
 }
 
 // The key the document's user-agent and user sheets are collected under: its mode, whether it holds MathML or SVG, its
@@ -817,11 +825,12 @@ void record_non_author_stylesheets(DOM::Document& document)
     StyleEngineFFI::rust_sheet_record_non_author_sheets(&document, &key, native_sheets.span(), origins.span(), &document, [](void* opaque) -> u32 {
         auto& document = *static_cast<DOM::Document*>(opaque);
         document.flush_deferred_style_change_event();
-        for (auto const& sheet : document.style_scope().style_sheets()) {
-            if (sheet->style_engine_sheet_id() != 0)
-                return sheet->style_engine_sheet_id().value();
-        }
-        return 0;
+        u32 sheet_id = 0;
+        document.style_scope().for_each_css_style_sheet([&](StyleSheetState& sheet) {
+            if (sheet_id == 0)
+                sheet_id = sheet.style_engine_sheet_id().value();
+        });
+        return sheet_id;
     });
 }
 
@@ -830,9 +839,9 @@ void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::D
     StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
 }
 
-void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, bool conditions_hold)
+void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root)
 {
-    StyleEngineFFI::rust_sheet_record_conditions(native_of(&sheet), &document_or_shadow_root, conditions_hold);
+    StyleEngineFFI::rust_sheet_record_conditions(native_of(&sheet), &document_or_shadow_root);
 }
 
 void record_stylesheet_conditions_for_owners(StyleSheetState& sheet)

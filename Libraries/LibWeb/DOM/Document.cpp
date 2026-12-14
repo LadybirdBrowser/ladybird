@@ -1166,7 +1166,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_adopted_style_sheets);
 
     visitor.visit(m_active_view_transition);
-    visitor.visit(m_dynamic_view_transition_style_sheet);
 
     for (auto& view_transition : m_update_callback_queue)
         visitor.visit(view_transition);
@@ -5577,7 +5576,7 @@ void Document::set_window(HTML::Window& window)
 CSS::StyleSheetList& Document::style_sheets()
 {
     if (!m_style_sheets)
-        m_style_sheets = CSS::StyleSheetList::create(m_style_scope);
+        m_style_sheets = CSS::StyleSheetList::create(*this);
     return *m_style_sheets;
 }
 
@@ -8548,32 +8547,16 @@ bool Document::has_skipped_resize_observations()
     return m_resize_observers && web_rust_document_resize_observers_has_skipped_observations(m_resize_observers.ptr());
 }
 
+CSS::StyleSheetState* Document::dynamic_view_transition_style_sheet() const
+{
+    return static_cast<CSS::StyleSheetState*>(const_cast<void*>(CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, nullptr)));
+}
+
 GC::Ref<GC::ForeignCell> Document::adopted_style_sheets() const
 {
     if (!m_adopted_style_sheets)
         m_adopted_style_sheets = create_adopted_style_sheets_list(const_cast<Document&>(*this));
     return *m_adopted_style_sheets;
-}
-
-void Document::for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const
-{
-    for (auto& style_sheet : m_style_scope.style_sheets()) {
-        if (!style_sheet->disabled())
-            callback(*style_sheet);
-    }
-
-    if (m_adopted_style_sheets) {
-        for_each_adopted_style_sheet(*m_adopted_style_sheets, [&](auto& style_sheet) {
-            if (!style_sheet.disabled())
-                callback(style_sheet);
-        });
-    }
-
-    if (m_dynamic_view_transition_style_sheet) {
-        callback(*m_dynamic_view_transition_style_sheet);
-    }
-
-    m_style_scope.for_each_injected_style_sheet(CSS::CascadeOrigin::Author, callback);
 }
 
 static Optional<CSS::StyleSheetState&> find_style_sheet_with_url(Utf16View url, CSS::StyleSheetState& style_sheet)
@@ -8615,24 +8598,14 @@ Optional<Utf16String> Document::get_style_sheet_source(CSS::StyleSheetIdentifier
             return {};
         }
 
-        for (auto& style_sheet : m_style_scope.style_sheets()) {
+        Optional<Utf16String> result;
+        m_style_scope.for_each_css_and_adopted_style_sheet([&](auto& style_sheet) {
+            if (result.has_value())
+                return;
             if (auto match = find_style_sheet_with_url(identifier.url.value(), style_sheet); match.has_value())
-                return match->source_text();
-        }
-
-        if (m_adopted_style_sheets) {
-            Optional<Utf16String> result;
-            for_each_adopted_style_sheet(*m_adopted_style_sheets, [&](auto& style_sheet) {
-                if (result.has_value())
-                    return;
-
-                if (auto match = find_style_sheet_with_url(identifier.url.value(), style_sheet); match.has_value())
-                    result = match->source_text();
-            });
-            return result;
-        }
-
-        return {};
+                result = match->source_text();
+        });
+        return result;
     }
     case CSS::StyleSheetIdentifier::Type::UserAgent:
         return CSS::StyleComputer::user_agent_style_sheet_source(identifier.url->utf16_view());
@@ -9904,8 +9877,8 @@ GC::Ptr<ViewTransition::ViewTransition> Document::start_view_transition(GC::Ptr<
 
     // The dynamic sheet has no rules until the first transition. Avoid parsing an empty sheet
     // and visiting it in every style sheet traversal for documents that never start one.
-    if (!m_dynamic_view_transition_style_sheet)
-        m_dynamic_view_transition_style_sheet = parse_css_stylesheet(CSS::Parser::ParsingParams {}, ""sv, {});
+    if (!dynamic_view_transition_style_sheet())
+        CSS::StyleEngineFFI::rust_style_scope_view_transition_sheet(this, parse_css_stylesheet(CSS::Parser::ParsingParams {}, ""sv, {})->native_sheet().handle());
 
     // 6. Set document’s active view transition to transition.
     m_active_view_transition = transition;
@@ -10188,7 +10161,7 @@ void Document::build_registered_properties_cache()
     HTML::note_rendering_trace_event("registered properties cache rebuilt"sv);
 
     HashMap<Utf16FlyString, CSS::CustomPropertyRegistration> cached_registered_properties_from_css_property_rules;
-    for_each_active_css_style_sheet([&](CSS::StyleSheetState const& style_sheet) {
+    m_style_scope.for_each_active_css_style_sheet([&](CSS::StyleSheetState const& style_sheet) {
         style_sheet.for_each_effective_rule_data(TraversalOrder::Preorder, [&](CSS::RustRuleView const& rule, Utf16View) {
             if (rule.type() != CSS::RustRule::Type::Property)
                 return;

@@ -3145,9 +3145,9 @@ Vector<Web::CSS::StyleSheetIdentifier> PageClient::list_style_sheets() const
 
     auto document = page().local_traversable()->active_document();
     if (document) {
-        for (auto& sheet : document->style_scope().style_sheets()) {
+        document->style_scope().for_each_css_style_sheet([&](auto& sheet) {
             gather_style_sheets(results, sheet);
-        }
+        });
     }
 
     // User style

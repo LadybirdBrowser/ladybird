@@ -242,7 +242,7 @@ bool web_css_font_face_set_for_each_font_face_rule(void* set, void* context, voi
     if (!window)
         return false;
     Vector<Parser::ValueParserFFI::NativeStyleSheet const*> sheets;
-    window->associated_document().for_each_active_css_style_sheet([&](StyleSheetState& sheet) {
+    window->associated_document().style_scope().for_each_active_css_style_sheet([&](StyleSheetState& sheet) {
         sheets.append(sheet.native_sheet().handle());
     });
     Parser::ValueParserFFI::rust_style_sheets_visit_font_face_rules(sheets.data(), sheets.size(), context, callback);

@@ -1,0 +1,780 @@
+/*
+ * Copyright (c) 2026-present, the Ladybird developers.
+ *
+ * SPDX-License-Identifier: BSD-2-Clause
+ */
+
+//! The style sheets of a document or shadow root, in the order they cascade: its CSS style sheets in tree order, its
+//! adopted sheets, and a document's view transition sheet and injected author sheets.
+
+use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine};
+use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
+use crate::dom::bindings::{OnMainThread, OnMainThreadByContract};
+use crate::dom::node::NodeCell;
+use crate::dom::node_ref::NodeRef;
+use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
+use crate::dom::strings::equals_ignoring_ascii_case;
+use libgc_api::Trace;
+use std::cell::{Cell, RefCell};
+use std::ffi::c_void;
+use std::rc::Rc;
+
+crate::stage::main_thread_ffi_entries!(without_host);
+
+unsafe extern "C" {
+    fn web_css_sheet_state_ref(companion: *const c_void);
+    fn web_css_sheet_state_unref(companion: *const c_void);
+    fn web_css_sheet_state_visit_edges(companion: *const c_void, visitor: *mut c_void);
+    /// Has the style scope of `scope` drop what it collected from its sheets, and its counter styles where
+    /// `has_counter_style_rules` or its sheets define some.
+    fn web_css_scope_sheet_changed(scope: &NodeCell, has_counter_style_rules: bool);
+}
+
+/// A sheet a scope holds, which keeps the state of the sheet alive.
+struct ScopeSheet(Rc<NativeStyleSheet>);
+
+impl ScopeSheet {
+    fn new(sheet: &NativeStyleSheet) -> Self {
+        // SAFETY: The state of a sheet that joins a scope is live.
+        unsafe { web_css_sheet_state_ref(sheet.companion()) };
+        Self(sheet.retained())
+    }
+
+    /// Gives the reference to the state the scope held to the caller.
+    fn into_companion(self) -> *const c_void {
+        let this = std::mem::ManuallyDrop::new(self);
+        let companion = this.0.companion();
+        // SAFETY: `this` is never dropped, so the Rc is read out of it exactly once.
+        drop(unsafe { std::ptr::read(&raw const this.0) });
+        companion
+    }
+}
+
+impl Drop for ScopeSheet {
+    fn drop(&mut self) {
+        // SAFETY: The scope held a reference to the state.
+        unsafe { web_css_sheet_state_unref(self.0.companion()) };
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FfiInjectedOrigin {
+    None,
+    User,
+    Author,
+}
+
+struct InjectedSheet {
+    handle: u64,
+    origin: FfiInjectedOrigin,
+    text: ak::Utf16String,
+    sheet: ScopeSheet,
+}
+
+pub struct StyleScopeData {
+    /// Whether the style engine holds a named layer order the scope published.
+    has_published_named_layer_order: Cell<bool>,
+    /// https://drafts.csswg.org/cssom/#documentorshadowroot-document-or-shadow-root-css-style-sheets
+    sheets: RefCell<Vec<ScopeSheet>>,
+    /// The sheets of the array of adoptedStyleSheets of the main world, as the array held them after it last changed.
+    adopted: RefCell<Vec<Rc<NativeStyleSheet>>>,
+    /// The sheets added to a document from outside of it, see CSS::StyleScope.
+    injected: RefCell<Vec<InjectedSheet>>,
+    view_transition_sheet: RefCell<Option<ScopeSheet>>,
+    /// https://drafts.csswg.org/cssom/#preferred-css-style-sheet-set-name
+    preferred_css_style_sheet_set_name: RefCell<Option<ak::Utf16String>>,
+}
+
+/// The sheets of a document or shadow root, made as the scope first takes a sheet in.
+#[repr(transparent)]
+pub struct StyleScopeField(Cell<*mut StyleScopeData>);
+
+// SAFETY: Visits the state of every sheet the scope holds, which traces the sheet.
+unsafe impl Trace for StyleScopeField {
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        let Some(data) = self.get() else {
+            return;
+        };
+        let Some(raw_visitor) = visitor.as_raw() else {
+            return;
+        };
+        let visit = |sheet: &ScopeSheet| {
+            let companion = sheet.0.companion();
+            if !companion.is_null() {
+                // SAFETY: The scope keeps the state alive, and the visitor is LibGC's.
+                unsafe { web_css_sheet_state_visit_edges(companion, raw_visitor.as_ptr().cast()) };
+            }
+        };
+        // SAFETY: Tracing runs while the main thread, which alone changes the lists, is stopped.
+        unsafe {
+            data.sheets.try_borrow_unguarded().into_iter().flatten().for_each(visit);
+            data.injected
+                .try_borrow_unguarded()
+                .into_iter()
+                .flatten()
+                .for_each(|injected| visit(&injected.sheet));
+            data.view_transition_sheet
+                .try_borrow_unguarded()
+                .into_iter()
+                .flatten()
+                .for_each(visit);
+        }
+    }
+}
+
+impl StyleScopeField {
+    pub(crate) const fn new() -> Self {
+        Self(Cell::new(std::ptr::null_mut()))
+    }
+
+    fn get(&self) -> Option<&StyleScopeData> {
+        // SAFETY: The data lives until release().
+        unsafe { self.0.get().as_ref() }
+    }
+
+    fn ensure(&self) -> &StyleScopeData {
+        if self.0.get().is_null() {
+            self.0.set(Box::into_raw(Box::new(StyleScopeData {
+                has_published_named_layer_order: Cell::new(false),
+                sheets: RefCell::default(),
+                adopted: RefCell::default(),
+                injected: RefCell::default(),
+                view_transition_sheet: RefCell::default(),
+                preferred_css_style_sheet_set_name: RefCell::default(),
+            })));
+        }
+        self.get().expect("the data was just made")
+    }
+
+    /// Lets go of the sheets, as the document or shadow root dies.
+    pub(crate) fn release(&self) {
+        let data = self.0.replace(std::ptr::null_mut());
+        if !data.is_null() {
+            // SAFETY: ensure() made the data, which nothing reads after this.
+            drop(unsafe { Box::from_raw(data) });
+        }
+    }
+}
+
+fn field_of(scope: NodeRef) -> &'static StyleScopeField {
+    let field = match scope.shadow_root_core() {
+        Some(core) => core.style_scope(),
+        None => scope.document_core().style_scope(),
+    };
+    // SAFETY: Whoever names the scope holds it, which keeps its field alive.
+    unsafe { &*std::ptr::from_ref(field) }
+}
+
+fn data_of(scope: NodeRef) -> &'static StyleScopeData {
+    field_of(scope).ensure()
+}
+
+/// An adopted sheet, unless its state died before the array that held it changed.
+fn live(sheet: &Rc<NativeStyleSheet>) -> Option<&NativeStyleSheet> {
+    Some(&**sheet).filter(|sheet| !sheet.companion().is_null())
+}
+
+/// Calls `callback` with the sheet `sheet_of` reads from each entry of `list` that has one, borrowing the list only
+/// while it reads an entry, as the callback may change it.
+fn for_each_in<T>(
+    list: &RefCell<Vec<T>>,
+    sheet_of: impl Fn(&T) -> Option<&NativeStyleSheet>,
+    callback: &mut dyn FnMut(&NativeStyleSheet),
+) {
+    for index in 0.. {
+        let Some(sheet) = list
+            .borrow()
+            .get(index)
+            .map(|entry| sheet_of(entry).map(NativeStyleSheet::retained))
+        else {
+            return;
+        };
+        if let Some(sheet) = sheet {
+            callback(&sheet);
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum FfiScopeSheets {
+    /// The CSS style sheets of the scope.
+    List,
+    /// The CSS style sheets and the adopted sheets of the scope.
+    ListAndAdopted,
+    /// The sheets of the author origin that cascade in the scope, in cascade order.
+    Active,
+    /// The injected sheets of the user origin.
+    InjectedUser,
+}
+
+fn for_each_sheet(scope: NodeRef, which: FfiScopeSheets, callback: &mut dyn FnMut(&NativeStyleSheet)) {
+    let Some(data) = field_of(scope).get() else {
+        return;
+    };
+    let enabled =
+        |sheet: &NativeStyleSheet| which != FfiScopeSheets::Active || !sheet.flag(NativeStyleSheetFlag::Disabled);
+    if which != FfiScopeSheets::InjectedUser {
+        for_each_in(
+            &data.sheets,
+            |entry| Some(&*entry.0).filter(|sheet| enabled(sheet)),
+            callback,
+        );
+        if which == FfiScopeSheets::List {
+            return;
+        }
+        for_each_in(
+            &data.adopted,
+            |sheet| live(sheet).filter(|sheet| enabled(sheet)),
+            callback,
+        );
+        if which == FfiScopeSheets::ListAndAdopted {
+            return;
+        }
+        let view_transition_sheet = data
+            .view_transition_sheet
+            .borrow()
+            .as_ref()
+            .map(|sheet| sheet.0.clone());
+        if let Some(sheet) = view_transition_sheet {
+            callback(&sheet);
+        }
+    }
+    let origin = if which == FfiScopeSheets::Active {
+        FfiInjectedOrigin::Author
+    } else {
+        FfiInjectedOrigin::User
+    };
+    for_each_in(
+        &data.injected,
+        |injected| (injected.origin == origin).then_some(&*injected.sheet.0),
+        callback,
+    );
+}
+
+fn has_counter_style_rules(sheet: &NativeStyleSheet) -> bool {
+    let mut has = crate::css::rule::read::rust_rule_list_has_counter_style_rules(sheet.rules());
+    sheet.for_each_loaded_import(|imported| has = has || has_counter_style_rules(imported));
+    has
+}
+
+fn invalidate_rule_cache_after_style_sheet_change(scope: NodeRef, sheet: &NativeStyleSheet) {
+    if sheet.rules().len() == 0 {
+        return;
+    }
+    // SAFETY: The scope is live.
+    unsafe { web_css_scope_sheet_changed(scope.cell(), has_counter_style_rules(sheet)) };
+}
+
+fn synchronize_css_connected_font_order(scope: NodeRef, sheet: &NativeStyleSheet) {
+    if scope.is_document() {
+        sheet_input::sheet_fonts(sheet, Some(scope), FfiSheetFontsChange::ConnectedFontOrder);
+    }
+}
+
+/// The sheet that follows `sheet` in the cascade order of `scope`, or none.
+pub(super) fn following_sheet(scope: NodeRef, sheet: &NativeStyleSheet) -> Option<Rc<NativeStyleSheet>> {
+    let data = field_of(scope).get()?;
+    // The list is kept in DOM tree order, so the sheet that now follows this one is its successor in cascade order too.
+    {
+        let sheets = data.sheets.borrow();
+        if let Some(position) = sheets.iter().position(|entry| std::ptr::eq(&raw const *entry.0, sheet))
+            && let Some(following) = sheets.get(position + 1)
+        {
+            return Some(following.0.clone());
+        }
+    }
+    // https://drafts.csswg.org/cssom/#documentorshadowroot-final-css-style-sheets
+    // Adopted sheets cascade after every sheet in the list, whenever either arrived, so the last sheet of the list is
+    // followed by the first adopted one rather than by nothing.
+    if let Some(first) = data.adopted.borrow().iter().find_map(|sheet| live(sheet)) {
+        return Some(first.retained());
+    }
+    first_injected_author_sheet(data)
+}
+
+// Injected author sheets cascade after every sheet of the document, adopted or not.
+fn first_injected_author_sheet(data: &StyleScopeData) -> Option<Rc<NativeStyleSheet>> {
+    data.injected
+        .borrow()
+        .iter()
+        .find(|injected| injected.origin == FfiInjectedOrigin::Author)
+        .map(|injected| injected.sheet.0.clone())
+}
+
+/// Publishes the cascade layer order of `scope`, counting `pending_attachment` as attached: an adopted sheet is
+/// announced before the array stores it, and its layer order crosses the same transaction boundary as its rules.
+pub(super) fn publish_cascade_layer_order(scope: NodeRef, mut pending_attachment: Option<&NativeStyleSheet>) {
+    let mut sheets = Vec::new();
+    for_each_sheet(scope, FfiScopeSheets::Active, &mut |sheet| {
+        if pending_attachment.is_some_and(|pending| std::ptr::eq(pending, sheet)) {
+            pending_attachment = None;
+        }
+        if sheet.media_matches() {
+            sheets.push(sheet.retained());
+        }
+    });
+    if let Some(pending) = pending_attachment
+        && !pending.flag(NativeStyleSheetFlag::Disabled)
+        && pending.media_matches()
+    {
+        sheets.push(pending.retained());
+    }
+    let document = scope.document();
+    let host = sheet_input::host_of(document);
+    let tree_scope = sheet_input::tree_scope_of(host, scope);
+    let previously_had_layers = field_of(scope)
+        .get()
+        .is_some_and(|data| data.has_published_named_layer_order.get());
+    let has_layers =
+        crate::css::style_sheet::publish_layer_order(&sheets, host, tree_scope.0, previously_had_layers, || {
+            sheet_input::flush_deferred_style_change_event(document);
+        });
+    if has_layers || previously_had_layers {
+        data_of(scope).has_published_named_layer_order.set(has_layers);
+    }
+}
+
+fn insert_sheet_in_tree_order(sheets: &mut Vec<ScopeSheet>, sheet: ScopeSheet) {
+    let owner_node = sheet
+        .0
+        .owner_node()
+        .expect("a sheet of a style sheet list has an owner node");
+    let index = (0..sheets.len())
+        .rev()
+        .find(|&index| {
+            let existing = sheets[index]
+                .0
+                .owner_node()
+                .expect("a sheet of a style sheet list has an owner node");
+            compare_document_position(existing, owner_node) & DOCUMENT_POSITION_FOLLOWING != 0
+        })
+        .map_or(0, |index| index + 1);
+    sheets.insert(index, sheet);
+}
+
+fn attach_after_adding(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) {
+    if record == RecordInEngine::Yes {
+        let following = following_sheet(scope, sheet);
+        sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref(), sheet.is_in_import_graph());
+    }
+    // NOTE: We evaluate media queries immediately when adding a new sheet.
+    //       This coalesces the full document style invalidations.
+    //       If we don't do this, we invalidate now, and then again when Document updates media rules.
+    sheet_input::evaluate_media_queries(sheet, scope.document());
+    // A sheet whose media does not match contributes nothing, so its rules can reach no element.
+    if record == RecordInEngine::Yes {
+        sheet_input::record_stylesheet_conditions_in_scope(sheet, scope);
+    }
+    invalidate_rule_cache_after_style_sheet_change(scope, sheet);
+}
+
+fn add_sheet(scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
+    let sheet = &*entry.0.clone();
+    sheet_input::add_owner(sheet, scope);
+    insert_sheet_in_tree_order(&mut data_of(scope).sheets.borrow_mut(), entry);
+    synchronize_css_connected_font_order(scope, sheet);
+    attach_after_adding(scope, sheet, record);
+}
+
+fn take_sheet(scope: NodeRef, sheet: &NativeStyleSheet) -> ScopeSheet {
+    let mut sheets = data_of(scope).sheets.borrow_mut();
+    let position = sheets
+        .iter()
+        .position(|entry| std::ptr::eq(&raw const *entry.0, sheet))
+        .expect("the sheet is in the list");
+    sheets.remove(position)
+}
+
+/// Takes `sheet` out of the list of `scope`, and answers its entry, which keeps its state alive.
+fn remove_sheet(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) -> ScopeSheet {
+    sheet_input::remove_owner(sheet, scope);
+    let entry = take_sheet(scope, sheet);
+    synchronize_css_connected_font_order(scope, sheet);
+    if record == RecordInEngine::Yes {
+        sheet_input::record_stylesheet_detached(sheet, scope);
+    }
+    invalidate_rule_cache_after_style_sheet_change(scope, sheet);
+    entry
+}
+
+// https://www.w3.org/TR/cssom/#add-a-css-style-sheet
+fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) {
+    // 1. Add the CSS style sheet to the list of document or shadow root CSS style sheets at the appropriate location.
+    //    The remainder of these steps deal with the disabled flag.
+    add_sheet(scope, ScopeSheet::new(sheet), record);
+
+    // 2. If the disabled flag is set, then return.
+    if sheet.flag(NativeStyleSheetFlag::Disabled) {
+        return;
+    }
+
+    // 3. If the title is not the empty string, the alternate flag is unset, and preferred CSS style sheet set name is
+    //    the empty string change the preferred CSS style sheet set name to the title.
+    let title = &sheet.engine.title;
+    let alternate = sheet.flag(NativeStyleSheetFlag::Alternate);
+    let preferred = &data_of(scope).preferred_css_style_sheet_set_name;
+    if !title.is_empty() && !alternate && preferred.borrow().is_none() {
+        *preferred.borrow_mut() = Some(title.to_utf16_string());
+    }
+
+    // 4. If any of the following is true, then unset the disabled flag and return:
+    //    - The title is the empty string.
+    //    - The last CSS style sheet set name is null and the title is a case-sensitive match for the preferred CSS
+    //      style sheet set name.
+    //    - The title is a case-sensitive match for the last CSS style sheet set name.
+    // NOTE: We don't enable alternate sheets with an empty title.  This isn't directly mentioned in the algorithm steps,
+    //       but the HTML specification says that the title element must be specified with a non-empty value for
+    //       alternative style sheets.
+    //       See: https://html.spec.whatwg.org/multipage/links.html#the-link-is-an-alternative-stylesheet
+    // NB: Nothing sets the last CSS style sheet set name, so it is null.
+    let matches_preferred = || {
+        preferred
+            .borrow()
+            .as_ref()
+            .is_some_and(|preferred| equals_ignoring_ascii_case(title.units(), preferred.as_units()))
+    };
+    if (title.is_empty() && !alternate) || (!title.is_empty() && matches_preferred()) {
+        sheet_input::set_disabled(cx, sheet, false);
+        return;
+    }
+
+    // 5. Set the disabled flag.
+    sheet_input::set_disabled(cx, sheet, true);
+}
+
+/// # Safety
+///
+/// `cell` must be a live node, and the call made on the main thread.
+unsafe fn node(cell: &NodeCell) -> NodeRef {
+    // SAFETY: Guaranteed by the caller.
+    unsafe { NodeRef::from_cell(cell, &main_thread()) }
+}
+
+/// https://www.w3.org/TR/cssom/#add-a-css-style-sheet
+///
+/// # Safety
+///
+/// The scope must be live, the sheet a sheet of a live state with an owner node, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_add_a_css_style_sheet(
+    scope: &NodeCell,
+    sheet: &NativeStyleSheet,
+    record: RecordInEngine,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (scope, cx) = unsafe { (node(scope), OnMainThreadByContract::new()) };
+    add_a_css_style_sheet(cx, scope, sheet, record);
+}
+
+/// https://www.w3.org/TR/cssom/#remove-a-css-style-sheet
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_add_a_css_style_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_remove_sheet(
+    scope: &NodeCell,
+    sheet: &NativeStyleSheet,
+    record: RecordInEngine,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let scope = unsafe { node(scope) };
+    // 1. Remove the CSS style sheet from the list of document or shadow root CSS style sheets.
+    let _entry = remove_sheet(scope, sheet, record);
+
+    // 2. Set the CSS style sheet’s parent CSS style sheet, owner node and owner CSS rule to null.
+    // NB: A sheet of the list has no parent CSS style sheet and no owner CSS rule.
+    sheet.engine.owner_node.set(None);
+}
+
+/// Moves `sheet`, whose owner node moved, from the list of `source` to its place in the list of `destination`.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_add_a_css_style_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_move_sheet(
+    source: &NodeCell,
+    sheet: &NativeStyleSheet,
+    destination: &NodeCell,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (source, destination) = unsafe { (node(source), node(destination)) };
+    if source != destination {
+        let entry = remove_sheet(source, sheet, RecordInEngine::Yes);
+        add_sheet(destination, entry, RecordInEngine::Yes);
+        return;
+    }
+    let entry = take_sheet(source, sheet);
+    insert_sheet_in_tree_order(&mut data_of(source).sheets.borrow_mut(), entry);
+    synchronize_css_connected_font_order(source, sheet);
+    let following = following_sheet(source, sheet);
+    sheet_input::record_stylesheet_attached(sheet, source, following.as_deref(), sheet.is_in_import_graph());
+    invalidate_rule_cache_after_style_sheet_change(source, sheet);
+}
+
+/// Calls `callback` with `context` and the state of each of the sheets of `scope` that `which` names.
+///
+/// # Safety
+///
+/// The scope must be live, `callback` safe to call with `context`, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_for_each_sheet(
+    scope: &NodeCell,
+    which: FfiScopeSheets,
+    context: *mut c_void,
+    callback: unsafe extern "C" fn(*mut c_void, *const c_void),
+) {
+    // SAFETY: Guaranteed by the caller.
+    for_each_sheet(unsafe { node(scope) }, which, &mut |sheet| unsafe {
+        callback(context, sheet.companion());
+    });
+}
+
+/// The state of the sheet at `index` of the list of document or shadow root CSS style sheets of `scope`, or null.
+pub fn list_sheet_at(cx: impl OnMainThread, scope: &NodeCell, index: usize) -> *const c_void {
+    field_of(crate::dom::bindings::node(cx, scope))
+        .get()
+        .and_then(|data| data.sheets.borrow().get(index).map(|entry| entry.0.companion()))
+        .unwrap_or(std::ptr::null())
+}
+
+pub fn list_length(cx: impl OnMainThread, scope: &NodeCell) -> usize {
+    field_of(crate::dom::bindings::node(cx, scope))
+        .get()
+        .map_or(0, |data| data.sheets.borrow().len())
+}
+
+/// Whether the style engine holds a named layer order that `scope` published.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_for_each_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_has_published_named_layer_order(scope: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    field_of(unsafe { node(scope) })
+        .get()
+        .is_some_and(|data| data.has_published_named_layer_order.get())
+}
+
+/// Publishes the cascade layer order of `scope`.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_for_each_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_publish_cascade_layer_order(scope: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    publish_cascade_layer_order(unsafe { node(scope) }, None);
+}
+
+/// The view transition sheet of `document`, which becomes `sheet` where it has none and `sheet` is not null.
+///
+/// # Safety
+///
+/// The document must be live, the sheet a sheet of a live state, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
+    document: &NodeCell,
+    sheet: Option<&NativeStyleSheet>,
+) -> *const c_void {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { node(document) };
+    let field = field_of(document);
+    if let Some(sheet) = sheet {
+        field
+            .ensure()
+            .view_transition_sheet
+            .borrow_mut()
+            .get_or_insert_with(|| ScopeSheet::new(sheet));
+    }
+    field
+        .get()
+        .and_then(|data| {
+            data.view_transition_sheet
+                .borrow()
+                .as_ref()
+                .map(|sheet| sheet.0.companion())
+        })
+        .unwrap_or(std::ptr::null())
+}
+
+/// Adds `sheet`, parsed from `text`, to the injected sheets of `document` with `handle` and `origin`. A sheet of the
+/// author origin is attached as the last author sheet of the document; C++ takes in one of the user origin.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_add_a_css_style_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_add_injected_sheet(
+    document: &NodeCell,
+    sheet: &NativeStyleSheet,
+    handle: u64,
+    origin: FfiInjectedOrigin,
+    text: usize,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { node(document) };
+    sheet.set_flag(NativeStyleSheetFlag::Injected, true);
+    data_of(document).injected.borrow_mut().push(InjectedSheet {
+        handle,
+        origin,
+        // SAFETY: The caller hands over a reference to a live string.
+        text: unsafe { ak::Utf16String::from_raw_owned(text) },
+        sheet: ScopeSheet::new(sheet),
+    });
+    if origin == FfiInjectedOrigin::User {
+        return;
+    }
+    // NB: These are the steps of adding a sheet to the list of document CSS style sheets, without the list. As the last
+    //     injected author sheet, the sheet follows every other author sheet of the document.
+    sheet_input::add_owner(sheet, document);
+    synchronize_css_connected_font_order(document, sheet);
+    sheet_input::record_stylesheet_attached(sheet, document, None, sheet.is_in_import_graph());
+    sheet_input::evaluate_media_queries(sheet, document);
+    sheet_input::record_stylesheet_conditions_in_scope(sheet, document);
+    invalidate_rule_cache_after_style_sheet_change(document, sheet);
+}
+
+/// Removes the injected sheet of `document` with `handle`, says its origin in `origin`, and answers its state, whose
+/// reference the caller takes, or null.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_for_each_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_take_injected_sheet(
+    document: &NodeCell,
+    handle: u64,
+    origin: &mut FfiInjectedOrigin,
+) -> *const c_void {
+    // SAFETY: Guaranteed by the caller.
+    let document = unsafe { node(document) };
+    *origin = FfiInjectedOrigin::None;
+    let Some(data) = field_of(document).get() else {
+        return std::ptr::null();
+    };
+    let injected = {
+        let mut injected = data.injected.borrow_mut();
+        let Some(index) = injected.iter().position(|injected| injected.handle == handle) else {
+            return std::ptr::null();
+        };
+        injected.remove(index)
+    };
+    *origin = injected.origin;
+    let sheet = &*injected.sheet.0;
+    if injected.origin == FfiInjectedOrigin::Author {
+        sheet_input::remove_owner(sheet, document);
+        synchronize_css_connected_font_order(document, sheet);
+        sheet_input::record_stylesheet_detached(sheet, document);
+        invalidate_rule_cache_after_style_sheet_change(document, sheet);
+    }
+    injected.sheet.into_companion()
+}
+
+/// Calls `callback` with `context` and the handle of each injected sheet of `document` added with `text`, a raw string
+/// whose reference the call takes, and `origin`.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_for_each_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_for_each_injected_sheet_handle(
+    document: &NodeCell,
+    text: usize,
+    origin: FfiInjectedOrigin,
+    context: *mut c_void,
+    callback: unsafe extern "C" fn(*mut c_void, u64),
+) {
+    // SAFETY: The caller hands over a reference to a live string.
+    let text = unsafe { ak::Utf16String::from_raw_owned(text) };
+    // SAFETY: Guaranteed by the caller.
+    let Some(data) = field_of(unsafe { node(document) }).get() else {
+        return;
+    };
+    let handles: Vec<u64> = data
+        .injected
+        .borrow()
+        .iter()
+        .filter(|injected| injected.origin == origin && injected.text == text)
+        .map(|injected| injected.handle)
+        .collect();
+    for handle in handles {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { callback(context, handle) };
+    }
+}
+
+/// The adopted sheets of `scope` changed to the sheets `for_each_sheet` calls back with, those the array of the main
+/// world now holds.
+pub fn adopted_sheets_changed(
+    cx: impl OnMainThread,
+    scope: &NodeCell,
+    for_each_sheet: impl FnOnce(&mut dyn FnMut(&NativeStyleSheet)),
+) {
+    let scope = crate::dom::bindings::node(cx, scope);
+    {
+        let mut adopted = data_of(scope).adopted.borrow_mut();
+        adopted.clear();
+        for_each_sheet(&mut |sheet| adopted.push(sheet.retained()));
+    }
+    // The indexed algorithms run before the backing list changes. Font matching needs the resulting sheet order.
+    if scope.is_document() {
+        sheet_input::sheet_fonts_of_document(scope, FfiSheetFontsChange::ConnectedFontOrder);
+    }
+}
+
+/// `sheet` was adopted into `scope`, where it cascades before `before`, or after every adopted sheet.
+pub fn adopted_sheet_attached(
+    cx: impl OnMainThread,
+    scope: &NodeCell,
+    sheet: &NativeStyleSheet,
+    before: Option<&NativeStyleSheet>,
+) {
+    let scope = crate::dom::bindings::node(cx, scope);
+    // The injected author sheets of a document cascade after its adopted sheets.
+    let following = match before {
+        Some(before) => Some(before.retained()),
+        None if scope.is_document() => field_of(scope).get().and_then(first_injected_author_sheet),
+        None => None,
+    };
+    sheet_input::record_stylesheet_attached(sheet, scope, following.as_deref(), sheet.is_in_import_graph());
+    invalidate_style_after_adopting_style_sheet(scope, sheet);
+}
+
+fn invalidate_style_after_adopting_style_sheet(scope: NodeRef, sheet: &NativeStyleSheet) {
+    sheet_input::add_owner(sheet, scope);
+    // record_stylesheet_attached() already evaluated constructed sheets. A shadow root's list can also contain a
+    // non-constructed sheet put there via Object.defineProperty().
+    if !sheet.flag(NativeStyleSheetFlag::Constructed) {
+        sheet_input::evaluate_media_queries(sheet, scope.document());
+    }
+    invalidate_rule_cache_after_style_sheet_change(scope, sheet);
+}
+
+/// `sheet` left the adopted sheets of `scope`.
+pub fn adopted_sheet_detached(cx: impl OnMainThread, scope: &NodeCell, sheet: &NativeStyleSheet) {
+    let scope = crate::dom::bindings::node(cx, scope);
+    sheet_input::record_stylesheet_detached(sheet, scope);
+    sheet_input::remove_owner(sheet, scope);
+    invalidate_rule_cache_after_style_sheet_change(scope, sheet);
+}
+
+/// The adopted sheets of `shadow_root`, as it is adopted into another document, leave the engine of its old document
+/// (`attach` false) or join that of its new one.
+pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: bool) {
+    let Some(data) = field_of(shadow_root).get() else {
+        return;
+    };
+    for_each_in(&data.adopted, live, &mut |sheet| {
+        if attach {
+            sheet_input::record_stylesheet_attached(sheet, shadow_root, None, sheet.is_in_import_graph());
+            invalidate_style_after_adopting_style_sheet(shadow_root, sheet);
+        } else {
+            sheet_input::record_stylesheet_detached(sheet, shadow_root);
+        }
+    });
+}

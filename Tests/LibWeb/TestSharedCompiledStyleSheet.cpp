@@ -53,9 +53,16 @@ static void push_out_detached_sheets(Web::DOM::Document& document)
         append_style(document, Utf16String::formatted("/* filler {} */", index))->remove();
 }
 
+static Vector<NonnullRefPtr<Web::CSS::StyleSheetState>> sheets_of(Web::CSS::StyleScope& scope)
+{
+    Vector<NonnullRefPtr<Web::CSS::StyleSheetState>> sheets;
+    scope.for_each_css_style_sheet([&](auto& sheet) { sheets.append(sheet); });
+    return sheets;
+}
+
 static Web::CSS::StyleSheetState& last_sheet(Web::CSS::StyleScope& scope)
 {
-    return *scope.style_sheets().last();
+    return *sheets_of(scope).last();
 }
 
 // The sheet number a style element with the text takes, attached and removed again.
@@ -121,7 +128,7 @@ TEST_CASE(first_instance_uses_shared_compiled_contents)
 {
     auto document = create_document();
     auto first = append_style(document, "div { color: green; }"_utf16);
-    auto& first_sheet = *document->style_scope().style_sheets().first();
+    auto& first_sheet = *sheets_of(document->style_scope()).first();
     EXPECT(first_sheet.shares_compiled_style_sheet());
     auto sheet_id = first_sheet.style_engine_sheet_id();
 
@@ -129,7 +136,7 @@ TEST_CASE(first_instance_uses_shared_compiled_contents)
     MUST(document->document_element()->append_child(host));
     auto shadow = MUST(host->attach_shadow({ .mode = Web::Bindings::ShadowRootMode::Open }));
     auto second = append_style(document, "div { color: green; }"_utf16, shadow.ptr());
-    auto& second_sheet = *shadow->style_scope().style_sheets().first();
+    auto& second_sheet = *sheets_of(shadow->style_scope()).first();
     EXPECT(second_sheet.shares_compiled_style_sheet());
     EXPECT_EQ(second_sheet.style_engine_sheet_id(), sheet_id);
     first->remove();
@@ -145,8 +152,8 @@ TEST_CASE(occurrences_share_across_media_and_disabled_changes)
     auto document = create_document();
     auto first = append_style(document, "div { color: purple; }"_utf16);
     auto second = append_style(document, "div { color: purple; }"_utf16);
-    auto& first_sheet = *document->style_scope().style_sheets()[0];
-    auto& second_sheet = *document->style_scope().style_sheets()[1];
+    auto& first_sheet = *sheets_of(document->style_scope())[0];
+    auto& second_sheet = *sheets_of(document->style_scope())[1];
     EXPECT(first_sheet.shares_compiled_style_sheet());
     EXPECT(second_sheet.shares_compiled_style_sheet());
     auto sheet_id = first_sheet.style_engine_sheet_id();
@@ -176,8 +183,8 @@ TEST_CASE(anonymous_layers_keep_distinct_identities_in_the_same_scope)
     auto document = create_document();
     (void)append_style(document, "@layer { div { color: green; } }"_utf16);
     (void)append_style(document, "@layer { div { color: green; } }"_utf16);
-    auto& first_sheet = *document->style_scope().style_sheets()[0];
-    auto& second_sheet = *document->style_scope().style_sheets()[1];
+    auto& first_sheet = *sheets_of(document->style_scope())[0];
+    auto& second_sheet = *sheets_of(document->style_scope())[1];
     EXPECT(first_sheet.shares_compiled_style_sheet());
     EXPECT(!second_sheet.shares_compiled_style_sheet());
     EXPECT_NE(first_sheet.style_engine_sheet_id(), second_sheet.style_engine_sheet_id());

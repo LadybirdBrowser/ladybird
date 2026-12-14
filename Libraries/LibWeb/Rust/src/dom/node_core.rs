@@ -7,6 +7,7 @@
 //! The core of a DOM node: the tree state of a node, whose layout is defined here, and which C++ embeds in DOM::Node and
 //! reads and writes in place.
 
+use crate::css::style::scope_sheets::StyleScopeField;
 use core::cell::Cell;
 use core::num::NonZeroU32;
 use core::ptr::NonNull;
@@ -655,6 +656,8 @@ pub struct DocumentCore {
     style_sheet_set_generation: Cell<u64>,
     /// The stamp of the last change to what the style environment of the document gives the rules of its sheets.
     style_environment_version: Cell<u64>,
+    /// The style sheets of the document, see css/style/scope_sheets.rs.
+    style_scope: StyleScopeField,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -718,6 +721,7 @@ impl DocumentCore {
             http_content_language: OptionalStringField::none(),
             style_sheet_set_generation: Cell::new(0),
             style_environment_version: Cell::new(0),
+            style_scope: StyleScopeField::new(),
         }
     }
 
@@ -748,6 +752,7 @@ impl DocumentCore {
     /// The core must be that of a document that is being destroyed, and nothing may read the map or the NodeIterators
     /// after.
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
+        self.style_scope.release();
         self.ids.release(main_thread);
         self.node_iterators.release();
         self.element_tree_positions.release();
@@ -950,6 +955,10 @@ impl DocumentCore {
 
     /// The host of the style engine that tracks the document's tree, or none while none tracks it.
     #[inline(always)]
+    pub(crate) fn style_scope(&self) -> &StyleScopeField {
+        &self.style_scope
+    }
+
     pub fn style_engine_host(&self) -> Option<&DocumentHost> {
         // SAFETY: C++ points the field at the host of the document's style engine, which lives as long as the document.
         unsafe { self.style_engine_host.0.get().as_ref() }

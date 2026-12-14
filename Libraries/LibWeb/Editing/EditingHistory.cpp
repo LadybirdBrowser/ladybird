@@ -111,13 +111,12 @@ bool RustEditingHooks::author_style_sheet_sets_white_space(DOM::Node* node)
         return false;
     };
 
-    for (auto const& style_sheet : element.document().style_scope().style_sheets()) {
-        if (style_sheet->disabled() || !style_sheet->is_origin_clean())
-            continue;
-        if (rule_list_sets_white_space(rule_list_sets_white_space, style_sheet->rules()))
-            return true;
-    }
-    return false;
+    bool sets_white_space = false;
+    element.document().style_scope().for_each_css_style_sheet([&](CSS::StyleSheetState& style_sheet) {
+        if (!sets_white_space && !style_sheet.disabled() && style_sheet.is_origin_clean())
+            sets_white_space = rule_list_sets_white_space(rule_list_sets_white_space, style_sheet.rules());
+    });
+    return sets_white_space;
 }
 
 DOM::Node* RustEditingHooks::create_contextual_fragment(DOM::AbstractRange* range, size_t html)

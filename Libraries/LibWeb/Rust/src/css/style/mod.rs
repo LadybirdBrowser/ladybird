@@ -103,6 +103,7 @@ pub mod reaction_application;
 mod resource_contexts;
 pub(crate) mod rule_cache;
 pub(crate) mod rule_writes;
+pub mod scope_sheets;
 pub(crate) mod shared_sheets;
 pub mod sheet_input;
 pub(crate) mod sheet_owners;

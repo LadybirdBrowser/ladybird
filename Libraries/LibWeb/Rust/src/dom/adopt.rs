@@ -45,10 +45,6 @@ use crate::stage::MainThread;
 unsafe extern "C" {
     /// Empties the adopted style sheets of the shadow root, which detaches them.
     fn web_dom_shadow_root_clear_adopted_style_sheets(shadow_root: NonNull<NodeCell>);
-    /// Tells the style engine of the document of the shadow root that the root's adopted style sheets leave it.
-    fn web_dom_shadow_root_detach_adopted_style_sheets(shadow_root: NonNull<NodeCell>);
-    /// Tells the style engine of the document of the shadow root that the root's adopted style sheets joined it.
-    fn web_dom_shadow_root_attach_adopted_style_sheets(shadow_root: NonNull<NodeCell>);
     /// Whether the documents have the same relevant settings object.
     fn web_dom_documents_have_same_relevant_settings_object(a: NonNull<NodeCell>, b: NonNull<NodeCell>) -> bool;
     /// Moves what the old document and the element keep for each other in C++ to the new node document of the element.
@@ -119,8 +115,7 @@ fn adopt_from_other_document(
                 return;
             }
             shadow_roots_with_adopted_sheets.push(inclusive_descendant);
-            // SAFETY: The shadow root is live.
-            unsafe { web_dom_shadow_root_detach_adopted_style_sheets(NonNull::from(inclusive_descendant.cell())) };
+            crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(inclusive_descendant, false);
         });
 
         // NB: The nodes of the subtree all have the same node document, so this is the same for each of them.
@@ -236,8 +231,7 @@ fn adopt_from_other_document(
         // adopting steps have minted the shadow root's identities for its new document.
         for index in 0..shadow_roots_with_adopted_sheets.len() {
             let shadow_root = shadow_roots_with_adopted_sheets.get(index);
-            // SAFETY: The shadow root is live.
-            unsafe { web_dom_shadow_root_attach_adopted_style_sheets(NonNull::from(shadow_root.cell())) };
+            crate::css::style::scope_sheets::shadow_root_adopted_sheets_moved(shadow_root, true);
         }
     });
 
