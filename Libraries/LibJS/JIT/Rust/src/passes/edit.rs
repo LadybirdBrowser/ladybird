@@ -269,13 +269,7 @@ fn remove_edges_and_blocks(graph: &mut Graph, incoming: &[Option<usize>], work: 
     }
 
     if incoming.iter().any(Option::is_none) {
-        let order = ZoneVec::from_iter_in(
-            (0..block_count)
-                .filter(|block| incoming[*block].is_some())
-                .map(BlockId::from_index),
-            work,
-        );
-        graph.reorder_blocks(&order, work);
+        graph.retain_blocks(|block| incoming[block.index()].is_some(), work);
     }
     remove_trivial_phis(graph, work);
 }
