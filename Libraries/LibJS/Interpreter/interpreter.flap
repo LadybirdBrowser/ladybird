@@ -1167,7 +1167,10 @@ inline fn record_value_feedback(slot: ValueFeedbackIndex, value: Value) @profili
 inline fn record_cache_value_feedback(cache: ProfiledPropertyLookupCacheIndex, value: Value) @profiling {
     let feedback = feedback_base();
     let index: u64 = alias(load(cache));
-    let unmasked: u64 = feedback.value_buckets - (index << 3) - 8;
+    # The complement of i is -(i + 1). Express the bucket address as a
+    # base plus a scaled index so the assembler can fold the multiply.
+    let bucket_index: u64 = index ^ 0xffffffffffffffff;
+    let unmasked: u64 = feedback.value_buckets + bucket_index * 8;
     let cage_base = primitive_storage_cage_base();
     let buckets: Sequence<Value> = alias(
         cage_base + ((unmasked << PRIMITIVE_STORAGE_CAGE_OFFSET_SHIFT) >> PRIMITIVE_STORAGE_CAGE_OFFSET_SHIFT)
