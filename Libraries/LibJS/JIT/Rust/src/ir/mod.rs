@@ -1502,6 +1502,7 @@ impl<'z> Op<'z> {
     }
 
     /// Calls `visit` with each block a control node can continue at, in the order of `successors()`.
+    #[inline]
     pub fn for_each_successor(&self, mut visit: impl FnMut(BlockId)) {
         match self {
             Op::Jump { target } => visit(*target),
@@ -2095,10 +2096,12 @@ impl<'z> Graph<'z> {
     }
 
     /// The control node ending `block`, which every block has once built.
+    #[inline]
     pub fn control_id(&self, block: BlockId) -> NodeId {
         self.block(block).control.expect("finished blocks have a control node")
     }
 
+    #[inline]
     pub fn control(&self, block: BlockId) -> &Node<'z> {
         self.node(self.control_id(block))
     }
