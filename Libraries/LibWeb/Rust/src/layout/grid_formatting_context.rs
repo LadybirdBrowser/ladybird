@@ -6862,9 +6862,15 @@ impl<'pass> GridFormattingContext<'pass> {
         self.ignores_items = false;
         let available = input.available_space;
         let size_contained_block_size = self.size_contained_content_block_size(&input);
+        let measure_only =
+            input.sizing.content_block_size_measurement == Some(geometry::ContentBlockSizeMeasurement::SizeOnly);
         let grid_style = self.place_items_and_size_tracks(input, true);
 
         self.automatic_content_block_size = size_contained_block_size.unwrap_or_else(|| self.track_sum(Axis::Row));
+        // The automatic block size is the size of the tracks before alignment and distribution.
+        if measure_only {
+            return;
+        }
         self.row_alignment_container_size = self.automatic_content_block_size;
         self.use_row_alignment_container_size = false;
         let intrinsic_block_size = self.automatic_content_block_size;
