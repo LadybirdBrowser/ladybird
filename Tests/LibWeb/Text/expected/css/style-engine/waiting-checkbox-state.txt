@@ -1,0 +1,5 @@
+Empty: 2px
+Checked before insertion: 1px
+Unchecked while hidden: 0px
+Checked before style update: 1px
+Removed: 2px
