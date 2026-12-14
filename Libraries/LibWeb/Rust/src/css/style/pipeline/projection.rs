@@ -124,9 +124,19 @@ impl WrittenRows {
     /// Take the elements out, leaving the set empty.
     fn take(&mut self) -> Vec<StyleNodeID> {
         let nodes = std::mem::take(&mut self.nodes);
-        for node in &nodes {
-            let slot = node.element_slot();
-            self.bits[slot / 64] &= !(1_u64 << (slot % 64));
+        // OPTIMIZATION: All bits in a touched word can be cleared at once. For dense writes,
+        //               walk the words directly, leaving shared chunks of zeros alone. For a
+        //               few writes to a large document, visit only the words they touched.
+        if self.bits.len() < nodes.len() {
+            for word in 0..self.bits.len() {
+                if self.bits[word] != 0 {
+                    self.bits[word] = 0;
+                }
+            }
+        } else {
+            for node in &nodes {
+                self.bits[node.element_slot() / 64] = 0;
+            }
         }
         nodes
     }
@@ -2996,6 +3006,30 @@ mod tests {
         assert!(!projection.has_sealed_changes());
         projection.set_class(element(2), ITEM, false);
         assert!(changed(&projection, element(2)));
+    }
+
+    #[test]
+    fn taking_dense_and_sparse_writes_leaves_a_fork_intact() {
+        let mut rows = WrittenRows::default();
+        for index in 1..=192 {
+            let node = element(index);
+            assert!(rows.insert(node, node.element_slot()));
+        }
+        let fork = rows.clone();
+        assert_eq!(rows.take().len(), 192);
+        for index in 1..=192 {
+            assert!(fork.contains(index));
+            assert!(!rows.contains(index));
+        }
+
+        for index in [1, 2, 8192] {
+            let node = element(index);
+            assert!(rows.insert(node, node.element_slot()));
+        }
+        assert_eq!(rows.take(), [element(1), element(2), element(8192)]);
+        for index in [1, 2, 8192] {
+            assert!(!rows.contains(index));
+        }
     }
 
     #[test]
