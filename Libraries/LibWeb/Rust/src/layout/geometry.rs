@@ -417,6 +417,15 @@ impl From<Option<CssPixels>> for PackedOptionalCssPixels {
     }
 }
 
+/// What the caller needs when it measures the content block size of a flex or grid container.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ContentBlockSizeMeasurement {
+    /// Just the automatic block size and its dependencies.
+    SizeOnly,
+    /// Also the baselines of the content or the extent of the children.
+    WithLayout,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct RootSizingDirectives {
     // Input-only: a fieldset's content wrapper fills the fieldset's definite content block size.
@@ -435,7 +444,7 @@ pub(crate) struct RootSizingDirectives {
     pub(crate) table_cell_contents_block_offset: CssPixels,
     pub(crate) outer_float_intrusion_before_list_item_children: inline_formatting_context::SpaceUsedByFloats,
     pub(crate) treat_block_axis_percentage_insets_as_auto_beyond_root: bool,
-    pub(crate) root_is_measured_for_its_content_block_size: bool,
+    pub(crate) content_block_size_measurement: Option<ContentBlockSizeMeasurement>,
     // Input-only: a flex container that sizes a table along its block axis gives it a block size, or asks for its
     // content-based size, that replaces the table's specified block size.
     pub(crate) table_ignores_specified_block_size: bool,

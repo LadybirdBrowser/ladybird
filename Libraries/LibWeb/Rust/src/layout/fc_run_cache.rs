@@ -414,7 +414,7 @@ fn sizing_directives_match_ignoring_unobserved(
         outer_float_intrusion_before_list_item_children,
         treat_block_axis_percentage_insets_as_auto_beyond_root,
         math_stretch_size_constraint,
-        root_is_measured_for_its_content_block_size,
+        content_block_size_measurement,
         table_ignores_specified_block_size,
     } = *a;
     forced_content_block_size == b.forced_content_block_size
@@ -429,7 +429,7 @@ fn sizing_directives_match_ignoring_unobserved(
         && treat_block_axis_percentage_insets_as_auto_beyond_root
             == b.treat_block_axis_percentage_insets_as_auto_beyond_root
         && math_stretch_size_constraint == b.math_stretch_size_constraint
-        && root_is_measured_for_its_content_block_size == b.root_is_measured_for_its_content_block_size
+        && content_block_size_measurement == b.content_block_size_measurement
 }
 
 /// What must still be true for a stored entry to be replayed: the slot

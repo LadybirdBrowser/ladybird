@@ -92,7 +92,7 @@
                 `,
             },
             {
-                name: "a nested flex row is measured with normal layout, so it adopts the item runs its measurement laid out",
+                name: "a nested flex row replays its measured items only when laying them out",
                 mutate: () => {
                     host.innerHTML = `<div class="row" id="outer"><div class="row" id="inner" style="width: 250px"><div class="fixed" id="innerShort">one line</div><div class="fixed" id="innerTall">some words that wrap into lines</div></div></div>`;
                 },
@@ -105,8 +105,6 @@
                               Box<DIV>#inner.row/flex RUN (cache=miss)
                                 BlockContainer<DIV>#innerShort.fixed/block RUN (cache=miss)
                                 BlockContainer<DIV>#innerTall.fixed/block RUN (cache=miss)
-                                BlockContainer<DIV>#innerShort.fixed/block REPLAY FRAGMENTS
-                                BlockContainer<DIV>#innerTall.fixed/block REPLAY FRAGMENTS
                             Box<DIV>#inner.row/flex RUN (cache=miss)
                               BlockContainer<DIV>#innerShort.fixed/block REPLAY FRAGMENTS
                               BlockContainer<DIV>#innerTall.fixed/block REPLAY FRAGMENTS
