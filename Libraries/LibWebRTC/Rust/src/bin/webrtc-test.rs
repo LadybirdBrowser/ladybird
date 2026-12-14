@@ -89,7 +89,7 @@ async fn main() -> Result<()> {
 async fn run_ipc_loopback() -> Result<()> {
     let (client, server) = ipc::create_paired_transports()?;
     tokio::spawn(async move {
-        if let Err(e) = service::run(server).await {
+        if let Err(e) = service::run(server, service::NetworkAccess::Allowed).await {
             log::warn!("service: {e:?}");
         }
     });
