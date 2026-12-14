@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A generated background page that stops itself after its parser reached the end, while a listed module script
+    // still loads, still gets the answers of the API and its events.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("stop-held"));
+        const result = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/war/stop.html`;
+        document.body.appendChild(frame);
+        println(await result);
+        frame.remove();
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

@@ -1,0 +1,11 @@
+{
+    "manifest_version": 2,
+    "name": "Stopped background page with fetched scripts test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking"],
+    "background": {
+        "scripts": ["a.js", "b.js"],
+        "type": "module"
+    },
+    "web_accessible_resources": ["war/*"]
+}

@@ -7,6 +7,7 @@
 //! Fetching, https://fetch.spec.whatwg.org/#fetching, and the streams that it sets up for the body of a response,
 //! https://fetch.spec.whatwg.org/#concept-http-network-fetch and https://fetch.spec.whatwg.org/#fetch-finale
 
+use core::cell::Cell;
 use core::ffi::c_void;
 use core::ptr::NonNull;
 
@@ -55,14 +56,23 @@ unsafe extern "C" {
 /// https://fetch.spec.whatwg.org/#process-response-consume-body
 pub(crate) trait ProcessResponseConsumeBody: Trace + 'static {
     fn process_response(&self, vm: &Vm, response: &CppResponseView, body_bytes: BodyBytes<'_>);
+
+    /// Runs if the fetch was stopped before it processed its response, for the steps that ask for it with
+    /// ProcessResponseConsumeBodySteps::process_stop_if_stopped_first(). `steps` are these steps, whose
+    /// complete_stopped() must succeed before they complete the stopped fetch.
+    fn process_stop(&self, _vm: &Vm, _steps: ProcessResponseConsumeBodySteps) {}
 }
 
-struct ProcessResponseConsumeBodyCell(Box<dyn ProcessResponseConsumeBody>);
+struct ProcessResponseConsumeBodyCell {
+    steps: Box<dyn ProcessResponseConsumeBody>,
+    responded: Cell<bool>,
+    completed_stopped: Cell<bool>,
+}
 
-// SAFETY: The algorithm is all this holds.
+// SAFETY: The algorithm is all this holds that can point to cells.
 unsafe impl Trace for ProcessResponseConsumeBodyCell {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
-        self.0.trace(visitor);
+        self.steps.trace(visitor);
     }
 }
 
@@ -78,7 +88,33 @@ pub(crate) struct ProcessResponseConsumeBodySteps(Gc<EmbedderCell<ProcessRespons
 
 impl ProcessResponseConsumeBodySteps {
     pub(crate) fn new(vm: &Vm, steps: impl ProcessResponseConsumeBody) -> Self {
-        Self(PROCESS_RESPONSE_CONSUME_BODY_CLASS.allocate(vm, |_| ProcessResponseConsumeBodyCell(Box::new(steps))))
+        Self(
+            PROCESS_RESPONSE_CONSUME_BODY_CLASS.allocate(vm, |_| ProcessResponseConsumeBodyCell {
+                steps: Box::new(steps),
+                responded: Cell::new(false),
+                completed_stopped: Cell::new(false),
+            }),
+        )
+    }
+
+    /// Runs process_stop() of the steps if `controller` is stopped before they processed the response. A stopped fetch
+    /// never processes it.
+    pub(crate) fn process_stop_if_stopped_first(self, vm: &Vm, controller: &CppFetchController) {
+        controller.set_stop_steps(vm, self, |vm, steps| {
+            if !steps.0.responded.get() {
+                steps.0.steps.process_stop(vm, steps);
+            }
+        });
+    }
+
+    /// Marks the fetch as completed by its stop, unless its response was processed already. A response that arrives
+    /// after that is not processed, as a task that delivers the body can outlive the stop.
+    pub(crate) fn complete_stopped(self) -> bool {
+        if self.0.responded.get() {
+            return false;
+        }
+        self.0.completed_stopped.set(true);
+        true
     }
 
     pub(crate) fn as_ptr(self) -> *mut c_void {
@@ -105,7 +141,11 @@ pub extern "C" fn web_fetch_process_response_consume_body(
     let steps = unsafe {
         Gc::from_non_null(process_response_consume_body.cast::<EmbedderCell<ProcessResponseConsumeBodyCell>>())
     };
-    steps.0.process_response(vm, &response, body_bytes);
+    if steps.completed_stopped.get() {
+        return;
+    }
+    steps.responded.set(true);
+    steps.steps.process_response(vm, &response, body_bytes);
 }
 
 /// Who consumes the body of the response.

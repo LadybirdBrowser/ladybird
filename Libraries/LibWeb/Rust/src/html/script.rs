@@ -594,6 +594,18 @@ pub(crate) fn discard_scripts_waiting_for_parsing(document: NodeRef) {
     }
 }
 
+/// Whether the script-inserted scripts of `document` wait for the scripts of its parser.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_html_document_script_inserted_scripts_wait_for_parsing(document: &NodeCell) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    let (_, document) = unsafe { main_thread_and_node(document) };
+    document_scripts(document).is_some_and(|scripts| scripts.script_inserted_scripts_wait_for_parsing.get())
+}
+
 /// The first script in the list of scripts that will execute when `document` has finished parsing.
 pub(crate) fn first_script_to_execute_when_parsing_has_finished(document: NodeRef) -> Option<NodeRef> {
     let scripts = &document_scripts(document)?.scripts_to_execute_when_parsing_has_finished;
