@@ -778,15 +778,7 @@ fn collect_module_declarations(
         }
     }
 
-    // InitializeEnvironment creates the var bindings first, followed by lexical declarations.
-    let binding_names = declarations
-        .var_names
-        .iter()
-        .chain(declarations.lexical_bindings.iter().map(|binding| &binding.name))
-        .cloned();
-    let import_names = declarations.import_entries.iter().map(|entry| entry.local_name.clone());
-    let module_environment_scope =
-        bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(binding_names, import_names);
+    let module_environment_scope = bytecode::codegen::EnclosingEnvironmentScope::for_module_environment(&declarations);
     let enclosing_code = EnclosingCode::of_program();
     for (row, name) in functions {
         declarations

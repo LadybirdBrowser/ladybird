@@ -14,6 +14,7 @@ use ak::Utf16FlyString;
 use crate::bytecode::executable_data::EnvironmentLayout;
 use crate::bytecode::instruction::typed as op;
 use crate::bytecode::operand::*;
+use crate::compile::ModuleDeclarations;
 use crate::fast_hash::HashMap;
 use crate::layout::environment::{BINDING_FLAG_INITIALIZED_TO_UNDEFINED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT};
 use crate::u32_from_usize;
@@ -31,26 +32,36 @@ pub struct EnclosingEnvironmentScope {
 }
 
 impl EnclosingEnvironmentScope {
-    pub fn for_module_environment(
-        binding_names: impl Iterator<Item = Utf16FlyString>,
-        import_names: impl Iterator<Item = Utf16FlyString>,
-    ) -> Arc<Self> {
-        fn index_names(names: impl Iterator<Item = Utf16FlyString>) -> HashMap<Utf16FlyString, u32> {
-            let mut indices = HashMap::with_capacity_and_hasher(names.size_hint().0, Default::default());
-            for name in names {
-                let index = u32_from_usize(indices.len());
-                let previous_index = indices.insert(name, index);
-                debug_assert!(previous_index.is_none());
-            }
-            indices
+    pub fn for_module_environment(declarations: &ModuleDeclarations) -> Arc<Self> {
+        // Mirror InitializeEnvironment. Module linking creates the var bindings first,
+        // followed by the lexical declarations. Imports have their own index space.
+        let mut layout = EnvironmentLayout::default();
+        let count = declarations.var_names.len() + declarations.lexical_bindings.len();
+        layout.names.reserve(count);
+        layout.flags.reserve(count);
+        for name in &declarations.var_names {
+            layout.add_binding(
+                name.clone(),
+                BINDING_FLAG_MUTABLE | BINDING_FLAG_INITIALIZED_TO_UNDEFINED,
+            );
         }
+        for binding in &declarations.lexical_bindings {
+            let flags = if binding.is_constant {
+                BINDING_FLAG_STRICT
+            } else {
+                BINDING_FLAG_MUTABLE
+            };
+            layout.add_binding(binding.name.clone(), flags);
+        }
+        let imports = declarations
+            .import_entries
+            .iter()
+            .enumerate()
+            .map(|(index, entry)| (entry.local_name.clone(), u32_from_usize(index)))
+            .collect();
         Arc::new(Self {
-            layout: OnceLock::from(Some(Arc::new(EnvironmentLayout {
-                names: binding_names.collect(),
-                // Module linking owns these bindings. Only the coordinates are used here.
-                flags: Default::default(),
-            }))),
-            imports: index_names(import_names),
+            layout: OnceLock::from(Some(Arc::new(layout))),
+            imports,
             kind: EnvironmentCoordinateScopeKind::Static,
             stops_unresolved_lookups: false,
             parent: None,
@@ -58,16 +69,28 @@ impl EnclosingEnvironmentScope {
     }
 }
 
+impl EnvironmentLayout {
+    fn add_binding(&mut self, name: Utf16FlyString, flags: u8) {
+        assert!(self.names.insert(name));
+        self.flags.push(flags);
+    }
+}
+
 #[derive(Clone, Copy)]
 pub enum BindingLocation {
-    Environment(EnvironmentCoordinate),
+    Mutable(EnvironmentCoordinate),
+    Immutable(EnvironmentCoordinate),
     Import(u32),
 }
 
 /// Where instructions find a binding at `location`: by name, unless they can hold its coordinate.
 pub(super) fn location_for_instructions(location: Option<BindingLocation>) -> Option<BindingLocation> {
     match location {
-        Some(BindingLocation::Environment(coordinate)) if !coordinate.fits_in_instruction() => None,
+        Some(BindingLocation::Mutable(coordinate) | BindingLocation::Immutable(coordinate))
+            if !coordinate.fits_in_instruction() =>
+        {
+            None
+        }
         location => location,
     }
 }
@@ -80,14 +103,15 @@ pub(super) enum LexicalBindingKind {
     StrictImmutable = BINDING_FLAG_STRICT,
 }
 
-pub(super) enum ScopeLookup {
-    Found(u32),
+enum ScopeLookup {
+    Found(BindingLocation),
     NotFound,
     Unresolvable,
 }
 
-pub(super) fn look_up_in_scope(
+fn look_up_in_scope(
     name: &ak::Utf16FlyString,
+    hops: u32,
     layout: Option<&EnvironmentLayout>,
     kind: EnvironmentCoordinateScopeKind,
     stops_unresolved_lookups: bool,
@@ -97,8 +121,18 @@ pub(super) fn look_up_in_scope(
     if kind == EnvironmentCoordinateScopeKind::Dynamic {
         return ScopeLookup::Unresolvable;
     }
-    if let Some(index) = layout.and_then(|layout| layout.names.get_index_of(name)) {
-        return ScopeLookup::Found(u32_from_usize(index));
+    if let Some(layout) = layout
+        && let Some(index) = layout.names.get_index_of(name)
+    {
+        let coordinate = EnvironmentCoordinate {
+            hops,
+            index: u32_from_usize(index),
+        };
+        return ScopeLookup::Found(if layout.flags[index] & BINDING_FLAG_MUTABLE != 0 {
+            BindingLocation::Mutable(coordinate)
+        } else {
+            BindingLocation::Immutable(coordinate)
+        });
     }
     if stops_unresolved_lookups {
         return ScopeLookup::Unresolvable;
@@ -319,7 +353,7 @@ impl Generator<'_> {
                 self,
                 dst,
                 identifier,
-                Some(BindingLocation::Environment(coordinate)),
+                Some(BindingLocation::Mutable(coordinate)),
                 true,
             );
         } else if variable != parameter {
@@ -353,19 +387,7 @@ impl Generator<'_> {
         self.context.environment_generation = self.context.environment_generation.wrapping_add(1);
         let scope = &mut self.context.environment_coordinate_scope_stack[scope];
         debug_assert!(scope.kind == EnvironmentCoordinateScopeKind::Static);
-        assert!(scope.layout.names.insert(name));
-        scope.layout.flags.push(flags);
-    }
-
-    fn environment_coordinate_for_from_scope_index(
-        &self,
-        name: &Utf16FlyString,
-        scope_index: Option<usize>,
-    ) -> Option<EnvironmentCoordinate> {
-        match location_for_instructions(self.binding_location_for_from_scope_index(name, scope_index))? {
-            BindingLocation::Environment(coordinate) => Some(coordinate),
-            BindingLocation::Import(_) => None,
-        }
+        scope.layout.add_binding(name, flags);
     }
 
     fn binding_location_for_from_scope_index(
@@ -379,10 +401,14 @@ impl Generator<'_> {
         };
         let mut hops = 0;
         for scope in local_scopes.iter().rev() {
-            match look_up_in_scope(name, Some(&scope.layout), scope.kind, scope.stops_unresolved_lookups) {
-                ScopeLookup::Found(index) => {
-                    return Some(BindingLocation::Environment(EnvironmentCoordinate { hops, index }));
-                }
+            match look_up_in_scope(
+                name,
+                hops,
+                Some(&scope.layout),
+                scope.kind,
+                scope.stops_unresolved_lookups,
+            ) {
+                ScopeLookup::Found(location) => return Some(location),
                 ScopeLookup::NotFound => hops += 1,
                 ScopeLookup::Unresolvable => return None,
             }
@@ -390,10 +416,14 @@ impl Generator<'_> {
         let mut enclosing_scope = self.enclosing_environment_scope.as_deref();
         while let Some(scope) = enclosing_scope {
             let layout = scope.layout.get().expect("the code around a function ended before it");
-            match look_up_in_scope(name, layout.as_deref(), scope.kind, scope.stops_unresolved_lookups) {
-                ScopeLookup::Found(index) => {
-                    return Some(BindingLocation::Environment(EnvironmentCoordinate { hops, index }));
-                }
+            match look_up_in_scope(
+                name,
+                hops,
+                layout.as_deref(),
+                scope.kind,
+                scope.stops_unresolved_lookups,
+            ) {
+                ScopeLookup::Found(location) => return Some(location),
                 ScopeLookup::NotFound => hops += 1,
                 ScopeLookup::Unresolvable => return None,
             }
@@ -410,7 +440,7 @@ impl Generator<'_> {
         identifier: IdentifierTableIndex,
     ) -> Option<EnvironmentCoordinate> {
         match location_for_instructions(self.binding_location_for_identifier(identifier))? {
-            BindingLocation::Environment(coordinate) => Some(coordinate),
+            BindingLocation::Mutable(coordinate) | BindingLocation::Immutable(coordinate) => Some(coordinate),
             BindingLocation::Import(_) => None,
         }
     }
@@ -445,11 +475,11 @@ impl Generator<'_> {
         location
     }
 
-    pub(super) fn variable_environment_coordinate_for_identifier(
+    pub(super) fn variable_binding_location_for_identifier(
         &mut self,
         identifier: IdentifierTableIndex,
-    ) -> Option<EnvironmentCoordinate> {
+    ) -> Option<BindingLocation> {
         let name = &self.context.names.identifier_fly_string(self.tree, identifier);
-        self.environment_coordinate_for_from_scope_index(name, Some(self.variable_environment_coordinate_scope_index?))
+        self.binding_location_for_from_scope_index(name, Some(self.variable_environment_coordinate_scope_index?))
     }
 }

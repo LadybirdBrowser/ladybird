@@ -1,5 +1,4 @@
-// Bindings at static environment coordinates are read and written in place, and their slow paths run where a binding
-// is uninitialized or immutable.
+// Only mutable bindings use direct stores. A slot can still be in its temporal dead zone.
 
 test("reading an uninitialized binding throws", () => {
     function readsEarly(early) {
@@ -116,6 +115,32 @@ test("reading the truthiness of a local checked in both branches of a loop throw
         expect(() => read(1, true)).toThrowWithMessage(ReferenceError, "not initialized");
         expect(read(0, true)).toBeTrue();
     }
+});
+
+test("a compiled store checks the slot of each closure after evaluating its right-hand side", () => {
+    let calls = 0;
+    function make(early) {
+        const write = () => (value = ++calls);
+        if (early) return write;
+        let value;
+        return write;
+    }
+    const initialized = make(false);
+    const uninitialized = make(true);
+    jit.prepare(initialized);
+    for (let i = 0; i < 10; ++i) initialized();
+    const compiled = jit.compile(initialized);
+    if (!jit.forcesExits) expect(compiled).toBe(jit.enabled);
+    expect(uninitialized).toThrow(ReferenceError);
+    expect(initialized()).toBe(12);
+});
+
+test("assigning a captured constant checks initialization before mutability", () => {
+    const write = () => (value = 1);
+    expect(write).toThrow(ReferenceError);
+    const value = 2;
+    expect(write).toThrow(TypeError);
+    expect(value).toBe(2);
 });
 
 test("assigning a constant binding throws", () => {

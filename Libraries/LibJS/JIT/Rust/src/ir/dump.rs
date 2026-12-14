@@ -145,7 +145,6 @@ impl fmt::Display for ConditionText {
             BranchCondition::ResolvedString => "ResolvedString",
             BranchCondition::Builtin(id) => return write!(f, "Builtin {id}"),
             BranchCondition::PropertyIteratorCacheValid => "PropertyIteratorCacheValid",
-            BranchCondition::BindingMutable { index } => return write!(f, "BindingMutable {index}"),
         };
         f.write_str(name)
     }

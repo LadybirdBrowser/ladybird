@@ -8,9 +8,8 @@
 //!
 //! The environment a coordinate starts at is a frame field (see
 //! `GraphBuilder::frame_field()`), and `LoadOuterEnvironment` walks the
-//! chain, whose links never change. Bindings are read and written in place;
-//! where one is uninitialized or immutable, the instruction's slow path runs
-//! in a cold block, and throws or does what the interpreter does.
+//! chain, whose links never change. The compiler only emits direct assignments
+//! to mutable bindings, so reads and writes have the same initialization check.
 
 use super::Flow;
 use super::GraphBuilder;
@@ -113,12 +112,14 @@ impl GraphBuilder<'_, '_> {
             Instruction::GetBinding { dst, cache, .. } => self.build_get_binding(dst, cache, false),
             Instruction::GetInitializedBinding { dst, cache, .. } => self.build_get_binding(dst, cache, true),
             Instruction::SetLexicalBinding { src, cache, .. } => {
-                self.build_set_binding(FrameField::LexicalEnvironment, src, cache)
+                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, false)
             }
             Instruction::SetVariableBinding { src, cache, .. } => {
-                self.build_set_binding(FrameField::VariableEnvironment, src, cache)
+                self.build_store_binding(FrameField::VariableEnvironment, src, cache, false)
             }
-            Instruction::InitializeLexicalBinding { src, cache, .. } => self.build_initialize_binding(src, cache),
+            Instruction::InitializeLexicalBinding { src, cache, .. } => {
+                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, true)
+            }
             _ => Ok(None),
         }
     }
@@ -179,70 +180,30 @@ impl GraphBuilder<'_, '_> {
         Ok(Some(Flow::Continue))
     }
 
-    /// SetLexicalBinding and SetVariableBinding: `src` into the initialized
-    /// mutable binding at `coordinate` from the environment in `field`. The
-    /// slow path sets the others (or throws).
-    fn build_set_binding(
+    /// InitializeLexicalBinding writes the slot for the first time. An assignment
+    /// to a mutable binding instead throws if the slot is still empty.
+    fn build_store_binding(
         &mut self,
         field: FrameField,
         src: Operand,
         coordinate: EnvironmentCoordinate,
+        initialize: bool,
     ) -> Result<Option<Flow>, CompileFailure> {
         let Some(environment) = self.coordinate_environment(field, coordinate)? else {
             return Ok(None);
         };
         let value = self.read(src)?;
-        let mut slow_paths = self.start_slow_paths(None)?;
-        // NB: Bindings of the closure's environments that every environment
-        //     of their scope declares mutable need no check of that.
-        let declared_mutable = field == FrameField::LexicalEnvironment
-            && self.snapshot[self.function.executable.mutable_bindings].contains(&coordinate);
-        if !declared_mutable {
-            self.branch_to_slow_path(
-                &mut slow_paths,
-                BranchCondition::BindingMutable {
+        if !initialize {
+            let binding = self.emit(
+                Op::LoadEnvironmentBinding {
                     index: coordinate.index,
                 },
                 &[environment],
-                true,
+                Some(Repr::Tagged),
             );
+            let empty = self.constant(value::EMPTY);
+            self.build_throwing_check(BranchCondition::TaggedEquals { equal: false }, &[binding, empty], false)?;
         }
-        let binding = self.emit(
-            Op::LoadEnvironmentBinding {
-                index: coordinate.index,
-            },
-            &[environment],
-            Some(Repr::Tagged),
-        );
-        let empty = self.constant(value::EMPTY);
-        self.branch_to_slow_path(
-            &mut slow_paths,
-            BranchCondition::TaggedEquals { equal: false },
-            &[binding, empty],
-            true,
-        );
-        self.emit(
-            Op::StoreEnvironmentBinding {
-                index: coordinate.index,
-            },
-            &[environment, value],
-            None,
-        );
-        self.join_slow_paths(slow_paths, None);
-        Ok(Some(Flow::Continue))
-    }
-
-    /// InitializeLexicalBinding: `src` into the binding at `coordinate` from
-    /// the lexical environment, which never fails.
-    fn build_initialize_binding(
-        &mut self,
-        src: Operand,
-        coordinate: EnvironmentCoordinate,
-    ) -> Result<Option<Flow>, CompileFailure> {
-        let Some(environment) = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)? else {
-            return Ok(None);
-        };
-        let value = self.read(src)?;
         self.emit(
             Op::StoreEnvironmentBinding {
                 index: coordinate.index,

@@ -4,9 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! The probes of global variable caches, like the interpreter's
-//! `GetGlobal` / `SetGlobal` handlers, the mutability test of bindings that
-//! `BranchCondition::BindingMutable` shares with them.
+//! Probes of global variable caches, like the interpreter's GetGlobal and SetGlobal handlers.
 
 use super::Codegen;
 use super::checked_i32;
@@ -25,13 +23,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
     /// declarative environment `environment` is mutable, like the
     /// interpreter's `load_binding_flag`. Clobbers `temp` and the scratch
     /// register.
-    pub(in crate::codegen) fn branch_unless_binding_mutable(
-        &mut self,
-        environment: Gpr,
-        index: Gpr,
-        temp: Gpr,
-        fail: Label,
-    ) {
+    fn branch_unless_binding_mutable(&mut self, environment: Gpr, index: Gpr, temp: Gpr, fail: Label) {
         let scratch = self.pinned.scratch;
         let layout = self.runtime.layout;
         let (rare_at_index, rare_at_offset, check) =

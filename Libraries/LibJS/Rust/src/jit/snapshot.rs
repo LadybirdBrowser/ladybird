@@ -28,7 +28,7 @@ use super::allocation::{
     SampleSlots, allocation_infos, closure_template_snapshots, closure_templates, function_environment_template,
     lexical_environment_templates,
 };
-use super::code::{CapturedBindingAccesses, InlinedFunction, SnapshotExecutable, speculated_cache_size};
+use super::code::{InlinedFunction, SnapshotExecutable, speculated_cache_size};
 use super::tier_up::CompileTarget;
 use crate::bytecode::executable::{Executable, PropertyLookupCacheEntryData, PropertyLookupCacheTier};
 use crate::bytecode::feedback::{CallFeedback, CallFeedbackForwarding, call_feedback_flags};
@@ -1477,9 +1477,6 @@ impl SnapshotBuilder<'_> {
             captured_bindings: arguments_function
                 .map(|function| self.captured_bindings(function, executable, realm))
                 .unwrap_or_default(),
-            mutable_bindings: arguments_function
-                .map(|function| mutable_bindings(&mut self.snapshot, function, executable))
-                .unwrap_or_default(),
             builtin: match entry.function {
                 None => matches!(self.target, CompileTarget::Builtin),
                 Some(function) => matches!(function, InlinedFunction::Builtin(_)),
@@ -1534,11 +1531,10 @@ impl SnapshotBuilder<'_> {
         if function.allocates_function_environment() || function.shared_data().closure_count() != ClosureCount::One {
             return List::empty();
         }
-        let loads = &executable
+        let loads = executable
             .jit_state()
-            .captured_binding_accesses
-            .get_or_init(|| captured_binding_accesses(&executable))
-            .loads;
+            .captured_binding_loads
+            .get_or_init(|| captured_binding_loads(&executable));
         let exit_sites = executable.jit_exit_sites();
         let changed: Vec<EnvironmentCoordinate> = loads
             .iter()
@@ -1581,53 +1577,14 @@ impl SnapshotBuilder<'_> {
     }
 }
 
-/// The bindings of the environments of `function`'s closure that `executable` stores to and that are mutable in every
-/// instance of their environment: declared mutable, and never deleted. Its stores to them need no check of that. Like
-/// captured bindings, these are only found while the function has no other closure.
-fn mutable_bindings(
-    snapshot: &mut SnapshotWriter,
-    function: Gc<EcmascriptFunctionObject>,
-    executable: Gc<Executable>,
-) -> List<EnvironmentCoordinate> {
-    if function.allocates_function_environment() || function.shared_data().closure_count() != ClosureCount::One {
-        return List::empty();
-    }
-    let stores = &executable
-        .jit_state()
-        .captured_binding_accesses
-        .get_or_init(|| captured_binding_accesses(&executable))
-        .stores;
-    let bindings = snapshot.begin();
-    for &coordinate in stores {
-        if snapshot.rows_of(&bindings).contains(&coordinate) {
-            continue;
-        }
-        let mut environment = function.environment();
-        for _ in 0..coordinate.hops {
-            environment = environment.and_then(|environment| environment.outer_environment());
-        }
-        let Some(environment) = environment else {
-            continue;
-        };
-        let Some(environment) = environment.as_declarative_environment() else {
-            continue;
-        };
-        if environment.binding_is_declared_mutable(coordinate.index as usize) {
-            snapshot.push(coordinate);
-        }
-    }
-    snapshot.end(bindings)
-}
-
-/// The loads and stores of bindings of environments in `executable`, or none if its code may change its lexical
-/// environment, so that they are not the environments of its closure.
-fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses {
+/// The coordinate and PC of each captured binding load, or none if the code may
+/// change its lexical environment and therefore access other bindings.
+fn captured_binding_loads(executable: &Executable) -> Box<[(EnvironmentCoordinate, u32)]> {
     let bytecode = executable.bytecode();
     let Ok(end) = u32::try_from(bytecode.len()) else {
-        return CapturedBindingAccesses::default();
+        return Box::default();
     };
     let mut loads = Vec::new();
-    let mut stores = Vec::new();
     let mut pc = 0;
     // NB: Read the binding instructions in place. Decoding the other instructions would also copy their
     //     variable-length operands, which this walk never needs.
@@ -1635,7 +1592,7 @@ fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses
         let at = pc as usize;
         let opcode = bytecode[at];
         let Some(opcode_kind) = OpCode::from_u8(opcode) else {
-            return CapturedBindingAccesses::default();
+            return Box::default();
         };
         match opcode_kind {
             OpCode::SetLexicalEnvironment
@@ -1645,7 +1602,7 @@ fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses
             | OpCode::NewClass
             | OpCode::CallDirectEval
             | OpCode::CallDirectEvalWithArgumentArray
-            | OpCode::Debugger => return CapturedBindingAccesses::default(),
+            | OpCode::Debugger => return Box::default(),
             OpCode::GetBinding | OpCode::GetInitializedBinding => {
                 let coordinate = if opcode_kind == OpCode::GetBinding {
                     instruction_at::<op::GetBinding>(executable, pc).cache.get()
@@ -1660,24 +1617,14 @@ fn captured_binding_accesses(executable: &Executable) -> CapturedBindingAccesses
                     pc,
                 ));
             }
-            OpCode::SetLexicalBinding => {
-                let coordinate = instruction_at::<op::SetLexicalBinding>(executable, pc).cache.get();
-                stores.push(EnvironmentCoordinate {
-                    hops: coordinate.hops,
-                    index: coordinate.index,
-                });
-            }
             _ => {}
         }
         let Ok(length) = instruction_length_from_bytes(opcode, bytecode, at) else {
-            return CapturedBindingAccesses::default();
+            return Box::default();
         };
         pc += length as u32;
     }
-    CapturedBindingAccesses {
-        loads: loads.into_boxed_slice(),
-        stores: stores.into_boxed_slice(),
-    }
+    loads.into_boxed_slice()
 }
 
 /// Captures the snapshot of a compile job for `executable` in the running frame. `osr_pc` is the loop back edge

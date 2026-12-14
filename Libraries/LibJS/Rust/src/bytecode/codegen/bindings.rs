@@ -41,7 +41,7 @@ pub(super) fn emit_get_binding_at(
             identifier,
             import_index,
         }),
-        (Some(BindingLocation::Environment(cache)), true) => {
+        (Some(BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache)), true) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);
             generator.put(op::GetInitializedBinding {
@@ -50,7 +50,7 @@ pub(super) fn emit_get_binding_at(
                 cache,
             });
         }
-        (Some(BindingLocation::Environment(cache)), false) => {
+        (Some(BindingLocation::Mutable(cache) | BindingLocation::Immutable(cache)), false) => {
             let value_feedback = generator.next_value_feedback();
             generator.note_binding_name(identifier);
             generator.put(op::GetBinding {
@@ -114,7 +114,12 @@ pub(super) fn emit_initialize_lexical_binding(
 }
 
 pub(super) fn emit_set_lexical_binding(generator: &mut Generator<'_>, identifier: IdentifierTableIndex, src: Operand) {
-    if let Some(cache) = generator.environment_coordinate_for_identifier(identifier) {
+    // Only mutable bindings can use the direct store. Leave assignments to immutable
+    // names to SetMutableBinding, which checks the TDZ before strictness and can
+    // silently ignore an assignment to a named function expression in sloppy code.
+    if let Some(BindingLocation::Mutable(cache)) =
+        location_for_instructions(generator.binding_location_for_identifier(identifier))
+    {
         generator.note_binding_name(identifier);
         generator.put(op::SetLexicalBinding { cache, src });
     } else {
@@ -127,7 +132,9 @@ pub(super) fn emit_set_variable_binding(generator: &mut Generator<'_>, identifie
     // Var bindings are resolved from vm.variable_environment(), not from the
     // current lexical environment. Use the generator's variable-environment
     // anchor so nested lexical scopes do not affect the coordinate hops.
-    if let Some(cache) = generator.variable_environment_coordinate_for_identifier(identifier) {
+    if let Some(BindingLocation::Mutable(cache)) =
+        location_for_instructions(generator.variable_binding_location_for_identifier(identifier))
+    {
         generator.note_binding_name(identifier);
         generator.put(op::SetVariableBinding { cache, src });
     } else {
