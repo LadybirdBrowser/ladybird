@@ -21,7 +21,7 @@ use crate::bytecode::executable::{Executable, PropertyLookupCache};
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
-use crate::bytecode::property_access::{get_cached_property_value, remember_vm_cache_get};
+use crate::bytecode::property_access::{cached_property_slot, call_cached_getter, remember_vm_cache_get};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{Runtime, RuntimeFunctions, SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
@@ -29,7 +29,6 @@ use crate::interpreter::slow_paths::calls::{
     throw_if_needed_for_asm_call,
 };
 use crate::interpreter::slow_paths::feedback::record_forwarded_call;
-use crate::interpreter::slow_paths::property_access::{CachedAccessors, try_get_by_id_cache_with};
 use crate::interpreter::slow_paths::{self, throw_error};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
@@ -1577,9 +1576,12 @@ pub fn get_by_id_from_jit(
     instruction: &op::GetById,
     values: &mut op::GetByIdValues,
 ) -> Option<SlowPathControl> {
+    if !values.base.is_object() {
+        return None;
+    }
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let value = try_get_by_id_cache_with(values.base, cache, CachedAccessors::Return);
+    let value = cached_property_slot(values.base.as_object(), cache, 0)?;
     if value == Value::EMPTY {
         return None;
     }
@@ -1587,15 +1589,14 @@ pub fn get_by_id_from_jit(
         values.dst = value;
         return Some(SlowPathControl::continue_at(pc + op::GetById::LENGTH));
     }
-    let Some(function) = value
-        .as_accessor()
-        .getter(vm)
+    let getter = value.as_accessor().getter(vm);
+    let Some(function) = getter
         .and_then(as_ecmascript_function_object)
         .filter(|function| function.can_inline_call() && vm.is_in_current_realm(function.as_function_object_gc()))
     else {
         // OPTIMIZATION: Other getters, like the native ones of host objects, are called here as well, rather than by
         //               the full slow path after it has found the same accessor through the same cache again.
-        return Some(match get_cached_property_value(vm, value, values.base) {
+        return Some(match call_cached_getter(vm, getter, values.base) {
             Ok(result) => {
                 values.dst = result;
                 SlowPathControl::continue_at(pc + op::GetById::LENGTH)

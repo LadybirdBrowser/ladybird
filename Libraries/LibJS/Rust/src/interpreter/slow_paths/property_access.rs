@@ -1652,36 +1652,13 @@ fn try_put_by_property_lookup_cache(
 // Fast cache-only property read. Tries the entries of `cache` for own-property, prototype chain and missing property
 // lookups with the given cache key (see PropertyLookupCacheEntry::key). Returns the cached value on hit, or Empty on
 // miss.
-/// What a probe of a property lookup cache does with an accessor it finds.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum CachedAccessors {
-    /// Misses, for the slow path to call the getter.
-    Skip,
-    /// Returns the accessor, for the caller to call the getter.
-    Return,
-}
-
+#[inline(always)]
 fn try_get_by_property_lookup_cache(base: Value, cache: &PropertyLookupCache, cache_key: u64) -> Value {
-    try_get_by_property_lookup_cache_with(base, cache, cache_key, CachedAccessors::Skip)
-}
-
-/// The value of the property from any entry of the GetById cache, or an accessor if `accessors` says to return them,
-/// or the empty value.
-pub fn try_get_by_id_cache_with(base: Value, cache: &PropertyLookupCache, accessors: CachedAccessors) -> Value {
-    try_get_by_property_lookup_cache_with(base, cache, 0, accessors)
-}
-
-fn try_get_by_property_lookup_cache_with(
-    base: Value,
-    cache: &PropertyLookupCache,
-    cache_key: u64,
-    accessors: CachedAccessors,
-) -> Value {
     if !base.is_object() {
         return Value::EMPTY;
     }
     match property_access::cached_property_slot(base.as_object(), cache, cache_key) {
-        Some(value) if !value.is_accessor() || accessors == CachedAccessors::Return => value,
+        Some(value) if !value.is_accessor() => value,
         _ => Value::EMPTY,
     }
 }

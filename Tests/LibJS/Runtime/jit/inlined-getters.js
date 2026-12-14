@@ -29,6 +29,22 @@ function getSum(point) {
 }
 
 describe("Inlined getters in JIT code", () => {
+    test("cached native getters use the current receiver", () => {
+        function size(collection) {
+            return collection.size;
+        }
+
+        const map = new Map([["key", 1]]);
+        const set = new Set([1, 2]);
+        for (let i = 0; i < iterations; ++i) {
+            expect(size(map)).toBe(1);
+            expect(size(set)).toBe(2);
+        }
+        expect(() => size(Object.create(Map.prototype))).toThrow(TypeError);
+        map.clear();
+        expect(size(map)).toBe(0);
+    });
+
     test("getters of a class", () => {
         for (let i = 0; i < iterations; ++i) {
             expect(getX(new Point(i, 1))).toBe(i);
