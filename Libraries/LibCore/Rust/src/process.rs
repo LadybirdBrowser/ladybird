@@ -4,9 +4,19 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#[cfg(ladybird_pgo_generate)]
+unsafe extern "C" {
+    fn ladybird_core_process_write_profile_counters();
+}
+
 /// Ends the process at once, as Core::Process::terminate_immediately() does. Nothing that is registered to run at exit
 /// runs, and on Windows, no DLL is told that the process is detaching.
 pub fn terminate_immediately(status: i32) -> ! {
+    #[cfg(ladybird_pgo_generate)]
+    // SAFETY: The function takes no arguments.
+    unsafe {
+        ladybird_core_process_write_profile_counters();
+    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
