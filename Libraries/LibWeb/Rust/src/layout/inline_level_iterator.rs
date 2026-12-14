@@ -3341,25 +3341,37 @@ impl InlineLevelIterator {
         item: &Item,
         stop_at_overflow_breakable_text: bool,
     ) -> CssPixels {
-        // An item with no internal break or trailing whitespace is the whole run when the next item can break. Overflow
+        // A word with no internal break is the whole run if the next item wraps or is wrapping white space. Overflow
         // breaking stays on the segment-measuring path. The extent includes every inline edge, and the hyphen that a
         // soft hyphen at the item's end draws if the line breaks there.
         if item.type_ == ItemType::Text
-            && !item.is_collapsible_whitespace
             && item.trailing_whitespace.length_in_code_units == 0
-            && self.items().first().is_none_or(|next| next.can_break_before)
             && !item.has_soft_wraps(&self.prepared)
-            && (!stop_at_overflow_breakable_text || !item.allows_overflow_break(context, &self.prepared))
+            && !item.is_whitespace(context, &self.prepared)
+            && (!stop_at_overflow_breakable_text || !context.overflow_break_applies(item.node))
         {
-            let hyphen = hyphen_ending_sequence(
-                context,
-                &self.prepared,
-                SequenceEnd::Other,
-                None,
-                Some(item),
-                starts_line_content(self.items().iter()),
-            );
-            return inline_extent([item]) + hyphen;
+            if let Some(next) = self.items().first()
+                && !next.can_break_before
+            {
+                // Wrapping white space ends the sequence without a hyphen. It can still
+                // contribute to the extent under break-spaces or when it carries box edges.
+                if next.type_ == ItemType::Text
+                    && next.is_whitespace(context, &self.prepared)
+                    && next.text_style(context).text_wrap_mode() == text_wrap_mode::WRAP
+                {
+                    return sequence_inline_extent(context, &self.prepared, std::iter::once(item), Some(next));
+                }
+            } else {
+                let hyphen = hyphen_ending_sequence(
+                    context,
+                    &self.prepared,
+                    SequenceEnd::Other,
+                    None,
+                    Some(item),
+                    starts_line_content(self.items().iter()),
+                );
+                return inline_extent([item]) + hyphen;
+            }
         }
         let items = std::iter::once(item).chain(self.items());
         let (length, end) = sequence_length(
