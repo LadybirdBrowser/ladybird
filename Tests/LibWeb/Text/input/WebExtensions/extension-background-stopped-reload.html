@@ -1,0 +1,19 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A generated background page that reloads itself while a script that it inserted still loads, and a later one is
+    // ready, fires no error event and runs no script, and the page after it starts as usual.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("stop-reload"));
+        const result = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const frame = document.createElement("iframe");
+        frame.src = `moz-extension://${uuid}/war/page.html`;
+        document.body.appendChild(frame);
+        println(await result);
+        frame.remove();
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

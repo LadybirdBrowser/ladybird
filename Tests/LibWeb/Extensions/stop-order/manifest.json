@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Stopped background page order test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["a.js"],
+        "type": "module"
+    },
+    "web_accessible_resources": ["war/*"]
+}

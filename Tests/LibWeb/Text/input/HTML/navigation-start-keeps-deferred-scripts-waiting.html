@@ -1,0 +1,57 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A navigation that starts while the parser of the active document waits at its end for a deferred script that
+    // still loads fires no error at that script, runs none of the deferred scripts after it, and no DOMContentLoaded or
+    // load event of the document that it replaces.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = uniqueID();
+        const slow = await server.createEcho("GET", `/deferred-slow-${id}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body: "parent.postMessage('slow ran', '*');",
+            delay_ms: 10000,
+        });
+        const fast = await server.createEcho("GET", `/deferred-fast-${id}.js`, {
+            status: 200,
+            headers: { "Content-Type": "text/javascript", "Cache-Control": "no-store" },
+            body: "parent.postMessage('fast ran', '*');",
+        });
+        const old = await server.createEcho("GET", `/deferred-old-${id}.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+            body: `<!doctype html><script>
+const report = message => parent.postMessage(message, "*");
+document.addEventListener("readystatechange", () => report(document.readyState));
+document.addEventListener("DOMContentLoaded", () => report("DOMContentLoaded"));
+addEventListener("load", () => report("load"));
+<\/script>
+<script defer src="${slow}" onerror="report('slow error')"><\/script>
+<script defer src="${fast}"><\/script>`,
+        });
+        const next = await server.createEcho("GET", `/deferred-next-${id}.html`, {
+            status: 200,
+            headers: { "Content-Type": "text/html", "Cache-Control": "no-store" },
+            body: `<!doctype html><script>parent.postMessage("next", "*");<\/script>`,
+        });
+
+        const messages = [];
+        let interactive, nextLoaded;
+        const reachedEnd = new Promise(resolve => (interactive = resolve));
+        const done = new Promise(resolve => (nextLoaded = resolve));
+        addEventListener("message", event => {
+            messages.push(event.data);
+            if (event.data === "interactive") interactive();
+            if (event.data === "next") nextLoaded();
+        });
+        const frame = document.createElement("iframe");
+        frame.src = old;
+        document.body.appendChild(frame);
+        await reachedEnd;
+        frame.src = next;
+        await done;
+        println(messages.join(", "));
+        frame.remove();
+    });
+</script>
