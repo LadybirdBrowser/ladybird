@@ -107,6 +107,7 @@ public:
     }
 
     bool is_loaded() const { return m_view != nullptr; }
+    bool is_pointer_over_link() const { return !m_hover_text.isEmpty(); }
     // Builds the tab's view and toolbar, and restores its history, if it hasn't loaded yet.
     void ensure_loaded();
 
