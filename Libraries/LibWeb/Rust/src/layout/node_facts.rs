@@ -779,11 +779,14 @@ pub(crate) fn construction_facts_name_replaced_element(construction_facts: u32) 
 /// The [`ElementFact`]s of the principal box of an element whose published construction facts are `construction_facts`.
 pub(crate) fn construction_element_facts(construction_facts: u32) -> u8 {
     use crate::css::style::bridge::element_construction_fact as fact;
+    let mut facts = 0;
     if construction_facts & fact::IS_HTML_SELECT_ELEMENT != 0 {
-        ElementFact::IsHtmlSelectElement as u8
-    } else {
-        0
+        facts |= ElementFact::IsHtmlSelectElement as u8;
     }
+    if construction_facts & fact::IS_DROP_DOWN_SELECT_ELEMENT != 0 {
+        facts |= ElementFact::IsDropDownSelectElement as u8;
+    }
+    facts
 }
 
 pub(crate) fn has_element_fact(data: &NodeData, fact: ElementFact) -> bool {
@@ -1299,6 +1302,11 @@ impl<'pass> NodeFacts<'pass> {
     /// Whether the box is a select element's own box.
     pub(crate) fn is_select_box(&self) -> bool {
         has_element_fact(self.data(), ElementFact::IsHtmlSelectElement)
+    }
+
+    /// A select box that renders as a drop-down box, showing its selected option's label next to a chevron icon.
+    pub(crate) fn is_drop_down_select_box(&self) -> bool {
+        has_element_fact(self.data(), ElementFact::IsDropDownSelectElement)
     }
 
     pub(crate) fn is_range_input_box(&self) -> bool {

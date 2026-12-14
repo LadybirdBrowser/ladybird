@@ -98,6 +98,9 @@ fn create_element(main_thread: &mut MainThread<'_>, select: NodeRef, name: Creat
 }
 
 /// A new div element whose style attribute is `style`, appended to `parent`.
+/// The inline space a drop-down box reserves for its chevron icon beside its label, in CSS pixels.
+pub(crate) const CHEVRON_ICON_INLINE_SPACE: i32 = 20;
+
 fn append_div(main_thread: &mut MainThread<'_>, select: NodeRef, parent: NodeRef, style: &str) -> NodeRef {
     let div = create_element(main_thread, select, CreatedElementName::Div);
     set_attribute_value(main_thread, div, "style", ak::Utf16String::from_utf8(style));
@@ -163,7 +166,10 @@ fn populate_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef) {
         main_thread,
         select,
         border,
-        "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: 20px;",
+        &format!(
+            "flex: 1; min-width: 0; overflow: clip; text-overflow: inherit; margin-inline-end: \
+             {CHEVRON_ICON_INLINE_SPACE}px;"
+        ),
     );
     set_member(&core.inner_text_element, Some(inner_text));
 
@@ -291,9 +297,9 @@ fn appearance_changed(main_thread: &mut MainThread<'_>, select: NodeRef, appeara
     }
     select::set_flag(select, SELECT_CHEVRON_ICON_HIDDEN, appearance_is_none);
     let (display, margin) = if appearance_is_none {
-        ("none", "0")
+        ("none", "0".to_owned())
     } else {
-        ("block", "20px")
+        ("block", format!("{CHEVRON_ICON_INLINE_SPACE}px"))
     };
     set_attribute_value(
         main_thread,
@@ -337,6 +343,13 @@ pub(crate) fn size_or_multiple_attribute_changed(
     if let Some(slot) = element_of(&core.list_box_slot) {
         slots::assign(main_thread, slot, &[]);
     }
+    // NB: Layout reads whether the select renders as a drop-down box from its construction facts.
+    crate::css::style::element_facts::record_element_facts(
+        main_thread,
+        select,
+        crate::css::style::element_facts::ELEMENT_FACTS_CONSTRUCTION,
+    );
+    hooks::select_step(main_thread, select, SelectStep::RebuildBox, None);
     remove_all_children(main_thread, shadow_root, false);
     for member in [
         &core.inner_text_element,
