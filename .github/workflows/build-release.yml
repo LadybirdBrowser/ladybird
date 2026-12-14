@@ -16,6 +16,10 @@ on:
         type: string
   workflow_call:
 
+env:
+  # Pinned, so that a change to web-benchmarks does not change the profile of a release.
+  WEB_BENCHMARKS_REF: 'c91227eecad3b4adc66b757b4d5224f04724bf12'
+
 jobs:
   Source:
     if: github.repository == 'LadybirdBrowser/ladybird'
@@ -59,10 +63,93 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  Profile:
+    if: github.repository == 'LadybirdBrowser/ladybird'
+    name: Profile, ${{ matrix.os_name }}, ${{ matrix.arch }}
+    needs: Source
+    runs-on: ${{ fromJSON(matrix.runner_labels) }}
+    container: ${{ fromJSON(matrix.container) }}
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os_name: 'macOS'
+            arch: 'arm64'
+            runner_labels: '["blacksmith-12vcpu-macos-26"]'
+            container: 'null'
+
+          - os_name: 'Linux'
+            arch: 'x86_64'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404"]'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+
+          - os_name: 'Linux'
+            arch: 'arm64'
+            runner_labels: '["blacksmith-16vcpu-ubuntu-2404-arm"]'
+            container: '{"image":"ghcr.io/ladybirdbrowser/ladybird-ci:2026.12.01","options":"--ulimit core=1"}'
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Download the source
+        uses: actions/download-artifact@v8.0.2
+        with:
+          artifact-ids: ${{ needs.Source.outputs.artifact-id }}
+
+      - name: Unpack the source
+        run: |
+          tar -xf ./*-source.tar.xz --strip-components=1
+          rm ./*-source.tar.xz
+
+      - name: Build
+        uses: $/.github/actions/build
+        with:
+          os: ${{ matrix.os_name }}
+          arch: ${{ matrix.arch }}
+          toolchain: 'Clang'
+          build_preset: 'Distribution'
+          use_caches: false
+          pgo_generate: true
+
+      - name: Check out web-benchmarks
+        uses: actions/checkout@v7.0.1
+        with:
+          repository: LadybirdBrowser/web-benchmarks
+          ref: ${{ env.WEB_BENCHMARKS_REF }}
+          path: web-benchmarks
+
+      - name: Record the profile
+        shell: bash
+        run: |
+          if [[ "${{ matrix.os_name }}" == "macOS" ]]; then
+            executable="${GITHUB_WORKSPACE}/Build/bin/Ladybird.app/Contents/MacOS/ladybird"
+            llvm_profdata="$(xcrun --find llvm-profdata)"
+          else
+            executable="${GITHUB_WORKSPACE}/Build/bin/ladybird"
+            llvm_profdata="llvm-profdata-$(sed -n 's/^ARG LLVM_VERSION=//p' Meta/Docker/ci/Dockerfile)"
+          fi
+
+          python3 -m venv "${RUNNER_TEMP}/web-benchmarks-venv"
+          source "${RUNNER_TEMP}/web-benchmarks-venv/bin/activate"
+          python3 -m pip install -r web-benchmarks/requirements.txt
+
+          python3 Meta/record-pgo-profile.py --executable "${executable}" --web-benchmarks web-benchmarks \
+            --llvm-profdata "${llvm_profdata}" --output pgo/ladybird.profdata --work-dir "${RUNNER_TEMP}/pgo-training"
+
+      - name: Upload the profile
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: pgo-profile-${{ matrix.os_name }}-${{ matrix.arch }}
+          path: pgo/ladybird.profdata
+          if-no-files-found: error
+          retention-days: 7
+
   Build:
     if: github.repository == 'LadybirdBrowser/ladybird'
     name: ${{ matrix.system }}, ${{ matrix.arch }}, Distribution, Clang
-    needs: Source
+    needs: [Source, Profile]
     runs-on: ${{ fromJSON(matrix.runner_labels) }}
     container: ${{ fromJSON(matrix.container) }}
 
@@ -148,6 +235,12 @@ jobs:
         if: ${{ matrix.os_name == 'Linux' && !contains(matrix.container, 'ladybird-ci') }}
         run: ./Meta/Docker/ci/install-build-dependencies.sh
 
+      - name: Download the profile
+        uses: actions/download-artifact@v8.0.2
+        with:
+          name: pgo-profile-${{ matrix.os_name }}-${{ matrix.arch }}
+          path: pgo
+
       - name: Build
         uses: $/.github/actions/build
         with:
@@ -157,6 +250,7 @@ jobs:
           build_preset: 'Distribution'
           version: ${{ inputs.version }}
           use_caches: false
+          pgo_profile: pgo/ladybird.profdata
 
       - name: Package
         if: ${{ matrix.archives }}
