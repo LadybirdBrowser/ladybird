@@ -192,3 +192,21 @@ test("assigning an uninitialized binding with a number throws", () => {
     for (let i = 0; i < 200; ++i)
         expect(() => assignEarly(i)).toThrowWithMessage(ReferenceError, "Binding binding is not initialized");
 });
+
+test("captured var bindings start out with undefined or the value of their parameter", () => {
+    function create(parameter, readParameter = () => parameter) {
+        const before = [first, parameter, second];
+        var first = 1;
+        var parameter;
+        var second = 2;
+        const read = () => [first, parameter, second];
+        parameter = "var";
+        return [before, read(), readParameter()];
+    }
+    jit.prepare(create);
+    for (let i = 0; i < 10; ++i) create(i);
+    const compiled = jit.compile(create);
+    if (!jit.forcesExits) expect(compiled).toBe(jit.enabled);
+    for (const value of [undefined, null, 1, 1.5, "string", { property: 1 }])
+        expect(create(value)).toEqual([[undefined, value, undefined], [1, "var", 2], value]);
+});
