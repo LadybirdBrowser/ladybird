@@ -1045,6 +1045,16 @@ impl DocumentCore {
             .set(self.extra_flags.get() | DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION);
     }
 
+    pub(crate) fn set_needs_registered_properties_cache_update(&self) {
+        self.extra_flags
+            .set(self.extra_flags.get() | DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE);
+    }
+
+    pub(crate) fn set_counter_style_scopes_need_update(&self) {
+        self.extra_flags
+            .set(self.extra_flags.get() | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE);
+    }
+
     /// Whether the document is to publish the areas of the image maps of its images again, which it then no longer is.
     #[inline(always)]
     pub(crate) fn take_image_map_areas_need_publication(&self) -> bool {

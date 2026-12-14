@@ -23,15 +23,8 @@
 #include <LibWeb/CSS/StyleSheetIdentifier.h>
 #include <LibWeb/Forward.h>
 
-namespace Web::CSS::Parser::ValueParserFFI {
-
-struct RegisteredCounterStyles;
-
-}
-
 namespace Web::CSS::StyleEngineFFI {
 
-enum class RecordInEngine : u8;
 struct StyleRuleCache;
 struct StyleScopeFields;
 
@@ -59,12 +52,6 @@ struct StyleEngineRuleTarget {
     CascadeOrigin cascade_origin { CascadeOrigin::Author };
 };
 
-// The precedence of a cascade origin among rules that are not cascaded: user agent, then user, then author.
-u8 cascade_origin_precedence(CascadeOrigin);
-
-// Takes in what the effective rules of `sheet`, a later sheet of the scope whose rule cache `cache` is, define.
-void add_rules_from_sheet_to_rule_cache(StyleEngineFFI::StyleRuleCache&, StyleSheetState&, CascadeOrigin);
-
 // The style sheets and what is collected from them of a document or shadow root, which the node keeps in Rust. This is
 // a handle to that state, made on demand.
 class StyleScope {
@@ -87,13 +74,11 @@ public:
         Yes,
     };
 
-    // What the scope holds that is about the program rather than about any element, which Rust collects and keeps.
+    // What the scope holds that is about the program rather than about any element, which Rust collects and keeps, or
+    // null for nothing.
     [[nodiscard]] StyleEngineFFI::StyleRuleCache const* rule_cache() const;
 
     void invalidate_style_cache() const;
-
-    void publish_animation_keyframes() const;
-    void publish_position_try_rules() const;
 
     void invalidate_user_style_sheet() const;
     [[nodiscard]] StyleSheetState* user_style_sheet() const;
@@ -111,17 +96,6 @@ public:
     bool remove_injected_style_sheets(Utf16View text, CascadeOrigin) const;
     // Changes whenever the injected sheets of the user origin do.
     [[nodiscard]] u64 injected_user_style_sheets_version() const;
-
-    // The rows a shadow root's scope published to the style engine, taken from the scope as the root leaves its
-    // document, to be given up before the next style update.
-    struct DepartedAnimationKeyframes {
-        TreeScopeID tree_scope;
-        // NB: Whether the scope published a `@keyframes` row.
-        bool has_animation_keyframes { false };
-        // NB: Whether the scope published a `@position-try` row too, which is given up along with this one.
-        bool has_position_try_rules { false };
-    };
-    [[nodiscard]] Optional<DepartedAnimationKeyframes> take_published_animation_keyframes() const;
 
     void for_each_stylesheet(CascadeOrigin, Function<void(CSS::StyleSheetState&)> const&) const;
 
@@ -142,27 +116,11 @@ public:
     void for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const;
 
     void invalidate_counter_style_cache() const;
-    [[nodiscard]] bool sheets_define_counter_styles() const;
-    void build_counter_style_cache(Layout::BegunRead const& read) const;
     u64 counter_style_environment_identity(Layout::BegunRead const& read) const;
-    void publish_counter_style_lookup_chain(Layout::BegunRead const& read) const;
     // Whether the marker text of a list item with this `list-style-type` value differs between counter values.
     bool list_style_type_depends_on_counter_value(StyleValueFFI::StyleValueData const* list_style_type) const;
 
-    // https://drafts.csswg.org/css-shadow-1/#tree-scoped-name-global
-    // The scope a global tree-scoped name this scope does not define is looked up in next, if any.
-    [[nodiscard]] Optional<StyleScope> parent_style_scope() const;
-
 private:
-    void build_rule_cache() const;
-    [[nodiscard]] bool has_active_author_sheets() const;
-    void add_rules_to_rule_cache(CascadeOrigin) const;
-
-    using CounterStyleLookupChain = Vector<Parser::ValueParserFFI::RegisteredCounterStyles const*, 4>;
-    [[nodiscard]] CounterStyleLookupChain counter_style_lookup_chain(Layout::BegunRead const& read) const;
-    void publish_counter_styles_if_changed() const;
-    void build_counter_style_cache_if_needed(Layout::BegunRead const& read) const;
-
     void injected_user_style_sheets_did_change() const;
 
     // The STYLE_SCOPE_* flags of the scope, which every scope has.

@@ -627,14 +627,6 @@ static DOM::Document& document_of(DOM::Node const* document)
     return const_cast<DOM::Document&>(as<DOM::Document>(*document));
 }
 
-static StyleScope style_scope_of(DOM::Node const* document_or_shadow_root)
-{
-    auto& node = const_cast<DOM::Node&>(*document_or_shadow_root);
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(node))
-        return shadow_root->style_scope();
-    return node.document().style_scope();
-}
-
 static StyleSheetState& state_of(void const* companion)
 {
     return const_cast<StyleSheetState&>(*static_cast<StyleSheetState const*>(companion));
@@ -673,11 +665,13 @@ bool StyleEngineFFI::web_css_streams_rule_writes(DOM::Node const* document_node)
     return document.navigable() && !document.has_completed_style_update();
 }
 
-void StyleEngineFFI::web_css_sheet_lend_share_base_url(void const* companion, DOM::Node const* document_node, void* context, void (*call)(void*, ReadonlySpan<u8>))
+void StyleEngineFFI::web_css_sheet_lend_base_url(void const* companion, DOM::Node const* document_node, void* context, void (*call)(void*, ReadonlySpan<u8>))
 {
-    auto& document = document_of(document_node);
-    auto base_url = state_of(companion).style_resource_base_url().value_or(document.base_url()).serialize();
-    call(context, base_url.bytes());
+    auto base_url = state_of(companion).style_resource_base_url();
+    if (document_node)
+        base_url = base_url.value_or(document_of(document_node).base_url());
+    auto serialized_base_url = base_url.has_value() ? base_url->serialize() : String {};
+    call(context, serialized_base_url.bytes());
 }
 
 void StyleEngineFFI::web_css_sheet_fonts(void const* companion, DOM::Node const* document, FfiSheetFontsChange change)
@@ -715,11 +709,6 @@ void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion
     state_of(companion).recalculate_rule_caches();
 }
 
-void StyleEngineFFI::web_css_sheet_build_rule_caches_of_owners(void const* companion)
-{
-    state_of(companion).for_each_owning_style_scope([](StyleScope const& style_scope) { style_scope.build_rule_cache_if_needed(); });
-}
-
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
 {
     state_of(companion).ref();
@@ -733,19 +722,6 @@ void StyleEngineFFI::web_css_sheet_state_unref(void const* companion)
 void StyleEngineFFI::web_css_sheet_state_visit_edges(void const* companion, void* visitor)
 {
     state_of(companion).visit_edges(*static_cast<GC::Cell::Visitor*>(visitor));
-}
-
-void StyleEngineFFI::web_css_scope_sheet_changed(DOM::Node const* scope, bool has_counter_style_rules)
-{
-    auto style_scope = style_scope_of(scope);
-    style_scope.invalidate_style_cache();
-    if (has_counter_style_rules || style_scope.sheets_define_counter_styles())
-        style_scope.invalidate_counter_style_cache();
-}
-
-void StyleEngineFFI::web_css_scope_invalidate_counter_style_cache(DOM::Node const* scope)
-{
-    style_scope_of(scope).invalidate_counter_style_cache();
 }
 
 void flush_deferred_style_change_events_for_rule(CSSRule& rule)
