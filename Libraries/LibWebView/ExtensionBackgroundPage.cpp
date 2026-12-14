@@ -205,15 +205,19 @@ bool ExtensionBackgroundPage::is_in(CanonicalTraversable const& traversable) con
 
 void ExtensionBackgroundPage::request_waits_for_start()
 {
-    if (m_start_responsiveness_watch || !m_view || m_start_has_ended || !m_view->has_traversable())
+    if (m_start_responsiveness_watch || !m_view || m_start_has_ended)
         return;
-    auto host = m_view->traversable().active_document().host();
-    if (!host || !host->is_open())
-        return;
-    m_start_responsiveness_watch = ResponsivenessWatch::create(*host, [this] {
+    // NB: Placement moves the page to the extension's process as it loads, and a page that closes leaves the document
+    //     to another, so the watch follows the process that runs the document.
+    m_start_responsiveness_watch = ResponsivenessWatch::create_following([this]() -> RefPtr<WebContentPage> {
+        if (!m_view || !m_view->has_traversable())
+            return {};
+        auto host = m_view->traversable().active_document().host();
+        if (!host || !host->is_open())
+            return {};
+        return host; }, [this] {
         warnln("The background page of the extension {} does not respond, so the requests that wait for it go on", m_extension.id());
-        stop_holding_requests();
-    });
+        stop_holding_requests(); });
 }
 
 void ExtensionBackgroundPage::stop_holding_requests()

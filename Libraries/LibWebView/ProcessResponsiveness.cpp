@@ -41,11 +41,18 @@ static RefPtr<Core::Timer>& timer()
 
 NonnullRefPtr<ResponsivenessWatch> ResponsivenessWatch::create(WebContentPage& page, Function<void()> on_unresponsive)
 {
-    return adopt_ref(*new ResponsivenessWatch(page, move(on_unresponsive)));
+    return adopt_ref(*new ResponsivenessWatch(page, {}, move(on_unresponsive)));
 }
 
-ResponsivenessWatch::ResponsivenessWatch(WebContentPage& page, Function<void()> on_unresponsive)
-    : m_page(page)
+NonnullRefPtr<ResponsivenessWatch> ResponsivenessWatch::create_following(Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive)
+{
+    auto page = page_to_watch();
+    return adopt_ref(*new ResponsivenessWatch(move(page), move(page_to_watch), move(on_unresponsive)));
+}
+
+ResponsivenessWatch::ResponsivenessWatch(RefPtr<WebContentPage> page, Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive)
+    : m_page(move(page))
+    , m_page_to_watch(move(page_to_watch))
     , m_on_unresponsive(move(on_unresponsive))
 {
     watches().append(this);
@@ -62,6 +69,11 @@ ResponsivenessWatch::~ResponsivenessWatch()
 
 void ResponsivenessWatch::check()
 {
+    // NB: A watch that follows a page that moved to another process did not miss a check of the process it watches now.
+    for (auto* watch : watches()) {
+        if (watch->m_page_to_watch)
+            watch->m_page = watch->m_page_to_watch();
+    }
     Vector<WebContentClient*> unresponsive_processes;
     for (auto const& check : exchange(unanswered_checks(), {})) {
         if (check.page->is_open())
@@ -69,7 +81,7 @@ void ResponsivenessWatch::check()
     }
     Vector<WeakPtr<ResponsivenessWatch>> fired;
     for (auto* watch : watches()) {
-        if (watch->m_page->is_open() && unresponsive_processes.contains_slow(&watch->m_page->client()))
+        if (watch->m_page && watch->m_page->is_open() && unresponsive_processes.contains_slow(&watch->m_page->client()))
             fired.append(watch->make_weak_ptr());
     }
     for (auto& watch : fired) {
@@ -88,6 +100,8 @@ void ResponsivenessWatch::check()
     // NB: One check for each process tells for all its pages.
     Vector<WebContentClient*> checked_processes;
     for (auto* watch : watches()) {
+        if (!watch->m_page)
+            continue;
         auto& page = *watch->m_page;
         if (!page.is_open() || !watch->m_on_unresponsive || checked_processes.contains_slow(&page.client()))
             continue;
