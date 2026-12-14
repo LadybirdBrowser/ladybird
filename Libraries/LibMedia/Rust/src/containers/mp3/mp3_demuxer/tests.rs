@@ -281,6 +281,28 @@ fn demuxer_seeks_to_the_frame_holding_a_timestamp() {
 }
 
 #[test]
+fn demuxer_gives_every_frame_the_timestamp_of_the_samples_before_it() {
+    // 128 kbps 44.1 kHz stereo Layer III frames without padding, which each occupy 417 bytes. A frame
+    // lasts a fraction of a nanosecond longer than a whole number of nanoseconds.
+    let mut bytes = Vec::new();
+    for _ in 0..100 {
+        bytes.push(0xFF);
+        bytes.push(0xFB);
+        bytes.push(0x90);
+        bytes.push(0x00);
+        bytes.resize(bytes.len() + 413, 0);
+    }
+
+    let demuxer = create_demuxer_for(&bytes);
+    let (_, mut reader) = audio_track(&*demuxer);
+    let timestamps = timestamps_of_every_frame(&mut *reader);
+    assert_eq!(timestamps.len(), 100);
+    for (index, timestamp) in timestamps.iter().enumerate() {
+        assert_eq!(*timestamp, Duration::from_time_units(index as i64 * 1152, 1, 44100));
+    }
+}
+
+#[test]
 fn demuxer_reads_a_stream_that_describes_itself_with_nothing_but_frames() {
     let demuxer = create_demuxer("bbb_without_stream_info.mp3");
     let (_, mut reader) = audio_track(&*demuxer);

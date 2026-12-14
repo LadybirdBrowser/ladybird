@@ -116,14 +116,14 @@ enum TimestampLookup {
     Gap(Gap),
 }
 
-fn frame_duration_in_ticks(duration: &SampleDuration) -> u64 {
+pub fn frame_duration_in_ticks(duration: &SampleDuration) -> u64 {
     u64::from(duration.sample_count)
         .wrapping_mul(FRAME_DURATION_TIMEBASE)
         .checked_div(u64::from(duration.sample_rate))
         .unwrap()
 }
 
-fn duration_from_ticks(ticks: u64) -> Duration {
+pub fn duration_from_ticks(ticks: u64) -> Duration {
     Duration::from_time_units(ticks as i64, 1, FRAME_DURATION_TIMEBASE as u32)
 }
 
