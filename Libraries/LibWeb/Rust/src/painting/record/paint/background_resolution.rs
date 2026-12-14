@@ -510,8 +510,6 @@ fn computed_mask_layers(style: ComputedValuesView<'_>, facts_owner: NodeSlotId) 
             attachment: css_enums::background_attachment::SCROLL,
             blend_mode: mix_blend_mode::NORMAL,
             clip,
-            // FIXME: A mask layer with mask-clip: no-clip shouldn't be clipped at all, but it's still clipped to the
-            //        border box's rectangle.
             clip_follows_corners: clip_keyword != css_enums::keyword::NO_CLIP,
             origin,
             position_x: edge_offset(edge_x.data()),
