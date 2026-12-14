@@ -2014,15 +2014,6 @@ handler JumpLoop(
     jump(target);
 }
 
-handler JumpIfLoop(
-    condition: in Operand,
-    true_target: BytecodeOffset,
-    false_target: BytecodeOffset
-) @terminator {
-    count_loop_iteration();
-    jump_if(condition, true_target, false_target);
-}
-
 handler JumpTrueLoop(
     condition: in Operand,
     target: BytecodeOffset
@@ -2536,12 +2527,6 @@ handler TypeofGlobal(
     identifier: IdentifierTableIndex,
     cache: GlobalVariableCacheIndex
 ) @cold = call_slow_path(typeof_global);
-
-handler VerifyEnvironmentCoordinate(
-    identifier: IdentifierTableIndex,
-    coordinate: EnvironmentCoordinate,
-    mode: EnvironmentMode
-) @cold = call_slow_path(verify_environment_coordinate);
 
 handler HasPrivateId(
     dst: out Operand,
@@ -4775,18 +4760,6 @@ handler CreateDataPropertyOrThrow(
     property: Operand,
     value: Operand
 ) @cold = call_slow_path(create_data_property_or_throw);
-
-handler CreateImmutableBinding(
-    environment: Operand,
-    identifier: IdentifierTableIndex,
-    strict_binding: bool
-) @cold = call_slow_path(create_immutable_binding);
-
-handler CreateMutableBinding(
-    environment: Operand,
-    identifier: IdentifierTableIndex,
-    can_be_deleted: bool
-) @cold = call_slow_path(create_mutable_binding);
 
 handler CreateRestParams(
     dst: out Operand,

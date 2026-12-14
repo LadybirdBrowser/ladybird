@@ -938,24 +938,6 @@ impl RuntimeFunctions for Runtime {
 
     // Bindings and environments: bindings.rs.
 
-    fn create_mutable_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::CreateMutableBinding,
-        values: &mut op::CreateMutableBindingValues,
-    ) -> SlowPathControl {
-        bindings::create_mutable_binding(vm, pc, instruction, values)
-    }
-
-    fn create_immutable_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::CreateImmutableBinding,
-        values: &mut op::CreateImmutableBindingValues,
-    ) -> SlowPathControl {
-        bindings::create_immutable_binding(vm, pc, instruction, values)
-    }
-
     fn create_lexical_environment(
         vm: &Vm,
         pc: u32,
@@ -1259,15 +1241,6 @@ impl RuntimeFunctions for Runtime {
         values: &mut op::TypeofBindingValues,
     ) -> SlowPathControl {
         bindings::typeof_binding(vm, pc, instruction, values)
-    }
-
-    fn verify_environment_coordinate(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::VerifyEnvironmentCoordinate,
-        values: &mut op::VerifyEnvironmentCoordinateValues,
-    ) -> SlowPathControl {
-        bindings::verify_environment_coordinate(vm, pc, instruction, values)
     }
 
     // Calls, functions and classes: calls.rs.

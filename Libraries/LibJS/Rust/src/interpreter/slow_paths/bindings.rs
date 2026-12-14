@@ -28,7 +28,7 @@ use crate::runtime::abstract_operations::{
     call, function_with_frame_as_this_environment, get_this_environment, new_object_environment,
     new_private_environment, perform_import_call,
 };
-use crate::runtime::completion::{Must, ThrowCompletionOr};
+use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::environment::{Environment, InitializeBindingHint};
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
@@ -45,7 +45,7 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::reference::{BaseType, Reference};
 use crate::runtime::shape::ShapeKey;
 use crate::runtime::source_text_module::SourceTextModule;
-use crate::utf16::{Utf16View, utf16_formatted};
+use crate::utf16::utf16_formatted;
 
 /// The environment `coordinate` refers to from `environment`, if the interpreter may keep finding the binding there:
 /// every environment on the way must be declarative and not open to eval adding bindings.
@@ -1311,66 +1311,6 @@ pub fn dynamic_typeof_binding(
     SlowPathControl::continue_at(pc + op::DynamicTypeofBinding::LENGTH)
 }
 
-#[cold]
-fn report_wrong_environment_coordinate(
-    name: &Utf16FlyString,
-    coordinate: EnvironmentCoordinate,
-    hop: u32,
-    reason: &str,
-) -> ! {
-    panic!(
-        "Environment coordinate for '{}' ({} hops, index {}) is wrong at hop {hop}: {reason}",
-        Utf16View::of_fly_string(name).to_utf8(),
-        coordinate.hops,
-        coordinate.index
-    )
-}
-
-pub fn verify_environment_coordinate(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::VerifyEnvironmentCoordinate,
-    _values: &mut op::VerifyEnvironmentCoordinateValues,
-) -> SlowPathControl {
-    let coordinate = instruction.coordinate.get();
-    assert!(coordinate.is_valid());
-
-    let name = get_identifier(vm, &instruction.identifier);
-    let context = vm.running_execution_context_ref();
-    let mut environment = match environment_mode_of(instruction.mode) {
-        EnvironmentMode::Lexical => context.lexical_environment.get(),
-        EnvironmentMode::Var => context.variable_environment(),
-    };
-
-    let mut hop = 0;
-    loop {
-        let Some(current_environment) = environment else {
-            report_wrong_environment_coordinate(&name, coordinate, hop, "the environment chain ends");
-        };
-        let Some(declarative_environment) = current_environment.as_declarative_environment() else {
-            report_wrong_environment_coordinate(&name, coordinate, hop, "the environment is not declarative");
-        };
-        if hop == coordinate.hops {
-            if declarative_environment.binding_index(&name) != Some(coordinate.index as usize) {
-                report_wrong_environment_coordinate(
-                    &name,
-                    coordinate,
-                    hop,
-                    "the environment has no binding at the index",
-                );
-            }
-            break;
-        }
-        if current_environment.has_binding(vm, &name, None).must() {
-            report_wrong_environment_coordinate(&name, coordinate, hop, "a closer environment binds the name");
-        }
-        environment = current_environment.outer_environment();
-        hop += 1;
-    }
-
-    SlowPathControl::continue_at(pc + op::VerifyEnvironmentCoordinate::LENGTH)
-}
-
 pub fn create_variable_slow_path(
     vm: &Vm,
     pc: u32,
@@ -1405,44 +1345,6 @@ pub fn enter_object_environment(
     values.dst = Value::from_environment(new_environment);
     context.lexical_environment.set(Some(new_environment.upcast()));
     SlowPathControl::continue_at(pc + op::EnterObjectEnvironment::LENGTH)
-}
-
-pub fn create_immutable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CreateImmutableBinding,
-    values: &mut op::CreateImmutableBindingValues,
-) -> SlowPathControl {
-    let environment = values.environment.as_environment();
-    asm_try!(
-        vm,
-        pc,
-        environment.create_immutable_binding(
-            vm,
-            &get_identifier(vm, &instruction.identifier),
-            instruction.strict_binding
-        )
-    );
-    SlowPathControl::continue_at(pc + op::CreateImmutableBinding::LENGTH)
-}
-
-pub fn create_mutable_binding(
-    vm: &Vm,
-    pc: u32,
-    instruction: &op::CreateMutableBinding,
-    values: &mut op::CreateMutableBindingValues,
-) -> SlowPathControl {
-    let environment = values.environment.as_environment();
-    asm_try!(
-        vm,
-        pc,
-        environment.create_mutable_binding(
-            vm,
-            &get_identifier(vm, &instruction.identifier),
-            instruction.can_be_deleted
-        )
-    );
-    SlowPathControl::continue_at(pc + op::CreateMutableBinding::LENGTH)
 }
 
 pub fn create_lexical_environment_slow_path(

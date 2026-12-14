@@ -1605,11 +1605,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 condition,
                 true_target,
                 false_target,
-            }
-            | Instruction::JumpIfLoop {
-                condition,
-                true_target,
-                false_target,
             } => {
                 let if_true = self.block_for_label(true_target)?;
                 let if_false = self.block_for_label(false_target)?;
