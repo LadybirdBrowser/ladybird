@@ -134,6 +134,33 @@ fn eviction_frees_nothing_that_is_not_known_to_be_behind_the_playback_position()
 }
 
 #[test]
+fn an_evictable_count_above_the_buffered_count_estimates_only_the_append() {
+    let (playback_manager, source_buffer) = create_source_buffer();
+    source_buffer.append_completed(
+        1,
+        PublishedState {
+            buffered_bytes: 50,
+            evictable_bytes: 100,
+            evictable_bytes_position: Duration::from_seconds(5),
+            ..PublishedState::default()
+        },
+    );
+    playback_manager.duration_changed(Duration::from_seconds(60));
+    playback_manager.seek(Duration::from_seconds(10), libmedia_rust::seek_mode::SeekMode::Accurate);
+    let seek = take_posted::<media_server::messages::Seek>()[0].seek_request_id;
+    playback_manager.state_changed(
+        seek,
+        libmedia_rust::playback_states::playback_state::PlaybackState::Seeking,
+        false,
+        libmedia_rust::playback_states::available_data::AvailableData::None,
+        false,
+        Duration::from_seconds(10),
+    );
+    assert_eq!(source_buffer.evictable_bytes_lower_bound(), 100);
+    assert_eq!(source_buffer.buffered_bytes_upper_bound_after_append(10), 10);
+}
+
+#[test]
 fn a_synchronous_eviction_publishes_what_the_server_answers() {
     let (_playback_manager, source_buffer) = create_source_buffer();
     let server = answer_next_request::<media_server::messages::RunSourceBufferCodedFrameEvictionSynchronously>(

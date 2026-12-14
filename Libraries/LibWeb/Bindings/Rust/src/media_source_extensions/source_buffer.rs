@@ -302,11 +302,7 @@ impl SourceBufferEngine {
             if state.capacity_bytes == 0 {
                 return false;
             }
-            state
-                .buffered_bytes
-                .wrapping_sub(remote_source_buffer.evictable_bytes_lower_bound())
-                .wrapping_add(new_data_size as u64)
-                > state.capacity_bytes
+            remote_source_buffer.buffered_bytes_upper_bound_after_append(new_data_size) > state.capacity_bytes
         };
         if must_wait_for_eviction() {
             ak::dbgln!(
