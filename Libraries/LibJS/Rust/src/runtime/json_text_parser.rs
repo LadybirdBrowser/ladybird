@@ -527,14 +527,12 @@ impl Hasher for KeysHasher {
     }
 }
 
-/// Where a property of a predicted object is in the text.
+/// The text leading up to a value in a predicted object. The first prefix starts
+/// at the key's opening quote. Later prefixes include the preceding comma.
 #[derive(Clone, Copy, Default)]
-struct PredictedProperty {
-    /// Where the key starts, after its quotation mark.
-    key_start: u32,
-    key_length: u16,
-    /// How many code units there are from the quotation mark before the key to the value.
-    prefix_length: u16,
+struct PropertyPrefix {
+    start: u32,
+    end: u32,
 }
 
 /// The shape of the object that was parsed last at a nesting depth, with where its properties are in the text. The
@@ -545,7 +543,7 @@ struct PredictedProperty {
 struct PredictedObjectShape {
     shape: Gc<Shape>,
     property_count: u8,
-    properties: [PredictedProperty; Self::MAX_PROPERTIES],
+    prefixes: [PropertyPrefix; Self::MAX_PROPERTIES],
 }
 
 impl PredictedObjectShape {
@@ -695,78 +693,63 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         first_key: usize,
         first_value: usize,
     ) -> ThrowCompletionOr<Value> {
-        let mut partial_match = None;
-
         // OPTIMIZATION: While the text has what the predicted object has before each of its values, only the values
         //               are parsed.
-        if let Some(predicted) = &self.predicted_objects[depth_slot] {
+        let (mut prefixes, mut prefix_count) = if let Some(predicted) = &self.predicted_objects[depth_slot] {
             let shape = predicted.shape;
             let property_count = usize::from(predicted.property_count);
-            let properties = predicted.properties;
+            let prefixes = predicted.prefixes;
             let mut matched_count = 0usize;
-            let mut bailed_at_separator = false;
 
-            for (index, property) in properties[..property_count].iter().enumerate() {
-                let prefix_start = property.key_start as usize - 1;
-                let prefix_len = usize::from(property.prefix_length);
-                let Some(candidate) = self.units.get(self.position..self.position + prefix_len) else {
+            for (index, property) in prefixes[..property_count].iter().enumerate() {
+                let prefix = &self.units[property.start as usize..property.end as usize];
+                let Some(candidate) = self.units[self.position..].get(..prefix.len()) else {
                     break;
                 };
-                if !slices_equal_fast(candidate, &self.units[prefix_start..prefix_start + prefix_len]) {
+                if !slices_equal_fast(candidate, prefix) {
                     break;
                 }
-                self.position += prefix_len;
+                self.position += prefix.len();
                 self.skip_whitespace();
                 let value = self.parse_value()?;
                 self.values.borrow_mut().push(value);
                 matched_count = index + 1;
+            }
 
+            // The prefix of each property after the first includes its comma. Only the closing
+            // brace needs a separate check when the whole prediction matched.
+            if matched_count == property_count {
                 self.skip_whitespace();
-                let next = self.peek();
-
-                if index + 1 < property_count {
-                    if next == Some(0x2C) {
-                        self.position += 1;
-                        self.skip_whitespace();
-                    } else {
-                        bailed_at_separator = true;
-                        break;
-                    }
-                } else if next == Some(0x7D) {
+                if self.peek() == Some(0x7D) {
                     self.position += 1;
                     let object = Object::create_with_premade_shape(self.vm, shape);
                     let mut values = self.values.borrow_mut();
                     object.initialize_direct_values(&values[first_value..]);
                     values.truncate(first_value);
                     return Ok(Value::from_object(object));
-                } else {
-                    bailed_at_separator = true;
-                    break;
                 }
             }
 
-            if matched_count > 0 {
-                partial_match = Some((properties, matched_count, bailed_at_separator));
+            // The shape already has the keys we matched, in insertion order. A prediction
+            // only covers objects with distinct string keys.
+            for index in 0..matched_count {
+                let (key, _) = shape.property_at_enum_index(index as u32);
+                self.tables
+                    .property_keys
+                    .push(NonSymbolPropertyKey::new(key).expect("a JSON key is never a symbol"));
             }
-        }
+            (prefixes, matched_count)
+        } else {
+            ([PropertyPrefix::default(); PredictedObjectShape::MAX_PROPERTIES], 0)
+        };
 
-        // NB: From here on the object is parsed one key at a time, after the properties that matched the prediction,
-        //     and is what the next object at this depth is predicted from.
-        let mut recorded_properties = [PredictedProperty::default(); PredictedObjectShape::MAX_PROPERTIES];
-        let mut recorded_count = 0usize;
+        // Parse the remaining keys one at a time. Keep the prefixes that matched at the
+        // start of this object's prediction for the next object at this depth.
         let mut can_predict = true;
-
-        if let Some((properties, matched_count, bailed_at_separator)) = partial_match {
-            recorded_properties[..matched_count].copy_from_slice(&properties[..matched_count]);
-            recorded_count = matched_count;
-            for property in &properties[..matched_count] {
-                let start = property.key_start as usize;
-                let end = start + usize::from(property.key_length);
-                let key = self.tables.keys.key(&self.units[start..end]);
-                self.tables.property_keys.push(key);
-            }
-            // NB: The prediction can end after a value, when the object has more or fewer properties than predicted.
-            if bailed_at_separator {
+        loop {
+            let prefix_start = self.position;
+            if self.tables.property_keys.len() != first_key {
+                self.skip_whitespace();
                 match self.peek() {
                     Some(0x2C) => {
                         self.position += 1;
@@ -774,26 +757,14 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
                     }
                     Some(0x7D) => {
                         self.position += 1;
-                        let (object, shape) = self.create_object(first_key, first_value);
-                        self.tables.property_keys.truncate(first_key);
-                        self.values.borrow_mut().truncate(first_value);
-                        self.predicted_objects[depth_slot] = shape.map(|shape| PredictedObjectShape {
-                            shape,
-                            property_count: recorded_count as u8,
-                            properties: recorded_properties,
-                        });
-                        return Ok(Value::from_object(object));
+                        break;
                     }
                     _ => return json_malformed(self.vm),
                 }
             }
-        }
-
-        loop {
             if self.peek() != Some(0x22) {
                 return json_malformed(self.vm);
             }
-            let opening_quote = self.position;
             let token = self.scan_string()?;
             let key = if token.has_escapes {
                 can_predict = false;
@@ -804,20 +775,14 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             self.skip_whitespace();
             self.consume(b':')?;
             self.skip_whitespace();
-            let after_colon_ws = self.position;
 
             if can_predict {
-                if recorded_count < PredictedObjectShape::MAX_PROPERTIES
-                    && let Ok(key_start) = u32::try_from(token.start)
-                    && let Ok(key_length) = u16::try_from(token.end - token.start)
-                    && let Ok(prefix_length) = u16::try_from(after_colon_ws - opening_quote)
+                if prefix_count < PredictedObjectShape::MAX_PROPERTIES
+                    && let Ok(start) = u32::try_from(prefix_start)
+                    && let Ok(end) = u32::try_from(self.position)
                 {
-                    recorded_properties[recorded_count] = PredictedProperty {
-                        key_start,
-                        key_length,
-                        prefix_length,
-                    };
-                    recorded_count += 1;
+                    prefixes[prefix_count] = PropertyPrefix { start, end };
+                    prefix_count += 1;
                 } else {
                     can_predict = false;
                 }
@@ -826,18 +791,6 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
             let value = self.parse_value()?;
             self.tables.property_keys.push(key);
             self.values.borrow_mut().push(value);
-            self.skip_whitespace();
-            match self.peek() {
-                Some(0x2C) => {
-                    self.position += 1;
-                    self.skip_whitespace();
-                }
-                Some(0x7D) => {
-                    self.position += 1;
-                    break;
-                }
-                _ => return json_malformed(self.vm),
-            }
         }
 
         let (object, shape) = self.create_object(first_key, first_value);
@@ -846,8 +799,8 @@ impl<'a, 'vm, C: CodeUnit> Parser<'a, 'vm, C> {
         self.predicted_objects[depth_slot] = if can_predict {
             shape.map(|shape| PredictedObjectShape {
                 shape,
-                property_count: recorded_count as u8,
-                properties: recorded_properties,
+                property_count: prefix_count as u8,
+                prefixes,
             })
         } else {
             None

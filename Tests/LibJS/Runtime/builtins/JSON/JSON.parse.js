@@ -251,6 +251,19 @@ test("objects with the same keys", () => {
     expect(JSON.parse('{"é":1,"b":2,"b":3}')).toEqual({ é: 1, b: 3 });
 });
 
+test("separators between repeated object keys", () => {
+    const text = '[{"a":1 ,\n "b":2},{"a":3 ,\n "b":4},{"a":5,"b":6},{"a":7},{"a":8,"c":9}]';
+    expect(JSON.parse(text)).toEqual([{ a: 1, b: 2 }, { a: 3, b: 4 }, { a: 5, b: 6 }, { a: 7 }, { a: 8, c: 9 }]);
+
+    // A different key after a matching prefix can duplicate one we already read.
+    expect(JSON.parse('[{"a":1,"b":2,"c":3},{"a":4,"b":5,"\\u0061":6}]')[1]).toEqual({ a: 6, b: 5 });
+
+    for (const separator of ["", " ", ",,", ",\f", ";"]) {
+        expect(() => JSON.parse(`[{"a":1,"b":2},{"a":3${separator}"b":4}]`)).toThrow(SyntaxError);
+    }
+    expect(() => JSON.parse('[{"a":1,"b":2},{"a":3,}]')).toThrow(SyntaxError);
+});
+
 test("repeated keys keep the place of their first value", () => {
     const parsed = JSON.parse('[{"a":1,"b":2,"a":3},{"a":1,"b":2,"a":3}]');
     expect(Object.keys(parsed[1])).toEqual(["a", "b"]);
