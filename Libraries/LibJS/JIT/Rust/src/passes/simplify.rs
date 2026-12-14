@@ -216,13 +216,21 @@ pub(crate) fn may_stand_for_result(graph: &Graph, value: NodeId) -> bool {
 /// elimination could rely on what they established.
 fn dissolvable_checks<'w>(graph: &Graph, work: &'w Zone) -> ZoneBitSet<'w> {
     let mut checks = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut blocked = ZoneBitSet::new_in(graph.nodes.len(), work);
     for block in &graph.blocks {
-        for node in block.nodes() {
-            let data = graph.node(node);
+        for &node in &block.body {
             if checked_double(graph, node).is_some() {
                 checks.insert(node.index());
             }
+        }
+    }
+    // Only look at the uses if there's a check we could dissolve.
+    if checks.is_empty() {
+        return checks;
+    }
+
+    for block in &graph.blocks {
+        for node in block.nodes() {
+            let data = graph.node(node);
             let takes_double = match data.op {
                 Op::Int32Compare { comparison } => !matches!(
                     comparison,
@@ -233,12 +241,12 @@ fn dissolvable_checks<'w>(graph: &Graph, work: &'w Zone) -> ZoneBitSet<'w> {
             };
             if !takes_double {
                 for input in &data.inputs {
-                    blocked.insert(input.index());
+                    checks.remove(input.index());
                 }
             }
         }
     }
-    checks.subtract(&blocked);
+
     checks
 }
 
