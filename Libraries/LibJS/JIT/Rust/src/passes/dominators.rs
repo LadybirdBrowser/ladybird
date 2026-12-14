@@ -30,7 +30,8 @@ pub struct Dominators<'w> {
     tree_intervals: ZoneVec<'w, (u32, u32)>,
     /// The children of each block in the dominator tree, in linear order.
     children: Lists<'w, BlockId>,
-    /// The reachable blocks in reverse postorder, then just those with several predecessors.
+    /// The targets of edges that go backwards in block order. For the iterative algorithm,
+    /// the reachable blocks in reverse postorder, then just those with several predecessors.
     order: ZoneVec<'w, BlockId>,
     /// The rank of each block in reverse postorder, or zero until we first visit it.
     ranks: ZoneVec<'w, u32>,
@@ -83,37 +84,60 @@ impl<'w> Dominators<'w> {
         self.reachable.resize(count, false);
         self.idom.clear();
         self.idom.resize(count, None);
-        if graph
-            .blocks
-            .iter()
-            .enumerate()
-            .all(|(index, block)| block.predecessors.iter().all(|predecessor| predecessor.index() < index))
-        {
-            self.compute_forward(graph);
-        } else {
+        if !self.try_compute_forward(graph) {
+            self.reachable.fill(false);
+            self.idom.fill(None);
             self.compute_iterative(graph);
         }
         self.compute_children();
     }
 
-    /// With only forward edges the blocks are already in topological order. Each reachable predecessor's
-    /// dominators are final when we reach its successors, even with multiple entries.
-    fn compute_forward(&mut self, graph: &Graph) {
+    /// Compute the dominators using only forward edges. The blocks are then in topological order,
+    /// so each predecessor has its final dominators by the time we visit its successors.
+    fn try_compute_forward(&mut self, graph: &Graph) -> bool {
+        self.order.clear();
         for entry in graph.entries() {
             self.reachable[entry.index()] = true;
         }
+        let rank = |block: BlockId| block.0 + 1;
         for (index, block) in graph.blocks.iter().enumerate() {
-            let mut predecessors = block.predecessors.iter().filter(|block| self.reachable[block.index()]);
-            let Some(first) = predecessors.next() else {
-                continue;
-            };
-            let mut common = Some(*first);
-            for predecessor in predecessors {
-                common = intersect(&self.idom, |block| block.0 + 1, common, Some(*predecessor));
+            let mut has_backwards_edge = false;
+            let mut predecessors = block.predecessors.iter().copied().filter(|predecessor| {
+                if predecessor.index() >= index {
+                    has_backwards_edge = true;
+                    return false;
+                }
+                self.reachable[predecessor.index()]
+            });
+            if let Some(first) = predecessors.next() {
+                let mut common = Some(first);
+                for predecessor in predecessors {
+                    common = intersect(&self.idom, rank, common, Some(predecessor));
+                }
+                self.reachable[index] = true;
+                self.idom[index] = common;
             }
-            self.reachable[index] = true;
-            self.idom[index] = common;
+            if has_backwards_edge {
+                self.order.push(BlockId::from_index(index));
+            }
         }
+
+        // A loop's back edge doesn't change the dominators of its header. More generally, we
+        // have the final tree if every edge we skipped leaves its target reachable as before
+        // and passes through its target's immediate dominator.
+        for &target in &self.order {
+            let index = target.index();
+            for &source in &graph.blocks[index].predecessors {
+                if source.index() < index || !self.reachable[source.index()] {
+                    continue;
+                }
+                let parent = self.idom[index];
+                if !self.reachable[index] || intersect(&self.idom, rank, parent, Some(source)) != parent {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// Cooper, Harvey and Kennedy's iterative algorithm visits blocks in reverse postorder.
@@ -333,6 +357,31 @@ fn intersect(
 mod tests {
     use super::*;
     use crate::ir::{Block, BranchCondition, Op};
+
+    #[test]
+    fn loop_with_an_entry_inside_or_outside_it() {
+        let work = crate::test_work();
+        let mut dominators = Dominators::new_in(&work);
+        // The normal entry jumps to 2, which enters the loop 3 -> 4 -> 3.
+        // If the second entry jumps to 4, the edge from 4 to 3 means that 2 no longer dominates 3.
+        for (target, parent) in [(2, Some(BlockId(2))), (4, None)] {
+            let mut graph = Graph::default();
+            for _ in 0..5 {
+                graph.add_block(Block::default());
+            }
+            graph.osr_entries.push((0, BlockId(1)));
+            for (index, target) in [2, target, 3, 4, 3].into_iter().enumerate() {
+                let target = BlockId(target);
+                let jump = graph.add(Op::Jump { target }, &[], None, 0);
+                graph.blocks[index].control = Some(jump);
+                graph.blocks[target.index()]
+                    .predecessors
+                    .push(BlockId::from_index(index));
+            }
+            dominators.compute(&graph);
+            assert_eq!(dominators.idom(BlockId(3)), parent);
+        }
+    }
 
     #[test]
     fn graphs_with_multiple_entries_match_dominator_sets() {
