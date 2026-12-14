@@ -49,6 +49,8 @@ There are some optional features that can be enabled during compilation that are
 - `LAGOM_USE_LINKER`: sets the linker to use, such as `lld` or `mold`, instead of the compiler's default. On Linux and the BSDs, LLD or mold is picked automatically when one of them is installed.
 - `LAGOM_LINK_POOL_SIZE`: sets the maximum number of link jobs that run at once.
 - `LADYBIRD_ENABLE_LTO`: enables link-time optimization. Disabled by default and enabled by the `Distribution` preset. With Clang and LLD, except on Windows, it also covers the static libraries that vcpkg builds when LLD is at least as new as Clang, and the Rust code of a native build when LLD is at least as new as the LLVM of rustc. Static builds with GCC need a lot of memory with it.
+- `LADYBIRD_PGO_GENERATE`: instruments the C++ and Rust code to record a profile for profile-guided optimization. Needs Clang and a static build. See [Profile-guided optimization](#profile-guided-optimization) below.
+- `LADYBIRD_PGO_PROFILE`: sets a merged profile to optimize the C++ and Rust code with. Needs Clang. See [Profile-guided optimization](#profile-guided-optimization) below.
 - `LADYBIRD_ENABLE_CPPTRACE`: uses cpptrace for stack traces when it is available, and `backtrace.h` otherwise. Enabled by default.
 - `LADYBIRD_GENERATE_SYMBOL_FILES`: builds with debug information and writes the symbols of the installed executables to separate files. Enabled by the `Distribution` preset.
 - `LADYBIRD_GENERATE_DSYM`: generates dSYM bundles for executables and libraries on macOS.
@@ -117,6 +119,29 @@ export CCACHE_COMPILERCHECK="%compiler% -v"
 By default, ccache will include the plugins themselves in file hashes. So if a plugin changes, the hash of every file
 will change, and you will be stuck with an uncached build. This setting will prevent ccache from using plugins in the
 file hashes.
+
+## Profile-guided optimization
+
+A build optimized with a profile places and inlines code by how often a workload runs it. Recording a profile takes
+three steps:
+
+1. Build with `LADYBIRD_PGO_GENERATE` enabled and `BUILD_SHARED_LIBS` disabled, for example with the `Distribution`
+   preset and `-DLADYBIRD_PGO_GENERATE=ON`. Link-time optimization can stay off in this build.
+2. Run the workloads with the `--disable-sandbox` flag, without which helper processes cannot write their counters,
+   and with `LLVM_PROFILE_FILE` set to a path that contains `%p` and `%m`, such as `/tmp/profiles/%p-%m.profraw`.
+   Each process writes its counts as it exits, and processes that get the same PID add theirs to one file. A process
+   that is killed or that crashes writes none. Helper processes do not die with the browser in such a build, so that
+   they write their counters as they exit. A helper that does not notice the browser exit, such as one that waits for
+   a debugger, stays behind.
+3. Merge the files with `llvm-profdata merge -o ladybird.profdata /tmp/profiles/*.profraw`. A process that is killed
+   during a write leaves an incomplete file, which fails the merge. Leave such files out, since a merge with
+   `--failure-mode=all` reports them but keeps what it could read of them. Clang and rustc have to be built on the same
+   major version of LLVM, and `llvm-profdata` has to come from that version too. With Apple Clang, use the
+   `llvm-profdata` of Xcode (`xcrun llvm-profdata`) instead, whose profiles both Apple Clang and rustc read.
+
+Then build with `LADYBIRD_PGO_PROFILE` set to the merged file. The static libraries that vcpkg builds are not
+instrumented or optimized with the profile. The build does not notice when the file at that path changes, so give a new
+profile a new path.
 
 ## Building the Flatpak
 

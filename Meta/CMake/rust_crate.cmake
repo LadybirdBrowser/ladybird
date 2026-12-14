@@ -3,7 +3,7 @@ set_property(GLOBAL PROPERTY JOB_POOLS "${JOB_POOLS};cargo=1")
 include(rust_toolchain)
 
 # Compiler flags shared by Rust libraries, binaries, and tests.
-set(RUSTC_TARGET_FLAGS -Dwarnings -Csymbol-mangling-version=v0 ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS})
+set(RUSTC_TARGET_FLAGS -Dwarnings -Csymbol-mangling-version=v0 ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS} ${RUSTC_TARGET_PGO_FLAGS})
 if (LADYBIRD_ENABLE_LTO AND LAGOM_USE_LINKER STREQUAL "lld" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT WIN32)
     # The static libraries of vcpkg are bitcode in such a build, which rustc needs LLD to link.
     list(APPEND RUSTC_TARGET_FLAGS -Clink-arg=-fuse-ld=lld)
@@ -399,6 +399,11 @@ function(_rust_crate_common_setup)
         string(APPEND rustc_target_flags " ${RUSTC_TARGET_LTO_FLAGS}")
     endif()
     list(APPEND cargo_env "CARGO_TARGET_${target_upper}_RUSTFLAGS=${rustc_target_flags}")
+
+    # Cargo would use these in place of the flags above, which carry the profile.
+    if (RUSTC_TARGET_PGO_FLAGS)
+        list(APPEND cargo_env --unset=RUSTFLAGS --unset=CARGO_ENCODED_RUSTFLAGS)
+    endif()
 
     # The optimized builds otherwise leave out every debug assertion, which then runs only in unit tests. A sanitizer
     # build is one that is run to find bugs, so it checks them too.
