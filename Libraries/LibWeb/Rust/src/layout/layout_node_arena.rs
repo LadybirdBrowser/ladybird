@@ -3842,8 +3842,7 @@ impl LayoutNodeArena {
     }
 
     /// The element an SVG reference resolves to, named by the atom its URL fragment interned to.
-    /// `SVGGraphicsElement::resolve_fragment_identifier_to_element` asks the document first and the
-    /// shadow tree the referring element sits in second, so the lookup is made in that order.
+    /// The document is asked first and the shadow tree the referring element sits in second.
     pub(crate) fn element_by_svg_reference(&self, referrer: StyleNodeID, name: u32) -> Option<StyleNodeID> {
         let name = crate::css::style::index::StyleAtomID(name);
         if name.is_none() {

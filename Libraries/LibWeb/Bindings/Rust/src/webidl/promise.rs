@@ -12,8 +12,8 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{
-    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, Gc, MarkedVec, Object, PrimitiveString,
-    PromiseState, Realm, Trace, Value, Vm,
+    Array, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, Gc, MarkedVec, Object, PrimitiveString, PromiseState,
+    Realm, Trace, Value, Vm,
 };
 use libweb_rust::dom::hooks::HookException;
 
@@ -127,28 +127,6 @@ pub extern "C" fn web_webidl_resolve_promise_with_boolean(promise: *mut c_void, 
     // SAFETY: C++ lends a live promise.
     let promise = unsafe { promise_from_abi(promise) };
     resolve_promise(vm, promise, Value::from_bool(value));
-}
-
-/// resolve_promise(), for C++, with null: https://webidl.spec.whatwg.org/#resolve
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_resolve_promise_with_null(promise: *mut c_void) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    resolve_promise(vm, promise, Value::NULL);
-}
-
-/// reject_promise(), for C++, with a new InternalError of the current realm that says that the operation is not
-/// implemented: https://webidl.spec.whatwg.org/#reject
-#[unsafe(no_mangle)]
-pub extern "C" fn web_webidl_reject_promise_with_not_implemented_error(promise: *mut c_void, operation: Utf16String) {
-    let vm = Vm::of_this_thread();
-    // SAFETY: C++ lends a live promise.
-    let promise = unsafe { promise_from_abi(promise) };
-    let throw = vm
-        .throw_completion::<()>(ErrorKind::InternalError, ErrorType::NotImplemented, &[&operation])
-        .expect_err("throwing a completion throws");
-    reject_promise(vm, promise, throw.value());
 }
 
 /// resolve_promise() with a string, for C++, which gives up the string: https://webidl.spec.whatwg.org/#resolve

@@ -161,23 +161,6 @@ bool represents_a_web_element(JsonValue const& value)
     return value.as_object().has(web_element_identifier);
 }
 
-// https://w3c.github.io/webdriver/#dfn-deserialize-a-web-element
-ErrorOr<GC::Ref<Web::DOM::Element>, WebDriver::Error> deserialize_web_element(Web::HTML::BrowsingContext const& browsing_context, JsonObject const& object)
-{
-    // 1. If object has no own property web element identifier, return error with error code invalid argument.
-    if (!object.has_string(web_element_identifier))
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::InvalidArgument, "Object is not a web element"sv);
-
-    // 2. Let reference be the result of getting the web element identifier property from object.
-    auto reference = extract_web_element_reference(object);
-
-    // 3. Let element be the result of trying to get a known element with session and reference.
-    auto element = TRY(get_known_element(browsing_context, reference));
-
-    // 4. Return success with data element.
-    return element;
-}
-
 String extract_web_element_reference(JsonObject const& object)
 {
     return object.get_string(web_element_identifier).release_value();
@@ -430,33 +413,6 @@ JsonObject shadow_root_reference_object(HTML::BrowsingContext const& browsing_co
     JsonObject object;
     object.set(identifier, move(reference));
     return object;
-}
-
-// https://w3c.github.io/webdriver/#dfn-represents-a-shadow-root
-bool represents_a_shadow_root(JsonValue const& value)
-{
-    // An ECMAScript Object represents a shadow root if it has a shadow root identifier own property.
-    if (!value.is_object())
-        return false;
-
-    return value.as_object().has(shadow_root_identifier);
-}
-
-// https://w3c.github.io/webdriver/#dfn-deserialize-a-shadow-root
-ErrorOr<GC::Ref<Web::DOM::ShadowRoot>, WebDriver::Error> deserialize_shadow_root(Web::HTML::BrowsingContext const& browsing_context, JsonObject const& object)
-{
-    // 1. If object has no own property shadow root identifier, return error with error code invalid argument.
-    if (!object.has_string(shadow_root_identifier))
-        return WebDriver::Error::from_code(WebDriver::ErrorCode::InvalidArgument, "Object is not a Shadow Root"sv);
-
-    // 2. Let reference be the result of getting the shadow root identifier property from object.
-    auto const& reference = object.get_string(shadow_root_identifier).release_value();
-
-    // 3. Let shadow be the result of trying to get a known shadow root with session and reference.
-    auto shadow = TRY(get_known_shadow_root(browsing_context, reference));
-
-    // 4. Return success with data shadow.
-    return shadow;
 }
 
 // https://w3c.github.io/webdriver/#dfn-get-a-known-shadow-root

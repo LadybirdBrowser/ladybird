@@ -385,7 +385,6 @@ set(SOURCES
     IndexedDB/IndexedDBClient.cpp
     IndexedDB/Inspection.cpp
     IndexedDB/RustIntegration.cpp
-    Infra/ByteSequences.cpp
     Infra/JSON.cpp
     Internals/InternalGamepad.cpp
     Internals/Internals.cpp
