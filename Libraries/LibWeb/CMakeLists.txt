@@ -702,6 +702,7 @@ generate_rust_ffi_headers(
         SVG/SVGAElement.h
         SVG/SVGAnimateElement.h
         SVG/SVGAnimateMotionElement.h
+        SVG/SVGAnimateTransformElement.h
         SVG/SVGDefsElement.h
         SVG/SVGCircleElement.h
         SVG/SVGClipPathElement.h

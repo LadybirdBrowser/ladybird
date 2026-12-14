@@ -1,0 +1,9 @@
+Harness status: OK
+
+Found 4 tests
+
+4 Pass
+Pass	<animateTransform> 'type' attribute missing/invalid value default, "type" attribute is "translate"
+Pass	<animateTransform> 'type' attribute missing/invalid value default, missing "type" attribute
+Pass	<animateTransform> 'type' attribute missing/invalid value default, invalid "type" attribute
+Pass	<animateTransform> 'type' attribute missing/invalid value default, removed "type" attribute

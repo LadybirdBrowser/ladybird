@@ -63,7 +63,15 @@ pub(crate) fn percentage(value: f32) -> FfiSvgNumberPercentage {
 /// gives, or none where it is not present or invalid.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
 pub(crate) fn transform_attribute(element: Element<'_>, name: &str) -> Option<AffineTransform> {
-    parse_svg_transform_matrix(attribute_in_no_namespace(element, name)?.units())
+    let attribute = attribute_in_no_namespace(element, name).map(|value| value.units());
+    if let Some(transforms) = super::animation::animated_transforms(element.node().into(), attribute) {
+        return Some(super::attribute_parser::transform_matrix(
+            transforms
+                .into_iter()
+                .map(|(kind, values)| super::attribute_parser::Transform { kind, values }),
+        ));
+    }
+    parse_svg_transform_matrix(attribute?)
 }
 
 fn is_gradient(class_id: NodeClassId) -> bool {

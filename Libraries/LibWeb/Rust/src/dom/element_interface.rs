@@ -187,6 +187,7 @@ pub(crate) fn svg_element_interface(local_name: &FlyStringField) -> NodeClassId 
         b"svg" => NodeClassId::SVGSVGElement,
         b"animate" => NodeClassId::SVGAnimateElement,
         b"animateMotion" => NodeClassId::SVGAnimateMotionElement,
+        b"animateTransform" => NodeClassId::SVGAnimateTransformElement,
         b"circle" => NodeClassId::SVGCircleElement,
         b"desc" => NodeClassId::SVGDescElement,
         b"ellipse" => NodeClassId::SVGEllipseElement,

@@ -32,7 +32,8 @@ impl SVGAnimatedTransformList {
         Ok(self.base_val)
     }
 
-    pub(crate) fn anim_val(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGTransformList>> {
+    pub(crate) fn anim_val(&self, cx: &BrandedCallContext<'_>) -> WebIdlResult<Ref<SVGTransformList>> {
+        SVGTransformList::synchronize(&self.anim_val, cx.vm());
         Ok(self.anim_val)
     }
 }

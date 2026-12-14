@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 1780 tests
 
-1648 Pass
-132 Fail
+1669 Pass
+111 Fail
 Pass	idl_test setup
 Pass	idl_test validation
 Pass	Partial interface Document: original interface defined
@@ -1755,27 +1755,27 @@ Pass	SVGElement interface: objects.mpath must inherit property "ownerSVGElement"
 Pass	SVGElement interface: objects.mpath must inherit property "viewportElement" with the proper type
 Fail	SVGElement interface: objects.mpath must inherit property "correspondingElement" with the proper type
 Fail	SVGElement interface: objects.mpath must inherit property "correspondingUseElement" with the proper type
-Fail	SVGAnimateTransformElement interface: existence and properties of interface object
-Fail	SVGAnimateTransformElement interface object length
-Fail	SVGAnimateTransformElement interface object name
-Fail	SVGAnimateTransformElement interface: existence and properties of interface prototype object
-Fail	SVGAnimateTransformElement interface: existence and properties of interface prototype object's "constructor" property
-Fail	SVGAnimateTransformElement interface: existence and properties of interface prototype object's @@unscopables property
-Fail	SVGAnimateTransformElement must be primary interface of objects.animateTransform
-Fail	Stringification of objects.animateTransform
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "targetElement" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "onbegin" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "onend" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "onrepeat" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "getStartTime()" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "getCurrentTime()" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "getSimpleDuration()" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "beginElement()" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "beginElementAt(float)" with the proper type
-Fail	SVGAnimationElement interface: calling beginElementAt(float) on objects.animateTransform with too few arguments must throw TypeError
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "endElement()" with the proper type
-Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "endElementAt(float)" with the proper type
-Fail	SVGAnimationElement interface: calling endElementAt(float) on objects.animateTransform with too few arguments must throw TypeError
+Pass	SVGAnimateTransformElement interface: existence and properties of interface object
+Pass	SVGAnimateTransformElement interface object length
+Pass	SVGAnimateTransformElement interface object name
+Pass	SVGAnimateTransformElement interface: existence and properties of interface prototype object
+Pass	SVGAnimateTransformElement interface: existence and properties of interface prototype object's "constructor" property
+Pass	SVGAnimateTransformElement interface: existence and properties of interface prototype object's @@unscopables property
+Pass	SVGAnimateTransformElement must be primary interface of objects.animateTransform
+Pass	Stringification of objects.animateTransform
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "targetElement" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "onbegin" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "onend" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "onrepeat" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "getStartTime()" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "getCurrentTime()" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "getSimpleDuration()" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "beginElement()" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "beginElementAt(float)" with the proper type
+Pass	SVGAnimationElement interface: calling beginElementAt(float) on objects.animateTransform with too few arguments must throw TypeError
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "endElement()" with the proper type
+Pass	SVGAnimationElement interface: objects.animateTransform must inherit property "endElementAt(float)" with the proper type
+Pass	SVGAnimationElement interface: calling endElementAt(float) on objects.animateTransform with too few arguments must throw TypeError
 Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "requiredExtensions" with the proper type
 Fail	SVGAnimationElement interface: objects.animateTransform must inherit property "systemLanguage" with the proper type
 Pass	SVGElement interface: objects.animateTransform must inherit property "className" with the proper type

@@ -1,0 +1,3 @@
+before: 30
+rendered: 30
+animVal: 30

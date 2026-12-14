@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Tests animation of 'patternTransform'. Should result in a 100x100 rect and only PASS messages.

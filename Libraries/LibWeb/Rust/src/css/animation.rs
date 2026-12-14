@@ -8663,7 +8663,11 @@ fn composite_batch_value<'a>(
 }
 
 /// The endpoint indices in a property's keyframe sequence for the current sample.
-fn keyframe_interval(keyframe_count: usize, current_key: f64, key_at: impl Fn(usize) -> i64) -> (usize, usize) {
+pub(crate) fn keyframe_interval(
+    keyframe_count: usize,
+    current_key: f64,
+    key_at: impl Fn(usize) -> i64,
+) -> (usize, usize) {
     assert!(keyframe_count >= 2);
     // https://drafts.csswg.org/web-animations-1/#the-effect-value-of-a-keyframe-animation-effect
     // 1. Let interval endpoints be an empty sequence of keyframes.
@@ -9899,6 +9903,7 @@ pub(crate) fn evaluate_prepared_animations(
     //     next effect affecting the same property.
     let mut custom_final_values = std::collections::BTreeMap::<u32, RetainedStyleValueData>::new();
     let mut previous_values = Vec::<(u16, u32, RetainedStyleValueData)>::with_capacity(resolved.value_plans.len());
+    let mut first_smil_transform = None;
     for (plan, keyframes) in resolved.value_plans.iter().zip(&preparation.keyframes_by_value) {
         assert!(plan.effect_index < sampled.len());
         let (underlying, initial) = if plan.custom_name_id != 0 {
@@ -9938,6 +9943,33 @@ pub(crate) fn evaluate_prepared_animations(
                 *property_id == input.property_id && *custom_name_id == input.custom_name_id
             })
             .and_then(|(_, _, value)| value.optional_data());
+        let sample = &sampled[plan.effect_index];
+        if let Some(set) = &sample.description.keyframe_set
+            && let Some(transform) = set.smil_transform()
+        {
+            let sampled_transform = transform.sample(
+                set,
+                sample.current_key,
+                sample.accumulated_iterations,
+                first_smil_transform,
+            );
+            let value = sampled_transform.style_value();
+            let value = if set.has_additive_keyframe()
+                && let Some(base) = previous_value.or(underlying)
+                && let Some(sum) = composite_transform_list(&context, base, &value, FfiCompositeOperation::Add)
+            {
+                if transform_list_values(base).is_some_and(|(items, _, _)| items.is_empty()) {
+                    first_smil_transform = Some(sampled_transform);
+                }
+                RetainedStyleValueData::from_owned(sum)
+            } else {
+                first_smil_transform = Some(sampled_transform);
+                RetainedStyleValueData::from_arc(value)
+            };
+            previous_values.push((input.property_id, 0, value.clone()));
+            overlay.set_owned(input.property_id, value, false, false);
+            continue;
+        }
         let mut result = evaluate_animation_value(&context, &input, previous_value);
         let count = sampled[plan.effect_index].accumulated_iterations;
         if count > 0.0

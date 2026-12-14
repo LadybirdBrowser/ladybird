@@ -104,6 +104,7 @@
                     "SVG::SVGAnimationElement": {
                         "SVG::SVGAnimateElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                         "SVG::SVGAnimateMotionElement": ["shell", "insertion steps", "removing steps", "moving steps"],
+                        "SVG::SVGAnimateTransformElement": ["shell", "insertion steps", "removing steps", "moving steps"],
                         "SVG::SVGSetElement": ["shell", "insertion steps", "removing steps", "moving steps"]
                     },
                     "SVG::SVGComponentTransferFunctionElement": {

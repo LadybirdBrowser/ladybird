@@ -1,0 +1,10 @@
+true
+turn: -1 0 0 -1 20 30
+pivot: 0 1 -1 0 30 10
+paced: 1 0 0 1 8 4
+skew: 2 1 1 1 0 0
+scale: 5.5 0 0 5.5 0 0
+invalid: 1 0 0 1 4 0
+toScale: 3 0 0 3 0 0
+retained scale: 9, 9
+frozen scale: 9

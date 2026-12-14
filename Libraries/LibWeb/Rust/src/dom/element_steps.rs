@@ -789,6 +789,7 @@ const LISTED_CLASSES: &[(NodeClassId, ElementSteps)] = &[
     (NodeClassId::SVGElement, ElementSteps::box_kind(ElementBoxKind::NoBox)),
     (NodeClassId::SVGAnimateElement, SVG_ANIMATION_ELEMENT),
     (NodeClassId::SVGAnimateMotionElement, SVG_ANIMATION_ELEMENT),
+    (NodeClassId::SVGAnimateTransformElement, SVG_ANIMATION_ELEMENT),
     (NodeClassId::SVGSetElement, SVG_ANIMATION_ELEMENT),
     (
         NodeClassId::SVGAElement,
@@ -1115,6 +1116,9 @@ pub(super) fn run_attribute_change_steps(
         && !steps.attribute_change_steps_precede_cxx
     {
         attribute_change_steps(main_thread, element, name, old_value, value_changed);
+    }
+    if value_changed && name.namespace().is_none() && element.class_id().is_a(NodeClassId::SVGElement) {
+        svg::animation::transform_attribute_changed(main_thread, element, name.local_name().units());
     }
     if name.namespace().is_none() && is_form_associated_element(element) {
         form_controls::attribute_change_steps(main_thread, element, name.local_name().units(), old_value.is_some());
