@@ -16,7 +16,7 @@ use serde_json::{Map, Value};
 
 use super::browser_settings;
 use super::extension_files::{ExtensionFiles, FileReader, OpenError, ResolvedFile};
-use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid};
+use super::extension_uuids::{ExtensionUuids, UuidError, generate_uuid, is_valid_uuid};
 use super::installed::{self, InstallPrompt, InstalledExtension, InstalledExtensions};
 use super::manifest::{self, Background, ContentScriptEntry, Manifest, ManifestError};
 use super::messages::{LocalizedMessages, MessageCatalog, locale_fallback_chain};
@@ -338,6 +338,10 @@ pub(crate) fn url_path_of(manifest_path: &str) -> Option<String> {
 
 /// The most bytes of the files of its content scripts that the browser keeps for an extension.
 pub const MAX_CONTENT_SCRIPT_BYTES: u64 = 256 * 1024 * 1024;
+
+/// How many origins without an extension one start deletes the site data of, so that the start stays short. The rest
+/// are found again at the next start.
+const MAX_ORPHANED_ORIGINS_PER_START: usize = 256;
 
 fn resolve_file(files: &ExtensionFiles, manifest_path: &str, key: &str) -> Result<ResolvedFile, LoadError> {
     let missing = || LoadError::MissingFile {
@@ -1068,6 +1072,46 @@ impl ExtensionRegistry {
     /// those origins kept, as nothing can reach it any more and an extension that gets the UUID again starts empty.
     pub fn take_forgotten_origins(&mut self) -> Vec<String> {
         std::mem::take(&mut self.forgotten_origins)
+    }
+
+    /// Lists the origins among the storage keys of the profile's stores whose UUID no extension has, so that the next
+    /// take_forgotten_origins() gives them too. That deletes what is left when a browser stopped before it deleted the
+    /// site data of a UUID it forgot, or a store failed to: as a forgotten UUID is never bound again, such data has no
+    /// owner, and finding it again at each start is what makes a failed deletion be tried again. Only the browser that
+    /// owns the profile does it, with the file of UUIDs as it is now, as another browser of the profile binds new ones.
+    ///
+    /// NB: Data whose UUID is not known for sure to be unused is never deleted: a missing UUID file, one that cannot be
+    ///     read, or one with an entry that is not understood, finds nothing, and so does a list of installed extensions
+    ///     that cannot be read or has an entry that is skipped. That error is returned.
+    pub fn find_orphaned_origins(&mut self, storage_keys: &[String]) -> Result<(), String> {
+        // NB: A profile without site data of extensions, as one that never had any, has nothing to look up.
+        if self.ownership != ProfileOwnership::Owner || storage_keys.is_empty() {
+            return Ok(());
+        }
+        let uuids = self.uuids.as_mut().map_err(|error| error.clone())?;
+        uuids.reread()?;
+        if !uuids.knows_every_uuid() {
+            return Err("The file of extension UUIDs is missing or holds entries that are not understood".to_owned());
+        }
+        let installed_uuids = self.installed.uuids_of_all_entries()?;
+        let prefix = format!("{}://", ExtensionFlavor::Firefox.scheme());
+        for storage_key in storage_keys {
+            if self.forgotten_origins.len() >= MAX_ORPHANED_ORIGINS_PER_START {
+                break;
+            }
+            let Some(uuid) = storage_key.strip_prefix(&prefix) else {
+                continue;
+            };
+            if !is_valid_uuid(uuid)
+                || uuids.is_in_use(uuid)
+                || installed_uuids.iter().any(|installed| installed == uuid)
+                || self.forgotten_origins.contains(storage_key)
+            {
+                continue;
+            }
+            self.forgotten_origins.push(storage_key.clone());
+        }
+        Ok(())
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -2619,6 +2663,160 @@ mod tests {
         assert!(storage.exists());
         let uuids = restarted.uuids.as_ref().unwrap();
         assert_eq!(uuids.lookup(&id, &extension.root).unwrap(), extension.uuid);
+    }
+
+    #[test]
+    fn site_data_that_no_uuid_owns_is_found_by_the_owner_of_the_profile() {
+        let profile = TemporaryDirectory::new("profile");
+        let kept = extension_directory(INSTALLED_V1);
+        let forgotten = extension_directory(
+            r#"{ "manifest_version": 2, "name": "Forgotten", "version": "1",
+            "browser_specific_settings": { "gecko": { "id": "forgotten@example.com" } } }"#,
+        );
+        let mut owner = profile_registry(&profile);
+        let kept_uuid = owner.load(&kept.path).unwrap().uuid;
+        let forgotten_extension = owner.load(&forgotten.path).unwrap();
+        owner.did_unload(&forgotten_extension.id);
+        assert!(owner.forget(&forgotten_extension.id).unwrap());
+        let forgotten_origin = format!("moz-extension://{}", forgotten_extension.uuid);
+        assert_eq!(owner.take_forgotten_origins(), [forgotten_origin.clone()]);
+
+        let orphaned = "moz-extension://00000000-0000-4000-8000-0000000000bb".to_owned();
+        let storage_keys = [
+            format!("moz-extension://{kept_uuid}"),
+            forgotten_origin.clone(),
+            orphaned.clone(),
+            orphaned.clone(),
+            "moz-extension://00000000-0000-4000-8000-0000000000BB".to_owned(),
+            "moz-extension://00000000-0000-4000-8000-0000000000cc/".to_owned(),
+            "moz-extension://not-a-uuid".to_owned(),
+            "https://00000000-0000-4000-8000-0000000000dd".to_owned(),
+        ];
+
+        // A browser that does not own the profile has none of its stores on disk to delete from.
+        let mut headless = profile_registry(&profile);
+        headless.prepare_installed_for_start(ProfileOwnership::NotOwner);
+        headless.find_orphaned_origins(&storage_keys).unwrap();
+        assert!(headless.take_forgotten_origins().is_empty());
+
+        owner.find_orphaned_origins(&storage_keys).unwrap();
+        assert_eq!(
+            owner.take_forgotten_origins(),
+            [forgotten_origin.clone(), orphaned.clone()]
+        );
+
+        // A pinned UUID is in use too.
+        owner
+            .pin_uuid("pinned@example.com", "00000000-0000-4000-8000-0000000000bb")
+            .unwrap();
+        owner.find_orphaned_origins(&storage_keys).unwrap();
+        assert_eq!(owner.take_forgotten_origins(), [forgotten_origin]);
+    }
+
+    #[test]
+    fn site_data_is_never_found_while_a_uuid_may_be_unknown() {
+        let profile = TemporaryDirectory::new("profile");
+        let uuids_path = profile.path.join("Extensions/ExtensionUUIDs.json");
+        let orphaned = ["moz-extension://00000000-0000-4000-8000-0000000000bb".to_owned()];
+        let mut owner = profile_registry(&profile);
+
+        // NB: A profile that never had extensions has no file, but no site data of extensions either.
+        owner.find_orphaned_origins(&[]).unwrap();
+        assert!(owner.find_orphaned_origins(&orphaned).is_err());
+        assert!(owner.take_forgotten_origins().is_empty());
+
+        let kept = extension_directory(INSTALLED_V1);
+        owner.load(&kept.path).unwrap();
+        owner.find_orphaned_origins(&orphaned).unwrap();
+        assert_eq!(owner.take_forgotten_origins(), orphaned);
+
+        let stored = std::fs::read_to_string(&uuids_path).unwrap();
+        for unknown in [
+            r#"{ "uuid": "00000000-0000-4000-8000-0000000000bb" }"#,
+            r#"{ "uuid": "00000000-0000-4000-8000-0000000000bb", "directoryBytes": "zz" }"#,
+            r#""00000000-0000-4000-8000-0000000000BB""#,
+            r#"{ "entries": { "b@example.com": "00000000-0000-4000-8000-0000000000bb" } }"#,
+            "2",
+        ] {
+            let damaged = stored.replacen('{', &format!(r#"{{ "b@example.com": {unknown},"#), 1);
+            std::fs::write(&uuids_path, damaged).unwrap();
+            assert!(owner.find_orphaned_origins(&orphaned).is_err(), "{unknown}");
+            assert!(owner.take_forgotten_origins().is_empty());
+        }
+        for damaged in ["", "{", "[]"] {
+            std::fs::write(&uuids_path, damaged).unwrap();
+            assert!(owner.find_orphaned_origins(&orphaned).is_err());
+            assert!(owner.take_forgotten_origins().is_empty());
+        }
+        std::fs::remove_file(&uuids_path).unwrap();
+        assert!(owner.find_orphaned_origins(&orphaned).is_err());
+        assert!(owner.take_forgotten_origins().is_empty());
+    }
+
+    #[test]
+    fn the_uuids_of_installed_extensions_are_in_use_even_if_the_uuid_file_lost_them() {
+        let profile = TemporaryDirectory::new("profile");
+        let downloads = TemporaryDirectory::new("downloads");
+        let package = write_package(&downloads, "installed.xpi", INSTALLED_V1);
+        let mut owner = profile_registry(&profile);
+        let (request, _) = owner.begin_install(&package).unwrap();
+        owner.answer_install(request, true, 1).unwrap();
+        owner.set_installed_enabled("installed@example.com", false).unwrap();
+        let uuid = owner.installed.find("installed@example.com").unwrap().uuid.clone();
+        let storage_keys = [format!("moz-extension://{uuid}")];
+
+        std::fs::write(profile.path.join("Extensions/ExtensionUUIDs.json"), "{}").unwrap();
+        owner.find_orphaned_origins(&storage_keys).unwrap();
+        assert!(owner.take_forgotten_origins().is_empty());
+
+        // A list with an entry that is skipped may hold the UUID in that entry.
+        let list_path = profile.path.join("Extensions").join(installed::LIST_FILE_NAME);
+        let mut list: Value = serde_json::from_str(&std::fs::read_to_string(&list_path).unwrap()).unwrap();
+        list["extensions"][0]["id"] = Value::from(5);
+        std::fs::write(&list_path, list.to_string()).unwrap();
+        assert!(owner.find_orphaned_origins(&storage_keys).is_err());
+        std::fs::write(&list_path, "{").unwrap();
+        assert!(owner.find_orphaned_origins(&storage_keys).is_err());
+        assert!(owner.take_forgotten_origins().is_empty());
+    }
+
+    #[test]
+    fn site_data_is_found_with_the_uuids_as_the_file_holds_them_now() {
+        let profile = TemporaryDirectory::new("profile");
+        let development = extension_directory(INSTALLED_V1);
+        // NB: This registry read the file before the other browser of the profile bound the UUID.
+        let mut stale = profile_registry(&profile);
+        stale.prepare_installed_for_start(ProfileOwnership::Owner);
+        let mut other = profile_registry(&profile);
+        other.prepare_installed_for_start(ProfileOwnership::NotOwner);
+        let uuid = other.load(&development.path).unwrap().uuid;
+
+        stale
+            .find_orphaned_origins(&[format!("moz-extension://{uuid}")])
+            .unwrap();
+        assert!(stale.take_forgotten_origins().is_empty());
+
+        // A file that cannot be read finds nothing, as nothing can tell which UUIDs are in use.
+        std::fs::write(profile.path.join("Extensions/ExtensionUUIDs.json"), "[]").unwrap();
+        assert!(
+            stale
+                .find_orphaned_origins(&["moz-extension://00000000-0000-4000-8000-0000000000bb".to_owned()])
+                .is_err()
+        );
+        assert!(stale.take_forgotten_origins().is_empty());
+    }
+
+    #[test]
+    fn one_start_finds_a_bounded_number_of_origins() {
+        let profile = TemporaryDirectory::new("profile");
+        let mut owner = profile_registry(&profile);
+        std::fs::create_dir_all(profile.path.join("Extensions")).unwrap();
+        std::fs::write(profile.path.join("Extensions/ExtensionUUIDs.json"), "{}").unwrap();
+        let storage_keys: Vec<String> = (0..MAX_ORPHANED_ORIGINS_PER_START + 10)
+            .map(|index| format!("moz-extension://00000000-0000-4000-8000-{index:012x}"))
+            .collect();
+        owner.find_orphaned_origins(&storage_keys).unwrap();
+        assert_eq!(owner.take_forgotten_origins().len(), MAX_ORPHANED_ORIGINS_PER_START);
     }
 
     #[test]

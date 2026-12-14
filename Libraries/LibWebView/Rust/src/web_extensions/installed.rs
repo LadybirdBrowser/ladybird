@@ -409,6 +409,21 @@ impl InstalledExtensions {
         self.entries.as_deref().unwrap_or_default()
     }
 
+    /// The UUIDs of all the entries of the list as the file holds it now, also of disabled and removed extensions. A
+    /// list that cannot be read, or has an entry that is skipped or dropped, is an error, as the UUID of that entry is
+    /// not known.
+    pub fn uuids_of_all_entries(&self) -> Result<Vec<String>, String> {
+        let Some(directory) = &self.directory else {
+            return Ok(Vec::new());
+        };
+        let mut warnings = Vec::new();
+        let entries = Self::read(directory, &mut warnings, &mut Vec::new())?;
+        if let Some(warning) = warnings.into_iter().next() {
+            return Err(warning);
+        }
+        Ok(entries.into_iter().map(|entry| entry.uuid).collect())
+    }
+
     pub fn find(&self, id: &str) -> Option<&InstalledExtension> {
         self.entries().iter().find(|entry| entry.id == id)
     }

@@ -44,6 +44,7 @@ public:
     virtual bool end_write(bool durable) override;
 
     Vector<String> storage_keys_written_since(UnixDateTime) const;
+    Vector<String> storage_keys_in_range(String const& first, String const& end) const;
 
     bool delete_storage_key(StringView storage_key);
 
@@ -62,6 +63,7 @@ private:
         Database::StatementID delete_database_records { 0 };
         Database::StatementID set_last_write { 0 };
         Database::StatementID select_storage_keys_written_since { 0 };
+        Database::StatementID select_storage_keys_in_range { 0 };
         Database::StatementID delete_storage_key_databases { 0 };
         Database::StatementID delete_storage_key_records { 0 };
         Database::StatementID estimate_size_written_since { 0 };

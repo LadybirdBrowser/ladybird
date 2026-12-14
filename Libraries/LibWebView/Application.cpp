@@ -881,6 +881,21 @@ void Application::initialize_extensions(ProfileOwnership ownership)
         }
         outln("Forgot the extension with the ID {}", id);
     }
+    // NB: Site data that no extension's UUID owns is what a browser that stopped, or a store that failed, left of a
+    //     forgotten UUID. Only the browser that owns the profile has its stores on disk to look in.
+    if (ownership == ProfileOwnership::Owner) {
+        auto [first, end] = ExtensionRegistry::storage_key_range();
+        Vector<String> storage_keys;
+        auto& session = *m_default_session;
+        storage_keys.extend(session.storage_jar->storage_keys_in_range(first, end));
+        if (session.file_system_store)
+            storage_keys.extend(session.file_system_store->storage_keys_in_range(first, end));
+        if (session.indexed_db_store)
+            storage_keys.extend(session.indexed_db_store->storage_keys_in_range(first, end));
+        if (session.service_worker_store)
+            storage_keys.extend(session.service_worker_store->storage_keys_in_range(first, end));
+        m_extension_registry->find_orphaned_origins(storage_keys);
+    }
     clear_site_data_of_forgotten_extensions();
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
@@ -1182,6 +1197,9 @@ void Application::clear_site_data_of_forgotten_extensions()
     for (auto const& origin_string : m_extension_registry->take_forgotten_origins()) {
         auto url = URL::Parser::basic_parse(origin_string);
         if (!url.has_value())
+            continue;
+        // NB: A UUID that a loaded extension has is in use, whatever told that it was forgotten.
+        if (m_extension_registry->find_by_uuid(url->serialized_host()))
             continue;
         auto storage_key = Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(url->origin());
         auto storage_key_string = storage_key.to_string();

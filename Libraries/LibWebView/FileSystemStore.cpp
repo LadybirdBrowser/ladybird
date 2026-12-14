@@ -177,6 +177,7 @@ ErrorOr<NonnullOwnPtr<FileSystemStore>> FileSystemStore::create(ByteString direc
     statements.remove_entry = TRY(database->prepare_statement("DELETE FROM FileSystemEntries WHERE id = ?;"sv));
     statements.move_entry = TRY(database->prepare_statement("UPDATE FileSystemEntries SET parent = ?, name = ? WHERE id = ?;"sv));
     statements.files_of_storage_key = TRY(database->prepare_statement("SELECT id FROM FileSystemEntries WHERE storage_key = ? AND kind = 0;"sv));
+    statements.storage_keys_in_range = TRY(database->prepare_statement("SELECT DISTINCT storage_key FROM FileSystemEntries WHERE storage_key >= ? AND storage_key < ?;"sv));
     statements.entries_of_all_storage_keys = TRY(database->prepare_statement("SELECT storage_key, id, kind FROM FileSystemEntries;"sv));
     statements.all_files = TRY(database->prepare_statement("SELECT id FROM FileSystemEntries WHERE kind = 0;"sv));
     statements.cost_of_entries = TRY(database->prepare_statement("SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(name AS BLOB))), 0) FROM FileSystemEntries WHERE storage_key = ?;"sv));
@@ -880,7 +881,9 @@ void FileSystemStore::clear_storage_key(String const& storage_key)
             return {};
         },
         storage_key);
-    m_database->execute_statement(m_statements.remove_storage_key, {}, storage_key);
+    // NB: A database that cannot be written, as a read-only file, keeps the entries until a later clear.
+    if (auto result = m_database->try_execute_statement(m_statements.remove_storage_key, {}, storage_key); result.is_error())
+        warnln("Unable to clear the file system of {}: {}", storage_key, result.error());
 }
 
 HashMap<String, FileSystemStore::StorageKeySizes> FileSystemStore::sizes_of_storage_keys()
@@ -923,6 +926,21 @@ Requests::CacheSizes FileSystemStore::estimate_storage_size_modified_since(UnixD
             result.since_requested_time += sizes.size;
     }
     return result;
+}
+
+Vector<String> FileSystemStore::storage_keys_in_range(String const& first, String const& end) const
+{
+    Vector<String> storage_keys;
+    auto result = m_database->try_execute_statement(
+        m_statements.storage_keys_in_range,
+        [&](auto statement_id) -> ErrorOr<void> {
+            storage_keys.append(m_database->result_column<String>(statement_id, 0));
+            return {};
+        },
+        first, end);
+    if (result.is_error())
+        warnln("Unable to list the storage keys of file system entries: {}", result.error());
+    return storage_keys;
 }
 
 }

@@ -57,6 +57,8 @@ ErrorOr<NonnullOwnPtr<StorageJar>> StorageJar::create(Database::Database& databa
     statements.calculate_bottle_size = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE storage_endpoint = ? AND storage_key = ?;"sv));
     statements.estimate_storage_size_accessed_since = TRY(database.prepare_statement("SELECT COALESCE(SUM(COALESCE(OCTET_LENGTH(storage_key), 0) + COALESCE(OCTET_LENGTH(bottle_key), 0) + COALESCE(OCTET_LENGTH(bottle_value), 0)), 0) FROM WebStorage WHERE last_access_time >= ?;"sv));
 
+    statements.storage_keys_in_range = TRY(database.prepare_statement("SELECT DISTINCT storage_key FROM WebStorage WHERE storage_endpoint = ? AND storage_key >= ? AND storage_key < ?;"sv));
+
     return adopt_own(*new StorageJar { PersistedStorage { database, statements } });
 }
 
@@ -294,6 +296,13 @@ Vector<Utf16String> StorageJar::TransientStorage::get_keys(StorageEndpointType s
     return bottle->items.keys();
 }
 
+Vector<String> StorageJar::storage_keys_in_range(String const& first, String const& end) const
+{
+    if (m_persisted_storage.has_value())
+        return m_persisted_storage->storage_keys_in_range(first, end);
+    return {};
+}
+
 Requests::CacheSizes StorageJar::TransientStorage::estimate_storage_size_accessed_since(UnixDateTime since) const
 {
     Requests::CacheSizes sizes;
@@ -427,11 +436,14 @@ u64 StorageJar::PersistedStorage::bottle_usage(StorageEndpointType storage_endpo
 
 void StorageJar::PersistedStorage::clear(StorageEndpointType storage_endpoint, String const& storage_key)
 {
-    database->execute_statement(
+    // NB: A database that cannot be written, as a read-only file, keeps the items until a later clear.
+    auto result = database->try_execute_statement(
         statements.clear,
         {},
         to_underlying(storage_endpoint),
         storage_key);
+    if (result.is_error())
+        warnln("Unable to clear the Web Storage of {}: {}", storage_key, result.error());
 }
 
 Vector<Utf16String> StorageJar::PersistedStorage::get_keys(StorageEndpointType storage_endpoint, String const& storage_key)
@@ -488,6 +500,21 @@ u64 StorageJar::TransientStorage::usage(String const& storage_key)
             current_size_in_bytes += bottle.usage;
     }
     return current_size_in_bytes;
+}
+
+Vector<String> StorageJar::PersistedStorage::storage_keys_in_range(String const& first, String const& end) const
+{
+    Vector<String> storage_keys;
+    auto result = database->try_execute_statement(
+        statements.storage_keys_in_range,
+        [&](auto statement_id) -> ErrorOr<void> {
+            storage_keys.append(database->result_column<String>(statement_id, 0));
+            return {};
+        },
+        to_underlying(StorageEndpointType::LocalStorage), first, end);
+    if (result.is_error())
+        warnln("Unable to list the storage keys of Web Storage: {}", result.error());
+    return storage_keys;
 }
 
 }
