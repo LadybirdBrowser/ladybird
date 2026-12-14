@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="ru">
+<link rel="match" href="../expected/text-overflow-ellipsis-cyrillic-ref.html">
+<style>
+    @font-face { font-family: Cyrillic; src: url("../../Assets/LocalizedForms.ttf"); unicode-range: U+0400-04FF; }
+    @font-face { font-family: Latin; src: url("../../Assets/FiraCode-Latin.woff2"); }
+    div { width: 125px; font: 100px/120px Cyrillic, Latin; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+</style>
+<div>&#x431;&#x431;&#x431;&#x431;&#x431;&#x431;&#x431;&#x431;</div>
