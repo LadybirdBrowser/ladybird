@@ -14,7 +14,7 @@
 use std::collections::BTreeMap;
 
 use liburl_rust::Url;
-use liburl_rust::url::{ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
+use liburl_rust::url::{ExcludeFragment, ExtensionFlavor, default_port_for_scheme, is_extension_scheme};
 use libwebcommon_rust::web_extensions::match_pattern::{MatchPattern, MatchPatternSet};
 use serde_json::{Map, Value, json};
 
@@ -92,6 +92,15 @@ const MAX_RECORDED_LISTENERS: usize = 64;
 
 /// The longest URL that a blocking listener may redirect a request to.
 const MAX_REDIRECT_URL_LENGTH: usize = 2 * 1024 * 1024;
+
+/// The longest data: URL, in bytes as the listener gave it, whose body a blocking listener may answer a request with.
+/// This stays below the part of an answer that the renderer sends.
+pub const MAX_DATA_REDIRECT_URL_LENGTH: usize = 512 * 1024;
+
+/// The types of request that a blocking listener may answer with the body of a data: URL. The body is the response for
+/// the URL of the request, so no type whose response becomes a document or runs as a worker of that URL's origin is
+/// here: "script" is also the type of worker scripts, and navigations to data: are refused as other browsers do.
+pub const DATA_REDIRECT_TYPES: [&str; 6] = ["font", "image", "imageset", "media", "stylesheet", "xmlhttprequest"];
 
 /// The most headers that a blocking listener may give a request or a response, and the longest name and value of one.
 const MAX_HEADER_COUNT: usize = 1000;
@@ -174,11 +183,22 @@ pub struct Recipient {
     pub arguments_json: String,
 }
 
+/// The MIME type and the body of a data: URL.
+pub type DataResponse = (String, Vec<u8>);
+
+/// Decodes a data: URL that a listener redirects a request to, see parse_blocking_response().
+pub type DecodeDataUrl<'a> = &'a dyn Fn(&Url) -> Option<DataResponse>;
+
 /// What a blocking listener asked for.
 #[derive(Debug, Default, PartialEq)]
 pub struct BlockingResponse {
     pub cancel: bool,
     pub redirect_url: Option<String>,
+    /// The MIME type and the body of the data: URL that `redirect_url` is, which answer the request in its place.
+    pub data_response: Option<DataResponse>,
+    /// Why each data: URL that a listener gave for the redirect was passed over, for the extension to be told:
+    /// "type" for a request that no data: URL answers, "length", "body" for a URL without one, or "decode".
+    pub refused_data_redirects: Vec<&'static str>,
     /// The headers that replace those of the request, for onBeforeSendHeaders, or of the response, for
     /// onHeadersReceived.
     pub headers: Option<Vec<Header>>,
@@ -453,6 +473,25 @@ impl WebRequestListeners {
         self.host_permissions.grants_host_of(url) || origin_of(url).as_deref() == Some(self.own_origin.as_str())
     }
 
+    /// Whether the extension may see the document that a request is for: one of its own, or one that its host
+    /// permissions grant.
+    // FIXME: Let an extension that the user allows to access files see the requests of file: documents.
+    fn may_see_document(&self, document_url: &Url) -> bool {
+        origin_of(document_url).as_deref() == Some(self.own_origin.as_str())
+            || (document_url.scheme() != "file" && self.host_permissions.grants_host_of(document_url))
+    }
+
+    /// Whether a blocking listener of the extension may answer the request with the body of a data: URL: one of
+    /// `DATA_REDIRECT_TYPES`, whose URL its host permissions grant, and whose document it may see. A request for a file
+    /// of the extension is not one, as the Hub serves those itself and follows no redirect of them.
+    pub fn may_answer_with_data_url(&self, request_url: &str, resource_type: &str, document_url: Option<&str>) -> bool {
+        DATA_REDIRECT_TYPES.contains(&resource_type)
+            && parse_url(request_url).is_some_and(|url| self.host_permissions.grants_host_of(&url))
+            && document_url
+                .and_then(parse_url)
+                .is_some_and(|document_url| self.may_see_document(&document_url))
+    }
+
     /// Stops holding requests for the listeners of the last session. Returns whether it held any.
     pub fn clear_primed(&mut self) -> bool {
         !std::mem::take(&mut self.primed).is_empty()
@@ -554,10 +593,9 @@ impl WebRequestListeners {
         // INTEROP: An extension sees a request only if it may also see the document that the request is for, as other
         //          browsers do for requests that are not top-level navigations. A top-level navigation is shown without
         //          the document that started it.
-        // FIXME: Let an extension that the user allows to access files see the requests of file: documents.
-        let may_see_document = document_url.as_ref().is_some_and(|document_url| {
-            is_own_document || (document_url.scheme() != "file" && self.host_permissions.grants_host_of(document_url))
-        });
+        let may_see_document = document_url
+            .as_ref()
+            .is_some_and(|document_url| self.may_see_document(document_url));
         // NB: A request for a file of the extension is its own business whatever document makes it, so that a page
         //     cannot hide its probes in a document that the extension may not see, such as an about:srcdoc frame.
         let is_own_file = origin_of(&url).as_deref() == Some(self.own_origin.as_str());
@@ -798,7 +836,9 @@ fn parse_headers(value: &Value) -> Option<Vec<Header>> {
 /// What the JSON of the answer of a document's blocking listeners to the event of the request asks for. A cancel
 /// overrides the rest. Each other part lists what each listener gave for it, in the order of the listeners, and the
 /// first that is valid counts. A redirect, for onBeforeRequest and onHeadersReceived, is to an http or https URL other
-/// than that of the request, or to a URL that `may_redirect_to_extension_url` allows. The headers replace those of the
+/// than that of the request, to a URL that `may_redirect_to_extension_url` allows, or, if there is `decode_data_url`,
+/// to a data: URL of at most `MAX_DATA_REDIRECT_URL_LENGTH` that it decodes to the MIME type and the body that answer the
+/// request. The headers replace those of the
 /// request, for onBeforeSendHeaders, or of the response, for onHeadersReceived, and a list with one header that is not
 /// valid is not.
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/BlockingResponse
@@ -807,6 +847,7 @@ pub fn parse_blocking_response(
     event: &str,
     request_url: &str,
     may_redirect_to_extension_url: &dyn Fn(&Url) -> bool,
+    decode_data_url: Option<DecodeDataUrl>,
 ) -> BlockingResponse {
     let Ok(Value::Object(response)) = serde_json::from_str::<Value>(json) else {
         return BlockingResponse::default();
@@ -823,20 +864,38 @@ pub fn parse_blocking_response(
             .and_then(Value::as_array)
             .map_or(&[][..], Vec::as_slice)
     };
-    let redirect_url = candidates("redirectUrl")
+    let mut refused_data_redirects = Vec::new();
+    let (redirect_url, data_response) = candidates("redirectUrl")
         .iter()
         .filter(|_| matches!(event, "onBeforeRequest" | "onHeadersReceived"))
         .filter_map(Value::as_str)
         .filter(|url| url.len() <= MAX_REDIRECT_URL_LENGTH)
-        .filter_map(parse_url)
-        .find(|url| match url.scheme() {
-            "http" | "https" => url.as_str() != request_url,
+        .filter_map(|given| Some((given.len(), parse_url(given)?)))
+        .find_map(|(given_length, url)| match url.scheme() {
+            "http" | "https" => (url.as_str() != request_url).then_some((url, None)),
             // FIXME: A main_frame request redirected to an extension page loads nothing, as navigations do not follow
             //        such a redirect yet.
-            scheme if is_extension_scheme(scheme) => may_redirect_to_extension_url(url),
-            _ => false,
+            scheme if is_extension_scheme(scheme) => may_redirect_to_extension_url(&url).then_some((url, None)),
+            "data" => {
+                // NB: The length is that of the URL as the listener gave it, and the body is what follows the first
+                //     comma before the fragment.
+                let refusal = match decode_data_url {
+                    None => "type",
+                    Some(_) if given_length > MAX_DATA_REDIRECT_URL_LENGTH => "length",
+                    Some(_) if !url.serialize(ExcludeFragment::Yes).contains(',') => "body",
+                    Some(decode) => match decode(&url) {
+                        Some(data_response) => return Some((url, Some(data_response))),
+                        None => "decode",
+                    },
+                };
+                refused_data_redirects.push(refusal);
+                None
+            }
+            _ => None,
         })
-        .map(|url| url.as_str().to_owned());
+        .map_or((None, None), |(url, data_response)| {
+            (Some(url.as_str().to_owned()), data_response)
+        });
     let headers = match event {
         "onBeforeSendHeaders" => candidates("requestHeaders")
             .iter()
@@ -858,6 +917,8 @@ pub fn parse_blocking_response(
     BlockingResponse {
         cancel: false,
         redirect_url,
+        data_response,
+        refused_data_redirects,
         headers,
     }
 }
@@ -1096,8 +1157,90 @@ mod tests {
     }
 
     fn parse(json: &str, event: &str) -> BlockingResponse {
+        parse_with_data_urls(json, event, false)
+    }
+
+    fn parse_with_data_urls(json: &str, event: &str, may_redirect_to_data_url: bool) -> BlockingResponse {
         let may_redirect = |url: &Url| url.as_str() == "moz-extension://00000000-0000-4000-8000-0000000000aa/war.js";
-        parse_blocking_response(json, event, "https://example.com/", &may_redirect)
+        // NB: The decoder of the Hub calls into C++, which these tests do not link. This one takes "data:<type>,<body>".
+        let decode = |url: &Url| {
+            let (mime_type, body) = url.as_str().strip_prefix("data:")?.split_once(',')?;
+            (mime_type != "undecodable").then(|| (mime_type.to_owned(), body.as_bytes().to_vec()))
+        };
+        let decode_data_url: Option<DecodeDataUrl> = may_redirect_to_data_url.then_some(&decode);
+        parse_blocking_response(json, event, "https://example.com/", &may_redirect, decode_data_url)
+    }
+
+    #[test]
+    fn blocking_responses_answer_with_data_urls_only_where_allowed() {
+        let response = parse_with_data_urls(
+            r#"{"redirectUrl":["data:application/json,{}"]}"#,
+            "onBeforeRequest",
+            true,
+        );
+        assert_eq!(response.redirect_url.as_deref(), Some("data:application/json,{}"));
+        assert_eq!(
+            response.data_response,
+            Some(("application/json".to_owned(), b"{}".to_vec()))
+        );
+        assert_eq!(
+            parse_with_data_urls(r#"{"redirectUrl":["data:text/plain,x"]}"#, "onHeadersReceived", true).data_response,
+            Some(("text/plain".to_owned(), b"x".to_vec()))
+        );
+        // A data: URL that is too long, has no body before its fragment, or does not decode, is passed over for the
+        // next valid one, with the reason.
+        let too_long = format!("data:text/plain,{}", "x".repeat(MAX_DATA_REDIRECT_URL_LENGTH));
+        for (redirect_url, reason) in [
+            ("data:no-comma", "body"),
+            ("data:text/plain#x,y", "body"),
+            ("data:undecodable,x", "decode"),
+            (too_long.as_str(), "length"),
+        ] {
+            let response = parse_with_data_urls(
+                &format!(r#"{{"redirectUrl":["{redirect_url}","https://a.org/"]}}"#),
+                "onBeforeRequest",
+                true,
+            );
+            assert_eq!(response.redirect_url.as_deref(), Some("https://a.org/"));
+            assert_eq!(response.data_response, None);
+            assert_eq!(response.refused_data_redirects, [reason]);
+        }
+        assert_eq!(
+            parse(r#"{"redirectUrl":["data:application/json,{}"]}"#, "onBeforeRequest"),
+            BlockingResponse {
+                refused_data_redirects: vec!["type"],
+                ..BlockingResponse::default()
+            }
+        );
+        assert_eq!(
+            parse_with_data_urls(r#"{"redirectUrl":["data:text/plain,x"]}"#, "onBeforeSendHeaders", true),
+            BlockingResponse::default()
+        );
+    }
+
+    #[test]
+    fn listeners_answer_with_data_urls_only_for_sub_resources_of_documents_that_they_see() {
+        let listeners = listeners(&["webRequest", "webRequestBlocking", "*://*.a.org/*"]);
+        let page = Some("https://page.a.org/");
+        assert!(listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", page));
+        assert!(listeners.may_answer_with_data_url("https://x.a.org/", "image", page));
+        let own_file = "moz-extension://00000000-0000-4000-8000-0000000000aa/war.json";
+        assert!(!listeners.may_answer_with_data_url(own_file, "xmlhttprequest", page));
+        let own_page = Some("moz-extension://00000000-0000-4000-8000-0000000000aa/page.html");
+        assert!(listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", own_page));
+        for resource_type in ["main_frame", "sub_frame", "object", "script", "websocket", "other"] {
+            assert!(
+                !listeners.may_answer_with_data_url("https://x.a.org/", resource_type, page),
+                "{resource_type}"
+            );
+        }
+        // Both the URL and the document must be the extension's to see.
+        assert!(!listeners.may_answer_with_data_url("https://b.org/", "xmlhttprequest", page));
+        assert!(!listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", Some("https://b.org/")));
+        assert!(!listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", Some("file:///a.org/x")));
+        assert!(!listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", None));
+        let other_extension = Some("moz-extension://00000000-0000-4000-8000-0000000000bb/page.html");
+        assert!(!listeners.may_answer_with_data_url("https://x.a.org/", "xmlhttprequest", other_extension));
     }
 
     #[test]

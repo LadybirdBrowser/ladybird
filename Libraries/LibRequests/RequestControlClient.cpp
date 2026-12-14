@@ -91,7 +91,7 @@ RequestControlClient::DecideWebRequest RequestControlClient::decide_web_request(
             return;
         auto replaces_headers = decision.headers.has_value();
         auto headers = move(decision.headers).value_or({});
-        self->async_decided_web_request(web_request_id, decision.cancel, move(decision.redirect_url), replaces_headers, move(headers), decision.extension_request_id);
+        self->async_decided_web_request(web_request_id, decision.cancel, move(decision.redirect_url), move(decision.response_body), move(decision.response_content_type), replaces_headers, move(headers), decision.extension_request_id);
     };
 }
 

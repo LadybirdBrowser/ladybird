@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "data: redirect test extension without access to the page",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "*://target.dataredirect.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}
