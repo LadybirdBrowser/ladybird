@@ -597,7 +597,7 @@ bool OpenGLContext::allocate_d3d_color_buffer(ColorBuffer& color_buffer, Gfx::In
         return false;
     }
 
-    auto painting_surface = Gfx::PaintingSurface::create_from_d3d_texture(*m_skia_backend_context, texture.release_value(), origin);
+    auto painting_surface = Gfx::PaintingSurface::create_from_d3d_texture_also_drawn_from(*m_skia_backend_context, texture.release_value(), origin);
     if (painting_surface.is_error()) {
         dbgln("Compositor: {}", painting_surface.error());
         free_color_buffer(color_buffer);
@@ -1017,6 +1017,7 @@ bool OpenGLContext::allocate_color_buffer(ColorBuffer& color_buffer)
         return false;
     if (!m_drawing_buffer_options.premultiplied_alpha)
         color_buffer.painting_surface->set_holds_unpremultiplied_pixels();
+    color_buffer.painting_surface->set_is_drawn_outside_skia();
     return true;
 }
 
