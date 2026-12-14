@@ -195,7 +195,13 @@ fn patterns(properties: &Map<String, Value>, key: &str) -> Result<Option<Option<
                         .ok_or_else(|| format!("{key} has an item that is not a string"))
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            Ok(Some(Some(MatchPatternSet::parse_naming_invalid(patterns)?)))
+            // NB: As other browsers do, the patterns of link targets may name any scheme, as they only select links.
+            let set = if key == "targetUrlPatterns" {
+                MatchPatternSet::parse_link_targets(patterns)?
+            } else {
+                MatchPatternSet::parse_naming_invalid(patterns)?
+            };
+            Ok(Some(Some(set)))
         }
         Some(_) => Err(format!("{key} is not a list of at most {MAX_PATTERNS} patterns")),
     }
@@ -750,6 +756,56 @@ mod tests {
         let shown = menus.shown_items(&selection);
         assert_eq!(ids(&shown), [json!("sel"), json!("b")]);
         assert_eq!(shown[0]["title"], "Find word");
+    }
+
+    #[test]
+    fn link_targets_may_have_any_scheme() {
+        let mut menus = ExtensionMenus::default();
+        create(
+            &mut menus,
+            json!({ "id": "abp", "title": "Subscribe", "contexts": ["link"], "targetUrlPatterns": ["abp:*", "https://*/*abp=*"] }),
+        )
+        .unwrap();
+        assert!(
+            create(
+                &mut menus,
+                json!({ "id": "bad", "title": "B", "documentUrlPatterns": ["abp:*"] })
+            )
+            .is_err()
+        );
+        assert!(
+            create(
+                &mut menus,
+                json!({ "id": "bad", "title": "B", "targetUrlPatterns": ["abp:"] })
+            )
+            .is_err()
+        );
+        for pattern in ["1bad:*", "a b:*", "-x:*"] {
+            assert!(
+                create(
+                    &mut menus,
+                    json!({ "id": "bad", "title": "B", "targetUrlPatterns": [pattern] })
+                )
+                .is_err()
+            );
+        }
+        let link = |url| MenuContext {
+            link_url: Some(url),
+            ..PAGE
+        };
+        assert_eq!(
+            ids(&menus.shown_items(&link("abp:subscribe?location=https://a.example/list.txt"))),
+            [json!("abp")]
+        );
+        assert_eq!(
+            ids(&menus.shown_items(&link("abp://subscribe/?location=https://a.example/list.txt"))),
+            [json!("abp")]
+        );
+        assert!(ids(&menus.shown_items(&link("https://c.example/"))).is_empty());
+        assert_eq!(
+            ids(&menus.shown_items(&link("https://c.example/?abp=1"))),
+            [json!("abp")]
+        );
     }
 
     #[test]
