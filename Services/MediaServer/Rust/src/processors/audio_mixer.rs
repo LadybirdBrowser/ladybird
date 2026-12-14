@@ -206,27 +206,22 @@ impl AudioMixer {
     }
 
     pub fn seek(&self, timestamp: Duration) {
-        let inputs: Vec<Arc<dyn AudioProducer>>;
-        {
-            let mut state = self.state.lock().unwrap();
-            if !state.sample_specification.is_valid() {
-                return;
-            }
-
-            state.next_frame_to_write = timestamp.to_time_units(1, state.sample_specification.sample_rate());
-            state.output_block.clear();
-
-            let next_frame_to_write = state.next_frame_to_write;
-            for input in &mut state.inputs {
-                input.input_data.current_block.clear();
-                input.input_data.next_frame = next_frame_to_write;
-                input.input_data.last_status = PipelineStatus::Pending;
-            }
-
-            inputs = state.inputs.iter().map(|input| input.producer.clone()).collect();
+        let mut state = self.state.lock().unwrap();
+        if !state.sample_specification.is_valid() {
+            return;
         }
 
-        if inputs.is_empty() {
+        state.next_frame_to_write = timestamp.to_time_units(1, state.sample_specification.sample_rate());
+        state.output_block.clear();
+
+        let next_frame_to_write = state.next_frame_to_write;
+        for input in &mut state.inputs {
+            input.input_data.current_block.clear();
+            input.input_data.next_frame = next_frame_to_write;
+            input.input_data.last_status = PipelineStatus::Pending;
+        }
+
+        if state.inputs.is_empty() {
             if let Some(this) = self.weak_self.upgrade() {
                 self.event_loop.deferred_invoke(move || {
                     this.dispatch_wake();
@@ -235,8 +230,8 @@ impl AudioMixer {
             return;
         }
 
-        for input in &inputs {
-            input.seek(timestamp);
+        for input in &state.inputs {
+            input.producer.seek(timestamp);
         }
     }
 
