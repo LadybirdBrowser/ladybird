@@ -12,6 +12,8 @@ use crate::remote_media_stream::RemoteMediaStream;
 use crate::remote_playback_manager::RemotePlaybackManager;
 use ak::error::Error;
 use ak::time::{Duration, MonotonicTime};
+use libaudio_rust::channel_map::ChannelMap;
+use libaudio_rust::limits::audio_sample_rate_is_outside_limits;
 use libcore_rust::anonymous_buffer::AnonymousBuffer;
 use libcore_rust::event_loop_handle::{EventLoopHandle, LoopBoundWeak, Timer};
 use libipc_rust::RequestError;
@@ -20,7 +22,7 @@ use libmedia_rust::codec_id::{CodecID, track_type_from_codec_id};
 use libmedia_rust::decoder_capabilities::DecoderCapabilities;
 use libmedia_rust::decoder_error::{DecoderError, DecoderErrorCategory, DecoderErrorOr};
 use libmedia_rust::gfx::Size;
-use libmedia_rust::limits::{MAX_DEMUXED_VIDEO_FRAME_COUNT, MAXIMUM_MEDIA_DATA_BYTES};
+use libmedia_rust::limits::{MAX_DECODED_AUDIO_BYTE_COUNT, MAX_DEMUXED_VIDEO_FRAME_COUNT, MAXIMUM_MEDIA_DATA_BYTES};
 use libmedia_rust::media_support::MediaSupportInfo;
 use libmedia_rust::playback_states::available_data::AvailableData;
 use libmedia_rust::playback_states::playback_state::PlaybackState;
@@ -542,7 +544,14 @@ impl Client {
             .and_then(|count| count.checked_mul(size_of::<f32>() as u64));
         let is_malformed = match byte_count {
             None => true,
-            Some(byte_count) => channel_count == 0 || frame_count == 0 || planar_samples.size() < byte_count,
+            Some(byte_count) => {
+                channel_count == 0
+                    || channel_count as usize > ChannelMap::capacity()
+                    || frame_count == 0
+                    || byte_count > MAX_DECODED_AUDIO_BYTE_COUNT as u64
+                    || planar_samples.size() < byte_count
+                    || audio_sample_rate_is_outside_limits(u64::from(sample_rate))
+            }
         };
         if is_malformed {
             callback(Err(DecoderError::with_description(
