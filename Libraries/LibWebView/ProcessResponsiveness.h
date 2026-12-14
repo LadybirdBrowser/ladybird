@@ -28,17 +28,21 @@ public:
 
     // Calls the callback once, from a task of its own, if the process of the page stops responding while the watch lives.
     static NonnullRefPtr<ResponsivenessWatch> create(WebContentPage&, Function<void()> on_unresponsive);
+    // As create(), but watches the process of whichever page the function gives at each check, if any, for something
+    // that may move to another process meanwhile.
+    static NonnullRefPtr<ResponsivenessWatch> create_following(Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive);
     ~ResponsivenessWatch();
 
     // The process of the page answered the check with the token.
     static void page_did_answer_check(WebContentPage&, u64 token);
 
 private:
-    ResponsivenessWatch(WebContentPage&, Function<void()> on_unresponsive);
+    ResponsivenessWatch(RefPtr<WebContentPage>, Function<RefPtr<WebContentPage>()> page_to_watch, Function<void()> on_unresponsive);
 
     static void check();
 
-    NonnullRefPtr<WebContentPage> m_page;
+    RefPtr<WebContentPage> m_page;
+    Function<RefPtr<WebContentPage>()> m_page_to_watch;
     Function<void()> m_on_unresponsive;
 };
 
