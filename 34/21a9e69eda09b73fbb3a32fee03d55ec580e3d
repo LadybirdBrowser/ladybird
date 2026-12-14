@@ -1,0 +1,29 @@
+Ladybird uses the image’s natural width for max-content sizing. Blink
+measures the image in ComputeReplacedSizeInternal() and handles the
+percentage in ComputeMinAndMaxContentContributionForReplaced().
+Gecko’s nsImageFrame::IntrinsicISize() supplies the natural width and
+IntrinsicForAxis() transfers definite limits. WebKit computes the widths
+in computeAspectRatioAdjustedIntrinsicLogicalWidths().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all gave the link a
+width of 180px. At 60%, Ladybird follows Chrome and Firefox in sizing
+the image to 108 by 54px. WebKit kept the natural height of 90px.
+
+Ladybird resolves a calc-size() height before transferring it through
+the image’s aspect ratio. When the percentage width is cyclic, the
+natural height supplies the intrinsic basis. Blink resolves the height
+in ComputeReplacedSizeInternal() and uses the resulting width in
+ComputeMinAndMaxContentContributionForReplaced().
+
+For a 180 by 90px image at 100% width, Ladybird and Chrome 159.0.8154.58
+gave the inline-block a width of 200px for calc-size(max-content, 100px)
+and calc-size(auto, 100px). Both images were 200 by 100px. With
+calc-size(max-content, size + 10px), both engines used 90px as the
+basis for the contribution and 100px at layout, giving 200 by 110px.
+
+Firefox 151.0 and WebKit 26.5 dropped the calc-size() declarations.
+Both kept the natural width of 180px, as they did for auto. Gecko
+gets it from nsImageFrame::IntrinsicISize() and transfers a definite
+height in nsLayoutUtils::IntrinsicForAxis(). WebKit does that in
+RenderReplaced::computeAspectRatioAdjustedIntrinsicLogicalWidths().
+All four engines sized the image to 200 by 100px for a 100px height.
