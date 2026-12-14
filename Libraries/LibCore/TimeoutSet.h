@@ -58,6 +58,8 @@ class TimeoutSet {
 public:
     TimeoutSet() = default;
 
+    bool is_empty() const { return m_heap.is_empty() && m_scheduled_timeouts.is_empty(); }
+
     Optional<MonotonicTime> next_timer_expiration()
     {
         if (!m_heap.is_empty()) {

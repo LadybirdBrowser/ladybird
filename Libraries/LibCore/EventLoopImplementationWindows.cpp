@@ -22,6 +22,7 @@
 #include <AK/kmalloc.h>
 #include <LibCore/AccessBroker.h>
 #include <LibCore/EventLoop.h>
+#include <LibCore/EventLoopClock.h>
 #include <LibCore/EventLoopImplementationWindows.h>
 #include <LibCore/Notifier.h>
 #include <LibCore/Process.h>
@@ -348,6 +349,7 @@ struct ThreadData {
     // Owns the timer allocations; ids stay valid until unregister_timer even after a one-shot timer fires.
     HashMap<intptr_t, NonnullOwnPtr<EventLoopTimer>> timers;
     TimeoutSet timeouts;
+    u64 timeouts_clock_controller_id { 0 };
     // The deadline the master timer is currently armed for, to skip redundant SetWaitableTimer calls.
     Optional<MonotonicTime> armed_deadline;
     NonnullOwnPtr<EventLoopMasterTimer> master_timer;
@@ -378,6 +380,17 @@ ThreadData* ThreadData::the()
 
 static MutexProtected<HashMap<pid_t, NonnullOwnPtr<EventLoopProcess>>> s_processes;
 
+// Timers armed on one clock can't expire on another, so a test must not take control of the clock, or give it back,
+// while the thread has timers.
+static void verify_clock_of_timeouts(ThreadData& thread_data)
+{
+    auto controller_id = EventLoopClock::controller_id();
+    if (thread_data.timeouts_clock_controller_id == controller_id)
+        return;
+    VERIFY(thread_data.timeouts.is_empty());
+    thread_data.timeouts_clock_controller_id = controller_id;
+}
+
 // Arms (or disarms) the thread's shared waitable timer for the earliest pending deadline.
 static void arm_master_timer(ThreadData& thread_data)
 {
@@ -385,7 +398,7 @@ static void arm_master_timer(ThreadData& thread_data)
 
     auto earliest = thread_data.timeouts.next_timer_expiration();
 
-    if (!earliest.has_value()) {
+    if (!earliest.has_value() || EventLoopClock::is_controlled()) {
         if (thread_data.armed_deadline.has_value()) {
             CancelWaitableTimer(master_timer.timer.handle);
             thread_data.armed_deadline = {};
@@ -631,44 +644,53 @@ static void cancel_pipe_read(EventLoopPipeNotifier& notifier_data)
         WaitForSingleObject(notifier_data.wait_event.handle, INFINITE);
 }
 
-static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& entry, ThreadEventQueue& event_queue)
+static void fire_due_timers(ThreadData& thread_data)
+{
+    // TimeoutSet fires due timers in registration order for equal deadlines. (This cannot rely on
+    // kernel wakeup order: simultaneously signaled wait completion packets are delivered in LIFO
+    // order.)
+    auto now = EventLoopClock::now();
+    thread_data.timeouts.fire_expired(now);
+    // Zero-interval reloads are rescheduled relative to defer them to the next pump.
+    thread_data.timeouts.absolutize_relative_timeouts(now);
+
+    arm_master_timer(thread_data);
+}
+
+// Returns whether handling the completion may have run code or queued an event, which only a socket poll does not and
+// a timer does not while the clock is controlled.
+static bool handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& entry, ThreadEventQueue& event_queue)
 {
     if (is_process_completion_key(entry.lpCompletionKey)) {
         handle_process_exit(entry);
-        return;
+        return true;
     }
     auto* packet = reinterpret_cast<CompletionPacket*>(entry.lpCompletionKey);
 
     if (packet->type == CompletionType::Signal) {
         dispatch_pending_signals();
-        return;
+        return true;
     }
     if (packet->type == CompletionType::Wake) {
         // NB: The events are processed once every packet that was taken has been handled. So, what a thread queued
         //     before it found a wake still pending here is seen by this pump, and one that wakes the loop from here on
         //     posts a packet of its own.
         thread_data.waker->is_pending.store(false, AK::MemoryOrder::memory_order_release);
-        return;
+        return true;
     }
     if (packet->type == CompletionType::Timer) {
         auto* master_timer = static_cast<EventLoopMasterTimer*>(packet);
         master_timer->wait_packet_associated = false;
         thread_data.armed_deadline = {};
-
-        // TimeoutSet fires due timers in registration order for equal deadlines. (This cannot rely on
-        // kernel wakeup order: simultaneously signaled wait completion packets are delivered in LIFO
-        // order.)
-        auto now = MonotonicTime::now();
-        thread_data.timeouts.fire_expired(now);
-        // Zero-interval reloads are rescheduled relative to defer them to the next pump.
-        thread_data.timeouts.absolutize_relative_timeouts(now);
-
-        arm_master_timer(thread_data);
-        return;
+        // The pump fires the timers of a controlled clock as it moves the clock.
+        if (EventLoopClock::is_controlled())
+            return false;
+        fire_due_timers(thread_data);
+        return true;
     }
     if (packet->type == CompletionType::Socket) {
         handle_socket_poll_completion(thread_data, event_queue);
-        return;
+        return false;
     }
     if (packet->type == CompletionType::PipeNotifier) {
         auto* notifier_data = static_cast<EventLoopPipeNotifier*>(packet);
@@ -676,14 +698,14 @@ static void handle_completion(ThreadData& thread_data, OVERLAPPED_ENTRY const& e
         NTSTATUS status = g_system.NtAssociateWaitCompletionPacket(notifier_data->wait_packet.handle, thread_data.iocp.handle, notifier_data->wait_event.handle, notifier_data, NULL, 0, 0, NULL);
         VERIFY(NT_SUCCESS(status));
         thread_data.pipe_notifiers_to_rearm.append(notifier_data);
-        return;
+        return true;
     }
     if (packet->type == CompletionType::WaitableNotifier) {
         auto* notifier_data = static_cast<EventLoopWaitableNotifier*>(packet);
         notifier_data->wait_packet_associated = false;
         event_queue.post_event(notifier_data->notifier, Core::Event::Type::NotifierActivation);
         thread_data.waitable_notifiers_to_rearm.append(notifier_data);
-        return;
+        return true;
     }
     VERIFY_NOT_REACHED();
 }
@@ -695,18 +717,22 @@ static constexpr ULONG completion_entry_count = 32;
 
 // Cancels the socket poll if it is still pending, and waits for it to complete so that its results can be reported
 // and its buffer reused. Completions dequeued meanwhile are handled as usual.
-static void finish_socket_poll(ThreadData& thread_data, ThreadEventQueue& event_queue)
+static bool finish_socket_poll(ThreadData& thread_data, ThreadEventQueue& event_queue)
 {
     if (!thread_data.socket_poll_is_pending)
-        return;
+        return false;
     CancelIoEx(thread_data.afd.handle, &thread_data.socket_poll);
+    bool may_have_run_code = false;
     while (thread_data.socket_poll_is_pending) {
         OVERLAPPED_ENTRY entries[completion_entry_count];
         ULONG entries_removed = 0;
         VERIFY(GetQueuedCompletionStatusEx(thread_data.iocp.handle, entries, completion_entry_count, &entries_removed, INFINITE, FALSE));
-        for (ULONG i = 0; i < entries_removed; i++)
-            handle_completion(thread_data, entries[i], event_queue);
+        for (ULONG i = 0; i < entries_removed; i++) {
+            if (handle_completion(thread_data, entries[i], event_queue))
+                may_have_run_code = true;
+        }
     }
+    return may_have_run_code;
 }
 
 size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
@@ -725,19 +751,31 @@ size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
     OVERLAPPED_ENTRY entries[completion_entry_count];
     ULONG entries_removed = 0;
 
+    verify_clock_of_timeouts(*thread_data);
+
     bool has_pending_events = event_queue.has_pending_events();
     DWORD timeout = 0;
-    if (!has_pending_events && pump_mode == PumpMode::WaitForEvents)
+    Optional<MonotonicTime> controlled_clock_wake_time;
+    if (!has_pending_events && pump_mode == PumpMode::WaitForEvents) {
         timeout = INFINITE;
+        // A controlled clock is moved to the next timer's deadline if the loop has nothing else to do.
+        if (EventLoopClock::is_controlled())
+            controlled_clock_wake_time = thread_data->timeouts.next_timer_expiration();
+        if (controlled_clock_wake_time.has_value())
+            timeout = 0;
+    }
 
     start_socket_poll(*thread_data, timeout != 0);
 
     BOOL success = GetQueuedCompletionStatusEx(thread_data->iocp.handle, entries, completion_entry_count, &entries_removed, timeout, FALSE);
     dbgln_if(debug_event_loop, "Event loop dequed {} events", entries_removed);
 
+    bool may_have_run_code = false;
     if (success) {
-        for (ULONG i = 0; i < entries_removed; i++)
-            handle_completion(*thread_data, entries[i], event_queue);
+        for (ULONG i = 0; i < entries_removed; i++) {
+            if (handle_completion(*thread_data, entries[i], event_queue))
+                may_have_run_code = true;
+        }
     } else {
         DWORD error = GetLastError();
         switch (error) {
@@ -749,7 +787,14 @@ size_t EventLoopImplementationWindows::pump(PumpMode pump_mode)
         }
     }
 
-    finish_socket_poll(*thread_data, event_queue);
+    if (finish_socket_poll(*thread_data, event_queue))
+        may_have_run_code = true;
+
+    if (EventLoopClock::is_controlled()) {
+        if (controlled_clock_wake_time.has_value() && !may_have_run_code && !event_queue.has_pending_events())
+            EventLoopClock::sleep_until(*controlled_clock_wake_time);
+        fire_due_timers(*thread_data);
+    }
 
     return event_queue.process();
 }
@@ -900,13 +945,14 @@ intptr_t EventLoopManagerWindows::register_timer(EventReceiver& object, AK::Dura
     VERIFY(!interval.is_negative());
     auto* thread_data = ThreadData::the();
     VERIFY(thread_data);
+    verify_clock_of_timeouts(*thread_data);
 
     auto timer = make<EventLoopTimer>();
     timer->owner = object.make_weak_ptr();
     timer->generation = object.timer_generation();
     timer->interval = interval;
     timer->should_reload = should_reload;
-    timer->reload(MonotonicTime::now());
+    timer->reload(EventLoopClock::now());
     thread_data->timeouts.schedule_absolute(timer.ptr());
 
     // Ids are process-wide unique so a stale id (e.g. one unregistered from the wrong thread) can never
