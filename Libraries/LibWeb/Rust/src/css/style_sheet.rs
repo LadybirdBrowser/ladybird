@@ -115,6 +115,11 @@ impl NativeStyleSheet {
         }
     }
 
+    pub(crate) fn retained(&self) -> Rc<Self> {
+        // SAFETY: Every native sheet is made by NativeStyleSheet::new(), so an Rc owns it.
+        unsafe { Self::retained_from_raw(self) }
+    }
+
     pub fn flag(&self, flag: NativeStyleSheetFlag) -> bool {
         self.flags.get() & flag as u8 != 0
     }
@@ -164,10 +169,7 @@ impl NativeStyleSheet {
         let removed = match imported {
             None => self.imports.borrow_mut().remove(&rule_identity),
             Some(imported) => {
-                // SAFETY: Every native sheet is one an Rc owns.
-                imported
-                    .parent
-                    .set(Rc::downgrade(&unsafe { Self::retained_from_raw(self) }));
+                imported.parent.set(Rc::downgrade(&self.retained()));
                 self.imports.borrow_mut().insert(rule_identity, imported);
                 None
             }

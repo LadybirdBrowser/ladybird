@@ -117,7 +117,6 @@ WEB_API void record_stylesheet_detached(StyleSheetState&, DOM::Node& document_or
 WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root, bool conditions_hold);
 void record_stylesheet_conditions_for_owners(StyleSheetState&);
 void publish_user_agent_sheet(StyleSheetState const&, DOM::Document const&);
-WEB_API void record_stylesheet_rule_conditions(StyleSheetState&);
 // A user-agent or user sheet also gates its rules as a whole with whether its own conditions hold.
 WEB_API void record_non_author_stylesheet_rule_conditions(StyleSheetState&, DOM::Document&);
 
