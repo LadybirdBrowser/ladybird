@@ -55,12 +55,10 @@ bool PageHost::page_window_shows_page_of(WebContentView const& view) const
     return m_view_shown_in_hub == &view && m_remote_layer_window && IsWindowVisible(static_cast<HWND>(m_remote_layer_window));
 }
 
-void PageHost::view_changed_whether_qt_paints_over_its_page(WebContentView& view)
+void PageHost::overlays_of_view_may_have_changed(WebContentView& view)
 {
-    auto belonged_to_host = m_views_that_belong_to_host_in_hub.contains(&view);
-    tell_hub_whether_view_belongs_to_host(view);
-    if (belonged_to_host != m_views_that_belong_to_host_in_hub.contains(&view))
-        view.update();
+    if (&view == m_shown_view)
+        tell_hub_which_view_to_show();
 }
 
 void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_handle)

@@ -7,11 +7,8 @@
 #include <AK/Time.h>
 #include <LibGfx/Bitmap.h>
 #include <LibGfx/SharedImageBuffer.h>
-#include <UI/Qt/FloatingSurfaceLayer.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/WebContentView.h>
-
-#include <QChildEvent>
 
 #include <AK/Windows.h>
 #include <d3d11_1.h>
@@ -141,49 +138,6 @@ RefPtr<Gfx::Bitmap const> WebContentView::cpu_bitmap_to_paint(Paintable const& p
     if (m_page_host && m_page_host->page_window_shows_page_of(*this))
         return {};
     return cpu_bitmap_of(paintable);
-}
-
-// A widget in a layer lies above the page's window. A layer that fills its surface with a color leaves the surface's
-// children to layers of their own.
-static bool has_visible_child_outside_layer(QWidget const& parent)
-{
-    for (auto* child : parent.children()) {
-        auto* widget = qobject_cast<QWidget*>(child);
-        if (!widget || widget->isWindow() || !widget->isVisible())
-            continue;
-        auto* layer = FloatingSurfaceLayer::of(*widget);
-        if (!layer || (layer->fills_surface() && has_visible_child_outside_layer(*widget)))
-            return true;
-    }
-    return false;
-}
-
-bool WebContentView::has_visible_child_over_page() const
-{
-    return has_visible_child_outside_layer(*this);
-}
-
-// A child that Qt paints lies under the page's window, so Qt paints the page as well while such a child shows.
-void WebContentView::update_whether_qt_paints_over_page()
-{
-    if (m_page_host)
-        m_page_host->view_changed_whether_qt_paints_over_its_page(*this);
-}
-
-void WebContentView::childEvent(QChildEvent* event)
-{
-    WebContentViewBase::childEvent(event);
-    if (event->added() && event->child()->isWidgetType())
-        event->child()->installEventFilter(this);
-    if (event->removed())
-        update_whether_qt_paints_over_page();
-}
-
-bool WebContentView::eventFilter(QObject* watched, QEvent* event)
-{
-    if (watched->parent() == this && (event->type() == QEvent::Show || event->type() == QEvent::Hide))
-        update_whether_qt_paints_over_page();
-    return WebContentViewBase::eventFilter(watched, event);
 }
 
 }

@@ -97,9 +97,9 @@ public:
     // The page is shown in a window of the host's own, which the Compositor presents into and hides while it has no
     // frame for it. Qt paints the page of the view otherwise.
     bool page_window_shows_page_of(WebContentView const&) const;
-    // Qt paints the page of a view itself while something that Qt paints lies over that page, so the Compositor does
-    // not show the page in the host's window meanwhile.
-    void view_changed_whether_qt_paints_over_its_page(WebContentView&);
+    // An overlay that covers the page of a view is painted by Qt, which the page's window lies over, so the window shows
+    // no page while the shown view has such an overlay.
+    void overlays_of_view_may_have_changed(WebContentView&);
     void update_remote_layer_window_position();
 #endif
 
