@@ -242,20 +242,23 @@ impl<'a> CodeBuffer<'a> {
         *state = LabelState::Bound(Self::offset_u32(offset));
         let mut fixup_id = first_fixup;
         while fixup_id != NO_FIXUP {
-            let fixup = self.fixups[fixup_id as usize];
-            if !fixup.resolved {
-                self.patch(fixup.at as usize, fixup.kind, offset);
-                self.fixups[fixup_id as usize].resolved = true;
-            }
+            let fixup = &mut self.fixups[fixup_id as usize];
             fixup_id = fixup.next;
+            if !fixup.resolved {
+                fixup.resolved = true;
+                let (at, kind) = (fixup.at, fixup.kind);
+                self.patch(at as usize, kind, offset);
+            }
         }
     }
 
     /// Records a reference of `kind` at `at` to `label`. If the label is
     /// already bound, the reference is patched immediately. Returns the
     /// fixup's id if it is still pending.
+    #[inline]
     pub fn add_fixup(&mut self, label: Label, at: usize, kind: FixupKind) -> Option<u32> {
-        match self.labels[label.0 as usize] {
+        let state = &mut self.labels[label.0 as usize];
+        match *state {
             LabelState::Bound(target) => {
                 self.patch(at, kind, target as usize);
                 None
@@ -269,7 +272,7 @@ impl<'a> CodeBuffer<'a> {
                     next: first_fixup,
                     resolved: false,
                 });
-                self.labels[label.0 as usize] = LabelState::Unbound { first_fixup: id };
+                *state = LabelState::Unbound { first_fixup: id };
                 Some(id)
             }
         }
@@ -289,10 +292,11 @@ impl<'a> CodeBuffer<'a> {
     /// Patches a pending fixup to point at `target` instead of its label (a
     /// veneer that will itself branch to the label).
     pub fn redirect_fixup(&mut self, id: u32, target: usize) {
-        let fixup = self.fixups[id as usize];
+        let fixup = &mut self.fixups[id as usize];
         assert!(!fixup.resolved, "redirecting a resolved fixup");
-        self.patch(fixup.at as usize, fixup.kind, target);
-        self.fixups[id as usize].resolved = true;
+        fixup.resolved = true;
+        let (at, kind) = (fixup.at, fixup.kind);
+        self.patch(at as usize, kind, target);
     }
 
     pub fn checkpoint(&self) -> Checkpoint {
