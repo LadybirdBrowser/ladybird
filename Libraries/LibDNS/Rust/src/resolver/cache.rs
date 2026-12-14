@@ -74,6 +74,8 @@ pub(crate) struct CacheEntry {
     records: Vec<RecordWithExpiration>,
     // Types the lookup found no records of, and until when that negative answer holds.
     negative_answers: HashMap<ResourceType, Instant>,
+    // The system resolution whose answer the entry holds for each type, by its ID, which grows with each resolution.
+    answered_by: HashMap<ResourceType, u64>,
 }
 
 impl CacheEntry {
@@ -85,6 +87,7 @@ impl CacheEntry {
             security_status: None,
             records: Vec::new(),
             negative_answers: HashMap::new(),
+            answered_by: HashMap::new(),
         }
     }
 
@@ -230,25 +233,54 @@ impl Cache {
         self.entries.insert(name, entry);
     }
 
-    /// Adds what the entry knows about types the cached entry for the name has no fresh answer for, leaving the rest
-    /// of it as it is.
-    pub(crate) fn fill_in(&mut self, name: String, mut entry: CacheEntry, now: Instant) {
-        let Some(existing) = self.entries.get_mut(&name) else {
-            return self.insert(name, entry, now);
-        };
-        existing.expire(now);
-        if existing.can_be_removed() {
+    /// Adds what the entry, the answer of the system resolution with the ID, knows about types the cached entry for the
+    /// name has no fresh answer for, leaving the rest of it as it is.
+    pub(crate) fn fill_in(&mut self, name: String, entry: CacheEntry, resolution_id: u64, now: Instant) {
+        self.merge(name, entry, resolution_id, now, |existing, rtype| {
+            existing.answers_type(rtype)
+        });
+    }
+
+    /// Puts what the entry, the answer of the system resolution with the ID, knows about each type it has an answer for
+    /// in place of what the cached entry for the name knows about that type, unless a later resolution answered that
+    /// type. The other types stay as they are, and an entry that answers no type changes nothing.
+    pub(crate) fn replace_answered_types(&mut self, name: String, entry: CacheEntry, resolution_id: u64, now: Instant) {
+        self.merge(name, entry, resolution_id, now, |existing, rtype| {
+            existing.answered_by.get(&rtype).is_some_and(|id| *id > resolution_id)
+        });
+    }
+
+    fn merge(
+        &mut self,
+        name: String,
+        mut entry: CacheEntry,
+        resolution_id: u64,
+        now: Instant,
+        keeps_cached: impl Fn(&CacheEntry, ResourceType) -> bool,
+    ) {
+        if let Some(existing) = self.entries.get_mut(&name) {
+            existing.expire(now);
+        }
+        if self.entries.get(&name).is_none_or(|existing| existing.can_be_removed()) {
+            for rtype in entry.answered_types() {
+                entry.answered_by.insert(rtype, resolution_id);
+            }
             return self.insert(name, entry, now);
         }
+        let Some(existing) = self.entries.get_mut(&name) else {
+            return;
+        };
         for rtype in entry.answered_types() {
-            if existing.answers_type(rtype) {
+            if keeps_cached(existing, rtype) {
                 continue;
             }
             let (records, negative_answer) = entry.take_type(rtype);
+            existing.take_type(rtype);
             existing.records.extend(records);
             if let Some(expiration) = negative_answer {
                 existing.add_negative_answer(rtype, expiration);
             }
+            existing.answered_by.insert(rtype, resolution_id);
             existing.valid = true;
         }
     }

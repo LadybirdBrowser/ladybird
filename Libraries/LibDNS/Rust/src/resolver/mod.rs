@@ -268,6 +268,8 @@ struct PendingSystemResolution {
     id: u64,
     // Where the result goes in the cache, if it goes there at all.
     cache_key: Option<String>,
+    // Whether a caller that bypasses the cache waits for the result, which then replaces what the cache holds.
+    replaces_cached: bool,
     // The configured server whose addresses these are, if they are, and its name still names it.
     server_host: Option<String>,
     entry: CacheEntry,
@@ -619,7 +621,7 @@ impl Resolver {
             } else {
                 SystemResolutionPurpose::Lookup
             };
-            return self.resolve_with_system_resolver(waiter, name, queried_types, purpose, now);
+            return self.resolve_with_system_resolver(waiter, name, queried_types, purpose, options.bypass_cache, now);
         }
 
         // Nothing to ask for is answered at once, with nothing.
@@ -889,6 +891,7 @@ impl Resolver {
         name: &str,
         mut queried_types: Vec<ResourceType>,
         purpose: SystemResolutionPurpose,
+        bypass_cache: bool,
         now: Instant,
     ) {
         // The system resolver only knows addresses.
@@ -915,14 +918,15 @@ impl Resolver {
 
         if let Some(state) = self.system_resolutions.get_mut(&key) {
             if !state.settled {
+                state.replaces_cached |= bypass_cache;
                 state.waiters.push(waiter);
                 return;
             }
             // The grace window settled the resolution while the slower side is still going. Serve the joining
             // caller from what is there, as long as some of it is still fresh. The slower side may never answer, so
-            // once nothing is, start over.
+            // once nothing is, start over. A caller that bypasses the cache wants a new answer, so it starts over too.
             state.entry.expire(now);
-            if state.entry.has_records() {
+            if !bypass_cache && state.entry.has_records() {
                 let result = Ok(state.entry.snapshot());
                 return self.settle_lookup_waiter(waiter, result, now);
             }
@@ -939,6 +943,7 @@ impl Resolver {
             PendingSystemResolution {
                 id,
                 cache_key: (purpose == SystemResolutionPurpose::Lookup).then(|| name.to_owned()),
+                replaces_cached: bypass_cache,
                 server_host: (purpose == SystemResolutionPurpose::ServerAddress).then(|| name.to_owned()),
                 entry,
                 waiters: vec![waiter],
@@ -1124,9 +1129,13 @@ impl Resolver {
         }
 
         // What the resolution found first may be older than what another one has cached since, so it only fills in
-        // what the cache does not know.
+        // what the cache does not know, unless a caller bypassed the cache for a new answer.
         if let Some(cache_key) = state.cache_key {
-            self.cache.fill_in(cache_key, state.entry, now);
+            if state.replaces_cached {
+                self.cache.replace_answered_types(cache_key, state.entry, state.id, now);
+            } else {
+                self.cache.fill_in(cache_key, state.entry, state.id, now);
+            }
         }
         if let Some(result) = result {
             self.settle_system_waiters(waiters, result, now);
