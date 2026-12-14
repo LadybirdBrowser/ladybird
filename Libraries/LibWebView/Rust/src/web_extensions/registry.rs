@@ -789,6 +789,8 @@ pub struct ExtensionRegistry {
     installed_grants: RefCell<HashMap<String, InstalledGrants>>,
     /// How many times this registry installed or removed each ID, so that a prompt made before goes stale.
     install_generations: HashMap<String, u64>,
+    /// The origins of the UUIDs that were forgotten, whose site data the browser is still to delete.
+    forgotten_origins: Vec<String>,
 }
 
 #[derive(Debug)]
@@ -895,6 +897,7 @@ fn forget_with(
     storage_root: Option<&PathBuf>,
     id: &str,
     binding: ForgetBinding,
+    forgotten_origins: &mut Vec<String>,
 ) -> Result<bool, String> {
     let uuids = uuids.as_mut().map_err(|error| error.clone())?;
     let delete_storage = |uuid: &str| match storage_root {
@@ -906,7 +909,11 @@ fn forget_with(
         ForgetBinding::BoundTo(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
         ForgetBinding::Is(uuid, directory) => uuids.forget_if_binding_is(id, uuid, directory, delete_storage)?,
     };
-    Ok(forgotten.is_some())
+    let Some(uuid) = forgotten else {
+        return Ok(false);
+    };
+    forgotten_origins.push(format!("{}://{uuid}", ExtensionFlavor::Firefox.scheme()));
+    Ok(true)
 }
 
 impl ExtensionRegistry {
@@ -932,6 +939,7 @@ impl ExtensionRegistry {
             ),
             installed_grants: RefCell::new(HashMap::new()),
             install_generations: HashMap::new(),
+            forgotten_origins: Vec::new(),
         }
     }
 
@@ -1047,7 +1055,19 @@ impl ExtensionRegistry {
         // NB: The extension that loads with the ID next starts in the toolbar, as any new one does. That is changed first,
         //     so that a failure leaves the ID to be forgotten again.
         self.toolbar_pins.set_pinned(id, true)?;
-        forget_with(&mut self.uuids, self.storage_root.as_ref(), id, ForgetBinding::Any)
+        forget_with(
+            &mut self.uuids,
+            self.storage_root.as_ref(),
+            id,
+            ForgetBinding::Any,
+            &mut self.forgotten_origins,
+        )
+    }
+
+    /// The origins of the UUIDs that were forgotten since the last call, so that the browser deletes what pages of
+    /// those origins kept, as nothing can reach it any more and an extension that gets the UUID again starts empty.
+    pub fn take_forgotten_origins(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.forgotten_origins)
     }
 
     /// The warnings about the list of installed extensions, which are given once.
@@ -1412,6 +1432,7 @@ impl ExtensionRegistry {
                     self.storage_root.as_ref(),
                     &id,
                     ForgetBinding::Is(uuid, directory.as_deref()),
+                    &mut self.forgotten_origins,
                 ),
                 None => Ok(true),
             };
@@ -1500,6 +1521,7 @@ impl ExtensionRegistry {
         let uuids = &mut self.uuids;
         let storage_root = self.storage_root.as_ref();
         let toolbar_pins = &mut self.toolbar_pins;
+        let forgotten_origins = &mut self.forgotten_origins;
         let is_loaded = self.loaded_versions.contains_key(id);
         // NB: A path that cannot be told fails the removal, which is tried again at the next start, rather than keep
         //     the UUID and the storage for the next install of the ID. A toolbar file that cannot be written does not,
@@ -1510,7 +1532,14 @@ impl ExtensionRegistry {
             }
             toolbar_pins.set_pinned(id, true).ok();
             match package {
-                Some(package) => forget_with(uuids, storage_root, id, ForgetBinding::BoundTo(&package?)).map(|_| ()),
+                Some(package) => forget_with(
+                    uuids,
+                    storage_root,
+                    id,
+                    ForgetBinding::BoundTo(&package?),
+                    forgotten_origins,
+                )
+                .map(|_| ()),
                 None => Ok(()),
             }
         })
@@ -2652,6 +2681,7 @@ mod tests {
         let mut restarted = profile_registry(&profile);
         restarted.prepare_installed_for_start(ProfileOwnership::Owner);
         assert!(!storage.exists());
+        assert_eq!(restarted.take_forgotten_origins().len(), 1);
         assert!(restarted.installed().is_empty());
         assert_eq!(std::fs::read_dir(&packages).unwrap().count(), 0);
     }
@@ -2678,9 +2708,11 @@ mod tests {
         std::fs::create_dir_all(&storage).unwrap();
         restarted.did_unload(&id);
 
+        restarted.take_forgotten_origins();
         assert_eq!(restarted.remove_installed(&id).unwrap(), InstalledChange::Done);
         assert!(restarted.installed().is_empty());
         assert!(storage.exists());
+        assert!(restarted.take_forgotten_origins().is_empty());
         let uuids = restarted.uuids.as_ref().unwrap();
         assert_eq!(uuids.lookup(&id, &developed.root).unwrap(), developed.uuid);
     }
@@ -2703,6 +2735,8 @@ mod tests {
         assert_eq!(registry.remove_installed(&id).unwrap(), InstalledChange::Done);
         assert!(registry.installed().is_empty());
         assert!(!storage.exists());
+        assert_eq!(registry.take_forgotten_origins(), [format!("moz-extension://{uuid}")]);
+        assert!(registry.take_forgotten_origins().is_empty());
         let (request, _) = registry
             .begin_install(&write_package(&downloads, "v1.xpi", INSTALLED_V1))
             .unwrap();

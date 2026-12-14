@@ -136,6 +136,8 @@ public:
     // files applies.
     ErrorOr<NonnullRefPtr<Extension>, String> load_again(StringView id);
 
+    // The origins of the extension UUIDs that were forgotten since the last call, whose site data is to be deleted.
+    Vector<String> take_forgotten_origins();
     // The warnings about the list of installed extensions, given once. See installed.rs.
     Vector<String> take_installed_warnings();
     // Gives the IDs of the installed extensions that load at the start. The browser that owns the profile first deletes

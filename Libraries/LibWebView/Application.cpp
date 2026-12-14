@@ -49,6 +49,7 @@
 #include <LibWebCommon/Loader/DownloadFilename.h>
 #include <LibWebCommon/Loader/UserAgent.h>
 #include <LibWebCommon/Page/InputEvent.h>
+#include <LibWebCommon/StorageAPI/StorageKey.h>
 #include <LibWebCommon/WebDriver/Screenshot.h>
 #include <LibWebCommon/WebDriver/TimeoutsConfiguration.h>
 #include <LibWebView/Application.h>
@@ -884,6 +885,7 @@ void Application::initialize_extensions(ProfileOwnership ownership)
         }
         outln("Forgot the extension with the ID {}", id);
     }
+    clear_site_data_of_forgotten_extensions();
 
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/onStartup
     TemporaryChange loads_at_start { m_loads_extensions_at_start, true };
@@ -1003,6 +1005,23 @@ ErrorOr<void, String> Application::restart_extension_as_at_browser_start_for_tes
     return {};
 }
 
+ErrorOr<NonnullRefPtr<Extension>, String> Application::forget_extension_and_load_again_for_testing(StringView id)
+{
+    auto extension = m_extension_registry->find_by_id(id);
+    if (!extension)
+        return MUST(String::formatted("No extension with the ID {} is loaded", id));
+    auto uuid = extension->uuid();
+    TRY(unload_extension(id));
+    auto forgotten = m_extension_registry->forget(id);
+    clear_site_data_of_forgotten_extensions();
+    if (forgotten.is_error())
+        return forgotten.release_error();
+    TRY(m_extension_registry->pin_uuid_for_testing(id, uuid));
+    auto loaded = TRY(m_extension_registry->load_again(id));
+    did_load_extension(loaded);
+    return loaded;
+}
+
 ErrorOr<void, String> Application::start_extension_background_page_for_testing(StringView id)
 {
     auto extension = m_extension_registry->find_by_id(id);
@@ -1072,6 +1091,7 @@ void Application::answer_extension_install(u64 request_id, bool accepted)
 {
     auto answer = m_extension_registry->answer_install(request_id, accepted);
     ScopeGuard update_pages = [] { ExtensionsUI::installed_extensions_changed(); };
+    clear_site_data_of_forgotten_extensions();
     if (answer.is_error()) {
         show_extension_error(*this, "Couldn’t install extension"_string, answer.error());
         return;
@@ -1131,8 +1151,41 @@ void Application::remove_installed_extension(StringView id)
         (void)unload_extension(id);
         change = m_extension_registry->remove_installed(id);
     }
+    clear_site_data_of_forgotten_extensions();
     if (change.is_error())
         show_extension_error(*this, "Couldn’t remove extension"_string, { "Some files couldn’t be deleted."_string, change.release_error() });
+}
+
+// NB: Nothing can reach what the pages of a forgotten UUID kept, and an extension that gets the UUID again, as one with
+//     a fixed UUID does, must start without it. The extension stopped before its UUID was forgotten; a frame of it that
+//     stays in a page of another origin loses its connections as on any clearing of site data.
+void Application::clear_site_data_of_forgotten_extensions()
+{
+    for (auto const& origin_string : m_extension_registry->take_forgotten_origins()) {
+        auto url = URL::Parser::basic_parse(origin_string);
+        if (!url.has_value())
+            continue;
+        auto storage_key = Web::StorageAPI::obtain_a_storage_key_for_non_storage_purposes(url->origin());
+        auto storage_key_string = storage_key.to_string();
+
+        auto clear_session = [&](BrowsingSession& session) {
+            session.cookie_jar->delete_all_cookies(*url);
+            session.storage_jar->clear_storage_key(Web::StorageAPI::StorageEndpointType::LocalStorage, storage_key_string);
+            if (auto& store = session.file_system_store)
+                store->clear_storage_key(storage_key_string);
+            IndexedDBRegistry::the().clear_site_data_of(session, storage_key_string);
+            session.service_worker_registry->clear_site_data_of(storage_key);
+        };
+        clear_session(*m_default_session);
+        if (auto private_session = m_private_session.strong_ref())
+            clear_session(*private_session);
+
+        ViewImplementation::for_each_view([&](ViewImplementation& view) {
+            if (view.has_traversable())
+                view.traversable().session_storage().clear_storage_key(Web::StorageAPI::StorageEndpointType::SessionStorage, storage_key_string);
+            return IterationDecision::Continue;
+        });
+    }
 }
 
 ErrorOr<void> Application::create_profile([[maybe_unused]] Optional<StringView> profile_name, [[maybe_unused]] Optional<StringView> profile_path, [[maybe_unused]] bool temporary_profile)
