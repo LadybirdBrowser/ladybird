@@ -15,84 +15,83 @@ block0:
   [  29] End value:reg5
 
 
-nested$978c9523 nested-switch-registers.js:4:13
+nested$35212235 nested-switch-registers.js:4:13
   Registers: 6
   Blocks:    19
   Constants:
-    [0] = Int32(1)
-    [1] = Undefined
+    [0] = Undefined
 
 block0:
   [   0] Enter
   [   1] Mov dst:reg5, src:arg5
-  [   4] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg5, true_target:block1, false_target:block17
+  [   4] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block1, false_target:block17
 
 block1:
-  [  11] Mov dst:reg5, src:arg4
-  [  14] JumpStrictlyEquals arith_feedback:1, lhs:Int32(1), rhs:reg5, true_target:block2, false_target:block15
+  [  14] Mov dst:reg5, src:arg4
+  [  17] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:1, true_target:block2, false_target:block15
 
 block2:
-  [  21] Mov dst:reg5, src:arg3
-  [  24] JumpStrictlyEquals arith_feedback:2, lhs:Int32(1), rhs:reg5, true_target:block3, false_target:block13
+  [  27] Mov dst:reg5, src:arg3
+  [  2a] JumpStrictlyEqualsRhsInt32 arith_feedback:2, lhs:reg5, rhs:1, true_target:block3, false_target:block13
 
 block3:
-  [  31] Mov dst:reg5, src:arg2
-  [  34] JumpStrictlyEquals arith_feedback:3, lhs:Int32(1), rhs:reg5, true_target:block4, false_target:block11
+  [  3a] Mov dst:reg5, src:arg2
+  [  3d] JumpStrictlyEqualsRhsInt32 arith_feedback:3, lhs:reg5, rhs:1, true_target:block4, false_target:block11
 
 block4:
-  [  41] Mov dst:reg5, src:arg1
-  [  44] JumpStrictlyEquals arith_feedback:4, lhs:Int32(1), rhs:reg5, true_target:block5, false_target:block9
+  [  4d] Mov dst:reg5, src:arg1
+  [  50] JumpStrictlyEqualsRhsInt32 arith_feedback:4, lhs:reg5, rhs:1, true_target:block5, false_target:block9
 
 block5:
-  [  51] Mov dst:reg5, src:arg0
-  [  54] JumpStrictlyEquals arith_feedback:5, lhs:Int32(1), rhs:reg5, true_target:block6, false_target:block7
+  [  60] Mov dst:reg5, src:arg0
+  [  63] JumpStrictlyEqualsRhsInt32 arith_feedback:5, lhs:reg5, rhs:1, true_target:block6, false_target:block7
 
 block6:
-  [  61] GetGlobal value_feedback:0, dst:reg5, `work`
-  [  69] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
-  [  70] Jump target:block8
+  [  73] GetGlobal value_feedback:0, dst:reg5, `work`
+  [  7b] Call call_feedback:0, dst:reg5, callee:reg5, this_value:Undefined
+  [  82] Jump target:block8
 
 block7:
-  [  75] GetGlobal value_feedback:1, dst:reg5, `work`
-  [  7d] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
+  [  87] GetGlobal value_feedback:1, dst:reg5, `work`
+  [  8f] Call call_feedback:1, dst:reg5, callee:reg5, this_value:Undefined
 
 block8:
-  [  84] Jump target:block10
+  [  96] Jump target:block10
 
 block9:
-  [  89] GetGlobal value_feedback:2, dst:reg5, `work`
-  [  91] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
+  [  9b] GetGlobal value_feedback:2, dst:reg5, `work`
+  [  a3] Call call_feedback:2, dst:reg5, callee:reg5, this_value:Undefined
 
 block10:
-  [  98] Jump target:block12
+  [  aa] Jump target:block12
 
 block11:
-  [  9d] GetGlobal value_feedback:3, dst:reg5, `work`
-  [  a5] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
+  [  af] GetGlobal value_feedback:3, dst:reg5, `work`
+  [  b7] Call call_feedback:3, dst:reg5, callee:reg5, this_value:Undefined
 
 block12:
-  [  ac] Jump target:block14
+  [  be] Jump target:block14
 
 block13:
-  [  b1] GetGlobal value_feedback:4, dst:reg5, `work`
-  [  b9] Call call_feedback:4, dst:reg5, callee:reg5, this_value:Undefined
+  [  c3] GetGlobal value_feedback:4, dst:reg5, `work`
+  [  cb] Call call_feedback:4, dst:reg5, callee:reg5, this_value:Undefined
 
 block14:
-  [  c0] Jump target:block16
+  [  d2] Jump target:block16
 
 block15:
-  [  c5] GetGlobal value_feedback:5, dst:reg5, `work`
-  [  cd] Call call_feedback:5, dst:reg5, callee:reg5, this_value:Undefined
+  [  d7] GetGlobal value_feedback:5, dst:reg5, `work`
+  [  df] Call call_feedback:5, dst:reg5, callee:reg5, this_value:Undefined
 
 block16:
-  [  d4] Jump target:block18
+  [  e6] Jump target:block18
 
 block17:
-  [  d9] GetGlobal value_feedback:6, dst:reg5, `work`
-  [  e1] Call call_feedback:6, dst:reg5, callee:reg5, this_value:Undefined
+  [  eb] GetGlobal value_feedback:6, dst:reg5, `work`
+  [  f3] Call call_feedback:6, dst:reg5, callee:reg5, this_value:Undefined
 
 block18:
-  [  e8] End value:Undefined
+  [  fa] End value:Undefined
 
 
 work$79757587
@@ -106,12 +105,11 @@ block0:
   [   1] End value:Undefined
 
 
-scoped$8bc6fc9b nested-switch-registers.js:44:13
+scoped$7c4bb9ce nested-switch-registers.js:44:13
   Registers: 8
   Blocks:    3
   Constants:
-    [0] = Int32(1)
-    [1] = Undefined
+    [0] = Undefined
 
 block0:
   [   0] Enter
@@ -119,14 +117,14 @@ block0:
   [   3] Mov dst:reg5, src:arg0
   [   6] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
   [  12] CreateVariable `captured`, is_immutable:false, is_strict:false
-  [  18] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg5, true_target:block1, false_target:block2
+  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block1, false_target:block2
 
 block1:
-  [  25] InitializeLexicalBinding `captured`, src:arg0
-  [  2c] NewFunction dst:reg7, shared_function_data_index:0
-  [  31] SetLexicalEnvironment environment:reg4
-  [  33] Return value:reg7
+  [  28] InitializeLexicalBinding `captured`, src:arg0
+  [  2f] NewFunction dst:reg7, shared_function_data_index:0
+  [  34] SetLexicalEnvironment environment:reg4
+  [  36] Return value:reg7
 
 block2:
-  [  35] SetLexicalEnvironment environment:reg4
-  [  37] End value:Undefined
+  [  38] SetLexicalEnvironment environment:reg4
+  [  3a] End value:Undefined

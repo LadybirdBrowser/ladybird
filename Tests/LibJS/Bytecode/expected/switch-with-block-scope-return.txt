@@ -13,16 +13,14 @@ block0:
   [  14] End value:reg5
 
 
-f$59e67745 switch-with-block-scope-return.js:2:13
+f$b98df923 switch-with-block-scope-return.js:2:13
   Registers: 8
   Blocks:    5
   Constants:
-    [0] = Int32(1)
-    [1] = Int32(2)
-    [2] = String("one")
-    [3] = String("two")
-    [4] = Undefined
-    [5] = String("other")
+    [0] = String("one")
+    [1] = String("two")
+    [2] = Undefined
+    [3] = String("other")
 
 block0:
   [   0] Enter
@@ -30,22 +28,22 @@ block0:
   [   3] Mov dst:reg5, src:arg0
   [   6] CreateLexicalEnvironment dst:reg6, parent:reg4, capacity:1, is_catch_environment:false
   [  12] CreateVariable `y`, is_immutable:true, is_strict:true
-  [  18] JumpStrictlyEquals arith_feedback:0, lhs:Int32(1), rhs:reg5, true_target:block2, false_target:block1
+  [  18] JumpStrictlyEqualsRhsInt32 arith_feedback:0, lhs:reg5, rhs:1, true_target:block2, false_target:block1
 
 block1:
-  [  25] JumpStrictlyEquals arith_feedback:1, lhs:Int32(2), rhs:reg5, true_target:block3, false_target:block4
+  [  28] JumpStrictlyEqualsRhsInt32 arith_feedback:1, lhs:reg5, rhs:2, true_target:block3, false_target:block4
 
 block2:
-  [  32] SetLexicalEnvironment environment:reg4
-  [  34] Return value:String("one")
+  [  38] SetLexicalEnvironment environment:reg4
+  [  3a] Return value:String("one")
 
 block3:
-  [  36] InitializeLexicalBinding `y`, src:String("two")
-  [  3d] NewFunction dst:reg7, shared_function_data_index:0
-  [  42] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
-  [  49] SetLexicalEnvironment environment:reg4
-  [  4b] Return value:reg7
+  [  3c] InitializeLexicalBinding `y`, src:String("two")
+  [  43] NewFunction dst:reg7, shared_function_data_index:0
+  [  48] Call call_feedback:0, dst:reg7, callee:reg7, this_value:Undefined
+  [  4f] SetLexicalEnvironment environment:reg4
+  [  51] Return value:reg7
 
 block4:
-  [  4d] SetLexicalEnvironment environment:reg4
-  [  4f] Return value:String("other")
+  [  53] SetLexicalEnvironment environment:reg4
+  [  55] Return value:String("other")
