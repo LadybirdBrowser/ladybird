@@ -15,7 +15,9 @@ use libweb_rust::typed_om::{RetainedStyleValue, property_is_shorthand, property_
 
 use super::css_style_properties::CSSStyleProperties;
 use super::css_style_value::AnyCSSStyleValue;
-use super::style_property_map_read_only::{Property, SERIALIZATION_MODE_NORMAL, StylePropertyMapReadOnly};
+use super::style_property_map_read_only::{
+    Property, SERIALIZATION_MODE_NORMAL, SERIALIZATION_MODE_NORMAL_FOR_REPARSE, StylePropertyMapReadOnly,
+};
 use super::typed_om::{comma_separated_style_value_list, parse_values, to_rust_string};
 use crate::bindings::conversions::UsvString;
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
@@ -172,7 +174,8 @@ fn normalize_overflow_clip_margin_internal_representation(
     // https://drafts.css-houdini.org/css-typed-om-1/#create-an-internal-representation
     // If value is a CSSStyleValue subclass, if value does not match the grammar of a list-valued property
     // iteration of property, throw a TypeError.
-    let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL);
+    // NB: The serialization keeps the exact numbers, since it is parsed back into the value.
+    let serialized_value = value.serialize(SERIALIZATION_MODE_NORMAL_FOR_REPARSE);
     parse(declaration, property.id, serialized_value.clone()).ok_or_else(|| {
         Exception::type_error(&format!(
             "Property '{property_name}' does not accept the value '{}'",

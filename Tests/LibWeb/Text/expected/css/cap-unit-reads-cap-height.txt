@@ -1,4 +1,4 @@
 plus-ligatures: 70px
-serenity-sans: 75.78125px
-lato-bold: 72.296875px
+serenity-sans: 75.7813px
+lato-bold: 72.2969px
 root-relative: 12.125px

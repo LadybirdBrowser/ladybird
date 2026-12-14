@@ -19,7 +19,7 @@ odd padding-left: 0px
 child width: 0px
 child min-width: min-content
 child max-width: none
-child height: 487.09375px
+child height: 487.094px
 child min-height: 3px
 child max-height: none
 child top: 10px

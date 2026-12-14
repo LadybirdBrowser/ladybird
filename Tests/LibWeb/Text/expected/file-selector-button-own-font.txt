@@ -1,5 +1,5 @@
 plain fontFamily: system-ui
-plain fontSize: 13.333333px
+plain fontSize: 13.3333px
 plain fontWeight: 400
 plain fontStyle: normal
 plain fontVariantCaps: normal

@@ -326,6 +326,13 @@ pub fn serialize_a_number(s: &mut String, value: f64) {
     s.push_str(&String::from_utf16_lossy(&sink.into_utf16()));
 }
 
+/// A number serialized with six fraction digits, for an attribute that is parsed back into the value it reflects.
+pub fn serialize_a_number_with_six_fraction_digits(s: &mut String, value: f64) {
+    let mut sink = TextSink::new();
+    crate::css::serialize::serialize_a_number_with_six_fraction_digits(&mut sink, value);
+    s.push_str(&String::from_utf16_lossy(&sink.into_utf16()));
+}
+
 /// https://drafts.csswg.org/cssom/#serialize-an-identifier
 pub fn serialize_an_identifier(identifier: &ak::Utf16String) -> ak::Utf16String {
     let mut sink = TextSink::new();

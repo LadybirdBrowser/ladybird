@@ -1,6 +1,6 @@
-no-keyframe-easing: 214.860939px
-initial-easing: 214.860939px
-inherit-easing: 214.860939px
-unset-easing: 214.860939px
-revert-easing: 214.860939px
-revert-layer-easing: 214.860939px
+no-keyframe-easing: 214.861px
+initial-easing: 214.861px
+inherit-easing: 214.861px
+unset-easing: 214.861px
+revert-easing: 214.861px
+revert-layer-easing: 214.861px
