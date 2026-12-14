@@ -12,7 +12,8 @@
 //! it reached by index, its cursor, and the number of nodes it represents once it has counted them, and walks from the
 //! cursor, the start or the end to the node it is asked for. Asking for the nodes in turn so costs one step of the walk
 //! each. Once it is asked for a node more than a step from the cursor, the first node and the last node, it also
-//! remembers the list of its nodes, so that asking for them in any order costs no walk at all.
+//! remembers the list of its nodes, so that asking for them in any order costs no walk at all. The childNodes
+//! and children collections also remember the list for repeated full walks.
 //!
 //! What a collection remembers holds while the versions it was found at are the current ones, see CollectionValidity.
 //! The collection holds the nodes it remembers weakly: while the versions are current, they are all in the tree its
@@ -308,6 +309,11 @@ impl CollectionCore {
     };
     pub const STAMP_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, stamp);
     pub const CPP_STATE_OFFSET: usize = COLLECTION_CORE_OFFSET + offset_of!(Self, cpp_state);
+
+    /// The childNodes or children collection.
+    fn is_child_collection(&self) -> bool {
+        self.filter == CollectionFilter::All && self.scope == CollectionScope::Children
+    }
 
     #[inline(always)]
     fn root(&self) -> NodeRef {
@@ -709,11 +715,21 @@ pub(crate) fn length(main_thread: &mut MainThread<'_>, collection: &CollectionCe
 #[inline(never)]
 fn count(main_thread: &mut MainThread<'_>, collection: &CollectionCell) -> u32 {
     let core = collection.core();
+    // Check only the old indices, as the nodes they described may already be gone.
+    let previous_length = core.length.get();
+    let was_walked = previous_length > 1
+        && previous_length != COLLECTION_LENGTH_UNKNOWN
+        && (!core.list.get().is_null() || core.cursor_index.get() == previous_length - 1);
     if core.validate(main_thread) && core.length.get() != COLLECTION_LENGTH_UNKNOWN {
         return core.length.get();
     }
     if core.filter == CollectionFilter::TableRows {
         remember_table_rows(main_thread, core);
+        return core.length.get();
+    }
+    // Recounting children already costs a full walk. Keep the nodes if the last walk used them all.
+    if was_walked && core.is_child_collection() {
+        remember_nodes(main_thread, collection, previous_length);
         return core.length.get();
     }
     // NB: The nodes up to the cursor are counted already.
@@ -813,30 +829,34 @@ fn walk_to_item(main_thread: &mut MainThread<'_>, collection: &CollectionCell, i
         return None;
     }
 
-    if core.filter == CollectionFilter::TableRows && core.list().is_none() {
-        remember_table_rows(main_thread, core);
-        if index >= core.length.get() {
-            return None;
+    if core.list.get().is_null() {
+        if core.filter == CollectionFilter::TableRows {
+            remember_table_rows(main_thread, core);
+        } else if let Some((cursor, cursor_index)) = core.cursor() {
+            // Remember the nodes for random access, or when a second walk of the children starts.
+            let steps_from_last = match length {
+                COLLECTION_LENGTH_UNKNOWN => u32::MAX,
+                length => length - 1 - index,
+            };
+            let random = cursor_index.abs_diff(index).min(index).min(steps_from_last) > 1;
+            let restart = index == 0
+                && cursor_index > 0
+                && core.is_child_collection()
+                && match length {
+                    COLLECTION_LENGTH_UNKNOWN => next_of_type(core, cursor).is_none(),
+                    length => cursor_index == length - 1,
+                };
+            if random || restart {
+                remember_nodes(main_thread, collection, length);
+            }
         }
     }
     if let Some(list) = core.list() {
+        let member = list.get(index as usize)?;
         // SAFETY: The versions are current, so the nodes of the list are alive, see the module.
-        let node = unsafe { NodeRef::from_member(&list[index as usize]) }.expect("a list holds no null");
-        // NB: Asking for the nodes in turn from here on takes the cursor's fast path.
+        let node = unsafe { NodeRef::from_member(member) }.expect("a list holds no null");
         core.set_cursor(node, index);
         return Some(node);
-    }
-
-    // NB: A node that is more than a step from the cursor, the first node and the last node is asked for out of turn,
-    //     which a walk does not answer well, so the collection remembers the list of its nodes.
-    if let Some((_, cursor_index)) = core.cursor() {
-        let steps_from_last = match length {
-            COLLECTION_LENGTH_UNKNOWN => u32::MAX,
-            length => length - 1 - index,
-        };
-        if cursor_index.abs_diff(index).min(index).min(steps_from_last) > 1 {
-            return item_from_new_list(main_thread, collection, index);
-        }
     }
 
     // Walk from the nearest of the cursor, the first node and, once the length is known, the last node.
@@ -900,25 +920,20 @@ fn remember_table_rows(main_thread: &MainThread<'_>, core: &CollectionCore) {
     core.set_list(rows);
 }
 
-/// The node at `index` among the nodes `collection` represents, or none, from the list of them that it makes and
-/// remembers, which it does not have.
+/// Make the list of nodes represented by a collection with no list.
 #[inline(never)]
-fn item_from_new_list(main_thread: &mut MainThread<'_>, collection: &CollectionCell, index: u32) -> Option<NodeRef> {
+fn remember_nodes(main_thread: &mut MainThread<'_>, collection: &CollectionCell, length_hint: u32) {
     let core = collection.core();
-    let mut nodes = Vec::new();
+    let mut nodes = match length_hint {
+        COLLECTION_LENGTH_UNKNOWN => Vec::new(),
+        length => Vec::with_capacity(length as usize),
+    };
     let mut node = find_forward(main_thread, collection, first_in_scope(core));
     while let Some(current) = node {
-        let member = NodeMember::null();
-        member.set(Some(current.pointer()));
-        nodes.push(member);
+        nodes.push(NodeMember::new(current.pointer()));
         node = find_forward(main_thread, collection, next_in_scope(core, current));
     }
     core.set_list(nodes);
-    let member = core.list()?.get(index as usize)?;
-    // SAFETY: The collection just found the nodes of the list in the tree below its root, which it keeps alive.
-    let node = unsafe { NodeRef::from_member(member) }.expect("a list holds no null");
-    core.set_cursor(node, index);
-    Some(node)
 }
 
 /// The number of nodes `collection` represents, for DOM::HTMLCollection and DOM::LiveNodeList.
@@ -1449,6 +1464,48 @@ mod tests {
             items(&mut main_thread, children, &[0, 1, 2]),
             [Some(a), Some(nested), Some(c)]
         );
+    }
+
+    #[test]
+    fn child_collections_remember_repeated_walks_and_rebuild_after_mutation() {
+        let mut main_thread = MainThread::for_test();
+        let document = NodeRef::from(test_tree::node(&main_thread, NodeType::DOCUMENT_NODE));
+        let root = element(&main_thread, "div", &[]);
+        let a = element(&main_thread, "a", &[]);
+        let b = element(&main_thread, "b", &[]);
+        let text = NodeRef::from(test_tree::node(&main_thread, NodeType::TEXT_NODE));
+        test_tree::set_document(root.read(&main_thread), document.read(&main_thread));
+        for node in [a, b, text] {
+            test_tree::set_document(node.read(&main_thread), document.read(&main_thread));
+            insert_child(&mut main_thread, root, node, None);
+        }
+
+        let children = collection(root, CollectionScope::Children, CollectionFilter::All, 0, None, &[]);
+        let nodes = collection(
+            root,
+            CollectionScope::Children,
+            CollectionFilter::All,
+            COLLECTION_OF_NODES,
+            None,
+            &[],
+        );
+        // A single walk keeps just a cursor. Only one loop asks for the length.
+        assert_eq!(length(&mut main_thread, nodes), 3);
+        assert_eq!(items(&mut main_thread, children, &[0, 1]), [Some(a), Some(b)]);
+        assert_eq!(
+            items(&mut main_thread, nodes, &[0, 1, 2]),
+            [Some(a), Some(b), Some(text)]
+        );
+        for collection in [children, nodes] {
+            assert!(collection.core().list().is_none());
+            assert_eq!(item(&mut main_thread, collection, 0), Some(a));
+            assert!(collection.core().list().is_some());
+        }
+
+        remove_child(&mut main_thread, root, a);
+        assert_eq!(length(&mut main_thread, children), 1);
+        assert_eq!(items(&mut main_thread, children, &[0, 1]), [Some(b), None]);
+        assert_eq!(items(&mut main_thread, nodes, &[0, 1, 2]), [Some(b), Some(text), None]);
     }
 
     #[test]
