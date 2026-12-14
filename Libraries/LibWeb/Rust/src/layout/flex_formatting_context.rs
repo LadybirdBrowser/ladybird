@@ -4706,9 +4706,7 @@ impl<'pass> FlexFormattingContext<'pass> {
     fn content_inline_size_of_generated_items(&mut self, layout_input: LayoutInput) -> CssPixels {
         self.take_layout_input(layout_input.clone());
         if self.main_axis_is_horizontal() {
-            self.determine_flex_base_sizes_and_hypothetical_main_sizes();
-            self.collect_flex_items_into_flex_lines();
-            self.resolve_flexible_lengths();
+            self.flex_items_for_intrinsic_inline_size();
             return self.calculate_intrinsic_main_size_of_flex_container();
         }
         if !self.is_single_line() && layout_input.available_space.inline_size == AvailableSize::MaxContent {
@@ -4727,9 +4725,7 @@ impl<'pass> FlexFormattingContext<'pass> {
                 space.inline_size = AvailableSize::Definite(widest);
                 self.determine_available_space_for_items(space);
             }
-            self.determine_flex_base_sizes_and_hypothetical_main_sizes();
-            self.collect_flex_items_into_flex_lines();
-            self.resolve_flexible_lengths();
+            self.flex_items_for_intrinsic_inline_size();
             for index in 0..self.flex_items.len() {
                 self.determine_hypothetical_cross_size_of_item(index);
             }
@@ -4738,16 +4734,16 @@ impl<'pass> FlexFormattingContext<'pass> {
             return self.calculate_intrinsic_cross_size_of_flex_container();
         }
         if (0..self.flex_items.len()).any(|index| self.cross_content_contribution_observes_used_main_size(index)) {
-            self.determine_flex_base_sizes_and_hypothetical_main_sizes();
-            self.collect_flex_items_into_flex_lines();
-            self.resolve_flexible_lengths();
+            self.flex_items_for_intrinsic_inline_size();
         }
         self.calculate_intrinsic_cross_size_of_flex_container()
     }
 
-    fn prepare_items(&mut self, layout_input: LayoutInput) {
-        self.generate_items_and_determine_available_space(layout_input);
+    fn flex_items_for_intrinsic_inline_size(&mut self) {
+        self.determine_main_size_of_container();
         self.determine_flex_base_sizes_and_hypothetical_main_sizes();
+        self.collect_flex_items_into_flex_lines();
+        self.resolve_flexible_lengths();
     }
 
     fn generate_items_and_determine_available_space(&mut self, layout_input: LayoutInput) {
@@ -4779,7 +4775,7 @@ impl<'pass> FlexFormattingContext<'pass> {
         self.determine_available_space_for_items(layout_input.available_space);
     }
 
-    fn determine_flex_base_sizes_and_hypothetical_main_sizes(&mut self) {
+    fn determine_main_size_of_container(&mut self) {
         // https://drafts.csswg.org/css-flexbox-1/#definite-sizes
         // 3. If a single-line flex container has a definite cross size,
         //    the automatic preferred outer cross size of any stretched flex items is the flex container’s inner cross size
@@ -4811,7 +4807,9 @@ impl<'pass> FlexFormattingContext<'pass> {
         // Determine the main size of the flex container using the rules of the formatting context in which it participates.
         // NOTE: The automatic block size of a block-level flex container is its max-content size.
         self.resolve_own_auto_block_size_from_max_content_main_size();
+    }
 
+    fn determine_flex_base_sizes_and_hypothetical_main_sizes(&mut self) {
         // 3. Determine the flex base size and hypothetical main size of each item
         // NB: An item's automatic minimum size is never more than its specified size suggestion, so it can't raise a
         //     flex base size that's at least that suggestion. A flex-basis smaller than the item's width or height,
@@ -4874,16 +4872,27 @@ impl<'pass> FlexFormattingContext<'pass> {
         let measure_only =
             layout_input.sizing.content_block_size_measurement == Some(geometry::ContentBlockSizeMeasurement::SizeOnly);
         self.own_automatic_block_size_resolution_space = own_automatic_block_size_resolution_space;
-        self.prepare_items(layout_input);
+        self.generate_items_and_determine_available_space(layout_input);
+        self.determine_main_size_of_container();
+
+        // A single-line column has its measured block size already, unless the content can
+        // grow a block size transferred through an aspect ratio.
+        if measure_only
+            && !self.main_axis_is_horizontal()
+            && self.is_single_line()
+            && !self.facts(self.run.box_).has_preferred_aspect_ratio()
+        {
+            return;
+        }
+        self.determine_flex_base_sizes_and_hypothetical_main_sizes();
 
         // 5. Collect flex items into flex lines:
         // After this step no additional items are to be added to flex_lines or any of its items!
         self.collect_flex_items_into_flex_lines();
         self.resolve_own_auto_block_size_from_largest_line();
         self.grow_block_size_transferred_through_aspect_ratio_to_content();
-        // OPTIMIZATION: When measuring only the block size we can stop once it is known. In a
-        //               column that is after the items have been collected into lines. In a row
-        //               we also need the cross sizes of those lines.
+        // A wrapping column needs its lines, but flexing the items on those lines cannot
+        // change its measured block size.
         if measure_only && !self.main_axis_is_horizontal() {
             return;
         }
