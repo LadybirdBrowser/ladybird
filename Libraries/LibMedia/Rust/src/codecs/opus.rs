@@ -92,7 +92,14 @@ pub fn parse_frame_duration_in_samples(cursor: &mut dyn MediaStreamCursor, frame
             }
             let frame_count_byte = cursor.read_array().map(u8::from_be_bytes)?;
             let frame_count = frame_count_byte & 0b11_1111;
-            frame_duration.wrapping_mul(i32::from(frame_count))
+            // https://datatracker.ietf.org/doc/html/rfc6716#section-3.2.5
+            let packet_duration = frame_duration.wrapping_mul(i32::from(frame_count));
+            if frame_count == 0 || packet_duration > 120_000 {
+                return Err(DecoderError::corrupted(
+                    "Opus packet holds no frames or more than 120ms of them",
+                ));
+            }
+            packet_duration
         }
         _ => unreachable!(),
     };
