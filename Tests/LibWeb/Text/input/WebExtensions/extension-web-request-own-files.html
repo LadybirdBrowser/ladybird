@@ -21,6 +21,12 @@
                 });
                 (async () => {
                     const results = [await load(""), await load("?secret=open")];
+                    results.push(
+                        await fetch("moz-extension://${uuid}/war/probe.js?method=POST", { method: "POST", mode: "no-cors" }).then(
+                            () => "loaded",
+                            () => "failed"
+                        )
+                    );
                     history.pushState(null, "", "pushed-state");
                     results.push(await load(""));
                     // NB: An about:srcdoc frame keeps its own URL, which is not the one that pushState() set.
@@ -47,9 +53,10 @@
         const frame = document.createElement("iframe");
         frame.src = probe;
         document.body.appendChild(frame);
-        const [without, withSecret, afterPushState, srcdocAfterPushState] = await results;
+        const [without, withSecret, posted, afterPushState, srcdocAfterPushState] = await results;
         println(`without the secret: ${without}`);
         println(`with the secret: ${withSecret}`);
+        println(`with POST: ${posted}`);
         println(`from the URL that pushState() set: ${afterPushState}`);
         println(`from about:srcdoc in that document: ${srcdocAfterPushState}`);
 
