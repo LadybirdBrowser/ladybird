@@ -86,6 +86,10 @@ static void crash_signal_handler(int signo)
     }
     warnln("\n\033[31;1mCRASH\033[0m: Received signal {} ({})", name, signo);
     dump_backtrace(2, 100);
+#    if defined(LADYBIRD_PGO_GENERATE)
+    // Writing the profile is not safe in a signal handler.
+    Core::Process::stop_writing_profile_counters();
+#    endif
     Core::Process::terminate_immediately((WebWorker::is_worker_thread() ? WebView::worker_thread_crash_exit_status : 128) + signo);
 }
 
