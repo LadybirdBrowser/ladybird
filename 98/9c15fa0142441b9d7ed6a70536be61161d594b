@@ -1,0 +1,10 @@
+Ladybird measures a wrapping column with the widest max-content
+contribution before distributing items among lines. Blink measures
+each item with the space from BuildSpaceForIntrinsicInlineSize()
+during ComputeMinMaxSizeOfMultilineColumnContainer(). WebKit’s
+FlexLayout::maximumContentSizeForMultilineColumn() passes the items’
+intrinsic widths to the flex formatting context. Gecko takes the widest
+contribution in nsFlexContainerFrame::ComputeIntrinsicISize().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 all sized the logo
+to 140 by 70px and the 60% image to 153px in a 255px column.
