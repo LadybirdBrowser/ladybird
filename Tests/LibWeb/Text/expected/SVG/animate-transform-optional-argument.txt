@@ -1,0 +1,4 @@
+translation: 4
+scaling: 4
+rotation: 4
+valid: 15

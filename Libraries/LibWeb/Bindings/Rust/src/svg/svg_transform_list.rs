@@ -98,11 +98,19 @@ impl SVGTransformList {
         //    is not present or invalid).
         // NB: The initial value of the transform presentation attributes is none, which is also what an invalid value
         //     is treated as. A value of none has no transform functions.
-        let value: Vec<TransformValue> = parse_svg_transform(this.list.attribute_value().as_units())
-            .unwrap_or_default()
-            .into_iter()
-            .map(TransformValue::from_transform)
-            .collect();
+        let attribute = this.list.attribute_value();
+        let values = if this.list.is_read_only() {
+            // SAFETY: The bindings synchronize reflected attributes on the main thread.
+            let main_thread = unsafe { libweb_rust::dom::bindings::OnMainThreadByContract::new() };
+            libweb_rust::svg_animation::sample_transform_list(
+                main_thread,
+                this.list.element().cell(),
+                attribute.as_units(),
+            )
+        } else {
+            parse_svg_transform(attribute.as_units()).unwrap_or_default()
+        };
+        let value: Vec<TransformValue> = values.into_iter().map(TransformValue::from_transform).collect();
         synchronize_items(
             this,
             vm,

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="200" height="100">
+    <g id="group" transform="translate(20)">
+        <animateTransform attributeName="transform" type="translate" to="60" dur="2s"/>
+    </g>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(0.5);
+        println(`before: ${group.getCTM().e}`);
+        group.removeAttribute("transform");
+        svg.setCurrentTime(1);
+        println(`rendered: ${group.getCTM().e}`);
+        const list = group.transform.animVal;
+        println(`animVal: ${list.numberOfItems ? list.getItem(0).matrix.e : "empty"}`);
+        done();
+    });
+</script>

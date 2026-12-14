@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="300" height="100">
+    <g id="translation" transform="translate(4)">
+        <animateTransform attributeName="transform" type="translate" from="10-" to="20" dur="2s"/>
+    </g>
+    <g id="scaling" transform="translate(4)">
+        <animateTransform attributeName="transform" type="scale" from="2 +" to="4" dur="2s"/>
+    </g>
+    <g id="rotation" transform="translate(4)">
+        <animateTransform attributeName="transform" type="rotate" from="30-" to="90" dur="2s"/>
+    </g>
+    <g id="valid" transform="translate(4)">
+        <animateTransform attributeName="transform" type="translate" from="10 " to="20" dur="2s"/>
+    </g>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(1);
+        for (const group of document.querySelectorAll("g"))
+            println(`${group.id}: ${group.getCTM().e}`);
+        done();
+    });
+</script>

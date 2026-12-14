@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<svg id="svg" width="300" height="200">
+    <g id="turn" transform="translate(20 30)">
+        <animateTransform attributeName="transform" type="rotate" values="0;360;360" dur="10s"
+                          additive="sum" calcMode="spline" keyTimes="0;0.6;1" keySplines="0.333 0 0.667 1;0 0 0 0"/>
+    </g>
+    <g id="pivot">
+        <animateTransform attributeName="transform" type="rotate" from="0 0 0" to="180 20 40" dur="6s"/>
+    </g>
+    <g id="paced">
+        <animateTransform attributeName="transform" values="0;3 4;18 4" keyTimes="0;0.5;1" calcMode="paced" dur="6s"/>
+    </g>
+    <g id="skew">
+        <animateTransform attributeName="transform" type="skewX" by="90" dur="6s"/>
+        <animateTransform attributeName="transform" type="skewY" from="30" by="30" additive="sum" dur="6s"/>
+    </g>
+    <g id="scale" transform="translate(4)">
+        <animateTransform attributeName="transform" type="scale" from="2" to="3" dur="2s" repeatCount="3" accumulate="sum" fill="freeze"/>
+    </g>
+    <g id="invalid" transform="translate(4)">
+        <animateTransform attributeName="transform" type="rotate" from="0" to="90,5" dur="6s"/>
+    </g>
+    <g id="toScale">
+        <animateTransform attributeName="transform" type="scale" to="6" dur="6s"/>
+    </g>
+</svg>
+<script>
+    asyncTest(async done => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        await new Promise(requestAnimationFrame);
+        svg.pauseAnimations();
+        svg.setCurrentTime(3);
+        println(turn.firstElementChild instanceof SVGAnimateTransformElement);
+        for (const group of document.querySelectorAll("g")) {
+            const { a, b, c, d, e, f } = group.getCTM();
+            println(`${group.id}: ${[a, b, c, d, e, f].map(n => Number(n.toFixed(3))).join(" ")}`);
+        }
+        const transforms = scale.transform.animVal;
+        const matrix = transforms.getItem(0).matrix;
+        svg.setCurrentTime(7);
+        println(`retained scale: ${transforms.getItem(0).matrix.a}, ${matrix.a}`);
+        println(`frozen scale: ${scale.getCTM().a}`);
+        done();
+    });
+</script>

@@ -201,6 +201,7 @@ enum KeyframeSource {
     Smil {
         accumulate: bool,
         additive: bool,
+        transform: Option<crate::svg::animation::TransformAnimation>,
     },
 }
 
@@ -217,7 +218,7 @@ impl KeyframeSource {
                         .map_or(0, |context| crate::heap_size::ARC_HEADER_BYTES + context.base_url.len())
                         + declared_keyframes.as_ref().map_or(0, DeclaredKeyframes::heap_size)
                 }
-                Self::Smil { .. } => 0,
+                Self::Smil { transform, .. } => transform.as_ref().map_or(0, |transform| transform.heap_size()),
             }
     }
 }
@@ -337,9 +338,18 @@ impl AnimatedProperties {
 }
 
 impl KeyframeSet {
-    pub(crate) fn set_smil_source(&mut self, accumulate: bool, additive: bool) {
-        if accumulate || additive {
-            self.source = Some(Box::new(KeyframeSource::Smil { accumulate, additive }));
+    pub(crate) fn set_smil_source(
+        &mut self,
+        accumulate: bool,
+        additive: bool,
+        transform: Option<crate::svg::animation::TransformAnimation>,
+    ) {
+        if accumulate || additive || transform.is_some() {
+            self.source = Some(Box::new(KeyframeSource::Smil {
+                accumulate,
+                additive,
+                transform,
+            }));
         }
     }
 
@@ -355,6 +365,13 @@ impl KeyframeSet {
             self.source.as_deref(),
             Some(KeyframeSource::Smil { additive: true, .. })
         )
+    }
+
+    pub(crate) fn smil_transform(&self) -> Option<&crate::svg::animation::TransformAnimation> {
+        match self.source.as_deref()? {
+            KeyframeSource::Smil { transform, .. } => transform.as_ref(),
+            KeyframeSource::StyleSheet { .. } => None,
+        }
     }
 
     /// The keyframes of a `@keyframes` rule, given as each keyframe block's keys, which are percentages, and its
@@ -770,7 +787,8 @@ impl KeyframeSet {
     #[must_use]
     pub(crate) fn may_run_on_the_compositor(&self) -> bool {
         use crate::css::property_metadata::property_id;
-        !self.smil_accumulate()
+        self.smil_transform().is_none()
+            && !self.smil_accumulate()
             && self.target_custom_properties.is_empty()
             && self.target_properties.iter().all(|property| {
                 matches!(

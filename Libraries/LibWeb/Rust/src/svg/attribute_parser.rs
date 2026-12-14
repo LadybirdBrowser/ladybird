@@ -15,9 +15,9 @@ struct NumberPercentage {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Transform {
-    kind: u8,
-    values: [f32; 6],
+pub(crate) struct Transform {
+    pub(super) kind: u8,
+    pub(super) values: [f32; 6],
 }
 
 pub const TRANSFORM_TRANSLATE: u8 = 0;
@@ -197,12 +197,57 @@ fn parse_table_values(input: Input<'_>) -> Vec<f32> {
 /// The number after a comma-wsp, if one follows. A comma no number follows is an error.
 fn parse_optional_comma_whitespace_number(parser: &mut Parser<'_>) -> Result<Option<f32>, ()> {
     parser.parse_whitespace();
+    if parser.done() || parser.current_ascii() == Some(b')') {
+        return Ok(None);
+    }
     if parser.current_ascii() == Some(b',') {
         parser.consume();
         parser.parse_whitespace();
-        return parser.parse_number().map(Some);
     }
-    Ok(parser.parse_number().ok())
+    parser.parse_number().map(Some)
+}
+
+fn transform_arguments(parser: &mut Parser<'_>, kind: u8) -> Option<[f32; 6]> {
+    let mut values = [0.0; 6];
+    values[0] = parser.parse_number().ok()?;
+    match kind {
+        // translate: "translate" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
+        TRANSFORM_TRANSLATE => {
+            values[1] = parse_optional_comma_whitespace_number(parser).ok()?.unwrap_or(0.0);
+        }
+        // scale: "scale" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
+        TRANSFORM_SCALE => {
+            values[1] = parse_optional_comma_whitespace_number(parser)
+                .ok()?
+                .unwrap_or(values[0]);
+        }
+        // rotate: "rotate" wsp* "(" wsp* number ( comma-wsp number comma-wsp number )? wsp* ")"
+        TRANSFORM_ROTATE => {
+            if let Some(center_x) = parse_optional_comma_whitespace_number(parser).ok()? {
+                values[1] = center_x;
+                parser.parse_optional_comma_whitespace();
+                values[2] = parser.parse_number().ok()?;
+            }
+        }
+        TRANSFORM_SKEW_X | TRANSFORM_SKEW_Y => {}
+        TRANSFORM_MATRIX => {
+            for value in values.iter_mut().skip(1) {
+                parser.parse_optional_comma_whitespace();
+                *value = parser.parse_number().ok()?;
+            }
+        }
+        _ => unreachable!(),
+    }
+
+    Some(values)
+}
+
+pub(super) fn animation_transform(kind: u8, input: &[u16]) -> Option<Transform> {
+    let mut parser = Parser::new(Input::Utf16(input));
+    parser.parse_whitespace();
+    let values = transform_arguments(&mut parser, kind)?;
+    parser.parse_whitespace();
+    parser.done().then_some(Transform { kind, values })
 }
 
 fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
@@ -210,18 +255,18 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
     let mut transforms = Vec::new();
     parser.parse_whitespace();
     while !parser.done() {
-        let (kind, defaults, parameter_count) = if parser.consume_specific(b"translate") {
-            (TRANSFORM_TRANSLATE, [0.0; 6], 2)
+        let kind = if parser.consume_specific(b"translate") {
+            TRANSFORM_TRANSLATE
         } else if parser.consume_specific(b"scale") {
-            (TRANSFORM_SCALE, [0.0; 6], 2)
+            TRANSFORM_SCALE
         } else if parser.consume_specific(b"rotate") {
-            (TRANSFORM_ROTATE, [0.0; 6], 3)
+            TRANSFORM_ROTATE
         } else if parser.consume_specific(b"skewX") {
-            (TRANSFORM_SKEW_X, [0.0; 6], 1)
+            TRANSFORM_SKEW_X
         } else if parser.consume_specific(b"skewY") {
-            (TRANSFORM_SKEW_Y, [0.0; 6], 1)
+            TRANSFORM_SKEW_Y
         } else if parser.consume_specific(b"matrix") {
-            (TRANSFORM_MATRIX, [0.0; 6], 6)
+            TRANSFORM_MATRIX
         } else {
             return None;
         };
@@ -233,37 +278,7 @@ fn parse_transform(input: Input<'_>) -> Option<Vec<Transform>> {
         parser.consume();
         parser.parse_whitespace();
 
-        let mut values = defaults;
-        values[0] = parser.parse_number().ok()?;
-        match kind {
-            // translate: "translate" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
-            TRANSFORM_TRANSLATE => {
-                values[1] = parse_optional_comma_whitespace_number(&mut parser).ok()?.unwrap_or(0.0);
-            }
-            // scale: "scale" wsp* "(" wsp* number ( comma-wsp number )? wsp* ")"
-            TRANSFORM_SCALE => {
-                values[1] = parse_optional_comma_whitespace_number(&mut parser)
-                    .ok()?
-                    .unwrap_or(values[0]);
-            }
-            // rotate: "rotate" wsp* "(" wsp* number ( comma-wsp number comma-wsp number )? wsp* ")"
-            TRANSFORM_ROTATE => {
-                if let Some(center_x) = parse_optional_comma_whitespace_number(&mut parser).ok()? {
-                    values[1] = center_x;
-                    parser.parse_optional_comma_whitespace();
-                    values[2] = parser.parse_number().ok()?;
-                }
-            }
-            TRANSFORM_SKEW_X | TRANSFORM_SKEW_Y => {}
-            TRANSFORM_MATRIX => {
-                for value in values.iter_mut().take(parameter_count).skip(1) {
-                    parser.parse_optional_comma_whitespace();
-                    *value = parser.parse_number().ok()?;
-                }
-            }
-            _ => unreachable!(),
-        }
-
+        let values = transform_arguments(&mut parser, kind)?;
         parser.parse_whitespace();
         if parser.current_ascii() != Some(b')') {
             return None;
@@ -396,7 +411,7 @@ pub struct FfiSvgTransformMatrix {
 
 /// The matrix that the transform functions `transforms` multiply to.
 /// https://svgwg.org/svg2-draft/coords.html#TransformProperty
-fn transform_matrix(transforms: Vec<Transform>) -> AffineTransform {
+pub(super) fn transform_matrix(transforms: impl IntoIterator<Item = Transform>) -> AffineTransform {
     // NB: This rounds as AK::to_radians() does, which multiplies by pi before dividing by 180.
     let to_radians = |degrees: f32| degrees * core::f32::consts::PI / 180.0;
     transforms

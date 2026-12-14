@@ -1,0 +1,6 @@
+Harness status: OK
+
+Found 1 tests
+
+1 Pass
+Pass	Test SVGTransformList animation with invalid values: String value in transform list values for from and to attributes.

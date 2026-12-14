@@ -1,0 +1,3 @@
+before: 22.5
+rendered: 55
+animVal: 55

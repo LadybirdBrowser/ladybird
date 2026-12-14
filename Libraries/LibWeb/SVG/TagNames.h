@@ -14,6 +14,7 @@ namespace Web::SVG::TagNames {
     __ENUMERATE_SVG_TAG(a, "a")                                     \
     __ENUMERATE_SVG_TAG(animate, "animate")                         \
     __ENUMERATE_SVG_TAG(animateMotion, "animateMotion")             \
+    __ENUMERATE_SVG_TAG(animateTransform, "animateTransform")       \
     __ENUMERATE_SVG_TAG(circle, "circle")                           \
     __ENUMERATE_SVG_TAG(clipPath, "clipPath")                       \
     __ENUMERATE_SVG_TAG(defs, "defs")                               \

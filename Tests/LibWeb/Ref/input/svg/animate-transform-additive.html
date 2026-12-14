@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<link rel="match" href="../../expected/svg/animate-transform-additive-ref.html">
+<svg width="270" height="150" viewBox="0 0 540 300" xmlns:xlink="http://www.w3.org/1999/xlink">
+    <defs>
+        <animateTransform xlink:href="#spinner" attributeName="transform" type="scale"
+                          additive="sum" values="4;4" dur="2s" fill="freeze"/>
+        <animateTransform xlink:href="#spinner" attributeName="transform" type="translate"
+                          additive="sum" values="70 30;70 30" dur="2s" fill="freeze"/>
+        <animateTransform xlink:href="#spinner" attributeName="transform" type="rotate"
+                          additive="sum" values="0;90;90" keyTimes="0;0.6;1"
+                          calcMode="spline" keySplines="0.333 0 0.667 1;0 0 0 0" dur="2s" fill="freeze"/>
+    </defs>
+    <g id="spinner">
+        <path d="M0 0H30V10H10V25H0Z" fill="green"/>
+    </g>
+</svg>
+<script>
+    const svg = document.querySelector("svg");
+    svg.pauseAnimations();
+    svg.setCurrentTime(3);
+</script>
