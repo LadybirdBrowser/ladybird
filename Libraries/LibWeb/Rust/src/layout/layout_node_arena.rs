@@ -1597,14 +1597,6 @@ impl LayoutNodeArena {
         self.layout_commit_count += 1;
     }
 
-    pub(crate) fn reset_cached_intrinsic_sizes(&mut self, node: NodeSlotId) {
-        debug_assert!(
-            !self.layout_pass_is_running(),
-            "a node's intrinsic sizes became stale while a layout pass ran"
-        );
-        self.memo_invalidations.note_intrinsic_sizes_dropped(node.slot_index());
-    }
-
     /// What writes did to the boxes the layout stage's run memos hold entries of since the stage last took it.
     pub(crate) fn take_memo_invalidations(&mut self) -> super::memo_invalidations::MemoInvalidations {
         for state in self.text_slots.released_states.take_rows() {
@@ -6461,16 +6453,15 @@ impl LayoutNodeArena {
         invalidation: AncestorInvalidation,
         intrinsic_sizes: AncestorIntrinsicSizes,
     ) {
-        self.invalidate_one(node, invalidation);
-        let mut ancestor_intrinsic_sizes = intrinsic_sizes;
-        if intrinsic_sizes == AncestorIntrinsicSizes::Reset
-            && super::node_facts::kind_is_box(self.data(node).kind.get())
-        {
-            self.reset_cached_intrinsic_sizes(node);
-            if self.box_contributes_to_no_ancestor_intrinsic_size(node) {
-                ancestor_intrinsic_sizes = AncestorIntrinsicSizes::Kept;
-            }
-        }
+        let reset_intrinsic_sizes = intrinsic_sizes == AncestorIntrinsicSizes::Reset
+            && super::node_facts::kind_is_box(self.data(node).kind.get());
+        self.invalidate_one(node, invalidation, reset_intrinsic_sizes);
+        let ancestor_intrinsic_sizes =
+            if reset_intrinsic_sizes && self.box_contributes_to_no_ancestor_intrinsic_size(node) {
+                AncestorIntrinsicSizes::Kept
+            } else {
+                intrinsic_sizes
+            };
         self.invalidate_ancestors_for_change_below(node, invalidation, ancestor_intrinsic_sizes);
     }
 
@@ -6495,14 +6486,11 @@ impl LayoutNodeArena {
         invalidation: AncestorInvalidation,
         intrinsic_sizes: AncestorIntrinsicSizes,
     ) -> AncestorIntrinsicSizes {
-        self.invalidate_one(ancestor, invalidation);
-        if intrinsic_sizes == AncestorIntrinsicSizes::Reset
-            && super::node_facts::kind_is_box(self.data(ancestor).kind.get())
-        {
-            self.reset_cached_intrinsic_sizes(ancestor);
-            if self.content_does_not_size_box(ancestor) {
-                return AncestorIntrinsicSizes::Kept;
-            }
+        let reset_intrinsic_sizes = intrinsic_sizes == AncestorIntrinsicSizes::Reset
+            && super::node_facts::kind_is_box(self.data(ancestor).kind.get());
+        self.invalidate_one(ancestor, invalidation, reset_intrinsic_sizes);
+        if reset_intrinsic_sizes && self.content_does_not_size_box(ancestor) {
+            return AncestorIntrinsicSizes::Kept;
         }
         intrinsic_sizes
     }
@@ -6520,14 +6508,12 @@ impl LayoutNodeArena {
             .is_some_and(|style| style.is_absolutely_positioned())
     }
 
-    pub(super) fn invalidate_one(&mut self, node: NodeSlotId, invalidation: AncestorInvalidation) {
-        if invalidation == AncestorInvalidation::StructuralChange {
-            self.memo_invalidations.note_structural_inline_change(node);
-        }
-        self.bump_fragment_cache_epoch(node);
-    }
-
-    pub(super) fn bump_fragment_cache_epoch(&mut self, node: NodeSlotId) {
+    pub(super) fn invalidate_one(
+        &mut self,
+        node: NodeSlotId,
+        invalidation: AncestorInvalidation,
+        reset_intrinsic_sizes: bool,
+    ) {
         let epoch = self.unpublished_facts_mut(node).fragment_cache_epoch;
         *epoch = epoch.wrapping_add(1);
         let epoch = *epoch;
@@ -6538,7 +6524,8 @@ impl LayoutNodeArena {
             !self.layout_pass_is_running(),
             "a node's committed fragments became stale while a layout pass ran"
         );
-        self.memo_invalidations.note_fragment_cache_epoch_bumped(node);
+        self.memo_invalidations
+            .note_fragment_cache_epoch_bumped(node, invalidation, reset_intrinsic_sizes);
     }
 
     pub(crate) fn invalidate_fragments_and_intrinsic_sizes_of_self_and_ancestors(&mut self, node: NodeSlotId) {
@@ -8622,7 +8609,7 @@ mod tests {
             Some(inline_measurement)
         );
 
-        arena.reset_cached_intrinsic_sizes(first.slot);
+        arena.invalidate_one(first.slot, super::AncestorInvalidation::ContentChange, true);
         assert_eq!(
             scratch
                 .intrinsic_size_caches

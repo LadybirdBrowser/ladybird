@@ -1551,6 +1551,7 @@ mod tests {
     #[test]
     fn queued_memo_invalidations_count_structural_changes_only_while_the_box_holds_entries() {
         use crate::layout::in_flow_block_cache::InFlowBlockCacheStore;
+        use crate::layout::layout_node_arena::AncestorInvalidation::{ContentChange, StructuralChange};
         use crate::layout::memo_invalidations::MemoInvalidations;
         let mut store = FcRunCacheStore::for_test();
         let mut in_flow_block_cache = InFlowBlockCacheStore::default();
@@ -1559,7 +1560,7 @@ mod tests {
         let mut intrinsic_size_caches = crate::layout::layout_node_arena::IntrinsicSizeCaches::default();
         let node = Node::new(0, 1);
         let mut notes = MemoInvalidations::default();
-        notes.note_structural_inline_change(node);
+        notes.note_fragment_cache_epoch_bumped(node, StructuralChange, false);
         notes.apply_to(
             &mut store,
             &mut in_flow_block_cache,
@@ -1575,9 +1576,9 @@ mod tests {
             nothing_is_committed,
         );
         let mut notes = MemoInvalidations::default();
-        notes.note_structural_inline_change(node);
-        notes.note_fragment_cache_epoch_bumped(node);
-        notes.note_structural_inline_change(node);
+        notes.note_fragment_cache_epoch_bumped(node, StructuralChange, false);
+        notes.note_fragment_cache_epoch_bumped(node, ContentChange, false);
+        notes.note_fragment_cache_epoch_bumped(node, StructuralChange, false);
         notes.apply_to(
             &mut store,
             &mut in_flow_block_cache,
@@ -1589,9 +1590,9 @@ mod tests {
 
         let reused = Node::new(0, 2);
         let mut notes = MemoInvalidations::default();
-        notes.note_structural_inline_change(node);
+        notes.note_fragment_cache_epoch_bumped(node, StructuralChange, false);
         notes.note_slot_freed(node.slot_index());
-        notes.note_structural_inline_change(reused);
+        notes.note_fragment_cache_epoch_bumped(reused, StructuralChange, false);
         notes.apply_to(
             &mut store,
             &mut in_flow_block_cache,
