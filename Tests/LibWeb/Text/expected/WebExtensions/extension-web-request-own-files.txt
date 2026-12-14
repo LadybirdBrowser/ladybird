@@ -1,5 +1,6 @@
 without the secret: failed, runs 0
 with the secret: loaded, runs 1
+with POST: loaded
 from the URL that pushState() set: loaded, runs 2
 from about:srcdoc in that document: failed
 from about:srcdoc: failed
