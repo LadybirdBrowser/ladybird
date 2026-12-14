@@ -15,7 +15,7 @@ use crate::ast::ExportEntryKind;
 use crate::ast::ProgramType;
 use crate::bytecode::executable::Executable;
 use crate::compile::{CompiledModule, ModuleDeclarations, ParsedProgram, compile_module, parse};
-use crate::compile::{ModuleExportEntry, ModuleImportEntry, ModuleLexicalBinding};
+use crate::compile::{ModuleExportEntry, ModuleImportEntry};
 use crate::gc::class::{GcCell, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::gc::gc_ref_cell::GcRefCell;
@@ -34,6 +34,7 @@ use crate::runtime::cyclic_module::{CYCLIC_MODULE_METHODS, CyclicModule, ModuleS
 use crate::runtime::declarative_environment::DeclarativeEnvironment;
 use crate::runtime::ecmascript_function_object::EcmascriptFunctionObject;
 use crate::runtime::environment::{Environment, InitializeBindingHint};
+use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::{
@@ -79,13 +80,9 @@ pub struct SourceTextModule {
     // The binding each import entry resolves to, indexed like import_entries.
     imported_bindings: GcRefCell<Vec<ImportedBinding>>,
 
-    // Pre-computed module declaration instantiation data.
-    // These are extracted from the AST at construction time so that
-    // initialize_environment() can run without walking the AST.
-    var_declared_names: Vec<Utf16FlyString>,
-    #[gc(untraced)]
-    lexical_bindings: Vec<ModuleLexicalBinding>,
-    functions_to_initialize: Vec<Gc<SharedFunctionInstanceData>>,
+    // A failed link can retry with the same shape and fresh binding values.
+    environment_shape: Option<Gc<EnvironmentShape>>,
+    functions_to_initialize: Vec<(usize, Gc<SharedFunctionInstanceData>)>,
 
     executable: Cell<Option<Gc<Executable>>>,
     tla_shared_data: Option<Gc<SharedFunctionInstanceData>>,
@@ -198,22 +195,17 @@ impl SourceTextModule {
             local_export_entries,
             indirect_export_entries,
             star_export_entries,
-            var_names,
+            environment_layout,
             functions_to_initialize,
-            lexical_bindings,
             requested_modules,
         } = &*declarations;
         let has_top_level_await = *has_top_level_await;
 
         // The functions stay rooted until the module that holds them is allocated.
         let rooted_shared_data = MarkedVec::with_capacity(vm, functions_to_initialize.len());
-        for description in functions_to_initialize {
-            rooted_shared_data.push(SharedFunctionInstanceData::create(
-                vm,
-                description,
-                true,
-                Some(&source_code),
-            ));
+        for (slot, description) in functions_to_initialize {
+            let shared_data = SharedFunctionInstanceData::create(vm, description, true, Some(&source_code));
+            rooted_shared_data.push((*slot, shared_data));
         }
 
         let requested_modules = requested_modules.iter().map(ModuleRequest::from_frontend).collect();
@@ -225,6 +217,9 @@ impl SourceTextModule {
             (Some(executable), None)
         };
 
+        let environment_shape = environment_layout
+            .as_ref()
+            .map(|layout| EnvironmentShape::create(vm, layout));
         let module = vm.heap().allocate(|defer_gc| SourceTextModule {
             base: CyclicModule::new(
                 defer_gc,
@@ -242,8 +237,7 @@ impl SourceTextModule {
             indirect_export_entries: indirect_export_entries.clone(),
             star_export_entries: star_export_entries.clone(),
             imported_bindings: GcRefCell::new(Vec::new()),
-            var_declared_names: var_names.clone(),
-            lexical_bindings: lexical_bindings.clone(),
+            environment_shape,
             functions_to_initialize: rooted_shared_data.to_vec(),
             executable: Cell::new(executable),
             tla_shared_data,
@@ -406,7 +400,11 @@ impl SourceTextModule {
         let realm = self.realm();
 
         // 5. Let env be NewModuleEnvironment(realm.[[GlobalEnv]]).
-        let environment = ModuleEnvironment::create(vm, Some(realm.global_environment().upcast()));
+        // OPTIMIZATION: The layout performs steps 19-21 and 24.a.i-ii at allocation.
+        // No module code runs during linking. Vars start out undefined and lexical
+        // bindings stay uninitialized until their own InitializeBinding step.
+        let environment =
+            ModuleEnvironment::create_with_shape(vm, Some(realm.global_environment().upcast()), self.environment_shape);
 
         // 6. Set module.[[Environment]] to env.
         self.set_environment(environment);
@@ -419,6 +417,20 @@ impl SourceTextModule {
         }
 
         // 7. For each ImportEntry Record in of module.[[ImportEntries]], do
+        let bind_namespace = |local_name: &Utf16FlyString, namespace| {
+            environment.create_immutable_binding(vm, local_name, true).must();
+            environment
+                .initialize_binding(
+                    vm,
+                    local_name,
+                    Value::from_object(namespace),
+                    InitializeBindingHint::Normal,
+                )
+                .must();
+            self.imported_bindings
+                .borrow_mut(vm)
+                .push(ImportedBinding::Namespace(namespace));
+        };
         for import_entry in &self.import_entries {
             // a. Let importedModule be GetImportedModule(module, in.[[ModuleRequest]]).
             let imported_module =
@@ -431,10 +443,7 @@ impl SourceTextModule {
 
                 // ii. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
                 // iii. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
-                // AD-HOC: Both steps are performed after step 24.
-                self.imported_bindings
-                    .borrow_mut(vm)
-                    .push(ImportedBinding::Namespace(namespace));
+                bind_namespace(&import_entry.local_name, namespace);
                 continue;
             };
 
@@ -460,10 +469,7 @@ impl SourceTextModule {
 
                 // 2. Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
                 // 3. Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
-                // AD-HOC: Both steps are performed after step 24.
-                self.imported_bindings
-                    .borrow_mut(vm)
-                    .push(ImportedBinding::Namespace(namespace));
+                bind_namespace(&import_entry.local_name, namespace);
             }
             // iv. Else,
             else {
@@ -517,88 +523,31 @@ impl SourceTextModule {
 
         // 18. Let code be module.[[ECMAScriptCode]].
 
-        // 19. Let varDeclarations be the VarScopedDeclarations of code.
-        // 20. Let declaredVarNames be a new empty List.
-        // 21. For each element d of varDeclarations, do
-        // a. For each element dn of the BoundNames of d, do
-        // NB: The names are distinct, so none of them is an element of declaredVarNames yet.
-        for name in &self.var_declared_names {
-            // i. If dn is not an element of declaredVarNames, then
-            // 1. Perform ! env.CreateMutableBinding(dn, false).
-            environment.create_mutable_binding(vm, name, false).must();
-
-            // 2. Perform ! env.InitializeBinding(dn, undefined, normal).
-            environment
-                .initialize_binding(vm, name, Value::UNDEFINED, InitializeBindingHint::Normal)
-                .must();
-
-            // 3. Append dn to declaredVarNames.
-        }
+        // 19-21. Create the distinct var bindings and initialize them to undefined.
+        // OPTIMIZATION: Performed by the environment layout in step 5.
 
         // 22. Let lexDeclarations be the LexicallyScopedDeclarations of code.
         // 23. Let privateEnv be null.
         let private_environment: Option<Gc<PrivateEnvironment>> = None;
 
         // 24. For each element d of lexDeclarations, do
-        for binding_index in 0..self.lexical_bindings.len() {
-            let binding = self.lexical_bindings[binding_index].clone();
-
-            // a. For each element dn of the BoundNames of d, do
-            // i. If IsConstantDeclaration of d is true, then
-            if binding.is_constant {
-                // 1. Perform ! env.CreateImmutableBinding(dn, true).
-                environment.create_immutable_binding(vm, &binding.name, true).must();
-            }
-            // ii. Else,
-            else {
-                // 1. Perform ! env.CreateMutableBinding(dn, false).
-                environment.create_mutable_binding(vm, &binding.name, false).must();
-            }
-
+        // a. For each element dn of the BoundNames of d, do
+        // i-ii. Create an immutable or mutable binding for dn.
+        // OPTIMIZATION: Step 5 created these bindings. Only the function declarations remain.
+        for &(slot, shared_data) in &self.functions_to_initialize {
             // iii. If d is a FunctionDeclaration, a GeneratorDeclaration, an AsyncFunctionDeclaration, or an AsyncGeneratorDeclaration, then
-            if let Some(function_index) = binding.function_index {
-                let shared_data = self.functions_to_initialize[function_index];
+            // 1. Let fo be InstantiateFunctionObject of d with arguments env and privateEnv.
+            let function = EcmascriptFunctionObject::create_from_function_data(
+                vm,
+                realm,
+                shared_data,
+                Some(environment.upcast()),
+                private_environment,
+            );
 
-                // 1. Let fo be InstantiateFunctionObject of d with arguments env and privateEnv.
-                let function = EcmascriptFunctionObject::create_from_function_data(
-                    vm,
-                    realm,
-                    shared_data,
-                    Some(environment.upcast()),
-                    private_environment,
-                );
-
-                // 2. Perform ! env.InitializeBinding(dn, fo, normal).
-                environment
-                    .initialize_binding(
-                        vm,
-                        &binding.name,
-                        Value::from_object(function),
-                        InitializeBindingHint::Normal,
-                    )
-                    .must();
-            }
-        }
-
-        // AD-HOC: Steps 7.b.ii-iii and 7.c.iii.2-3 are performed here. The bytecode generator places the module's own
-        //         declarations first in the module environment, since it cannot know which imports are namespaces.
-        for entry_index in 0..self.import_entries.len() {
-            let ImportedBinding::Namespace(namespace) = self.imported_bindings.borrow()[entry_index] else {
-                continue;
-            };
-            let local_name = &self.import_entries[entry_index].local_name;
-
-            // Perform ! env.CreateImmutableBinding(in.[[LocalName]], true).
-            environment.create_immutable_binding(vm, local_name, true).must();
-
-            // Perform ! env.InitializeBinding(in.[[LocalName]], namespace, normal).
+            // 2. Perform ! env.InitializeBinding(dn, fo, normal).
             environment
-                .initialize_binding(
-                    vm,
-                    local_name,
-                    Value::from_object(namespace),
-                    InitializeBindingHint::Normal,
-                )
+                .initialize_binding_direct(vm, slot, Value::from_object(function), InitializeBindingHint::Normal)
                 .must();
         }
 

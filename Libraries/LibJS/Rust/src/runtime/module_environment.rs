@@ -18,9 +18,11 @@ use crate::layout::cell::Gc;
 use crate::layout::value::Value;
 use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::declarative_environment::{
-    BindingAndIndex, DECLARATIVE_ENVIRONMENT_METHODS, DeclarativeEnvironment,
+    BindingAndIndex, DECLARATIVE_ENVIRONMENT_METHODS, DeclarativeEnvironment, allocate_environment,
+    inline_binding_cell_sizes,
 };
 use crate::runtime::environment::{Environment, EnvironmentMethods};
+use crate::runtime::environment_shape::EnvironmentShape;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::module::Module;
@@ -89,10 +91,24 @@ fn environment_of_module(module: Gc<Module>) -> Option<Gc<Environment>> {
 impl ModuleEnvironment {
     // 9.1.2.6 NewModuleEnvironment ( E ), https://tc39.es/ecma262/#sec-newmoduleenvironment
     pub fn create(vm: &Vm, outer_environment: Option<Gc<Environment>>) -> Gc<ModuleEnvironment> {
-        vm.heap().allocate(|_| ModuleEnvironment {
-            base: DeclarativeEnvironment::new(Self::CLASS, outer_environment),
-            indirect_bindings: GcRefCell::default(),
-        })
+        Self::create_with_shape(vm, outer_environment, None)
+    }
+
+    pub fn create_with_shape(
+        vm: &Vm,
+        outer_environment: Option<Gc<Environment>>,
+        shape: Option<Gc<EnvironmentShape>>,
+    ) -> Gc<ModuleEnvironment> {
+        allocate_environment(
+            vm,
+            Self {
+                base: DeclarativeEnvironment::new(Self::CLASS, outer_environment),
+                indirect_bindings: GcRefCell::default(),
+            },
+            shape,
+            &inline_binding_cell_sizes(size_of::<Self>()),
+            |environment| &environment.base,
+        )
     }
 
     // 9.1.1.5.1 GetBindingValue ( N, S ), https://tc39.es/ecma262/#sec-module-environment-records-getbindingvalue-n-s

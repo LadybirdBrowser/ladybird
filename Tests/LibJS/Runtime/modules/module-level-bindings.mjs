@@ -61,6 +61,9 @@ export const valuesAfterWrite = readBindings()();
 export const laterBindingValue = readLaterBinding();
 export const classValues = [new DeclaredClass().field, DeclaredClass.staticField, DeclaredClass.fromStaticBlock];
 export const importedValues = [namespaceImport.passed, typeof namespaceViaBinding];
+export const bindingsByName = eval(
+    "[variable, lexical, constant, typeof declaredFunction, namespaceImport.passed, typeof namespaceViaBinding]"
+);
 
 export default [variable, lexical].join();
 

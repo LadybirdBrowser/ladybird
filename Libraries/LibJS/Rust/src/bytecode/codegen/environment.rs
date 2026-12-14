@@ -33,26 +33,6 @@ pub struct EnclosingEnvironmentScope {
 
 impl EnclosingEnvironmentScope {
     pub fn for_module_environment(declarations: &ModuleDeclarations) -> Arc<Self> {
-        // Mirror InitializeEnvironment. Module linking creates the var bindings first,
-        // followed by the lexical declarations. Imports have their own index space.
-        let mut layout = EnvironmentLayout::default();
-        let count = declarations.var_names.len() + declarations.lexical_bindings.len();
-        layout.names.reserve(count);
-        layout.flags.reserve(count);
-        for name in &declarations.var_names {
-            layout.add_binding(
-                name.clone(),
-                BINDING_FLAG_MUTABLE | BINDING_FLAG_INITIALIZED_TO_UNDEFINED,
-            );
-        }
-        for binding in &declarations.lexical_bindings {
-            let flags = if binding.is_constant {
-                BINDING_FLAG_STRICT
-            } else {
-                BINDING_FLAG_MUTABLE
-            };
-            layout.add_binding(binding.name.clone(), flags);
-        }
         let imports = declarations
             .import_entries
             .iter()
@@ -60,19 +40,12 @@ impl EnclosingEnvironmentScope {
             .map(|(index, entry)| (entry.local_name.clone(), u32_from_usize(index)))
             .collect();
         Arc::new(Self {
-            layout: OnceLock::from(Some(Arc::new(layout))),
+            layout: OnceLock::from(declarations.environment_layout.clone()),
             imports,
             kind: EnvironmentCoordinateScopeKind::Static,
             stops_unresolved_lookups: false,
             parent: None,
         })
-    }
-}
-
-impl EnvironmentLayout {
-    fn add_binding(&mut self, name: Utf16FlyString, flags: u8) {
-        assert!(self.names.insert(name));
-        self.flags.push(flags);
     }
 }
 
@@ -142,10 +115,7 @@ fn look_up_in_scope(
 
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum EnvironmentCoordinateScopeKind {
-    // A declarative environment whose bindings are described by a layout we emit,
-    // or by module linking in an order we mirror. The binding indexes are
-    // therefore known while generating the instruction stream and can be
-    // embedded in EnvironmentCoordinate operands.
+    // The compiler and runtime share a layout, so the bytecode can address slots directly.
     Static,
     // An object environment, such as `with`, can intercept any name. Once one
     // is between the current point and a binding, resolution must stay dynamic.
