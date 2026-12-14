@@ -124,6 +124,17 @@ struct Listener {
     urls: Option<Vec<UrlFilter>>,
 }
 
+impl Listener {
+    /// Whether the listener sees the event of a navigation to the URL, which is none if it does not parse.
+    fn sees(&self, event: &str, url: Option<&Url>) -> bool {
+        self.event == event
+            && self
+                .urls
+                .as_ref()
+                .is_none_or(|filters| url.is_some_and(|url| filters.iter().any(|filter| matches(filter, url))))
+    }
+}
+
 /// The part of a URL that a condition with the name is about, and the kind of the condition, as "Contains".
 fn part_and_kind(name: &str) -> Option<(Part, &str)> {
     for (prefix, part) in [
@@ -432,6 +443,23 @@ impl WebNavigationListeners {
     }
 }
 
+/// Whether the parser start of the document of a navigation to the URL waits for the onCommitted listeners of an
+/// extension to return, so that the scripts that they inject run before those of the page. Only an extension that may
+/// inject into the document can use the wait, so one that may not keeps no page waiting.
+pub fn holds_parser_start(
+    listeners: &WebNavigationListeners,
+    url: &str,
+    may_inject_into: impl FnOnce() -> bool,
+) -> bool {
+    let parsed_url = parse_url(url);
+    listeners
+        .listeners
+        .values()
+        .flat_map(BTreeMap::values)
+        .any(|listener| listener.sees("onCommitted", parsed_url.as_ref()))
+        && may_inject_into()
+}
+
 /// A frame of a tab, for getFrame() and getAllFrames().
 pub struct Frame<'a> {
     pub tab_id: u64,
@@ -639,6 +667,25 @@ mod tests {
         listen(&mut listeners, 2, &filter(per_listener, MAX_PATTERN_LENGTH)).unwrap();
         listen(&mut listeners, 3, &filter(per_listener, MAX_PATTERN_LENGTH)).unwrap();
         assert!(listen(&mut listeners, 4, &filter(1, MAX_PATTERN_LENGTH)).is_err());
+    }
+
+    #[test]
+    fn only_an_on_committed_listener_that_sees_the_navigation_holds_the_parser_start() {
+        let yes = || true;
+        let mut listeners = WebNavigationListeners::default();
+        assert!(!holds_parser_start(&listeners, "https://example.com/", yes));
+        listeners
+            .handle((1, 1), "addListener", &[json!("onCompleted"), json!(1), Value::Null])
+            .unwrap();
+        assert!(!holds_parser_start(&listeners, "https://example.com/", yes));
+        listen(&mut listeners, 2, r#"{"url":[{"hostEquals":"example.com"}]}"#).unwrap();
+        assert!(holds_parser_start(&listeners, "https://example.com/", yes));
+        assert!(!holds_parser_start(&listeners, "https://example.org/", yes));
+        assert!(!holds_parser_start(&listeners, "not a URL", yes));
+        // NB: An extension that may not inject into the document keeps no page waiting.
+        assert!(!holds_parser_start(&listeners, "https://example.com/", || false));
+        listeners.retain_documents(&[(1, 2)]);
+        assert!(!holds_parser_start(&listeners, "https://example.com/", yes));
     }
 
     #[test]

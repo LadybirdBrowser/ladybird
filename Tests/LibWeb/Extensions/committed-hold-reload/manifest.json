@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Committed hold reload test extension",
+    "version": "1.0",
+    "permissions": ["webNavigation", "*://*.committedhold.localhost/*"],
+    "background": {
+        "scripts": ["background.js"]
+    }
+}
