@@ -307,11 +307,12 @@ impl Op<'_> {
                 .with_properties(P::reading(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
             Op::StoreEnvironmentBinding { .. } => OpInfo::pure(I::Exactly(&[Repr::Pointer, Repr::Tagged]))
                 .with_properties(P::writing(Locations::BINDINGS.union(Locations::GLOBAL_BINDINGS))),
-            Op::SetLexicalEnvironment => OpInfo::pure(I::TAGGED).with_properties(P {
-                reads: Locations::FRAME,
-                writes: Locations::FRAME,
-                ..P::PURE
-            }),
+            Op::SetLexicalEnvironment | Op::SetLexicalAndVariableEnvironment => OpInfo::pure(I::TAGGED)
+                .with_properties(P {
+                    reads: Locations::FRAME,
+                    writes: Locations::FRAME,
+                    ..P::PURE
+                }),
             Op::LeavePrivateEnvironment | Op::KeepOwnEnvironments => OpInfo::pure(I::NONE).with_properties(P {
                 reads: Locations::FRAME,
                 writes: Locations::FRAME,

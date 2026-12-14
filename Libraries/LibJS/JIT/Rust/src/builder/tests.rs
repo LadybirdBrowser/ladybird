@@ -2538,7 +2538,7 @@ pub(crate) mod inlining {
         let creates_environment = assemble(|_| {
             vec![
                 Instruction::Enter,
-                Instruction::CreateVariableEnvironment { layout: 0 },
+                Instruction::CreateVariableEnvironment { dst: r(5), layout: 0 },
                 Instruction::Return { value: a(0) },
             ]
         });

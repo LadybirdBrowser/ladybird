@@ -529,8 +529,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         Ok(())
     }
 
-    /// A lexical environment of the compiled function's
-    /// `CreateLexicalEnvironment` with layout `layout`
+    /// A declarative environment of the compiled function with layout `layout`
     /// (see `LexicalEnvironmentTemplateSnapshot`).
     pub(super) fn emit_allocate_environment(&mut self, node: NodeId, layout: u32) -> Result<(), CompileFailure> {
         let template = self.snapshot[self.snapshot.executables[0].lexical_environment_templates]

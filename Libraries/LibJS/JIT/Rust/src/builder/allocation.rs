@@ -215,13 +215,12 @@ impl GraphBuilder<'_, '_> {
 }
 
 impl GraphBuilder<'_, '_> {
-    /// Builds `CreateLexicalEnvironment` of the compiled function as an
-    /// `AllocateEnvironment` that becomes the frame's lexical environment, if
-    /// its layout has an allocation template. Returns false, having built nothing, otherwise.
-    pub(super) fn try_build_create_lexical_environment(
+    /// Both environment instructions allocate the same record. CreateVariableEnvironment
+    /// takes its parent from the frame and replaces both of the frame's environments.
+    pub(super) fn try_build_create_environment(
         &mut self,
         dst: Operand,
-        parent: Operand,
+        parent: Option<Operand>,
         layout: u32,
     ) -> Result<bool, CompileFailure> {
         if self.function.is_virtual() {
@@ -236,10 +235,21 @@ impl GraphBuilder<'_, '_> {
         if let Some(shape) = template.shape {
             self.embed(shape);
         }
-        let parent = self.read(parent)?;
+        let set_variable_environment = parent.is_none();
+        let (parent, install) = match parent {
+            Some(parent) => (self.read(parent)?, Op::SetLexicalEnvironment),
+            None => {
+                let address = self.frame_field(FrameField::LexicalEnvironment)?;
+                let parent = self.emit(Op::BoxCell, &[address], Some(Repr::Tagged));
+                (parent, Op::SetLexicalAndVariableEnvironment)
+            }
+        };
         let environment = self.emit(Op::AllocateEnvironment { layout }, &[parent], Some(Repr::Tagged));
-        let address = self.emit(Op::SetLexicalEnvironment, &[environment], Some(Repr::Pointer));
+        let address = self.emit(install, &[environment], Some(Repr::Pointer));
         self.frame.set_field(FrameField::LexicalEnvironment, address);
+        if set_variable_environment {
+            self.frame.set_field(FrameField::VariableEnvironment, address);
+        }
         self.write(dst, environment)?;
         Ok(true)
     }
@@ -342,12 +352,12 @@ mod tests {
     }
 
     #[test]
-    fn lexical_environments_with_a_template_are_allocated_in_place() {
+    fn environments_with_a_template_are_allocated_in_place() {
         const SHAPE: CellId = CellId::from_address(0x3000);
         let program = assemble(|_| {
             vec![
                 Instruction::Enter,
-                Instruction::GetLexicalEnvironment { dst: r(5) },
+                Instruction::CreateVariableEnvironment { dst: r(5), layout: 0 },
                 Instruction::CreateLexicalEnvironment {
                     dst: r(6),
                     parent: r(5),
@@ -384,13 +394,18 @@ mod tests {
             .filter(|op| {
                 matches!(
                     op,
-                    Op::AllocateEnvironment { .. } | Op::SetLexicalEnvironment | Op::CallSlowPath { .. }
+                    Op::AllocateEnvironment { .. }
+                        | Op::SetLexicalEnvironment
+                        | Op::SetLexicalAndVariableEnvironment
+                        | Op::CallSlowPath { .. }
                 )
             })
             .collect::<Vec<_>>();
         assert_eq!(
             ops,
             vec![
+                Op::AllocateEnvironment { layout: 0 },
+                Op::SetLexicalAndVariableEnvironment,
                 Op::AllocateEnvironment { layout: 0 },
                 Op::SetLexicalEnvironment,
                 Op::CallSlowPath {

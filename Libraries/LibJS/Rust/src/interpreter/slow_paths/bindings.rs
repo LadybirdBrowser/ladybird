@@ -1098,7 +1098,7 @@ pub fn create_variable_environment_slow_path(
     vm: &Vm,
     pc: u32,
     instruction: &op::CreateVariableEnvironment,
-    _values: &mut op::CreateVariableEnvironmentValues,
+    values: &mut op::CreateVariableEnvironmentValues,
 ) -> SlowPathControl {
     let running_execution_context = vm.running_execution_context_ref();
     let var_environment = DeclarativeEnvironment::create_with_shape(
@@ -1106,6 +1106,7 @@ pub fn create_variable_environment_slow_path(
         Some(running_lexical_environment(vm)),
         vm.current_executable().environment_shape(instruction.layout),
     );
+    values.dst = Value::from_environment(var_environment);
     running_execution_context.set_variable_environment(Some(var_environment.upcast()));
     running_execution_context
         .lexical_environment

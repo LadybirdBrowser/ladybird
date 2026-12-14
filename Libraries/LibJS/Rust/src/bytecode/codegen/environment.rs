@@ -242,8 +242,7 @@ impl Generator<'_> {
     pub(super) fn create_variable_environment(&mut self, dst: Operand) {
         let site = self.reserve_environment_layout();
         if let EnvironmentSite::Instruction(layout) = site {
-            self.put(op::CreateVariableEnvironment { layout });
-            self.put(op::GetLexicalEnvironment { dst });
+            self.put(op::CreateVariableEnvironment { dst, layout });
         }
         self.push_static_variable_environment(dst, site);
     }

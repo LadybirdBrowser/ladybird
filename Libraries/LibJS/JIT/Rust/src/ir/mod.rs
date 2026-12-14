@@ -563,6 +563,8 @@ define_ops! {
         /// the frame's lexical environment. The node's value is its address, as
         /// a `Repr::Pointer` like `LoadFrameField` gives it.
         SetLexicalEnvironment,
+        /// CreateVariableEnvironment also installs the same record as the variable environment.
+        SetLexicalAndVariableEnvironment,
         /// The `LeavePrivateEnvironment` bytecode.
         LeavePrivateEnvironment,
         /// What `EnterWithOwnEnvironments` does besides `InitializeFrame`: a frame of a function keeps the function's
@@ -887,8 +889,7 @@ define_ops! {
             sample_slot: SampleSlot,
             legacy_caller: bool,
         },
-        /// A new lexical environment of the compiled function's
-        /// `CreateLexicalEnvironment` with `layout`, from its template (see
+        /// A new declarative environment with `layout`, from its template (see
         /// `LexicalEnvironmentTemplateSnapshot`), with the environment (a cell
         /// value) in input 0 as its parent. Like `AllocateObject`, the node only
         /// allocates.

@@ -291,8 +291,11 @@ pub fn lowering_info(node: &Node) -> LoweringInfo {
         Op::LoadOuterEnvironment | Op::LoadEnvironmentBinding { .. } => plain,
         // The environment's binding values.
         Op::StoreEnvironmentBinding { .. } => plain.with_temps(1),
-        // The index of the appended binding.
-        Op::BoxCell | Op::SetLexicalEnvironment | Op::LeavePrivateEnvironment | Op::IsCallable => plain,
+        Op::BoxCell
+        | Op::SetLexicalEnvironment
+        | Op::SetLexicalAndVariableEnvironment
+        | Op::LeavePrivateEnvironment
+        | Op::IsCallable => plain,
         // The function, besides the scratch register.
         Op::KeepOwnEnvironments => plain.with_temps(1),
         Op::ToBoolean => LoweringInfo {
@@ -612,7 +615,6 @@ fn branch_lowering_info(condition: BranchCondition, plain: LoweringInfo) -> Lowe
         BranchCondition::ArrayWithRealmArrayPrototypeAndNoNamedProperties => plain.with_temps(1),
         // The function object.
         BranchCondition::Builtin(_) => plain.with_temps(1),
-        // The binding's index, and a temp.
         // The object, the property iterator cache, and a temp.
         BranchCondition::PropertyIteratorCacheValid => plain.with_temps(2),
     }
