@@ -10,6 +10,7 @@ use crate::connection::scripted_peer::{
     send_bytes_from_server, send_from_server, take_posted, take_posted_message_ids,
 };
 use crate::event_loop::testing::{pump, pump_until};
+use libaudio_rust::limits::{MAX_AUDIO_SAMPLE_RATE, MIN_AUDIO_SAMPLE_RATE};
 use libaudio_rust::playback_group_id::PlaybackGroupId;
 use libipc_rust::wire::EndpointMessage;
 use libmedia_rust::media_support::MediaSupport;
@@ -192,6 +193,45 @@ fn decoded_audio_that_does_not_fit_its_buffer_is_refused() {
         },
     );
     assert_eq!(*results.borrow(), [Err(DecoderErrorCategory::Corrupted), Ok((2, 4))]);
+}
+
+#[test]
+fn decoded_audio_outside_the_limits_is_refused() {
+    let client = Client::acquire().unwrap();
+    let decode = |sample_rate: u32, channel_count: u32, frame_count: u64| {
+        let result = Rc::new(RefCell::new(None));
+        let result_of_callback = Rc::clone(&result);
+        client.decode_audio_data(
+            &[0; 8],
+            44100,
+            Box::new(move |decoded| *result_of_callback.borrow_mut() = Some(decoded.map(|_| ()))),
+        );
+        let request_id = take_posted::<media_server::messages::DecodeAudioData>()[0].request_id;
+        let byte_count = frame_count * u64::from(channel_count) * size_of::<f32>() as u64;
+        dispatch_from_server(
+            &client,
+            media_client::messages::AudioDataDecoded {
+                request_id,
+                sample_rate,
+                channel_count,
+                frame_count,
+                planar_samples: AnonymousBuffer::create(usize::try_from(byte_count).unwrap()).unwrap(),
+            },
+        );
+        result.take().unwrap().map_err(|error| error.category())
+    };
+
+    let most_channels = ChannelMap::capacity() as u32;
+    assert_eq!(decode(MAX_AUDIO_SAMPLE_RATE, most_channels, 1), Ok(()));
+    assert_eq!(decode(MIN_AUDIO_SAMPLE_RATE, 1, 1), Ok(()));
+    let most_frames = (MAX_DECODED_AUDIO_BYTE_COUNT / size_of::<f32>()) as u64;
+    assert_eq!(decode(44100, 1, most_frames), Ok(()));
+
+    let refused = Err(DecoderErrorCategory::Corrupted);
+    assert_eq!(decode(44100, most_channels + 1, 1), refused);
+    assert_eq!(decode(MAX_AUDIO_SAMPLE_RATE + 1, 1, 1), refused);
+    assert_eq!(decode(MIN_AUDIO_SAMPLE_RATE - 1, 1, 1), refused);
+    assert_eq!(decode(44100, 1, most_frames + 1), refused);
 }
 
 #[test]
