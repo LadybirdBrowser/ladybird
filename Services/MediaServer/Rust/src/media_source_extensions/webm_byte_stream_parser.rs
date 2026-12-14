@@ -230,13 +230,20 @@ fn try_read_cluster_header(
     let timestamp_scale = segment_information.unwrap().timestamp_scale();
     let timecode = Duration::from_nanoseconds(clamp_to::<i64, _>(streamer.read_u64()?.wrapping_mul(timestamp_scale)));
 
+    let mut remaining_bytes = None;
+    if let Some(cluster_size) = cluster_size {
+        let cluster_end = cluster_data_position.saturating_add(cluster_size);
+        let Some(bytes_after_timecode) = cluster_end.checked_sub(streamer.position()) else {
+            return Err(DecoderError::corrupted(
+                "The Timecode element extends past the end of the Cluster",
+            ));
+        };
+        remaining_bytes = Some(bytes_after_timecode);
+    }
+
     Ok(MediaSegmentParsingData {
         timecode,
-        remaining_bytes: cluster_size.map(|size| {
-            cluster_data_position
-                .wrapping_add(size)
-                .wrapping_sub(streamer.position())
-        }),
+        remaining_bytes,
         seen_track_numbers: HashSet::new(),
         last_block_timestamp: Duration::min(),
     })
@@ -519,7 +526,13 @@ impl ByteStreamParser for WebMByteStreamParser {
             }
 
             if let Some(remaining_bytes) = &mut state.media_segment_data.remaining_bytes {
-                *remaining_bytes = remaining_bytes.wrapping_sub(streamer.position().wrapping_sub(block_position));
+                let element_size = streamer.position().wrapping_sub(block_position);
+                let Some(bytes_after_element) = remaining_bytes.checked_sub(element_size) else {
+                    return Err(DecoderError::corrupted(
+                        "An element extends past the end of its Cluster",
+                    ));
+                };
+                *remaining_bytes = bytes_after_element;
             }
         }
 
