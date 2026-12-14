@@ -66,8 +66,6 @@ private:
     // https://www.w3.org/TR/cssom/#associated-css-style-sheet
     RefPtr<CSS::StyleSheetState> m_associated_css_style_sheet;
 
-    CSS::StyleScope* m_style_sheet_scope { nullptr };
-
     Optional<DocumentLoadEventDelayer> m_document_load_event_delayer;
 
     u64 m_style_sheet_update_generation { 0 };

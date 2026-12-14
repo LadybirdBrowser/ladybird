@@ -29,7 +29,6 @@ extern "C" {
 // Called by Bindings/Rust/src/html/html_link_element.rs.
 void web_html_link_element_set_fetch_controller(HTMLLinkElement&, Fetch::Infrastructure::FetchController*);
 bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, Fetch::Infrastructure::Request&);
-void web_html_link_element_remove_associated_css_style_sheet(HTMLLinkElement&);
 void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement&);
 void web_html_link_element_process_linked_resource(HTMLLinkElement&, bool success, URL::FFI::RustUrl const* request_url, Fetch::Infrastructure::ResponseView const&, bool origin_clean, Core::ImmutableBytes const*);
 }
@@ -40,7 +39,7 @@ class WEB_API HTMLLinkElement final : public HTMLElement {
 public:
     virtual ~HTMLLinkElement() override;
 
-    static bool rust_link_step(DOM::Node*, DOM::RustFFI::LinkStep, size_t argument);
+    static void rust_link_step(DOM::Node*, DOM::RustFFI::LinkStep, size_t argument);
 
     virtual void inserted() override;
     virtual void removed_from(IsSubtreeRoot, Node* old_ancestor, Node& old_root) override;
@@ -88,8 +87,6 @@ public:
 
     Utf16String media() const;
 
-    RefPtr<CSS::StyleSheetState> sheet() const;
-
     enum class AnyFailed : u8 {
         No,
         Yes,
@@ -99,7 +96,6 @@ public:
 private:
     friend void web_html_link_element_set_fetch_controller(HTMLLinkElement&, Fetch::Infrastructure::FetchController*);
     friend bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement&, Fetch::Infrastructure::Request&);
-    friend void web_html_link_element_remove_associated_css_style_sheet(HTMLLinkElement&);
     friend void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement&);
     friend void web_html_link_element_process_linked_resource(HTMLLinkElement&, bool success, URL::FFI::RustUrl const* request_url, Fetch::Infrastructure::ResponseView const&, bool origin_clean, Core::ImmutableBytes const*);
 
@@ -120,8 +116,6 @@ private:
     void process_linked_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const&, CSS::StyleScope::OriginClean, Core::ImmutableBytes const*);
     void process_icon_resource(bool success, URL::URL const& request_url, Fetch::Infrastructure::ResponseView const&, ByteBuffer);
     void process_stylesheet_resource(bool success, Fetch::Infrastructure::ResponseView const&, CSS::StyleScope::OriginClean, ReadonlyBytes);
-    void remove_associated_css_style_sheet();
-    void associate_style_sheet(CSS::StyleSheetState&, CSS::StyleScope::OriginClean);
     void associate_empty_style_sheet(Fetch::Infrastructure::ResponseView const&, CSS::StyleScope::OriginClean);
     void finish_processing_stylesheet_resource(u64 fetch_generation);
     enum class UnblockRendering : u8 {
@@ -139,15 +133,9 @@ private:
     Optional<DOM::DocumentLoadEventDelayer> m_document_load_event_delayer;
 
     OwnPtr<LoadedFavicon> m_loaded_icon;
-    RefPtr<CSS::StyleSheetState> m_loaded_style_sheet;
-    // The style sheet the link had when it was disabled, and the fetch generation then: enabling the link again before
-    // it starts another fetch puts the sheet back.
-    RefPtr<CSS::StyleSheetState> m_style_sheet_kept_while_disabled;
-    u64 m_style_sheet_kept_while_disabled_fetch_generation { 0 };
 
     bool m_stylesheet_processing_pending { false };
     Optional<u64> m_fetch_generation_waiting_for_critical_subresources;
-    u64 m_loaded_style_sheet_fetch_generation { 0 };
 
     bool m_was_enabled_when_created_by_parser { false };
 

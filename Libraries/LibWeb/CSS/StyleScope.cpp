@@ -58,18 +58,6 @@ void StyleScope::for_each_css_and_adopted_style_sheet(Function<void(StyleSheetSt
     for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::ListAndAdopted, callback);
 }
 
-void StyleScope::initialize_a_css_style_sheet(StyleSheetState& sheet, DOM::Element& owner_node, Utf16View media, Utf16String title, Alternate alternate, OriginClean origin_clean, StyleEngineFFI::RecordInEngine record)
-{
-    sheet.set_owner_node(&owner_node);
-    sheet.set_media(media);
-    sheet.set_title(move(title));
-    sheet.set_alternate(alternate == Alternate::Yes);
-    sheet.set_origin_clean(origin_clean == OriginClean::Yes);
-
-    // 2. Then run the add a CSS style sheet steps for the newly created CSS style sheet.
-    StyleEngineFFI::rust_style_scope_add_a_css_style_sheet(m_node.ptr(), sheet.native_sheet().handle(), record);
-}
-
 void StyleScope::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_node);

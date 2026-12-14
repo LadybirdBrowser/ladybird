@@ -106,12 +106,6 @@ WEB_API TreeScopeID style_engine_tree_scope_for(DOM::Node&);
 // turn an `insertRule` into a program change over the whole sheet.
 WEB_API void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState&);
 
-// `replace()` is the exception: it swaps the whole rule list, so there is nothing to keep.
-WEB_API void record_stylesheet_rules_replaced(StyleSheetState&);
-WEB_API void record_stylesheet_detached(StyleSheetState&, DOM::Node& document_or_shadow_root);
-
-// Called once a sheet's media queries have been evaluated.
-WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root);
 void record_stylesheet_conditions_for_owners(StyleSheetState&);
 void publish_user_agent_sheet(StyleSheetState const&, DOM::Document const&);
 // A user-agent or user sheet also gates its rules as a whole with whether its own conditions hold.

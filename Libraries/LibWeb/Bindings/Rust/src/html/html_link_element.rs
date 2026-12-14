@@ -25,7 +25,7 @@ use libweb_rust::dom::bindings::TokenListAttribute;
 use libweb_rust::html::image::referrer_policy_attribute_state;
 use libweb_rust::html::link::{
     LINK_TYPE_ICON, LINK_TYPE_STYLESHEET, current_fetch_generation, link_types_of, module_preload_destination,
-    type_matches_destination,
+    remove_associated_css_style_sheet, type_matches_destination,
 };
 use libweb_rust::html::source_set::{SourceSet, create_a_source_set_for_document, source_set_of_link_element};
 
@@ -80,9 +80,6 @@ unsafe extern "C" {
         link: *mut c_void,
         request: *mut c_void,
     ) -> bool;
-
-    /// Removes the style sheet associated with the link element, if any.
-    fn web_html_link_element_remove_associated_css_style_sheet(link: *mut c_void);
 
     /// Stops blocking scripts, rendering and the load event on the style sheet of the link element.
     fn web_html_link_element_stop_blocking_on_style_sheet(link: *mut c_void);
@@ -394,8 +391,7 @@ fn default_fetch_and_process_the_linked_resource(vm: &Vm, el: &CppElement) {
     // 3. If request is null, then return.
     let Some(request) = request else {
         // AD-HOC: The style sheet of an earlier fetch no longer applies.
-        // SAFETY: The element is live.
-        unsafe { web_html_link_element_remove_associated_css_style_sheet(el.as_ptr()) };
+        remove_associated_css_style_sheet(el.on_main_thread(), el.cell());
         return;
     };
 

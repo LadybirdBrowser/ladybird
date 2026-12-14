@@ -82,8 +82,7 @@ void HTMLLinkElement::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_fetch_controller);
     if (m_loaded_icon)
         visitor.visit(m_loaded_icon->svg_image);
-    visitor.visit(m_loaded_style_sheet);
-    visitor.visit(m_style_sheet_kept_while_disabled);
+    DOM::RustFFI::rust_html_trace_link_core(&m_link_core, reinterpret_cast<GCVisitor*>(&visitor));
 }
 
 void HTMLLinkElement::adopted_from(DOM::Document& old_document)
@@ -104,33 +103,13 @@ void HTMLLinkElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ance
 {
     Base::removed_from(is_subtree_root, old_ancestor, old_root);
     cancel_pending_stylesheet_processing();
-    m_style_sheet_kept_while_disabled = nullptr;
-
-    if (m_loaded_style_sheet) {
-        // NB: We can't use `old_root` here. When this link element is nested
-        //     inside a shadow tree within a larger removed subtree, `old_root`
-        //     is the outer subtree's root, not the shadow root that actually
-        //     contains our stylesheet. Use the sheet's own tracked owning
-        //     root, which is the one whose style scope owns it.
-        auto const& owning_roots = m_loaded_style_sheet->owning_documents_or_shadow_roots();
-        VERIFY(owning_roots.size() == 1);
-        auto& owning_root = **owning_roots.begin();
-        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&owning_root, m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
-        m_loaded_style_sheet = nullptr;
-    }
+    DOM::RustFFI::rust_dom_run_class_removing_steps(this, is_subtree_root, old_ancestor, &old_root);
 }
 
 void HTMLLinkElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> old_ancestor)
 {
     Base::moved_from(is_subtree_root, old_ancestor);
-
-    if (!m_loaded_style_sheet)
-        return;
-
-    auto const& owning_roots = m_loaded_style_sheet->owning_documents_or_shadow_roots();
-    VERIFY(owning_roots.size() == 1);
-    auto& owning_root = **owning_roots.begin();
-    CSS::StyleEngineFFI::rust_style_scope_move_sheet(&owning_root, m_loaded_style_sheet->native_sheet().handle(), &document_or_shadow_root_style_scope().node());
+    DOM::RustFFI::rust_dom_run_class_moving_steps(this, is_subtree_root, old_ancestor.ptr());
 }
 
 Utf16String HTMLLinkElement::media() const
@@ -138,16 +117,11 @@ Utf16String HTMLLinkElement::media() const
     return get_attribute_value(HTML::AttributeNames::media);
 }
 
-RefPtr<CSS::StyleSheetState> HTMLLinkElement::sheet() const
-{
-    return m_loaded_style_sheet;
-}
-
 void HTMLLinkElement::finished_loading_critical_style_subresources(AnyFailed any_failed)
 {
     // NB: The style sheet of an older fetch stays associated until a newer fetch's response is processed. That newer
     //     fetch owns the document load event delayer, so the old sheet's imports must not release it.
-    if (m_loaded_style_sheet_fetch_generation != m_link_core.current_fetch_generation)
+    if (m_link_core.loaded_style_sheet_fetch_generation != m_link_core.current_fetch_generation)
         return;
 
     m_document_load_event_delayer.clear();
@@ -222,42 +196,14 @@ bool HTMLLinkElement::is_implicitly_potentially_render_blocking() const
     return &document() == m_parser_document;
 }
 
-bool HTMLLinkElement::rust_link_step(DOM::Node* node, DOM::RustFFI::LinkStep step, size_t argument)
+void HTMLLinkElement::rust_link_step(DOM::Node* node, DOM::RustFFI::LinkStep step, size_t argument)
 {
     using enum DOM::RustFFI::LinkStep;
     auto& link = as<HTMLLinkElement>(*node);
     switch (step) {
     case CancelPendingStyleSheetProcessing:
         link.cancel_pending_stylesheet_processing();
-        return false;
-    case RemoveStyleSheetOfDisabledLink:
-        if (!link.m_loaded_style_sheet)
-            return false;
-        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&link.document_or_shadow_root_style_scope().node(), link.m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
-        // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
-        //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
-        //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
-        if (link.m_loaded_style_sheet_fetch_generation == link.m_link_core.current_fetch_generation)
-            link.m_style_sheet_kept_while_disabled = link.m_loaded_style_sheet;
-        link.m_loaded_style_sheet = nullptr;
-        return false;
-    case SetStyleSheetMedia:
-        if (link.m_loaded_style_sheet)
-            link.m_loaded_style_sheet->set_media(Utf16String::from_raw(argument));
-        return false;
-    case RestoreStyleSheetKeptWhileDisabled: {
-        if (!link.m_style_sheet_kept_while_disabled)
-            return false;
-        auto sheet = link.m_style_sheet_kept_while_disabled.release_nonnull();
-        if (argument == 0 || link.m_style_sheet_kept_while_disabled_fetch_generation != link.m_link_core.current_fetch_generation)
-            return false;
-        link.associate_style_sheet(sheet, sheet->is_origin_clean() ? CSS::StyleScope::OriginClean::Yes : CSS::StyleScope::OriginClean::No);
-        return true;
-    }
-    case KeepStyleSheetKeptWhileDisabledForCurrentFetch:
-        if (link.m_style_sheet_kept_while_disabled)
-            link.m_style_sheet_kept_while_disabled_fetch_generation = link.m_link_core.current_fetch_generation;
-        return false;
+        return;
     case FetchNothing:
     case RemoveAssociatedStyleSheet:
     case DefaultFetchAndProcess:
@@ -268,7 +214,7 @@ bool HTMLLinkElement::rust_link_step(DOM::Node* node, DOM::RustFFI::LinkStep ste
     case QueueErrorEventTask:
     case FetchAndProcessPrefetch:
         link.finish_fetching_and_processing_linked_resource(step, argument);
-        return false;
+        return;
     }
     VERIFY_NOT_REACHED();
 }
@@ -290,7 +236,7 @@ void HTMLLinkElement::finish_fetching_and_processing_linked_resource(DOM::RustFF
     case FetchNothing:
         break;
     case RemoveAssociatedStyleSheet:
-        remove_associated_css_style_sheet();
+        DOM::RustFFI::rust_link_remove_associated_css_style_sheet(this);
         break;
     case DefaultFetchAndProcess:
         web_html_link_element_default_fetch_and_process_the_linked_resource(*this);
@@ -376,11 +322,6 @@ void web_html_link_element_set_fetch_controller(HTMLLinkElement& link, Fetch::In
 bool web_html_link_element_stylesheet_linked_resource_fetch_setup_steps(HTMLLinkElement& link, Fetch::Infrastructure::Request& request)
 {
     return link.stylesheet_linked_resource_fetch_setup_steps(request);
-}
-
-void web_html_link_element_remove_associated_css_style_sheet(HTMLLinkElement& link)
-{
-    link.remove_associated_css_style_sheet();
 }
 
 void web_html_link_element_stop_blocking_on_style_sheet(HTMLLinkElement& link)
@@ -549,7 +490,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
     //     default_fetch_and_process_linked_resource().
 
     // 3. If el has an associated CSS style sheet, remove the CSS style sheet.
-    remove_associated_css_style_sheet();
+    DOM::RustFFI::rust_link_remove_associated_css_style_sheet(this);
 
     // 4. If success is true, then:
     if (success) {
@@ -625,7 +566,7 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
                             auto sheet = CSS::StyleSheetState::create(parsed.native_rules(), loaded_document.ptr(), {}, location, referrer_policy);
                             if (base_url != location)
                                 sheet->set_base_url(move(base_url));
-                            link->associate_style_sheet(*sheet, origin_clean);
+                            CSS::StyleEngineFFI::rust_link_associate_style_sheet(link.ptr(), sheet->native_sheet().handle(), origin_clean == CSS::StyleScope::OriginClean::Yes);
 
                             // NB: The sheet has to be associated before its critical subresources (@import rules)
                             //     get fetched. Wait for them before firing load and unblocking scripts.
@@ -654,31 +595,6 @@ void HTMLLinkElement::process_stylesheet_resource(bool success, Fetch::Infrastru
     finish_processing_stylesheet_resource(fetch_generation);
 }
 
-void HTMLLinkElement::remove_associated_css_style_sheet()
-{
-    if (!m_loaded_style_sheet)
-        return;
-    CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&document_or_shadow_root_style_scope().node(), m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
-    m_loaded_style_sheet = nullptr;
-}
-
-void HTMLLinkElement::associate_style_sheet(CSS::StyleSheetState& sheet, CSS::StyleScope::OriginClean origin_clean)
-{
-    auto media = attribute(HTML::AttributeNames::media);
-    auto title = in_a_document_tree() ? attribute(HTML::AttributeNames::title) : Optional<Utf16String> {};
-    document_or_shadow_root_style_scope().initialize_a_css_style_sheet(
-        sheet, *this, media.has_value() ? media->utf16_view() : u""sv,
-        title.has_value() ? title.release_value() : Utf16String {},
-        (has_link_type(DOM::RustFFI::LINK_TYPE_ALTERNATE) && !(m_link_core.flags & DOM::RustFFI::LINK_EXPLICITLY_ENABLED)) ? CSS::StyleScope::Alternate::Yes : CSS::StyleScope::Alternate::No,
-        origin_clean, CSS::StyleEngineFFI::RecordInEngine::Yes);
-    m_loaded_style_sheet = sheet;
-    m_loaded_style_sheet_fetch_generation = m_link_core.current_fetch_generation;
-
-    // NB: Removing disabled explicitly enables the sheet, even if its title would disable it.
-    if (m_link_core.flags & DOM::RustFFI::LINK_EXPLICITLY_ENABLED)
-        sheet.set_disabled(false);
-}
-
 // AD-HOC: The spec creates no style sheet for a link whose resource failed to load, but all major engines associate an
 //         empty one with it. Its origin-clean flag is still set only if the response was CORS-same-origin, which a
 //         network error never is.
@@ -689,7 +605,8 @@ void HTMLLinkElement::associate_empty_style_sheet(Fetch::Infrastructure::Respons
         return;
 
     auto location = response.url_list().is_empty() ? document().encoding_parse_url(href()) : response.url_list().first();
-    associate_style_sheet(*parse_css_stylesheet(CSS::Parser::ParsingParams { document() }, u""sv, move(location)), origin_clean);
+    auto sheet = parse_css_stylesheet(CSS::Parser::ParsingParams { document() }, u""sv, move(location));
+    CSS::StyleEngineFFI::rust_link_associate_style_sheet(this, sheet->native_sheet().handle(), origin_clean == CSS::StyleScope::OriginClean::Yes);
 }
 
 void HTMLLinkElement::cancel_pending_stylesheet_processing(UnblockRendering unblock_rendering)
@@ -729,8 +646,8 @@ void HTMLLinkElement::finish_processing_stylesheet_resource(u64 fetch_generation
 
     m_stylesheet_processing_pending = false;
 
-    if (m_loaded_style_sheet) {
-        auto style_sheet_loading_state = m_loaded_style_sheet->loading_state();
+    if (auto const* sheet = static_cast<CSS::StyleSheetState const*>(DOM::RustFFI::rust_link_associated_css_style_sheet(this))) {
+        auto style_sheet_loading_state = sheet->loading_state();
         if (style_sheet_loading_state == CSS::StyleSheetState::LoadingState::Loaded || style_sheet_loading_state == CSS::StyleSheetState::LoadingState::Error) {
             finished_loading_critical_style_subresources(style_sheet_loading_state == CSS::StyleSheetState::LoadingState::Error ? AnyFailed::Yes : AnyFailed::No);
         }

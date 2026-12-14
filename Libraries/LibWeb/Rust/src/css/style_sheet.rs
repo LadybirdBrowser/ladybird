@@ -198,6 +198,10 @@ impl NativeStyleSheet {
         self.companion.get()
     }
 
+    pub(crate) fn media(&self) -> &MediaList {
+        &self.media
+    }
+
     pub(crate) fn media_matches(&self) -> bool {
         self.media.matches()
     }

@@ -10,10 +10,14 @@
 use super::sheet_input::{self, FfiSheetFontsChange, RecordInEngine};
 use crate::css::style_sheet::{NativeStyleSheet, NativeStyleSheetFlag};
 use crate::dom::bindings::{OnMainThread, OnMainThreadByContract};
+use crate::dom::element::as_element;
 use crate::dom::node::NodeCell;
 use crate::dom::node_ref::NodeRef;
 use crate::dom::queries::{DOCUMENT_POSITION_FOLLOWING, compare_document_position};
-use crate::dom::strings::equals_ignoring_ascii_case;
+use crate::dom::strings::{StringField, equals_ignoring_ascii_case};
+use crate::html::base::is_in_a_document_tree;
+use crate::html::presentational_hints::attribute;
+use crate::stage::MainThread;
 use libgc_api::Trace;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
@@ -31,10 +35,44 @@ unsafe extern "C" {
 }
 
 /// A sheet a scope holds, which keeps the state of the sheet alive.
-struct ScopeSheet(Rc<NativeStyleSheet>);
+pub(crate) struct ScopeSheet(Rc<NativeStyleSheet>);
+
+/// A sheet whose references a raw pointer can carry.
+pub(crate) trait RawSheet: std::ops::Deref<Target = NativeStyleSheet> + Sized {
+    fn into_raw(self) -> *const NativeStyleSheet;
+
+    /// The sheet that `into_raw()` gave up, whose references it takes back.
+    ///
+    /// # Safety
+    ///
+    /// `sheet` must come from `into_raw()` of the same type, once.
+    unsafe fn from_raw(sheet: *const NativeStyleSheet) -> Self;
+}
+
+impl RawSheet for Rc<NativeStyleSheet> {
+    fn into_raw(self) -> *const NativeStyleSheet {
+        Rc::into_raw(self)
+    }
+
+    unsafe fn from_raw(sheet: *const NativeStyleSheet) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        unsafe { Rc::from_raw(sheet) }
+    }
+}
+
+impl RawSheet for ScopeSheet {
+    fn into_raw(self) -> *const NativeStyleSheet {
+        Rc::as_ptr(&std::mem::ManuallyDrop::new(self).0)
+    }
+
+    unsafe fn from_raw(sheet: *const NativeStyleSheet) -> Self {
+        // SAFETY: Guaranteed by the caller.
+        Self(unsafe { Rc::from_raw(sheet) })
+    }
+}
 
 impl ScopeSheet {
-    fn new(sheet: &NativeStyleSheet) -> Self {
+    pub(crate) fn new(sheet: &NativeStyleSheet) -> Self {
         // SAFETY: The state of a sheet that joins a scope is live.
         unsafe { web_css_sheet_state_ref(sheet.companion()) };
         Self(sheet.retained())
@@ -47,6 +85,14 @@ impl ScopeSheet {
         // SAFETY: `this` is never dropped, so the Rc is read out of it exactly once.
         drop(unsafe { std::ptr::read(&raw const this.0) });
         companion
+    }
+}
+
+impl std::ops::Deref for ScopeSheet {
+    type Target = NativeStyleSheet;
+
+    fn deref(&self) -> &NativeStyleSheet {
+        &self.0
     }
 }
 
@@ -90,6 +136,14 @@ pub struct StyleScopeData {
 #[repr(transparent)]
 pub struct StyleScopeField(Cell<*mut StyleScopeData>);
 
+pub(crate) fn visit(sheet: &NativeStyleSheet, raw_visitor: std::ptr::NonNull<libgc_api::capi::GCVisitor>) {
+    let companion = sheet.companion();
+    if !companion.is_null() {
+        // SAFETY: The holder keeps the state alive, and the visitor is LibGC's.
+        unsafe { web_css_sheet_state_visit_edges(companion, raw_visitor.as_ptr().cast()) };
+    }
+}
+
 // SAFETY: Visits the state of every sheet the scope holds, which traces the sheet.
 unsafe impl Trace for StyleScopeField {
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
@@ -99,13 +153,7 @@ unsafe impl Trace for StyleScopeField {
         let Some(raw_visitor) = visitor.as_raw() else {
             return;
         };
-        let visit = |sheet: &ScopeSheet| {
-            let companion = sheet.0.companion();
-            if !companion.is_null() {
-                // SAFETY: The scope keeps the state alive, and the visitor is LibGC's.
-                unsafe { web_css_sheet_state_visit_edges(companion, raw_visitor.as_ptr().cast()) };
-            }
-        };
+        let visit = |sheet: &ScopeSheet| visit(&sheet.0, raw_visitor);
         // SAFETY: Tracing runs while the main thread, which alone changes the lists, is stopped.
         unsafe {
             data.sheets.try_borrow_unguarded().into_iter().flatten().for_each(visit);
@@ -400,10 +448,11 @@ fn remove_sheet(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine
 }
 
 // https://www.w3.org/TR/cssom/#add-a-css-style-sheet
-fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) {
+fn add_a_css_style_sheet(cx: impl OnMainThread, scope: NodeRef, entry: ScopeSheet, record: RecordInEngine) {
+    let sheet = &*entry.0.clone();
     // 1. Add the CSS style sheet to the list of document or shadow root CSS style sheets at the appropriate location.
     //    The remainder of these steps deal with the disabled flag.
-    add_sheet(scope, ScopeSheet::new(sheet), record);
+    add_sheet(scope, entry, record);
 
     // 2. If the disabled flag is set, then return.
     if sheet.flag(NativeStyleSheetFlag::Disabled) {
@@ -452,56 +501,73 @@ unsafe fn node(cell: &NodeCell) -> NodeRef {
     unsafe { NodeRef::from_cell(cell, &main_thread()) }
 }
 
-/// https://www.w3.org/TR/cssom/#add-a-css-style-sheet
-///
-/// # Safety
-///
-/// The scope must be live, the sheet a sheet of a live state with an owner node, and the call made on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_add_a_css_style_sheet(
-    scope: &NodeCell,
-    sheet: &NativeStyleSheet,
-    record: RecordInEngine,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (scope, cx) = unsafe { (node(scope), OnMainThreadByContract::new()) };
-    add_a_css_style_sheet(cx, scope, sheet, record);
+/// The document or shadow root whose CSS style sheets hold those of `element`.
+pub(crate) fn style_scope_of(element: NodeRef) -> NodeRef {
+    let root = element.root();
+    if root.is_shadow_root() {
+        root
+    } else {
+        element.document()
+    }
 }
 
-/// https://www.w3.org/TR/cssom/#remove-a-css-style-sheet
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_add_a_css_style_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_remove_sheet(
-    scope: &NodeCell,
-    sheet: &NativeStyleSheet,
+/// The document or shadow root whose list holds `sheet`, which has an owner node.
+fn single_owner(sheet: &NativeStyleSheet) -> NodeRef {
+    assert_eq!(sheet.engine.owner_count(), 1);
+    sheet.engine.owner(0)
+}
+
+pub(crate) fn initialize_a_css_style_sheet(
+    cx: impl OnMainThread,
+    owner_node: NodeRef,
+    entry: ScopeSheet,
+    alternate: bool,
+    origin_clean: bool,
     record: RecordInEngine,
 ) {
-    // SAFETY: Guaranteed by the caller.
-    let scope = unsafe { node(scope) };
+    let main_thread = MainThread::of(cx);
+    let sheet = &*entry;
+    let element = as_element(&main_thread, owner_node);
+    let title = if is_in_a_document_tree(owner_node) {
+        attribute(element, "title").map(StringField::to_utf16_string)
+    } else {
+        None
+    };
+    sheet.engine.owner_node.set(Some(owner_node.pointer()));
+    let media = attribute(element, "media");
+    sheet
+        .media()
+        .set_media_text(media.map_or(ak::Utf16StringUnits::Ascii(&[]), StringField::units));
+    sheet_input::media_changed(cx, sheet, false);
+    // SAFETY: Nothing borrows the title of the sheet.
+    drop(unsafe { sheet.engine.title.replace(title.unwrap_or_default()) });
+    sheet.set_flag(NativeStyleSheetFlag::Alternate, alternate);
+    sheet.set_flag(NativeStyleSheetFlag::OriginClean, origin_clean);
+
+    // 2. Then run the add a CSS style sheet steps for the newly created CSS style sheet.
+    add_a_css_style_sheet(cx, style_scope_of(owner_node), entry, record);
+}
+
+// https://www.w3.org/TR/cssom/#remove-a-css-style-sheet
+pub(crate) fn remove_a_css_style_sheet(scope: NodeRef, sheet: &NativeStyleSheet, record: RecordInEngine) -> ScopeSheet {
     // 1. Remove the CSS style sheet from the list of document or shadow root CSS style sheets.
-    let _entry = remove_sheet(scope, sheet, record);
+    let entry = remove_sheet(scope, sheet, record);
 
     // 2. Set the CSS style sheet’s parent CSS style sheet, owner node and owner CSS rule to null.
     // NB: A sheet of the list has no parent CSS style sheet and no owner CSS rule.
     sheet.engine.owner_node.set(None);
+    entry
 }
 
-/// Moves `sheet`, whose owner node moved, from the list of `source` to its place in the list of `destination`.
-///
-/// # Safety
-///
-/// As for [`rust_style_scope_add_a_css_style_sheet`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_scope_move_sheet(
-    source: &NodeCell,
-    sheet: &NativeStyleSheet,
-    destination: &NodeCell,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let (source, destination) = unsafe { (node(source), node(destination)) };
+/// Removes `sheet`, which has an owner node, from the list that holds it.
+pub(crate) fn remove_from_its_list(sheet: &NativeStyleSheet) {
+    remove_a_css_style_sheet(single_owner(sheet), sheet, RecordInEngine::Yes);
+}
+
+/// Moves `sheet`, whose owner node moved, from the list that holds it to its place in the list of its owner node.
+pub(crate) fn move_sheet(sheet: &NativeStyleSheet) {
+    let source = single_owner(sheet);
+    let destination = style_scope_of(sheet.owner_node().expect("a sheet of a list has an owner node"));
     if source != destination {
         let entry = remove_sheet(source, sheet, RecordInEngine::Yes);
         add_sheet(destination, entry, RecordInEngine::Yes);
@@ -513,6 +579,60 @@ pub unsafe extern "C" fn rust_style_scope_move_sheet(
     let following = following_sheet(source, sheet);
     sheet_input::record_stylesheet_attached(sheet, source, following.as_deref(), sheet.is_in_import_graph());
     invalidate_rule_cache_after_style_sheet_change(source, sheet);
+}
+
+/// # Safety
+///
+/// The sheet must be a sheet of a live state with an owner node, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_scope_move_sheet(sheet: &NativeStyleSheet) {
+    move_sheet(sheet);
+}
+
+/// Removes `sheet`, the associated CSS style sheet of a style element, from the list that holds it. Where the style
+/// engine compiled the sheet for itself alone, it leaves the sheet in the engine for the sheet that replaces it to
+/// take over, and answers the scope, which records its detachment if no sheet does.
+///
+/// # Safety
+///
+/// As for [`rust_style_scope_move_sheet`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_element_remove_sheet(sheet: &NativeStyleSheet) -> *const NodeCell {
+    let defer = sheet.engine.engine_sheet_id.get() != 0 && !sheet.shares_compiled_style_sheet();
+    let scope = single_owner(sheet);
+    let record = if defer { RecordInEngine::No } else { RecordInEngine::Yes };
+    remove_a_css_style_sheet(scope, sheet, record);
+    if defer { scope.cell() } else { std::ptr::null() }
+}
+
+/// Adds `sheet`, the new associated CSS style sheet of the style element `element`, to its list. It takes over the
+/// style engine's program of `replaced` where that is not null, see [`rust_style_element_remove_sheet`].
+///
+/// # Safety
+///
+/// The element must be live, the sheets sheets of live states, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_style_element_add_sheet(
+    element: &NodeCell,
+    sheet: &NativeStyleSheet,
+    replaced: Option<&NativeStyleSheet>,
+) {
+    // SAFETY: Guaranteed by the caller.
+    let (element, cx) = unsafe { (node(element), OnMainThreadByContract::new()) };
+    let record = if replaced.is_some() {
+        RecordInEngine::No
+    } else {
+        RecordInEngine::Yes
+    };
+    initialize_a_css_style_sheet(cx, element, ScopeSheet::new(sheet), false, true, record);
+    let Some(replaced) = replaced else {
+        return;
+    };
+    sheet.engine.engine_sheet_id.set(replaced.engine.engine_sheet_id.get());
+    sheet.engine.occurrence_id.set(replaced.occurrence_id());
+    sheet_input::record_rules_replaced(sheet);
+    sheet_input::evaluate_media_queries(sheet, element.document());
+    sheet_input::record_stylesheet_conditions_in_scope(sheet, single_owner(sheet));
 }
 
 /// Calls `callback` with `context` and the state of each of the sheets of `scope` that `which` names.
@@ -607,7 +727,7 @@ pub unsafe extern "C" fn rust_style_scope_view_transition_sheet(
 ///
 /// # Safety
 ///
-/// As for [`rust_style_scope_add_a_css_style_sheet`].
+/// As for [`rust_style_element_add_sheet`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_scope_add_injected_sheet(
     document: &NodeCell,
@@ -777,4 +897,19 @@ pub(crate) fn shadow_root_adopted_sheets_moved(shadow_root: NodeRef, attach: boo
             sheet_input::record_stylesheet_detached(sheet, shadow_root);
         }
     });
+}
+
+/// Associates `sheet`, a sheet of a live state, with `link`, a link element.
+///
+/// # Safety
+///
+/// The link must be live, and the call made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_link_associate_style_sheet(
+    link: &NodeCell,
+    sheet: &NativeStyleSheet,
+    origin_clean: bool,
+) {
+    // SAFETY: Guaranteed by the caller.
+    crate::html::link::associate_style_sheet(unsafe { node(link) }, ScopeSheet::new(sheet), origin_clean);
 }
