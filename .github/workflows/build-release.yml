@@ -208,6 +208,14 @@ jobs:
             container: '{"image":"docker.io/library/fedora:44","options":"--ulimit core=1"}'
             packages: 'RPM'
 
+          - system: 'Windows'
+            os_name: 'Windows'
+            arch: 'x86_64'
+            toolchain: 'ClangCL'
+            runner_labels: '["blacksmith-16vcpu-windows-2025"]'
+            container: 'null'
+            windows_archives: true
+
     permissions:
       contents: read
       id-token: write
@@ -227,6 +235,7 @@ jobs:
           apt-get install -y --no-install-recommends xz-utils
 
       - name: Unpack the source
+        shell: bash
         run: |
           tar -xf ./*-source.tar.xz --strip-components=1
           rm ./*-source.tar.xz
@@ -246,7 +255,7 @@ jobs:
         with:
           os: ${{ matrix.os_name }}
           arch: ${{ matrix.arch }}
-          toolchain: 'Clang'
+          toolchain: ${{ matrix.toolchain || 'Clang' }}
           build_preset: 'Distribution'
           version: ${{ inputs.version }}
           use_caches: false
@@ -258,6 +267,14 @@ jobs:
         run: |
           cpack -G TXZ -B packages -D CPACK_COMPONENTS_ALL="ladybird_Runtime;ladybird_Symbols" \
             -D CPACK_ARCHIVE_COMPRESSION_LEVEL=9 -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
+
+      - name: Package for Windows
+        if: ${{ matrix.windows_archives }}
+        working-directory: ${{ github.workspace }}/Build
+        shell: bash
+        run: |
+          cpack -G ZIP -B packages -D CPACK_COMPONENTS_ALL="ladybird_Runtime;ladybird_Symbols" \
+            -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
 
       - name: Package for ${{ matrix.system }}
         if: ${{ matrix.packages }}
@@ -294,11 +311,12 @@ jobs:
         uses: actions/attest@v4.2.2
         with:
           subject-path: |
-            Build/packages/*.tar.xz
+            Build/packages/*-third-party-sources.tar
+            Build/packages/*.AppImage
             Build/packages/*.deb
             Build/packages/*.rpm
-            Build/packages/*.AppImage
-            Build/packages/*-third-party-sources.tar
+            Build/packages/*.tar.xz
+            Build/packages/*.zip
 
       - name: Upload
         if: ${{ matrix.archives }}
@@ -315,6 +333,24 @@ jobs:
         uses: actions/upload-artifact@v7.0.2
         with:
           path: Build/packages/ladybird-symbols-*.tar.xz
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the Windows archive
+        if: ${{ matrix.windows_archives }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: |
+            Build/packages/ladybird-*.zip
+            !Build/packages/ladybird-symbols-*.zip
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the Windows debug symbols
+        if: ${{ matrix.windows_archives }}
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          path: Build/packages/ladybird-symbols-*.zip
           archive: false
           if-no-files-found: error
 
