@@ -76,6 +76,7 @@
 #include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QInputDevice>
+#include <QInputMethod>
 #include <QKeySequence>
 #include <QLabel>
 #include <QMainWindow>
@@ -174,6 +175,7 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     // after one character.
     on_input_method_state_change = [this] {
         updateMicroFocus();
+        update_input_panel();
     };
 
     setMouseTracking(true);
@@ -404,11 +406,16 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
     on_request_dictionary_lookup = [this](auto const& lookup, auto position) {
         show_appkit_dictionary_lookup(*this, lookup, position);
     };
+#endif
+
     on_finish_handling_mouse_event = [this](Web::MouseEvent const& event, Web::EventResult result) {
+#ifdef AK_OS_MACOS
         if (result == Web::EventResult::NothingToScroll && event.browser_data)
             track_scroll_gesture_as_swipe(event, as<AppKitScrollGestureData>(*event.browser_data).gesture);
-    };
 #endif
+        if (event.type == Web::MouseEvent::Type::MouseUp && event.button == Web::UIEvents::MouseButton::Primary && result != Web::EventResult::Dropped)
+            show_input_panel_for_click();
+    };
 
     on_enter_tooltip_area = [this](auto const& tooltip) {
         m_tooltip_text = tooltip;
@@ -1329,6 +1336,13 @@ void WebContentView::focusInEvent(QFocusEvent*)
 #endif
 }
 
+// Whether the focused field asks for an input panel, such as an on-screen keyboard. A field with inputmode=none asks
+// for no virtual keyboard.
+static bool wants_input_panel(WebView::ViewImplementation::InputMethodState const& state)
+{
+    return state.is_enabled && state.input_mode != Web::HTML::InputMode::None;
+}
+
 void WebContentView::focusOutEvent(QFocusEvent*)
 {
     // NB: The page hears of the focus only once the events of a change of focus have all arrived, and not at all if the
@@ -1336,6 +1350,31 @@ void WebContentView::focusOutEvent(QFocusEvent*)
     if (pointer_is_locked())
         give_up_pointer_lock();
     update_page_focus();
+
+    // NB: As QWidget::focusOutEvent() does, close the input panel of a field that loses the focus.
+    if (qApp->autoSipEnabled() && wants_input_panel(input_method_state()))
+        QGuiApplication::inputMethod()->hide();
+}
+
+// Closes the input panel when the focus moves from a field that wants one to something that does not, as a native text
+// field does when it loses the focus. Whether text input is enabled at all is Qt::ImEnabled, which updateMicroFocus()
+// has the platform read again.
+void WebContentView::update_input_panel()
+{
+    auto wants_panel = wants_input_panel(input_method_state());
+    auto wanted_panel = exchange(m_focused_field_wants_input_panel, wants_panel);
+    if (wanted_panel && !wants_panel && hasFocus() && qApp->autoSipEnabled())
+        QGuiApplication::inputMethod()->hide();
+}
+
+// Asks for the input panel when a click leaves a field that wants one focused, as a native text field does on each
+// click. A click on a field that has the focus already thus brings back a panel that the user closed.
+// NB: The page reports its input method state before it finishes handling the mouseup, so the state is the one the
+//     click left behind.
+void WebContentView::show_input_panel_for_click()
+{
+    if (hasFocus() && qApp->autoSipEnabled() && wants_input_panel(input_method_state()))
+        QGuiApplication::inputMethod()->show();
 }
 
 void WebContentView::update_page_focus()
