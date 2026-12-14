@@ -326,11 +326,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
                 executable: *executable,
                 pc: *pc,
             };
-            let direct = if !target.direct_getter.is_empty() {
-                " direct"
-            } else {
-                ""
-            };
+            let direct = if target.direct_getter.is_some() { " direct" } else { "" };
             let frames = InlinedFrames(*inlined_frame_bytes);
             inputs.after(
                 f,
@@ -405,10 +401,10 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::LoadAccessorFunction { offset, part } => {
             inputs.after(f, format_args!("LoadAccessorFunction +{offset} {part:?}"))
         }
-        Op::LoadDirectGetter { offset, .. } => inputs.after(f, format_args!("LoadDirectGetter +{offset}")),
-        Op::ProbeDirectIndexedGetter { getters } => {
-            inputs.after(f, format_args!("ProbeDirectIndexedGetter {getters:#b}"))
+        Op::LoadDirectGetter { descriptor, .. } => {
+            inputs.after(f, format_args!("LoadDirectGetter +{}", descriptor.field.offset))
         }
+        Op::ProbeDirectIndexedGetter => inputs.after(f, format_args!("ProbeDirectIndexedGetter")),
         Op::CheckAccessorFunction { offset, part, function } => inputs.after(
             f,
             format_args!("CheckAccessorFunction +{offset} {part:?} {function:#x}"),

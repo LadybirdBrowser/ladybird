@@ -52,40 +52,11 @@ pub struct RawNativeFunction {
 
 const _: () = assert!(size_of::<RawNativeFunction>() == 72);
 
-/// The direct getters supported by the interpreter's GetById fast path.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-#[repr(u32)]
-pub enum DirectGetterKind {
-    /// The main world wrapper of a pointer, or null.
-    #[default]
-    Pointer,
-    /// As above, for a compressed cell pointer.
-    CompressedPointer,
-    /// An unsigned 16-bit integer that never changes over the lifetime of the implementation.
-    ImmutableUint16,
-    /// One bit of a byte.
-    Flag,
-}
-
-/// A raw native getter that reads a field of a platform object at offsets the embedder provides.
-/// The class id and the field itself have byte offsets. The pointer-sized fields have word offsets.
+/// A raw native getter that can read a field of a platform object without calling the bindings.
 #[repr(C)]
 pub struct DirectGetterFunction {
     pub base: RawNativeFunction,
-    pub wrapper_implementation_word_offset: Cell<u32>,
-    pub implementation_value_offset: Cell<u32>,
-    pub main_world_wrapper_word_offset: Cell<u32>,
-    pub weak_impl_value_word_offset: Cell<u32>,
-    pub kind: DirectGetterKind,
-    pub class_id_offset: u32,
-    /// Zero for getters that don't use class ids.
-    pub first_class_id: u16,
-    pub last_class_id: u16,
-    pub flag_mask: u32,
-    /// The required base class for a host class check, or zero.
-    pub host_class: u64,
-    /// The full descriptor. The interpreter reads the precomputed offsets above for the cases it supports.
-    pub fields: libjs_abi::direct_getter::DirectGetterFields,
+    pub descriptor: &'static libjs_abi::direct_getter::DirectGetter,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -15,7 +15,7 @@ use libjs_rust::api::{
     create_typed_array_on_buffer, is_typed_array_out_of_bounds, make_typed_array_with_buffer_witness_record,
     typed_array_byte_length,
 };
-use libweb_rust::dom::direct_getters::Field;
+use libweb_rust::dom::direct_getters::{Field, FieldKind};
 
 use super::predefined_color_space::PredefinedColorSpace;
 use crate::bindings::interface::{Ref, Wrappable, allocate};
@@ -65,8 +65,8 @@ fn can_hold_pixels(data: &TypedArrayBase, width: u32, height: u32) -> bool {
 }
 
 impl ImageData {
-    pub(crate) const WIDTH_GETTER: Field = Field::ImmutableUint32(offset_of!(Self, width));
-    pub(crate) const HEIGHT_GETTER: Field = Field::ImmutableUint32(offset_of!(Self, height));
+    pub(crate) const WIDTH_GETTER: Field = Field::immutable(offset_of!(Self, width), FieldKind::Uint32);
+    pub(crate) const HEIGHT_GETTER: Field = Field::immutable(offset_of!(Self, height), FieldKind::Uint32);
 
     /// https://html.spec.whatwg.org/multipage/imagebitmap-and-animations.html#dom-imagedata
     pub(crate) fn construct_with_size(

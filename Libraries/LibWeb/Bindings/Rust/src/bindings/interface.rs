@@ -22,15 +22,15 @@ use core::ptr::NonNull;
 
 use ak::Utf16FlyString;
 use libjs_rust::api::{
-    Attribute, CellHeader, ClassIdRange, DeferGc, DirectGetterClass, DirectGetterFields, DirectGetterFunction,
-    DirectGetterValue, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize,
-    FunctionObject, Gc, HostObject, JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass,
-    NativeAccessorFunctions, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
-    RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperLink,
-    get_function_realm, host_class_of, host_data_of, is_host_instance_of,
+    Attribute, CellHeader, DeferGc, DirectGetter, DirectGetterClass, DirectGetterFunction, EmbedderCell, EmbedderClass,
+    EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize, FunctionObject, Gc, HostObject,
+    JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass, NativeAccessorFunctions, Object,
+    PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
+    ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperOffsets, get_function_realm, host_class_of,
+    host_data_of, is_host_instance_of,
 };
 
-use libweb_rust::dom::direct_getters::{self, Field};
+use libweb_rust::dom::direct_getters::{self, Field, node_class_id_range};
 use libweb_rust::dom::node_class::NodeClassId;
 
 use crate::bindings::CallContext;
@@ -939,160 +939,88 @@ pub(crate) fn define_attribute(
     );
 }
 
-/// Indexed properties use the same length and validity checks as the length getter. A class that overrides
-/// the indexed getter must opt in separately, even when it inherits the length getter.
+const WRAPPERS: WrapperOffsets = WrapperOffsets {
+    main_world_wrapper: direct_getters::MAIN_WORLD_WRAPPER_OFFSET as u32,
+    weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
+};
+
+/// LiveNodeList and HTMLCollection have the same cache. Only StaticNodeList has the flag
+/// for a fixed array. Subclasses can override indexed lookup, so only register the exact classes.
 #[cfg(web_idl_bindings)]
-pub(crate) fn install_direct_indexed_getters(vm: &Vm) {
+pub(crate) fn install_direct_indexed_getter(vm: &Vm) {
     use super::generated::wrapper_classes::{HTML_COLLECTION_WRAPPER_HOST_CLASS, NODE_LIST_WRAPPER_HOST_CLASS};
-    use libjs_rust::api::{DirectIndexedGetter, IndexedCursor};
-    use libweb_rust::dom::collection::{CollectionCore, STATIC_NODE_LIST_ITEMS_OFFSET};
+    use libjs_rust::api::{DirectIndexedGetter, FixedIndexedStorage};
+    use libweb_rust::dom::collection::{self, CollectionCore};
     use std::sync::LazyLock;
 
-    fn collection(class: &'static JSHostClass, length: Field, item_class: Option<NodeClassId>) -> DirectIndexedGetter {
-        let fields = wrappable_direct_getter(class, length);
-        let DirectGetterValue::CachedUint32(cache) = fields.value else {
-            unreachable!()
-        };
-        DirectIndexedGetter {
-            host_class: core::ptr::from_ref(class) as u64,
-            wrapper_implementation: fields.wrapper_implementation,
-            main_world_wrapper: direct_getters::MAIN_WORLD_WRAPPER_OFFSET as u32,
-            weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
-            cache,
-            length: fields.implementation_value,
-            items: CollectionCore::ITEMS_OFFSET as u32,
-            fixed_items: STATIC_NODE_LIST_ITEMS_OFFSET as u32,
-            cursor: Some(IndexedCursor {
-                mode: CollectionCore::FILTER_AND_SCOPE_OFFSET as u32,
-                mode_value: CollectionCore::ALL_CHILDREN,
-                root: CollectionCore::ROOT_OFFSET as u32,
-                cell: CollectionCore::CURSOR_OFFSET as u32,
-                index: CollectionCore::CURSOR_INDEX_OFFSET as u32,
-                first: direct_getters::FIRST_CHILD_OFFSET as u32,
-                next: direct_getters::NEXT_SIBLING_OFFSET as u32,
-                class: item_class.map(node_class_range),
-            }),
-        }
-    }
-
-    static GETTERS: LazyLock<[DirectIndexedGetter; 2]> = LazyLock::new(|| {
+    static CLASSES: LazyLock<[u64; 2]> = LazyLock::new(|| {
         [
-            collection(&NODE_LIST_WRAPPER_HOST_CLASS, Field::NODE_LIST_LENGTH, None),
-            collection(
-                &HTML_COLLECTION_WRAPPER_HOST_CLASS,
-                Field::HTML_COLLECTION_LENGTH,
-                Some(NodeClassId::Element),
-            ),
+            core::ptr::from_ref(&NODE_LIST_WRAPPER_HOST_CLASS) as u64,
+            core::ptr::from_ref(&HTML_COLLECTION_WRAPPER_HOST_CLASS) as u64,
         ]
     });
-    vm.host_classes().borrow_mut().set_direct_indexed_getters(&*GETTERS);
+    static GETTER: LazyLock<DirectIndexedGetter> = LazyLock::new(|| DirectIndexedGetter {
+        classes: &*CLASSES,
+        wrapper_implementation: JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32,
+        wrappers: WRAPPERS,
+        generation: CollectionCore::STAMP_OFFSET as u32,
+        current_generation: libweb_rust::dom::tree_version::last_stamp_address() as u64,
+        extra_state: CollectionCore::CPP_STATE_OFFSET as u32,
+        length: direct_getters::Fields::NODE_LIST_LENGTH.offset,
+        items: CollectionCore::ITEMS_OFFSET as u32,
+        cached_item: CollectionCore::CURSOR_OFFSET as u32,
+        cached_index: CollectionCore::CURSOR_INDEX_OFFSET as u32,
+        fixed: Some(FixedIndexedStorage {
+            flags: direct_getters::WRAPPABLE_FLAGS_OFFSET as u32,
+            mask: collection::WRAPPABLE_IS_STATIC_NODE_LIST,
+            // StaticNodeList::length returns the low 32 bits of the vector size.
+            length: collection::STATIC_NODE_LIST_LENGTH_OFFSET as u32 + if cfg!(target_endian = "big") { 4 } else { 0 },
+            items: collection::STATIC_NODE_LIST_ITEMS_OFFSET as u32,
+        }),
+    });
+    vm.host_classes().borrow_mut().set_direct_indexed_getter(&GETTER);
 }
 
-fn node_class_range(class: NodeClassId) -> ClassIdRange {
-    let (first, last) = direct_getters::node_class_id_range(class);
-    ClassIdRange {
-        offset: direct_getters::NODE_CLASS_ID_OFFSET as u32,
-        first,
-        last,
-    }
-}
-
-fn wrapper_value(link: WrapperLink) -> DirectGetterValue {
-    DirectGetterValue::Wrapper {
-        link,
-        main_world_wrapper: direct_getters::MAIN_WORLD_WRAPPER_OFFSET as u32,
-        weak_impl_value: libgc_api::layout::WEAK_IMPL_POINTER_OFFSET as u32,
-    }
-}
-
-/// Describe how to read the field without entering the bindings. The ordinary getter remains responsible for
-/// errors, creating missing wrappers and values that the fast path cannot represent.
-fn direct_getter(field: Field, class: DirectGetterClass, wrapper_offset: usize, base: usize) -> DirectGetterFields {
-    let (offset, value) = match field {
-        Field::Member(offset) => (offset, wrapper_value(WrapperLink::CompressedPointer)),
-        Field::HasMember(offset) => (offset, DirectGetterValue::HasCompressedPointer),
-        Field::Pointer(offset) => (offset, wrapper_value(WrapperLink::Pointer)),
-        Field::MemberOtherThanSelf(offset) => (offset, wrapper_value(WrapperLink::OtherThanSelf)),
-        Field::LazyMember { storage, offset } => (storage, wrapper_value(WrapperLink::Lazy { offset: offset as u32 })),
-        Field::MemberOfClass { offset, class, next } => (
-            offset,
-            wrapper_value(WrapperLink::OfClass {
-                class: node_class_range(class),
-                next: next.map(|offset| offset as u32),
-            }),
-        ),
-        Field::Flag(offset, mask) => (offset, DirectGetterValue::Flag(mask)),
-        Field::Float32(offset) => (offset, DirectGetterValue::Float32),
-        Field::Float64(offset) => (offset, DirectGetterValue::Float64),
-        Field::Int16(offset) => (offset, DirectGetterValue::Int16),
-        Field::Int32(offset) => (offset, DirectGetterValue::Int32),
-        Field::Uint8(offset) => (offset, DirectGetterValue::Uint8),
-        Field::Uint16(offset) => (offset, DirectGetterValue::Uint16),
-        Field::Uint32(offset) => (offset, DirectGetterValue::Uint32),
-        Field::ImmutableUint16(offset) => (offset, DirectGetterValue::ImmutableUint16),
-        Field::ImmutableUint32(offset) => (offset, DirectGetterValue::ImmutableUint32),
-        Field::CollectionLength { static_length } => {
-            use libweb_rust::dom::collection::{CollectionCore, WRAPPABLE_IS_STATIC_NODE_LIST};
-            use libweb_rust::dom::tree_version::last_stamp_address;
-            // Only reuse a known count while no tree version has moved. The ordinary getter handles
-            // collections with extra C++ state, recounts and the COLLECTION_LENGTH_UNKNOWN sentinel.
-            let fixed = static_length.map(|offset| libjs_rust::api::FixedUint32 {
-                flags: direct_getters::WRAPPABLE_FLAGS_OFFSET as u32,
-                mask: WRAPPABLE_IS_STATIC_NODE_LIST,
-                offset: offset as u32,
-            });
-            let cache = libjs_rust::api::Uint32Cache {
-                generation: CollectionCore::STAMP_OFFSET as u32,
-                current_generation: last_stamp_address() as u64,
-                extra_state: CollectionCore::CPP_STATE_OFFSET as u32,
-                fixed,
-            };
-            (CollectionCore::LENGTH_OFFSET, DirectGetterValue::CachedUint32(cache))
-        }
-    };
-    // The main world wrapper lives on the wrappable, never in Rust host data.
-    if matches!(value, DirectGetterValue::Wrapper { .. }) {
-        assert_eq!(wrapper_offset, JS_HOST_OBJECT_WRAPPABLE_OFFSET);
-    }
-    DirectGetterFields {
-        wrapper_implementation: u32::try_from(wrapper_offset).expect("a wrapper offset fits in u32"),
-        implementation_value: u32::try_from(base + offset).expect("a field offset fits in u32"),
-        class: Some(class),
-        value,
-    }
-}
-
-pub(crate) fn node_direct_getter(class: NodeClassId, field: Field) -> DirectGetterFields {
-    direct_getter(
+pub(crate) fn node_direct_getter(class: NodeClassId, field: Field) -> DirectGetter {
+    DirectGetter {
+        wrapper_implementation: JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32,
+        class: DirectGetterClass {
+            ids: node_class_id_range(class),
+            ..Default::default()
+        },
         field,
-        DirectGetterClass::Id(node_class_range(class)),
-        JS_HOST_OBJECT_WRAPPABLE_OFFSET,
-        0,
-    )
+        wrappers: WRAPPERS,
+    }
 }
 
 /// All derived classes keep the C++ base in the same place in the wrappable.
-pub(crate) fn wrappable_direct_getter(class: &'static JSHostClass, field: Field) -> DirectGetterFields {
-    let class = DirectGetterClass::Host {
-        address: core::ptr::from_ref(class) as u64,
-        subclasses: true,
-    };
-    direct_getter(field, class, JS_HOST_OBJECT_WRAPPABLE_OFFSET, 0)
+pub(crate) fn wrappable_direct_getter(class: &'static JSHostClass, field: Field) -> DirectGetter {
+    DirectGetter {
+        wrapper_implementation: JS_HOST_OBJECT_WRAPPABLE_OFFSET as u32,
+        class: DirectGetterClass {
+            host: core::ptr::from_ref(class) as u64,
+            subclasses: true,
+            ..Default::default()
+        },
+        field,
+        wrappers: WRAPPERS,
+    }
 }
 
-/// The host data of a wrapper of exactly this class is an EmbedderCell<Wrapped<T>>. A derived Rust interface
-/// can put its parent anywhere, so leave those receivers to the ordinary getter.
-pub(crate) fn rust_direct_getter<T: Interface>(field: Field) -> DirectGetterFields {
-    let class = DirectGetterClass::Host {
-        address: core::ptr::from_ref(T::wrapper_class()) as u64,
-        subclasses: false,
-    };
-    direct_getter(
+/// A derived Rust interface can put its parent anywhere, so host data needs an exact class match.
+pub(crate) fn rust_direct_getter<T: Interface>(mut field: Field) -> DirectGetter {
+    assert!(!field.kind.is_wrapper());
+    let offset = Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL + field.offset as usize;
+    field.offset = u32::try_from(offset).expect("a field offset fits in u32");
+    DirectGetter {
+        wrapper_implementation: JS_HOST_OBJECT_HOST_DATA_OFFSET as u32,
+        class: DirectGetterClass {
+            host: core::ptr::from_ref(T::wrapper_class()) as u64,
+            ..Default::default()
+        },
         field,
-        class,
-        JS_HOST_OBJECT_HOST_DATA_OFFSET,
-        Wrapped::<T>::IMPLEMENTATION_OFFSET_IN_CELL,
-    )
+        wrappers: WrapperOffsets::default(),
+    }
 }
 
 /// Defines a [DirectGetter] attribute on the prototype, retaining its ordinary setter if it has one.
@@ -1101,7 +1029,7 @@ pub(crate) fn define_direct_getter_attribute(
     realm: Gc<Realm>,
     prototype: Gc<Object>,
     name: &'static str,
-    getter: fn() -> (RawNativeFunctionPointer, DirectGetterFields),
+    getter: fn() -> (RawNativeFunctionPointer, &'static DirectGetter),
     setter: RawNativeFunctionPointer,
 ) {
     prototype.define_native_accessor_with_functions(
@@ -1142,10 +1070,10 @@ pub(crate) fn define_direct_getter_operation(
     prototype: Gc<Object>,
     name: &'static str,
     behaviour: RawNativeFunctionPointer,
-    fields: DirectGetterFields,
+    descriptor: &'static DirectGetter,
 ) {
     let key = vm.static_property_key(name);
-    let function = DirectGetterFunction::create(vm, realm, behaviour, 0, &key, fields, None);
+    let function = DirectGetterFunction::create(vm, realm, behaviour, 0, &key, descriptor, None);
     prototype.define_direct_property(
         vm,
         &key,

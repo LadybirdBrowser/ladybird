@@ -33,7 +33,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::shape::{Shape, WatchpointSet};
 use crate::layout::value::Value;
-use crate::runtime::abstract_operations::function_object_as_object;
 use crate::runtime::array::Array;
 use crate::runtime::array_buffer::{ElementType, Order};
 use crate::runtime::canonical_index::{CanonicalIndex, CanonicalIndexType};
@@ -165,21 +164,7 @@ pub fn get_by_id_cached_accessor(
     if property_access::is_shared_accessor(value) {
         return get_by_id(vm, pc, instruction, values);
     }
-    let getter = value.as_accessor().getter(vm);
     let result = asm_try!(vm, pc, get_cached_property_value(vm, value, Value::from_object(object)));
-    if let Some(getter) = getter
-        && function_object_as_object(getter).is_direct_getter_function()
-        && let Some(completed_entry) = cache.first_entry_slot()
-    {
-        let completed = completed_entry.get();
-        if completed.shape == Some(ShapeKey::of(object.shape())) {
-            let completed_holder = completed.prototype.unwrap_or(object);
-            let completed_value = completed_holder.get_direct(completed.property_offset);
-            if completed_value.is_accessor() && completed_value.as_accessor().getter(vm) == Some(getter) {
-                completed_entry.getter.set(Some(getter));
-            }
-        }
-    }
     values.dst = result;
     SlowPathControl::continue_at(pc + op::GetById::LENGTH)
 }
@@ -1484,7 +1469,6 @@ pub fn try_inline_get_by_id_accessor(vm: &Vm, pc: u32, instruction: &op::GetById
         return false;
     };
     if entry.prototype.is_none()
-        && !function_object_as_object(getter).is_direct_getter_function()
         && let Some(slot) = cache.first_entry_slot()
     {
         slot.getter.set(Some(getter));

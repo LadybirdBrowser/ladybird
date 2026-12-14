@@ -49,7 +49,7 @@ struct CachedAllocator {
 /// The classes of a VM, by the address of their JSHostClass.
 pub struct HostClassRegistry {
     classes: HashMap<usize, RegisteredHostClass, foldhash::fast::RandomState>,
-    direct_indexed_getters: &'static [DirectIndexedGetter],
+    direct_indexed_getter: Option<&'static DirectIndexedGetter>,
     /// OPTIMIZATION: Each host object, such as each new wrapper of a DOM object, needs the runtime class and the
     ///               allocator of its table, which this direct-mapped cache gives without hashing the address of the
     ///               table and probing the map. It is boxed, so that the Vm stays within VM_SIZE.
@@ -60,28 +60,21 @@ impl Default for HostClassRegistry {
     fn default() -> Self {
         Self {
             classes: HashMap::default(),
-            direct_indexed_getters: &[],
+            direct_indexed_getter: None,
             allocator_cache: Box::new([None; 1 << ALLOCATOR_CACHE_INDEX_BITS]),
         }
     }
 }
 
 impl HostClassRegistry {
-    /// The embedder installs the table once, before the VM runs script. Keyed feedback refers to it by index.
-    pub fn set_direct_indexed_getters(&mut self, getters: &'static [DirectIndexedGetter]) {
-        assert!(self.direct_indexed_getters.is_empty());
-        self.direct_indexed_getters = getters;
+    /// The embedder registers the layout before the VM runs script.
+    pub fn set_direct_indexed_getter(&mut self, getter: &'static DirectIndexedGetter) {
+        assert!(self.direct_indexed_getter.is_none() && !getter.classes.is_empty());
+        self.direct_indexed_getter = Some(getter);
     }
 
-    pub(crate) fn direct_indexed_getters(&self) -> &'static [DirectIndexedGetter] {
-        self.direct_indexed_getters
-    }
-
-    pub(crate) fn direct_indexed_getter_index(&self, class: &'static JSHostClass) -> Option<usize> {
-        let address = core::ptr::from_ref(class) as u64;
-        self.direct_indexed_getters
-            .iter()
-            .position(|getter| getter.host_class == address)
+    pub(crate) fn direct_indexed_getter(&self) -> Option<&'static DirectIndexedGetter> {
+        self.direct_indexed_getter
     }
 
     fn allocator_cache_index(identity: usize) -> usize {

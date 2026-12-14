@@ -16,6 +16,7 @@ use libgc_api::Trace;
 use libgc_api::capi::GCHeap;
 use libgc_api::member::write_barrier;
 
+use super::direct_getters::Field;
 use super::element_tree_positions::ElementTreePositionsField;
 use super::event_target::EventTargetMember;
 use super::id_map::IdMapField;
@@ -379,8 +380,8 @@ pub struct DocumentFragmentCore {
     style_engine_tree_scope: TreeScopeField,
 }
 
-impl super::direct_getters::Field {
-    pub const SHADOW_ROOT_HOST: Self = Self::Member(
+impl super::direct_getters::Fields {
+    pub const SHADOW_ROOT_HOST: Field = super::direct_getters::member(
         core::mem::offset_of!(super::prefix::DocumentFragmentPrefix, core)
             + core::mem::offset_of!(DocumentFragmentCore, host),
     );

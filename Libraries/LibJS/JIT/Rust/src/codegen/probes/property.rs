@@ -21,13 +21,11 @@ use crate::asm::Gpr;
 use crate::asm::Label;
 use crate::asm::PortableMacroAssembler;
 use crate::asm::Scale;
-use crate::code::Repr;
 use crate::ir::NodeId;
 use crate::ir::value;
 use crate::regalloc::Location;
 use crate::snapshot::CellId;
-use crate::snapshot::DirectGetterFields;
-use crate::snapshot::List;
+use crate::snapshot::DirectGetter;
 use crate::snapshot::PropertyCacheKind;
 
 /// A probe of all entries of a property lookup cache by the runtime.
@@ -327,7 +325,7 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         executable: u32,
         cache_index: u32,
         property: u32,
-        direct_getters: &[(CellId, List<DirectGetterFields>)],
+        direct_getters: &[(CellId, &DirectGetter)],
     ) -> Result<(), CompileFailure> {
         let output = self.output(node);
         let scratch = self.pinned.scratch;
@@ -440,14 +438,12 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
             self.emit_unbox_cell(entry, entry);
             self.unbox_object_or_branch(object, base, fail);
             let getter = Address::new(entry, self.runtime.offsets.accessor_getter as i32);
-            for (index, &(function, fields)) in direct_getters.iter().enumerate() {
-                let fields = self.snapshot[fields][0];
-                debug_assert!(fields.class.is_some());
+            for (index, &(function, descriptor)) in direct_getters.iter().enumerate() {
                 let last = index + 1 == direct_getters.len();
                 let next = if last { fail } else { self.masm.new_label() };
                 self.masm
                     .branch32_memory_cell(Condition::NotEqual, &getter, function.compressed(), next);
-                self.emit_direct_getter_load(object, fields, [shape, entry], (output, Repr::Tagged), fail);
+                self.emit_boxed_getter(object, descriptor, shape, output, fail);
                 if !last {
                     self.masm.jump(done);
                     self.masm.bind(next);

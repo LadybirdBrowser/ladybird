@@ -634,7 +634,7 @@ fn visit_value_branch<'f>(
             Op::ConcatenateStrings { .. } | Op::IntegerToString => {
                 not_empty.set_value_kind(inputs[0], ValueKind::String);
             }
-            Op::ProbeDirectIndexedGetter { .. } => not_empty.set_object(inputs[0]),
+            Op::ProbeDirectIndexedGetter => not_empty.set_object(inputs[0]),
             _ => {}
         }
     }
@@ -902,10 +902,10 @@ fn loaded_location(graph: &Graph, decisions: &Decisions, load: NodeId) -> Option
             object: input(0),
             offset,
         },
-        Op::LoadDirectGetter { getter, immutable, .. } => Location::DirectGetter {
+        Op::LoadDirectGetter { getter, descriptor } => Location::DirectGetter {
             object: storage_object(graph, decisions, input(0)),
             getter,
-            immutable,
+            immutable: descriptor.field.immutable,
         },
         Op::LoadGlobalBinding { environment, index } => Location::GlobalBinding { environment, index },
         Op::LoadEnvironmentBinding { index } => Location::Binding {

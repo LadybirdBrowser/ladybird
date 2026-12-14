@@ -39,7 +39,7 @@ use crate::ir::TypedArrayElement;
 use crate::ir::value;
 use crate::snapshot::Forwarding;
 use crate::snapshot::Intrinsic;
-use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT;
+use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
 use crate::snapshot::keyed_feedback_bits::INT32_INDEX;
 use crate::snapshot::keyed_feedback_bits::KEY_KINDS_MASK;
@@ -228,9 +228,9 @@ impl<'a> GraphBuilder<'a, '_> {
         };
         let bits = self.keyed_access_bits(instruction);
         let kinds = self.elements_kinds_seen(bits);
-        let getters = bits >> DIRECT_INDEXED_GETTER_SHIFT;
+        let host_objects = bits & DIRECT_INDEXED_GETTER != 0;
         let strings = bits & OTHER_KEY != 0 && self.runtime.layout.single_ascii_character_strings != 0;
-        let indexed = !kinds.is_empty() || strings || getters != 0;
+        let indexed = !kinds.is_empty() || strings || host_objects;
         let named = bits & (STRING_KEY | SYMBOL_KEY) != 0;
         // NB: Holes and indices past the end read undefined where the
         //     prototype chain is the realm's default one, without indexed
@@ -265,7 +265,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 &mut slow_paths,
                 object,
                 &conditions,
-                strings || getters != 0,
+                strings || host_objects,
                 |builder, slow_paths, case, object| {
                     let kind = kinds[case];
                     let address = builder.cell_address(object);
@@ -310,17 +310,13 @@ impl<'a> GraphBuilder<'a, '_> {
                 },
             );
             let mut string_path = None;
-            if getters != 0 {
+            if host_objects {
                 if strings {
                     let (host, other) = self.branch_both_ways(BranchCondition::Object, &[object]);
                     self.block = host;
                     string_path = Some(other);
                 }
-                let element = self.emit(
-                    Op::ProbeDirectIndexedGetter { getters },
-                    &[object, index],
-                    Some(Repr::Tagged),
-                );
+                let element = self.emit(Op::ProbeDirectIndexedGetter, &[object, index], Some(Repr::Tagged));
                 let element = self.branch_if_empty(&mut slow_paths, element);
                 self.end_hot_path(&mut slow_paths, &[element]);
             }

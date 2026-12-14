@@ -193,11 +193,11 @@ fn keyed_bits(vm: &Vm, keyed: &KeyedFeedback, base: Value, property: Value) -> u
             }
         } else if object.is_platform_object()
             && let Some(class) = host_class_of(&object)
-            && let Some(getter) = vm.host_classes().borrow().direct_indexed_getter_index(class)
-            && getter < (u32::BITS - keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT) as usize
+            && let Some(getter) = vm.host_classes().borrow().direct_indexed_getter()
+            && getter.classes.contains(&(core::ptr::from_ref(class) as u64))
         {
             // These objects get indexed properties from their embedder, outside ordinary indexed storage.
-            bits |= 1 << (keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT + getter as u32);
+            bits |= keyed_feedback_bits::DIRECT_INDEXED_GETTER;
         } else {
             bits |= match object.indexed_storage_kind() {
                 IndexedStorageKind::Packed => keyed_feedback_bits::PACKED,

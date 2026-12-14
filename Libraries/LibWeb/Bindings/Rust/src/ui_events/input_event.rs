@@ -67,7 +67,7 @@ impl Wrappable for InputEvent {
 }
 
 impl InputEvent {
-    pub(crate) const IS_COMPOSING_GETTER: Field = Field::Flag(offset_of!(Self, is_composing), 1);
+    pub(crate) const IS_COMPOSING_GETTER: Field = Field::flag(offset_of!(Self, is_composing), 1);
 
     /// Makes the object of `event`, a RustUIEvent, an InputEvent.
     fn create(

@@ -26,6 +26,7 @@ libcompress_rust = { path = "../../LibCompress/Rust" }
 libgc_api = { path = "../../LibGC/RustAPI" }
 libgfx_rust = { path = "../../LibGfx/Rust", default-features = false }
 libipc_rust = { path = "../../LibIPC/Rust" }
+libjs_abi = { path = "../../LibJS/ABI" }
 libmedia_rust = { path = "../../LibMedia/Rust" }
 libmediaclient_rust = { path = "../../LibMediaClient/Rust" }
 libtextcodec_rust = { path = "../../LibTextCodec/Rust" }

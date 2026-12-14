@@ -12,6 +12,7 @@
 //! changes and frees, for C++ too (see attributes.rs), the id and the subtree name filter, and the classes, whose
 //! storage only Rust changes, for C++ too.
 
+use super::direct_getters::Field;
 use super::node_core::ElementMember;
 use super::node_core::NodePointer;
 use super::node_core::ShadowRootMember;
@@ -1506,8 +1507,8 @@ pub struct ElementCore {
     assigned_slot: ElementMember,
 }
 
-impl super::direct_getters::Field {
-    pub const HTML_OPTION_ELEMENT_SELECTED: Self = Self::Flag(
+impl super::direct_getters::Fields {
+    pub const HTML_OPTION_ELEMENT_SELECTED: Field = Field::flag(
         offset_of!(super::prefix::ElementPrefix, core) + offset_of!(ElementCore, class_state),
         OPTION_SELECTEDNESS,
     );

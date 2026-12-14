@@ -19,8 +19,8 @@ use std::collections::HashMap;
 
 use ak::{FastHasher, Utf16FlyString};
 use libjs_rust::api::{
-    Attribute, DirectGetterFields, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell,
-    HostFunction, HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
+    Attribute, DirectGetter, DirectGetterFunction, ErrorKind, ErrorType, FunctionObject, Gc, GcRefCell, HostFunction,
+    HostObject, HostObjectAllocator, JS_HOST_CLASS_FUNCTION, JS_HOST_CLASS_HAS_CONSTRUCTOR,
     JS_HOST_CLASS_IMMUTABLE_PROTOTYPE, JS_HOST_CLASS_OBJECT, JSCompletion, JSHostClass, JSHostFunctionHooks, JSObject,
     JSVM, NativeIntrinsicAccessor, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
     RawNativeFunctionPointer, RawNativeFunctionResult, Realm, Shape, Trace, Value, Visitor, Vm, completion_into_abi,
@@ -584,7 +584,7 @@ pub(crate) fn ensure_unforgeable_function(
     attribute_name: &'static str,
     behaviour: RawNativeFunctionPointer,
     function_type: UnforgeableFunctionType,
-    direct_getter: Option<fn() -> DirectGetterFields>,
+    direct_getter: Option<&'static DirectGetter>,
 ) -> Gc<FunctionObject> {
     let key = UnforgeableFunctionKey(interface_name, attribute_name, function_type);
     let data = realm_data(vm, realm);
@@ -597,8 +597,8 @@ pub(crate) fn ensure_unforgeable_function(
         UnforgeableFunctionType::Setter => (1, "set"),
     };
     let name = PropertyKey::from_utf8(attribute_name);
-    let function: Gc<FunctionObject> = if let Some(fields) = direct_getter {
-        DirectGetterFunction::create(vm, realm, behaviour, length, &name, fields(), Some(prefix)).upcast()
+    let function: Gc<FunctionObject> = if let Some(descriptor) = direct_getter {
+        DirectGetterFunction::create(vm, realm, behaviour, length, &name, descriptor, Some(prefix)).upcast()
     } else {
         RawNativeFunction::create(vm, behaviour, length, &name, Some(realm), Some(prefix), None).upcast()
     };
@@ -625,7 +625,7 @@ pub(crate) fn define_unforgeable_attribute(
     getter: RawNativeFunctionPointer,
     setter: RawNativeFunctionPointer,
     cached_in_main_world: bool,
-    direct_getter: Option<fn() -> DirectGetterFields>,
+    direct_getter: Option<&'static DirectGetter>,
 ) {
     let getter_function = ensure_unforgeable_function(
         vm,

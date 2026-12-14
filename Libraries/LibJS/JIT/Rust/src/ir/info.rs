@@ -488,8 +488,8 @@ impl Op<'_> {
             Op::LoadAccessorFunction { .. } => OpInfo::pure(I::OBJECT)
                 .with_properties(P::reading(Locations::NAMED_SLOTS))
                 .exiting(ExitKind::BadCallTarget),
-            Op::LoadDirectGetter { immutable, .. } => OpInfo::pure(I::POINTER)
-                .with_properties(if *immutable {
+            Op::LoadDirectGetter { descriptor, .. } => OpInfo::pure(I::POINTER)
+                .with_properties(if descriptor.field.immutable {
                     P::PURE
                 } else {
                     P::reading(Locations::HOST_FIELDS)
@@ -647,7 +647,7 @@ impl Op<'_> {
                 OpInfo::pure(I::TAGGED).with_properties(P::reading(reads))
             }
             Op::ProbeKeyedCache { .. } => OpInfo::pure(I::OBJECT_KEY).with_properties(P::reading(Locations::NAMED)),
-            Op::ProbeDirectIndexedGetter { .. } => OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32]))
+            Op::ProbeDirectIndexedGetter => OpInfo::pure(I::Exactly(&[Repr::Tagged, Repr::Int32]))
                 .with_properties(P::reading(Locations::HOST_FIELDS)),
             // NB: Additions may grow the object's storage.
             Op::ProbePropertyStore { .. } => OpInfo::pure(I::TAGGED_2).with_properties(P::STORE_PROBE),

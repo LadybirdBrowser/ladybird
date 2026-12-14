@@ -44,7 +44,6 @@ use crate::bytecode::RESERVED_REGISTER_COUNT;
 use crate::bytecode::THIS_VALUE_REGISTER;
 use crate::code::INLINED_CALL_SITE_BIT;
 use crate::code::JitStatus;
-use crate::code::Repr;
 use crate::code::SiteKind;
 use crate::ir::AccessorPart;
 use crate::ir::NodeId;
@@ -1472,17 +1471,13 @@ impl<M: PortableMacroAssembler> Codegen<'_, '_, M> {
         let check = self.masm.new_label();
         let done = self.masm.new_label();
 
-        if let (AccessorPart::Getter, Some(&fields)) = (part, self.snapshot[target.direct_getter].first()) {
+        if let (AccessorPart::Getter, Some(descriptor)) = (part, target.direct_getter) {
             let call = self.masm.new_label();
             let [receiver, implementation, temp] = temps;
             self.emit_unbox_cell(receiver, self.input(node, 0));
-            self.emit_direct_getter_load(
-                receiver,
-                fields,
-                [implementation, temp],
-                (M::RETURN_GPRS[0], Repr::Tagged),
-                call,
-            );
+            // The return register may still hold an input of the fallback call.
+            self.emit_boxed_getter(receiver, descriptor, implementation, temp, call);
+            self.masm.move64(M::RETURN_GPRS[0], temp);
             self.masm.jump(done);
             self.masm.bind(call);
         }

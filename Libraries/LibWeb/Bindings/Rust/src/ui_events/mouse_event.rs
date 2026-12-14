@@ -20,7 +20,7 @@ use core::ptr::NonNull;
 
 use ak::Utf16String;
 use libjs_rust::api::{Gc, Realm, Trace, Vm};
-use libweb_rust::dom::direct_getters::Field;
+use libweb_rust::dom::direct_getters::{Field, FieldKind, flag16};
 
 use super::event_modifier::EventModifierInit;
 use super::pointer_event::PointerEvent;
@@ -212,18 +212,20 @@ unsafe extern "C" fn mouse_event_which(owner: &InterfaceCell) -> u32 {
 }
 
 impl MouseEvent {
-    const MODIFIERS: usize = offset_of!(Self, data) + offset_of!(MouseEventData, modifiers);
+    const DATA: usize = offset_of!(Self, data);
+    const MODIFIERS: usize = Self::DATA + offset_of!(MouseEventData, modifiers);
     pub(crate) const MOVEMENT_X_GETTER: Field =
-        Field::Float64(offset_of!(Self, data) + offset_of!(MouseEventData, movement_x));
+        Field::new(Self::DATA + offset_of!(MouseEventData, movement_x), FieldKind::Float64);
     pub(crate) const MOVEMENT_Y_GETTER: Field =
-        Field::Float64(offset_of!(Self, data) + offset_of!(MouseEventData, movement_y));
-    pub(crate) const CTRL_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_CTRL);
-    pub(crate) const SHIFT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_SHIFT);
-    pub(crate) const ALT_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_ALT);
-    pub(crate) const META_KEY_GETTER: Field = Field::flag16(Self::MODIFIERS, MODIFIER_META);
-    pub(crate) const BUTTON_GETTER: Field = Field::Int16(offset_of!(Self, data) + offset_of!(MouseEventData, button));
+        Field::new(Self::DATA + offset_of!(MouseEventData, movement_y), FieldKind::Float64);
+    pub(crate) const CTRL_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_CTRL);
+    pub(crate) const SHIFT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_SHIFT);
+    pub(crate) const ALT_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_ALT);
+    pub(crate) const META_KEY_GETTER: Field = flag16(Self::MODIFIERS, MODIFIER_META);
+    pub(crate) const BUTTON_GETTER: Field =
+        Field::new(Self::DATA + offset_of!(MouseEventData, button), FieldKind::Int16);
     pub(crate) const BUTTONS_GETTER: Field =
-        Field::Uint16(offset_of!(Self, data) + offset_of!(MouseEventData, buttons));
+        Field::new(Self::DATA + offset_of!(MouseEventData, buttons), FieldKind::Uint16);
 
     /// The MouseEvent that the object of `event`, a RustUIEvent of the mouse event kind, is.
     pub(crate) fn new(event: CppEvent, data: MouseEventData, is_pointer_event: bool) -> Self {

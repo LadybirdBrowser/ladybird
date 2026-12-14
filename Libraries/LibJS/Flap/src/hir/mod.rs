@@ -3064,6 +3064,7 @@ fn field_width(ty: &Type, allow_pointer: bool) -> Option<FieldWidth> {
         | Type::FunctionObject
         | Type::ECMAScriptFunctionObject
         | Type::RawNativeFunction
+        | Type::DirectGetter
         | Type::NativeFunctionTableEntry
         | Type::SharedFunctionInstanceData
         | Type::PropertyStorage

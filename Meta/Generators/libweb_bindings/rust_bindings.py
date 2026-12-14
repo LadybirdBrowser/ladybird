@@ -249,17 +249,28 @@ def direct_getter_fields(
     field = member.extended_attributes.get("DirectGetter")
     name = title_case_to_snake_case(member.name)
     if is_implemented_in_rust(interface):
-        return f"rust_direct_getter::<Implementation>(Implementation::{(field or name).upper()}_GETTER)"
-    if cpp_offset is not None:
-        descriptor = f"libweb_rust::dom::direct_getters::Field::Pointer(unsafe {{ {cpp_offset} }})"
+        descriptor = f"rust_direct_getter::<Implementation>(Implementation::{(field or name).upper()}_GETTER)"
     else:
-        # A mixin or an alias can name a single field shared by several interfaces or attributes.
-        field = field or f"{title_case_to_snake_case(interface.name)}_{name}"
-        descriptor = f"libweb_rust::dom::direct_getters::Field::{field.upper()}"
-    node_class = node_class_name(interface, context)
-    if node_class is not None:
-        return f"crate::bindings::interface::node_direct_getter(libweb_rust::dom::node_class::NodeClassId::{node_class}, {descriptor})"
-    return f"crate::bindings::interface::wrappable_direct_getter(&{wrapper_class_path(interface)}, {descriptor})"
+        module = "libweb_rust::dom::direct_getters"
+        if cpp_offset is not None:
+            value = f"{module}::Field::new(unsafe {{ {cpp_offset} }}, {module}::FieldKind::Pointer)"
+        else:
+            # Mixins and aliases can name a single field shared by several interfaces or attributes.
+            field = field or f"{title_case_to_snake_case(interface.name)}_{name}"
+            value = f"{module}::Fields::{field.upper()}"
+        node_class = node_class_name(interface, context)
+        if node_class is not None:
+            descriptor = f"crate::bindings::interface::node_direct_getter(libweb_rust::dom::node_class::NodeClassId::{node_class}, {value})"
+        else:
+            descriptor = (
+                f"crate::bindings::interface::wrappable_direct_getter(&{wrapper_class_path(interface)}, {value})"
+            )
+
+    # Offsets and host classes are the same in every realm. Some come from C++ statics.
+    return (
+        "{ static GETTER: std::sync::LazyLock<libjs_rust::api::DirectGetter> = "
+        f"std::sync::LazyLock::new(|| {descriptor}); &*GETTER }}"
+    )
 
 
 def rust_attribute_definition(interface: Interface, attribute: RustAttribute, context: GenerationContext) -> str:
@@ -272,7 +283,7 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
         if "LegacyUnforgeable" in attribute.attribute.extended_attributes:
             return (
                 f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
-                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, false, Some(|| {fields}));'
+                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, false, Some({fields}));'
             )
         return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", || ({getter}, {fields}), {setter});'
     if attribute.is_cached:

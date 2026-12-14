@@ -49,6 +49,7 @@ use crate::ir::Op;
 use crate::ir::ShapeCheck;
 use crate::ir::value;
 use crate::snapshot::CellId;
+use crate::snapshot::DirectGetter;
 use crate::snapshot::Intrinsic;
 use crate::snapshot::NativeCallTarget;
 use crate::snapshot::PrimitiveReceiver;
@@ -496,7 +497,7 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let entries = self.cache_entries(cache)?;
         let first = entries[0];
         let accessor = first.accessor_function?;
-        let mut target = accessor.native?;
+        let target = accessor.native?;
         let location = first.accessor_location(part)?;
         let same_accessor = entries.iter().all(|entry| {
             entry.holds_accessor
@@ -506,16 +507,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let gates = [ExitKind::NotObject, ExitKind::BadShape, ExitKind::UnexpectedValue];
         if !same_accessor || !gates.into_iter().all(|kind| self.may_speculate(kind)) {
             return None;
-        }
-        // NB: Without a class guard, every shape must have been validated by the interpreter.
-        let validated = |entry: &CacheEntry| {
-            entry
-                .accessor_function
-                .and_then(|accessor| accessor.native)
-                .is_some_and(|native| !native.direct_getter.is_empty())
-        };
-        if !entries.iter().all(validated) {
-            target.direct_getter = crate::snapshot::List::empty();
         }
         Some((entries, target))
     }
@@ -601,8 +592,10 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         debug_assert!(getter.is_none(), "all entries have the same checked getter");
         // OPTIMIZATION: A field read that exits where the getter needs to run is a load the optimizer can move
         //               out of loops. After such an exit, keep the inline read with a call as its fallback.
-        let value = if !target.direct_getter.is_empty() && self.may_speculate(ExitKind::SlowPath) {
-            self.build_direct_getter(object, target)
+        let value = if let Some(descriptor) = target.direct_getter
+            && self.may_speculate(ExitKind::SlowPath)
+        {
+            self.build_direct_getter(object, target.function, descriptor)
         } else {
             self.emit_native_accessor_call(AccessorPart::Getter, target, &[object], dst.raw(), inlined_frame_bytes)
         };
@@ -611,16 +604,15 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
     }
 
     /// Both a checked accessor and a zero-argument method can read a field directly.
-    pub(super) fn build_direct_getter(&mut self, object: NodeId, target: NativeCallTarget) -> NodeId {
-        let fields = self.snapshot[target.direct_getter][0];
+    pub(super) fn build_direct_getter(
+        &mut self,
+        object: NodeId,
+        getter: CellId,
+        descriptor: &'static DirectGetter,
+    ) -> NodeId {
         let receiver = self.cell_address(object);
-        let repr = crate::snapshot::direct_getter_repr(fields.value);
-        let load = Op::LoadDirectGetter {
-            getter: target.function,
-            fields: target.direct_getter,
-            immutable: fields.value.is_immutable(),
-            offset: fields.implementation_value,
-        };
+        let repr = crate::snapshot::direct_getter_repr(descriptor.field.kind);
+        let load = Op::LoadDirectGetter { getter, descriptor };
         let value = self.emit_checked(load, &[receiver], Some(repr));
         match repr {
             Repr::Bool => self.emit(Op::BoxBool, &[value], Some(Repr::Tagged)),

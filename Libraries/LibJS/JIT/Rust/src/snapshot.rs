@@ -435,8 +435,7 @@ pub mod keyed_feedback_bits {
     pub const TYPED_ARRAY_MASK: u32 = MAGICAL_LENGTH - (1 << TYPED_ARRAY_SHIFT);
     /// GetLength receivers with the array's magical length property.
     pub const MAGICAL_LENGTH: u32 = 1 << 24;
-    /// One bit per direct indexed getter in the VM's host class registry.
-    pub const DIRECT_INDEXED_GETTER_SHIFT: u32 = 25;
+    pub const DIRECT_INDEXED_GETTER: u32 = 1 << 25;
 }
 
 impl CallFeedbackSnapshot {
@@ -735,30 +734,26 @@ pub struct NativeCallTarget {
     /// where native functions do not return their completion in two
     /// registers, and JIT code leaves calls of them to the runtime.
     pub entry: Option<core::num::NonZeroU64>,
-    /// Where a direct getter finds its result, if the interpreter validated
-    /// the cache entry or the getter supplies a receiver class check.
-    /// Store the descriptor out of line: it is rare, and a NativeCallTarget is part of every property and call snapshot.
-    pub direct_getter: List<DirectGetterFields>,
+    /// A field the embedder can read without running the native function.
+    pub direct_getter: Option<&'static DirectGetter>,
 }
 
 pub use libjs_abi::direct_getter::{
-    ClassIdRange, DirectGetterClass, DirectGetterFields, DirectGetterValue, WrapperLink,
+    ClassIdRange, DirectGetter, DirectGetterClass, DirectGetterField, FieldKind, WrapperLink, WrapperOffsets,
 };
 
-pub fn direct_getter_repr(value: DirectGetterValue) -> crate::code::Repr {
+pub fn direct_getter_repr(value: FieldKind) -> crate::code::Repr {
     use crate::code::Repr;
     match value {
-        DirectGetterValue::Wrapper { .. } => Repr::Tagged,
-        DirectGetterValue::Float32 | DirectGetterValue::Float64 => Repr::Float64,
-        DirectGetterValue::Flag(_) | DirectGetterValue::HasCompressedPointer => Repr::Bool,
-        DirectGetterValue::Int16
-        | DirectGetterValue::Int32
-        | DirectGetterValue::Uint8
-        | DirectGetterValue::Uint16
-        | DirectGetterValue::Uint32
-        | DirectGetterValue::CachedUint32(_)
-        | DirectGetterValue::ImmutableUint16
-        | DirectGetterValue::ImmutableUint32 => Repr::Int32,
+        FieldKind::Pointer | FieldKind::CompressedPointer => Repr::Tagged,
+        FieldKind::Float32 | FieldKind::Float64 => Repr::Float64,
+        FieldKind::Flag | FieldKind::HasCompressedPointer => Repr::Bool,
+        FieldKind::Int16
+        | FieldKind::Int32
+        | FieldKind::Uint8
+        | FieldKind::Uint16
+        | FieldKind::Uint32
+        | FieldKind::IndexedLength => Repr::Int32,
     }
 }
 
@@ -1197,8 +1192,7 @@ pub struct RuntimeInfo {
     /// opcode, or 0 if there is none. `codegen::slow_path_symbol()` names the
     /// function for each opcode and the calling convention it is called with.
     pub slow_paths: &'static [u64],
-    /// Storage descriptions indexed by the direct getter bits in keyed feedback.
-    pub direct_indexed_getters: &'static [libjs_abi::direct_getter::DirectIndexedGetter],
+    pub direct_indexed_getter: Option<&'static libjs_abi::direct_getter::DirectIndexedGetter>,
     /// `i64 libjs_jit_call(VM*, ExecutionContext*, u32 pc)`: runs the call
     /// instruction at `pc` to completion, writes its result into its
     /// destination slot, and returns a slow path control word.
@@ -2007,7 +2001,6 @@ rows! {
     builtin_exit_sites: (CellId, u32, ExitKind),
     property_caches: PropertyCacheSnapshot,
     property_cache_entries: PropertyCacheEntrySnapshot,
-    direct_getters: DirectGetterFields,
     call_feedback: CallFeedbackSnapshot,
     keyed_feedback: KeyedFeedbackSnapshot,
     captured_bindings: (EnvironmentCoordinate, GlobalValueSnapshot),

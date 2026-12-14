@@ -811,7 +811,7 @@ fn fused_probe_branch(graph: &Graph, allocation: &Allocation, block: BlockId) ->
     let (failure, success) = match (&graph.node(probe).op, &graph.node(control).op) {
         (
             Op::ProbePropertyCache { .. }
-            | Op::ProbeDirectIndexedGetter { .. }
+            | Op::ProbeDirectIndexedGetter
             | Op::ProbeKeyedCache { .. }
             | Op::ProbeGlobalCache { .. }
             | Op::ProbeHasProperty { .. },
@@ -2047,9 +2047,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_load_compressed_cell_or_branch(output, &field, exit);
                 self.box_object(output);
             }
-            Op::LoadDirectGetter { fields, .. } => {
-                self.emit_specialized_getter(node_id, self.snapshot[*fields][0]);
-            }
+            Op::LoadDirectGetter { descriptor, .. } => self.emit_specialized_getter(node_id, descriptor),
             Op::CheckAccessorFunction { offset, part, function } => {
                 let exit = self.exit_site(node_id);
                 let accessor = self.temp(node_id, 0);
@@ -2100,7 +2098,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.emit_probe_property_cache(node_id, *executable, *cache, *property, direct_getters)?;
             }
             Op::ProbeKeyedCache { executable, cache } => self.emit_probe_keyed_cache(node_id, *executable, *cache)?,
-            Op::ProbeDirectIndexedGetter { getters } => self.emit_direct_indexed_getter(node_id, *getters),
+            Op::ProbeDirectIndexedGetter => self.emit_direct_indexed_getter(node_id),
             Op::ProbeKeyedStore { executable, cache } => self.emit_probe_keyed_store(node_id, *executable, *cache)?,
             Op::ProbeGlobalCache { cache } => self.emit_probe_global_cache(node_id, *cache)?,
             Op::ProbeHasProperty { own } => self.emit_probe_has_property(node_id, *own),

@@ -229,6 +229,7 @@ define_named_types! {
         ECMAScriptFunctionObject => "ECMAScriptFunctionObject", Some(8), true;
         RawNativeFunction => "RawNativeFunction", Some(8), true;
         DirectGetterFunction => "DirectGetterFunction", Some(8), true;
+        DirectGetter => "DirectGetter", Some(8), true;
         SharedFunctionInstanceData => "SharedFunctionInstanceData", Some(8), true;
         PropertyStorage => "PropertyStorage", Some(8), true;
     }

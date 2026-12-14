@@ -101,5 +101,17 @@
         const replaced = nodeType(children[1]);
         Object.defineProperty(Node.prototype, "nodeType", descriptor);
         println(`replacing and restoring the getter: ${replaced}, ${nodeType(children[1])}`);
+
+        // An own accessor can change its getter without changing the receiver's shape.
+        const node = children[0];
+        const readOwn = () => node.nodeType;
+        Object.defineProperty(node, "nodeType", descriptor);
+        for (let i = 0; i < 1000; ++i)
+            readOwn();
+        const original = readOwn();
+        Object.defineProperty(node, "nodeType", Object.getOwnPropertyDescriptor(Node.prototype, "isConnected"));
+        println(`replacing an own getter: ${original}, ${readOwn()}`);
+        Object.defineProperty(node, "nodeType", Object.getOwnPropertyDescriptor(Event.prototype, "bubbles"));
+        println(`incompatible own getter rejected: ${rejectsReceiver(node)}`);
     });
 </script>

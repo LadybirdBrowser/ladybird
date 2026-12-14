@@ -27,7 +27,7 @@
         return names;
     }
 
-    // Neither loop asks for the length. Alternating reads of the same and next index exercise the cursor.
+    // Alternate repeated and sequential reads without asking for the length.
     function walkNodes(list) {
         let sum = 0;
         for (let i = 0; list[i]; ++i)
