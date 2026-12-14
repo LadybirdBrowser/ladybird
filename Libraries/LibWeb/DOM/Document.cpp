@@ -1182,6 +1182,7 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_session_storage_holder);
     visitor.visit(m_render_blocking_elements);
     visitor.visit(m_deferred_parser_start);
+    visitor.visit(m_parser_start_hold_cap);
     visitor.visit(m_ancestor_origins_list);
 }
 
@@ -1559,6 +1560,8 @@ void Document::abort_pending_navigation_parser_for_open()
     set_navigation_parser_is_pending(false);
     m_navigation_parser_was_aborted = true;
     m_deferred_parser_start = nullptr;
+    // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
+    release_held_parser_start();
     release_service_worker_jobs_waiting_for_dom_content_loaded();
 }
 
@@ -5860,6 +5863,11 @@ void Document::run_unloading_cleanup_steps()
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#destroy-a-document
 void Document::destroy()
 {
+    // NB: A held parser start of a document that goes away is never released.
+    if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
+        cap->stop();
+    m_parser_start_hold = ParserStartHold::None;
+
     // AD-HOC: The WebExtension API of the document stops working when it goes away.
     WebExtensions::document_is_going_away(*this);
     WebExtensions::document_stopped_being_active(*this);
@@ -6180,6 +6188,8 @@ void Document::abort()
         set_loading_flag(RustFFI::DocumentLoadingFlag::ActiveParserWasAborted, true);
         m_navigation_parser_was_aborted = true;
         m_deferred_parser_start = nullptr;
+        // NB: The parser that the hold kept from starting will not start, so the hold has nothing left to hold.
+        release_held_parser_start();
         HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Interactive);
         HTML::Parser::rust_html_update_the_current_document_readiness(*this, HTML::DocumentReadyState::Complete);
         release_service_worker_jobs_waiting_for_dom_content_loaded();
@@ -7322,6 +7332,9 @@ void Document::restore_the_history_object_state(NonnullRefPtr<HTML::SessionHisto
     m_history->restore_state(entry->classic_history_api_state(), *this);
 }
 
+// The longest that a document waits for the embedder to release its held parser start.
+static constexpr auto parser_start_hold_cap = AK::Duration::from_seconds(1);
+
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#update-document-for-history-step-application
 void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHistoryEntry> entry, bool do_not_reactivate, size_t script_history_length, size_t script_history_index, Optional<HTML::NavigationType> navigation_type, Optional<Vector<NonnullRefPtr<HTML::SessionHistoryEntry>>> entries_for_navigation_api, RefPtr<HTML::SessionHistoryEntry> previous_entry_for_activation, bool previous_entry_for_activation_document_is_initial_about_blank, bool allow_text_directive_scroll, Optional<URL::Origin> initiator_origin, Optional<HTML::UserNavigationInvolvement> user_involvement)
 {
@@ -7486,7 +7499,21 @@ void Document::update_for_history_step_application(NonnullRefPtr<HTML::SessionHi
         WebExtensions::run_content_scripts_whose_time_came(*this);
 
         // 4. At this point scripts may run for the newly-created document document.
-        set_ready_to_run_scripts();
+        // AD-HOC: Unless the embedder holds the parser start, until it releases it.
+        if (m_parser_start_hold == ParserStartHold::Requested) {
+            m_parser_start_hold = ParserStartHold::Holding;
+            // NB: The embedder releases a held parser start long before this, so this only bounds the wait for one
+            //     that never does. Tests never depend on it.
+            if (!HTML::Window::in_test_mode()) {
+                m_parser_start_hold_cap = Platform::Timer::create_single_shot(heap(), parser_start_hold_cap, GC::create_function(heap(), GC::captures(GC::Weak { *this }), [](auto& document) {
+                    if (document)
+                        document->release_held_parser_start();
+                }));
+                m_parser_start_hold_cap->start();
+            }
+        } else {
+            set_ready_to_run_scripts();
+        }
     }
 
     // 10. Otherwise, if documentsEntryChanged is false and doNotReactivate is false, then:
@@ -7508,6 +7535,19 @@ void Document::set_ready_to_run_scripts()
                 callback->function()();
         }));
     }
+}
+
+void Document::hold_parser_start()
+{
+    m_parser_start_hold = ParserStartHold::Requested;
+}
+
+void Document::release_held_parser_start()
+{
+    if (auto cap = exchange(m_parser_start_hold_cap, nullptr))
+        cap->stop();
+    if (exchange(m_parser_start_hold, ParserStartHold::None) == ParserStartHold::Holding)
+        set_ready_to_run_scripts();
 }
 
 void Document::set_deferred_parser_start(GC::Ref<GC::Function<void()>> callback)
