@@ -235,7 +235,7 @@ fn is_website_scheme(scheme: &str) -> bool {
 // The line for the sites of a pattern, if the line for all websites does not tell them already. A host permission
 // grants every page of the hosts it matches, whatever the path, while content scripts run only in the pages whose URL
 // the pattern matches.
-fn site_line(pattern: &str, is_host_permission: bool, all_websites: bool) -> Option<String> {
+fn site_line(pattern: &str, is_host_permission: bool, all_websites: bool, all_urls: bool) -> Option<String> {
     let raw = escape_ui_text(pattern);
     let Ok(parsed) = MatchPattern::parse(pattern) else {
         return Some(format!("Read and change pages matching {raw}"));
@@ -249,6 +249,7 @@ fn site_line(pattern: &str, is_host_permission: bool, all_websites: bool) -> Opt
         }
     }
     match schemes {
+        PatternSchemes::One("file") if all_urls => return None,
         PatternSchemes::One("file") => return Some("Read and change your local files".to_owned()),
         PatternSchemes::AllUrls => return Some("Read and change your local files and other pages".to_owned()),
         PatternSchemes::One(scheme) if !is_website_scheme(scheme) => {
@@ -306,8 +307,13 @@ pub fn describe_grants(grants: &Grants) -> Vec<PermissionGroup> {
     if all_websites {
         sites.add(ALL_WEBSITES_LINE.to_owned());
     }
+    // NB: The line for all URLs tells of local files already.
+    let all_urls = patterns.iter().any(|pattern| {
+        MatchPattern::parse(pattern).is_ok_and(|pattern| matches!(pattern.schemes(), PatternSchemes::AllUrls))
+    });
     for pattern in &patterns {
-        if let Some(line) = site_line(pattern, is_host_permission_by_pattern[pattern], all_websites) {
+        let is_host_permission = is_host_permission_by_pattern[pattern];
+        if let Some(line) = site_line(pattern, is_host_permission, all_websites, all_urls) {
             sites.add(line);
         }
     }
@@ -531,7 +537,7 @@ mod tests {
             assert!(!sites.iter().any(|line| line.contains("example.com")), "{json}");
         }
         let groups = describe_permissions(&manifest(
-            r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["<all_urls>"] }"#,
+            r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["<all_urls>", "file:///*"] }"#,
         ));
         assert_eq!(
             lines_of(&groups, PermissionGroupKind::Sites),
