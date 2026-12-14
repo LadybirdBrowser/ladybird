@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // What the pages of an extension kept in the stores of its origin goes with its UUID, so that an extension that
+    // gets the UUID again starts empty, also when a frame of it still holds a database open.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("site-data"));
+        const ask = async (message, { keep = false } = {}) => {
+            const answer = new Promise(resolve =>
+                addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            const frame = document.createElement("iframe");
+            frame.src = `moz-extension://${uuid}/war/page.html#${message}`;
+            document.body.appendChild(frame);
+            const result = await answer;
+            if (!keep) frame.remove();
+            return result;
+        };
+        println(`written: ${await ask("write")}`);
+        println(`open connection: ${await ask("hold", { keep: true })}`);
+        println(`forget and load again: "${await internals.forgetExtensionAndLoadAgain(id)}"`);
+        println(`after: ${await ask("read")}`);
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

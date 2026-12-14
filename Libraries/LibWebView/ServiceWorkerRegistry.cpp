@@ -3750,6 +3750,12 @@ void ServiceWorkerRegistry::clear_site_data_since(UnixDateTime since)
     m_cache_storage.remove_caches_written_since(since);
 }
 
+void ServiceWorkerRegistry::clear_site_data_of(Web::StorageAPI::StorageKey const& storage_key)
+{
+    clear_registrations_matching([&](Registration const& registration) { return registration.key.partition.storage_key == storage_key; });
+    m_cache_storage.remove_caches_of_partitions_matching([&](ServiceWorkerPartition const& partition) { return partition.storage_key == storage_key; });
+}
+
 void ServiceWorkerRegistry::schedule_storing(Registration& registration)
 {
     if (!m_registrations_to_store.contains_slow(registration.id))

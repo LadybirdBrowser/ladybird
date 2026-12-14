@@ -430,6 +430,10 @@ interface Internals {
     // Unloads the extension with the ID, as disabling it would. Resolves with the empty string once it is unloaded, or
     // with why it was not.
     Promise<DOMString> unloadExtension(DOMString id);
+    // Unloads the extension with the ID and forgets its UUID, as removing it would, then loads it again with the same
+    // UUID, as an extension with a fixed UUID would load. Resolves with the empty string once its background page has
+    // loaded, or with why it could not.
+    Promise<DOMString> forgetExtensionAndLoadAgain(DOMString id);
     // Loads the extension with the ID again as it loads when the browser starts, with the blocking webRequest listeners
     // of its background page holding the requests they match, but does not start that page until
     // startExtensionBackgroundPage(). Resolves with the empty string, or with why it could not.

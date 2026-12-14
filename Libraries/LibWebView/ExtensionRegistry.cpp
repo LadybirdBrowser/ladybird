@@ -90,6 +90,13 @@ Vector<String> ExtensionRegistry::take_installed_warnings()
     return warnings;
 }
 
+Vector<String> ExtensionRegistry::take_forgotten_origins()
+{
+    Vector<String> origins;
+    FFI::web_extensions_registry_take_forgotten_origins(m_registry, &origins, append_string);
+    return origins;
+}
+
 Vector<String> ExtensionRegistry::prepare_installed_for_start(ProfileOwnership ownership, Vector<String>& warnings)
 {
     struct Lists {
