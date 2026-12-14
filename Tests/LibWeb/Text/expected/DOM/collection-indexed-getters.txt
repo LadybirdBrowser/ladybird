@@ -26,3 +26,6 @@ array
 undefined
 undefined
 IBUSQA
+true
+9
+0

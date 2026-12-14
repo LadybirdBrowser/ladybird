@@ -27,6 +27,21 @@
         return names;
     }
 
+    // Neither loop asks for the length. Alternating reads of the same and next index exercise the cursor.
+    function walkNodes(list) {
+        let sum = 0;
+        for (let i = 0; list[i]; ++i)
+            sum += list[i].nodeType;
+        return sum;
+    }
+
+    function walkElements(collection) {
+        let sum = 0;
+        for (let i = 0; collection[i]; ++i)
+            sum += collection[i].nodeType;
+        return sum;
+    }
+
     test(() => {
         const parent = document.createElement("div");
         parent.innerHTML = 'a<i></i><!--b--><b></b>c<u></u><s></s>d<q></q><a></a>';
@@ -99,5 +114,20 @@
         println(listItem(live, 0));
         println(collectionItem(children, 0));
         println(readAll(fixed));
+
+        const container = document.createElement("section");
+        container.innerHTML = "text<b></b><!--a--><i></i>text<u></u><!--b-->";
+        const nodes = container.childNodes;
+        const elements = container.children;
+        let correct = true;
+        for (let i = 0; i < 1000; ++i) {
+            correct &&= walkNodes(nodes) === 25 && walkElements(elements) === 3;
+            container.append(container.firstChild);
+        }
+        println(correct);
+        container.replaceChildren("a", "b", "c");
+        internals.gc();
+        println(walkNodes(nodes));
+        println(walkElements(elements));
     });
 </script>

@@ -66,6 +66,8 @@ pub const fn node_class_id_range(class: NodeClassId) -> (u16, u16) {
 }
 
 const NODE_CORE: usize = offset_of!(NodePrefix, core);
+pub const FIRST_CHILD_OFFSET: usize = NODE_CORE + NodeCore::FIRST_CHILD_OFFSET;
+pub const NEXT_SIBLING_OFFSET: usize = NODE_CORE + NodeCore::NEXT_SIBLING_OFFSET;
 const RARE_DATA: usize = offset_of!(NodePrefix, rare_data);
 const INPUT_FLAGS: usize = TEXT_CONTROL_CORE_OFFSET + offset_of!(TextControlCore, flags);
 
@@ -107,11 +109,11 @@ impl Field {
         storage: RARE_DATA,
         offset: RARE_DATA_CHILD_NODES_OFFSET,
     };
-    pub const NODE_FIRST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
-    pub const NODE_HAS_CHILD_NODES: Field = Field::HasMember(NODE_CORE + NodeCore::FIRST_CHILD_OFFSET);
+    pub const NODE_FIRST_CHILD: Field = Field::Member(FIRST_CHILD_OFFSET);
+    pub const NODE_HAS_CHILD_NODES: Field = Field::HasMember(FIRST_CHILD_OFFSET);
     pub const NODE_LAST_CHILD: Field = Field::Member(NODE_CORE + NodeCore::LAST_CHILD_OFFSET);
     pub const NODE_PREVIOUS_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::PREVIOUS_SIBLING_OFFSET);
-    pub const NODE_NEXT_SIBLING: Field = Field::Member(NODE_CORE + NodeCore::NEXT_SIBLING_OFFSET);
+    pub const NODE_NEXT_SIBLING: Field = Field::Member(NEXT_SIBLING_OFFSET);
 
     const fn element_link(start: usize, next: usize) -> Field {
         Self::MemberOfClass {

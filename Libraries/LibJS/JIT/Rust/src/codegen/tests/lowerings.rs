@@ -3363,7 +3363,7 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
 
 #[test]
 fn direct_indexed_getters_check_the_class_bounds_and_cache() {
-    use libjs_abi::direct_getter::{DirectIndexedGetter, FixedUint32, Uint32Cache};
+    use libjs_abi::direct_getter::{ClassIdRange, DirectIndexedGetter, FixedUint32, IndexedCursor, Uint32Cache};
 
     static GENERATION: u64 = 1 << 32;
     let first = DirectIndexedGetter {
@@ -3384,11 +3384,26 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         length: 20,
         items: 32,
         fixed_items: 40,
+        cursor: None,
     };
     let getters: &'static [DirectIndexedGetter] = Box::leak(Box::new([
         first,
         DirectIndexedGetter {
             host_class: 0x5678,
+            cursor: Some(IndexedCursor {
+                mode: 18,
+                mode_value: 0x102,
+                root: 48,
+                cell: 52,
+                index: 56,
+                first: 8,
+                next: 8,
+                class: Some(ClassIdRange {
+                    offset: 12,
+                    first: 5,
+                    last: 6,
+                }),
+            }),
             ..first
         },
     ]));
@@ -3431,10 +3446,12 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
             1,
             items.as_ptr() as u64,
             fixed_items.as_ptr() as u64,
+            0, // Root and cursor
+            0, // Cursor index
         ];
         object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
         object[9] = getters[0].host_class;
-        object[10] = implementation.as_ptr() as u64;
+        object[10] = implementation.as_mut_ptr() as u64;
         let read = |object: &[u64], index| {
             let arguments = [object_value(object), value::int32(index)];
             instruction_result(run_compiled_program(&snapshot, &compiled, &arguments, |_| {})).0
@@ -3461,6 +3478,30 @@ fn direct_indexed_getters_check_the_class_bounds_and_cache() {
         weak[0] = object.as_ptr() as u64;
         result_weak[0] = 0;
         assert_eq!(read(&object, 0), fallback);
+
+        // A live list with no array or known length. The middle cell is outside the selected class.
+        result_weak[0] = result.as_ptr() as u64;
+        let last = low_cell(&[result_weak.as_ptr() as u64, 6 << 32]);
+        let skipped = low_cell(&[0, compressed(last) | (2 << 32)]);
+        let first = low_cell(&[result_weak.as_ptr() as u64, compressed(skipped) | (5 << 32)]);
+        let root = low_cell(&[0, compressed(first)]);
+        implementation[1] = GENERATION;
+        implementation[2] = u64::from(u32::MAX) << 32;
+        implementation[4] = 0;
+        implementation[6] = compressed(root);
+        assert_eq!(read(&object, 0), fallback); // Wrong filter
+        implementation[2] |= 0x102 << 16;
+        assert_eq!(read(&object, 1), fallback); // No cursor yet
+        assert_eq!(read(&object, 0), object_value(&result));
+        assert_eq!(implementation[6] >> 32, compressed(first));
+        assert_eq!(read(&object, 2), fallback); // Non-adjacent
+        assert_eq!(read(&object, 1), object_value(&result));
+        assert_eq!(implementation[6] >> 32, compressed(last));
+        assert_eq!(implementation[7], 1);
+        assert_eq!(read(&object, 1), object_value(&result));
+        assert_eq!(read(&object, 2), fallback); // End of list
+        implementation[1] = 0;
+        assert_eq!(read(&object, 1), fallback); // Stale cursor
         std::hint::black_box((&object, &weak, &implementation, &items, &fixed_items, &result_weak));
     }
 }
