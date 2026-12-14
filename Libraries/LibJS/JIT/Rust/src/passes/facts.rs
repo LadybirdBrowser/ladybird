@@ -212,7 +212,12 @@ impl<'w, K: Ord + Copy, V: Copy> FactMap<'w, K, V> {
     }
 
     fn find(&self, key: &K) -> Result<usize, usize> {
-        self.as_slice().binary_search_by(|(known, _)| known.cmp(key))
+        let entries = self.as_slice();
+        // Definitions usually arrive in increasing node order.
+        if entries.last().is_none_or(|(last, _)| last < key) {
+            return Err(entries.len());
+        }
+        entries.binary_search_by(|(known, _)| known.cmp(key))
     }
 
     fn get(&self, key: &K) -> Option<&V> {
@@ -223,16 +228,14 @@ impl<'w, K: Ord + Copy, V: Copy> FactMap<'w, K, V> {
         self.get(key).is_some()
     }
 
-    fn insert(&mut self, zone: &'w Zone, key: K, value: V) {
-        let entries = self.0.make_mut(zone);
-        // Definitions usually arrive in increasing node order.
-        if entries.last().is_none_or(|(last, _)| *last < key) {
-            entries.push((key, value));
-            return;
-        }
-        match entries.binary_search_by(|(known, _)| known.cmp(&key)) {
-            Ok(index) => entries[index].1 = value,
-            Err(index) => entries.insert(index, (key, value)),
+    fn insert(&mut self, zone: &'w Zone, key: K, value: V)
+    where
+        V: PartialEq,
+    {
+        match self.find(&key) {
+            Ok(index) if self.as_slice()[index].1 == value => {}
+            Ok(index) => self.0.make_mut(zone)[index].1 = value,
+            Err(index) => self.0.make_mut(zone).insert(index, (key, value)),
         }
     }
 
@@ -745,9 +748,6 @@ impl<'w> Facts<'w> {
     fn narrow_kinds(&mut self, value: NodeId, kinds: Kinds) {
         let known = self.kinds(value);
         let narrowed = known.intersect(kinds);
-        if narrowed == known && (narrowed != Kinds::ALL || !self.kinds.contains_key(&value)) {
-            return;
-        }
         if narrowed == Kinds::ALL {
             self.kinds.remove(self.zone, &value);
         } else {
@@ -859,9 +859,7 @@ impl<'w> Facts<'w> {
     }
 
     pub fn set_elements_kind(&mut self, value: NodeId, kind: ElementsKind) {
-        if self.elements_kind(value) != Some(kind) {
-            self.elements.insert(self.zone, value, kind);
-        }
+        self.elements.insert(self.zone, value, kind);
     }
 
     pub fn shapes(&self, value: NodeId) -> Option<&'w [ShapeCheck]> {
@@ -899,10 +897,8 @@ impl<'w> Facts<'w> {
         if unvalidated {
             self.unvalidated.remove(self.zone, &value);
         }
-        if self.shapes(value) == Some(shapes) {
-            return;
-        }
         let narrowed: &'w [ShapeCheck] = match self.shapes(value) {
+            Some(known) if known == shapes => return,
             Some(known) if !unvalidated => self
                 .zone
                 .alloc_slice_from_iter(shapes.iter().filter(|shape| known.contains(shape)).copied()),
@@ -924,9 +920,7 @@ impl<'w> Facts<'w> {
     }
 
     pub fn set_contents(&mut self, location: Location, value: NodeId) {
-        if self.contents(location) != Some(value) {
-            self.contents.insert(self.zone, location, value);
-        }
+        self.contents.insert(self.zone, location, value);
     }
 
     /// `object` gets a new shape: the values that may be it, which are those
@@ -989,9 +983,7 @@ impl<'w> Facts<'w> {
     }
 
     pub fn set_refinement(&mut self, value: NodeId, refinement: NodeId) {
-        if self.refinement(value) != Some(refinement) {
-            self.refinements.insert(self.zone, value, refinement);
-        }
+        self.refinements.insert(self.zone, value, refinement);
     }
 
     /// A branch establishes facts about `value`, which only the branch's
