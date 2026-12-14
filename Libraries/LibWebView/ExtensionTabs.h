@@ -141,6 +141,8 @@ Optional<String> tab_json_of_page(Extension const&, WebContentPage const&);
 // The tab of the page with the ID, in the process of the RequestServer client, or the tab that the client loads
 // navigations for.
 Optional<u64> tab_of_request(int client_id, Optional<u64> page_id);
+// The tab that the page is in, if extensions see it.
+Optional<u64> tab_of_page(WebContentPage const&);
 
 // An extension loaded, whose documents may listen to the events of tabs.
 void extension_did_load();

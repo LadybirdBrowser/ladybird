@@ -121,8 +121,10 @@ pub type DocumentKey = (u64, u64);
 struct Listener {
     event: String,
     urls: MatchPatternSet,
-    /// The patterns of `urls`, as the extension gave them.
+    /// The patterns of `urls` that may match the requests of web pages, as the extension gave them.
     url_patterns: Vec<String>,
+    /// The patterns of `urls` for the extension's own files, as the extension gave them.
+    own_file_patterns: Vec<String>,
     /// The types of `RESOURCE_TYPES` that the listener sees, one bit each, or all if there is no such list.
     types: Option<u32>,
     /// The tab and the window whose requests alone the listener sees, if the filter names them.
@@ -187,6 +189,7 @@ pub struct WebRequestListeners {
     /// The patterns of `host_permissions`, as the manifest gave them.
     host_permission_patterns: Vec<String>,
     may_block: bool,
+    uuid: String,
     own_origin: String,
     listeners: BTreeMap<DocumentKey, BTreeMap<u64, Listener>>,
     /// The blocking listeners of the background page in the last session, until it added its own again.
@@ -213,6 +216,7 @@ impl WebRequestListeners {
             host_permissions,
             host_permission_patterns: manifest.permissions.hosts.clone(),
             may_block: manifest.permissions.has("webRequestBlocking"),
+            uuid: uuid.to_owned(),
             own_origin: format!("{}://{uuid}", flavor.scheme()),
             listeners: BTreeMap::new(),
             primed: Vec::new(),
@@ -280,7 +284,12 @@ impl WebRequestListeners {
             .filter(|pattern| MatchPatternSet::may_match_requests(pattern))
             .map(|pattern| (*pattern).to_owned())
             .collect();
-        let urls = MatchPatternSet::parse_request_filter(urls)?;
+        let own_file_patterns = urls
+            .iter()
+            .filter(|pattern| MatchPatternSet::names_extension_pages(pattern))
+            .map(|pattern| (*pattern).to_owned())
+            .collect();
+        let urls = MatchPatternSet::parse_request_filter(urls, &self.uuid)?;
         let types = match filter.get("types") {
             None | Some(Value::Null) => None,
             // NB: A set of the known types, so a long list with repeats costs nothing to keep.
@@ -334,6 +343,7 @@ impl WebRequestListeners {
             event: event.to_owned(),
             urls,
             url_patterns,
+            own_file_patterns,
             types,
             tab_id,
             window_id,
@@ -352,10 +362,19 @@ impl WebRequestListeners {
             .get(&document)
             .into_iter()
             .flat_map(BTreeMap::values)
-            .filter(|listener| listener.blocking && !listener.private_only && !listener.url_patterns.is_empty())
+            .filter(|listener| {
+                listener.blocking
+                    && !listener.private_only
+                    && (!listener.url_patterns.is_empty() || !listener.own_file_patterns.is_empty())
+            })
             .collect();
         let filter_of = |listener: &Listener| {
-            let mut filter = json!({ "urls": listener.url_patterns });
+            let urls: Vec<&String> = listener
+                .url_patterns
+                .iter()
+                .chain(&listener.own_file_patterns)
+                .collect();
+            let mut filter = json!({ "urls": urls });
             if let Some(types) = listener.types {
                 let names: Vec<&str> = RESOURCE_TYPES
                     .iter()
@@ -373,13 +392,31 @@ impl WebRequestListeners {
                 return json;
             }
         }
-        let mut events: Vec<&str> = blocking.iter().map(|listener| listener.event.as_str()).collect();
+        // NB: "<all_urls>" does not match the extension's own files, so a pattern of all of them is kept too.
+        let own_files = format!("{}/*", self.own_origin);
+        let mut events: Vec<(&str, bool)> = blocking
+            .iter()
+            .map(|listener| (listener.event.as_str(), !listener.own_file_patterns.is_empty()))
+            .collect();
         events.sort_unstable();
-        events.dedup();
+        events.dedup_by(|next, kept| {
+            let same_event = next.0 == kept.0;
+            if same_event {
+                kept.1 |= next.1;
+            }
+            same_event
+        });
         Value::Array(
             events
                 .into_iter()
-                .map(|event| json!({ "event": event, "filter": { "urls": ["<all_urls>"] } }))
+                .map(|(event, has_own_files)| {
+                    let urls = if has_own_files {
+                        vec!["<all_urls>", own_files.as_str()]
+                    } else {
+                        vec!["<all_urls>"]
+                    };
+                    json!({ "event": event, "filter": { "urls": urls } })
+                })
                 .collect(),
         )
         .to_string()
@@ -408,6 +445,12 @@ impl WebRequestListeners {
             .collect();
     }
 
+    /// Whether the extension may see the requests for the URL: those that its host permissions grant, and those for its
+    /// own files, which it may guard from the pages that probe for them.
+    fn may_see_requests_for(&self, url: &Url) -> bool {
+        self.host_permissions.grants_host_of(url) || origin_of(url).as_deref() == Some(self.own_origin.as_str())
+    }
+
     /// Stops holding requests for the listeners of the last session. Returns whether it held any.
     pub fn clear_primed(&mut self) -> bool {
         !std::mem::take(&mut self.primed).is_empty()
@@ -421,7 +464,7 @@ impl WebRequestListeners {
         let Some(url) = parse_url(url) else {
             return false;
         };
-        if !self.host_permissions.grants_host_of(&url) {
+        if !self.may_see_requests_for(&url) {
             return false;
         }
         let resource_type = if RESOURCE_TYPES.contains(&resource_type) {
@@ -487,7 +530,7 @@ impl WebRequestListeners {
         let Some(url) = parse_url(request.url) else {
             return Vec::new();
         };
-        if !self.host_permissions.grants_host_of(&url) {
+        if !self.may_see_requests_for(&url) {
             return Vec::new();
         }
         let document_url = request.document_url.and_then(parse_url);
@@ -513,7 +556,10 @@ impl WebRequestListeners {
         let may_see_document = document_url.as_ref().is_some_and(|document_url| {
             is_own_document || (document_url.scheme() != "file" && self.host_permissions.grants_host_of(document_url))
         });
-        if document_url.is_some() && !may_see_document && resource_type != "main_frame" {
+        // NB: A request for a file of the extension is its own business whatever document makes it, so that a page
+        //     cannot hide its probes in a document that the extension may not see, such as an about:srcdoc frame.
+        let is_own_file = origin_of(&url).as_deref() == Some(self.own_origin.as_str());
+        if document_url.is_some() && !may_see_document && resource_type != "main_frame" && !is_own_file {
             return Vec::new();
         }
 
@@ -998,6 +1044,31 @@ mod tests {
     }
 
     #[test]
+    fn listeners_see_requests_for_their_own_files_from_any_document() {
+        let mut listeners = listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]);
+        let own_files = format!(r#"["onBeforeRequest",1,{{"urls":["moz-extension://{UUID}/war/*"]}},["blocking"]]"#);
+        assert!(add(&mut listeners, &own_files).is_ok());
+        let url = format!("moz-extension://{UUID}/war/probe.js");
+        for document_url in [
+            "about:srcdoc",
+            "about:blank",
+            "data:text/html,x",
+            "blob:https://page.org/1234",
+        ] {
+            let probe = request(&url, "script", Some(document_url));
+            assert_eq!(
+                recipient_ids(&listeners, &probe),
+                [(true, json!([1]))],
+                "{document_url}"
+            );
+            let details: Value =
+                serde_json::from_str(&listeners.recipients("onBeforeRequest", &probe)[0].arguments_json).unwrap();
+            assert!(details[1].get("documentUrl").is_none());
+            assert!(details[1].get("originUrl").is_none());
+        }
+    }
+
+    #[test]
     fn listeners_that_are_not_valid_are_refused() {
         let mut blocking = listeners(&["webRequest", "webRequestBlocking", "<all_urls>"]);
         for arguments in [
@@ -1358,5 +1429,41 @@ mod tests {
             last_session.blocking_listeners_of(DOCUMENT),
             r#"[{"event":"onBeforeRequest","filter":{"urls":["<all_urls>"]}},{"event":"onHeadersReceived","filter":{"urls":["<all_urls>"]}}]"#
         );
+    }
+
+    #[test]
+    fn blocking_listeners_for_own_files_hold_requests_at_start() {
+        let own_file = format!("moz-extension://{UUID}/war/probe.js");
+        let mut last_session = listeners(&["webRequest", "webRequestBlocking"]);
+        add(
+            &mut last_session,
+            &format!(r#"["onBeforeRequest",1,{{"urls":["moz-extension://{UUID}/war/*"]}},["blocking"]]"#),
+        )
+        .unwrap();
+        let recorded = last_session.blocking_listeners_of(DOCUMENT);
+        let mut started = listeners(&["webRequest", "webRequestBlocking"]);
+        started.prime(&recorded);
+        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script"));
+        assert!(!started.holds_at_start("onBeforeRequest", &format!("moz-extension://{UUID}/other.js"), "script"));
+
+        // NB: Too many listeners keep a pattern of all of the extension's files.
+        for id in 0..=MAX_RECORDED_LISTENERS as u64 {
+            add(
+                &mut last_session,
+                &format!(
+                    r#"["onBeforeRequest",{},{{"urls":["https://{id}.a.org/*"]}},["blocking"]]"#,
+                    id + 10
+                ),
+            )
+            .unwrap();
+        }
+        let recorded = last_session.blocking_listeners_of(DOCUMENT);
+        assert_eq!(
+            recorded,
+            format!(r#"[{{"event":"onBeforeRequest","filter":{{"urls":["<all_urls>","moz-extension://{UUID}/*"]}}}}]"#)
+        );
+        let mut started = listeners(&["webRequest", "webRequestBlocking"]);
+        started.prime(&recorded);
+        assert!(started.holds_at_start("onBeforeRequest", &own_file, "script"));
     }
 }

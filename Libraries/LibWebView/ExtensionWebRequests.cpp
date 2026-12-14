@@ -214,17 +214,22 @@ RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64
     WebContentClient::for_each_client([&](WebContentClient& client) {
         if (!client.request_server_site_bindings().has_client(client_id))
             return IterationDecision::Continue;
-        auto* page = client.page(Web::PageId { *page_id });
-        if (!page || !page->is_open())
-            return IterationDecision::Break;
-        page->traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
-            auto document = navigable.document_with_id(document_id);
-            if (!document || document->host() != page)
-                return IterationDecision::Continue;
-            auto const* parent = navigable.parent();
-            request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 };
-            return IterationDecision::Break;
-        });
+        if (auto* page = client.page(Web::PageId { *page_id }); page && page->is_open())
+            request_frame = frame_of_document(*page, document_id);
+        return IterationDecision::Break;
+    });
+    return request_frame;
+}
+
+RequestFrame frame_of_document(WebContentPage const& page, Web::HTML::CrossProcessId document_id)
+{
+    RequestFrame request_frame;
+    page.traversable().for_each_in_inclusive_subtree([&](CanonicalNavigable const& navigable) {
+        auto document = navigable.document_with_id(document_id);
+        if (!document || document->host() != &page)
+            return IterationDecision::Continue;
+        auto const* parent = navigable.parent();
+        request_frame = { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 };
         return IterationDecision::Break;
     });
     return request_frame;
@@ -627,6 +632,27 @@ void will_start_request(RefPtr<BrowsingSession> const& session, int client_id, u
         }
     }
     dispatch_for_request_server("onBeforeRequest"sv, web_request_id, move(request), move(decide_request));
+}
+
+// NB: As other browsers do, an extension sees the requests for its own files, so that it can keep pages from probing
+//     for them. Only onBeforeRequest is sent, and a listener may cancel the request.
+// FIXME: Send the events that follow onBeforeRequest, and follow a redirect that a listener asks for. Until then such a
+//        request fails, as the listener did not want the file to load.
+void will_load_extension_resource(ExtensionWebRequest request, Function<void(bool may_load)> on_decided)
+{
+    if (!observed_events(IsPrivate::No).before_request) {
+        on_decided(true);
+        return;
+    }
+    request.id = Extension::allocate_event_token();
+    dispatch("onBeforeRequest"sv, request, [request, on_decided = move(on_decided)](Decision decision) mutable {
+        if (decision.cancel || decision.redirect_url.has_value()) {
+            did_cancel(request);
+            on_decided(false);
+            return;
+        }
+        on_decided(true);
+    });
 }
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeSendHeaders

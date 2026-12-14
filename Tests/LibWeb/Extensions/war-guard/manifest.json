@@ -1,0 +1,10 @@
+{
+    "manifest_version": 2,
+    "name": "Web accessible resource guard test extension",
+    "version": "1.0",
+    "permissions": ["webRequest", "webRequestBlocking", "<all_urls>"],
+    "background": {
+        "scripts": ["background.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}
