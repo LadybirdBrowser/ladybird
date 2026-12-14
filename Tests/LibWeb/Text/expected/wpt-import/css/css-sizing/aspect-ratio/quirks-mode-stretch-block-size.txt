@@ -1,0 +1,8 @@
+Harness status: OK
+
+Found 3 tests
+
+3 Pass
+Pass	Document is in quirks mode
+Pass	Aspect ratio gives the box a definite block size
+Pass	Stretch block size resolves against the aspect-ratio block size

@@ -1,0 +1,14 @@
+BackCompat
+div: 100
+iframe: 100
+img: 100
+nested: 100
+half: 40
+auto: 500
+CSS1Compat
+div: 100
+iframe: 100
+img: 100
+nested: 0
+half: 40
+auto: 0

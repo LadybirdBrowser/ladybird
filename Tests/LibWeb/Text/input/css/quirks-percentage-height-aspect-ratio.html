@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<div id="cases">
+    <style>
+        .outer { width: 400px; height: 500px; }
+        .ratio { width: 200px; aspect-ratio: 2 / 1; }
+        .child { display: block; width: 100%; height: 100%; border: 0; }
+    </style>
+    <div class="outer">
+        <div class="ratio"><div class="child"></div></div>
+        <div class="ratio"><iframe class="child"></iframe></div>
+        <div class="ratio">
+            <img class="child" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10'/%3E">
+        </div>
+        <div class="ratio"><div><div class="child" id="nested"></div></div></div>
+        <div class="ratio" style="width: 50%; box-sizing: border-box; padding: 10px">
+            <div class="child" id="half" style="height: 50%"></div>
+        </div>
+        <div><div class="child" id="auto"></div></div>
+    </div>
+</div>
+<iframe id="quirks"></iframe>
+<script>
+    const quirks = document.getElementById("quirks").contentDocument;
+    quirks.open();
+    quirks.write(document.getElementById("cases").innerHTML);
+    quirks.close();
+    promiseTest(async () => {
+        await new Promise(resolve => window.addEventListener("load", resolve));
+        for (const doc of [quirks, document]) {
+            println(doc.compatMode);
+            for (const child of doc.querySelectorAll(".child"))
+                println(`${child.id || child.localName}: ${child.offsetHeight}`);
+        }
+    });
+</script>

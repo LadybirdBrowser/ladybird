@@ -1475,6 +1475,8 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
         //          TableFormattingContext::cell_block_size_is_definite_after_row_sizing), and 0 otherwise.
         //
         // 3. If element has a computed value of the height property that is not auto, then return element.
+        // AD-HOC: Also stop at an auto height made definite by the preferred aspect ratio, so percentage heights
+        //         resolve against that size as defined in CSS Sizing.
         //
         // 4. If element has a computed value of the position property that is absolute, or if element is a
         //    not a block container or a table wrapper box, then return element.
@@ -1510,7 +1512,9 @@ impl<'pass, 'container> SizingContext<'pass, 'container> {
             None
         } else if facts.lays_out_in_columns() {
             None
-        } else if facts.parent_is_flex_or_grid_container() && metrics.has_definite_block_size() {
+        } else if metrics.has_definite_block_size()
+            && (facts.parent_is_flex_or_grid_container() || facts.has_preferred_aspect_ratio())
+        {
             Some(metrics.content_block_size())
         } else {
             constraints.quirks_mode_percentage_basis_block_size
