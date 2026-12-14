@@ -152,8 +152,7 @@ brew install llvm@22
 
 ### Windows:
 
-WSL2 is the supported way to build Ladybird on Windows. A native build is also possible, however it is still experimental,
-and there are several issues.
+Ladybird builds natively on Windows with Clang-CL. It can also be built in WSL2, like on Linux.
 
 #### WSL2
 - Create a WSL2 environment using one of the Linux distros listed above. Ubuntu or Fedora is recommended.
@@ -164,10 +163,7 @@ WSL1 is known to have issues. If you run into problems, please use WSL2.
 
 MinGW/MSYS2 are not supported.
 
-##### Clang-CL (experimental)
-
-> [!NOTE]
-> There are still windows specific issues and the functionality is limited.
+#### Clang-CL
 
 In order to get pkg-config available for the vcpkg install, you can use Chocolatey to install it.
 To install Chocolatey, see `https://chocolatey.org/install`.
