@@ -99,14 +99,23 @@ class TreeChangeEventTests(AccessibilityBridgeTestCase):
         self.addCleanup(collector.close)
         collector.pump(0.5)
         action()
-        self.assertTrue(wait_for(until, description=description), f"timed out waiting for {description}")
+        self._list_error = None
+        reached = wait_for(until, description=description)
+        error = f" (the last list read failed: {self._list_error.message})" if self._list_error else ""
+        self.assertTrue(reached, f"timed out waiting for {description}{error}")
         collector.pump(1.0)
         return collector.indexes
 
-    def _list_items(self, list_name: str) -> list[str]:
-        list_obj = wait_for_descendant_by_role(self.doc, "list", name=list_name)
-        items = [list_obj.get_child_at_index(i) for i in range(list_obj.get_child_count())]
-        return [Atspi.Text.get_text(item, 0, -1).strip() for item in items]
+    def _list_items(self, list_name: str) -> list[str] | None:
+        try:
+            list_obj = wait_for_descendant_by_role(self.doc, "list", name=list_name)
+            items = [list_obj.get_child_at_index(i) for i in range(list_obj.get_child_count())]
+            texts = [Atspi.Text.get_text(item, 0, -1).strip() for item in items]
+        except GLib.GError as error:
+            self._list_error = error
+            return None
+        self._list_error = None
+        return texts
 
     def test_reordered_siblings_are_moved(self):
         # Of three items that reverse, only one can keep its place: The other two leave and arrive again.
