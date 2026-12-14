@@ -694,6 +694,14 @@ static void detach_remaining_layout_nodes(Document& document, ForEachNode const&
     Layout::RustFFI::render_state_detach_remaining_rows_for_removal(arena->host(), style_nodes.span());
 }
 
+// The layout detach and style departure walks only use nodes with a style identity, elements whose
+// children are waiting to arrive, and shadow roots. Keep each subtree root as well since removing it
+// can change the parent's emptiness or the document's hovered element.
+static bool descendant_needs_removal_report(Node const& node)
+{
+    return node.style_node_id().value() || node.child_style_arrivals_wait() || node.is_shadow_root();
+}
+
 void Node::report_removal_to_style_engine()
 {
     // OPTIMIZATION: Layout goes first, while the removed nodes still have the StyleNodeIDs the style engine retires,
@@ -701,7 +709,8 @@ void Node::report_removal_to_style_engine()
     //               hears of the last of them changes the subtree.
     GC::RootVector<GC::Ref<Node>, 64> nodes;
     for_each_shadow_including_inclusive_descendant([&](Node& node) {
-        nodes.append(node);
+        if (&node == this || descendant_needs_removal_report(node))
+            nodes.append(node);
         return TraversalDecision::Continue;
     });
     detach_remaining_layout_nodes(document(), [&](auto const& visit) {
@@ -746,9 +755,9 @@ static bool removal_of_all_children_can_be_reported_at_once(Node& parent)
 // OPTIMIZATION: The removal of all children of `parent` reports what each child's removal reports, see
 //               Node::update_layout_tree_for_removal() and Node::report_removal_to_style_engine(), for a run of them
 //               at once, from the first child on: the parent is marked for a layout tree update once, one walk gathers
-//               the nodes of every child's subtree, layout detaches them in one go, and the style engine hears of the
-//               children leaving one after another in tree order, while each is still linked to the parent and to its
-//               siblings. Nothing the steps between the removals of two children do reads what is reported here, see
+//               the nodes to report in every child's subtree, layout detaches them in one go, and the style engine
+//               hears of the children leaving one after another in tree order, while each is still linked to the parent
+//               and its siblings. The steps between removals read none of this, see
 //               removal_of_all_children_can_be_reported_at_once(). The removing steps of a navigable container can run
 //               script, which could read the children after it, so the run ends with the first child whose subtree
 //               holds one. Returns how many children the run has.
@@ -763,7 +772,8 @@ static size_t report_removal_of_children(Node& parent)
             a_child_contributes_to_layout_tree = node_contributes_to_layout_tree(*child);
         bool holds_a_navigable_container = false;
         child->for_each_shadow_including_inclusive_descendant([&](Node& node) {
-            nodes.append(node);
+            if (&node == child || descendant_needs_removal_report(node))
+                nodes.append(node);
             if (node.is_navigable_container())
                 holds_a_navigable_container = true;
             return TraversalDecision::Continue;
