@@ -314,7 +314,12 @@ ErrorOr<Process::ProcessAndTransport> Process::spawn_with_transport(ProcessType 
 // The lifetime, environment and input that every helper is spawned with, whether or not it is connected to over IPC.
 static void apply_helper_spawn_options([[maybe_unused]] ProcessType type, Core::ProcessSpawnOptions& spawn_options)
 {
+#if defined(LADYBIRD_PGO_GENERATE)
+    // Dying with its parent would keep an instrumented helper from writing its profile at exit.
+    spawn_options.die_with_parent = false;
+#else
     spawn_options.die_with_parent = true;
+#endif
     // Ctrl+C in the terminal that the Browser was started from must reach only the Browser, which ends its helpers once
     // it has quit. A helper that died of it first would look like a crash to a Browser that is still running.
     spawn_options.new_process_group = true;
