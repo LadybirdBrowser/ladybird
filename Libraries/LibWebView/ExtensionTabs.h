@@ -121,7 +121,9 @@ WEBVIEW_API void window_request_done(u64 request_id, Optional<String> error, Opt
 // reported. With "window-report", it reports a window as the UI would, from the JSON of
 // Internals.reportWindowForTesting(), and answers with the window and the tabs of the report as JSON. With
 // "window-request", it answers with the JSON of the next request for its windows, once there is one. With
-// "window-request-done", it answers the request that the JSON names, as the UI does once it did it.
+// "window-request-done", it answers the request that the JSON names, as the UI does once it did it. With
+// "tab-placement-hold", the tabs that the page opens from then on wait for their place in a window, as tabs wait for the
+// UI, until "tab-placement-release" places them.
 void play_ui_for_testing(ViewImplementation&, StringView action, StringView json, Function<void(String)> answer);
 // The view runs another test, which inherits neither the windows nor the requests of the test before.
 WEBVIEW_API void reset_test_ui_for_testing(ViewImplementation const&);
@@ -153,6 +155,8 @@ void handle_request(WebContentPage&, Extension const&, CanonicalNavigable const&
 
 // What views tell of themselves, for the events of tabs.
 void view_did_open(ViewImplementation&);
+// A page in the opener opened the view, as with window.open().
+void view_did_open_from(ViewImplementation const& opener, ViewImplementation&);
 void view_did_change(ViewImplementation const&);
 // Makes the changes of the callback to the view, and tells extensions of them only once all of them are made.
 void change_view(ViewImplementation const&, Function<void()> const&);

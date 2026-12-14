@@ -2727,7 +2727,8 @@ pub struct FfiTabMove {
 #[repr(C)]
 pub struct FfiTabsAction {
     pub kind: FfiTabsActionKind,
-    /// The tab that Update, Reload and DeliverMessage act on, and that Create copies, or 0.
+    /// The tab that Update, Reload and DeliverMessage act on, that Create copies, or that an Error names as one that the
+    /// Hub does not know, or 0.
     pub tab_id: u64,
     /// The frame that DeliverMessage sends to, or -1 for every frame.
     pub frame_id: i64,
@@ -2881,9 +2882,14 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             tab: (sender_tab_id != 0).then_some(sender_tab_id),
             window: (sender_window_id != 0).then_some(sender_window_id),
         };
-        let mut answer = extension
-            .tabs
-            .handle_request(&function, &arguments_json, &tabs, model.windows(), caller);
+        let (mut answer, unknown_tab_id) =
+            match extension
+                .tabs
+                .handle_request(&function, &arguments_json, &tabs, model.windows(), caller)
+            {
+                Ok(action) => (Ok(action), None),
+                Err(error) => (Err(error.message), error.unknown_tab_id),
+            };
         if let Ok(tabs::Action::Ui(tabs::UiRequest::MoveTabs(moves))) = &mut answer {
             model.to_strip_positions(moves);
         }
@@ -3013,6 +3019,7 @@ pub unsafe extern "C" fn web_extensions_extension_handle_tabs_request(
             Err(message) => {
                 action.kind = FfiTabsActionKind::Error;
                 action.string = FfiBytes::from_slice(message.as_bytes());
+                action.tab_id = unknown_tab_id.unwrap_or(0);
             }
             Ok(tabs::Action::Create {
                 url,
