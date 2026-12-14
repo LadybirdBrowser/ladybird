@@ -63,8 +63,7 @@ pub(super) struct ValueLiveness<'w> {
     /// flow out of the block (to a phi) in the lowest bit.
     seeds: ZoneVec<'w, u64>,
     /// For each block, the value (plus one) that was last found live into it and out of it.
-    in_marks: ZoneVec<'w, u32>,
-    out_marks: ZoneVec<'w, u32>,
+    marks: ZoneVec<'w, Marks>,
     /// The blocks a walk up has still to pass.
     pending: ZoneVec<'w, u32>,
     /// What the walks found: the block in the high half and the value in the low half, in the order of the values.
@@ -138,6 +137,12 @@ struct Clobbers {
     float_clobbers: u32,
 }
 
+#[derive(Clone, Copy, Default)]
+struct Marks {
+    live_in: u32,
+    live_out: u32,
+}
+
 fn pair(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
@@ -166,9 +171,7 @@ impl<'w> ValueLiveness<'w> {
             blocks: ZoneVec::from_elem_in(0, size.nodes, work),
             use_pairs: ZoneVec::with_capacity_in(size.inputs, work),
             seeds: ZoneVec::with_capacity_in(size.inputs, work),
-            in_marks: ZoneVec::from_elem_in(0, size.blocks, work),
-            out_marks: ZoneVec::from_elem_in(0, size.blocks, work),
-            // NB: A walk up passes each block one time.
+            marks: ZoneVec::from_elem_in(Marks::default(), size.blocks, work),
             pending: ZoneVec::with_capacity_in(size.blocks, work),
             in_pairs: ZoneVec::new_in(work),
             out_pairs: ZoneVec::new_in(work),
@@ -254,21 +257,26 @@ impl<'w> ValueLiveness<'w> {
         Ok(())
     }
 
-    fn mark_live_in(&mut self, block: u32, value: u32) {
-        if self.in_marks[block as usize] != value + 1 {
-            self.in_marks[block as usize] = value + 1;
-            self.live_in.count(block as usize);
-            self.in_pairs.push(pair(block, value));
-            self.pending.push(block);
-        }
-    }
-
-    fn mark_live_out(&mut self, block: u32, value: u32) {
-        if self.out_marks[block as usize] != value + 1 {
-            self.out_marks[block as usize] = value + 1;
+    /// Returns whether to visit the predecessors of this block. A value live out of a block
+    /// is live into it as well, unless the block defines it. A use in the block can mark it
+    /// live in before we learn that it also flows out.
+    fn mark_live(&mut self, block: u32, value: u32, definition: u32, flows_out: bool) -> bool {
+        let marks = &mut self.marks[block as usize];
+        if flows_out {
+            if marks.live_out == value + 1 {
+                return false;
+            }
+            marks.live_out = value + 1;
             self.live_out.count(block as usize);
             self.out_pairs.push(pair(block, value));
         }
+        if block == definition || marks.live_in == value + 1 {
+            return false;
+        }
+        marks.live_in = value + 1;
+        self.live_in.count(block as usize);
+        self.in_pairs.push(pair(block, value));
+        true
     }
 
     /// Fills the tables, which `compute()` made for `graph`.
@@ -335,20 +343,22 @@ impl<'w> ValueLiveness<'w> {
                 let seed = low(self.seeds[index]);
                 let (block, flows_out) = (seed >> 1, seed & 1 != 0);
                 index += 1;
-                if flows_out {
-                    self.mark_live_out(block, value);
-                    if block == definition {
-                        continue;
-                    }
+                if self.mark_live(block, value, definition, flows_out) {
+                    self.pending.push(block);
                 }
-                self.mark_live_in(block, value);
             }
-            while let Some(block) = self.pending.pop() {
-                for predecessor in &graph.blocks[block as usize].predecessors {
-                    let predecessor = predecessor.0;
-                    self.mark_live_out(predecessor, value);
-                    if predecessor != definition {
-                        self.mark_live_in(predecessor, value);
+            while let Some(mut block) = self.pending.pop() {
+                // Walk straight to the last predecessor. Most blocks have only one, so there's
+                // usually no need to push anything onto the worklist.
+                while let Some((last, others)) = graph.blocks[block as usize].predecessors.split_last() {
+                    for predecessor in others {
+                        if self.mark_live(predecessor.0, value, definition, true) {
+                            self.pending.push(predecessor.0);
+                        }
+                    }
+                    block = last.0;
+                    if !self.mark_live(block, value, definition, true) {
+                        break;
                     }
                 }
             }
