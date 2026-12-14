@@ -202,7 +202,6 @@ define_error_types! {
     ReferenceNullishDeleteProperty => "Cannot delete property '{}' of {}",
     ReferenceNullishSetProperty => "Cannot set property '{}' of {}",
     ReferencePrimitiveSetProperty => "Cannot set property '{}' of {} '{}'",
-    ReferenceUnresolvable => "Unresolvable reference",
     RegExpBacktrackLimitExceeded => "Regular expression backtrack limit exceeded",
     RegExpCompileError => "RegExp compile error: {}",
     RegExpObjectBadFlag => "Invalid RegExp flag '{}'",

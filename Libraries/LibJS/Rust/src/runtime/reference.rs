@@ -17,7 +17,6 @@ use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
 use crate::runtime::object::{Object, PropertyLookupPhase, ShouldThrowExceptions};
-use crate::runtime::private_environment::PrivateName;
 use crate::runtime::property_key::PropertyKey;
 
 /// Mirrors Reference::BaseType.
@@ -28,17 +27,10 @@ pub enum BaseType {
     Environment,
 }
 
-/// The [[ReferencedName]] of a Reference: a property key, or the private name of a private reference.
-#[derive(Clone)]
-enum ReferencedName {
-    PropertyKey(PropertyKey),
-    PrivateName(PrivateName),
-}
-
 // 6.2.4 The Reference Record Specification Type, https://tc39.es/ecma262/#sec-reference-record-specification-type
 #[derive(Clone)]
 pub struct Reference {
-    name: ReferencedName,
+    name: PropertyKey,
     /// The [[Base]] of a reference whose base type is Value.
     base_value: Value,
     base_environment: Option<Gc<Environment>>,
@@ -56,10 +48,7 @@ unsafe impl Trace for Reference {
             BaseType::Environment => self.base_environment.trace(visitor),
             BaseType::Unresolvable => {}
         }
-        match &self.name {
-            ReferencedName::PropertyKey(key) => key.trace(visitor),
-            ReferencedName::PrivateName(name) => name.trace(visitor),
-        }
+        self.name.trace(visitor);
         self.this_value.trace(visitor);
     }
 }
@@ -67,7 +56,7 @@ unsafe impl Trace for Reference {
 impl Reference {
     pub fn with_base_type(base_type: BaseType, name: PropertyKey, strict: Strict) -> Self {
         Self {
-            name: ReferencedName::PropertyKey(name),
+            name,
             base_value: Value::UNDEFINED,
             base_environment: None,
             this_value: None,
@@ -79,7 +68,7 @@ impl Reference {
 
     pub fn with_base_value(base: Value, name: PropertyKey, this_value: Option<Value>, strict: Strict) -> Self {
         Self {
-            name: ReferencedName::PropertyKey(name),
+            name,
             base_value: base,
             base_environment: None,
             this_value,
@@ -96,25 +85,13 @@ impl Reference {
         environment_coordinate: Option<EnvironmentCoordinate>,
     ) -> Self {
         Self {
-            name: ReferencedName::PropertyKey(PropertyKey::from(referenced_name)),
+            name: PropertyKey::from(referenced_name),
             base_value: Value::UNDEFINED,
             base_environment: Some(base),
             this_value: None,
             environment_coordinate,
             base_type: BaseType::Environment,
             strict,
-        }
-    }
-
-    pub fn with_private_name(base: Value, name: PrivateName) -> Self {
-        Self {
-            name: ReferencedName::PrivateName(name),
-            base_value: base,
-            base_environment: None,
-            this_value: None,
-            environment_coordinate: None,
-            base_type: BaseType::Value,
-            strict: Strict::Yes,
         }
     }
 
@@ -130,17 +107,7 @@ impl Reference {
     }
 
     pub fn name(&self) -> &PropertyKey {
-        match &self.name {
-            ReferencedName::PropertyKey(key) => key,
-            ReferencedName::PrivateName(_) => panic!("the reference is a private reference"),
-        }
-    }
-
-    pub fn private_name(&self) -> &PrivateName {
-        match &self.name {
-            ReferencedName::PrivateName(name) => name,
-            ReferencedName::PropertyKey(_) => panic!("the reference is not a private reference"),
-        }
+        &self.name
     }
 
     pub fn is_strict(&self) -> bool {
@@ -175,11 +142,6 @@ impl Reference {
     // 6.2.4.3 IsSuperReference ( V ), https://tc39.es/ecma262/#sec-issuperreference
     pub fn is_super_reference(&self) -> bool {
         self.this_value.is_some()
-    }
-
-    // 6.2.4.4 IsPrivateReference ( V ), https://tc39.es/ecma262/#sec-isprivatereference
-    pub fn is_private_reference(&self) -> bool {
-        matches!(self.name, ReferencedName::PrivateName(_))
     }
 
     // Note: Non-standard helper.
@@ -248,10 +210,8 @@ impl Reference {
             let base_obj = self.base_value.to_object(vm)?;
 
             // b. If IsPrivateReference(V) is true, then
-            if self.is_private_reference() {
-                // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
-                return base_obj.private_set(vm, self.private_name(), value);
-            }
+            // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
+            // NB: The PutPrivateById instruction does this.
 
             // c. Let succeeded be ? baseObj.[[Set]](V.[[ReferencedName]], W, GetThisValue(V)).
             let succeeded = base_obj.internal_set(
@@ -296,9 +256,6 @@ impl Reference {
     }
 
     fn throw_reference_error<T>(&self, vm: &Vm) -> ThrowCompletionOr<T> {
-        if self.is_private_reference() {
-            return vm.throw_completion(ErrorKind::ReferenceError, ErrorType::ReferenceUnresolvable, &[]);
-        }
         vm.throw_completion(ErrorKind::ReferenceError, ErrorType::UnknownIdentifier, &[self.name()])
     }
 
@@ -318,17 +275,8 @@ impl Reference {
             // NOTE: Deferred as an optimization; we might not actually need to create an object.
 
             // b. If IsPrivateReference(V) is true, then
-            if self.is_private_reference() {
-                // FIXME: We need to be able to specify the receiver for this
-                // if we want to use it in error messages in future
-                // as things currently stand this does the "wrong thing" but
-                // the error is unobservable
-
-                let base_obj = self.base_value.to_object(vm)?;
-
-                // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
-                return base_obj.private_get(vm, self.private_name());
-            }
+            // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
+            // NB: The GetPrivateById instruction does this.
 
             // OPTIMIZATION: For various primitives we can avoid actually creating a new object for them.
             let realm = || {
@@ -400,7 +348,7 @@ impl Reference {
         // 5. If IsPropertyReference(ref) is true, then
         if self.is_property_reference() {
             // a. Assert: IsPrivateReference(ref) is false.
-            assert!(!self.is_private_reference());
+            // NB: Private references are never represented as a Reference.
 
             // b. If IsSuperReference(ref) is true, throw a ReferenceError exception.
             if self.is_super_reference() {
@@ -453,23 +401,4 @@ impl Reference {
         self.base_environment()
             .initialize_binding(vm, self.name().as_string(), value, hint)
     }
-}
-
-// 6.2.4.9 MakePrivateReference ( baseValue, privateIdentifier ), https://tc39.es/ecma262/#sec-makeprivatereference
-pub fn make_private_reference(vm: &Vm, base_value: Value, private_identifier: &Utf16FlyString) -> Reference {
-    let context = vm
-        .running_execution_context_if_any()
-        .expect("MakePrivateReference runs in an execution context");
-
-    // 1. Let privEnv be the running execution context's PrivateEnvironment.
-    let private_environment = context.private_environment();
-
-    // 2. Assert: privEnv is not null.
-    let private_environment = private_environment.expect("there is a private environment");
-
-    // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
-    let private_name = private_environment.resolve_private_identifier(private_identifier);
-
-    // 4. Return the Reference Record { [[Base]]: baseValue, [[ReferencedName]]: privateName, [[Strict]]: true, [[ThisValue]]: empty }.
-    Reference::with_private_name(base_value, private_name)
 }
