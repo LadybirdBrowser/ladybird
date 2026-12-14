@@ -24,7 +24,6 @@ bool node_reference_is_known(HTML::BrowsingContext const&, StringView reference)
 WEB_API String get_or_create_a_web_element_reference(HTML::BrowsingContext const&, Web::DOM::Node const& element);
 WEB_API JsonObject web_element_reference_object(HTML::BrowsingContext const&, Web::DOM::Node const& element);
 WEB_API bool represents_a_web_element(JsonValue const&);
-ErrorOr<GC::Ref<Web::DOM::Element>, WebDriver::Error> deserialize_web_element(Web::HTML::BrowsingContext const&, JsonObject const&);
 WEB_API String extract_web_element_reference(JsonObject const&);
 WEB_API ErrorOr<GC::Ref<Web::DOM::Element>, Web::WebDriver::Error> get_web_element_origin(Web::HTML::BrowsingContext const&, StringView origin);
 WEB_API ErrorOr<GC::Ref<Web::DOM::Element>, Web::WebDriver::Error> get_known_element(Web::HTML::BrowsingContext const&, StringView reference);
@@ -45,8 +44,6 @@ WEB_API GC::RootVector<GC::Ref<Web::DOM::Element>> pointer_interactable_tree(Web
 
 String get_or_create_a_shadow_root_reference(HTML::BrowsingContext const&, Web::DOM::ShadowRoot const&);
 WEB_API JsonObject shadow_root_reference_object(HTML::BrowsingContext const&, Web::DOM::ShadowRoot const&);
-bool represents_a_shadow_root(JsonValue const&);
-ErrorOr<GC::Ref<Web::DOM::ShadowRoot>, WebDriver::Error> deserialize_shadow_root(Web::HTML::BrowsingContext const&, JsonObject const&);
 WEB_API ErrorOr<GC::Ref<Web::DOM::ShadowRoot>, Web::WebDriver::Error> get_known_shadow_root(HTML::BrowsingContext const&, StringView reference);
 bool is_shadow_root_detached(Web::DOM::ShadowRoot const&);
 

@@ -737,16 +737,6 @@ Vector<ComputedFontFamily> computed_font_families_from_style_value(StyleValue co
     return font_families;
 }
 
-NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_for_style_values(FontComputer const& font_computer, ComputedFontCacheKey key)
-{
-    // Only font-variant-alternates reads the tree scope's @font-feature-values, and only a font-palette that names a
-    // palette reads its @font-palette-values, so every other request resolves once for all scopes.
-    auto const& palette = key.feature_values[to_underlying(FontResolutionFeatureInput::FontPalette)];
-    if (!key.feature_values[to_underlying(FontResolutionFeatureInput::FontVariantAlternates)] && !(palette && palette->is_custom_ident()))
-        key.font_feature_values_scope = {};
-    return font_computer.font_cascade_memo().resolve(font_computer.font_face_snapshot(), key, font_computer.font_feature_values_provider(key.font_feature_values_scope));
-}
-
 NonnullRefPtr<Gfx::FontCascadeList const> FontCascadeMemo::resolve(FontFaceSnapshot const& snapshot, ComputedFontCacheKey const& key, FontFeatureValuesProvider const& font_feature_values_for_family) const
 {
     MutexLocker locker(m_mutex);

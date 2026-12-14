@@ -62,10 +62,6 @@ using FontFeatureValuesProvider = Function<FontFeatureValues const&(Utf16FlyStri
 using FontResolutionFeatureInput = StyleEngineFFI::FontResolutionFeatureInput;
 static_assert(font_resolution_feature_input_count == StyleEngineFFI::FONT_RESOLUTION_FEATURE_INPUT_COUNT);
 
-// Resolve a request against a document's @font-face table, through the cascades it has resolved before. Outside a
-// style update, the web faces the resolution selects start loading here.
-[[nodiscard]] NonnullRefPtr<Gfx::FontCascadeList const> resolve_font_for_style_values(FontComputer const&, ComputedFontCacheKey);
-
 // The cascades already resolved for a document, by request: a memo of a pure function of the snapshot and the request,
 // which the document forgets entries of when a change to its @font-face table makes them stale.
 // The style engine holds a reference beside the document's and resolves through it from whichever thread it runs on,

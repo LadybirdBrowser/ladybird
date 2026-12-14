@@ -37,9 +37,8 @@ static_assert(to_underlying(CSS::StyleGroupIndex::BoxValues) == RustFFI::STYLE_G
 
 // The element a reference that a graphics element's style carries names, as the style mirror's id index can answer for
 // it: the URL's decoded fragment, interned as the atom the element's id is indexed under.
-// `SVGGraphicsElement::resolve_url_to_element(CSS::URL const&)` takes the text after the first `#` of the URL as
-// written, with no base-URL resolution, so `url(other.svg#shape)` names `#shape` in this document. Reproduced here as
-// written.
+// The fragment is the text after the first `#` of the URL as written, with no base-URL resolution, so
+// `url(other.svg#shape)` names `#shape` in this document.
 // FIXME: Complete and use the entire URL, not just the fragment.
 static Optional<Utf16FlyString> svg_style_reference_fragment(Optional<CSS::URL> const& url)
 {
