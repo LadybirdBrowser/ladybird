@@ -1,0 +1,8 @@
+Under inline-size containment, Ladybird keeps an “appearance: none”
+text input’s default block size, and takes contain-intrinsic-width, or
+zero, as its inline size, as WebKit 26.5 does. Chrome 159 and Firefox
+151 agree on the 50px block size in every case tested (container-type
+and contain: inline-size, a native-appearance input, vertical-lr), but
+not on the inline size: Chrome keeps the default inline size unless
+contain-intrinsic-width sets one, and Firefox ignores the containment
+for an input entirely.
