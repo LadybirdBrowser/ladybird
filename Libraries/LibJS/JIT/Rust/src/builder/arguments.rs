@@ -485,7 +485,7 @@ impl<'a> GraphBuilder<'a, '_> {
             || !in_one_block
             || !array_dies
             || !self.holds_virtual_arguments(src)
-            || !self.instruction_has_run(call_pc)
+            || !self.instruction_has_run(call)
         {
             return Ok(None);
         }

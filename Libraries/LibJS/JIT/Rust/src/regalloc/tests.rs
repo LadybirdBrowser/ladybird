@@ -1450,7 +1450,7 @@ fn float64_values_get_floating_point_registers() {
         target_builtin: Some(13),
         ..Default::default()
     }]);
-    let mut graph = crate::builder::build_graph_with_feedback(&snapshot, &|_| true, crate::test_zone()).unwrap();
+    let mut graph = crate::builder::build_graph_with_feedback(&snapshot, Some(&|_| true), crate::test_zone()).unwrap();
     crate::passes::optimize(
         &mut graph,
         &snapshot.executables[0].layout,

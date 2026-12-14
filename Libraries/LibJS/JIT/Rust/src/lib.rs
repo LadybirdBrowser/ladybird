@@ -157,17 +157,7 @@ pub(crate) use heap_counter::count_heap_blocks;
 /// Compiles `snapshot.executables[0]` for the host architecture with the memory of `scratch`, into `compiled` in
 /// place of what it holds. After a failure, `compiled` holds no complete code.
 pub fn compile(snapshot: &Snapshot, scratch: &mut Scratch, compiled: &mut CompiledCode) -> Result<(), CompileFailure> {
-    compile_into::<asm::MacroAssembler>(
-        snapshot,
-        &|pc| {
-            snapshot
-                .executables
-                .first()
-                .is_none_or(|executable| builder::has_run(snapshot, executable, pc))
-        },
-        scratch,
-        compiled,
-    )
+    compile_into::<asm::MacroAssembler>(snapshot, None, scratch, compiled)
 }
 
 /// The cells the code embeds, which it keeps alive: those the graph lists, those of its constants and of the values its
@@ -222,15 +212,15 @@ pub fn compile_for<M: asm::PortableMacroAssembler>(
     scratch: &mut Scratch,
 ) -> Result<CompiledCode, CompileFailure> {
     let mut compiled = CompiledCode::new();
-    compile_into::<M>(snapshot, has_run, scratch, &mut compiled)?;
+    compile_into::<M>(snapshot, Some(has_run), scratch, &mut compiled)?;
     Ok(compiled)
 }
 
-/// Compiles `snapshot.executables[0]` with the macro assembler `M`, like `compile()`. The instructions for which
-/// `has_run(pc)` is false become unconditional exits.
+/// Compiles `snapshot.executables[0]` with the macro assembler `M`. A caller can override the interpreter's
+/// feedback about which instructions of that executable ran.
 fn compile_into<M: asm::PortableMacroAssembler>(
     snapshot: &Snapshot,
-    has_run: &dyn Fn(u32) -> bool,
+    has_run: Option<&dyn Fn(u32) -> bool>,
     scratch: &mut Scratch,
     compiled: &mut CompiledCode,
 ) -> Result<(), CompileFailure> {
@@ -242,7 +232,7 @@ fn compile_into<M: asm::PortableMacroAssembler>(
 /// The stages of `compile_into()`, which leave their data in `scratch`.
 fn run_stages<M: asm::PortableMacroAssembler>(
     snapshot: &Snapshot,
-    has_run: &dyn Fn(u32) -> bool,
+    has_run: Option<&dyn Fn(u32) -> bool>,
     scratch: &mut Scratch,
     compiled: &mut CompiledCode,
 ) -> Result<(), CompileFailure> {

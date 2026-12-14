@@ -100,23 +100,14 @@ pub(crate) use slow_paths::js_call_operands;
 /// Builds the IR for `snapshot.executables[0]`, with the graph and the work data of the build both in `zone`.
 #[cfg(test)]
 pub fn build_graph<'z>(snapshot: &Snapshot, zone: &'z Zone) -> Result<Graph<'z>, CompileFailure> {
-    build_graph_with_feedback(
-        snapshot,
-        &|pc| {
-            snapshot
-                .executables
-                .first()
-                .is_none_or(|executable| has_run(snapshot, executable, pc))
-        },
-        zone,
-    )
+    build_graph_with_feedback(snapshot, None, zone)
 }
 
-/// Like `build_graph()`, with the "did this instruction ever run" oracle given by the caller.
+/// Like `build_graph()`, with an optional override for which instructions of the compiled function ran.
 #[cfg(test)]
 pub fn build_graph_with_feedback<'z>(
     snapshot: &Snapshot,
-    has_run: &dyn Fn(u32) -> bool,
+    has_run: Option<&dyn Fn(u32) -> bool>,
     zone: &'z Zone,
 ) -> Result<Graph<'z>, CompileFailure> {
     let mut attempts = Attempts::new(snapshot, has_run, zone);
@@ -127,14 +118,12 @@ pub fn build_graph_with_feedback<'z>(
     }
 }
 
-/// Whether the instruction at `pc` ever ran in the interpreter, as far as the
+/// Whether the instruction ever ran in the interpreter, as far as the
 /// feedback it records tells: an instruction that records feedback ran if any
 /// of its slots recorded something. Instructions without feedback count as
 /// having run. Instructions that never ran are compiled as unconditional exits.
-pub fn has_run(snapshot: &Snapshot, executable: &ExecutableSnapshot, pc: u32) -> bool {
-    let Some(slots) = crate::bytecode::feedback_slots_at(&snapshot[executable.bytecode], pc) else {
-        return true;
-    };
+fn has_run(snapshot: &Snapshot, executable: &ExecutableSnapshot, decoded: &DecodedInstruction) -> bool {
+    let slots = decoded.instruction.feedback_slots();
     let feedback = &executable.feedback;
     let slot = |slot: Option<u16>| slot.map(usize::from);
     let recorded = [
@@ -165,8 +154,9 @@ pub fn has_run(snapshot: &Snapshot, executable: &ExecutableSnapshot, pc: u32) ->
 /// object.
 pub struct Attempts<'a> {
     snapshot: &'a Snapshot,
-    /// Whether the instruction at a pc ever ran. The instructions that never ran become unconditional exits.
-    has_run: &'a dyn Fn(u32) -> bool,
+    /// An override for the compiled function. By default, and for inlined callees, take the feedback slots
+    /// from the instructions we already decoded.
+    has_run: Option<&'a dyn Fn(u32) -> bool>,
     /// Where the builds keep their own data. It holds the data of all the builds until its owner resets it.
     work: &'a Zone,
     decoded: &'a [OnceCell<Result<DecodedFunction<'a>, CompileFailure>>],
@@ -184,7 +174,7 @@ enum Attempt {
 }
 
 impl<'a> Attempts<'a> {
-    pub fn new(snapshot: &'a Snapshot, has_run: &'a dyn Fn(u32) -> bool, work: &'a Zone) -> Self {
+    pub fn new(snapshot: &'a Snapshot, has_run: Option<&'a dyn Fn(u32) -> bool>, work: &'a Zone) -> Self {
         Self {
             snapshot,
             has_run,
@@ -634,7 +624,7 @@ impl<'a> Function<'a> {
 struct GraphBuilder<'a, 'z> {
     snapshot: &'a Snapshot,
     runtime: &'a RuntimeInfo,
-    has_run: &'a dyn Fn(u32) -> bool,
+    has_run: Option<&'a dyn Fn(u32) -> bool>,
 
     decoded: &'a [OnceCell<Result<DecodedFunction<'a>, CompileFailure>>],
     graph: Graph<'z>,
@@ -678,7 +668,7 @@ struct GraphBuilder<'a, 'z> {
 impl<'a, 'z> GraphBuilder<'a, 'z> {
     fn new(
         snapshot: &'a Snapshot,
-        has_run: &'a dyn Fn(u32) -> bool,
+        has_run: Option<&'a dyn Fn(u32) -> bool>,
         decoded: &'a [OnceCell<Result<DecodedFunction<'a>, CompileFailure>>],
         virtualize_arguments: ArgumentsVirtualization<'a>,
         build_osr_entries: bool,
@@ -1113,8 +1103,9 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
         let is_merge = block.predecessors.len() > 1 || block.is_loop_header;
         let mut compile_without_feedback = false;
         for instruction_index in instructions.clone() {
+            let decoded = &self.function.instructions[instruction_index];
             self.function.instruction_index = instruction_index;
-            self.function.pc = self.function.instructions[instruction_index].pc;
+            self.function.pc = decoded.pc;
             self.function.eager_frame_state = None;
             if instruction_index == instructions.start && is_merge {
                 let frame_state = self.eager_frame_state();
@@ -1128,8 +1119,8 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             //     the next instruction without feedback would just exit again one instruction later. Start
             //     checking again at each successor, which the same execution need not have reached.
             if !compile_without_feedback
-                && !self.instruction_has_run(self.function.pc)
-                && !self.is_builtin_counter_update(&self.function.instructions[instruction_index].instruction)
+                && !self.instruction_has_run(decoded)
+                && !self.is_builtin_counter_update(&decoded.instruction)
             {
                 if self.may_speculate(ExitKind::NoFeedback) {
                     let frame_state = self.eager_frame_state();
@@ -1430,13 +1421,14 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             .copied()
     }
 
-    /// Whether the instruction at `pc` of the function being walked ever ran.
-    fn instruction_has_run(&self, pc: u32) -> bool {
-        if self.function.index == 0 {
-            (self.has_run)(pc)
-        } else {
-            has_run(self.snapshot, self.function.executable, pc)
+    /// Whether this instruction of the function being walked ever ran.
+    fn instruction_has_run(&self, instruction: &DecodedInstruction) -> bool {
+        if self.function.index == 0
+            && let Some(has_run) = self.has_run
+        {
+            return has_run(instruction.pc);
         }
+        has_run(self.snapshot, self.function.executable, instruction)
     }
 
     /// The tagged value of an operand.
