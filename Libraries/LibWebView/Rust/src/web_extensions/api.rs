@@ -167,6 +167,36 @@ pub struct Context<'a> {
     /// The languages of the operating system, most preferred first, separated by commas, for a request of the i18n
     /// API. They go to no process before an extension asks, as a page cannot learn them.
     pub system_languages: &'a str,
+    /// The URL that runtime.setUninstallURL() set, which opens once the user removes the extension.
+    pub uninstall_url: Option<&'a mut Option<String>>,
+}
+
+/// The longest URL that runtime.setUninstallURL() takes, as other browsers allow.
+const MAX_UNINSTALL_URL_LENGTH: usize = 1023;
+
+// https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/setUninstallURL
+fn set_uninstall_url(uninstall_url: Option<&mut Option<String>>, arguments: &[Value]) -> Result<Answer, String> {
+    let Some(uninstall_url) = uninstall_url else {
+        return Err("runtime.setUninstallURL() is not available here".to_owned());
+    };
+    let [Value::String(url)] = arguments else {
+        return Err("The URL is not a string".to_owned());
+    };
+    if url.is_empty() {
+        *uninstall_url = None;
+        return Ok(Answer::Result("null".to_owned()));
+    }
+    if url.chars().count() > MAX_UNINSTALL_URL_LENGTH {
+        return Err(format!("The URL is longer than {MAX_UNINSTALL_URL_LENGTH} characters"));
+    }
+    let Some(parsed) = super::parse_url(url) else {
+        return Err(format!("Invalid URL: {}", Value::String(url.clone())));
+    };
+    if !matches!(parsed.scheme(), "http" | "https") {
+        return Err("url must have the scheme http or https".to_owned());
+    }
+    *uninstall_url = Some(url.clone());
+    Ok(Answer::Result("null".to_owned()))
 }
 
 /// Runs the function of the namespace that a page of the extension called, with the arguments, a JSON array.
@@ -287,6 +317,9 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
             _ => Err("Wrong number of arguments".to_owned()),
         },
         ("runtime", "reload") => expect_no_arguments(&arguments).map(|()| Answer::Reload),
+        ("runtime", "setUninstallURL") if !context.is_content_script => {
+            set_uninstall_url(context.uninstall_url, &arguments)
+        }
         ("i18n", "getPreferredSystemLanguages") => expect_no_arguments(&arguments)
             .map(|()| Answer::Result(json!(system_languages(context.system_languages)).to_string())),
         ("runtime", "connectNative" | "sendNativeMessage") => {
@@ -308,6 +341,8 @@ pub fn handle_request(context: Context, namespace: &str, function: &str, argumen
 fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
     match (namespace, function) {
         ("runtime", "getPlatformInfo" | "openOptionsPage") => Some(SMALL_ARGUMENTS_LENGTH),
+        // NB: Each character of the URL may take six bytes of JSON, as an escape.
+        ("runtime", "setUninstallURL") => Some(6 * MAX_UNINSTALL_URL_LENGTH + 16),
         ("runtime", "sendMessage" | "postPortMessage") => Some(MAX_ARGUMENTS_LENGTH),
         ("runtime" | "tabs", "connect") => Some(MAX_CONNECT_ARGUMENTS_LENGTH),
         ("runtime", "disconnectPort" | "reload" | "connectNative" | "sendNativeMessage") => {
@@ -607,7 +642,39 @@ mod tests {
             optional_permissions: &NO_PERMISSIONS,
             user_settings: None,
             system_languages: "",
+            uninstall_url: None,
         }
+    }
+
+    #[test]
+    fn the_uninstall_url_is_an_http_or_https_url_of_bounded_length() {
+        let mut uninstall_url = None;
+        let mut set = |url: &str| {
+            let context = Context {
+                uninstall_url: Some(&mut uninstall_url),
+                ..context(None)
+            };
+            handle_request(context, "runtime", "setUninstallURL", &json!([url]).to_string())
+        };
+        assert!(!is_error(&set("https://example.com/bye")));
+        assert!(is_error(&set("ftp://example.com/")));
+        assert!(is_error(&set("not a URL")));
+        assert!(is_error(&set(&format!("https://example.com/{}", "a".repeat(1024)))));
+        // NB: A URL whose characters JSON escapes to six bytes each still fits.
+        let escaped = format!("https://example.com/#{}", "\u{1}".repeat(1002));
+        assert!(!is_error(&set(&escaped)));
+        assert!(!is_error(&set("https://example.com/bye")));
+        assert_eq!(uninstall_url.as_deref(), Some("https://example.com/bye"));
+        let mut set = |arguments: &str| {
+            let context = Context {
+                uninstall_url: Some(&mut uninstall_url),
+                ..context(None)
+            };
+            handle_request(context, "runtime", "setUninstallURL", arguments)
+        };
+        assert!(is_error(&set("[1]")));
+        assert!(!is_error(&set(r#"[""]"#)));
+        assert_eq!(uninstall_url, None);
     }
 
     fn is_error(answer: &Answer) -> bool {

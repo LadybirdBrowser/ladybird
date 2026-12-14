@@ -345,6 +345,17 @@ Optional<String> Extension::action_namespace() const
     return result;
 }
 
+Optional<String> Extension::uninstall_url() const
+{
+    Optional<String> result;
+    if (m_extension) {
+        FFI::web_extensions_extension_uninstall_url(m_extension, &result, [](void* context, FFI::FfiBytes url) {
+            *static_cast<Optional<String>*>(context) = string_of(url);
+        });
+    }
+    return result;
+}
+
 Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) const
 {
     if (!m_extension)
