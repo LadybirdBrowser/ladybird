@@ -347,6 +347,7 @@ inline fn walk_cached_environment_chain(
     declarative_environment
 }
 
+# Static SetLexicalBinding and SetVariableBinding always name a mutable slot.
 inline fn set_binding(
     source_operand: in Operand,
     cache: EnvironmentCoordinate,
@@ -360,7 +361,6 @@ inline fn set_binding(
     let [environment, binding_index] = walk_environment_chain(initial_environment, cache);
     let binding_values = environment.binding_values;
     guard binding_values[binding_index] is not Value<Empty> else failure;
-    guard i32(load_binding_flag(environment, binding_index)) has BINDING_FLAG_MUTABLE else failure;
     binding_values[binding_index] = load(source_operand);
     dispatch_next;
 }

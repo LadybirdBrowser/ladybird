@@ -386,7 +386,6 @@ impl BranchKey {
             BranchCondition::Float64(comparison) => 2 << 32 | comparison as u64,
             BranchCondition::TaggedEquals { equal } => 3 << 32 | u64::from(equal),
             BranchCondition::Builtin(builtin) => 4 << 32 | u64::from(builtin),
-            BranchCondition::BindingMutable { index } => 5 << 32 | u64::from(index),
             _ => return None,
         };
         let input = |index: usize| match inputs.get(index) {

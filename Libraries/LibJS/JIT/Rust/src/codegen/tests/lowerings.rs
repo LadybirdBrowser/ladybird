@@ -138,10 +138,10 @@ extern "C" fn marker_throw(
     SlowPathResult { control: -1, value: 0 }
 }
 
-/// For reads of bindings, which only reach their slow paths where a binding
+/// For binding accesses, which only reach their slow paths where a binding
 /// is uninitialized: throws, and the interpreter is to take over.
 #[jit_abi]
-extern "C" fn throwing_binding_read(_vm: *mut u64, _pc: u32) -> SlowPathResult {
+extern "C" fn throwing_binding_access(_vm: *mut u64, _pc: u32) -> SlowPathResult {
     SlowPathResult { control: -1, value: 0 }
 }
 
@@ -285,17 +285,16 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     for opcode in [O::GetByValue, O::GetLength, O::GetGlobal, O::GetById, O::In] {
         set(opcode, marker_scalar as *const () as u64);
     }
-    for opcode in [
-        O::PutByValue,
-        O::SetLexicalBinding,
-        O::SetVariableBinding,
-        O::SetGlobal,
-        O::PutById,
-    ] {
+    for opcode in [O::PutByValue, O::SetGlobal, O::PutById] {
         set(opcode, marker_put as *const () as u64);
     }
-    for opcode in [O::GetBinding, O::GetInitializedBinding] {
-        set(opcode, throwing_binding_read as *const () as u64);
+    for opcode in [
+        O::GetBinding,
+        O::GetInitializedBinding,
+        O::SetLexicalBinding,
+        O::SetVariableBinding,
+    ] {
+        set(opcode, throwing_binding_access as *const () as u64);
     }
     runtime.jit_call = marker_call as *const () as u64;
     runtime.float64_functions = crate::snapshot::Float64FunctionAddresses(fake_float64_function);
@@ -2022,15 +2021,12 @@ fn property_iterator_next_reads_key_snapshots() {
     );
 }
 
-// Environments, laid out like this, in words: 2 the outer environment, 3
-// the shape (both compressed, in the low half), 6 the binding values, 7 the
-// rare data, 8 the serial number. Environments and their shapes are cells in
-// the fake heap region.
-// Rare data has its binding flags at word 5. Environment shapes have their
-// flag count at word 5 and their flags at word 7. Realms have the global
-// object at word 3 and the global declarative environment at word 4. The
-// frame has the variable environment at word 12, and the fake VM has the
-// current realm at word 7.
+// Environments have their outer environment at word 2, the binding values
+// at word 6, the rare data at word 7 and the serial number at word 8.
+// Only global stores need the flags at word 5 of the rare data. Realms
+// have the global object at word 3 and the global declarative environment
+// at word 4. The frame has the variable environment at word 12, and the
+// fake VM has the current realm at word 7.
 
 const BINDING_MUTABLE: u8 = 2;
 
@@ -2039,30 +2035,18 @@ struct FakeEnvironment {
     values: Vec<u64>,
     rare_data: &'static mut [u64],
     rare_flags: Vec<u8>,
-    shape: &'static mut [u64],
-    shape_flags: Vec<u8>,
 }
 
 impl FakeEnvironment {
-    /// An environment with `values`, whose first `shape_flags` flags are in
-    /// a shape (if any) and whose other flags are in its rare data.
-    fn new(values: &[u64], flags: &[u8], shape_flags: Option<usize>, outer: Option<&FakeEnvironment>) -> Box<Self> {
-        let in_shape = shape_flags.unwrap_or(0);
+    fn new(values: &[u64], flags: &[u8], outer: Option<&FakeEnvironment>) -> Box<Self> {
         let environment = Box::new(Self {
             words: super::fake_heap::cell(&[0; 10]),
             values: values.to_vec(),
             rare_data: super::fake_heap::cell(&[0; 8]),
-            rare_flags: flags[in_shape..].to_vec(),
-            shape: super::fake_heap::cell(&[0; 8]),
-            shape_flags: flags[..in_shape].to_vec(),
+            rare_flags: flags.to_vec(),
         });
         environment.rare_data[5] = environment.rare_flags.as_ptr() as u64;
-        environment.shape[5] = in_shape as u64;
-        environment.shape[7] = environment.shape_flags.as_ptr() as u64;
         environment.words[2] = outer.map_or(0, |outer| super::fake_heap::compressed(outer.address()));
-        if shape_flags.is_some() {
-            environment.words[3] = super::fake_heap::compressed(environment.shape.as_ptr() as u64);
-        }
         environment.words[6] = environment.values.as_ptr() as u64;
         environment.words[7] = super::fake_heap::compressed(environment.rare_data.as_ptr() as u64);
         environment
@@ -2073,8 +2057,7 @@ impl FakeEnvironment {
     }
 }
 
-/// Runs `instructions` with the lexical and variable environments set, and
-/// returns the result and how often a slow path that counts ran. `exits` are
+/// Runs `instructions` with the lexical and variable environments set. `exits` are
 /// the exits taken before, by the index of their instruction.
 fn run_with_environments(
     instructions: Vec<Instruction<'static>>,
@@ -2082,13 +2065,13 @@ fn run_with_environments(
     lexical: &FakeEnvironment,
     variable: &FakeEnvironment,
     exits: &[(usize, ExitKind)],
-) -> (JitResult, u64) {
+) -> JitResult {
     let program = assemble(|_| instructions.clone());
     let exit_sites = exits
         .iter()
         .map(|(index, kind)| (program.offsets[*index], *kind))
         .collect::<Vec<_>>();
-    let (result, machine) = run_program_with_snapshot(
+    let (result, _) = run_program_with_snapshot(
         &program,
         arguments,
         |snapshot| {
@@ -2100,7 +2083,7 @@ fn run_with_environments(
             machine.frame[12] = variable.address();
         },
     );
-    (result, machine.vm[VM_SLOW_PUTS_WORD])
+    result
 }
 
 fn coordinate(hops: u32, index: u32) -> EnvironmentCoordinate {
@@ -2109,15 +2092,13 @@ fn coordinate(hops: u32, index: u32) -> EnvironmentCoordinate {
 
 #[test]
 fn bindings() {
-    let flags = [BINDING_MUTABLE, 0, BINDING_MUTABLE, BINDING_MUTABLE];
     let outer = FakeEnvironment::new(
         &[value::int32(1), value::EMPTY, value::int32(3), value::int32(4)],
-        &flags,
-        Some(1),
+        &[],
         None,
     );
-    let middle = FakeEnvironment::new(&[value::int32(5)], &[0], None, Some(&outer));
-    let inner = FakeEnvironment::new(&[value::int32(9)], &[BINDING_MUTABLE], Some(1), Some(&middle));
+    let middle = FakeEnvironment::new(&[value::int32(5)], &[], Some(&outer));
+    let inner = FakeEnvironment::new(&[value::int32(9)], &[], Some(&middle));
     let get = |hops, index, initialized, exits: &[(usize, ExitKind)]| {
         let get = if initialized {
             Instruction::GetInitializedBinding {
@@ -2132,14 +2113,13 @@ fn bindings() {
                 cache: coordinate(hops, index),
             }
         };
-        let (result, _) = run_with_environments(
+        run_with_environments(
             vec![Instruction::Enter, get, Instruction::Return { value: r(5) }],
             &[],
             &inner,
             &outer,
             exits,
-        );
-        result
+        )
     };
     let uninitialized_exit = [(1, ExitKind::Uninitialized)];
     assert_eq!(get(0, 0, false, &[]), returned(value::int32(9)));
@@ -2154,8 +2134,7 @@ fn bindings() {
     // Initialized bindings are never checked; the returned empty value becomes undefined.
     assert_eq!(get(2, 1, true, &[]), returned(value::UNDEFINED));
 
-    // Sets of initialized mutable bindings, with their flags in the shape,
-    // after the shape's in the rare data, or in rare data only.
+    // A direct store needs only the slot value, even with no binding flags.
     let set = |environment_kind: crate::ir::FrameField, hops, index| {
         let set = match environment_kind {
             crate::ir::FrameField::LexicalEnvironment => Instruction::SetLexicalBinding {
@@ -2174,22 +2153,20 @@ fn bindings() {
             &outer,
             &[],
         )
-        .1
     };
-    assert_eq!(set(crate::ir::FrameField::LexicalEnvironment, 0, 0), 0);
+    use crate::ir::FrameField::{LexicalEnvironment, VariableEnvironment};
+    assert_eq!(set(LexicalEnvironment, 0, 0), returned(value::int32(0)));
     assert_eq!(inner.values[0], value::int32(77));
-    assert_eq!(set(crate::ir::FrameField::VariableEnvironment, 0, 3), 0);
+    assert_eq!(set(VariableEnvironment, 0, 3), returned(value::int32(0)));
     assert_eq!(outer.values[3], value::int32(77));
-    assert_eq!(set(crate::ir::FrameField::LexicalEnvironment, 2, 0), 0);
+    assert_eq!(set(LexicalEnvironment, 2, 0), returned(value::int32(0)));
     assert_eq!(outer.values[0], value::int32(77));
-    // Uninitialized and immutable bindings are slow.
-    assert_eq!(set(crate::ir::FrameField::VariableEnvironment, 0, 1), 1);
+    assert_eq!(set(VariableEnvironment, 0, 1).status, EXIT_INTERPRETER);
+    assert_eq!(set(LexicalEnvironment, 2, 1).status, EXIT_INTERPRETER);
     assert_eq!(outer.values[1], value::EMPTY);
-    assert_eq!(set(crate::ir::FrameField::LexicalEnvironment, 1, 0), 1);
-    assert_eq!(middle.values[0], value::int32(5));
 
     // Initialization stores unconditionally.
-    let (result, _) = run_with_environments(
+    let result = run_with_environments(
         vec![
             Instruction::Enter,
             Instruction::InitializeLexicalBinding {
@@ -2229,7 +2206,6 @@ impl FakeGlobals {
             environment: FakeEnvironment::new(
                 &[value::int32(20), value::EMPTY, value::int32(22)],
                 &[BINDING_MUTABLE, BINDING_MUTABLE, 0],
-                None,
                 None,
             ),
             executable: vec![0; 4],
@@ -2863,9 +2839,6 @@ fn every_fast_path_compiles_for_both_architectures() {
     });
     let mut snapshot = crate::builder::tests::snapshot_for(&program, layout());
     set_marker_runtime(&mut snapshot);
-    let mut slow_paths = snapshot.runtime.slow_paths.to_vec();
-    slow_paths[OpCode::SetLexicalBinding as usize] = marker_put as *const () as u64;
-    snapshot.runtime.slow_paths = slow_paths.leak();
     let compiled =
         compile_for::<crate::asm::aarch64::MacroAssembler>(&snapshot, &|_| true, &mut crate::scratch::Scratch::new())
             .unwrap();

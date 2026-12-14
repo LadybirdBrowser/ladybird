@@ -2875,13 +2875,6 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 self.jump_to(if_true);
                 return;
             }
-            BranchCondition::BindingMutable { index } => {
-                let (index_register, temp) = (self.temp(node, 0), self.temp(node, 1));
-                self.masm.move_imm32(index_register, index);
-                self.branch_unless_binding_mutable(input, index_register, temp, self.label(if_false));
-                self.jump_to(if_true);
-                return;
-            }
             BranchCondition::HoleFillableArray => {
                 self.branch_unless_plain_array(input, self.temp(node, 0), self.label(if_false));
                 self.jump_to(if_true);
