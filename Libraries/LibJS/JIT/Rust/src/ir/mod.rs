@@ -1475,6 +1475,7 @@ impl Float64Function {
 
 impl<'z> Op<'z> {
     /// The blocks a control node can continue at.
+    #[inline]
     pub fn successors(&self) -> Successors<'z> {
         let inline = |blocks: &[BlockId]| {
             let mut inline = [BlockId(0); 3];
@@ -2085,6 +2086,7 @@ impl<'z> Graph<'z> {
         self.node(self.control_id(block))
     }
 
+    #[inline]
     pub fn successors(&self, block: BlockId) -> Successors<'z> {
         self.control(block).op.successors()
     }
