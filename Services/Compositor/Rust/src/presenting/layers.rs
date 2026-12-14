@@ -2908,7 +2908,7 @@ mod tests {
                 precomposited_effects: Vec::new(),
                 window_server_placements_of_media: WindowServerPlacementsOfMedia::default(),
                 window_server_placements_of_effects: WindowServerPlacementsOfEffects::default(),
-                window_server_compositing: Err(WhyMediaIsReplayed::ContextIsNotShownInARemoteLayer),
+                window_server_compositing: Err(WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer),
                 raster_to_frame: None,
                 content_hash_by_composited_node: HashMap::new(),
                 media_replayed_by_identity: HashMap::new(),

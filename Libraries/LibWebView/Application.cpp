@@ -2085,6 +2085,15 @@ void Application::destroy_remote_layer(u64 remote_layer_id)
     m_compositor_client->async_destroy_remote_layer(remote_layer_id);
 }
 
+void Application::set_remote_layer_of_context(Web::CompositorContextId context_id, Optional<u64> remote_layer_id)
+{
+    if (!can_send_compositor_process_ipc(m_compositor_client))
+        return;
+    VERIFY(m_compositor_client);
+
+    m_compositor_client->async_set_remote_layer_of_context(context_id, remote_layer_id);
+}
+
 void Application::show_context_in_remote_layer(u64 remote_layer_id, Optional<Web::CompositorContextId> context_id)
 {
     if (!can_send_compositor_process_ipc(m_compositor_client))

@@ -423,10 +423,10 @@ impl CompositorCore {
         let _entered = self.enter();
 
         let was_holding_changes = self.remote_layers.borrow().is_holding_changes();
-        let stopped = self.remote_layers.borrow_mut().unregister_presentation(presentation_id);
+        let left = self.remote_layers.borrow_mut().unregister_presentation(presentation_id);
         self.update_synchronized_resize_hold_timer(was_holding_changes);
-        for context_id in stopped {
-            self.stop_showing_context_in_remote_layer(context_id, now);
+        for context_id in left {
+            self.context_left_remote_layer(context_id, now);
         }
 
         let bound_context_ids: Vec<CompositorContextId> = self

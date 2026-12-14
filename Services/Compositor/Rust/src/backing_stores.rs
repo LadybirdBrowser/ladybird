@@ -46,7 +46,7 @@ pub enum StoreKind {
     SharedBitmap,
     /// A GPU image shared with the presentation, where the platform has those.
     SharedGpuImage,
-    /// A surface the window server of the remote layer that shows the context shows by itself.
+    /// A surface the window server of the remote layer that the context belongs to shows by itself.
     ShownByWindowServer,
 }
 
