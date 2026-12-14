@@ -896,11 +896,7 @@ impl<'w> Allocator<'_, 'w> {
                     Location::Constant(bits, constant_repr(self.graph, input));
                 continue;
             }
-            if constraint == InputConstraint::Anywhere {
-                self.allocation.locations[inputs_start + index] = self.current_location(input);
-                continue;
-            }
-            if matches!(constraint, InputConstraint::Fixed(_)) {
+            if matches!(constraint, InputConstraint::Anywhere | InputConstraint::Fixed(_)) {
                 continue;
             }
             let register = match self.value_registers[input.index()] {
@@ -930,10 +926,10 @@ impl<'w> Allocator<'_, 'w> {
             blocked = blocked.with(register);
             *temp = register;
         }
-        // NB: An input that is read wherever it is blocks no register, so a temp may have taken the register it was
-        //     in, which moved it to its stack slot: that is where it is now.
+        // NB: An Anywhere input leaves its register free for other inputs and temporaries.
+        //     Find its location only now, after they have taken their registers.
         for index in 0..constrained_inputs {
-            if constraint_of(self, index) == InputConstraint::Anywhere {
+            if constraints.inputs.get(index) == InputConstraint::Anywhere {
                 self.allocation.locations[inputs_start + index] = self.current_location(node.inputs[index]);
             }
         }
