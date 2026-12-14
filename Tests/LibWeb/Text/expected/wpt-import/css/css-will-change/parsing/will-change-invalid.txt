@@ -2,8 +2,7 @@ Harness status: OK
 
 Found 127 tests
 
-124 Pass
-3 Fail
+127 Pass
 Pass	e.style['will-change'] = "auto transform" should not set the property value
 Pass	e.style['will-change'] = "auto, transform" should not set the property value
 Pass	e.style['will-change'] = "contents auto" should not set the property value
@@ -68,14 +67,14 @@ Pass	e.style['will-change'] = "revert-layer, default" should not set the propert
 Pass	e.style['will-change'] = "revert-layer, will-change" should not set the property value
 Pass	e.style['will-change'] = "revert-layer, none" should not set the property value
 Pass	e.style['will-change'] = "revert-layer, all" should not set the property value
-Fail	e.style['will-change'] = "transform, revert-rule" should not set the property value
-Fail	e.style['will-change'] = "revert-rule, transform" should not set the property value
+Pass	e.style['will-change'] = "transform, revert-rule" should not set the property value
+Pass	e.style['will-change'] = "revert-rule, transform" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, initial" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, inherit" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, unset" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, revert" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, revert-layer" should not set the property value
-Fail	e.style['will-change'] = "revert-rule, revert-rule" should not set the property value
+Pass	e.style['will-change'] = "revert-rule, revert-rule" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, default" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, will-change" should not set the property value
 Pass	e.style['will-change'] = "revert-rule, none" should not set the property value
