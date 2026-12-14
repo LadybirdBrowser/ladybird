@@ -21,7 +21,9 @@ use crate::bytecode::executable::{Executable, PropertyLookupCache};
 use crate::bytecode::instruction::OpCode;
 use crate::bytecode::instruction_at;
 use crate::bytecode::op;
-use crate::bytecode::property_access::{cached_property_slot, call_cached_getter, remember_vm_cache_get};
+use crate::bytecode::property_access::{
+    cached_property_slot, call_cached_getter, get_after_property_cache_miss, remember_vm_cache_get,
+};
 use crate::gc::root::MarkedVec;
 use crate::interpreter::runtime_functions::{Runtime, RuntimeFunctions, SlowPathControl, handle_asm_exception};
 use crate::interpreter::slow_paths::calls::{
@@ -43,7 +45,7 @@ use crate::runtime::abstract_operations::{
 };
 use crate::runtime::array::Array;
 use crate::runtime::bound_function::BoundFunction;
-use crate::runtime::completion::Must;
+use crate::runtime::completion::{Must, ThrowCompletionOr};
 use crate::runtime::ecmascript_function_object::{as_ecmascript_function_object, value_as_ecmascript_function_object};
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
@@ -1579,15 +1581,33 @@ pub fn get_by_id_from_jit(
     if !values.base.is_object() {
         return None;
     }
+    let object = values.base.as_object();
     let executable = vm.current_executable();
     let cache = executable.property_lookup_cache(instruction.cache as usize);
-    let value = cached_property_slot(values.base.as_object(), cache, 0)?;
+    let mut finish = |result: ThrowCompletionOr<Value>| {
+        Some(match result {
+            Ok(result) => {
+                values.dst = result;
+                SlowPathControl::continue_at(pc + op::GetById::LENGTH)
+            }
+            Err(throw) => handle_asm_exception(vm, pc, throw.value()),
+        })
+    };
+    let Some(value) = cached_property_slot(object, cache, 0) else {
+        // We already know the base is an object and this access missed the cache.
+        // Going through get_by_id() would probe the same entries again.
+        let key = executable.get_property_key(&instruction.property);
+        return finish(if object.is_proxy_object() {
+            object.get(vm, key)
+        } else {
+            get_after_property_cache_miss(vm, object, key, values.base, cache, 0)
+        });
+    };
     if value == Value::EMPTY {
         return None;
     }
     if !value.is_accessor() {
-        values.dst = value;
-        return Some(SlowPathControl::continue_at(pc + op::GetById::LENGTH));
+        return finish(Ok(value));
     }
     let getter = value.as_accessor().getter(vm);
     let Some(function) = getter
@@ -1596,13 +1616,7 @@ pub fn get_by_id_from_jit(
     else {
         // OPTIMIZATION: Other getters, like the native ones of host objects, are called here as well, rather than by
         //               the full slow path after it has found the same accessor through the same cache again.
-        return Some(match call_cached_getter(vm, getter, values.base) {
-            Ok(result) => {
-                values.dst = result;
-                SlowPathControl::continue_at(pc + op::GetById::LENGTH)
-            }
-            Err(throw) => handle_asm_exception(vm, pc, throw.value()),
-        });
+        return finish(call_cached_getter(vm, getter, values.base));
     };
     let frame = vm.running_execution_context().expect("a frame is running");
     let site = JitCallSite {
