@@ -57,7 +57,7 @@ block0:
   [   1] End value:Undefined
 
 
-method$3d406a8f parameter-environment-capacity.js:11:12
+method$4cbbad5c parameter-environment-capacity.js:11:12
   Registers: 7
   Blocks:    3
   Function environment:
@@ -80,10 +80,9 @@ block1:
 block2:
   [  10] InitializeLexicalBinding `mode`, src:arg0
   [  15] InitializeLexicalBinding `index`, src:arg1
-  [  1a] CreateVariableEnvironment layout:0
-  [  1f] GetLexicalEnvironment dst:reg5
-  [  21] GetBinding value_feedback:0, dst:reg6, `mode`
-  [  28] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
-  [  2e] InitializeLexicalBinding `active`, src:reg6
-  [  33] NewFunction dst:reg6, shared_function_data_index:0
-  [  38] Return value:reg6
+  [  1a] CreateVariableEnvironment dst:reg5, layout:0
+  [  20] GetBinding value_feedback:0, dst:reg6, `mode`
+  [  27] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
+  [  2d] InitializeLexicalBinding `active`, src:reg6
+  [  32] NewFunction dst:reg6, shared_function_data_index:0
+  [  37] Return value:reg6

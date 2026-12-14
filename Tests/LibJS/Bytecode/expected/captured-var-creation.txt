@@ -93,7 +93,7 @@ block2:
   [  18] Return value:reg5
 
 
-parameterCapturedByParameter$5dfd1285 captured-var-creation.js:26:39
+parameterCapturedByParameter$ae295196 captured-var-creation.js:26:39
   Registers: 7
   Blocks:    3
   Function environment:
@@ -113,12 +113,11 @@ block1:
 
 block2:
   [  17] InitializeLexicalBinding `read`, src:arg1
-  [  1c] CreateVariableEnvironment layout:0
-  [  21] GetLexicalEnvironment dst:reg5
-  [  23] GetInitializedBinding value_feedback:0, dst:reg6, `x`
-  [  2a] SetVariableBinding `x`, src:reg6
-  [  2f] NewFunction dst:reg6, shared_function_data_index:1
-  [  34] Return value:reg6
+  [  1c] CreateVariableEnvironment dst:reg5, layout:0
+  [  22] GetInitializedBinding value_feedback:0, dst:reg6, `x`
+  [  29] SetVariableBinding `x`, src:reg6
+  [  2e] NewFunction dst:reg6, shared_function_data_index:1
+  [  33] Return value:reg6
 
 
 make$598b48bb captured-var-creation.js:39:9

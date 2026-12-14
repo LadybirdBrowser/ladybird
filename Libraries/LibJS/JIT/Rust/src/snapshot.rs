@@ -647,7 +647,7 @@ pub struct DirectCallTarget {
     pub closures: bool,
 }
 
-/// A `DeclarativeEnvironment` as created by `CreateLexicalEnvironment`.
+/// A `DeclarativeEnvironment` for `CreateLexicalEnvironment` or `CreateVariableEnvironment`.
 /// The words include the initial values.
 /// The parent and pointer into the cell are supplied at allocation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

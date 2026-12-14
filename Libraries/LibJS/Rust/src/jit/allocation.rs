@@ -498,8 +498,9 @@ pub fn function_environment_template(
     })
 }
 
-/// The templates of the lexical environments the `CreateLexicalEnvironment` instructions of `executable` create (see
-/// `LexicalEnvironmentTemplateSnapshot`), indexed by layout, for environments that fit in a cell. This allocates samples, so it may collect garbage. The templates refer to their shapes, which `cell` gets.
+/// Allocation templates for the lexical and variable environments of `executable` that fit in a cell,
+/// indexed by layout. This allocates samples, so it may collect garbage. The templates refer to their
+/// shapes, which `cell` gets.
 pub fn lexical_environment_templates(
     vm: &Vm,
     executable: Gc<Executable>,
@@ -555,7 +556,7 @@ pub fn lexical_environment_templates(
     snapshot.end(templates)
 }
 
-/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 layout)`: what CreateLexicalEnvironment creates, for JIT code.
+/// `Environment* libjs_jit_create_lexical_environment(VM*, Environment* parent, Executable*, u32 layout)`: allocates a declarative environment for JIT code.
 ///
 /// JIT code calls this with its VM, a live parent environment and the executable of its frame.
 #[jit_abi]

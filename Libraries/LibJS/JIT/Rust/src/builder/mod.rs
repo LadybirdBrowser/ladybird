@@ -1772,7 +1772,12 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                 }
             }
             Instruction::CreateLexicalEnvironment { dst, parent, layout } => {
-                if !self.try_build_create_lexical_environment(dst, parent, layout)? {
+                if !self.try_build_create_environment(dst, Some(parent), layout)? {
+                    return Ok(None);
+                }
+            }
+            Instruction::CreateVariableEnvironment { dst, layout } => {
+                if !self.try_build_create_environment(dst, None, layout)? {
                     return Ok(None);
                 }
             }

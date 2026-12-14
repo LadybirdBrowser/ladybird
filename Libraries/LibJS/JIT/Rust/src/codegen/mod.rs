@@ -1670,11 +1670,18 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
                 let (output, input) = (self.output(node_id), self.input(node_id, 0));
                 self.box_cell(output, input);
             }
-            Op::SetLexicalEnvironment => {
+            Op::SetLexicalEnvironment | Op::SetLexicalAndVariableEnvironment => {
                 let output = self.output(node_id);
                 self.emit_unbox_cell(output, self.input(node_id, 0));
-                let environment = self.frame_field(self.runtime.offsets.execution_context_lexical_environment);
-                self.masm.store64(&environment, output);
+                let offsets = self.runtime.offsets;
+                self.masm
+                    .store64(&self.frame_field(offsets.execution_context_lexical_environment), output);
+                if matches!(node.op, Op::SetLexicalAndVariableEnvironment) {
+                    self.masm.store64(
+                        &self.frame_field(offsets.execution_context_variable_environment),
+                        output,
+                    );
+                }
             }
             Op::Suspend { continuation, kind } => {
                 let offsets = self.runtime.offsets;

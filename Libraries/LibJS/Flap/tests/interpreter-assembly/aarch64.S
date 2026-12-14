@@ -17819,6 +17819,8 @@ asm_handler_CreateVariableEnvironment:
     bl CSYM(asm_slow_path_create_variable_environment)
     tbnz x0, #63, .Lasm_CreateVariableEnvironment.scalar_result_done_0
     tbz x0, #32, .Lasm_CreateVariableEnvironment.scalar_result_done_0
+    ldrb w9, [x21, #1]
+    str x1, [x27, x9, lsl #3]
     add x21, x26, w0, uxtw
     ldrb w9, [x21]
     ldr x10, [x19, x9, lsl #3]

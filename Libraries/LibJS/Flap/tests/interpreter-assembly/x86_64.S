@@ -17378,6 +17378,9 @@ asm_handler_CreateVariableEnvironment:
     js .Lasm_CreateVariableEnvironment.scalar_result_done_0
     bt rax, 32
     jnc .Lasm_CreateVariableEnvironment.scalar_result_done_0
+    lea rcx, [r14 + r13]
+    movzx r10d, BYTE PTR [rcx + 1]
+    mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]

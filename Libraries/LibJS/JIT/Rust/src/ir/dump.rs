@@ -235,6 +235,7 @@ fn write_op(f: &mut fmt::Formatter<'_>, layout: &FrameLayout, op: &Op, inputs: &
         Op::LoadEnvironmentBinding { index } => inputs.after(f, format_args!("LoadEnvironmentBinding {index}")),
         Op::StoreEnvironmentBinding { index } => inputs.after(f, format_args!("StoreEnvironmentBinding {index}")),
         Op::SetLexicalEnvironment => inputs.after(f, format_args!("SetLexicalEnvironment")),
+        Op::SetLexicalAndVariableEnvironment => inputs.after(f, format_args!("SetLexicalAndVariableEnvironment")),
         Op::LeavePrivateEnvironment => inputs.after(f, format_args!("LeavePrivateEnvironment")),
         Op::KeepOwnEnvironments => inputs.after(f, format_args!("KeepOwnEnvironments")),
         Op::IsCallable => inputs.after(f, format_args!("IsCallable")),
