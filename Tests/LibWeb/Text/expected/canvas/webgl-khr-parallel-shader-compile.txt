@@ -1,0 +1,38 @@
+--- webgl
+Shader status before enabling: null
+Shader query before enabling: INVALID_ENUM
+Next error: NO_ERROR
+Program status before enabling: null
+Program query before enabling: INVALID_ENUM
+Next error: NO_ERROR
+Extension advertised: true
+Same extension object: true
+Constant: 0x91b1
+Vertex shader status: true
+Fragment shader status: true
+Program status: true
+Program linked: true
+Invalid shader status: true
+Invalid shader compiled: false
+Queries after enabling: NO_ERROR
+Deleted shader status: null
+Query of a deleted shader: INVALID_VALUE
+--- webgl2
+Shader status before enabling: null
+Shader query before enabling: INVALID_ENUM
+Next error: NO_ERROR
+Program status before enabling: null
+Program query before enabling: INVALID_ENUM
+Next error: NO_ERROR
+Extension advertised: true
+Same extension object: true
+Constant: 0x91b1
+Vertex shader status: true
+Fragment shader status: true
+Program status: true
+Program linked: true
+Invalid shader status: true
+Invalid shader compiled: false
+Queries after enabling: NO_ERROR
+Deleted shader status: null
+Query of a deleted shader: INVALID_VALUE

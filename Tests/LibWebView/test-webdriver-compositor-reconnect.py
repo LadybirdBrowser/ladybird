@@ -31,13 +31,24 @@ PAGE = "data:text/html," + urllib.parse.quote(
 </style><div id=box></div><canvas id=canvas style="display: none"></canvas><script>
 window.webglContextEvents = [];
 window.workerWebGLContext = "pending";
+window.completionStatusesOfLostContexts = [];
 function createWebGLContextThatRecordsItsEvents(name, canvas) {
+    const gl = canvas.getContext("webgl");
+    if (gl === null)
+        return false;
+    gl.getExtension("KHR_parallel_shader_compile");
+    const shader = gl.createShader(gl.VERTEX_SHADER);
+    const program = gl.createProgram();
     canvas.addEventListener("webglcontextlost", event => {
         event.preventDefault();
         webglContextEvents.push(`${name} lost`);
+        const COMPLETION_STATUS_KHR = 0x91b1;
+        completionStatusesOfLostContexts.push(
+            gl.getShaderParameter(shader, COMPLETION_STATUS_KHR),
+            gl.getProgramParameter(program, COMPLETION_STATUS_KHR));
     });
     canvas.addEventListener("webglcontextrestored", () => webglContextEvents.push(`${name} restored`));
-    return canvas.getContext("webgl") !== null;
+    return true;
 }
 const workerSource = `
     const canvas = new OffscreenCanvas(16, 16);
@@ -172,6 +183,8 @@ def run_test(webdriver_binary):
             wait_for_script_result(
                 port, session, "return webglContextEvents.toSorted();", expected_webgl_context_events
             )
+            # A page that polls for the completion of a shader or a program must not wait forever.
+            assert execute(port, session, "return completionStatusesOfLostContexts;") == [True] * 4
             webdriver_helpers.request(port, "DELETE", f"/session/{session}")
         finally:
             webdriver.terminate()

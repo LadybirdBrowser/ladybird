@@ -1,0 +1,65 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="webgl-helpers.js"></script>
+<script>
+    const COMPLETION_STATUS = 0x91b1;
+
+    function createShader(gl, type, source) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        return shader;
+    }
+
+    async function waitUntilComplete(query) {
+        let status = query();
+        while (status === false) {
+            await new Promise(resolve => setTimeout(resolve, 1));
+            status = query();
+        }
+        return status;
+    }
+
+    async function testContext(contextType) {
+        println(`--- ${contextType}`);
+        const gl = document.createElement("canvas").getContext(contextType);
+        const vertexShader = createShader(gl, gl.VERTEX_SHADER, "void main() { gl_Position = vec4(0.0); }");
+        const fragmentShader = createShader(gl, gl.FRAGMENT_SHADER, "void main() { gl_FragColor = vec4(1.0); }");
+        const program = gl.createProgram();
+        gl.attachShader(program, vertexShader);
+        gl.attachShader(program, fragmentShader);
+        gl.linkProgram(program);
+
+        println(`Shader status before enabling: ${gl.getShaderParameter(vertexShader, COMPLETION_STATUS)}`);
+        printError("Shader query before enabling", gl);
+        printError("Next error", gl);
+        println(`Program status before enabling: ${gl.getProgramParameter(program, COMPLETION_STATUS)}`);
+        printError("Program query before enabling", gl);
+        printError("Next error", gl);
+
+        const name = "KHR_parallel_shader_compile";
+        println(`Extension advertised: ${gl.getSupportedExtensions().includes(name)}`);
+        const extension = gl.getExtension(name);
+        println(`Same extension object: ${extension !== null && extension === gl.getExtension(name.toLowerCase())}`);
+        println(`Constant: 0x${extension.COMPLETION_STATUS_KHR.toString(16)}`);
+
+        println(`Vertex shader status: ${await waitUntilComplete(() => gl.getShaderParameter(vertexShader, COMPLETION_STATUS))}`);
+        println(`Fragment shader status: ${await waitUntilComplete(() => gl.getShaderParameter(fragmentShader, COMPLETION_STATUS))}`);
+        println(`Program status: ${await waitUntilComplete(() => gl.getProgramParameter(program, COMPLETION_STATUS))}`);
+        println(`Program linked: ${gl.getProgramParameter(program, gl.LINK_STATUS)}`);
+
+        const invalidShader = createShader(gl, gl.FRAGMENT_SHADER, "not a shader");
+        println(`Invalid shader status: ${await waitUntilComplete(() => gl.getShaderParameter(invalidShader, COMPLETION_STATUS))}`);
+        println(`Invalid shader compiled: ${gl.getShaderParameter(invalidShader, gl.COMPILE_STATUS)}`);
+        printError("Queries after enabling", gl);
+
+        gl.deleteShader(invalidShader);
+        println(`Deleted shader status: ${gl.getShaderParameter(invalidShader, COMPLETION_STATUS)}`);
+        printError("Query of a deleted shader", gl);
+    }
+
+    promiseTest(async () => {
+        await testContext("webgl");
+        await testContext("webgl2");
+    });
+</script>

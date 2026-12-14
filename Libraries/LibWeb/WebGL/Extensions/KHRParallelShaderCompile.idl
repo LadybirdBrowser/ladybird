@@ -1,0 +1,5 @@
+// https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/
+[Exposed=(Window,Worker), ImplementedIn=Rust, LegacyNoInterfaceObject]
+interface KHRParallelShaderCompile {
+    const GLenum COMPLETION_STATUS_KHR = 0x91B1;
+};
