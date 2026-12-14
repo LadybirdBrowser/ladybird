@@ -1159,19 +1159,13 @@ fn shaped_text_with_baseline_start(shape: &CachedShape, baseline_start_x: f32) -
     }
 }
 
-fn with_cached_shape<R>(
-    font: &FontHandle,
-    language: ShapingLanguage,
-    text: &[u16],
-    params: ShapeParams,
-    use_shape: impl FnOnce(&Arc<CachedShape>) -> R,
-) -> R {
+fn cached_shape(font: &FontHandle, language: ShapingLanguage, text: &[u16], params: ShapeParams) -> Arc<CachedShape> {
     let key = FontShapeCacheKey {
         font_id: font.id().0,
         language,
     };
     SHAPING_CACHE.with_borrow_mut(|cache| {
-        use_shape(&cache.shape_for(key, text, params, || shape_text_uncached(font, language, text, params)))
+        cache.shape_for(key, text, params, || shape_text_uncached(font, language, text, params))
     })
 }
 
@@ -1193,7 +1187,7 @@ pub fn shape_text_shared(
         joining_context,
         vertical_forms,
     };
-    with_cached_shape(font, language, text, params, |shape| SharedShape(shape.clone()))
+    SharedShape(cached_shape(font, language, text, params))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1214,7 +1208,7 @@ pub fn shaped_text_width(
         joining_context,
         vertical_forms,
     };
-    with_cached_shape(font, language, text, params, |shape| shape.width)
+    cached_shape(font, language, text, params).width
 }
 
 pub fn shape_text(
@@ -1233,9 +1227,7 @@ pub fn shape_text(
         joining_context: JoiningContext::default(),
         vertical_forms: false,
     };
-    with_cached_shape(font, language, text, params, |shape| {
-        shaped_text_with_baseline_start(shape, baseline_start_x)
-    })
+    shaped_text_with_baseline_start(&cached_shape(font, language, text, params), baseline_start_x)
 }
 
 #[cfg(test)]
