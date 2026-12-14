@@ -8,5 +8,13 @@ unknown tab: get, query, rejected: Invalid tab ID: 999999999
 getAllFrames of the held tab: resolved 1
 flood: 1 answered at once: rejected: Invalid tab ID: N
 flood: 64 resolved after the release
+remove with a tab that never was: rejected: Invalid tab ID: 999999999
+remove of two held tabs: pending
+remove once A is placed: pending
+remove once B is placed: resolved undefined
+move with a tab that never was: rejected: Invalid tab ID: 999999999
+move of two held tabs: pending
+move once A is placed: pending
+move once B is placed: resolved 0
 removed caller: answered before the tab was placed: false
 removed caller: done

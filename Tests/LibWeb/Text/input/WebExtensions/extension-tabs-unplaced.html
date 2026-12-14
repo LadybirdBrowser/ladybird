@@ -2,7 +2,8 @@
 <script src="../include.js"></script>
 <script>
     // A tab call for a tab that a page opened, which webNavigation names before the tab is in a window, waits for the
-    // tab to be placed, or fails once the tab is gone. A call from a frame that goes away while it waits ends cleanly.
+    // tab to be placed, or fails once the tab is gone. A call from a frame that goes away while it waits ends cleanly. A
+    // call that names several such tabs waits for all of them, and fails at once if it also names a tab that never was.
     promiseTest(async () => {
         const frames = [];
         const addFrame = async () => {
@@ -63,6 +64,26 @@
             const { resolved } = await ask(opener, { step: "flood-finish" });
             println(`flood: ${resolved} resolved after the release`);
             await ask(opener, { step: "close" });
+        }
+
+        for (const fn of ["remove", "move"]) {
+            await internals.holdTabPlacementForTesting();
+            const first = (await ask(opener, { step: "open" })).tabId;
+            const second = (await ask(opener, { step: "open" })).tabId;
+            const name = text => text.replace(String(first), "A").replace(String(second), "B");
+            const unknown = await ask(opener, { step: "call-many", fn, tabIds: [first, 999999999] });
+            println(`${fn} with a tab that never was: ${unknown.settled}`);
+            const { settled } = await ask(opener, { step: "call-many", fn, tabIds: [first, second] });
+            println(`${fn} of two held tabs: ${settled}`);
+            await internals.releaseTabPlacementForTesting(String(first));
+            println(`${fn} once A is placed: ${name((await ask(opener, { step: "pending" })).settled)}`);
+            await internals.releaseTabPlacementForTesting(String(second));
+            println(`${fn} once B is placed: ${name((await ask(opener, { step: "result" })).result)}`);
+            await internals.releaseTabPlacementForTesting();
+            if (fn === "move") {
+                await ask(opener, { step: "close", tabId: first });
+                await ask(opener, { step: "close", tabId: second });
+            }
         }
 
         // The frame that calls goes away while its call waits.

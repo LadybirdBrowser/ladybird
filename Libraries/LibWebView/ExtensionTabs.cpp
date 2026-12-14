@@ -782,6 +782,22 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
     }
     if (action == "tab-placement-release"sv) {
         auto& ui = test_uis().ensure(view.view_id());
+        if (!json.is_empty()) {
+            auto tab_id = json.to_number<u64>();
+            if (!tab_id.has_value()) {
+                answer("The tab ID is not a number"_string);
+                return;
+            }
+            // NB: The tab is placed once it leaves the list, as placing it can run the calls that wait for it.
+            auto index = ui.held_tabs.find_first_index_if([&](auto const& tab) { return tab && tab->view_id() == *tab_id; });
+            if (!index.has_value()) {
+                answer("The tab is not held"_string);
+                return;
+            }
+            place_opened_tab(ui.held_tabs.take(*index));
+            answer({});
+            return;
+        }
         ui.holds_tab_placement = false;
         for (auto const& tab : exchange(ui.held_tabs, {}))
             place_opened_tab(tab);
@@ -948,9 +964,9 @@ static bool is_ready(ViewImplementation const& view, bool needs_activation)
     return !needs_activation || placement->active || !view.on_activate_tab;
 }
 
-// The tab calls that wait for a tab that is not in a window yet to be placed or gone.
+// The tab calls that wait for tabs that are not in a window yet to be placed or gone.
 struct PlacementWaiter {
-    WeakPtr<ViewImplementation> view;
+    Vector<WeakPtr<ViewImplementation>> views;
     RefPtr<WebContentPage> page;
     Function<void()> callback;
 };
@@ -981,8 +997,8 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 
     auto& waiters = placement_waiters();
     for (size_t i = 0; i < waiters.size();) {
-        auto const& view = waiters[i].view;
-        if (view && view->view_id() != closing_view_id && !placement_of(*view).has_value()) {
+        auto is_waiting_for = [&](auto const& view) { return view && view->view_id() != closing_view_id && !placement_of(*view).has_value(); };
+        if (any_of(waiters[i].views, is_waiting_for)) {
             ++i;
             continue;
         }
@@ -992,13 +1008,20 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
     }
 }
 
-// Calls the callback once the tab with the ID is placed or gone, if it is a tab that is not placed yet, and the page may
-// have one more call wait. Returns whether it waits.
-static bool when_placed(WebContentPage& page, u64 tab_id, Function<void()> callback)
+// Calls the callback once each tab with one of the IDs is placed or gone, if each is a tab that is not placed yet, and
+// the page may have one more call wait. Returns whether it waits.
+static bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void()> callback)
 {
-    auto view = ViewImplementation::find_view_by_id(tab_id);
-    if (!view.has_value() || !is_tab(*view) || placement_of(*view).has_value())
+    if (tab_ids.is_empty())
         return false;
+    Vector<WeakPtr<ViewImplementation>> views;
+    views.ensure_capacity(tab_ids.size());
+    for (auto tab_id : tab_ids) {
+        auto view = ViewImplementation::find_view_by_id(tab_id);
+        if (!view.has_value() || !is_tab(*view) || placement_of(*view).has_value())
+            return false;
+        views.unchecked_append(view->make_weak_ptr());
+    }
     auto& waiters = placement_waiters();
     if (waiters.size() >= max_placement_waiters)
         return false;
@@ -1009,7 +1032,7 @@ static bool when_placed(WebContentPage& page, u64 tab_id, Function<void()> callb
     }
     if (waiters_of_page >= max_placement_waiters_per_page)
         return false;
-    waiters.append({ view->make_weak_ptr(), page, move(callback) });
+    waiters.append({ move(views), page, move(callback) });
     return true;
 }
 
@@ -1488,8 +1511,17 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a
     //     call that names such a tab runs again once it is placed or gone. That is soon, as a tab that the UI does not
-    //     report gets a window of its own.
-    if (wait_for_placement == WaitForPlacement::Yes && action.kind == ExtensionTabsAction::Kind::Error && action.tab_id != 0) {
+    //     report gets a window of its own. A call that also names an ID of no such tab fails at once.
+    if (wait_for_placement == WaitForPlacement::Yes && action.kind == ExtensionTabsAction::Kind::Error) {
+        // NB: The error names the first unknown ID, which may be that of a tab that is not placed yet, so the call fails
+        //     for an ID of no tab with an error that names it.
+        for (auto tab_id : action.tab_ids) {
+            auto view = ViewImplementation::find_view_by_id(tab_id);
+            if (!view.has_value() || !is_tab(*view)) {
+                reject(MUST(String::formatted("Invalid tab ID: {}", tab_id)));
+                return;
+            }
+        }
         auto retry = [call, sender = sender.make_weak_ptr(), sender_url, function_name = MUST(String::from_utf8(function_name)), arguments_json = MUST(String::from_utf8(arguments_json)), error = action.string] {
             if (!call.page->is_open())
                 return;
@@ -1499,7 +1531,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
             }
             handle_request(call.page, call.extension, *sender, sender_url, call.document_id, call.request_id, function_name, arguments_json, WaitForPlacement::No);
         };
-        if (when_placed(page, action.tab_id, move(retry)))
+        if (when_placed(page, action.tab_ids, move(retry)))
             return;
     }
     // NB: The tab of an action is one of the tabs that the request was given.
