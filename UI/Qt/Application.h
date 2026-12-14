@@ -83,7 +83,7 @@ public:
     using BookmarkPromise = Core::Promise<BookmarkDialogResult>;
     using ClipboardType = WebView::Application::ClipboardType;
 
-    static ErrorOr<NonnullOwnPtr<Application>> create(Main::Arguments const&);
+    static ErrorOr<NonnullOwnPtr<Application>> create(Main::Arguments const&, Optional<ByteString> ladybird_binary_path = {});
     static Application& the() { return *s_the; }
 #ifdef LADYBIRD_HUB_IN_OWN_PROCESS
     static ErrorOr<ByteString> hub_executable_path();
