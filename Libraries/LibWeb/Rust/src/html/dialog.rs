@@ -17,6 +17,8 @@ use core::cell::UnsafeCell;
 
 use libgc_api::Trace;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::as_element;
@@ -24,6 +26,7 @@ use crate::dom::element_core::DIALOG_IS_MODAL;
 use crate::dom::element_objects::PayloadClass;
 use crate::dom::element_objects::RustPayload;
 use crate::dom::element_objects::payload_class;
+use crate::dom::fullscreen::fullscreen_flag;
 use crate::dom::hooks;
 use crate::dom::hooks::DialogStep;
 use crate::dom::hooks::IsSubtreeRoot;
@@ -229,7 +232,7 @@ pub(crate) fn document_is_blocked_by_a_modal_dialog(document: NodeRef) -> bool {
 
 /// Sets the is modal flag of `dialog` to `is_modal`, and tells the style engine where it changes. Returns whether it
 /// changed.
-fn set_is_modal(main_thread: &mut MainThread<'_>, dialog: NodeRef, is_modal: bool) -> bool {
+fn set_is_modal(dialog: NodeRef, is_modal: bool) -> bool {
     let core = dialog.element_core().expect("a dialog element is an element");
     let state = core.class_state();
     if (state & DIALOG_IS_MODAL != 0) == is_modal {
@@ -240,7 +243,8 @@ fn set_is_modal(main_thread: &mut MainThread<'_>, dialog: NodeRef, is_modal: boo
     } else {
         state & !DIALOG_IS_MODAL
     });
-    hooks::dialog_step(main_thread, dialog, DialogStep::ModalStateChanged, is_modal);
+    // NB: A fullscreen element is modal whether or not it is a dialog shown as modal.
+    record_element_state_changed(dialog, FfiStateFact::Modal, is_modal || fullscreen_flag(dialog));
     true
 }
 
@@ -441,7 +445,7 @@ fn show_a_modal_dialog(
     assert!(dialog_core(&subject).has_close_watcher.get());
 
     // 13. Set is modal of subject to true.
-    let modal_state_changed = set_is_modal(main_thread, subject, true);
+    let modal_state_changed = set_is_modal(subject, true);
 
     // 14. Set subject's node document to be blocked by the modal dialog subject.
     // NB: The document is blocked by the topmost modal dialog in its top layer, so the inertness that blocking gives
@@ -456,7 +460,7 @@ fn show_a_modal_dialog(
         top_layer::add_an_element_to_the_top_layer(main_thread, subject);
     }
     if modal_state_changed {
-        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged, true);
+        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged);
     }
 
     // 16. Set subject's previously focused element to the focused element.
@@ -605,8 +609,8 @@ pub(crate) fn close_the_dialog(
 
     // 8. Set is modal of subject to false.
     // NB: The document is no longer blocked by subject, which only a pending removal keeps in the top layer.
-    if set_is_modal(main_thread, subject, false) {
-        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged, false);
+    if set_is_modal(subject, false) {
+        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged);
     }
 
     // 9. If result is not null, then set subject's returnValue attribute to result.
@@ -649,7 +653,7 @@ pub(crate) fn close_the_dialog(
 
     // 13. Queue an element task on the user interaction task source given the subject element to fire an event named
     //     close at subject.
-    hooks::dialog_step(main_thread, subject, DialogStep::QueueCloseEventTask, false);
+    hooks::dialog_step(main_thread, subject, DialogStep::QueueCloseEventTask);
 }
 
 /// A state of the closedby attribute, as a computed closed-by state.
@@ -944,8 +948,8 @@ pub(crate) fn removing_steps(
     }
 
     // 3. Set is modal of removedNode to false.
-    if set_is_modal(main_thread, removed_node, false) {
-        hooks::dialog_step(main_thread, removed_node, DialogStep::BlockingChanged, false);
+    if set_is_modal(removed_node, false) {
+        hooks::dialog_step(main_thread, removed_node, DialogStep::BlockingChanged);
     }
 }
 
@@ -973,7 +977,7 @@ pub(crate) fn attribute_change_steps(
 
     let has_old_value = old_value.is_some();
     let has_value = has_open_attribute(main_thread, element);
-    hooks::dialog_step(main_thread, element, DialogStep::OpenStateChanged, has_value);
+    record_element_state_changed(element, FfiStateFact::Open, has_value);
 
     // 3. If value is null and oldValue is not null, then run the dialog cleanup steps given element.
     if !has_value && has_old_value {

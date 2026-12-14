@@ -18,6 +18,8 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::cssom_view::document_element;
 use crate::dom::dispatch::{self, FocusEventAt, FocusEventType};
 use crate::dom::element::as_element;
@@ -1514,6 +1516,13 @@ struct FocusTransition<'list, 'nodes> {
     old_focus_within_chain: &'list mut RootedNodes<'nodes>,
 }
 
+/// Has the style engine hear that each of `elements` matches :focus-within where `matches` is true, and not otherwise.
+fn record_focus_within_state(elements: &[NodeRef], matches: bool) {
+    for &element in elements {
+        record_element_state_changed(element, FfiStateFact::FocusWithin, matches);
+    }
+}
+
 impl FocusTransition<'_, '_> {
     fn publish_focus_state_of_transition_source(&self, main_thread: &mut MainThread<'_>, focused: bool) {
         let Some(source) = self.source.filter(|source| source.is_element()) else {
@@ -1521,7 +1530,7 @@ impl FocusTransition<'_, '_> {
         };
         let value = u8::from(focused) | (u8::from(self.source_indicated_focus) << 1);
         hooks::focus_action(main_thread, source, FocusAction::PublishFocusState, None, value);
-        hooks::record_focus_within_state(main_thread, self.old_focus_within_chain.as_slice(), focused);
+        record_focus_within_state(self.old_focus_within_chain.as_slice(), focused);
     }
 
     fn restore_focus_state_for_focusability_check(&mut self, main_thread: &mut MainThread<'_>) {
@@ -1547,20 +1556,20 @@ impl FocusTransition<'_, '_> {
         let old_focus_within_chain = &*self.old_focus_within_chain;
         with_rooted_nodes(main_thread, |main_thread, new_focus_within_chain| {
             build_focus_within_chain(destination, new_focus_within_chain);
-            with_rooted_nodes(main_thread, |main_thread, changed| {
+            with_rooted_nodes(main_thread, |_, changed| {
                 for &element in old_focus_within_chain.as_slice() {
                     if !new_focus_within_chain.as_slice().contains(&element) {
                         changed.push(element);
                     }
                 }
-                hooks::record_focus_within_state(main_thread, changed.as_slice(), false);
+                record_focus_within_state(changed.as_slice(), false);
                 changed.truncate(0);
                 for &element in new_focus_within_chain.as_slice() {
                     if !old_focus_within_chain.as_slice().contains(&element) {
                         changed.push(element);
                     }
                 }
-                hooks::record_focus_within_state(main_thread, changed.as_slice(), true);
+                record_focus_within_state(changed.as_slice(), true);
             });
         });
 

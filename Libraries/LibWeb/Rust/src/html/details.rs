@@ -14,6 +14,8 @@ use core::cell::Cell;
 
 use libgc_api::Trace;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::element::as_element;
 use crate::dom::element_objects::PayloadClass;
@@ -253,7 +255,7 @@ pub(crate) fn attribute_change_steps(
     else if local_name == b"open" {
         let has_old_value = old_value.is_some();
         let has_value = has_open_attribute(main_thread, element);
-        hooks::details_step(main_thread, element, DetailsStep::OpenStateChanged, has_value);
+        record_element_state_changed(element, FfiStateFact::Open, has_value);
 
         // 1. If one of oldValue or value is null and the other is not null, run the following steps, which are known
         //    as the details notification task steps, for this details element:

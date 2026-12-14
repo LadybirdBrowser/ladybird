@@ -722,8 +722,6 @@ pub struct ElementStepHooks {
     pub create_slider_shadow_tree: unsafe extern "C" fn(host: RawNodeRef) -> RawNodeRef,
     /// See [`set_slider_fill_width`].
     pub set_slider_fill_width: unsafe extern "C" fn(fill: RawNodeRef, has_width: bool, percentage: f64),
-    /// See [`meter_value_state_changed`].
-    pub meter_value_state_changed: unsafe extern "C" fn(meter: RawNodeRef),
     /// See [`invalidate_style_after_validity_change`].
     pub invalidate_style_after_validity_change: unsafe extern "C" fn(element: RawNodeRef),
     /// See [`is_fully_active`].
@@ -822,14 +820,12 @@ pub struct ElementStepHooks {
     pub focus_step: unsafe extern "C" fn(node: RawNodeRef, step: FocusStep, result: &mut RawNullableNodeRef) -> bool,
     /// See [`focus_action`].
     pub focus_action: unsafe extern "C" fn(node: RawNodeRef, action: FocusAction, other: RawNullableNodeRef, value: u8),
-    /// See [`record_focus_within_state`].
-    pub record_focus_within_state: unsafe extern "C" fn(elements: *const RawNodeRef, count: usize, matches: bool),
     /// See [`fullscreen_step`].
     pub fullscreen_step: unsafe extern "C" fn(node: RawNodeRef, step: FullscreenStep, flag: bool) -> bool,
     /// See [`fullscreen_node`].
     pub fullscreen_node: unsafe extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
     /// See [`dialog_step`].
-    pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep, flag: bool),
+    pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep),
     /// See [`top_layer_step`].
     pub top_layer_step: unsafe extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     /// See [`details_step`].
@@ -846,11 +842,10 @@ pub struct ElementStepHooks {
     ) -> u64,
     /// See [`remove_task`].
     pub remove_task: unsafe extern "C" fn(task_id: u64),
-    /// See [`option_step`].
-    pub option_step: unsafe extern "C" fn(option: RawNodeRef, step: OptionStep),
+    /// See [`option_selectedness_changed`].
+    pub option_selectedness_changed: unsafe extern "C" fn(option: RawNodeRef),
     /// See [`select_step`].
-    pub select_step:
-        unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef, flag: bool) -> bool,
+    pub select_step: unsafe extern "C" fn(select: RawNodeRef, step: SelectStep, other: RawNullableNodeRef) -> bool,
     /// See [`request_select_dropdown`].
     pub request_select_dropdown:
         unsafe extern "C" fn(select: RawNodeRef, items: ak::Span<'_, SelectPickerItem>) -> bool,
@@ -1813,10 +1808,6 @@ pub(crate) fn fire_command_event(
 pub enum PopoverStep {
     /// Sets the implicit anchor element of the element to the node, or to null.
     SetImplicitAnchorElement,
-    /// Tells the style engine that the popover visibility state of the element is now showing.
-    VisibilityStateChangedToShowing,
-    /// Tells the style engine that the popover visibility state of the element is now hidden.
-    VisibilityStateChangedToHidden,
 }
 
 /// Runs `step` for `element`, with `node`, and answers what the step answers, or none.
@@ -2126,24 +2117,12 @@ pub(crate) fn focus_action(
     unsafe { (hooks(main_thread).element_steps.focus_action)(node, action, other.into(), value) };
 }
 
-/// Has the style engine hear that each of `elements` matches :focus-within where `matches` is true, and not otherwise.
-///
-/// Allocates. Runs no script, and leaves the tree as it is.
-#[inline]
-pub(crate) fn record_focus_within_state(main_thread: &mut MainThread<'_>, elements: &[NodeRef], matches: bool) {
-    if elements.is_empty() {
-        return;
-    }
-    // SAFETY: The callback is called on the main thread with live elements, which it only reads.
-    unsafe { (hooks(main_thread).element_steps.record_focus_within_state)(elements.as_ptr(), elements.len(), matches) };
-}
-
 /// A step that C++ takes for the fullscreen algorithms in Rust, see [`fullscreen_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FullscreenStep {
-    /// Has the style engine respond to the fullscreen flag of the element, which changed to the flag, and, where it
-    /// was set and the element is the Picture-in-Picture element, exits Picture-in-Picture.
+    /// Responds to the fullscreen flag of the element, which changed to the flag: where it was set and the element is
+    /// the Picture-in-Picture element, exits Picture-in-Picture.
     /// https://w3c.github.io/picture-in-picture/#fullscreen
     FullscreenFlagChanged,
     /// Unsets the iframe fullscreen flag of the element, if it is an iframe element.
@@ -2216,9 +2195,6 @@ pub enum DetailsStep {
     /// Has the slot of the internal shadow tree that takes the other children show them where the flag is true, the
     /// element being open, and hide them otherwise.
     UpdateShadowTreeStyle,
-    /// Has the style engine restyle the element, whose open state changed to the flag, and the elements whose style
-    /// depends on it.
-    OpenStateChanged,
 }
 
 /// Runs `step` for `details`, a details element, with `flag`, and answers what the step answers, or none.
@@ -2593,48 +2569,30 @@ pub(crate) fn source_step(
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogStep {
-    /// Has the style engine restyle the element, whose is modal flag changed to the flag, and the elements whose style
-    /// depends on it.
-    ModalStateChanged,
-    /// Has the style engine restyle the element, whose open attribute was set where the flag is true, and removed
-    /// otherwise, and the elements whose style depends on it.
-    OpenStateChanged,
     /// Updates the inertness that a modal dialog blocking the element's node document gives, as the element's is modal
-    /// flag changed to the flag, once the top layer of the document is up to date with it.
+    /// flag changed, once the top layer of the document is up to date with it.
     BlockingChanged,
     /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
     QueueCloseEventTask,
 }
 
-/// Runs `step` for `dialog`, a dialog element, with `flag`.
+/// Runs `step` for `dialog`, a dialog element.
 ///
 /// Can allocate. Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep, flag: bool) {
+pub(crate) fn dialog_step(main_thread: &mut MainThread<'_>, dialog: NodeRef, step: DialogStep) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.dialog_step)(dialog, step, flag) }
+    unsafe { (hooks(main_thread).element_steps.dialog_step)(dialog, step) }
 }
 
-/// A step that C++ takes for an option element, whose selectedness the style engine and the accessibility tree report,
-/// and whose label the rendering of its select element shows, see [`option_step`].
-#[repr(u8)]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OptionStep {
-    /// Tells the style engine, the selectedOptions collections, and the accessibility tree that the selectedness of
-    /// the option is now false.
-    SelectednessChangedToFalse,
-    /// Tells the style engine, the selectedOptions collections, and the accessibility tree that the selectedness of
-    /// the option is now true.
-    SelectednessChangedToTrue,
-}
-
-/// Runs `step` for `option`, an option element.
+/// Tells the selectedOptions collections and the accessibility tree that the selectedness of `option`, an option
+/// element, changed.
 ///
 /// Runs no script, and leaves the tree as it is.
 #[inline]
-pub(crate) fn option_step(main_thread: &mut MainThread<'_>, option: NodeRef, step: OptionStep) {
+pub(crate) fn option_selectedness_changed(main_thread: &mut MainThread<'_>, option: NodeRef) {
     // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.option_step)(option, step) }
+    unsafe { (hooks(main_thread).element_steps.option_selectedness_changed)(option) }
 }
 
 /// A step that C++ takes for a select element, whose rendering Rust keeps, see [`select_step`].
@@ -2654,8 +2612,6 @@ pub enum SelectStep {
     /// Has the other node, the list box of the element, hand each mousedown event at it to
     /// rust_html_select_list_box_mousedown().
     ListenForListBoxMousedown,
-    /// Tells the style engine whether the drop-down box of the element is open now, which the flag says.
-    OpenStateChanged,
     /// Scrolls the other node, an option of the element, into view, to the nearest edges, instantly.
     ScrollOptionIntoView,
     /// Forgets the keys typed into the type-ahead search of the element.
@@ -2680,8 +2636,8 @@ pub enum SelectStep {
     MeetsFocusableAreaRenderingRequirements,
 }
 
-/// Runs `step` for `select`, a select element, or an input element for the steps that say so, with `other` and `flag`
-/// as `step` says.
+/// Runs `step` for `select`, a select element, or an input element for the steps that say so, with `other` as `step`
+/// says.
 ///
 /// Can run script, allocate and change the tree, where `step` fires events.
 #[inline]
@@ -2690,10 +2646,9 @@ pub(crate) fn select_step(
     select: NodeRef,
     step: SelectStep,
     other: Option<NodeRef>,
-    flag: bool,
 ) -> bool {
     // SAFETY: The callback is called on the main thread with live nodes.
-    unsafe { (hooks(main_thread).element_steps.select_step)(select, step, other.into(), flag) }
+    unsafe { (hooks(main_thread).element_steps.select_step)(select, step, other.into()) }
 }
 
 /// What an item of the drop-down box of a select element is, see [`SelectPickerItem`].
@@ -3491,14 +3446,6 @@ pub(crate) fn set_slider_fill_width(main_thread: &mut MainThread<'_>, fill: Node
     unsafe {
         (hooks(main_thread).element_steps.set_slider_fill_width)(fill, percentage.is_some(), percentage.unwrap_or(0.0));
     }
-}
-
-/// Has the style of `meter`, a meter element, follow the region of its gauge its actual value is in.
-///
-/// Runs no script, and leaves the tree as it is.
-pub(crate) fn meter_value_state_changed(main_thread: &mut MainThread<'_>, meter: NodeRef) {
-    // SAFETY: The callback is called on the main thread with a live element.
-    unsafe { (hooks(main_thread).element_steps.meter_value_state_changed)(meter) }
 }
 
 /// The serialization of the result of parsing `url` with the fallback base URL of `document` and its character

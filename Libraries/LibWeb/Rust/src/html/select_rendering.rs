@@ -17,6 +17,8 @@ use crate::dom::dispatch::{CHANGE, EVENT_INIT_BUBBLES, EVENT_INIT_COMPOSED, INPU
 use ak::Utf16StringUnits;
 use std::collections::HashMap;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::element_factory;
 use crate::dom::element_factory::CreatedElementName;
 use crate::dom::element_steps::ChildrenChangeKind;
@@ -355,13 +357,7 @@ pub(crate) fn size_or_multiple_attribute_changed(
         for index in 0..options.len() {
             let option = options.get(index);
             if option.shadow_root().is_some() {
-                hooks::select_step(
-                    main_thread,
-                    select,
-                    SelectStep::RemoveShadowRootOfOption,
-                    Some(option),
-                    false,
-                );
+                hooks::select_step(main_thread, select, SelectStep::RemoveShadowRootOfOption, Some(option));
             }
             option::option_core(&option).label_sizer_text.set(None);
         }
@@ -393,13 +389,7 @@ pub(crate) fn option_select_changed(main_thread: &mut MainThread<'_>, option: No
         && !new_select.is_some_and(|select| select::renders_as_list_box(main_thread, select))
     {
         let select = new_select.unwrap_or(option);
-        hooks::select_step(
-            main_thread,
-            select,
-            SelectStep::RemoveShadowRootOfOption,
-            Some(option),
-            false,
-        );
+        hooks::select_step(main_thread, select, SelectStep::RemoveShadowRootOfOption, Some(option));
     }
     update_option_label_sizer_text(main_thread, option);
 }
@@ -482,7 +472,6 @@ fn create_list_box_shadow_tree(main_thread: &mut MainThread<'_>, select: NodeRef
         select,
         SelectStep::ListenForListBoxMousedown,
         Some(list_box),
-        false,
     );
 
     update_list_box(main_thread, select);
@@ -497,7 +486,7 @@ pub(crate) fn options_did_change(main_thread: &mut MainThread<'_>, select: NodeR
         && !select::has_flag(select, SELECT_PICKER_UPDATE_QUEUED)
     {
         select::set_flag(select, SELECT_PICKER_UPDATE_QUEUED, true);
-        hooks::select_step(main_thread, select, SelectStep::QueuePickerUpdate, None, false);
+        hooks::select_step(main_thread, select, SelectStep::QueuePickerUpdate, None);
     }
 
     // NB: The rows are built again once for any number of changes made to the options before the next task, so that
@@ -508,7 +497,7 @@ pub(crate) fn options_did_change(main_thread: &mut MainThread<'_>, select: NodeR
         return;
     }
     select::set_flag(select, SELECT_LIST_BOX_UPDATE_QUEUED, true);
-    hooks::select_step(main_thread, select, SelectStep::QueueListBoxUpdate, None, false);
+    hooks::select_step(main_thread, select, SelectStep::QueueListBoxUpdate, None);
 }
 
 fn index_of(index: u32) -> Option<usize> {
@@ -625,9 +614,9 @@ fn set_is_open(main_thread: &mut MainThread<'_>, select: NodeRef, open: bool) {
     if open == select::has_flag(select, SELECT_IS_OPEN) {
         return;
     }
-    hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None, false);
+    hooks::select_step(main_thread, select, SelectStep::ForgetTypeAhead, None);
     select::set_flag(select, SELECT_IS_OPEN, open);
-    hooks::select_step(main_thread, select, SelectStep::OpenStateChanged, None, open);
+    record_element_state_changed(select, FfiStateFact::Open, open);
 }
 
 /// https://html.spec.whatwg.org/multipage/input.html#show-the-picker,-if-applicable
@@ -635,7 +624,7 @@ fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, select: NodeR
     // To show the picker, if applicable for a select element element:
 
     // 1. If element's relevant global object does not have transient activation, then return.
-    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation, None, false) {
+    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation, None) {
         return;
     }
 
@@ -645,7 +634,7 @@ fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, select: NodeR
     }
 
     // 3. Consume user activation given element's relevant global object.
-    hooks::select_step(main_thread, select, SelectStep::ConsumeUserActivation, None, false);
+    hooks::select_step(main_thread, select, SelectStep::ConsumeUserActivation, None);
 
     // 4. If element does not support a picker, then return.
     // NB: Select elements always support a picker.
@@ -744,7 +733,7 @@ fn close_the_picker(main_thread: &mut MainThread<'_>, select: NodeRef) {
     }
     set_is_open(main_thread, select, false);
     select_core(&select).picker_options.clear();
-    hooks::select_step(main_thread, select, SelectStep::ClosePicker, None, false);
+    hooks::select_step(main_thread, select, SelectStep::ClosePicker, None);
 }
 
 /// The removing steps of select elements.
@@ -781,13 +770,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 
     // 2. If this's relevant settings object's origin is not same origin with this's relevant settings object's
     //    top-level origin, and this is a select element, then throw a "SecurityError" DOMException.
-    if !hooks::select_step(
-        main_thread,
-        select,
-        SelectStep::IsSameOriginWithTopLevelOrigin,
-        None,
-        false,
-    ) {
+    if !hooks::select_step(main_thread, select, SelectStep::IsSameOriginWithTopLevelOrigin, None) {
         return Err(ShowPickerException {
             name: "SecurityError",
             message: "Cross origin pickers are not allowed",
@@ -796,7 +779,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
 
     // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError"
     //    DOMException.
-    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation, None, false) {
+    if !hooks::select_step(main_thread, select, SelectStep::HasTransientActivation, None) {
         return Err(ShowPickerException {
             name: "NotAllowedError",
             message: "Too long since user activation to show picker",
@@ -810,7 +793,6 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, select: NodeRef) -> 
         select,
         SelectStep::MeetsFocusableAreaRenderingRequirements,
         None,
-        false,
     ) {
         return Err(ShowPickerException {
             name: "NotSupportedError",
@@ -916,13 +898,7 @@ fn choose_list_box_row(main_thread: &mut MainThread<'_>, select: NodeRef, index:
         select::update_selectedness(main_thread, select);
         core.list_box_focus_index.set(list_box_index(Some(index)));
         let chosen = core.list_box_options.get(index);
-        hooks::select_step(
-            main_thread,
-            select,
-            SelectStep::ScrollOptionIntoView,
-            Some(chosen),
-            false,
-        );
+        hooks::select_step(main_thread, select, SelectStep::ScrollOptionIntoView, Some(chosen));
 
         let changed = options
             .as_slice()
@@ -1287,7 +1263,7 @@ pub unsafe extern "C" fn rust_html_select_update_picker(select: &NodeCell) {
         return;
     }
     // A select moved to a document that isn't shown has no picker to update.
-    if !hooks::select_step(&mut main_thread, select, SelectStep::IsInShownDocument, None, false) {
+    if !hooks::select_step(&mut main_thread, select, SelectStep::IsInShownDocument, None) {
         close_the_picker(&mut main_thread, select);
         return;
     }

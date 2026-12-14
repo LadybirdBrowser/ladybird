@@ -25,11 +25,7 @@ namespace Web::CSS::Invalidation {
 // that "something changed" cannot tell a transition from a repetition. What the change invalidates
 // is StyleEngine's to decide, so publishing the fact is the whole of the work.
 void invalidate_style_after_active_state_change(DOM::Element&, bool is_active);
-void invalidate_style_after_modal_state_change(DOM::Element&, bool is_modal);
-void invalidate_style_after_open_state_change(DOM::Element&, bool is_open);
-void invalidate_style_after_option_selected_state_change(DOM::Element&, bool is_selected);
 void invalidate_style_after_input_open_state_change(DOM::Element&, bool is_open);
-void invalidate_style_after_select_open_state_change(DOM::Element&, bool is_open);
 void invalidate_style_after_indeterminate_state_change(DOM::Element&, bool is_indeterminate);
 void invalidate_style_after_default_state_change(DOM::Element&, bool was_default);
 
@@ -45,6 +41,5 @@ void invalidate_style_after_media_ready_state_change(HTML::HTMLMediaElement&, bo
 // A meter's five value pseudo-classes are worked out from its attributes rather than written, and
 // they are worked out after the element has already published the facts it arrived with, so the
 // element publishes them again whenever it recomputes them.
-void invalidate_style_after_meter_value_state_change(DOM::Element&);
 
 }
