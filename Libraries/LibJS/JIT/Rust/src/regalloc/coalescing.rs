@@ -90,10 +90,17 @@ impl Interference<'_> {
                         .any(|(_, frame_value)| frame_value == value)
                 })
         };
-        self.liveness.is_live_out(at_block, value)
-            || self.deaths.get(value.index()).iter().any(|(block, death)| {
-                *block == at.block && (*death > position || (*death == position && read_after_definition()))
-            })
+        // The value was live on entry or was defined earlier in this block. Unless
+        // it was dead at its definition, it stays live out of the block if it has no
+        // last use here. The table has at most one last use per block, in block order.
+        let deaths = self.deaths.get(value.index());
+        match deaths.binary_search_by_key(&at.block, |&(block, _)| block) {
+            Ok(index) => {
+                let death = deaths[index].1;
+                death > position || (death == position && read_after_definition())
+            }
+            Err(_) => !self.liveness.is_dead_output(value),
+        }
     }
 
     fn overlap(&self, a: NodeId, b: NodeId) -> bool {
