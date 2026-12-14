@@ -4,7 +4,7 @@ mono 1.1em: 14.3px
 mono medium: 13px
 mono large: 16px
 mono larger: 15.6px
-mono smaller: 10.833333px
+mono smaller: 10.8333px
 mono 16px: 16px
 mono 1rem: 16px
 mono calc(1em + 2px): 18px
@@ -19,7 +19,7 @@ div 150% > mono: 19.5px
 div 1.5em > mono: 19.5px
 div large > mono: 16px
 div calc(1em+2px) > mono: 18px
-div 150% > div 110% > mono: 21.450001px
+div 150% > div 110% > mono: 21.45px
 mono,serif: 16px
 Courier New,mono: 16px
 NoSuch,mono: 16px

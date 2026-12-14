@@ -1,5 +1,5 @@
 rem margin: -16.5px
 em width: 16.5px
-110%: 19.360001px
+110%: 19.36px
 larger: 23.232px
 canvas 10em letter-spacing, per glyph: 176

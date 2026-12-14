@@ -2,8 +2,8 @@ Harness status: OK
 
 Found 454 tests
 
-444 Pass
-10 Fail
+445 Pass
+9 Fail
 Pass	Setup
 Pass	alignment-baseline (type: discrete) has testInterpolation function
 Pass	alignment-baseline uses discrete animation when animating between "baseline" and "middle" with linear easing
@@ -281,7 +281,7 @@ Pass	fill-rule uses discrete animation when animating between "evenodd" and "non
 Pass	filter (type: filterList) has testInterpolation function
 Pass	filter: blur function
 Pass	filter: hue-rotate function with same unit(deg)
-Fail	filter: hue-rotate function with different unit(deg -> rad)
+Pass	filter: hue-rotate function with different unit(deg -> rad)
 Pass	filter: drop-shadow function
 Pass	filter: percentage or numeric-specifiable functions (number value)
 Pass	filter: percentage or numeric-specifiable functions (percentage value)

@@ -45,6 +45,7 @@ unsafe extern "C" {
 
 /// The numeric value of SerializationMode::Normal of C++.
 pub(super) const SERIALIZATION_MODE_NORMAL: u8 = 0;
+pub(super) const SERIALIZATION_MODE_NORMAL_FOR_REPARSE: u8 = 3;
 /// The numeric value of SerializationMode::ResolvedValue of C++.
 const SERIALIZATION_MODE_RESOLVED_VALUE: u8 = 1;
 

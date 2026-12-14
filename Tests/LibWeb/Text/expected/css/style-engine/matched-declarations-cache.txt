@@ -104,9 +104,9 @@ font size winner second: font-size=40px line-height=60px
 font size winner same pass first: font-size=20px line-height=30px
 font size winner same pass second: font-size=40px line-height=60px
 font of the parent first: width=5.375px
-font of the parent second: width=21.484375px
+font of the parent second: width=21.4844px
 font of the parent same pass first: width=5.375px
-font of the parent same pass second: width=21.484375px
+font of the parent same pass second: width=21.4844px
 animated parent first: background-color=rgb(0, 0, 0) width=32px
 animated parent second: background-color=rgb(0, 0, 0) width=32px
 animated parent same pass first: background-color=rgb(0, 0, 0) width=32px

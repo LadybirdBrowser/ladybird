@@ -9,7 +9,7 @@
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{Trace, Vm};
 use libweb_rust::parse_svg_points;
-use libweb_rust::typed_om::serialize_a_number;
+use libweb_rust::typed_om::serialize_a_number_with_six_fraction_digits;
 
 use crate::bindings::interface::{Inherits, Ref, Wrappable, allocate};
 use crate::dom::element::CppElement;
@@ -60,9 +60,9 @@ impl SVGListInterface for SVGPointList {
                 serialization.push(' ');
             }
             let [x, y, ..] = point.parent().coordinates();
-            serialize_a_number(&mut serialization, x);
+            serialize_a_number_with_six_fraction_digits(&mut serialization, x);
             serialization.push(',');
-            serialize_a_number(&mut serialization, y);
+            serialize_a_number_with_six_fraction_digits(&mut serialization, y);
         }
         Utf16String::from_utf8(&serialization)
     }

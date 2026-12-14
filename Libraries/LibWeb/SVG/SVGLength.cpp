@@ -221,7 +221,7 @@ u8 web_svg_length_parse(size_t text, RustSVGLengthValue* out_value, size_t* out_
         return 1;
     }
     if (out_serialization)
-        *out_serialization = parsed_value->to_utf16_string(CSS::SerializationMode::Normal).into_raw();
+        *out_serialization = parsed_value->to_utf16_string(CSS::SerializationMode::NormalForReparse).into_raw();
     return 2;
 }
 
@@ -344,7 +344,7 @@ bool web_svg_length_convert_px_to_specified_units(SVGElement* element, SVGLength
 // The serialization of the non-scalar value whose text is lent for the call, an AK::Utf16String that the caller adopts.
 size_t web_svg_length_serialize_non_scalar_value(size_t text)
 {
-    Utf16String serialization = internal_value_from_rust(nullptr, text).visit([](SVGLengthValue const& value) { return value.to_utf16_string(); }, [](NonnullRefPtr<CSS::StyleValue const> const& style_value) { return style_value->to_utf16_string(CSS::SerializationMode::Normal); });
+    Utf16String serialization = internal_value_from_rust(nullptr, text).visit([](SVGLengthValue const& value) { return value.to_utf16_string(); }, [](NonnullRefPtr<CSS::StyleValue const> const& style_value) { return style_value->to_utf16_string(CSS::SerializationMode::NormalForReparse); });
     return move(serialization).into_raw();
 }
 

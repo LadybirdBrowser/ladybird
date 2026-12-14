@@ -11,7 +11,7 @@ use core::ffi::c_void;
 
 use ak::{Utf16FlyString, Utf16String};
 use libjs_rust::api::{GcRefCell, Trace, Vm};
-use libweb_rust::typed_om::{DimensionType, dimension_for_unit, serialize_a_number};
+use libweb_rust::typed_om::{DimensionType, dimension_for_unit, serialize_a_number_with_six_fraction_digits};
 
 use crate::bindings::interface::{Ref, Wrappable, allocate};
 use crate::bindings::world::BrandedCallContext;
@@ -104,7 +104,9 @@ impl LengthValue {
     /// Serializes exactly as the equivalent number, length or percentage style value would.
     fn serialize(self) -> Utf16String {
         let mut string = String::new();
-        serialize_a_number(&mut string, self.value);
+        // NB: The reflected attribute is parsed back into the length, so it keeps the precision of six fraction
+        //     digits.
+        serialize_a_number_with_six_fraction_digits(&mut string, self.value);
         match self.kind {
             LengthKind::Number => {}
             LengthKind::Length => string.push_str(self.unit_name()),
