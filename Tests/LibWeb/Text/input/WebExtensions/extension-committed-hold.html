@@ -1,0 +1,93 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A script that a listener of webNavigation.onCommitted injects at document_start, from code or from a file, runs
+    // before the first script of the page, in a tab and in a frame, also after another listener threw. A listener that
+    // injects nothing, a navigation that no listener sees, a frame that a listener removes as the frame commits, or
+    // whose document the parent opens then, and an extension that unloads as its listener runs, let the page load.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
+        //     only on the navigations that name its ID, and uses paths of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("committed-hold"));
+        const copy = crypto.randomUUID();
+
+        const reports = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            if (event.data?.copy !== copy) return;
+            reports.set(event.data.step, event.data.value);
+            waiters.get(event.data.step)?.(event.data.value);
+        });
+        const report = step =>
+            new Promise(resolve => {
+                if (reports.has(step)) resolve(reports.get(step));
+                else waiters.set(step, resolve);
+            });
+
+        const server = httpTestServer();
+        const page = async (name, body, host = "page.committedhold.localhost") => {
+            const url = new URL(
+                await server.createEcho("GET", `/committed-hold-${name}-${copy}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body,
+                })
+            );
+            url.hostname = host;
+            url.searchParams.set("id", id);
+            return url.href;
+        };
+        const firstScript = step => `<!DOCTYPE html><html><head><script>
+            (opener ?? parent).postMessage({ copy: "${copy}", step: "${step}", value: window.name }, "*");
+        <\/script></head></html>`;
+        const inPopup = async (step, url) => {
+            const popup = window.open(url);
+            const value = await report(step);
+            popup.close();
+            return value;
+        };
+
+        println(`tab: "${await inPopup("tab", await page("inject-tab", firstScript("tab")))}"`);
+
+        const iframe = document.createElement("iframe");
+        iframe.src = await page("inject-frame", firstScript("frame"));
+        document.body.appendChild(iframe);
+        println(`frame: "${await report("frame")}"`);
+        iframe.remove();
+
+        println(`file in tab: "${await inPopup("file tab", await page("file-tab", firstScript("file tab")))}"`);
+        const fileFrame = document.createElement("iframe");
+        fileFrame.src = await page("file-frame", firstScript("file frame"));
+        document.body.appendChild(fileFrame);
+        println(`file in frame: "${await report("file frame")}"`);
+        fileFrame.remove();
+
+        // NB: The listener that throws is called before the one that injects.
+        const afterThrow = await page("throw-inject", firstScript("after throw"));
+        println(`after a listener threw: "${await inPopup("after throw", afterThrow)}"`);
+
+        println(`nothing injected: "${await inPopup("nothing", await page("plain", firstScript("nothing")))}"`);
+        const unseen = await page("inject-unseen", firstScript("unseen"), "page.unseen.localhost");
+        println(`no listener sees it: "${await inPopup("unseen", unseen)}"`);
+
+        // NB: The parent reports its frames once it loaded, and the text of the document of the one that is left.
+        const parentOf = async (name, frameUrl) =>
+            await page(
+                `parent-of-${name}`,
+                `<!DOCTYPE html><iframe src="${frameUrl}"></iframe><script>
+                    addEventListener("load", () => {
+                        const frames = document.querySelectorAll("iframe");
+                        const value = \`\${frames.length} "\${frames[0]?.contentDocument.body.textContent ?? ""}"\`;
+                        opener.postMessage({ copy: "${copy}", step: "${name}", value }, "*");
+                    });
+                <\/script>`
+            );
+        const removedFrame = await parentOf("removed", await page("remove-frame", firstScript("removed frame")));
+        println(`listener removed the frame: ${await inPopup("removed", removedFrame)}`);
+        const openedFrame = await parentOf("opened", await page("open-frame", firstScript("opened frame")));
+        println(`listener opened the frame's document: ${await inPopup("opened", openedFrame)}`);
+
+        println(`extension unloaded: "${await inPopup("unloaded", await page("reload", firstScript("unloaded")))}"`);
+        await internals.unloadExtension(id);
+    });
+</script>

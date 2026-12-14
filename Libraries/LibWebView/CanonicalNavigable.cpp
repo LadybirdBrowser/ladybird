@@ -716,8 +716,10 @@ CanonicalNavigable::InitializedDocument CanonicalNavigable::create_and_initializ
 CanonicalNavigable::~CanonicalNavigable()
 {
     if (m_active_session_history_entry) {
-        if (auto const& document = m_active_session_history_entry->document_state->document)
+        if (auto const& document = m_active_session_history_entry->document_state->document) {
             ExtensionPorts::document_did_go_away(document->id());
+            ExtensionWebNavigation::document_did_go_away(document->id());
+        }
         m_active_session_history_entry->document_state->document = nullptr;
     }
 }
@@ -1980,6 +1982,7 @@ void CanonicalNavigable::did_commit_navigation(CanonicalSessionHistoryEntry& ent
     // document, the page that hosted the displaced one holds the navigable remotely from now on.
     if (document != previous_document) {
         ExtensionPorts::document_did_go_away(previous_document->id());
+        ExtensionWebNavigation::document_did_go_away(previous_document->id());
         ExtensionWebRequests::documents_may_have_gone_away();
         auto& traversable = top_level_traversable();
         auto previous_host = previous_document->host();

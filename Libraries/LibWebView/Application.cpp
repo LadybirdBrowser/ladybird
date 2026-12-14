@@ -959,6 +959,7 @@ ErrorOr<void, String> Application::unload_extension(StringView id)
     });
     ExtensionWebRequests::extension_did_unload(*extension);
     ExtensionContentScripts::extension_did_unload(*extension);
+    ExtensionWebNavigation::extension_did_unload(*extension);
     for (auto owner_view_id : popups_to_close)
         close_extension_popup(owner_view_id);
     m_extension_registry->unload(*extension);
