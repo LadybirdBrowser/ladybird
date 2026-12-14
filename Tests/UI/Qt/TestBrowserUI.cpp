@@ -8,6 +8,7 @@
 #include <LibTest/TestSuite.h>
 #include <LibURL/URL.h>
 #include <UI/Qt/Application.h>
+#include <UI/Qt/BookmarkStore.h>
 #include <UI/Qt/BrowserWindow.h>
 #include <UI/Qt/StringUtils.h>
 
@@ -15,7 +16,9 @@
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMenu>
+#include <QMouseEvent>
 #include <QTemporaryDir>
+#include <QtCore/qtestsupport_core.h>
 
 using namespace Ladybird;
 
@@ -70,4 +73,25 @@ TEST_CASE(web_content_does_not_override_tab_selection_shortcuts)
 #if !defined(AK_OS_MACOS) && !defined(AK_OS_WINDOWS)
     check_shortcuts(Qt::AltModifier);
 #endif
+}
+
+TEST_CASE(middle_click_opens_a_bookmark_in_the_clicked_window)
+{
+    Application::settings().set_appearance({ .show_bookmarks_bar = WebView::ShowBookmarksBar::Always });
+    Application::bookmark_store().add_bookmark(URL::about_blank(), "Example"_string, {});
+
+    auto& window = Application::the().new_window({ URL::about_blank() });
+    auto& other_window = Application::the().new_window({ URL::about_blank() });
+    VERIFY(Application::the().active_window_if_any() == &other_window);
+
+    auto& bar = window.bookmarks_bar();
+    auto* button = bar.widgetForAction(bar.actions().last());
+    VERIFY(button);
+
+    auto center = button->rect().center();
+    QMouseEvent press(QEvent::MouseButtonPress, center, button->mapToGlobal(center), Qt::MiddleButton, Qt::MiddleButton, Qt::NoModifier);
+    QApplication::sendEvent(button, &press);
+    EXPECT(QTest::qWaitFor([&] { return window.tab_count() + other_window.tab_count() == 3; }));
+    EXPECT_EQ(window.tab_count(), 2);
+    EXPECT_EQ(other_window.tab_count(), 1);
 }

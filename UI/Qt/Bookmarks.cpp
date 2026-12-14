@@ -465,10 +465,14 @@ void Bookmarks::open_url_in_new_tab(URL::URL const& url, Web::HTML::ActivateTab 
         Application::the().open_url_in_new_tab(url, activate_tab, {}, WebView::IsPrivate::No);
 }
 
-void Bookmarks::open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab activate_tab)
+void Bookmarks::open_in_new_tab(String const& bookmark_id, Web::HTML::ActivateTab activate_tab, WebContentView* source_view)
 {
-    if (auto bookmark = m_store.find_item_by_id(bookmark_id); bookmark.has_value() && bookmark->is_bookmark())
-        open_url_in_new_tab(bookmark->bookmark().url, activate_tab);
+    if (auto bookmark = m_store.find_item_by_id(bookmark_id); bookmark.has_value() && bookmark->is_bookmark()) {
+        if (source_view)
+            source_view->open_url_in_new_tab(bookmark->bookmark().url, activate_tab);
+        else
+            open_url_in_new_tab(bookmark->bookmark().url, activate_tab);
+    }
 }
 
 void Bookmarks::open_url_in_new_window(String const& bookmark_id, WebView::IsPrivate is_private) const
