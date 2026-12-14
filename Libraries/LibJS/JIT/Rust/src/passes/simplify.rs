@@ -353,7 +353,6 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
     let mut constants = Constants::new(graph, work);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
-    let mut inputs = ZoneVec::new_in(work);
     let mut control_inputs = ZoneVec::new_in(work);
     let mut changed_control_flow = false;
     for block in 0..graph.blocks.len() {
@@ -386,8 +385,12 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
             ) {
                 continue;
             }
-            inputs.clear();
-            inputs.extend(graph.node(node).inputs.iter().map(|input| replacements.resolve(*input)));
+            // The operations above take one or two inputs.
+            let inputs: &mut [NodeId] = match graph.node(node).inputs.as_slice() {
+                [value] => &mut [replacements.resolve(*value)],
+                [lhs, rhs] => &mut [replacements.resolve(*lhs), replacements.resolve(*rhs)],
+                _ => unreachable!("a simplifiable operation is unary or binary"),
+            };
             // NB: A number check of a boxed int32 value converts the value.
             let converted = (graph.node(node).op == Op::CheckNumber)
                 .then(|| graph.node(graph.unrefined(inputs[0])))
@@ -574,8 +577,7 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                 let data = &mut graph.nodes[node.index()];
                 data.op = Op::CheckFloat64Int32;
                 data.inputs.assign(&[double]);
-                inputs.clear();
-                inputs.push(double);
+                inputs[0] = double;
             }
             // OPTIMIZATION: The double of a uint32 is an int32 exactly when the sign bit of the uint32 is clear, which
             //               is checked without the double.
