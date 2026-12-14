@@ -290,11 +290,6 @@ bool web_rust_document_intersection_observers_run_update_steps(void* document, G
 void web_rust_document_intersection_observers_visit(GC::ForeignCell*, void* context, void (*on_observer)(void*, Web::IntersectionObserver::ObserverView const*), void (*on_target)(void*, void*));
 }
 
-void Document::PendingScrollEvent::visit_edges(GC::Cell::Visitor& visitor) const
-{
-    visitor.visit(event_target);
-}
-
 struct AccessibilityTextStyleTraits : public DefaultTraits<WebView::AccessibilityShared<WebView::AccessibilityTextStyle>> {
     static unsigned hash(WebView::AccessibilityShared<WebView::AccessibilityTextStyle> const& style) { return style->hash(); }
 };
@@ -1125,8 +1120,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
     visitor.visit(m_resize_observers);
     visitor.visit(m_video_viewport_intersection_observer);
     visitor.visit(m_visual_viewport);
-    for (auto& pending_scroll_event : m_pending_scroll_events)
-        visitor.visit(pending_scroll_event.event_target);
     // A MediaQueryList with change listeners must outlive its last script reference to receive change events.
     for (auto const& media_query_list : m_media_query_lists) {
         if (media_query_list && media_query_list->has_change_listener())
@@ -5052,14 +5045,6 @@ void Document::run_the_resize_steps()
     }
 }
 
-bool Document::append_pending_scroll_event(PendingScrollEvent event)
-{
-    if (m_pending_scroll_events.contains_slow(event))
-        return false;
-    m_pending_scroll_events.append(move(event));
-    return true;
-}
-
 void Document::schedule_marquee_frame(GC::Ref<Element> marquee, u64 generation)
 {
     m_pending_marquee_frames.append({ marquee, generation });
@@ -5105,36 +5090,8 @@ void Document::run_the_scroll_steps(double frame_timestamp)
     if (auto navigable = this->navigable())
         navigable->event_handler().process_auto_scroll(frame_timestamp);
 
-    // FIXME: 1. For each scrolling box box that was scrolled:
-    //        ...
-
-    // 2. For each item (target, type) in doc’s pending scroll events, in the order they were added to the list, run
-    //    these substeps:
-    // NB: Firing an event allocates, and a target removed from its document may be referenced only by this list.
-    GC::RootVector<PendingScrollEvent> pending_scroll_events { exchange(m_pending_scroll_events, {}) };
-    for (auto const& [target, type] : pending_scroll_events) {
-        // 1. If target is a Document, and type is "scroll" or "scrollend", fire an event named type that bubbles at target.
-        if (is<Document>(*target) && (type == HTML::EventNames::scroll || type == HTML::EventNames::scrollend)) {
-            auto event = DOM::Event::create(
-                type,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            event->set_bubbles(true);
-            target->dispatch_event(event);
-        }
-        // FIXME: 2. Otherwise, if type is "scrollsnapchange", then:
-        // FIXME: 3. Otherwise, if type is "scrollsnapchanging", then:
-        // 4. Otherwise, fire an event named type at target.
-        else {
-            auto event = DOM::Event::create(
-                type,
-                HighResolutionTime::current_high_resolution_time(HTML::relevant_settings_object(*this)));
-            target->dispatch_event(event);
-        }
-    }
-
-    // 3. Empty doc’s pending scroll events.
-    // AD-HOC: We already emptied the scroll events by moving in step 2. This prevents us from removing new scroll
-    //         events that were added while dispatching the old scroll events.
+    // NB: libweb_rust runs the steps, see Rust/src/dom/cssom_view.rs.
+    RustFFI::rust_dom_run_the_scroll_steps(this);
 }
 
 void Document::add_media_query_list(GC::Ref<CSS::MediaQueryList> media_query_list)

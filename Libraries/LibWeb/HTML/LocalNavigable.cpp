@@ -3209,7 +3209,7 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 
         // 3. If (doc, "scroll") is already in doc’s pending scroll events, abort these steps.
         // 4. Append (doc, "scroll") to doc’s pending scroll events.
-        document->append_pending_scroll_event({ *document, EventNames::scroll });
+        DOM::RustFFI::rust_dom_append_pending_scroll_event(document.ptr(), document.ptr(), DOM::RustFFI::PendingScrollEventType::Scroll);
 
         document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
         document->inform_all_viewport_clients_about_the_current_viewport_rect();
@@ -3251,7 +3251,7 @@ bool LocalNavigable::store_scroll_offset(Web::AsyncScrollNodeStableID stable_nod
 
         // 3. If (element, "scroll") is already in doc’s pending scroll events, abort these steps.
         // 4. Append (element, "scroll") to doc’s pending scroll events.
-        document->append_pending_scroll_event({ scroll_event_target_for_element(*element), EventNames::scroll });
+        DOM::RustFFI::rust_dom_append_pending_scroll_event(document.ptr(), &scroll_event_target_for_element(*element), DOM::RustFFI::PendingScrollEventType::Scroll);
         document->set_needs_repaint(Badge<HTML::LocalNavigable> {}, InvalidateDisplayList::No);
         break;
     }
@@ -4088,7 +4088,7 @@ void LocalNavigable::end_completed_scroll_sequences()
         }
 
         auto ended_sequence = m_scroll_sequences.take(index);
-        if (ended_sequence.moved && document->append_pending_scroll_event({ ended_sequence.target, EventNames::scrollend }))
+        if (ended_sequence.moved && DOM::RustFFI::rust_dom_append_pending_scroll_event(document.ptr(), ended_sequence.target.ptr(), DOM::RustFFI::PendingScrollEventType::ScrollEnd))
             queued_any_scrollend_event = true;
     }
 

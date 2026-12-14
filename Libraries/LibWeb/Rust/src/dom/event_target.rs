@@ -358,6 +358,12 @@ impl EventTargetMember {
     pub(super) fn is_some(&self) -> bool {
         self.0.get() != 0
     }
+
+    /// Whether the field holds `target`.
+    #[inline(always)]
+    pub(super) fn holds(&self, target: EventTargetRef) -> bool {
+        self.0.get() == target.compressed()
+    }
 }
 
 impl EventTargetMember {

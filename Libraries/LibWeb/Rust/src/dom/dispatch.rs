@@ -361,6 +361,21 @@ pub(crate) fn fire_an_event(main_thread: &mut MainThread<'_>, target: NodeRef, e
     // 8. Return result.
 }
 
+/// Fires an event whose type is the interned string whose raw word is `event_type`, with the EVENT_INIT_* bits `init`,
+/// at `target`, which is `document` or is in it.
+pub(crate) fn fire_an_event_at(
+    main_thread: &mut MainThread<'_>,
+    document: NodeRef,
+    target: EventTargetRef,
+    event_type: usize,
+    init: u8,
+) {
+    // NB: The event stays on the stack while listeners run, which keeps it alive.
+    // SAFETY: The document is live, the caller keeps the type alive, and C++ returns a live event.
+    let event = unsafe { (hooks(main_thread).create_event)(document, event_type, init) };
+    dispatch_event_at(main_thread, event, target);
+}
+
 /// Fires a focus event of the type `event_type` at `node` or at its relevant global object, as `at` says, with
 /// `related_target` as its relatedTarget, the WindowProxy of that relevant global object as its view, and the composed
 /// flag set. https://html.spec.whatwg.org/multipage/interaction.html#fire-a-focus-event
@@ -1677,7 +1692,7 @@ pub(crate) const RESET: usize = ak::utf16_short_string_raw("reset").expect("rese
 /// The raw word of the interned string "invalid", which is short.
 pub(crate) const INVALID: usize = ak::utf16_short_string_raw("invalid").expect("invalid is a short string");
 /// The raw word of the interned string "scroll", which is short.
-const SCROLL: usize = ak::utf16_short_string_raw("scroll").expect("scroll is a short string");
+pub(crate) const SCROLL: usize = ak::utf16_short_string_raw("scroll").expect("scroll is a short string");
 
 /// The types of the events that are considered for Event Timing, in the order the spec lists them.
 /// https://w3c.github.io/event-timing/#considered-for-event-timing

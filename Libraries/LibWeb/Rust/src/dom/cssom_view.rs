@@ -11,10 +11,14 @@
 //! C++ brings layout up to date for a read and answers the facts of the element's document and its navigable, see
 //! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
 
-use core::cell::Cell;
+use core::cell::{Cell, OnceCell, UnsafeCell};
+
+use libgc_api::Trace;
 
 use crate::css::css_pixels::{CssPixelPoint, CssPixelRect, CssPixels, FfiCssPixelPoint};
 use crate::css::style::scope_sheets::layout_node_arena_host;
+use crate::dom::dispatch::{self, EVENT_INIT_BUBBLES};
+use crate::dom::event_target::{EventTargetCell, EventTargetMember, EventTargetRef};
 use crate::dom::hooks::{self, GeometryRead, GeometryReadFacts, ScrollStep, ScrollStepArguments};
 use crate::dom::node::NodeCell;
 use crate::dom::node_class::NodeClassId;
@@ -1675,4 +1679,169 @@ pub unsafe extern "C" fn rust_dom_element_publish_scroll_offset(element: &NodeCe
     if !element_scroll_offset(element).is_zero() {
         publish_element_scroll_offset(&main_thread, element);
     }
+}
+
+/// The type of a pending scroll event.
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PendingScrollEventType {
+    Scroll,
+    ScrollEnd,
+}
+
+struct PendingScrollEvent {
+    target: EventTargetMember,
+    event_type: PendingScrollEventType,
+}
+
+// https://drafts.csswg.org/cssom-view-1/#document-pending-scroll-events
+// Each Document has an associated list of pending scroll events, which stores pairs of (EventTarget, DOMString),
+// initially empty.
+#[derive(Default)]
+struct PendingScrollEvents {
+    events: UnsafeCell<Vec<PendingScrollEvent>>,
+    /// NB: The events the scroll steps took out of the list stay here while they fire, as a target removed from its
+    ///     document may be referenced only by them.
+    firing: UnsafeCell<Vec<PendingScrollEvent>>,
+}
+
+/// The field of the rarer extras of a document that holds its pending scroll events.
+#[derive(Default)]
+pub(crate) struct PendingScrollEventsField(OnceCell<Box<PendingScrollEvents>>);
+
+// SAFETY: Visits the targets in place, in memory that the document owns, which only the algorithms here grow, write
+//         and free while it lives, never a finalizer or sweep callback.
+unsafe impl Trace for PendingScrollEventsField {
+    #[inline(always)]
+    fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
+        if let Some(events) = self.0.get() {
+            // SAFETY: Nothing writes the lists while the collector runs.
+            let (pending, firing) = unsafe { (&*events.events.get(), &*events.firing.get()) };
+            for event in pending.iter().chain(firing) {
+                event.target.trace(visitor);
+            }
+        }
+    }
+}
+
+/// Appends (`target`, `event_type`) to the pending scroll events of `document`, unless it is already in them. Returns
+/// whether it was appended.
+pub fn append_pending_scroll_event(
+    cx: impl OnMainThread,
+    document: &NodeCell,
+    target: &EventTargetCell,
+    event_type: PendingScrollEventType,
+) -> bool {
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
+    // SAFETY: The caller keeps the target alive for the call.
+    let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
+    let events = ensure_rare_extras(&mut main_thread, document)
+        .ensure_rarer()
+        .pending_scroll_events
+        .0
+        .get_or_init(Box::default);
+    // SAFETY: Nothing borrows the list across a call out of this module.
+    let pending = unsafe { &mut *events.events.get() };
+    if pending
+        .iter()
+        .any(|event| event.event_type == event_type && event.target.holds(target))
+    {
+        return false;
+    }
+    pending.push(PendingScrollEvent {
+        target: EventTargetMember::null(),
+        event_type,
+    });
+    pending.last().expect("the event was pushed").target.set(Some(target));
+    true
+}
+
+/// https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
+fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
+    let Some(events) = rare_extras(document).and_then(|extras| extras.rarer()?.pending_scroll_events.0.get()) else {
+        return;
+    };
+
+    // FIXME: 1. For each scrolling box box that was scrolled:
+    //        ...
+
+    // 2. For each item (target, type) in doc’s pending scroll events, in the order they were added to the list, run
+    //    these substeps:
+    // SAFETY: Nothing borrows the lists across a call out of this module.
+    let (start, end) = unsafe {
+        let firing = &mut *events.firing.get();
+        let start = firing.len();
+        firing.append(&mut *events.events.get());
+        (start, firing.len())
+    };
+    for index in start..end {
+        // SAFETY: Firing only appends to the list past `end`, and takes those events out again before it returns.
+        let (target, event_type) = unsafe {
+            let event = &(&*events.firing.get())[index];
+            (
+                EventTargetRef::from_member(&event.target).expect("a pending scroll event has a target"),
+                event.event_type,
+            )
+        };
+        let scrollend;
+        let event_type = match event_type {
+            PendingScrollEventType::Scroll => dispatch::SCROLL,
+            PendingScrollEventType::ScrollEnd => {
+                scrollend = ak::Utf16FlyString::from_utf8("scrollend");
+                scrollend.raw_identity()
+            }
+        };
+        // 1. If target is a Document, and type is "scroll" or "scrollend", fire an event named type that bubbles at target.
+        if target.as_node().is_some_and(NodeRef::is_document) {
+            dispatch::fire_an_event_at(main_thread, document, target, event_type, EVENT_INIT_BUBBLES);
+        }
+        // FIXME: 2. Otherwise, if type is "scrollsnapchange", then:
+        // FIXME: 3. Otherwise, if type is "scrollsnapchanging", then:
+        // 4. Otherwise, fire an event named type at target.
+        else {
+            dispatch::fire_an_event_at(main_thread, document, target, event_type, 0);
+        }
+    }
+
+    // 3. Empty doc’s pending scroll events.
+    // AD-HOC: The list was emptied as its events were taken out in step 2, so that the events added while those fire
+    //         are kept for the next time.
+    // SAFETY: Nothing borrows the list across a call out of this module.
+    unsafe { (&mut *events.firing.get()).truncate(start) };
+}
+
+/// Appends (`target`, `event_type`) to the pending scroll events of `document`, for C++. Returns whether it was
+/// appended.
+///
+/// # Safety
+///
+/// The document and the target must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_append_pending_scroll_event(
+    document: &NodeCell,
+    target: &EventTargetCell,
+    event_type: PendingScrollEventType,
+) -> bool {
+    // SAFETY: Guaranteed by the caller.
+    append_pending_scroll_event(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        document,
+        target,
+        event_type,
+    )
+}
+
+/// Runs the scroll steps of `document`, for C++.
+///
+/// # Safety
+///
+/// The document must be live, and the call must be made on the main thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_dom_run_the_scroll_steps(document: &NodeCell) {
+    // SAFETY: Guaranteed by the caller.
+    let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        document,
+    );
+    run_the_scroll_steps(&mut main_thread, document);
 }
