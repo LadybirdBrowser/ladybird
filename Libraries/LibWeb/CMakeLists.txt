@@ -66,7 +66,6 @@ set(SOURCES
     CSS/HighlightRegistry.cpp
     CSS/Invalidation/AdoptedStyleSheetInvalidator.cpp
     CSS/Invalidation/AttributeInvalidator.cpp
-    CSS/Invalidation/CustomElementInvalidator.cpp
     CSS/Invalidation/EmbeddedContentInvalidator.cpp
     CSS/Invalidation/ElementStateInvalidator.cpp
     CSS/Invalidation/FormControlInvalidator.cpp
@@ -641,7 +640,6 @@ sync_rust_crate_ffi_headers(
         ValueParserRustFFI.h
         ComputedValuesRustFFI.h
         StyleEngineRustFFI.h
-        StyleEngineStateFactsGenerated.inc
         Layout/TreeBuilderRustFFI.h
         Layout/LayoutRustFFI.h
         Compositor/RenderClockRustFFI.h

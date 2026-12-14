@@ -542,7 +542,8 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
         if (document().page().accessibility_interested())
             document().invalidate_cached_accessibility_data(*this);
 
-        CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
+        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Checked);
+        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Unchecked);
 
         // Checkedness decides value-missing validity: for a checkbox its own, and for a radio button
         // that of every member of its radio button group.
@@ -557,7 +558,7 @@ bool HTMLInputElement::run_input_step(DOM::RustFFI::InputStep step, bool flag, D
             document().invalidate_cached_accessibility_data(*this);
         return false;
     case DOM::RustFFI::InputStep::IndeterminatenessChanged:
-        CSS::Invalidation::invalidate_style_after_indeterminate_state_change(*this, flag);
+        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Indeterminate);
         // The accessibility tree reports this state, with nothing else about the element changing.
         if (document().page().accessibility_interested())
             document().invalidate_cached_accessibility_data(*this);
@@ -737,7 +738,8 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
     auto was_read_write = can_record_state_changes && CSS::StyleEngineFFI::style_engine_element_matches_state(this, CSS::StyleEngineFFI::FfiStateFact::ReadWrite);
 
     if (can_record_state_changes && has_type_fact(old_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES) != has_type_fact(new_state, DOM::RustFFI::INPUT_FACT_CHECKED_APPLIES)) {
-        CSS::Invalidation::invalidate_style_after_checked_state_change(*this);
+        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Checked);
+        CSS::StyleEngineFFI::style_engine_record_element_state(this, CSS::StyleEngineFFI::FfiStateFact::Unchecked);
     }
 
     // 4. Update the element's rendering and behavior to the new state's.
@@ -763,10 +765,10 @@ bool HTMLInputElement::input_type_changed(TypeAttributeState new_state)
         submit_button_state_changed();
         form_default_button_state_maybe_changed(*form, *this, was_default);
     } else if (can_record_state_changes) {
-        CSS::Invalidation::invalidate_style_after_default_state_change(*this, was_default);
+        CSS::StyleEngineFFI::style_engine_record_element_state_moved(this, CSS::StyleEngineFFI::FfiStateFact::Default, was_default);
     }
     if (can_record_state_changes)
-        CSS::Invalidation::invalidate_style_after_read_write_state_change(*this, was_read_write);
+        CSS::StyleEngineFFI::style_engine_record_element_state_moved(this, CSS::StyleEngineFFI::FfiStateFact::ReadWrite, was_read_write);
     // NB: Only the element and the elements in its shadow tree can stop or start supporting keyboard input here, and
     //     none of them can record a state change while the element is not connected.
     if (is_connected())

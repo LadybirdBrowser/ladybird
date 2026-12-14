@@ -63,7 +63,6 @@
 namespace Web::CSS {
 
 static void record_element_inline_style_properties(DOM::Element&);
-static Optional<StyleEngineFFI::FfiStateFact> state_fact_for(PseudoClass);
 static void publish_element_replaced_content_input(DOM::Element&, StyleEngine&);
 
 static constexpr StyleNodeID no_style_node;
@@ -347,8 +346,6 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
     auto now_read = style_engine.take_withheld_features_now_read(read);
     if (!now_read.local_link_state && !now_read.validity_state && now_read.attributes.is_empty())
         return;
-    auto local_link = state_fact_for(PseudoClass::LocalLink);
-    VERIFY(local_link.has_value());
     struct NameNowRead {
         StyleEngine::WithheldAttributeName name;
         StyleAtomID atom;
@@ -366,7 +363,7 @@ void publish_withheld_element_features(StyleEngine& style_engine, StyleComputer&
         auto& element = *registered;
         auto node = element.style_node_id();
         if (now_read.local_link_state && element.matches_local_link_pseudo_class())
-            StyleEngineFFI::style_engine_record_element_state_changed(&element, *local_link, true);
+            StyleEngineFFI::style_engine_record_element_state_changed(&element, StyleEngineFFI::FfiStateFact::LocalLink, true);
         auto const* html_element = as_if<HTML::HTMLElement>(element);
         if (now_read.validity_state && html_element && (html_element->is_form_associated_element() || is<HTML::HTMLFormElement>(element) || is<HTML::HTMLFieldSetElement>(element)))
             Invalidation::record_validity_states(element);
@@ -1284,12 +1281,6 @@ void record_stylesheet_detached(StyleSheetState& sheet, DOM::Node& document_or_s
     }
 }
 
-// Every boolean pseudo-class the parser can produce has a fact, so the switch is exhaustive over
-// them. The pseudo-classes with no entry are the ones StyleEngine models as operators rather than
-// facts -- positional, logical, structural, and the parameterized ones -- and those change with
-// inputs the engine already routes, not with a state transition published here.
-#include <LibWeb/StyleEngineStateFactsGenerated.inc>
-
 bool element_validity_is_withheld(DOM::Element& element)
 {
     auto* style_engine = style_engine_for(element);
@@ -1302,7 +1293,7 @@ bool element_validity_is_withheld(DOM::Element& element)
 bool can_record_element_state_change(DOM::Element& element)
 {
     // A state an element waiting in a display:none subtree takes matters where a `:has()` argument may reach the
-    // element by a state, for record_element_state_changed() to release the children waiting with it.
+    // element by a state, for style_engine_record_element_state_changed() to release the children waiting with it.
     if (element.style_node_id() == no_style_node)
         return StyleEngineFFI::style_engine_waiting_element_state_change_matters(&element);
     return style_engine_for_published(element);
@@ -1330,14 +1321,6 @@ void move_style_hover(DOM::Document& document, GC::Ptr<DOM::Node> node)
     if (element && element->style_node_id() != no_style_node)
         target = element->style_node_id();
     document.style_computer().style_engine().record_hover(target);
-}
-
-void record_element_state_changed(DOM::Element& element, PseudoClass pseudo_class, bool new_value)
-{
-    auto fact = state_fact_for(pseudo_class);
-    if (!fact.has_value())
-        return;
-    StyleEngineFFI::style_engine_record_element_state_changed(&element, *fact, new_value);
 }
 
 void record_element_id_changed(DOM::Element& element, Optional<Utf16FlyString> const& new_value)

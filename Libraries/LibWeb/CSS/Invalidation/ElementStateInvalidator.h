@@ -26,12 +26,6 @@ namespace Web::CSS::Invalidation {
 // is StyleEngine's to decide, so publishing the fact is the whole of the work.
 void invalidate_style_after_active_state_change(DOM::Element&, bool is_active);
 void invalidate_style_after_input_open_state_change(DOM::Element&, bool is_open);
-void invalidate_style_after_indeterminate_state_change(DOM::Element&, bool is_indeterminate);
-void invalidate_style_after_default_state_change(DOM::Element&, bool was_default);
-
-// Read-write state can be inherited through an editing host, so callers snapshot the old answer
-// before changing editability and publish only elements whose answer moved.
-void invalidate_style_after_read_write_state_change(DOM::Element&, bool was_read_write);
 
 void invalidate_style_after_media_muted_state_change(HTML::HTMLMediaElement&, bool is_muted);
 void invalidate_style_after_media_paused_state_change(HTML::HTMLMediaElement&, bool is_paused);

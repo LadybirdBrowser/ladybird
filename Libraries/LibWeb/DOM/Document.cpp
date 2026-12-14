@@ -1929,7 +1929,7 @@ void Document::respond_to_base_url_changes(URL::URL const& old_document_url, URL
         auto was_local_link = local_link_match(old_target_url, old_document_url);
         auto is_local_link = local_link_match(new_target_url, new_document_url);
         if (was_local_link != is_local_link)
-            CSS::record_element_state_changed(*element, CSS::PseudoClass::LocalLink, is_local_link);
+            CSS::StyleEngineFFI::style_engine_record_element_state_changed(element, CSS::StyleEngineFFI::FfiStateFact::LocalLink, is_local_link);
 
         return TraversalDecision::Continue;
     });
@@ -3975,7 +3975,7 @@ void Document::publish_focus_visibility_change(bool indicated_focus_before)
 {
     auto* focused_element = as_if<Element>(focused_area().ptr());
     if (focused_element && focused_element->should_indicate_focus() != indicated_focus_before)
-        CSS::record_element_state_changed(*focused_element, CSS::PseudoClass::FocusVisible, !indicated_focus_before);
+        CSS::StyleEngineFFI::style_engine_record_element_state_changed(focused_element, CSS::StyleEngineFFI::FfiStateFact::FocusVisible, !indicated_focus_before);
 }
 
 Element const* Document::active_element() const
@@ -8436,7 +8436,7 @@ void Document::set_design_mode_enabled_state(bool design_mode_enabled)
     m_design_mode_enabled = design_mode_enabled;
     recompute_editable_subtree_flags_and_repaint();
     for (auto const& state : previous_read_write_states)
-        CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
 }
 
 // https://html.spec.whatwg.org/multipage/interaction.html#making-entire-documents-editable:-the-designmode-idl-attribute
@@ -9024,9 +9024,9 @@ void Document::set_picture_in_picture_element(GC::Ptr<Element> element)
 
     auto old_element = exchange(m_picture_in_picture_element, element);
     if (old_element)
-        CSS::record_element_state_changed(*old_element, CSS::PseudoClass::PictureInPicture, false);
+        CSS::StyleEngineFFI::style_engine_record_element_state_changed(old_element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, false);
     if (element)
-        CSS::record_element_state_changed(*element, CSS::PseudoClass::PictureInPicture, true);
+        CSS::StyleEngineFFI::style_engine_record_element_state_changed(element.ptr(), CSS::StyleEngineFFI::FfiStateFact::PictureInPicture, true);
 
     // NB: A Picture-in-Picture video stays on screen while its document is hidden, so it may keep the screen awake.
     if (auto* media_element = as_if<HTML::HTMLMediaElement>(old_element.ptr())) {

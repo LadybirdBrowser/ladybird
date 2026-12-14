@@ -6,7 +6,6 @@
 
 #include <AK/StdLibExtras.h>
 #include <AK/Vector.h>
-#include <LibWeb/CSS/Invalidation/AncestorTraversal.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
@@ -14,16 +13,6 @@
 #include <LibWeb/DOM/ShadowRoot.h>
 
 namespace Web::CSS::Invalidation {
-
-static AncestorTraversal ancestor_traversal_for_pseudo_class(CSS::PseudoClass pseudo_class)
-{
-    switch (pseudo_class) {
-    case CSS::PseudoClass::FocusWithin:
-        return AncestorTraversal::FlatTree;
-    default:
-        return AncestorTraversal::ShadowIncluding;
-    }
-}
 
 struct PropagatingState {
     CSS::PseudoClass pseudo_class;
@@ -40,18 +29,17 @@ static Array<PropagatingState, 1> propagating_states(DOM::Document& document)
 
 static bool subtree_holds_propagating_state_source(DOM::Node const& subtree, CSS::PseudoClass pseudo_class, DOM::Node const& source)
 {
-    if (ancestor_traversal_for_pseudo_class(pseudo_class) == AncestorTraversal::FlatTree) {
-        for (auto const* node = &source; node; node = node->flat_tree_parent()) {
-            if (node == &subtree)
-                return true;
-            if (is<DOM::ShadowRoot>(subtree) && node->parent() == &subtree)
-                return true;
-            if (auto const* element = as_if<DOM::Element>(*node); element && element->rendered_in_top_layer())
-                break;
-        }
-        return false;
+    // NB: The only propagating state is `:focus-within`, which propagates along the flat tree.
+    VERIFY(pseudo_class == CSS::PseudoClass::FocusWithin);
+    for (auto const* node = &source; node; node = node->flat_tree_parent()) {
+        if (node == &subtree)
+            return true;
+        if (is<DOM::ShadowRoot>(subtree) && node->parent() == &subtree)
+            return true;
+        if (auto const* element = as_if<DOM::Element>(*node); element && element->rendered_in_top_layer())
+            break;
     }
-    return subtree.is_shadow_including_inclusive_ancestor_of(source);
+    return false;
 }
 
 bool descendants_hold_a_propagating_state_source(DOM::Node& node)
@@ -74,12 +62,9 @@ bool holds_a_propagating_state_source(DOM::Node& node)
 
 static void republish_propagating_state(CSS::PseudoClass pseudo_class, GC::Ptr<DOM::Node> from)
 {
-    if (!from)
-        return;
-    for_each_inclusive_ancestor_element(*from, ancestor_traversal_for_pseudo_class(pseudo_class), [&](DOM::Element& element) {
-        record_element_state_changed(element, pseudo_class, StyleEngineFFI::style_engine_element_matches_state(&element, StyleEngineFFI::FfiStateFact::FocusWithin));
-        return element.rendered_in_top_layer() ? TraversalDecision::Break : TraversalDecision::Continue;
-    });
+    VERIFY(pseudo_class == CSS::PseudoClass::FocusWithin);
+    if (from)
+        StyleEngineFFI::style_engine_republish_focus_within_chain(from.ptr());
 }
 
 // A state that propagates to ancestors is a statement about the subtree below them, so moving a
@@ -121,7 +106,7 @@ void invalidate_style_after_subtree_connecting(DOM::Node& subtree)
 void invalidate_style_after_focused_element_keyboard_input_change(DOM::Document& document)
 {
     if (auto* element = as_if<DOM::Element>(document.focused_area().ptr()))
-        record_element_state_changed(*element, CSS::PseudoClass::FocusVisible, element->should_indicate_focus());
+        StyleEngineFFI::style_engine_record_element_state_changed(element, StyleEngineFFI::FfiStateFact::FocusVisible, element->should_indicate_focus());
 }
 
 // A slot leaving takes the flat tree chain of the elements assigned to it along, though they stay where they are, so

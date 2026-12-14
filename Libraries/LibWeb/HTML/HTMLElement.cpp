@@ -432,7 +432,7 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
         recompute_editable_subtree_flags_and_repaint();
         if (previous_read_write_states.has_value()) {
             for (auto const& state : *previous_read_write_states)
-                CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+                CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
         }
     } else if (name == HTML::AttributeNames::inert) {
         // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute
@@ -618,7 +618,7 @@ void HTMLElement::update_inertness(DOM::Node& root, HTMLElement const* blocking_
         }
     }
     for (auto const& state : previous_read_write_states)
-        CSS::Invalidation::invalidate_style_after_read_write_state_change(*state.element, state.value);
+        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
     root.document().page().keyboard_scroll_editability_changed(root.document());
 }
 

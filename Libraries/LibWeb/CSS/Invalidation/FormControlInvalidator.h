@@ -16,7 +16,6 @@ class Node;
 namespace Web::CSS::Invalidation {
 
 // Both publish the state the element now has and leave what it invalidates to StyleEngine.
-void invalidate_style_after_checked_state_change(DOM::Element&);
 void invalidate_style_after_placeholder_shown_change(DOM::Element&);
 void invalidate_style_after_validity_change(DOM::Element&);
 

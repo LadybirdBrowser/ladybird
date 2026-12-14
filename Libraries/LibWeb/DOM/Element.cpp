@@ -37,7 +37,6 @@
 #include <LibWeb/CSS/CustomPropertyData.h>
 #include <LibWeb/CSS/ElementBoxKind.h>
 #include <LibWeb/CSS/Invalidation/AttributeInvalidator.h>
-#include <LibWeb/CSS/Invalidation/CustomElementInvalidator.h>
 #include <LibWeb/CSS/Invalidation/ElementStateInvalidator.h>
 #include <LibWeb/CSS/Invalidation/PseudoClassInvalidator.h>
 #include <LibWeb/CSS/MainEffects.h>
@@ -88,7 +87,6 @@
 #include <LibWeb/HTML/HTMLAreaElement.h>
 #include <LibWeb/HTML/HTMLBaseElement.h>
 #include <LibWeb/HTML/HTMLBodyElement.h>
-#include <LibWeb/HTML/HTMLButtonElement.h>
 #include <LibWeb/HTML/HTMLDialogElement.h>
 #include <LibWeb/HTML/HTMLFieldSetElement.h>
 #include <LibWeb/HTML/HTMLFrameSetElement.h>
@@ -2486,81 +2484,6 @@ Layout::NodeWithStyle* Element::pseudo_element_unsafe_layout_node(Layout::BegunR
     if (auto element_data = get_pseudo_element(pseudo_element); element_data.has_value())
         return element_data->unsafe_layout_node(read);
     return nullptr;
-}
-
-// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-enabled
-bool Element::matches_enabled_pseudo_class() const
-{
-    // The :enabled pseudo-class must match any button, input, select, textarea, optgroup, option, fieldset element, or form-associated custom element that is not actually disabled.
-    auto is_form_associated_custom_element = is<HTML::HTMLElement>(*this) && static_cast<HTML::HTMLElement const&>(*this).is_form_associated_custom_element();
-    return (is<HTML::HTMLButtonElement>(*this) || is<HTML::HTMLInputElement>(*this) || is<HTML::HTMLSelectElement>(*this) || is<HTML::HTMLTextAreaElement>(*this) || is<HTML::HTMLOptGroupElement>(*this) || is<HTML::HTMLOptionElement>(*this) || is<HTML::HTMLFieldSetElement>(*this) || is_form_associated_custom_element)
-        && !is_actually_disabled();
-}
-
-// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-disabled
-bool Element::matches_disabled_pseudo_class() const
-{
-    // The :disabled pseudo-class must match any element that is actually disabled.
-    return is_actually_disabled();
-}
-
-// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-checked
-bool Element::matches_checked_pseudo_class() const
-{
-    // The :checked pseudo-class must match any element falling into one of the following categories:
-    // - input elements whose type attribute is in the Checkbox state and whose checkedness state is true
-    // - input elements whose type attribute is in the Radio Button state and whose checkedness state is true
-    if (auto* input_element = as_if<HTML::HTMLInputElement>(*this)) {
-        switch (input_element->type_state()) {
-        case HTML::HTMLInputElement::TypeAttributeState::Checkbox:
-        case HTML::HTMLInputElement::TypeAttributeState::RadioButton:
-            return static_cast<HTML::HTMLInputElement const&>(*this).checked();
-        default:
-            return false;
-        }
-    }
-
-    // - option elements whose selectedness is true
-    if (auto* option_element = as_if<HTML::HTMLOptionElement>(*this)) {
-        return HTML::option_selectedness(*option_element);
-    }
-    return false;
-}
-
-bool Element::matches_unchecked_pseudo_class() const
-{
-    // AD-HOC: There is no spec for this yet, so it's based on the spec for :checked, assuming that :unchecked applies to the same cases but with a `false` value.
-    if (auto* input_element = as_if<HTML::HTMLInputElement>(*this)) {
-        switch (input_element->type_state()) {
-        case HTML::HTMLInputElement::TypeAttributeState::Checkbox:
-        case HTML::HTMLInputElement::TypeAttributeState::RadioButton:
-            return !static_cast<HTML::HTMLInputElement const&>(*this).checked();
-        default:
-            return false;
-        }
-    }
-
-    if (auto* option_element = as_if<HTML::HTMLOptionElement>(*this)) {
-        return !HTML::option_selectedness(*option_element);
-    }
-    return false;
-}
-
-// https://html.spec.whatwg.org/multipage/semantics-other.html#selector-placeholder-shown
-bool Element::matches_placeholder_shown_pseudo_class() const
-{
-    //  The :placeholder-shown pseudo-class must match any element falling into one of the following categories:
-    // - input elements that have a placeholder attribute whose value is currently being presented to the user.
-    if (is<HTML::HTMLInputElement>(*this) && has_attribute(HTML::AttributeNames::placeholder)) {
-        auto const& input_element = static_cast<HTML::HTMLInputElement const&>(*this);
-        return input_element.shows_placeholder();
-    }
-    // - textarea elements that have a placeholder attribute whose value is currently being presented to the user.
-    if (is<HTML::HTMLTextAreaElement>(*this) && has_attribute(HTML::AttributeNames::placeholder)) {
-        auto const& textarea_element = static_cast<HTML::HTMLTextAreaElement const&>(*this);
-        return textarea_element.shows_placeholder();
-    }
-    return false;
 }
 
 // https://html.spec.whatwg.org/multipage/semantics-other.html#selector-link
@@ -5156,11 +5079,6 @@ void web_dom_element_did_change_document(DOM::Node* node, DOM::Node* old_documen
     if (element.style_uses_if_css_function() || element.style_uses_custom_function() || element.style_depends_on_viewport_metrics())
         document.add_element_with_viewport_dependent_style(element);
     element.on_document_changed(old_document, document);
-}
-
-void web_dom_element_invalidate_style_after_custom_element_state_change(DOM::Node* element)
-{
-    CSS::Invalidation::invalidate_style_after_custom_element_state_change(as<DOM::Element>(*element));
 }
 
 void web_dom_element_queue_a_microtask_to_process_the_backup_element_queue(DOM::Node* node)
