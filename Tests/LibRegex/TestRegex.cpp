@@ -175,6 +175,39 @@ TEST_CASE(ascii_ignore_case_literal_alternation_respects_source_order)
     EXPECT_EQ(regex.capture_slot(1), 3);
 }
 
+TEST_CASE(ignore_case_alternative_prefixes_preserve_order_and_overlapping_starts)
+{
+    auto regex = compile_regex("a[ab]aa(x)|aa[ab]a(xy)|[bc]aab(z)|zxcv"sv, { .ignore_case = true });
+
+    auto subject = u"aaaAAXY aabaxy caabZ ZXCV"sv;
+    EXPECT_EQ(regex.exec(subject, 0), regex::MatchResult::Match);
+    expect_capture_eq(regex, subject, 0, "aaAAX"sv);
+    expect_capture_eq(regex, subject, 1, "X"sv);
+    expect_capture_unmatched(regex, 2);
+
+    EXPECT_EQ(regex.find_all("aaaAAXY aabaxy caabZ ZXCV"sv, 0), 4);
+    EXPECT_EQ(regex.find_all_match(0).start, 1);
+    EXPECT_EQ(regex.find_all_match(0).end, 6);
+    EXPECT_EQ(regex.find_all_match(1).start, 8);
+    EXPECT_EQ(regex.find_all_match(2).start, 15);
+    EXPECT_EQ(regex.find_all_match(3).start, 21);
+    EXPECT_EQ(regex.find_all(subject, 21), 1);
+    EXPECT_EQ(regex.find_all(subject, 22), 0);
+
+    // U+0141 has the low seven bits of an A.
+    EXPECT_EQ(regex.test(u"\u0141AAAX"sv, 0), regex::MatchResult::NoMatch);
+}
+
+TEST_CASE(ignore_case_alternative_prefixes_allow_other_kinds_of_alternatives)
+{
+    EXPECT(matches("a[bc]de|f?ghi"sv, "GHI"sv, { .ignore_case = true }));
+    EXPECT(matches("a[bc]de|[^a]xyz"sv, "BXYZ"sv, { .ignore_case = true }));
+    EXPECT(matches("a[bc]de|kxyz"sv, "KXYZ"sv, { .ignore_case = true, .unicode = true }));
+    auto sticky = compile_regex("a[bc]de|fghi"sv, { .ignore_case = true, .sticky = true });
+    EXPECT_EQ(sticky.test(" Fghi"sv, 0), regex::MatchResult::NoMatch);
+    EXPECT_EQ(sticky.test(" Fghi"sv, 1), regex::MatchResult::Match);
+}
+
 TEST_CASE(unicode_ignore_case_literal_alternation_preserves_behavior)
 {
     auto regex = MUST(compile_regex_result("s|k"sv, { .ignore_case = true, .unicode = true }));
