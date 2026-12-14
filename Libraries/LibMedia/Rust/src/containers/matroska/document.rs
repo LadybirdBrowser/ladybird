@@ -23,7 +23,7 @@ use libipc_rust::wire::{Utf8String, Utf16String};
 #[derive(Clone, Debug, Default)]
 pub struct EBMLHeader {
     pub doc_type: Utf8String,
-    pub doc_type_version: u32,
+    pub doc_type_version: u64,
 }
 
 #[derive(Clone, Debug)]

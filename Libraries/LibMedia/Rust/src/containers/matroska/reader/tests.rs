@@ -683,6 +683,22 @@ fn reader_ignores_cue_positions_for_undeclared_tracks() {
 }
 
 #[test]
+fn doc_type_versions_wider_than_32_bits_are_not_truncated_to_zero() {
+    let header_with_doc_type_version = |doc_type_version: u64| {
+        let mut data = Vec::new();
+        let ebml_header = begin_ebml_master(&mut data, EBML_MASTER_ELEMENT_ID);
+        append_ebml_string(&mut data, DOCTYPE_ELEMENT_ID, "webm");
+        append_ebml_uint(&mut data, DOCTYPE_VERSION_ELEMENT_ID, doc_type_version, 0);
+        finish_ebml_master(&mut data, ebml_header);
+        data
+    };
+    let is_matroska_or_webm = |data: &[u8]| Reader::is_matroska_or_webm(&mut ReadonlyBytesCursor::new(data));
+
+    assert!(!is_matroska_or_webm(&header_with_doc_type_version(0)));
+    assert!(is_matroska_or_webm(&header_with_doc_type_version(1u64 << 32)));
+}
+
+#[test]
 fn reader_rejects_a_zero_timestamp_scale() {
     let mut data = Vec::new();
     let ebml_header = begin_ebml_master(&mut data, EBML_MASTER_ELEMENT_ID);

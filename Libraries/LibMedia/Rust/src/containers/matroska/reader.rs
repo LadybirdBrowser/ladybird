@@ -233,7 +233,7 @@ impl Reader {
                     }
                 }
                 DOCTYPE_VERSION_ELEMENT_ID => {
-                    header.doc_type_version = streamer.read_u64()? as u32;
+                    header.doc_type_version = streamer.read_u64()?;
                     if header.doc_type_version == 0 {
                         return Err(DecoderError::corrupted("DocTypeVersion was 0"));
                     }
