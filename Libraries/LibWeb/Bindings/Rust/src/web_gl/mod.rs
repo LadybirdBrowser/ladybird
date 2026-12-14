@@ -109,6 +109,8 @@ extensions::modules_of_extension_interfaces_without_operations! {
     ext_texture_filter_anisotropic::EXTTextureFilterAnisotropic,
     /// https://registry.khronos.org/webgl/extensions/EXT_texture_norm16/
     ext_texture_norm16::EXTTextureNorm16,
+    /// https://registry.khronos.org/webgl/extensions/KHR_parallel_shader_compile/
+    khr_parallel_shader_compile::KHRParallelShaderCompile,
     /// https://registry.khronos.org/webgl/extensions/OES_element_index_uint/
     oes_element_index_uint::OESElementIndexUint,
     /// https://registry.khronos.org/webgl/extensions/OES_standard_derivatives/
