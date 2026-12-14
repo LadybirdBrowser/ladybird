@@ -1,4 +1,4 @@
-$51c7d872 tagged-template-base-identifier.js:1:5
+$0b8efa0e tagged-template-base-identifier.js:1:5
   Registers: 9
   Blocks:    1
   Constants:
@@ -11,13 +11,12 @@ block0:
   [   4] NewObject dst:reg6
   [   8] NewFunction dst:reg7, shared_function_data_index:0 (f)
   [   d] InitObjectLiteralProperty object:reg6, `f`, src:reg7, shape_cache_index:0, property_slot:0
-  [  16] CacheObjectShape object:reg6
-  [  1a] SetGlobal `obj`, src:reg6
-  [  20] GetGlobal value_feedback:0, dst:reg6, `obj`
-  [  28] GetById dst:reg7, base:reg6, `f`
-  [  2f] GetTemplateObject dst:reg8, strings_are_in_array:false, strings:[String(""), String("")]
-  [  39] Call call_feedback:0, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
-  [  41] End value:reg5
+  [  16] SetGlobal `obj`, src:reg6
+  [  1c] GetGlobal value_feedback:0, dst:reg6, `obj`
+  [  24] GetById dst:reg7, base:reg6, `f`
+  [  2b] GetTemplateObject dst:reg8, strings_are_in_array:false, strings:[String(""), String("")]
+  [  35] Call call_feedback:0, dst:reg5, callee:reg7, this_value:reg6, arguments:[reg8]
+  [  3d] End value:reg5
 
 
 f$bdc39382 tagged-template-base-identifier.js:3:9

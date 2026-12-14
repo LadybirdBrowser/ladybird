@@ -1,4 +1,4 @@
-$09ca5fef assign-to-let-variable-tdz.js:12:1
+$c91963ab assign-to-let-variable-tdz.js:12:1
   Registers: 8
   Blocks:    1
   Constants:
@@ -11,9 +11,8 @@ block0:
   [   4] GetGlobal value_feedback:0, dst:reg6, `f`
   [   c] NewObject dst:reg7
   [  10] InitObjectLiteralProperty object:reg7, `location`, src:String("hello"), shape_cache_index:0, property_slot:0
-  [  19] CacheObjectShape object:reg7
-  [  1d] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
-  [  25] End value:reg5
+  [  19] Call call_feedback:0, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7]
+  [  21] End value:reg5
 
 
 f$6f3b9ced assign-to-let-variable-tdz.js:7:5

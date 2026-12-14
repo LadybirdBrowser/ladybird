@@ -1818,11 +1818,6 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
             Instruction::SuperCall { .. } | Instruction::SuperCallWithForwardedArguments { .. } => {
                 return self.try_inline_super_call(instruction);
             }
-            Instruction::CacheObjectShape { object, cache } => {
-                if !self.try_build_cache_object_shape(object, cache)? {
-                    return Ok(None);
-                }
-            }
             Instruction::GetLength { dst, base, cache, .. } => {
                 // NB: Lengths of arrays never reach the cache, so where the site saw arrays, its cache does not show
                 //     all receivers.

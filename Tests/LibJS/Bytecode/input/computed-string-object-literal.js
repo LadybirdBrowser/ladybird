@@ -1,6 +1,6 @@
 // Test that computed string keys in object literals like {["x"]: 1}
 // are treated the same as non-computed keys like {x: 1}, using
-// InitObjectLiteralProperty + CacheObjectShape instead of PutOwnByValue.
+// InitObjectLiteralProperty instead of PutOwnByValue.
 
 function simple_computed() {
     return { ["x"]: 1 };

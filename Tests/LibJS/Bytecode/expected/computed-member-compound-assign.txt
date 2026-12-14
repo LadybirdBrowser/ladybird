@@ -1,4 +1,4 @@
-$d342a886 computed-member-compound-assign.js:15:1
+$9291ac42 computed-member-compound-assign.js:15:1
   Registers: 8
   Blocks:    1
   Constants:
@@ -15,9 +15,8 @@ block0:
   [  19] GetGlobal value_feedback:1, dst:reg6, `compound_then_assign`
   [  21] NewObject dst:reg7
   [  25] InitObjectLiteralProperty object:reg7, `x`, src:Int32(1), shape_cache_index:0, property_slot:0
-  [  2e] CacheObjectShape object:reg7
-  [  32] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, String("x")]
-  [  3b] End value:reg5
+  [  2e] Call call_feedback:1, dst:reg5, callee:reg6, this_value:Undefined, arguments:[reg7, String("x")]
+  [  37] End value:reg5
 
 
 compound_computed$67ad3a61 computed-member-compound-assign.js:7:14

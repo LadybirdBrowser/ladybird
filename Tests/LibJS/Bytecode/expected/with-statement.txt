@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-withBlock$b4155828 with-statement.js:2:9
+withBlock$f4c6546c with-statement.js:2:9
   Registers: 9
   Blocks:    1
   Locals:    obj~0
@@ -25,15 +25,14 @@ block0:
   [   1] GetLexicalEnvironment dst:reg4
   [   3] NewObject dst:reg5
   [   7] InitObjectLiteralProperty object:reg5, `x`, src:Int32(42), shape_cache_index:0, property_slot:0
-  [  10] CacheObjectShape object:reg5
-  [  14] Mov dst:obj~0, src:reg5
-  [  17] EnterObjectEnvironment dst:reg5, object:obj~0
-  [  1a] DynamicGetBinding value_feedback:0, dst:reg6, `console`
-  [  22] GetById dst:reg7, base:reg6, `log`
-  [  29] DynamicGetBinding value_feedback:1, dst:reg8, `x`
-  [  31] Call call_feedback:0, dst:reg6, callee:reg7, this_value:reg6, arguments:[reg8]
-  [  39] SetLexicalEnvironment environment:reg4
-  [  3b] End value:Undefined
+  [  10] Mov dst:obj~0, src:reg5
+  [  13] EnterObjectEnvironment dst:reg5, object:obj~0
+  [  16] DynamicGetBinding value_feedback:0, dst:reg6, `console`
+  [  1e] GetById dst:reg7, base:reg6, `log`
+  [  25] DynamicGetBinding value_feedback:1, dst:reg8, `x`
+  [  2d] Call call_feedback:0, dst:reg6, callee:reg7, this_value:reg6, arguments:[reg8]
+  [  35] SetLexicalEnvironment environment:reg4
+  [  37] End value:Undefined
 
 
 42
