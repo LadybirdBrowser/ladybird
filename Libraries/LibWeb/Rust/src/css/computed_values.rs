@@ -3312,6 +3312,18 @@ style_bit_fields! {
 }
 
 impl StyleBitField {
+    /// The longhands held in the two bit words, one bit per longhand from the first.
+    pub(crate) const LONGHANDS: [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT] = {
+        let mut words = [0; crate::css::property_metadata::LONGHAND_WORD_COUNT];
+        let mut i = 0;
+        while i < Self::ALL.len() {
+            let index = longhand_index_of(Self::ALL[i].property());
+            words[index / 64] |= 1 << (index % 64);
+            i += 1;
+        }
+        words
+    };
+
     const fn from_index(index: u8) -> Self {
         Self::ALL[index as usize]
     }
