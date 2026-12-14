@@ -24,6 +24,7 @@ pub struct PaintedFrame {
     pub viewport_size: IntSize,
     pub raster_size: IntSize,
     allows_lcd_text: bool,
+    pub tiles_were_dropped_while_hidden: bool,
 }
 
 impl PaintedFrame {
@@ -134,6 +135,7 @@ impl ContextPresenting {
             viewport_size: super::size_of(viewport_rect),
             raster_size: self.raster_size(),
             allows_lcd_text,
+            tiles_were_dropped_while_hidden: false,
         });
     }
 

@@ -345,6 +345,10 @@ impl RemoteLayers {
             .filter(|layer| layer.shown_context == Some(context_id))
     }
 
+    pub fn context_shown_in(&self, remote_layer_id: u64) -> Option<CompositorContextId> {
+        self.layers.get(&remote_layer_id)?.shown_context
+    }
+
     pub fn set_remote_layer_fit(&mut self, remote_layer_id: u64, fit_within: Option<IntSize>) {
         let Some(layer) = self.layers.get_mut(&remote_layer_id) else {
             return;
