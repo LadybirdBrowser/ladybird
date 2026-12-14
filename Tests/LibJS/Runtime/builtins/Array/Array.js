@@ -67,3 +67,17 @@ test("an explicit prototype does not affect arrays created with the default prot
     expect(1 in keys).toBeFalse();
     expect(Object.keys({ a: 1 })).toEqual(["a"]);
 });
+
+test("the prototype of a custom newTarget is read before validating the length", () => {
+    let reads = 0;
+    const target = new Proxy(Array, {
+        get(target, key) {
+            if (key === "prototype") ++reads;
+            return target[key];
+        },
+    });
+    expect(() => Reflect.construct(Array, [-1], target)).toThrow(RangeError);
+    expect(reads).toBe(1);
+    expect(Object.getPrototypeOf(Reflect.construct(Array, [], target))).toBe(Array.prototype);
+    expect(reads).toBe(2);
+});

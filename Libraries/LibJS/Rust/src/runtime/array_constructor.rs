@@ -185,17 +185,27 @@ impl ArrayConstructor {
     }
 
     // 23.1.1.1 Array ( ...values ), https://tc39.es/ecma262/#sec-array
-    fn construct(_: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
+    fn construct(function: &NativeFunction, vm: &Vm, new_target: Gc<FunctionObject>) -> ThrowCompletionOr<Gc<Object>> {
         let realm = vm.current_realm().expect("a constructor runs in a realm");
 
         // 2. Let proto be ? GetPrototypeFromConstructor(newTarget, "%Array.prototype%").
-        let prototype = get_prototype_from_constructor(vm, new_target, Intrinsics::array_prototype)?;
+        // OPTIMIZATION: The intrinsic Array constructor's "prototype" is a non-writable,
+        //               non-configurable data property. ArrayCreate already uses it by default.
+        let prototype = if new_target == function.as_function_object_gc() {
+            None
+        } else {
+            Some(get_prototype_from_constructor(
+                vm,
+                new_target,
+                Intrinsics::array_prototype,
+            )?)
+        };
 
         // 3. Let numberOfArgs be the number of elements in values.
         // 4. If numberOfArgs = 0, then
         if vm.argument_count() == 0 {
             // a. Return ! ArrayCreate(0, proto).
-            return Ok(Array::create(vm, realm, 0, Some(prototype)).must().upcast());
+            return Ok(Array::create(vm, realm, 0, prototype).must().upcast());
         }
 
         // 5. Else if numberOfArgs = 1, then
@@ -204,7 +214,7 @@ impl ArrayConstructor {
             let length = vm.argument(0);
 
             // b. Let array be ! ArrayCreate(0, proto).
-            let array = Array::create(vm, realm, 0, Some(prototype)).must();
+            let array = Array::create(vm, realm, 0, prototype).must();
 
             let int_length;
 
@@ -247,7 +257,7 @@ impl ArrayConstructor {
         assert!(vm.argument_count() >= 2);
 
         // b. Let array be ? ArrayCreate(numberOfArgs, proto).
-        let array = Array::create(vm, realm, vm.argument_count() as u64, Some(prototype))?;
+        let array = Array::create(vm, realm, vm.argument_count() as u64, prototype)?;
 
         // c. Let k be 0.
         // d. Repeat, while k < numberOfArgs,
