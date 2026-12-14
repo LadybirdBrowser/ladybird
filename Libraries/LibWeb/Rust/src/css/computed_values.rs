@@ -3312,18 +3312,6 @@ style_bit_fields! {
 }
 
 impl StyleBitField {
-    /// The longhands held in the two bit words, one bit per longhand from the first.
-    pub(crate) const LONGHANDS: [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT] = {
-        let mut words = [0; crate::css::property_metadata::LONGHAND_WORD_COUNT];
-        let mut i = 0;
-        while i < Self::ALL.len() {
-            let index = longhand_index_of(Self::ALL[i].property());
-            words[index / 64] |= 1 << (index % 64);
-            i += 1;
-        }
-        words
-    };
-
     const fn from_index(index: u8) -> Self {
         Self::ALL[index as usize]
     }
@@ -3846,20 +3834,45 @@ pub(crate) struct GroupValueLayout {
 
 const GROUP_VALUE_LAYOUT: GroupValueLayout = GroupValueLayout::compute();
 
-/// Per group, the longhands whose values it holds, one bit per longhand from the first: all but those
-/// in the inherited bits and the logical aliases, which map elsewhere.
-const GROUP_LONGHANDS: [[u64; crate::css::property_metadata::LONGHAND_WORD_COUNT]; group_index::COUNT] = {
-    let mut groups = [[0; crate::css::property_metadata::LONGHAND_WORD_COUNT]; group_index::COUNT];
+pub(crate) type LonghandMask = [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT];
+
+/// The longhands whose values may change with each group. A logical alias depends on
+/// every group it can read from, whatever the writing mode and direction.
+struct GroupLonghands {
+    groups: [LonghandMask; group_index::COUNT],
+    bits: LonghandMask,
+    aliases: LonghandMask,
+}
+
+const GROUP_LONGHANDS: GroupLonghands = {
+    use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, LONGHAND_WORD_COUNT};
+    use crate::css::style_compute::{DIRECTION_COUNT, WRITING_MODE_COUNT};
+    let mut masks = GroupLonghands {
+        groups: [[0; LONGHAND_WORD_COUNT]; group_index::COUNT],
+        bits: [0; LONGHAND_WORD_COUNT],
+        aliases: [0; LONGHAND_WORD_COUNT],
+    };
     let mut longhand = 0;
     while longhand < LONGHAND_COUNT {
-        let property = crate::css::property_metadata::FIRST_LONGHAND_PROPERTY_ID + longhand as u16;
-        let group = GROUP_VALUE_LAYOUT.places[longhand].group;
-        if !is_logical_alias(property) && group != LonghandPlace::NONE.group && group != LonghandPlace::BITS_GROUP {
-            groups[group as usize][longhand / 64] |= 1 << (longhand % 64);
+        let property = FIRST_LONGHAND_PROPERTY_ID + longhand as u16;
+        let bit = 1 << (longhand % 64);
+        if is_logical_alias(property) {
+            masks.aliases[longhand / 64] |= bit;
+        }
+        let mut flow = 0;
+        while flow < WRITING_MODE_COUNT * DIRECTION_COUNT {
+            let physical = physical_longhand(property, flow / DIRECTION_COUNT, flow % DIRECTION_COUNT);
+            let group = GROUP_VALUE_LAYOUT.places[longhand_index_of(physical)].group;
+            if group == LonghandPlace::BITS_GROUP {
+                masks.bits[longhand / 64] |= bit;
+            } else {
+                masks.groups[group as usize][longhand / 64] |= bit;
+            }
+            flow += 1;
         }
         longhand += 1;
     }
-    groups
+    masks
 };
 
 impl GroupValueLayout {
@@ -3867,10 +3880,28 @@ impl GroupValueLayout {
         &GROUP_VALUE_LAYOUT
     }
 
-    /// The longhands whose values each group holds, one bit per longhand from the first.
-    pub(crate) fn group_longhands()
-    -> &'static [[u64; crate::css::property_metadata::LONGHAND_WORD_COUNT]; group_index::COUNT] {
-        &GROUP_LONGHANDS
+    /// The longhands that may read a value the records don't share. An animation can
+    /// override a physical value even when its group is shared, so keep its aliases.
+    pub(crate) fn longhands_to_compare(shared_groups: u32, shared_bits: bool, animated: LonghandMask) -> LonghandMask {
+        let masks = &GROUP_LONGHANDS;
+        let mut longhands = animated;
+        let mut include = |mask: &LonghandMask| {
+            for (word, bits) in longhands.iter_mut().zip(mask) {
+                *word |= bits;
+            }
+        };
+        if !shared_bits {
+            include(&masks.bits);
+        }
+        if animated.iter().any(|&word| word != 0) {
+            include(&masks.aliases);
+        }
+        let mut groups = ((1_u32 << group_index::COUNT) - 1) & !shared_groups;
+        while groups != 0 {
+            include(&masks.groups[groups.trailing_zeros() as usize]);
+            groups &= groups - 1;
+        }
+        longhands
     }
 
     const fn compute() -> Self {
