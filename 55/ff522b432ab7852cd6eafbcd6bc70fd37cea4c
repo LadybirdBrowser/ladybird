@@ -1,0 +1,78 @@
+Ladybird keeps each short base with its annotation, and reserves
+the wider of their two advances. A 20px base with a 10px reading
+took up 30px of block space in Chrome 159.0.8154.58, Firefox 151.0
+and WebKit 26.5. All three stacked a nested reading between the
+outer reading and the base, and broke at a wbr after the ruby.
+
+A 40px reading over a 20px base took the full 40px in Firefox.
+Chrome and WebKit allowed 5px of overhang. Ladybird uses the full
+width to avoid collisions with adjacent text.
+
+Blink measures both levels in LineBreaker::HandleRuby() and places
+them in RubyBlockPositionCalculator::ComputeOffsetsFromBase().
+Gecko fits a column in nsRubyBaseContainerFrame::ReflowOneColumn()
+and places its levels in nsRubyFrame::ReflowSegment(). WebKit uses
+RubyFormattingContext::baseEndAdditionalLogicalWidth() to make room
+for the annotation, and placeAnnotationBox() to position it.
+
+Ladybird pairs explicit bases and annotations in order, as Gecko
+does. Empty boxes still count for pairing. The UA stylesheet
+sizes rtc at half the base font size and lets its rt children inherit
+that size, as in Firefox. Chrome and WebKit treated rtc as inline.
+
+Ladybird and Firefox kept a space between segments, and wrapped
+there at min-content width. With word-break set to break-all,
+Ladybird wraps between short pairs as Chrome and Firefox did.
+WebKit kept both pairs on one line. All three split four words
+evenly across two lines. And in two columns, they put one inline-
+block in each column, as Ladybird does.
+
+Ladybird, Chrome and Firefox measured a preserved newline between
+two words as a space. WebKit broke the line. With an inline-block
+containing two words, Ladybird and Chrome allowed the words to wrap
+at min-content width. Firefox and WebKit kept them on one line.
+
+Ladybird, Firefox and WebKit centered the reading over the base
+when a float came between them. Chrome included the float in the
+base. With an absolutely positioned box, all three centered the
+reading and put the box after the base. All three placed an empty
+span after a 20px ruby at 20px, as Ladybird does.
+
+Ladybird suppresses forced breaks in annotations, even in a nested
+base. Chrome and Firefox suppressed breaks in both the nested base
+and an ordinary base. WebKit honored both. Ladybird keeps a break
+in a base outside an annotation, as box fixup step 7 allows.
+
+Ladybird, Chrome and WebKit trimmed the leading space in a span
+and kept its 12px of padding. Firefox kept the space too. With
+the padding, Ladybird advanced 22px for the reading. Chrome and
+WebKit allowed 1px of overhang, and advanced 21px.
+
+Ladybird measures the annotation after positioning it, including
+any inline boxes inside it. With a 100px reading on a 20px base,
+the next line started 20px below the base in Chrome 159.0.8154.58,
+Firefox 151.0 and WebKit 26.5, even with a nested ruby. And all
+three kept a space in the reading out of paragraph justification.
+
+Ladybird ignores a wbr in the annotation, as all three engines did.
+Firefox and Ladybird wrapped at a wbr between bases and kept the
+empty inline box on the second line. Both wrapped after a base
+with word-break set to break-all. Chrome and WebKit kept the two
+bases on one line. Only WebKit and Ladybird honored both manual
+and none for a soft hyphen at the end of the first base.
+
+Ladybird groups spans with the “inline ruby” and ruby-text display
+values just as it groups ruby and rt elements. Chrome 159.0.8154.58
+and Firefox 151.0 also put the reading 10px above the base. WebKit
+26.5 computed both spans as inline and put the reading beside the
+base. Blink checks IsInlineRuby() in InlineItemsBuilderTemplate::
+EnterInline() when opening a column.
+
+Ladybird resolves the images in a ruby again for each column since
+the inline item cache excludes runs containing ruby. In two 60px
+columns, each image measured 20px square and the second started at
+60px in all four engines. The images started 10px below the tops of
+the readings in Ladybird and Chrome, and 6px below in Firefox and
+WebKit. Gecko reflows the base frame in nsRubyBaseContainerFrame::
+ReflowOneColumn(). WebKit positions the reading relative to the base
+in RubyFormattingContext::placeAnnotationBox().
