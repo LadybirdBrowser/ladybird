@@ -1,0 +1,8 @@
+Ladybird paints the page after a fade on the element whose overflow
+applies to the viewport. That matches Chrome 159.0.8154.58, Firefox
+151.0 and WebKit 26.5 for both the root and the body.
+
+Blink’s StyleResolver::PropagateStyleToViewport() selects the root
+or body for overflow. Gecko’s GetPropagatedScrollStylesForViewport()
+makes that choice in nsPresContext.cpp, and WebKit’s RenderBox
+handles the box’s own overflow in updateFromStyle().
