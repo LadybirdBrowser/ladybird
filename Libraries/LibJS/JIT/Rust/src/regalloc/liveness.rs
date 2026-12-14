@@ -456,11 +456,14 @@ impl<'w> ValueLiveness<'w> {
                 }
                 self.deaths[node_id.index()] = Run::new(deaths, self.dying.len());
             }
-            // The values live at the start of the block are its live-ins and the phis
-            // that have a use in this block or are live out of it.
-            for value in self.live_in.get(index).iter().chain(&block.phis) {
-                if self.live[value.index()] == mark {
-                    check_spill(&mut self.flags, self.live_since[value.index()], clobbers, value.index());
+            // NB: Every call clobbers the floating-point registers too.
+            if clobbers.float_clobbers != 0 {
+                // The values live at the start of the block are its live-ins and the phis
+                // that have a use in this block or are live out of it.
+                for value in self.live_in.get(index).iter().chain(&block.phis) {
+                    if self.live[value.index()] == mark {
+                        check_spill(&mut self.flags, self.live_since[value.index()], clobbers, value.index());
+                    }
                 }
             }
             // NB: Most merges start with the register state of one of their
