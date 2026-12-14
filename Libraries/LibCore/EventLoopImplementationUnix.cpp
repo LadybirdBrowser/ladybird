@@ -18,6 +18,7 @@
 #include <AK/kmalloc.h>
 #include <LibCore/Event.h>
 #include <LibCore/EventLoopImplementationUnix.h>
+#include <LibCore/EventLoopTimer.h>
 #include <LibCore/EventReceiver.h>
 #include <LibCore/Notifier.h>
 #include <LibCore/Platform/ScopedAutoreleasePool.h>
@@ -85,31 +86,8 @@ bool has_flag(int value, int flag)
     return (value & flag) == flag;
 }
 
-class EventLoopTimer final : public EventLoopTimeout {
+class EventLoopTimerUnix final : public EventLoopTimer {
 public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    EventLoopTimer() = default;
-
-    void reload(MonotonicTime const& now) { m_fire_time = now + interval; }
-
-    virtual void fire(TimeoutSet& timeout_set, MonotonicTime current_time) override
-    {
-        auto strong_owner = owner.strong_ref();
-
-        if (!strong_owner)
-            return;
-
-        if (should_reload)
-            schedule_next_repetition(timeout_set, interval, current_time);
-
-        ThreadEventQueue::current().post_timer_event(strong_owner, generation);
-    }
-
-    AK::Duration interval;
-    bool should_reload { false };
-    WeakPtr<EventReceiver> owner;
-    u64 generation { 0 };
     AK::ThreadID owner_thread;
     Atomic<bool> is_being_deleted { false };
 };
@@ -567,7 +545,7 @@ intptr_t EventLoopManagerUnix::register_timer(EventReceiver& object, AK::Duratio
     VERIFY(!interval.is_negative());
     auto& thread_data = ThreadData::the();
     MutexLocker locker(thread_data.mutex);
-    auto timer = new EventLoopTimer;
+    auto timer = new EventLoopTimerUnix;
     timer->owner_thread = thread_data.thread_id;
     timer->owner = object;
     timer->generation = object.timer_generation();
@@ -583,7 +561,7 @@ intptr_t EventLoopManagerUnix::register_timer(EventReceiver& object, AK::Duratio
 
 void EventLoopManagerUnix::unregister_timer(intptr_t timer_id)
 {
-    auto* timer = bit_cast<EventLoopTimer*>(timer_id);
+    auto* timer = bit_cast<EventLoopTimerUnix*>(timer_id);
     RWLockLocker<RWLock::Mode::Read> locker(thread_data_lock());
     auto* thread_data_ptr = ThreadData::for_thread(timer->owner_thread);
     if (!thread_data_ptr)
