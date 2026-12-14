@@ -64,7 +64,7 @@ fn run_with_hash(graph: &mut Graph, work: &Zone, hash: impl Fn(&Node, &Replaceme
     {
         return;
     }
-    let dominators = Dominators::of(graph, work);
+    let dominators = Dominators::for_walk(graph, work);
     let mut replacements = Replacements::new(graph, work);
     let mut removed = ZoneBitSet::new_in(graph.nodes.len(), work);
     let mut changed = false;

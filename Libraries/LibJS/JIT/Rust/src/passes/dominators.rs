@@ -65,6 +65,19 @@ impl<'w> Dominators<'w> {
 
     /// Rebuild the dominator tree, reusing the storage from the previous computation.
     pub fn compute(&mut self, graph: &Graph) {
+        self.compute_tree(graph);
+        self.compute_tree_intervals();
+    }
+
+    /// The tree for a pass that walks it in order. Skip the second walk that numbers the blocks
+    /// for constant-time dominance queries.
+    pub fn for_walk(graph: &Graph, work: &'w Zone) -> Self {
+        let mut dominators = Self::new_in(work);
+        dominators.compute_tree(graph);
+        dominators
+    }
+
+    fn compute_tree(&mut self, graph: &Graph) {
         let count = graph.blocks.len();
         self.reachable.clear();
         self.reachable.resize(count, false);
@@ -81,7 +94,6 @@ impl<'w> Dominators<'w> {
             self.compute_iterative(graph);
         }
         self.compute_children();
-        self.compute_tree_intervals();
     }
 
     /// With only forward edges the blocks are already in topological order. Each reachable predecessor's
@@ -277,7 +289,7 @@ impl<'w> Dominators<'w> {
     pub fn dominates(&self, dominator: BlockId, block: BlockId) -> bool {
         // OPTIMIZATION: Walking up from the block would take time proportional to the depth of the dominator tree,
         //               which is large in long straight-line code with many branches, like inlined assertions.
-        if self.reachable[dominator.index()] && self.reachable[block.index()] {
+        if !self.tree_intervals.is_empty() && self.reachable[dominator.index()] && self.reachable[block.index()] {
             let (enter, leave) = self.tree_intervals[dominator.index()];
             let (block_enter, block_leave) = self.tree_intervals[block.index()];
             return enter <= block_enter && block_leave <= leave;
@@ -365,6 +377,7 @@ mod tests {
             }
             // NB: The tables of one graph serve the next one.
             dominators.compute(&graph);
+            let tree = Dominators::for_walk(&graph, &work);
             let mut reachable = vec![false; count];
             let mut pending = graph.entries().collect::<Vec<_>>();
             while let Some(block) = pending.pop() {
@@ -377,6 +390,8 @@ mod tests {
                 }
             }
             assert_eq!(&*dominators.reachable, &reachable[..]);
+            assert_eq!(&*tree.reachable, &reachable[..]);
+            assert_eq!(&*tree.idom, &*dominators.idom);
             // NB: Independently solve the defining set equations: each
             //     block dominates itself and inherits the intersection of
             //     its predecessors' dominators.
@@ -415,6 +430,7 @@ mod tests {
                     continue;
                 }
                 for (candidate, expected) in expected.iter().enumerate() {
+                    assert_eq!(tree.dominates(BlockId::from_index(candidate), block), *expected);
                     assert_eq!(
                         dominators.dominates(BlockId::from_index(candidate), block),
                         *expected,
@@ -427,6 +443,7 @@ mod tests {
             }
             for block in 0..count {
                 let children = dominators.children(BlockId::from_index(block));
+                assert_eq!(children, tree.children(BlockId::from_index(block)));
                 assert!(children.windows(2).all(|pair| pair[0].index() < pair[1].index()));
             }
         }
