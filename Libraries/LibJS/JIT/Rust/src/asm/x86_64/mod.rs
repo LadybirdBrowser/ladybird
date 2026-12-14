@@ -141,7 +141,11 @@ pub enum ShiftOp {
 }
 
 /// The r/m operand of an instruction.
+///
+/// NB: Keep the tag separate from Address. The callers know which operand they have, so
+///     the encoder can discard the other modes without inspecting the index register.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
 enum Rm {
     Reg(u8),
     Mem(Address),
