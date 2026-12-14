@@ -1031,7 +1031,7 @@ struct GridItemInputs<'pass> {
     column_alignment: SelfAlignment,
     row_alignment: SelfAlignment,
     is_replaced_box: bool,
-    is_replaced_box_with_children: bool,
+    keeps_replaced_size_under_normal_alignment: bool,
     is_table_wrapper: bool,
     is_scroll_container: bool,
     children_are_inline: bool,
@@ -1049,8 +1049,8 @@ impl GridItemInputs<'_> {
         self.is_replaced_box
     }
 
-    fn is_replaced_box_with_children(&self) -> bool {
-        self.is_replaced_box_with_children
+    fn keeps_replaced_size_under_normal_alignment(&self) -> bool {
+        self.keeps_replaced_size_under_normal_alignment
     }
 
     fn is_table_wrapper(&self) -> bool {
@@ -1649,7 +1649,12 @@ impl<'pass> GridFormattingContext<'pass> {
             column_alignment: self.item_alignment_of(node, Axis::Column),
             row_alignment: self.item_alignment_of(node, Axis::Row),
             is_replaced_box: facts.is_replaced_box(),
-            is_replaced_box_with_children: facts.is_replaced_box_with_children(),
+            // https://drafts.csswg.org/css-grid-1/#grid-item-sizing
+            // INTEROP: Other engines use replaced sizing for normal-aligned replaced items, even without a natural size
+            //          or a preferred aspect ratio, rather than stretching them. Match that for leaf replaced boxes and
+            //          SVG roots, while retaining our existing behavior for controls with children.
+            keeps_replaced_size_under_normal_alignment: facts.is_replaced_box()
+                && (!facts.is_replaced_box_with_children() || facts.is_svg_svg_box()),
             is_table_wrapper,
             is_scroll_container: facts.is_scroll_container(),
             children_are_inline: facts.children_are_inline(),
@@ -4883,7 +4888,11 @@ impl<'pass> GridFormattingContext<'pass> {
         // the corresponding axis.
         // NB: The automatic inline size of a block-level element is its stretch-fit size, unless it has an aspect ratio
         //     and a definite block size to transfer through it. A percentage block size becomes definite with its row.
-        if !self.item_facts(item).has_preferred_aspect_ratio() {
+        let facts = self.item_facts(item);
+        if facts.keeps_replaced_size_under_normal_alignment() {
+            return false;
+        }
+        if !facts.has_preferred_aspect_ratio() {
             return true;
         }
         if !axis.is_column() {
@@ -5217,10 +5226,9 @@ impl<'pass> GridFormattingContext<'pass> {
         // https://drafts.csswg.org/css-grid-1/#grid-item-sizing
         // If the grid item has no preferred aspect ratio, and no natural size in the relevant axis (if it is a replaced
         // element), the grid item is sized as for 'align-self: stretch'.
-        // INTEROP: Blink, WebKit, and Gecko instead use replaced sizing for normal-aligned replaced items. Match that
-        //          behavior for leaf replaced boxes, while retaining our existing behavior for controls with children.
         let use_replaced = facts.is_replaced_box()
-            && (has_natural || (alignment.position == SelfPosition::Normal && !facts.is_replaced_box_with_children()));
+            && (has_natural
+                || (alignment.position == SelfPosition::Normal && facts.keeps_replaced_size_under_normal_alignment()));
 
         if facts.is_table_wrapper() && axis.is_column() {
             // CSS Grid lays out each grid item into its grid-area containing block before alignment. For
@@ -5248,6 +5256,8 @@ impl<'pass> GridFormattingContext<'pass> {
             ..available
         };
         let mut transferred_block_size = None;
+        // NB: The sizing of a replaced element resolves a calc-size() with an auto basis itself.
+        let mut size_resolved_calc_size = false;
         let size = if self.replaced_item_is_explicitly_stretched(item, axis) {
             containing - self.item_margin_box_start(item, axis) - self.item_margin_box_end(item, axis)
         } else if self.size_transfers_from_stretched_size(item, axis)
@@ -5268,6 +5278,7 @@ impl<'pass> GridFormattingContext<'pass> {
                 )
             }
         } else if use_replaced {
+            size_resolved_calc_size = true;
             if axis.is_column() {
                 self.sizing().compute_inline_size_for_replaced_element(
                     sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
@@ -5403,7 +5414,7 @@ impl<'pass> GridFormattingContext<'pass> {
         let mut resolved = resolve_alignment(size, preferred.is_auto() && size_stretches);
         // https://drafts.csswg.org/css-values-5/#resolving-calc-size
         // NB: A calc-size() with an auto basis resolves against the size auto gives the item, stretched or not.
-        if preferred.is_auto() && preferred.calc_size().is_some() {
+        if preferred.is_auto() && preferred.calc_size().is_some() && !size_resolved_calc_size {
             let size = self.sizing().resolve_calc_size(
                 sizing_context::SizedBox::new(item.box_, &self.cells_of(item)),
                 axis.sizing_axis(),
