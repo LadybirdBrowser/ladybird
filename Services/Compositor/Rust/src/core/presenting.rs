@@ -136,8 +136,8 @@ impl CompositorCore {
             remote_layer: self
                 .remote_layers
                 .borrow()
-                .layer_showing(context_id)
-                .map(RemoteLayer::showing_layer),
+                .layer_of(context_id)
+                .map(RemoteLayer::layer_of_context),
             raster: &self.raster,
             host: &self.host,
             now,
@@ -714,29 +714,50 @@ impl CompositorCore {
             .layer_showing(context_id)
             .map(|remote_layer| {
                 (
-                    remote_layer.showing_layer(),
+                    remote_layer.layer_of_context(),
                     remote_layer.presentation(),
                     remote_layer.fit_within(),
+                    remote_layer.shows_frame_of_shown_context(),
                 )
             });
-        let Some((remote_layer, presentation, fit_within)) = shown_in else {
-            self.stop_showing_context_in_remote_layer(context_id, now);
+        let Some((remote_layer, presentation, fit_within, layer_shows_frame_of_context)) = shown_in else {
+            // The layer that the context belongs to shows another one. The context keeps what it rendered, and presents
+            // it once the layer shows it.
+            if self.remote_layers.borrow().layer_of(context_id).is_none() {
+                self.context_left_remote_layer(context_id, now);
+            }
             return;
         };
         let presenting = self.presenting_of(context_id);
         let laid_out_by_page = presenting
             .as_ref()
             .is_some_and(|presenting| presenting.borrow().size_laid_out_by_page == viewport_size);
-        let store = if delivery.keeps_shown_store {
-            None
-        } else {
-            let store = presenting.as_ref().and_then(|presenting| {
+        let latest_rendered_store = || {
+            presenting.as_ref().and_then(|presenting| {
                 presenting
                     .borrow()
                     .window_server_surface_of_latest_rendered_store()
                     .cloned()
-            });
-            Some(store.expect("a frame shown in a remote layer was rendered into a store the window server shows"))
+            })
+        };
+        let store = if !delivery.keeps_shown_store {
+            Some(
+                latest_rendered_store()
+                    .expect("a frame shown in a remote layer was rendered into a store the window server shows"),
+            )
+        } else if layer_shows_frame_of_context || delivery.shows_no_store {
+            None
+        } else if let Some(store) = latest_rendered_store() {
+            // The store that the layer shows is of the context it showed before, so the frame brings the one it left as
+            // it was.
+            Some(store)
+        } else {
+            // No store holds what the frame left as it was, so the frame is painted again into a new one.
+            if let Some(presenting) = presenting {
+                presenting.borrow_mut().invalidate_backing_stores();
+            }
+            self.resize_backing_stores_if_needed(context_id, now);
+            return;
         };
         let frame = Frame {
             store: store.map(|store| store.lease()),
@@ -751,8 +772,10 @@ impl CompositorCore {
                 std::io::stderr(),
                 "Compositor: A remote layer failed to show a frame, which its presentation shows again"
             );
-            self.remote_layers.borrow_mut().stop_showing_context(context_id);
-            self.stop_showing_context_in_remote_layer(context_id, now);
+            self.remote_layers
+                .borrow_mut()
+                .remove_context_from_its_layer(context_id);
+            self.context_left_remote_layer(context_id, now);
             return;
         }
         let held = self
@@ -785,8 +808,8 @@ impl CompositorCore {
     }
 
     pub(super) fn frame_hand_off(&self, context_id: CompositorContextId) -> FrameHandOff {
-        match self.remote_layers.borrow().layer_showing(context_id) {
-            Some(remote_layer) => remote_layer.showing_layer().window_server.frame_hand_off(),
+        match self.remote_layers.borrow().layer_of(context_id) {
+            Some(remote_layer) => remote_layer.layer_of_context().window_server.frame_hand_off(),
             None => RasterHost::frame_hand_off_through_presentation(),
         }
     }
@@ -810,22 +833,25 @@ impl CompositorCore {
         }
     }
 
-    pub(super) fn stop_showing_context_in_remote_layer(&self, context_id: CompositorContextId, now: MonotonicTime) {
+    /// The presentation of the context shows its frames from now on, from stores it shares with it.
+    pub(super) fn context_left_remote_layer(&self, context_id: CompositorContextId, now: MonotonicTime) {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        presenting.borrow_mut().shown_in_remote_layer = false;
+        presenting.borrow_mut().belongs_to_remote_layer = false;
         self.stop_delivering_in_flight_frames_to_their_viewer(context_id);
         presenting.borrow_mut().invalidate_backing_stores();
         self.resize_backing_stores_if_needed(context_id, now);
         self.schedule_pending_present_frame_if_unblocked(context_id, now);
     }
 
-    pub(super) fn start_showing_context_in_remote_layer(&self, context_id: CompositorContextId, now: MonotonicTime) {
+    /// The context renders its frames for the window server of the layer from now on, whether the layer shows it or
+    /// another of its contexts.
+    pub(super) fn context_joined_remote_layer(&self, context_id: CompositorContextId, now: MonotonicTime) {
         let Some(presenting) = self.presenting_of(context_id) else {
             return;
         };
-        presenting.borrow_mut().shown_in_remote_layer = true;
+        presenting.borrow_mut().belongs_to_remote_layer = true;
         self.stop_delivering_in_flight_frames_to_their_viewer(context_id);
         // The presentation no longer shows the stores it was given, so none of them is waiting to be released by it.
         if let Some(presenting) = self.presenting_of(context_id) {
@@ -876,7 +902,7 @@ impl CompositorCore {
         let held_previous_list = display_list
             .as_ref()
             .is_some_and(|list| presenting.borrow().previous_display_list(list).is_some());
-        let publication = if presenting.borrow().shown_in_remote_layer {
+        let publication = if presenting.borrow().belongs_to_remote_layer {
             StorePublication::ShownInRemoteLayer
         } else if bound_presentation.is_some() {
             StorePublication::Published
@@ -898,8 +924,10 @@ impl CompositorCore {
             StoreResizeOutcome::Unchanged | StoreResizeOutcome::ReallocatedOffscreen => {}
             StoreResizeOutcome::ReallocatedForViewer => self.present_current_frame(context_id, now),
             StoreResizeOutcome::Failed => {
-                self.remote_layers.borrow_mut().stop_showing_context(context_id);
-                self.stop_showing_context_in_remote_layer(context_id, now);
+                self.remote_layers
+                    .borrow_mut()
+                    .remove_context_from_its_layer(context_id);
+                self.context_left_remote_layer(context_id, now);
             }
         }
         outcome
@@ -915,7 +943,7 @@ impl CompositorCore {
             (context.bound_presentation(), context.display_list())
         };
         let mut presenting = presenting.borrow_mut();
-        if bound_presentation.is_none() && !presenting.shown_in_remote_layer {
+        if bound_presentation.is_none() && !presenting.belongs_to_remote_layer {
             return;
         }
         if !presenting.wants_backing_store_for_pending_frame(display_list.as_ref()) {

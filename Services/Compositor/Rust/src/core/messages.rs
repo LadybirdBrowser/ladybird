@@ -27,8 +27,8 @@ use libcompositing_rust::display_list::replay::{ReplayFrame, ReplayPainter, Repl
 use libcompositing_rust::ipc_types::compositor_control_server::messages::{
     AwaitSynchronizedResizeFrame, BeginSynchronizedResize, BindPresentation, BindPresentationResponse,
     CommitSynchronizedResize, CreateRemoteLayer, CreateRemoteLayerResponse, DestroyRemoteLayer,
-    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetDisplayMetadata, SetRemoteLayerFit, SetUiOverlays,
-    SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
+    SetContextPresentsFromCpuMemory, SetContextScalesFramesToFit, SetDisplayMetadata, SetRemoteLayerFit,
+    SetRemoteLayerOfContext, SetUiOverlays, SetWindowServerMayShowHighDynamicRange, ShowContextInRemoteLayer,
 };
 use libcompositing_rust::ipc_types::compositor_presentation_client::messages::DidNotDispatchInputEvent;
 use libcompositing_rust::ipc_types::compositor_presentation_server::messages::{
@@ -1173,6 +1173,12 @@ impl compositor_control_server::Stub for MessagesFromControl<'_> {
 
     fn destroy_remote_layer(&mut self, message: DestroyRemoteLayer) -> Result<(), Misbehavior> {
         self.core.destroy_remote_layer(message.remote_layer_id, self.now);
+        Ok(())
+    }
+
+    fn set_remote_layer_of_context(&mut self, message: SetRemoteLayerOfContext) -> Result<(), Misbehavior> {
+        self.core
+            .set_remote_layer_of_context(message.context_id, message.remote_layer_id, self.now);
         Ok(())
     }
 

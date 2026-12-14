@@ -110,7 +110,7 @@ const MEDIA_ORDINAL_SHIFT_PAST_CANVAS_AND_VIDEO_IDS: u32 = 44;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum WhyMediaIsReplayed {
-    ContextIsNotShownInARemoteLayer,
+    ContextBelongsToNoRemoteLayer,
     NoGpu,
     ContextIsPresentedFromCpuMemory,
     Placement(WhyWindowServerCannotShowMedia),
@@ -128,7 +128,7 @@ pub(super) enum WhyMediaIsReplayed {
 impl std::fmt::Display for WhyMediaIsReplayed {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(match self {
-            WhyMediaIsReplayed::ContextIsNotShownInARemoteLayer => "the context is not shown in a remote layer",
+            WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer => "the context belongs to no remote layer",
             WhyMediaIsReplayed::NoGpu => "the compositor has no GPU",
             WhyMediaIsReplayed::ContextIsPresentedFromCpuMemory => "the context is presented from CPU memory",
             WhyMediaIsReplayed::Placement(rejection) => return write!(formatter, "{rejection}"),
@@ -195,8 +195,8 @@ impl ContextPresenting {
         &self,
         env: &PresentingEnvironment<'_>,
     ) -> Result<WindowServerCompositing, WhyMediaIsReplayed> {
-        if !self.shown_in_remote_layer {
-            return Err(WhyMediaIsReplayed::ContextIsNotShownInARemoteLayer);
+        if !self.belongs_to_remote_layer {
+            return Err(WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer);
         }
         if !env.has_gpu {
             return Err(WhyMediaIsReplayed::NoGpu);
@@ -204,8 +204,8 @@ impl ContextPresenting {
         if self.presents_from_cpu_memory {
             return Err(WhyMediaIsReplayed::ContextIsPresentedFromCpuMemory);
         }
-        let Some(window_server) = env.window_server_showing_context() else {
-            return Err(WhyMediaIsReplayed::ContextIsNotShownInARemoteLayer);
+        let Some(window_server) = env.window_server_of_remote_layer() else {
+            return Err(WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer);
         };
         let compositing = window_server.compositing();
         if !compositing.shows_tiles_of_painted_layers {
@@ -258,7 +258,7 @@ impl ContextPresenting {
             }
         };
         let Some(remote_layer) = &env.remote_layer else {
-            return Some(WhyMediaIsReplayed::ContextIsNotShownInARemoteLayer);
+            return Some(WhyMediaIsReplayed::ContextBelongsToNoRemoteLayer);
         };
         if !remote_layer.layer.can_show(placement, media) {
             return Some(WhyMediaIsReplayed::WindowServerCannotShowThePlacement);
