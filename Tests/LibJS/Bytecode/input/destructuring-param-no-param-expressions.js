@@ -1,7 +1,5 @@
-// Test that simple destructuring parameters (without default values or
-// nested expressions) do NOT create a separate parameter environment.
-// The non-local binding should use CreateVariable directly in the
-// function environment, not in a new CreateLexicalEnvironment.
+// Destructuring without default values or computed keys puts the captured
+// parameter directly in the function environment.
 
 function f({ captured, local }) {
     return () => captured;

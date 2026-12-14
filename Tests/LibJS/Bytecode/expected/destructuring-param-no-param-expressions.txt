@@ -1,4 +1,4 @@
-$0bcc52d2 destructuring-param-no-param-expressions.js:10:1
+$64b37270 destructuring-param-no-param-expressions.js:8:1
   Registers: 8
   Blocks:    1
   Constants:
@@ -17,7 +17,7 @@ block0:
   [  2a] End value:reg5
 
 
-f$97f04207 destructuring-param-no-param-expressions.js:6:12
+f$fe582625 destructuring-param-no-param-expressions.js:4:12
   Registers: 7
   Blocks:    1
   Locals:    local~0
