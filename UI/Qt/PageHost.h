@@ -73,6 +73,11 @@ public:
     void present_frame_of_shown_view();
 #endif
 
+#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    // Where Qt paints the page of the shown view, it paints the frame of this view until the shown view has one.
+    WebContentView* view_shown_before_whose_frame_qt_paints() const;
+#endif
+
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     void update_layer_frames();
     void update_page_layer_background_color();
@@ -139,6 +144,9 @@ private:
     // Runs while the host keeps a frame of the view it showed before, where the host shows backing stores. The
     // Compositor does the same for a remote layer.
     QTimer m_time_left_to_keep_frame_of_view_shown_before;
+#ifndef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    WebContentView* m_view_shown_before { nullptr };
+#endif
 
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER) || defined(LADYBIRD_QT_USE_WIN32_PAGE_WINDOW) || defined(LADYBIRD_QT_USE_VULKAN_WINDOW)
     // The host places what shows the page itself, wherever its widget and the widgets that widget lies in go.

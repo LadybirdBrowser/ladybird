@@ -1430,10 +1430,17 @@ void WebContentView::paintEvent(QPaintEvent*)
     painter.scale(1 / device_pixel_ratio(), 1 / device_pixel_ratio());
 
     auto paintable = current_paintable();
+    auto const* view_whose_frame_to_paint = this;
+    if (!paintable.has_value() && is_shown_by_page_host()) {
+        if (auto const* view_shown_before = m_page_host->view_shown_before_whose_frame_qt_paints()) {
+            view_whose_frame_to_paint = view_shown_before;
+            paintable = view_shown_before->current_paintable();
+        }
+    }
     RefPtr<Gfx::Bitmap const> bitmap;
     Gfx::IntSize bitmap_size;
     if (paintable.has_value()) {
-        bitmap = cpu_bitmap_to_paint(*paintable);
+        bitmap = view_whose_frame_to_paint->cpu_bitmap_to_paint(*paintable);
         bitmap_size = paintable->bitmap_size;
     }
 
