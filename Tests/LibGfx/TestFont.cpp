@@ -302,6 +302,14 @@ TEST_CASE(code_point_fallback_searches_the_fallback_fonts_of_the_base_family)
     EXPECT_APPROXIMATE_WITH_ERROR(fallback_font->width(u"\u2024"sv), base_font->width(u"A"sv), 0.1f);
 }
 
+TEST_CASE(code_point_fallback_finds_a_glyph_for_historic_site)
+{
+    auto match = Gfx::SystemFontMatcher::match_code_point(0x26ec, "Arial"sv, 400, Gfx::FontWidth::Normal, 0, false);
+    EXPECT(match.has_value());
+    if (match.has_value())
+        EXPECT(has_glyph_for(*MUST(Gfx::SystemFontMatcher::load(*match))->font(24), 0x26ec));
+}
+
 TEST_CASE(code_point_fallback_in_text_presentation_avoids_the_color_emoji_font)
 {
     // U+267F WHEELCHAIR SYMBOL defaults to emoji presentation, and a monochrome font has it too.
