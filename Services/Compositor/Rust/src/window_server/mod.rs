@@ -70,6 +70,13 @@ pub trait RemoteLayer {
     }
 }
 
+/// Gives back the memory of the surfaces that were let go of since the last call, where the system holds on to it
+/// until it is asked.
+pub fn give_back_memory_of_released_surfaces() {
+    #[cfg(windows)]
+    direct_composition::destroy_released_textures_of_d3d11_device();
+}
+
 /// The window server of a new presentation, or none where frames reach the screen only through the presentation.
 pub fn create_for_presentation(raster: &RasterHost) -> Option<Rc<dyn WindowServer>> {
     #[cfg(target_os = "macos")]

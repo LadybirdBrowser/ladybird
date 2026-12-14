@@ -8,7 +8,7 @@
 //! server: DirectComposition makes composition textures only of Direct3D 11 textures, while Skia paints with Direct3D
 //! 12.
 
-use std::cell::OnceCell;
+use std::cell::{Cell, OnceCell};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE_UNKNOWN, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_12_0,
@@ -25,6 +25,7 @@ use windows::core::{IUnknown, Interface};
 
 thread_local! {
     static D3D11_DEVICE_FOR_COMPOSITION_TEXTURES: OnceCell<Option<ID3D11Device1>> = const { OnceCell::new() };
+    static D3D11_DEVICE_HOLDS_RELEASED_TEXTURES: Cell<bool> = const { Cell::new(false) };
 }
 
 fn create_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1) -> Option<ID3D11Device1> {
@@ -110,4 +111,25 @@ pub(super) fn make_d3d11_device_for_composition_textures(adapter: &IDXGIAdapter1
 /// The device, or none where it was not made, or where the window server cannot read surfaces as they are.
 pub(super) fn d3d11_device_for_composition_textures() -> Option<ID3D11Device1> {
     D3D11_DEVICE_FOR_COMPOSITION_TEXTURES.with(|device| device.get().cloned().flatten())
+}
+
+/// Direct3D 11 puts off destroying a released object, and giving back its memory, until the context of its device is
+/// flushed, and this device draws nothing that would flush it. So whoever releases a texture that the device opened
+/// says so here, and `destroy_released_textures_of_d3d11_device` flushes.
+pub(super) fn d3d11_device_holds_released_texture() {
+    D3D11_DEVICE_HOLDS_RELEASED_TEXTURES.set(true);
+}
+
+pub fn destroy_released_textures_of_d3d11_device() {
+    if !D3D11_DEVICE_HOLDS_RELEASED_TEXTURES.replace(false) {
+        return;
+    }
+    let Some(device) = d3d11_device_for_composition_textures() else {
+        return;
+    };
+    // SAFETY: The device is live.
+    if let Ok(context) = unsafe { device.GetImmediateContext() } {
+        // SAFETY: The context is live, and is used on the thread of its device only.
+        unsafe { context.Flush() };
+    }
 }

@@ -154,6 +154,8 @@ impl<'a> Entered<'a> {
 
 impl Drop for Entered<'_> {
     fn drop(&mut self) {
+        // Once for all the surfaces that the call let go of.
+        crate::window_server::give_back_memory_of_released_surfaces();
         self.0.set(false);
     }
 }

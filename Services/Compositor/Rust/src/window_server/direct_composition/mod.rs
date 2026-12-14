@@ -37,6 +37,7 @@ use windows::Win32::Graphics::Dxgi::Common::{
 use windows::Win32::Graphics::Dxgi::{IDXGIAdapter1, IDXGIFactory2};
 use windows::core::{IUnknown, Interface};
 
+pub use device::destroy_released_textures_of_d3d11_device;
 pub use surface::SharedTexture;
 
 /// The GPU that the main thread's Skia context paints with on Direct3D 12.
