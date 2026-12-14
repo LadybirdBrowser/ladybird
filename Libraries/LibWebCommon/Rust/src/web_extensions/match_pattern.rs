@@ -7,10 +7,11 @@
 //! Match patterns.
 //! https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/Match_patterns
 
+use std::borrow::Cow;
 use std::fmt;
 use std::fmt::Write;
 
-use liburl_rust::url::{HostKind, UrlRef, parse_host};
+use liburl_rust::url::{HostKind, UrlRef, is_url_scheme_string, parse_host};
 use liburl_rust::{BasicParseOptions, basic_parse};
 
 use super::glob::{Glob, QuestionMark};
@@ -556,6 +557,9 @@ impl MatchPattern {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct MatchPatternSet {
     patterns: Vec<MatchPattern>,
+    /// The patterns of other schemes, such as "abp:*", which only parse_link_targets() gives: each a scheme with the glob
+    /// that all of a URL after its ":" must match.
+    patterns_without_host: Vec<(String, Glob)>,
 }
 
 impl MatchPatternSet {
@@ -565,7 +569,10 @@ impl MatchPatternSet {
             .into_iter()
             .map(MatchPattern::parse)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { patterns })
+        Ok(Self {
+            patterns,
+            patterns_without_host: Vec::new(),
+        })
     }
 
     /// Parses each pattern, and fails on the first that is not valid with a message that names it, for an extension to
@@ -601,6 +608,49 @@ impl MatchPatternSet {
             EXTENSION_PAGE_SCHEMES,
         )?;
         set.keep_only_own_extension_pages(extension_host);
+        Ok(set)
+    }
+
+    /// Parses patterns that select the URLs of links, as the targetUrlPatterns of a menu item do, and fails on the first
+    /// that is not valid with a message that names it. As other browsers do, such a pattern may name any scheme: one of a
+    /// match pattern or of an extension page has a host, and any other names the rest of the URL after its ":", as in
+    /// "abp:*". Such patterns only match, and never grant access to anything.
+    pub fn parse_link_targets<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
+        let patterns: Vec<&str> = patterns.into_iter().collect();
+        let has_host = |pattern: &&str| {
+            pattern.split_once(':').is_none_or(|(scheme, _)| {
+                scheme == "*" || PERMITTED_SCHEMES.contains(&scheme) || EXTENSION_PAGE_SCHEMES.contains(&scheme)
+            })
+        };
+        let mut set = Self::parse_each(
+            patterns.iter().copied().filter(has_host),
+            |_| true,
+            EXTENSION_PAGE_SCHEMES,
+        )?;
+        for pattern in patterns.iter().filter(|pattern| !has_host(pattern)) {
+            let error = |error: MatchPatternError| {
+                let named: String = pattern.chars().take(200).collect();
+                format!("The URL pattern {named:?} is not valid: {error}")
+            };
+            if pattern.len() > MAX_MATCH_PATTERN_LENGTH {
+                return Err(error(MatchPatternError::TooLong));
+            }
+            if pattern.contains(['\n', '\r', '\u{2028}', '\u{2029}']) {
+                return Err(error(MatchPatternError::InvalidCharacter));
+            }
+            let Some((scheme, rest)) = pattern.split_once(':').filter(|(scheme, _)| !scheme.is_empty()) else {
+                return Err(error(MatchPatternError::MissingScheme));
+            };
+            if !is_url_scheme_string(scheme) {
+                return Err(error(MatchPatternError::UnsupportedScheme));
+            }
+            if rest.is_empty() {
+                return Err(error(MatchPatternError::EmptyPath));
+            }
+            let rest = normalize_percent_encoding(&percent_encode_path(rest)).into_owned();
+            let glob = Glob::new(&rest, QuestionMark::Literal).map_err(|_| error(MatchPatternError::TooLong))?;
+            set.patterns_without_host.push((scheme.to_ascii_lowercase(), glob));
+        }
         Ok(set)
     }
 
@@ -655,11 +705,14 @@ impl MatchPatternSet {
                 })
             })
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(Self { patterns })
+        Ok(Self {
+            patterns,
+            patterns_without_host: Vec::new(),
+        })
     }
 
     pub fn is_empty(&self) -> bool {
-        self.patterns.is_empty()
+        self.patterns.is_empty() && self.patterns_without_host.is_empty()
     }
 
     /// Whether any of the patterns matches the URL.
@@ -668,7 +721,27 @@ impl MatchPatternSet {
     }
 
     pub(crate) fn matches_url(&self, url: &MatchingUrl<'_>) -> bool {
-        self.patterns.iter().any(|pattern| pattern.matches_url(url))
+        if self.patterns.iter().any(|pattern| pattern.matches_url(url)) {
+            return true;
+        }
+        if !self
+            .patterns_without_host
+            .iter()
+            .any(|(scheme, _)| url.scheme == scheme)
+        {
+            return false;
+        }
+        // NB: Such a pattern names all of the URL after its ":", the authority too if the URL has one.
+        let after_scheme = match &url.host {
+            None => Cow::Borrowed(url.path_and_query.as_ref()),
+            Some(host) => {
+                let port = url.port.map(|port| format!(":{port}")).unwrap_or_default();
+                Cow::Owned(format!("//{}{port}{}", host.serialization, url.path_and_query))
+            }
+        };
+        self.patterns_without_host
+            .iter()
+            .any(|(scheme, glob)| url.scheme == scheme && glob.matches(&after_scheme))
     }
 
     /// Whether any of the patterns, as a host permission, grants the URL, see `MatchPattern::grants_host_of()`.
@@ -1165,7 +1238,8 @@ mod tests {
         let any = MatchPatternSet::parse_request_filter(["moz-extension://*/*"], own).unwrap();
         assert!(any.matches(&own_page));
         assert!(!any.matches(&other_page));
-        let named = MatchPatternSet::parse_request_filter([format!("moz-extension://{own}/war/*").as_str()], own).unwrap();
+        let named =
+            MatchPatternSet::parse_request_filter([format!("moz-extension://{own}/war/*").as_str()], own).unwrap();
         assert!(named.matches(&own_page));
         assert!(!named.matches(&url(&format!("moz-extension://{own}/b.js"))));
         let of_other =
