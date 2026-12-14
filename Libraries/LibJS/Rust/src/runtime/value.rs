@@ -808,6 +808,11 @@ impl Value {
 
     // 7.1.5 ToIntegerOrInfinity ( argument ), https://tc39.es/ecma262/#sec-tointegerorinfinity
     pub fn to_integer_or_infinity(self, vm: &Vm) -> ThrowCompletionOr<f64> {
+        // OPTIMIZATION: An int32 is already an integer and cannot be negative zero.
+        if self.is_int32() {
+            return Ok(f64::from(self.as_i32()));
+        }
+
         // 1. Let number be ? ToNumber(argument).
         let number = self.to_number(vm)?;
 
