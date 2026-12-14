@@ -96,6 +96,11 @@ impl FakeDeviceStream {
     // including those that it held. Its owner hears of the loss only from lose_output().
     pub fn answer_requests_as_lost(&self) {
         self.answers_requests_as_lost.store(true, Ordering::SeqCst);
+        self.answer_held_requests();
+    }
+
+    // The requests that the stream held succeed.
+    pub fn answer_held_requests(&self) {
         let held_completions = std::mem::take(&mut *self.held_completions.lock().unwrap());
         for completion in held_completions {
             self.event_loop.deferred_invoke(move || completion(Ok(())));
@@ -470,6 +475,10 @@ impl ScriptedAudioProducer {
     pub fn all_blocks_taken(&self) -> bool {
         let state = self.mutex.lock().unwrap();
         state.next_block >= state.blocks.len()
+    }
+
+    pub fn taken_block_count(&self) -> usize {
+        self.mutex.lock().unwrap().next_block
     }
 }
 

@@ -341,6 +341,53 @@ fn audio_playback_sink_reopens_an_output_whose_requests_succeeded_before_its_los
     ));
 }
 
+// A stream goes on asking for audio until it has stopped for a seek, and then discards what it was given.
+#[test]
+fn audio_playback_sink_plays_the_first_audio_of_a_seek_target_once_its_stream_has_stopped_for_the_seek() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let outputs = FakeOutputs::create();
+    let sink = AudioPlaybackSink::try_create(
+        event_loop.handle(),
+        Some(Box::new(|_, _| {})),
+        FakeOutputs::factory_for(outputs.clone(), event_loop.handle()),
+    )
+    .unwrap();
+    // The sink holds the first four blocks, so it takes the last two only once the seek has let go of those.
+    let producer = ScriptedAudioProducer::create(
+        &[
+            (0, 480),
+            (480, 480),
+            (960, 480),
+            (1_440, 480),
+            (48_000, 480),
+            (48_480, 480),
+        ],
+        PipelineStatus::Pending,
+    );
+    let input: Arc<dyn AudioProducer> = producer.clone();
+    sink.connect_input(&input).unwrap();
+    sink.start();
+    sink.resume();
+    assert!(event_loop.pump_until(
+        || outputs.stream().is_playing() && producer.taken_block_count() == OUTPUT_BLOCK_QUEUE_CAPACITY,
+        TEST_TIME_LIMIT
+    ));
+
+    let stream = outputs.stream();
+    stream.holds_requests.store(true, Ordering::SeqCst);
+    sink.seek(Duration::from_seconds(1));
+    assert!(event_loop.pump_until(|| producer.all_blocks_taken(), TEST_TIME_LIMIT));
+    pump_for(&event_loop, milliseconds(50));
+    let _ = stream.render_what_is_written(480);
+
+    stream.holds_requests.store(false, Ordering::SeqCst);
+    stream.answer_held_requests();
+    assert!(event_loop.pump_until(|| stream.is_playing(), TEST_TIME_LIMIT));
+    let output = stream.render_heard_at(480, MonotonicTime::now());
+    assert_eq!(output.len(), 480 * FakeDeviceStream::CHANNEL_COUNT);
+    assert_eq!(first_channel_at(&output, 0), 48_000.0);
+}
+
 #[test]
 fn audio_playback_sink_can_be_started_again_after_its_input_refused_the_format_of_its_output() {
     let event_loop = ManuallyPumpedEventLoop::create();

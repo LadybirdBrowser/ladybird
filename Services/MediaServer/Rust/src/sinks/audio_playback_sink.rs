@@ -324,6 +324,10 @@ impl OutputThreadData {
         let mut locker = self.lock();
         let data = &mut *locker;
 
+        if data.stream_state != StreamState::Playing {
+            return 0;
+        }
+
         let first_frame_to_play = data.next_frame_to_play;
         let mut samples_written: usize = 0;
         while samples_written < buffer.len() {
