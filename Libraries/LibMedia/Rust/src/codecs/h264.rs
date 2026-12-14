@@ -561,7 +561,7 @@ pub fn parse_sequence_parameter_set(nal_unit: &[u8]) -> Option<SequenceParameter
     } else if !(constraint_set3_flag && [44, 86, 100, 110, 122, 244].contains(&profile_idc)) {
         let height_in_macroblocks = height_in_map_units.wrapping_mul(if is_frame_only { 1 } else { 2 });
         parameter_set.max_num_reorder_frames =
-            max_reorder_frame_count_for_level(level_idc, width_in_macroblocks.wrapping_mul(height_in_macroblocks));
+            max_reorder_frame_count_for_level(level_idc, width_in_macroblocks.saturating_mul(height_in_macroblocks));
     }
     Some(parameter_set)
 }
