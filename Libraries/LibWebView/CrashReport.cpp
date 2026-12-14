@@ -41,11 +41,6 @@ void CrashReport::set_sandbox_is_disabled(DisableSandbox disable_sandbox)
     s_disable_sandbox = disable_sandbox;
 }
 
-// A record keeps a description of the build that wrote it after its last frame, where the crash handler never writes,
-// as its length followed by its text.
-static constexpr u64 build_description_offset = process_description_offset;
-static constexpr size_t maximum_build_description_length = 16 * KiB;
-
 static_assert(sizeof(VulkanDescription) + sizeof(WebGLDescription) <= maximum_build_description_length);
 
 #if defined(AK_OS_WINDOWS)
@@ -181,9 +176,7 @@ Optional<int> CrashReport::exit_status_of_recorded_crash(ReportHeader const& hea
 ErrorOr<NonnullOwnPtr<CrashReport>> CrashReport::create(ProcessType process_type)
 {
 #    if defined(AK_OS_LINUX)
-    // NB: The record has room for the frames and a build description, so it never needs to change size. Like the
-    //     temporary file on other platforms, only its owner can read and write it.
-    auto fd = TRY(Core::System::anon_create(build_description_offset + sizeof(u32) + maximum_build_description_length, O_CLOEXEC, Core::System::AllowSealing::Yes));
+    auto fd = TRY(Core::System::anon_create(signal_context_offset + sizeof(SignalContext), O_CLOEXEC, Core::System::AllowSealing::Yes));
     auto file = TRY(Core::File::adopt_fd(fd, Core::File::OpenMode::ReadWrite));
     TRY(Core::System::fchmod(fd, 0600));
     TRY(Core::System::fcntl(fd, F_ADD_SEALS, static_cast<uintptr_t>(F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL)));
@@ -368,10 +361,43 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
         append_compositor_devices(builder, *m_file);
     append_termination(builder, exit_status);
 
+    auto append_frame = [&](ReportFrame& frame) {
+        if (frame.binary.size > frame.binary.bytes.size() || frame.description_length > frame.description.size()) {
+            builder.append("unavailable\n"sv);
+            return;
+        }
+        if (!frame.description_length && frame.binary.size)
+            symbolicate_frame(frame);
+        if (frame.binary.size)
+            builder.appendff("{} {:#x}", encode_hex(frame.binary.bytes.span().trim(frame.binary.size)), frame.address);
+        else
+            builder.append("unavailable"sv);
+        if (frame.description_length) {
+            builder.append(' ');
+            for (u32 i = 0; i < frame.description_length; ++i)
+                builder.append(is_ascii_printable(frame.description[i]) ? frame.description[i] : '?');
+        }
+        builder.append('\n');
+    };
+
     ReportHeader header;
     auto has_header = read_record(*m_file, &header, sizeof(header), 0) && header.magic == report_magic;
     if (has_header) {
         append_captured_reason(builder, header);
+#if !defined(AK_OS_WINDOWS)
+        SignalContext context;
+        if (header.signal && read_record(*m_file, &context, sizeof(context), signal_context_offset)) {
+            if (context.has_fault_address && (header.signal == SIGSEGV || header.signal == SIGBUS))
+                builder.appendff("Fault address: {:#x}\n", context.fault_address);
+            auto append_address = [&](StringView name, CodeAddress const& location) {
+                builder.appendff("{}: ", name);
+                ReportFrame frame { .binary = location.binary, .address = location.address };
+                append_frame(frame);
+            };
+            append_address("Program counter"sv, context.program_counter);
+            append_address(context.return_address_is_candidate ? "Return address candidate"sv : "Return address"sv, context.return_address);
+        }
+#endif
         auto const& assertion = header.assertion;
         if (assertion.kind >= 1 && assertion.kind <= 6 && assertion.length <= assertion.message.size()) {
             static constexpr StringView prefixes[] = { "Verification failed: "sv, "Assertion failed: "sv, "Rust panic: "sv, "Sandbox violation: "sv, "Main returned error: "sv, "Unexpected error: "sv };
@@ -394,22 +420,8 @@ ErrorOr<void> CrashReport::save(int exit_status, ByteString const& path, Optiona
             ReportFrame frame;
             if (!read_record(*m_file, &frame, sizeof(frame), sizeof(header) + frame_count * sizeof(frame)))
                 break;
-            if (frame.binary.size > frame.binary.bytes.size() || frame.description_length > frame.description.size()) {
-                builder.appendff("#{} unavailable\n", frame_count);
-                continue;
-            }
-            if (!frame.description_length && frame.binary.size)
-                symbolicate_frame(frame);
-            if (frame.binary.size)
-                builder.appendff("#{} {} {:#x}", frame_count, encode_hex(frame.binary.bytes.span().trim(frame.binary.size)), frame.address);
-            else
-                builder.appendff("#{} unavailable", frame_count);
-            if (frame.description_length) {
-                builder.append(' ');
-                for (u32 i = 0; i < frame.description_length; ++i)
-                    builder.append(is_ascii_printable(frame.description[i]) ? frame.description[i] : '?');
-            }
-            builder.append('\n');
+            builder.appendff("#{} ", frame_count);
+            append_frame(frame);
         }
     }
     if (!frame_count)

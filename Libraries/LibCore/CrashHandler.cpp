@@ -143,7 +143,7 @@ bool crash_has_begun()
     return __atomic_load_n(&s_crashing, __ATOMIC_SEQ_CST);
 }
 
-void record_crash(i32 signal, i32 code, void* context, char const* sandbox_violation)
+void record_crash(i32 signal, i32 code, NativeContext* context, char const* sandbox_violation)
 {
 #if defined(AK_OS_WINDOWS)
     while (!s_writing_provisional_header && __atomic_load_n(&s_assertion_state, __ATOMIC_SEQ_CST) == provisional_header_state) {
@@ -162,6 +162,10 @@ void record_crash(i32 signal, i32 code, void* context, char const* sandbox_viola
         header.assertion = sanitize_assertion(AK::AssertionFailureKind::RustPanic, message);
     // Persist the reason first, even if unwinding is impossible or interrupted.
     write_record(&header, sizeof(header), 0);
+
+#if !defined(AK_OS_WINDOWS)
+    record_signal_context(*context);
+#endif
 
     // Claim the backtrace, so that no capture on another thread replaces its frames while this handler reads them or
     // writes its own. A provisional backtrace only describes this crash if this thread captured it and is still

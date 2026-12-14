@@ -111,20 +111,24 @@ void CrashHandler::record_webgl_device(StringView render_node, StringView render
     write_record(&description, sizeof(description), process_description_offset + sizeof(VulkanDescription));
 }
 
-static bool read_stack_frame(void*, FlatPtr address, FlatPtr* frame)
+static bool read_stack_memory(FlatPtr address, FlatPtr* words, size_t byte_count)
 {
-    constexpr size_t frame_size = 2 * sizeof(FlatPtr);
 #if defined(AK_OS_MACOS)
     mach_vm_size_t size = 0;
-    return mach_vm_read_overwrite(mach_task_self(), address, frame_size, reinterpret_cast<mach_vm_address_t>(frame), &size) == KERN_SUCCESS && size == frame_size;
+    return mach_vm_read_overwrite(mach_task_self(), address, byte_count, reinterpret_cast<mach_vm_address_t>(words), &size) == KERN_SUCCESS && size == byte_count;
 #else
-    return pread(s_memory_fd, frame, frame_size, address) == static_cast<ssize_t>(frame_size);
+    return pread(s_memory_fd, words, byte_count, address) == static_cast<ssize_t>(byte_count);
 #endif
 }
 
-ReportFrame CrashHandler::frame_for_address(FlatPtr address)
+static bool read_stack_frame(void*, FlatPtr address, FlatPtr* frame)
 {
-    ReportFrame frame;
+    return read_stack_memory(address, frame, 2 * sizeof(FlatPtr));
+}
+
+static CodeAddress code_address(FlatPtr address)
+{
+    CodeAddress frame;
     auto const* list = __atomic_load_n(&s_published_image_list, __ATOMIC_ACQUIRE);
     if (!list)
         return frame;
@@ -139,9 +143,16 @@ ReportFrame CrashHandler::frame_for_address(FlatPtr address)
     return frame;
 }
 
+ReportFrame CrashHandler::frame_for_address(FlatPtr address)
+{
+    auto location = code_address(address);
+    return { .binary = location.binary, .address = location.address };
+}
+
 struct WrittenFrames {
     size_t count { 0 };
     bool has_binary_identity { false };
+    FlatPtr caller_return_address { 0 };
 };
 
 // The walk has nothing to check the step to the outermost caller against, whose frame pointer is 0, so a report leaves
@@ -159,6 +170,9 @@ static WrittenFrames write_frames_of_walk(AK::StackFrameWalk& walk, size_t count
         auto frame = CrashHandler::frame_for_address(walk.program_counter());
         if (!CrashHandler::write_record(&frame, sizeof(frame), sizeof(ReportHeader) + written.count * sizeof(frame)))
             break;
+        // The walk places the caller's program counter one byte before the address the call returns to.
+        if (written.count == 1)
+            written.caller_return_address = walk.program_counter() + 1;
         written.has_binary_identity |= frame.binary.size != 0;
         ++written.count;
         if (!move_to_caller_with_frame_pointer(walk))
@@ -210,45 +224,93 @@ size_t CrashHandler::continue_backtrace_past_generated_code(ReadonlySpan<AK::Ass
     return write_frames_of_walk(walk, count).count;
 }
 
-u32 CrashHandler::capture_native_stack(void* context)
+struct CrashHandler::NativeContext {
+    FlatPtr program_counter { 0 };
+    FlatPtr frame_pointer { 0 };
+    FlatPtr stack_pointer { 0 };
+    FlatPtr return_address { 0 };
+    siginfo_t const* fault { nullptr };
+};
+
+static CrashHandler::NativeContext native_context(int signal, siginfo_t const* info, void* context)
 {
-    FlatPtr program_counter = 0;
-    FlatPtr frame_pointer = 0;
-#if defined(AK_OS_LINUX)
-    FlatPtr stack_pointer = 0;
+    CrashHandler::NativeContext state;
+    if (info && (signal == SIGSEGV || signal == SIGBUS)) {
+#if defined(AK_OS_MACOS)
+        if (info->si_code < SI_USER)
+#else
+        if (info->si_code > 0)
 #endif
+            state.fault = info;
+    }
+    if (!context)
+        return state;
 #if defined(AK_OS_MACOS) && ARCH(AARCH64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext->__ss;
-    program_counter = registers.__pc;
-    frame_pointer = registers.__fp;
+    state.program_counter = registers.__pc;
+    state.frame_pointer = registers.__fp;
+    state.return_address = AK::strip_pointer_authentication(registers.__lr);
 #elif defined(AK_OS_MACOS) && ARCH(X86_64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext->__ss;
-    program_counter = registers.__rip;
-    frame_pointer = registers.__rbp;
+    state.program_counter = registers.__rip;
+    state.frame_pointer = registers.__rbp;
+    state.stack_pointer = registers.__rsp;
 #elif defined(AK_OS_LINUX) && ARCH(X86_64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
-    program_counter = registers.gregs[REG_RIP];
-    frame_pointer = registers.gregs[REG_RBP];
-    stack_pointer = registers.gregs[REG_RSP];
+    state.program_counter = registers.gregs[REG_RIP];
+    state.frame_pointer = registers.gregs[REG_RBP];
+    state.stack_pointer = registers.gregs[REG_RSP];
 #elif defined(AK_OS_LINUX) && ARCH(AARCH64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
-    program_counter = registers.pc;
-    frame_pointer = registers.regs[29];
-    stack_pointer = registers.sp;
+    state.program_counter = registers.pc;
+    state.frame_pointer = registers.regs[29];
+    state.stack_pointer = registers.sp;
+    state.return_address = registers.regs[30];
 #elif defined(AK_OS_LINUX) && ARCH(RISCV64)
     auto const& registers = static_cast<ucontext_t*>(context)->uc_mcontext;
-    program_counter = registers.__gregs[REG_PC];
-    frame_pointer = registers.__gregs[REG_S0];
-    stack_pointer = registers.__gregs[REG_SP];
-#else
-    (void)context;
+    state.program_counter = registers.__gregs[REG_PC];
+    state.frame_pointer = registers.__gregs[REG_S0];
+    state.stack_pointer = registers.__gregs[REG_SP];
+    state.return_address = registers.__gregs[REG_RA];
 #endif
+    return state;
+}
 
-    AK::StackFrameWalk walk { program_counter, frame_pointer, read_stack_frame, nullptr };
-    [[maybe_unused]] auto [frame_count, has_binary_identity] = write_frames_of_walk(walk, 0);
+void CrashHandler::record_signal_context(NativeContext const& state)
+{
+    SignalContext record;
+    record.program_counter = code_address(state.program_counter);
+    if (state.return_address)
+        record.return_address = code_address(state.return_address);
+#if ARCH(X86_64)
+    // A frameless leaf can leave the frame pointer at its caller's frame, and the top stack word can be data.
+    FlatPtr candidate = 0;
+    if (!record.return_address.binary.size && state.stack_pointer && read_stack_memory(state.stack_pointer, &candidate, sizeof(candidate)))
+        record.return_address = code_address(candidate);
+    record.return_address_is_candidate = record.return_address.binary.size != 0;
+#endif
+    if (state.fault) {
+        record.has_fault_address = 1;
+        record.fault_address = reinterpret_cast<FlatPtr>(state.fault->si_addr);
+    }
+    write_record(&record, sizeof(record), signal_context_offset);
+}
+
+u32 CrashHandler::capture_native_stack(NativeContext* context)
+{
+    AK::StackFrameWalk walk { context->program_counter, context->frame_pointer, read_stack_frame, nullptr };
+    [[maybe_unused]] auto [frame_count, has_binary_identity, caller_return_address] = write_frames_of_walk(walk, 0);
+
+#if ARCH(X86_64)
+    if (caller_return_address) {
+        context->return_address = caller_return_address;
+        record_signal_context(*context);
+    }
+#endif
 
 #if defined(AK_OS_LINUX)
     // Without a usable frame chain, retain bounded candidate code addresses from the stack.
+    auto stack_pointer = context->stack_pointer;
     if ((frame_count < 2 || !has_binary_identity) && stack_pointer && stack_pointer % alignof(FlatPtr) == 0) {
         Array<FlatPtr, 1024> stack_words;
         auto bytes_read = pread(s_memory_fd, stack_words.data(), sizeof(stack_words), stack_pointer);
@@ -280,7 +342,8 @@ u32 CrashHandler::capture_native_stack(void* context)
     if (!CrashHandler::begin_crash())
         _exit(128 + signal);
 
-    CrashHandler::record_crash(signal, info ? info->si_code : 0, context, sandbox_violation);
+    auto state = native_context(signal, info, context);
+    CrashHandler::record_crash(signal, info ? info->si_code : 0, &state, sandbox_violation);
 
     // Preserve signal termination and the operating system's crash handling.
     struct sigaction action {};

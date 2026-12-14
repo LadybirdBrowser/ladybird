@@ -63,6 +63,24 @@ struct WebGLDescription {
     Array<char, 512> renderer {};
 };
 
+struct CodeAddress {
+    BinaryID binary;
+    u64 address { 0 };
+};
+
+struct SignalContext {
+    CodeAddress program_counter;
+    CodeAddress return_address;
+    u64 fault_address { 0 };
+    u32 has_fault_address { 0 };
+    u32 return_address_is_candidate { 0 };
+};
+
+// A later launch can recover a browser's record. Keep the header, frames and build description at fixed offsets.
+constexpr u64 build_description_offset = process_description_offset;
+constexpr size_t maximum_build_description_length = 16 * KiB;
+constexpr u64 signal_context_offset = build_description_offset + sizeof(u32) + maximum_build_description_length;
+
 // Bounded and allocation-free, suitable for a fatal assertion callback.
 CORE_API Assertion sanitize_assertion(AK::AssertionFailureKind, char const* message);
 // The sandbox's description of a system call it refused, e.g. "disallowed syscall fcntl (72), [...], args [...]".

@@ -12,11 +12,13 @@
 #include <LibCore/System.h>
 #include <LibFileSystem/FileSystem.h>
 #include <LibTest/TestCase.h>
+#include <LibWebView/CrashReportDiagnostics.h>
 #include <LibWebView/ProcessManager.h>
 #include <LibWebView/SystemDescription.h>
 #include <fcntl.h>
 #include <pthread.h>
 #include <signal.h>
+#include <sys/ucontext.h>
 
 #if defined(TEST_CRASH_REPORT_LATE_LIBRARY)
 #    include <dlfcn.h>
@@ -38,9 +40,8 @@ TEST_CASE(crash_scratch_has_fixed_size_and_allows_report_writes)
     EXPECT_EQ(metadata.st_nlink, 0u);
     EXPECT_EQ(metadata.st_mode & 0777, 0600u);
     auto size = metadata.st_size;
-    // NB: The record holds the header, the frames, and a build description of at most 16 KiB after its length.
     auto description_offset = sizeof(Core::CrashReportData::ReportHeader) + Core::CrashReportData::maximum_frames * sizeof(Core::CrashReportData::ReportFrame);
-    EXPECT_EQ(size, static_cast<off_t>(description_offset + sizeof(u32) + 16 * KiB));
+    EXPECT_EQ(size, static_cast<off_t>(description_offset + sizeof(u32) + 16 * KiB + sizeof(Core::CrashReportData::SignalContext)));
 
     auto shrink_result = ftruncate(fd, 0);
     auto shrink_error = errno;
@@ -181,6 +182,7 @@ TEST_CASE(capture_native_crash_without_personal_data)
         StringView text { contents };
         EXPECT(text.contains("\nCrashed at: 20"sv));
         EXPECT(text.contains("Captured signal:"sv));
+        EXPECT(text.contains("Program counter: "sv));
         EXPECT(text.contains("Executable build ID:"sv));
         EXPECT(text.contains("#0 "sv));
         EXPECT(text.contains("#1 "sv));
@@ -192,6 +194,119 @@ TEST_CASE(capture_native_crash_without_personal_data)
         EXPECT_EQ(MUST(file->stat()).st_mode & 0777u, 0400u);
     }
     EXPECT_EQ(MUST(Core::System::stat(test_directory())).st_mode & 0777u, 0700u);
+}
+
+#if ARCH(AARCH64) || ARCH(X86_64)
+static WebView::CrashReportDiagnostics report_for_fault(int signal, FlatPtr fault_address, FlatPtr pc, FlatPtr return_address, FlatPtr frame_pointer = 0)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    auto status = crash_child_running(*report, [&] {
+        siginfo_t info {};
+        info.si_signo = signal;
+        info.si_code = signal == SIGSEGV ? static_cast<int>(SEGV_MAPERR) : static_cast<int>(BUS_ADRERR);
+        info.si_addr = reinterpret_cast<void*>(fault_address);
+        ucontext_t context {};
+#    if defined(AK_OS_MACOS)
+        _STRUCT_MCONTEXT machine_context {};
+        context.uc_mcontext = &machine_context;
+#        if ARCH(AARCH64)
+        machine_context.__ss.__pc = pc;
+        machine_context.__ss.__fp = frame_pointer;
+        machine_context.__ss.__lr = return_address;
+#        else
+        machine_context.__ss.__rip = pc;
+        machine_context.__ss.__rbp = frame_pointer;
+        machine_context.__ss.__rsp = return_address ? reinterpret_cast<FlatPtr>(&return_address) : 1;
+#        endif
+#    elif ARCH(AARCH64)
+        context.uc_mcontext.pc = pc;
+        context.uc_mcontext.regs[29] = frame_pointer;
+        context.uc_mcontext.regs[30] = return_address;
+#    else
+        context.uc_mcontext.gregs[REG_RIP] = pc;
+        context.uc_mcontext.gregs[REG_RBP] = frame_pointer;
+        context.uc_mcontext.gregs[REG_RSP] = return_address ? reinterpret_cast<FlatPtr>(&return_address) : 1;
+#    endif
+        Core::CrashHandler::handle_fatal_signal(signal, &info, &context);
+    });
+    EXPECT(WIFSIGNALED(status));
+    EXPECT_EQ(WTERMSIG(status), signal);
+    return WebView::CrashReportDiagnostics::parse(saved_report_text(*report, status).release_value());
+}
+
+static ByteString reported_return_address(WebView::CrashReportDiagnostics const& diagnostics)
+{
+#    if ARCH(X86_64)
+    EXPECT(diagnostics.header("Return address"sv).is_empty());
+    return diagnostics.header("Return address candidate"sv);
+#    else
+    EXPECT(diagnostics.header("Return address candidate"sv).is_empty());
+    return diagnostics.header("Return address"sv);
+#    endif
+}
+
+TEST_CASE(fault_location_survives_a_missing_frame_chain)
+{
+    auto diagnostics = report_for_fault(SIGSEGV, 0x1234, reinterpret_cast<FlatPtr>(&crash_child), reinterpret_cast<FlatPtr>(&test_directory));
+    EXPECT_EQ(diagnostics.header("Fault address"sv), "0x1234"sv);
+    auto binary = diagnostics.header("Executable build ID"sv);
+    EXPECT(!binary.is_empty());
+    auto pc = diagnostics.header("Program counter"sv);
+    auto caller = reported_return_address(diagnostics);
+    auto prefix = ByteString::formatted("{} 0x", binary);
+    EXPECT(pc.starts_with(prefix));
+    EXPECT(caller.starts_with(prefix));
+    EXPECT_NE(pc, caller);
+    EXPECT(diagnostics.stack.contains(ByteString::formatted("\n#0 {}", pc)));
+    EXPECT_EQ(diagnostics.signal.name, "SIGSEGV"sv);
+}
+
+TEST_CASE(fault_location_with_a_frame_chain)
+{
+    auto pc = reinterpret_cast<FlatPtr>(&crash_child);
+    auto return_address = reinterpret_cast<FlatPtr>(&cleanup);
+    auto callback = reinterpret_cast<FlatPtr>(&test_directory);
+    FlatPtr frames[4] { reinterpret_cast<FlatPtr>(&frames[2]), return_address, 0, 0 };
+    auto diagnostics = report_for_fault(SIGSEGV, 0, pc, callback, reinterpret_cast<FlatPtr>(frames));
+    EXPECT(diagnostics.stack.contains("\n#1 "sv));
+    auto caller = reported_return_address(diagnostics);
+    EXPECT(caller.starts_with(ByteString::formatted("{} 0x", diagnostics.header("Executable build ID"sv))));
+    auto reference = report_for_fault(SIGSEGV, 0, return_address, callback);
+#    if ARCH(X86_64)
+    EXPECT_EQ(caller, reference.header("Program counter"sv));
+#    else
+    EXPECT_EQ(caller, reference.header("Return address"sv));
+#    endif
+}
+
+TEST_CASE(fault_location_preserves_null_and_omits_unknown_return_addresses)
+{
+    for (FlatPtr address : { 0u, 0x12345678u }) {
+        auto diagnostics = report_for_fault(SIGBUS, 0, 0, address);
+        EXPECT_EQ(diagnostics.header("Fault address"sv), "0x0"sv);
+        EXPECT_EQ(diagnostics.header("Program counter"sv), "unavailable"sv);
+        EXPECT_EQ(diagnostics.header("Return address"sv), "unavailable"sv);
+        EXPECT(diagnostics.header("Return address candidate"sv).is_empty());
+        EXPECT(!diagnostics.signature().contains("0x12345678"sv));
+    }
+}
+#endif
+
+TEST_CASE(saved_report_labels_a_stack_word_as_a_candidate)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    Core::CrashReportData::ReportHeader header;
+    header.signal = SIGSEGV;
+    Core::CrashReportData::SignalContext context;
+    context.return_address.binary.size = 1;
+    context.return_address.binary.bytes[0] = 0x42;
+    context.return_address.address = 0x1234;
+    context.return_address_is_candidate = 1;
+    VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
+    VERIFY(pwrite(report->fd(), &context, sizeof(context), Core::CrashReportData::signal_context_offset) == sizeof(context));
+    auto diagnostics = WebView::CrashReportDiagnostics::parse(saved_report_text(*report, SIGSEGV).release_value());
+    EXPECT_EQ(diagnostics.header("Return address candidate"sv), "42 0x1234"sv);
+    EXPECT(diagnostics.header("Return address"sv).is_empty());
 }
 
 TEST_CASE(worker_crash_preserves_signal_termination)
@@ -290,15 +405,22 @@ TEST_CASE(invalid_frame_lengths_are_ignored)
     auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
     Core::CrashReportData::ReportHeader header;
     header.frame_count = 1;
+    header.signal = SIGSEGV;
     header.executable.size = 0xffffffff;
     header.assertion.kind = 1;
     header.assertion.length = 0xffffffff;
     Core::CrashReportData::ReportFrame frame;
     frame.binary.size = 0xffffffff;
+    Core::CrashReportData::SignalContext context;
+    context.program_counter.binary.size = 0xffffffff;
+    context.return_address.binary.size = 0xffffffff;
+    VERIFY(pwrite(report->fd(), &context, sizeof(context), Core::CrashReportData::signal_context_offset) == sizeof(context));
     VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
     VERIFY(pwrite(report->fd(), &frame, sizeof(frame), sizeof(header)) == sizeof(frame));
     auto text = saved_report_text(*report, SIGSEGV).release_value();
     EXPECT(text.contains("#0 unavailable"sv));
+    EXPECT(text.contains("Program counter: unavailable\n"sv));
+    EXPECT(text.contains("Return address: unavailable\n"sv));
     EXPECT(!text.contains("Verification failed:"sv));
 }
 
@@ -429,6 +551,9 @@ TEST_CASE(assertion_text_and_source_location)
     auto text = assertion_report(AK::AssertionFailureKind::Verification, "value != 0 at " __FILE__ ":123", &terminal);
     EXPECT(text.contains("Verification failed: value != 0 at Tests/LibWebView/TestCrashReport.cpp:123\n"sv));
     EXPECT(text.contains("Captured signal:"sv));
+    EXPECT(!text.contains("Fault address:"sv));
+    EXPECT(text.contains("Program counter: "sv));
+    EXPECT(text.contains("Return address: "sv) || text.contains("Return address candidate: "sv));
     EXPECT(text.contains("#0 "sv));
     EXPECT(!text.contains(Core::StandardPaths::home_directory()));
 #if defined(TEST_HAS_CPPTRACE)
@@ -545,19 +670,26 @@ TEST_CASE(resolved_backtrace_descriptions_are_private_and_bounded)
     EXPECT_EQ(frame.description_length, frame.description.size());
 }
 
+static ByteString truncated_verification_report(ByteString const& message)
+{
+    auto report = MUST(WebView::CrashReport::create(WebView::ProcessType::WebContent));
+    Core::CrashReportData::ReportHeader header;
+    header.assertion = Core::CrashReportData::sanitize_assertion(AK::AssertionFailureKind::Verification, message.characters());
+    VERIFY(pwrite(report->fd(), &header, sizeof(header), 0) == sizeof(header));
+    return saved_report_text(*report, SIGILL).release_value();
+}
+
 TEST_CASE(long_assertion_text_is_bounded)
 {
-    auto message = ByteString::repeated('x', 4096);
-    auto text = assertion_report(AK::AssertionFailureKind::Verification, message.characters());
-    EXPECT(text.contains(" [truncated]\n"sv));
-    EXPECT(!text.contains(message));
-    EXPECT(text.contains("#0 "sv));
+    auto limit = Core::CrashReportData::Assertion {}.message.size();
+    auto text = truncated_verification_report(ByteString::repeated('x', limit + 1));
+    EXPECT(text.contains(ByteString::formatted("Verification failed: {} [truncated]\n", ByteString::repeated('x', limit))));
 }
 
 TEST_CASE(oversized_assertion_location_is_omitted)
 {
     auto message = ByteString::formatted("value != 0 at /Users/private/{}:42", ByteString::repeated('x', 8192));
-    auto text = assertion_report(AK::AssertionFailureKind::Verification, message.characters());
+    auto text = truncated_verification_report(message);
     EXPECT(text.contains("Verification failed: value != 0 at [location unavailable] [truncated]\n"sv));
     EXPECT(!text.contains("/Users/private"sv));
 }
