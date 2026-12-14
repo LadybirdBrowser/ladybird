@@ -274,7 +274,7 @@ def rust_attribute_definition(interface: Interface, attribute: RustAttribute, co
                 f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
                 f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, false, Some(|| {fields}));'
             )
-        return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", {getter}, {setter}, {fields});'
+        return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", || ({getter}, {fields}), {setter});'
     if attribute.is_cached:
         return f'define_cached_attribute(vm, realm, prototype, "{name}", {getter});'
     return f'define_attribute(vm, realm, prototype, "{name}", {getter}, {setter});'

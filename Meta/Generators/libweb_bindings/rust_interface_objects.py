@@ -183,7 +183,7 @@ class Writer:
             elif "DirectGetter" in attribute.extended_attributes:
                 symbol = direct_getter_offset_symbol(interface, attribute)
                 fields = direct_getter_fields(interface, attribute, self.context, cpp_offset=symbol)
-                definition = f'define_direct_getter_attribute(vm, realm, object, "{attribute.name}", {getter}, {setter}, {fields});'
+                definition = f'define_direct_getter_attribute(vm, realm, object, "{attribute.name}", || ({getter}, {fields}), {setter});'
             else:
                 raise RuntimeError(f"Unexpected attribute '{interface.name}.{attribute.name}'")
             out.write(self.exposure_checks(attribute.extended_attributes, definition, experimental_name))

@@ -3610,20 +3610,8 @@ impl Object {
             self.define_direct_property(vm, property_key, Value::from_accessor(accessor.upcast()), attribute);
             return;
         }
-        let (getter, setter) = match functions {
-            NativeAccessorFunctions::Raw { getter, setter } => (
-                getter.is_some().then(|| {
-                    RawNativeFunction::create(vm, getter, 0, property_key, Some(realm), Some("get"), None).upcast()
-                }),
-                setter.is_some().then(|| {
-                    RawNativeFunction::create(vm, setter, 1, property_key, Some(realm), Some("set"), None).upcast()
-                }),
-            ),
-            NativeAccessorFunctions::Made { maker, payload } => (
-                Some(maker(vm, realm, property_key, payload, AccessorPart::Getter)),
-                Some(maker(vm, realm, property_key, payload, AccessorPart::Setter)),
-            ),
-        };
+        let getter = functions.make_function(vm, realm, property_key, AccessorPart::Getter);
+        let setter = functions.make_function(vm, realm, property_key, AccessorPart::Setter);
         self.define_direct_accessor(vm, property_key, getter, setter, attribute);
     }
 
