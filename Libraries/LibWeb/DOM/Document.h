@@ -1416,6 +1416,10 @@ public:
     void set_ready_to_run_scripts();
     void set_deferred_parser_start(GC::Ref<GC::Function<void()>>);
     bool has_deferred_parser_start() const { return !!m_deferred_parser_start; }
+    // The embedder may hold the parser start of a new document past its activation: scripts may run for it once the
+    // embedder releases it.
+    void hold_parser_start();
+    void release_held_parser_start();
     bool navigation_parser_was_aborted() const { return m_navigation_parser_was_aborted; }
     void set_navigation_parser_is_pending(bool pending) { set_loading_flag(RustFFI::DocumentLoadingFlag::NavigationParserIsPending, pending); }
 
@@ -2323,6 +2327,15 @@ private:
 
     bool m_navigation_parser_was_aborted { false };
     GC::Ptr<GC::Function<void()>> m_deferred_parser_start;
+    enum class ParserStartHold : u8 {
+        None,
+        // The embedder holds the parser start, which the document has not reached yet.
+        Requested,
+        // Scripts may run for the document once the embedder releases it.
+        Holding,
+    };
+    ParserStartHold m_parser_start_hold { ParserStartHold::None };
+    GC::Ptr<Platform::Timer> m_parser_start_hold_cap;
 
     Vector<GC::Ref<DOM::Element>> m_potentially_named_elements;
 

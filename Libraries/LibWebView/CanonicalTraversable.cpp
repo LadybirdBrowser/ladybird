@@ -1625,7 +1625,8 @@ void CanonicalTraversable::send_changing_navigable_continuation_task(HistoryOper
         continuation.history_object_length_and_index.script_history_length,
         continuation.history_object_length_and_index.script_history_index,
         move(continuation.entries_for_navigation_api),
-        changing_navigable.history_entry_updates);
+        changing_navigable.history_entry_updates,
+        changing_navigable.hold_parser_start);
 }
 
 // https://html.spec.whatwg.org/multipage/document-lifecycle.html#unload-a-document-and-its-descendants
@@ -1659,7 +1660,8 @@ void CanonicalTraversable::send_displayed_document_unload_task(HistoryOperation&
         continuation.history_object_length_and_index.script_history_length,
         continuation.history_object_length_and_index.script_history_index,
         move(continuation.entries_for_navigation_api),
-        changing_navigable.history_entry_updates);
+        changing_navigable.history_entry_updates,
+        changing_navigable.hold_parser_start);
 }
 
 // https://html.spec.whatwg.org/multipage/browsing-the-web.html#deactivate-a-document-for-a-cross-document-navigation

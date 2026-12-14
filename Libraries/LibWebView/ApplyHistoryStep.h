@@ -83,6 +83,9 @@ struct WEBVIEW_API ChangingNavigable {
 
     // Steps 2 and 3 of afterDocumentPopulated, which the continuation applies after potential unloads.
     Web::HTML::HistoryEntryUpdates history_entry_updates;
+    // Whether the process running the job holds the parser start of targetEntry's document, if it is new, until the
+    // Hub releases it.
+    bool hold_parser_start { false };
 
     // targetEntry's document, as the job's process has it.
     RefPtr<CanonicalDocument> target_document(WebContentPage const& job_page) const;
