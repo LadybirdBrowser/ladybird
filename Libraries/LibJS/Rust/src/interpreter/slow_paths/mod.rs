@@ -1051,24 +1051,6 @@ impl RuntimeFunctions for Runtime {
         feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)
     }
 
-    fn get_initialized_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::GetInitializedBinding,
-        values: &mut op::GetInitializedBindingValues,
-    ) -> SlowPathControl {
-        bindings::get_initialized_binding(vm, pc, instruction, values)
-    }
-
-    fn initialize_lexical_binding(
-        vm: &Vm,
-        pc: u32,
-        instruction: &op::InitializeLexicalBinding,
-        values: &mut op::InitializeLexicalBindingValues,
-    ) -> SlowPathControl {
-        bindings::initialize_lexical_binding(vm, pc, instruction, values)
-    }
-
     fn get_global(vm: &Vm, pc: u32, instruction: &op::GetGlobal, values: &mut op::GetGlobalValues) -> SlowPathControl {
         let control = bindings::get_global(vm, pc, instruction, values);
         feedback::record_value_after(vm, control, instruction.value_feedback, || values.dst)

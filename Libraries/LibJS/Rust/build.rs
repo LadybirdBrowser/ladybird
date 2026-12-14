@@ -244,8 +244,6 @@ fn main() {
 /// them with the interpreter's calling convention for that instruction's slow path, so they are generated like the
 /// interpreter's.
 const JIT_ONLY_SLOW_PATHS: &[(&str, &str)] = &[
-    ("asm_slow_path_get_initialized_binding", "GetInitializedBinding"),
-    ("asm_slow_path_initialize_lexical_binding", "InitializeLexicalBinding"),
     ("asm_slow_path_get_by_id_from_jit", "GetById"),
     ("asm_slow_path_get_by_value_from_jit", "GetByValue"),
     ("asm_slow_path_put_by_value_from_jit", "PutByValue"),

@@ -25,6 +25,7 @@ use crate::code::ExitKind;
 use crate::code::Repr;
 use crate::ir::BlockId;
 use crate::ir::BranchCondition;
+use crate::ir::FrameField;
 use crate::ir::FrameStateId;
 use crate::ir::NodeId;
 use crate::ir::Op;
@@ -39,14 +40,13 @@ impl<'a> GraphBuilder<'a, '_> {
         info: GenericInfo,
     ) -> Result<Flow, CompileFailure> {
         match *instruction {
-            Instruction::GetBinding { .. }
-            | Instruction::GetInitializedBinding { .. }
-            | Instruction::SetLexicalBinding { .. }
-            | Instruction::SetVariableBinding { .. }
-            | Instruction::InitializeLexicalBinding { .. } => match self.try_build_binding(instruction)? {
-                Some(flow) => Ok(flow),
-                None => self.build_generic(instruction, info),
-            },
+            Instruction::GetBinding { dst, cache, .. } => self.build_get_binding(dst, cache, false),
+            Instruction::SetLexicalBinding { src, cache } => {
+                self.build_store_binding(FrameField::LexicalEnvironment, src, cache, false)
+            }
+            Instruction::SetVariableBinding { src, cache } => {
+                self.build_store_binding(FrameField::VariableEnvironment, src, cache, false)
+            }
             Instruction::ThrowIfTDZ { src } => {
                 let value = self.read(src)?;
                 let initialized = self.check_initialized(value)?;

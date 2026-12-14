@@ -288,12 +288,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     for opcode in [O::PutByValue, O::SetGlobal, O::PutById] {
         set(opcode, marker_put as *const () as u64);
     }
-    for opcode in [
-        O::GetBinding,
-        O::GetInitializedBinding,
-        O::SetLexicalBinding,
-        O::SetVariableBinding,
-    ] {
+    for opcode in [O::GetBinding, O::SetLexicalBinding, O::SetVariableBinding] {
         set(opcode, throwing_binding_access as *const () as u64);
     }
     runtime.jit_call = marker_call as *const () as u64;

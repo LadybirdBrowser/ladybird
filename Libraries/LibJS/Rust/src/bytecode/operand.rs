@@ -253,17 +253,8 @@ pub struct EnvironmentCoordinate {
 }
 
 impl EnvironmentCoordinate {
-    pub const INVALID: u32 = 0xFFFF_FFFE;
-
     /// Whether an instruction can hold the coordinate. Bindings past it are looked up by name.
     pub fn fits_in_instruction(&self) -> bool {
         self.hops <= u32::from(u8::MAX) && self.index <= u32::from(u16::MAX)
-    }
-
-    pub fn empty() -> Self {
-        Self {
-            hops: Self::INVALID,
-            index: Self::INVALID,
-        }
     }
 }
