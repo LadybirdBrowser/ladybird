@@ -2854,6 +2854,7 @@ impl Request {
                 document_local_id: hints.document_id.map(|(_, local_id)| local_id),
                 status_code,
                 response_headers: to_wire_headers(&self.response_headers),
+                from_cache: self.cache_status == CacheStatus::ReadFromCache,
             });
         if !is_sent {
             return false;
@@ -2930,6 +2931,7 @@ impl Request {
                 network_error,
                 was_stopped,
                 awaited_web_request_id,
+                from_cache: self.cache_status == CacheStatus::ReadFromCache,
             });
     }
 

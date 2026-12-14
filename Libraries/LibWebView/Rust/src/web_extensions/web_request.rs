@@ -150,6 +150,8 @@ pub struct RequestInfo<'a> {
     /// The status code and the headers of the response, for onHeadersReceived and the events after it.
     pub status_code: Option<u32>,
     pub response_headers: &'a [Header],
+    /// Whether the response is one that the HTTP cache stored.
+    pub from_cache: bool,
     /// The ID of the tab that the request is for, or -1.
     pub tab_id: i64,
     /// The ID of the window of that tab, or -1.
@@ -596,10 +598,9 @@ impl WebRequestListeners {
         }
         if matches!(
             event,
-            "onResponseStarted" | "onBeforeRedirect" | "onCompleted" | "onErrorOccurred"
+            "onHeadersReceived" | "onResponseStarted" | "onBeforeRedirect" | "onCompleted" | "onErrorOccurred"
         ) {
-            // FIXME: Say whether the response came from the cache.
-            details.insert("fromCache".to_owned(), json!(false));
+            details.insert("fromCache".to_owned(), json!(request.from_cache));
         }
         match event {
             "onBeforeRedirect" => {
@@ -896,6 +897,7 @@ mod tests {
             document_url,
             request_headers: &[],
             status_code: None,
+            from_cache: false,
             response_headers: &[],
             tab_id: 3,
             window_id: 7,

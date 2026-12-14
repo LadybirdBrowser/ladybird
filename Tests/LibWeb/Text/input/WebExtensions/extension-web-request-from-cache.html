@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // The webRequest events of a request say fromCache: true only when the HTTP cache gave the response.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/from-cache-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "max-age=3600", "Content-Type": "text/html" },
+                body: "<!DOCTYPE html>",
+            })
+        );
+        url.hostname = "cache.shared.localhost";
+        const messages = [];
+        let wake;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            wake?.();
+        });
+        const next = async () => {
+            while (messages.length === 0) await new Promise(resolve => (wake = resolve));
+            return messages.shift();
+        };
+        const page = window.open(
+            `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/cache-page.html#${encodeURIComponent(url.href)}`
+        );
+        println(await next());
+        // NB: In test mode, the disk cache stores the responses to navigations only once a test asks for it.
+        const diskCacheWasEnabledForNavigations = internals.setDiskCacheEnabledForNavigations(true);
+        try {
+            for (const load of ["first", "second"]) {
+                const iframe = document.createElement("iframe");
+                iframe.src = url.href;
+                document.body.append(iframe);
+                println(`${load} load`);
+                for (let i = 0; i < 3; ++i) println(await next());
+            }
+        } finally {
+            internals.setDiskCacheEnabledForNavigations(diskCacheWasEnabledForNavigations);
+        }
+        page.close();
+    });
+</script>

@@ -163,6 +163,8 @@ struct ExtensionWebRequest {
     // The status code and the headers of the response, for onHeadersReceived and the events after it.
     Optional<u32> status_code;
     Vector<HTTP::Header> response_headers;
+    // Whether the response is one that the HTTP cache stored.
+    bool from_cache { false };
     // The tab that the request is for, if any.
     Optional<u64> tab_id;
     // The URL that the response redirects to, for onBeforeRedirect.
