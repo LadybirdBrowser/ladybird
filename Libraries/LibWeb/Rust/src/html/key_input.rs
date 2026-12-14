@@ -683,7 +683,10 @@ impl InputEventsTarget {
     /// Runs Editing::replace_word_after_typing() for the typed code point, which does nothing for one that does not end
     /// a word.
     fn replace_word_after_typing(self, main_thread: &mut MainThread<'_>, typed_code_point: u32) {
-        if ends_a_word(typed_code_point) {
+        if ends_a_word(typed_code_point)
+            && active_input_events_target(main_thread, self.node.document(), None)
+                .is_some_and(|target| target.node == self.node)
+        {
             hooks::replace_word_after_typing(main_thread, self.node, typed_code_point);
         }
     }

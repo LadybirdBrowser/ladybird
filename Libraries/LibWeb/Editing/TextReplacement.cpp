@@ -53,12 +53,10 @@ struct Caret {
     size_t offset { 0 };
 };
 
-static Optional<Caret> caret_in(DOM::Document& document)
+// The caret in the active InputEventsTarget of the document, whose node is `target`.
+static Optional<Caret> caret_in(DOM::Document& document, DOM::Node& target)
 {
-    auto* target = DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr);
-    if (!target)
-        return {};
-    if (auto* control = target->fast_as<HTML::FormAssociatedTextControlElement>()) {
+    if (auto* control = target.fast_as<HTML::FormAssociatedTextControlElement>()) {
         auto text = control->form_associated_element_to_text_node();
         if (!text || control->selection_start() != control->selection_end())
             return {};
@@ -94,10 +92,10 @@ static bool is_word_code_unit(char16_t code_unit)
 
 void replace_word_after_typing(DOM::Node* document_node, DOM::Node* typed_into, u32 typed_code_point)
 {
-    auto& document = as<DOM::Document>(*document_node);
-    if (!ends_a_word(typed_code_point) || DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr) != typed_into)
+    if (!ends_a_word(typed_code_point))
         return;
-    auto caret = caret_in(document);
+    auto& document = as<DOM::Document>(*document_node);
+    auto caret = caret_in(document, *typed_into);
     if (!caret.has_value())
         return;
 
@@ -138,8 +136,10 @@ void replace_word_after_typing(DOM::Node* document_node, DOM::Node* typed_into, 
         auto& document = text->document();
         auto* navigable = as_if<HTML::LocalNavigable>(document.navigable().ptr());
         GC::Ptr<DOM::Node> target = DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr);
-        auto caret = caret_in(document);
-        if (!navigable || !target || !caret.has_value() || caret->text.ptr() != text.ptr())
+        if (!navigable || !target)
+            return;
+        auto caret = caret_in(document, *target);
+        if (!caret.has_value() || caret->text.ptr() != text.ptr())
             return;
         if (auto element = element_for(*text); !element || element->used_autocorrection_state() == HTML::HTMLElement::AutocorrectionState::Off)
             return;
@@ -172,7 +172,11 @@ void replace_word_after_typing(DOM::Node* document_node, DOM::Node* typed_into, 
         }
         document.page().record_text_replacement(*text, word_end, static_cast<i64>(replacement->text.length_in_code_units()) - static_cast<i64>(word_length));
 
-        if (auto replaced = caret_in(document); replaced.has_value() && replaced->text.ptr() == text.ptr())
+        // NB: The input events of the replacement can have moved the focus.
+        auto* replaced_target = DOM::RustFFI::rust_html_active_input_events_target(&document, nullptr);
+        if (!replaced_target)
+            return;
+        if (auto replaced = caret_in(document, *replaced_target); replaced.has_value() && replaced->text.ptr() == text.ptr())
             restore_caret(min<size_t>(replaced->offset + caret_after_word, text->length_in_utf16_code_units()));
     }));
 }

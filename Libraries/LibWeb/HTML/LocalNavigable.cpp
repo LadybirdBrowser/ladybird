@@ -4752,6 +4752,9 @@ void LocalNavigable::commit_text_from_input_method(Utf16View text, i32 replaceme
         auto caret_after = document->cursor_position();
         if (!caret_after || (caret_before && caret_before->node() == caret_after->node() && caret_before->offset() == caret_after->offset()))
             return;
+        // NB: A compositionend listener can have moved focus away from what the text went into.
+        if (DOM::RustFFI::rust_html_active_input_events_target(document.ptr(), nullptr) != typed_into.ptr())
+            return;
         Editing::replace_word_after_typing(document.ptr(), typed_into.ptr(), text.code_unit_at(text.length_in_code_units() - 1));
     } };
 
