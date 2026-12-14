@@ -469,7 +469,9 @@ impl<'zone, T> ZoneVec<'zone, T> {
         unsafe {
             let place = self.first.add(index);
             let value = place.read();
-            core::ptr::copy(place.as_ptr().add(1), place.as_ptr(), self.len() - index);
+            if index != self.len() {
+                core::ptr::copy(place.as_ptr().add(1), place.as_ptr(), self.len() - index);
+            }
             value
         }
     }
@@ -868,6 +870,8 @@ mod tests {
         assert_eq!(list.len(), 1000);
         assert!(list.iter().copied().eq(0..1000));
         assert_eq!(list.pop(), Some(999));
+        assert_eq!(list.remove(998), 998);
+        assert_eq!(list.len(), 998);
         list.truncate(10);
         list.insert(0, 77);
         list.insert(11, 88);
