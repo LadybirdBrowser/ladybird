@@ -483,7 +483,9 @@ impl<'zone, T> ZoneVec<'zone, T> {
         for index in 0..self.len() {
             if keep(&mut self[index]) {
                 // NB: A swap and not a copy, so that each element is in the list one time even if `keep` panics.
-                self.swap(index, kept);
+                if index != kept {
+                    self.swap(index, kept);
+                }
                 kept += 1;
             }
         }
@@ -820,6 +822,27 @@ mod tests {
         let zone = Zone::new(1, c"test");
         zone.alloc(0u8);
         zone.alloc(0u8);
+    }
+
+    #[test]
+    fn retaining_elements_visits_each_once_in_order() {
+        let zone = Zone::new(1 << 20, c"test");
+        for first_removal in 0..=6 {
+            let mut list = ZoneVec::from_iter_in(0..6, &zone);
+            let mut next = 0;
+            list.retain_mut(|value| {
+                assert_eq!(*value, next);
+                next += 1;
+                let keep = *value < first_removal || (*value - first_removal) % 2 == 1;
+                *value += 10;
+                keep
+            });
+            assert_eq!(next, 6);
+            let expected = (0..first_removal)
+                .chain((first_removal + 1..6).step_by(2))
+                .map(|x| x + 10);
+            assert!(list.iter().copied().eq(expected));
+        }
     }
 
     #[test]
