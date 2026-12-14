@@ -47,6 +47,87 @@ fn parse_every_coded_frame(path: &str) -> Vec<CodedFrame> {
     }
 }
 
+// The initialization segment of vp9_in_webm.webm, which describes VP9 as track 1 and Opus as track 2.
+fn vp9_in_webm_initialization_segment() -> Vec<u8> {
+    let data = read_test_file("./vp9_in_webm.webm");
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    let mut parser = WebMByteStreamParser::new();
+    parser.skip_ignored_bytes(&mut cursor).unwrap();
+    parser.parse_initialization_segment(&mut cursor).unwrap();
+    parser.skip_ignored_bytes(&mut cursor).unwrap();
+    data[..cursor.position()].to_vec()
+}
+
+fn append_cluster(data: &mut Vec<u8>, declared_size: u64, contents: &[u8]) {
+    data.extend_from_slice(&[0x1f, 0x43, 0xb6, 0x75]);
+    data.push(0x01);
+    data.extend_from_slice(&declared_size.to_be_bytes()[1..]);
+    data.extend_from_slice(contents);
+}
+
+fn timecode_element(timecode: u64) -> Vec<u8> {
+    let mut element = vec![0xe7, 0x88];
+    element.extend_from_slice(&timecode.to_be_bytes());
+    element
+}
+
+// A keyframe at the timecode of its cluster, with four bytes of data.
+fn simple_block_element(track_number: u8) -> Vec<u8> {
+    let mut element = vec![0xa3, 0x88, 0x80 | track_number];
+    element.extend_from_slice(&[0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00]);
+    element
+}
+
+fn parse_media_segment_after_initialization_segment(data: &[u8]) -> DecoderErrorOr<ParseMediaSegmentResult> {
+    let mut cursor = ReadonlyBytesCursor::new(data);
+    let mut parser = WebMByteStreamParser::new();
+    parser.skip_ignored_bytes(&mut cursor).unwrap();
+    parser.parse_initialization_segment(&mut cursor).unwrap();
+    parser.skip_ignored_bytes(&mut cursor).unwrap();
+    assert!(parser.sniff_segment_type(&mut cursor).unwrap() == SegmentType::MediaSegment);
+    parser.parse_media_segment(&mut cursor)
+}
+
+// The codec delay of the Opus track puts its blocks before VP9 blocks of the same timecode.
+fn cluster_contents_with_a_block_of_each_track(timecode: u64) -> Vec<u8> {
+    let mut contents = timecode_element(timecode);
+    contents.extend(simple_block_element(2));
+    contents.extend(simple_block_element(1));
+    contents
+}
+
+fn append_valid_cluster(data: &mut Vec<u8>) {
+    let contents = cluster_contents_with_a_block_of_each_track(0);
+    append_cluster(data, contents.len() as u64, &contents);
+}
+
+#[test]
+fn a_timecode_that_extends_past_the_end_of_its_cluster_is_an_error() {
+    let mut data = vp9_in_webm_initialization_segment();
+    let contents = cluster_contents_with_a_block_of_each_track(0);
+    append_cluster(&mut data, 4, &contents);
+    append_valid_cluster(&mut data);
+
+    let Err(error) = parse_media_segment_after_initialization_segment(&data) else {
+        panic!("The media segment was parsed");
+    };
+    assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+}
+
+#[test]
+fn a_block_that_extends_past_the_end_of_its_cluster_is_an_error() {
+    let mut data = vp9_in_webm_initialization_segment();
+    let contents = cluster_contents_with_a_block_of_each_track(0);
+    let declared_size = timecode_element(0).len() + 1;
+    append_cluster(&mut data, declared_size as u64, &contents);
+    append_valid_cluster(&mut data);
+
+    let Err(error) = parse_media_segment_after_initialization_segment(&data) else {
+        panic!("The media segment was parsed");
+    };
+    assert_eq!(error.category(), DecoderErrorCategory::Corrupted);
+}
+
 #[test]
 fn a_cluster_whose_header_is_incomplete_waits_for_more_data() {
     let data = read_test_file("./vp9_alpha_ramp.webm");
