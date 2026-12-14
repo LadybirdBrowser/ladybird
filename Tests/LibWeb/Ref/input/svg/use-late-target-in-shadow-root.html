@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html class="reftest-wait">
+<link rel="match" href="../../expected/svg/use-late-target-in-shadow-root-ref.html">
+<div id="control"></div>
+<div id="visible"></div>
+<div id="hidden"></div>
+<div id="unchanged"></div>
+<div id="renamed"></div>
+<div id="removed"></div>
+<script>
+    function use(id) {
+        return `<svg width="60" height="30" style="display: block"><use xlink:href="#${id}" width="60" height="30"/></svg>`;
+    }
+
+    function target(id, display, fill = "green") {
+        return `<svg width="0" height="0" style="display: ${display}">
+            <symbol id="${id}" viewBox="0 0 10 10"><rect width="10" height="10" fill="${fill}"/></symbol>
+        </svg>`;
+    }
+
+    function shadow(id, markup) {
+        const root = document.getElementById(id).attachShadow({ mode: "open" });
+        root.innerHTML = markup;
+        return root;
+    }
+
+    const control = document.getElementById("control");
+    control.innerHTML = use("doc");
+    const visibleRoot = shadow("visible", use("sym"));
+    const hiddenRoot = shadow("hidden", use("hidden-sym"));
+    shadow("unchanged", target("shared", "none") + use("shared"));
+    const renamedRoot = shadow("renamed", target("before", "none") + use("after") + use("before"));
+    const removedRoot = shadow("removed", target("shared", "none", "red") + use("shared"));
+
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+        control.insertAdjacentHTML("afterbegin", target("doc", "none"));
+        visibleRoot.firstChild.insertAdjacentHTML("beforebegin", target("sym", "block"));
+        hiddenRoot.firstChild.insertAdjacentHTML("beforebegin", target("hidden-sym", "none"));
+        renamedRoot.getElementById("before").id = "after";
+        removedRoot.getElementById("shared").remove();
+        requestAnimationFrame(() => document.documentElement.classList.remove("reftest-wait"));
+    }));
+</script>
+</html>

@@ -2125,9 +2125,7 @@ private:
     // It's responsibility of object that requires DocumentObserver to keep it alive.
     GC::WeakHashSet<DocumentObserver> m_document_observers;
 
-    // Every SVG use element connected to this document's node tree, maintained by SVGUseElement on insertion and
-    // removal. This lets SVG elements notify interested use elements about mutations without traversing the entire
-    // document. Not visited: registered elements are connected and thus kept alive by the tree.
+    // Not visited: registered elements are connected and thus kept alive by the tree.
     SVG::SVGUseElement::DocumentUseElementList m_svg_use_elements;
     HashMap<Utf16FlyString, GC::WeakHashSet<Element>> m_svg_marker_referrers;
 

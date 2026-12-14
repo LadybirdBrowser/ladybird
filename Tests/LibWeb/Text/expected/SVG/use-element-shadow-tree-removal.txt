@@ -1,3 +1,11 @@
+document initial width: 10
+document removed unrelated: 10, same instance: true
+document removed second: 10, same instance: true
+document removed first: 30
+shadow initial width: 10
+shadow removed unrelated: 10, same instance: true
+shadow removed second: 10, same instance: true
+shadow removed first: 30
 Initial shadow children: 1
 After removal shadow children: 0
 PASS: No stack overflow from deep recursion
