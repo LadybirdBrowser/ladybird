@@ -2001,7 +2001,7 @@ impl KeyInput<'_, '_> {
             // A space that continues a type-ahead search is part of the search.
             let opens_the_picker = (is_key(key, KeyCode::Key_Space)
                 && dropdown_modifiers == 0
-                && !hooks::select_step(self.main_thread, select, SelectStep::TypeAheadIsSearching, None, false))
+                && !hooks::select_step(self.main_thread, select, SelectStep::TypeAheadIsSearching, None))
                 || (is_vertical_arrow && dropdown_modifiers == MOD_ALT)
                 || (cfg!(target_os = "macos") && is_vertical_arrow && dropdown_modifiers == 0);
             let dropdown_key = match key {

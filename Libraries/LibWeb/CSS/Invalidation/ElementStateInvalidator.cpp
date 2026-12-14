@@ -10,7 +10,6 @@
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/DOM/Document.h>
 #include <LibWeb/DOM/Element.h>
-#include <LibWeb/DOM/RustFFI.h>
 #include <LibWeb/HTML/HTMLMediaElement.h>
 
 namespace Web::CSS::Invalidation {
@@ -23,29 +22,7 @@ void invalidate_style_after_active_state_change(DOM::Element& element, bool is_a
         republish_presentational_hints(element);
 }
 
-void invalidate_style_after_modal_state_change(DOM::Element& element, bool is_modal)
-{
-    record_element_state_changed(element, PseudoClass::Modal, is_modal);
-}
-
-void invalidate_style_after_open_state_change(DOM::Element& element, bool is_open)
-{
-    record_element_state_changed(element, PseudoClass::Open, is_open);
-}
-
-void invalidate_style_after_option_selected_state_change(DOM::Element& element, bool is_selected)
-{
-    // An option's selectedness is what `:checked` tests on it, and `:unchecked` is its negation.
-    record_element_state_changed(element, PseudoClass::Checked, is_selected);
-    record_element_state_changed(element, PseudoClass::Unchecked, !is_selected);
-}
-
 void invalidate_style_after_input_open_state_change(DOM::Element& element, bool is_open)
-{
-    record_element_state_changed(element, PseudoClass::Open, is_open);
-}
-
-void invalidate_style_after_select_open_state_change(DOM::Element& element, bool is_open)
 {
     record_element_state_changed(element, PseudoClass::Open, is_open);
 }
@@ -93,16 +70,6 @@ void invalidate_style_after_media_ready_state_change(HTML::HTMLMediaElement& ele
     auto is_buffering = element.blocked();
     if (was_buffering != is_buffering)
         record_element_state_changed(element, PseudoClass::Buffering, is_buffering);
-}
-
-void invalidate_style_after_meter_value_state_change(DOM::Element& element)
-{
-    auto meter = DOM::RustFFI::rust_html_meter_values(&element);
-    record_element_state_changed(element, PseudoClass::OptimalValue, meter.value_state == DOM::RustFFI::MeterValueState::Optimal);
-    record_element_state_changed(element, PseudoClass::SuboptimalValue, meter.value_state == DOM::RustFFI::MeterValueState::Suboptimal);
-    record_element_state_changed(element, PseudoClass::EvenLessGoodValue, meter.value_state == DOM::RustFFI::MeterValueState::EvenLessGood);
-    record_element_state_changed(element, PseudoClass::HighValue, meter.actual > meter.high);
-    record_element_state_changed(element, PseudoClass::LowValue, meter.actual < meter.low);
 }
 
 }

@@ -214,7 +214,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     // To show the picker, if applicable for an input element element:
 
     // 1. If element's relevant global object does not have transient activation, then return.
-    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None, false) {
+    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None) {
         return;
     }
 
@@ -225,7 +225,7 @@ pub(crate) fn show_the_picker_if_applicable(main_thread: &mut MainThread<'_>, in
     }
 
     // 3. Consume user activation given element's relevant global object.
-    hooks::select_step(main_thread, input, SelectStep::ConsumeUserActivation, None, false);
+    hooks::select_step(main_thread, input, SelectStep::ConsumeUserActivation, None);
 
     // 4. If element does not support a picker, then return.
     if facts & INPUT_FACT_SUPPORTS_A_PICKER == 0 {
@@ -256,13 +256,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
     //       also shows their pickers, and has never been guarded by an origin check.
     if type_state != INPUT_TYPE_STATE_FILE_UPLOAD
         && type_state != INPUT_TYPE_STATE_COLOR
-        && !hooks::select_step(
-            main_thread,
-            input,
-            SelectStep::IsSameOriginWithTopLevelOrigin,
-            None,
-            false,
-        )
+        && !hooks::select_step(main_thread, input, SelectStep::IsSameOriginWithTopLevelOrigin, None)
     {
         return Err(ShowPickerException {
             name: "SecurityError",
@@ -272,7 +266,7 @@ pub(crate) fn show_picker(main_thread: &mut MainThread<'_>, input: NodeRef) -> R
 
     // 3. If this's relevant global object does not have transient activation, then throw a "NotAllowedError"
     //    DOMException.
-    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None, false) {
+    if !hooks::select_step(main_thread, input, SelectStep::HasTransientActivation, None) {
         return Err(ShowPickerException {
             name: "NotAllowedError",
             message: "Too long since user activation to show picker",

@@ -3369,11 +3369,6 @@ public:
         MUST(fill_element.style()->set_property(CSS::PropertyID::InlineSize, width.utf16_view()));
     }
 
-    static void meter_value_state_changed(Node* meter)
-    {
-        CSS::Invalidation::invalidate_style_after_meter_value_state_change(as<Element>(*meter));
-    }
-
     static void invalidate_style_after_validity_change(Node* element)
     {
         CSS::Invalidation::invalidate_style_after_validity_change(as<Element>(*element));
@@ -3539,10 +3534,6 @@ public:
         switch (step) {
         case RustFFI::PopoverStep::SetImplicitAnchorElement:
             as<Element>(*node).set_implicit_anchor_element(as_if<Element>(argument));
-            return nullptr;
-        case RustFFI::PopoverStep::VisibilityStateChangedToShowing:
-        case RustFFI::PopoverStep::VisibilityStateChangedToHidden:
-            CSS::record_element_state_changed(as<Element>(*node), CSS::PseudoClass::PopoverOpen, step == RustFFI::PopoverStep::VisibilityStateChangedToShowing);
             return nullptr;
         }
         VERIFY_NOT_REACHED();
@@ -3870,22 +3861,11 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void record_focus_within_state(Node const** elements, size_t count, bool matches)
-    {
-        for (size_t i = 0; i < count; ++i)
-            CSS::record_element_state_changed(const_cast<Element&>(as<Element>(*elements[i])), CSS::PseudoClass::FocusWithin, matches);
-    }
-
     static bool fullscreen_step(Node* node, RustFFI::FullscreenStep step, bool flag)
     {
         switch (step) {
         case RustFFI::FullscreenStep::FullscreenFlagChanged: {
             auto& element = as<Element>(*node);
-            CSS::record_element_state_changed(element, CSS::PseudoClass::Fullscreen, flag);
-            // NB: A fullscreen element is modal, as a dialog shown as modal is.
-            auto const* dialog_element = as_if<HTML::HTMLDialogElement>(element);
-            CSS::record_element_state_changed(element, CSS::PseudoClass::Modal, flag || (dialog_element && HTML::dialog_is_modal(*dialog_element)));
-
             // https://w3c.github.io/picture-in-picture/#fullscreen
             // It is RECOMMENDED that when a Picture-in-Picture element's fullscreen flag is set, the user agent runs
             // these steps:
@@ -3938,19 +3918,12 @@ public:
         VERIFY_NOT_REACHED();
     }
 
-    static void dialog_step(Node* dialog, RustFFI::DialogStep step, bool flag)
+    static void dialog_step(Node* dialog, RustFFI::DialogStep step)
     {
         auto& element = as<HTML::HTMLElement>(*dialog);
         switch (step) {
-        case RustFFI::DialogStep::ModalStateChanged:
-            // NB: A fullscreen element is modal whether or not it is a dialog shown as modal.
-            CSS::Invalidation::invalidate_style_after_modal_state_change(element, flag || element.is_fullscreen_element());
-            return;
         case RustFFI::DialogStep::BlockingChanged:
             HTML::HTMLElement::update_inertness_after_modal_blocking_change(element);
-            return;
-        case RustFFI::DialogStep::OpenStateChanged:
-            CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);
             return;
         case RustFFI::DialogStep::QueueCloseEventTask:
             element.queue_an_element_task(HTML::Task::Source::UserInteraction, GC::create_function(GC::Heap::the(), GC::captures(element), [](auto& self) {
@@ -4115,9 +4088,6 @@ public:
             shadow_root->set_needs_layout_tree_update(true, SetNeedsLayoutTreeUpdateReason::DetailsElementOpenedOrClosed);
             return nullptr;
         }
-        case RustFFI::DetailsStep::OpenStateChanged:
-            CSS::Invalidation::invalidate_style_after_open_state_change(element, flag);
-            return nullptr;
         }
         VERIFY_NOT_REACHED();
     }
@@ -4143,11 +4113,9 @@ public:
         return task_id.value();
     }
 
-    static void option_step(Node* option, RustFFI::OptionStep step)
+    static void option_selectedness_changed(Node* option)
     {
         auto& element = as<HTML::HTMLOptionElement>(*option);
-        auto selected = step == RustFFI::OptionStep::SelectednessChangedToTrue;
-        CSS::Invalidation::invalidate_style_after_option_selected_state_change(element, selected);
         // The accessibility tree reports this state, with nothing else about the element changing.
         auto& document = element.document();
         if (document.page().accessibility_interested())
@@ -4155,7 +4123,7 @@ public:
         document.bump_option_selectedness_version();
     }
 
-    static bool select_step(Node* select, RustFFI::SelectStep step, Node* other, bool flag)
+    static bool select_step(Node* select, RustFFI::SelectStep step, Node* other)
     {
         // NB: An option leaves the list box of its old select element where it has no new one, see
         //     Rust/src/html/select_rendering.rs, which passes the option for the select element then.
@@ -4209,9 +4177,6 @@ public:
             as<Element>(*other).add_event_listener(UIEvents::EventNames::mousedown, IDLEventListener::create(mousedown_callback), {});
             return false;
         }
-        case RustFFI::SelectStep::OpenStateChanged:
-            CSS::Invalidation::invalidate_style_after_select_open_state_change(element, flag);
-            return false;
         case RustFFI::SelectStep::ScrollOptionIntoView: {
             HTML::ScrollIntoViewOptions scroll_options;
             scroll_options.block = Bindings::ScrollLogicalPosition::Nearest;
@@ -4554,7 +4519,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .area_shape_changed = RustDOMHooks::area_shape_changed,
         .create_slider_shadow_tree = RustDOMHooks::create_slider_shadow_tree,
         .set_slider_fill_width = RustDOMHooks::set_slider_fill_width,
-        .meter_value_state_changed = RustDOMHooks::meter_value_state_changed,
         .invalidate_style_after_validity_change = RustDOMHooks::invalidate_style_after_validity_change,
         .is_fully_active = RustDOMHooks::is_fully_active,
         .is_search_cancel_button = RustDOMHooks::is_search_cancel_button,
@@ -4590,7 +4554,6 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .fire_an_untrusted_synthetic_click_event = RustDOMHooks::fire_an_untrusted_synthetic_click_event,
         .focus_step = RustDOMHooks::focus_step,
         .focus_action = RustDOMHooks::focus_action,
-        .record_focus_within_state = RustDOMHooks::record_focus_within_state,
         .fullscreen_step = RustDOMHooks::fullscreen_step,
         .fullscreen_node = RustDOMHooks::fullscreen_node,
         .dialog_step = RustDOMHooks::dialog_step,
@@ -4599,7 +4562,7 @@ static constexpr RustFFI::DomHooks s_rust_dom_hooks {
         .marquee_step = RustDOMHooks::marquee_step,
         .queue_toggle_event_task = RustDOMHooks::queue_toggle_event_task,
         .remove_task = RustDOMHooks::remove_task,
-        .option_step = RustDOMHooks::option_step,
+        .option_selectedness_changed = RustDOMHooks::option_selectedness_changed,
         .select_step = RustDOMHooks::select_step,
         .request_select_dropdown = RustDOMHooks::request_select_dropdown,
         .select_type_ahead = RustDOMHooks::select_type_ahead,

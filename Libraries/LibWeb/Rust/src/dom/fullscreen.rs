@@ -39,6 +39,10 @@ use super::rooted_nodes::with_rooted_node_list;
 use super::slots::NodeListField;
 use super::top_layer;
 use super::tree::for_each_shadow_including_inclusive_descendant;
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
+use crate::dom::node_class::NodeClassId;
+use crate::html::dialog;
 use crate::html::popover;
 use crate::stage::MainThread;
 
@@ -140,6 +144,10 @@ fn set_fullscreen_flag(main_thread: &mut MainThread<'_>, element: NodeRef, value
         return;
     }
     set_flag(element, ELEMENT_EXTRA_FULLSCREEN, value);
+    record_element_state_changed(element, FfiStateFact::Fullscreen, value);
+    // NB: A fullscreen element is modal, as a dialog shown as modal is.
+    let is_modal_dialog = element.class_id().is_a(NodeClassId::HTMLDialogElement) && dialog::is_modal(element);
+    record_element_state_changed(element, FfiStateFact::Modal, value || is_modal_dialog);
     hooks::fullscreen_step(main_thread, element, FullscreenStep::FullscreenFlagChanged, value);
 }
 

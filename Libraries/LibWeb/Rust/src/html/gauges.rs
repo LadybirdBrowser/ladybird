@@ -13,6 +13,8 @@ use core::ptr::NonNull;
 
 use libgc_api::Trace;
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::element::{Element, as_element};
 use crate::dom::element_objects::PayloadClass;
@@ -346,7 +348,21 @@ fn update_meter_value_element(main_thread: &mut MainThread<'_>, meter: NodeRef) 
 
     // NB: The state is decided here, and the element published the facts it arrived with before this ever ran, so the
     //     style engine hears of it from here or not at all.
-    hooks::meter_value_state_changed(main_thread, meter);
+    for (fact, holds) in [
+        (FfiStateFact::OptimalValue, value_state == MeterValueState::Optimal),
+        (
+            FfiStateFact::SuboptimalValue,
+            value_state == MeterValueState::Suboptimal,
+        ),
+        (
+            FfiStateFact::EvenLessGoodValue,
+            value_state == MeterValueState::EvenLessGood,
+        ),
+        (FfiStateFact::HighValue, value > high),
+        (FfiStateFact::LowValue, value < low),
+    ] {
+        record_element_state_changed(meter, fact, holds);
+    }
 
     // SAFETY: The element keeps the elements of its shadow tree alive.
     let Some(fill) = (unsafe { NodeRef::from_member(&meter_core(&meter).fill) }) else {

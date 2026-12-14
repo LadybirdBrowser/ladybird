@@ -19,6 +19,8 @@ use libgc_api::Trace;
 
 use std::collections::{HashMap, HashSet};
 
+use crate::css::style::bridge::FfiStateFact;
+use crate::css::style::dom_inputs::record_element_state_changed;
 use crate::dom::attributes::remove_an_attribute_by_name;
 use crate::dom::attributes::set_an_attribute_value;
 use crate::dom::hooks;
@@ -311,19 +313,14 @@ pub(crate) fn trigger_of_showing_popover(element: NodeRef) -> Option<NodeRef> {
 }
 
 /// Sets the popover visibility state of `element` to showing, where `showing` says so, and to hidden otherwise.
-fn set_popover_visibility_state(main_thread: &mut MainThread<'_>, element: NodeRef, showing: bool) {
+fn set_popover_visibility_state(element: NodeRef, showing: bool) {
     let prefix = element.html_element_prefix().expect("a popover is an HTML element");
     if prefix.popover_is_showing() == showing {
         return;
     }
     prefix.set_popover_is_showing(showing);
     // NB: :popover-open is a fact about the element, which the style engine is told.
-    let step = if showing {
-        PopoverStep::VisibilityStateChangedToShowing
-    } else {
-        PopoverStep::VisibilityStateChangedToHidden
-    };
-    hooks::popover_step(main_thread, element, step, None);
+    record_element_state_changed(element, FfiStateFact::PopoverOpen, showing);
 }
 
 /// The popover showing or hiding flag of `element`.
@@ -700,7 +697,7 @@ pub(crate) fn show_popover(
     }
 
     // 20. Set element's popover visibility state to showing.
-    set_popover_visibility_state(main_thread, element, true);
+    set_popover_visibility_state(element, true);
 
     // 21. Set element's popover trigger to source.
     extras.trigger.set(source.map(NodeRef::pointer));
@@ -962,7 +959,7 @@ pub(crate) fn hide_popover(
     extras.opened_in_popover_mode.set(None);
 
     // 16. Set element's popover visibility state to hidden.
-    set_popover_visibility_state(main_thread, element, false);
+    set_popover_visibility_state(element, false);
 
     // 17. If element is document's hint stack parent, or document's showing hint popover list is empty, then set
     //     document's hint stack parent to null.
