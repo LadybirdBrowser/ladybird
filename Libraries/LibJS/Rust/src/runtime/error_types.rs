@@ -102,7 +102,6 @@ define_error_types! {
     InvalidFractionDigits => "Fraction Digits must be an integer no less than 0, and no greater than 100",
     InvalidHint => "Invalid hint: \"{}\"",
     InvalidIndex => "Index must be a positive integer no greater than 2^53-1",
-    InvalidLeftHandAssignment => "Invalid left-hand side in assignment",
     InvalidLength => "Invalid {} length",
     InvalidNormalizationForm => "The normalization form must be one of NFC, NFD, NFKC, NFKD. Got '{}'",
     InvalidOrAmbiguousExportEntry => "Invalid or ambiguous export entry '{}'",
