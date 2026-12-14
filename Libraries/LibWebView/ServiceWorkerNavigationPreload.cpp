@@ -12,6 +12,7 @@
 #include <LibWebView/Application.h>
 #include <LibWebView/BrowsingSession.h>
 #include <LibWebView/FetchController.h>
+#include <LibWebView/RequestServerManager.h>
 #include <LibWebView/ServiceWorkerNavigationPreload.h>
 
 namespace WebView {
@@ -63,7 +64,7 @@ private:
 };
 
 // https://w3c.github.io/ServiceWorker/#on-fetch-request-algorithm
-NonnullRefPtr<ServiceWorkerNavigationPreload> ServiceWorkerNavigationPreload::start(BrowsingSession& session, Web::Fetch::Infrastructure::Request const& request, ByteString const& header_value, OnResponse on_response, Function<void()> on_finished)
+NonnullRefPtr<ServiceWorkerNavigationPreload> ServiceWorkerNavigationPreload::start(BrowsingSession& session, Web::Fetch::Infrastructure::Request const& request, NavigationFrame frame, ByteString const& header_value, OnResponse on_response, Function<void()> on_finished)
 {
     using Request = Web::Fetch::Infrastructure::Request;
 
@@ -90,7 +91,7 @@ NonnullRefPtr<ServiceWorkerNavigationPreload> ServiceWorkerNavigationPreload::st
     //         1. Set preloadFetchController to the result of fetching preloadRequest.
     // NB: The owner of the preload cancels it when the navigation's fetch is stopped.
     auto content_blocking = Application::the().content_blocking_enabled() ? NetworkLoader::ContentBlocking::Enabled : NetworkLoader::ContentBlocking::Disabled;
-    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(session, {}), content_blocking, MayReadLocalFile::No);
+    auto network_loader = NetworkLoader::create(NetworkLoader::client_provider_for(session, {}, frame), content_blocking, MayReadLocalFile::No);
 
     auto preload = adopt_ref(*new ServiceWorkerNavigationPreload(move(on_response), move(on_finished)));
     auto weak_preload = preload->make_weak_ptr();

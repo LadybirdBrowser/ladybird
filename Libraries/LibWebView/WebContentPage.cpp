@@ -4266,8 +4266,7 @@ RefPtr<NavigationParamsCreation> WebContentPage::start_creating_navigation_param
 
     auto& session = client().session();
     // NB: The requests of the navigation are for the navigable, which the Hub names to extensions by its frame ID.
-    auto const* parent = navigable.parent();
-    auto network_loader = create_network_loader(may_read_local_file, NavigationFrame { navigable.extension_frame_id(), parent ? static_cast<i64>(parent->extension_frame_id()) : -1 });
+    auto network_loader = create_network_loader(may_read_local_file, navigable.navigation_frame());
     network_loader->set_extension_access(extension_navigation_access(client(), started_in_browser_ui, source, held_extension_uuid));
     NavigationParamsCreation::OtherProcessSteps other_process_steps;
     if (source.has_value()) {
@@ -4604,8 +4603,11 @@ void WebContentPage::did_request_hyperlink_download(Web::HTML::SerializedEnviron
     auto may_read_local_file = client().may_read_local_files() ? MayReadLocalFile::Yes : MayReadLocalFile::No;
     static u64 s_next_pending_download_id = 0;
     auto pending_download_id = s_next_pending_download_id++;
-    auto webdriver_bidi_context = source->page->traversable().find(*source->client_context->navigable_id).map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
-    auto fetch_controller = WebView::fetch(session, request, create_network_loader(may_read_local_file), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
+    auto source_navigable = source->page->traversable().find(*source->client_context->navigable_id);
+    auto webdriver_bidi_context = source_navigable.map([](auto const& navigable) { return WebDriverBiDi::navigable_id(navigable); });
+    // NB: The download is a request of the frame that the hyperlink is in.
+    auto network_loader = source_navigable.has_value() ? create_network_loader(may_read_local_file, source_navigable->navigation_frame()) : create_network_loader(may_read_local_file);
+    auto fetch_controller = WebView::fetch(session, request, move(network_loader), FetchController::ResponseBody::LeftInRequestServer, FetchController::ManualRedirects::NotProcessed,
         {
             .process_response = [weak_session = session.make_weak_ptr(), pending_download_id, request, proposed_filename = move(proposed_filename), interface_origin = source->client_context->origin, webdriver_bidi_context = move(webdriver_bidi_context)](NonnullRefPtr<Web::Fetch::Infrastructure::Response const> response, Web::Fetch::Engine::LocalBodyPresentation body) {
                 auto session = weak_session.strong_ref();

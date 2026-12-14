@@ -73,6 +73,8 @@ public:
     // no other navigable has for any other.
     // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/runtime/MessageSender
     u64 extension_frame_id() const { return is_top_level_traversable() ? 0 : m_extension_frame_id; }
+    // The frame that the requests for this navigable are made for, as the extension APIs name it.
+    NavigationFrame navigation_frame() const;
 
     // The page whose document tree contains this frame: the page hosting its container document. When the frame is
     // local, this page also hosts the frame's active document.
