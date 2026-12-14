@@ -288,7 +288,7 @@ fn set_marker_runtime(snapshot: &mut Snapshot) {
     for opcode in [O::PutByValue, O::SetGlobal, O::PutById] {
         set(opcode, marker_put as *const () as u64);
     }
-    for opcode in [O::GetBinding, O::SetLexicalBinding, O::SetVariableBinding] {
+    for opcode in [O::GetBinding, O::SetLexicalBinding] {
         set(opcode, throwing_binding_access as *const () as u64);
     }
     runtime.jit_call = marker_call as *const () as u64;
@@ -2156,7 +2156,6 @@ fn bindings() {
     assert_eq!(outer.values[3], value::int32(77));
     assert_eq!(set(LexicalEnvironment, 2, 0), returned(value::int32(0)));
     assert_eq!(outer.values[0], value::int32(77));
-    assert_eq!(set(VariableEnvironment, 0, 1).status, EXIT_INTERPRETER);
     assert_eq!(set(LexicalEnvironment, 2, 1).status, EXIT_INTERPRETER);
     assert_eq!(outer.values[1], value::EMPTY);
 

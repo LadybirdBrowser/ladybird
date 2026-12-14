@@ -44,6 +44,7 @@ mod property_iterator;
 mod slow_paths;
 mod speculation;
 
+use environments::InitializationCheck;
 pub use handling::GenericInfo;
 pub use handling::Handling;
 pub use handling::handling;
@@ -1695,11 +1696,19 @@ impl<'a, 'z> GraphBuilder<'a, 'z> {
                     .map(Some);
             }
             Instruction::GetInitializedBinding { dst, cache, .. } => {
-                return self.build_get_binding(dst, cache, true).map(Some);
-            }
-            Instruction::InitializeLexicalBinding { src, cache } => {
                 return self
-                    .build_store_binding(FrameField::LexicalEnvironment, src, cache, true)
+                    .build_get_binding(dst, cache, InitializationCheck::Elided)
+                    .map(Some);
+            }
+            Instruction::InitializeLexicalBinding { src, cache }
+            | Instruction::SetInitializedBinding { src, cache } => {
+                return self
+                    .build_store_binding(FrameField::LexicalEnvironment, src, cache, InitializationCheck::Elided)
+                    .map(Some);
+            }
+            Instruction::SetVariableBinding { src, cache } => {
+                return self
+                    .build_store_binding(FrameField::VariableEnvironment, src, cache, InitializationCheck::Elided)
                     .map(Some);
             }
             Instruction::GetLexicalEnvironment { dst } => {

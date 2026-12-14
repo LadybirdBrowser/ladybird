@@ -45,7 +45,7 @@ block0:
   [   0] Enter
   [   1] InitializeLexicalBinding `a`, src:arg0
   [   6] InitializeLexicalBinding `b`, src:arg1
-  [   b] SetLexicalBinding `a`, src:arg2
+  [   b] SetInitializedBinding `a`, src:arg2
   [  10] NewFunction dst:reg5, shared_function_data_index:0
   [  15] Return value:reg5
 

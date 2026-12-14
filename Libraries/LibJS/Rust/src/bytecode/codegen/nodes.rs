@@ -72,7 +72,7 @@ pub(super) struct Identifier {
 }
 
 impl Identifier {
-    /// Whether reads of the binding need no check that it has a value yet.
+    /// Whether the binding can be read or assigned without a TDZ check.
     #[inline(always)]
     pub(super) fn is_known_initialized(&self) -> bool {
         self.has_value_from_start || self.declaration_kind == Some(DeclarationKind::Var)

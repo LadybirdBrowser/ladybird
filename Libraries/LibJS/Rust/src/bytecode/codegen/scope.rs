@@ -1025,7 +1025,7 @@ impl Generator<'_> {
                     if parameter.is_first {
                         emit_initialize_lexical_binding(generator, identifier, argument);
                     } else {
-                        emit_set_lexical_binding(generator, identifier, argument);
+                        emit_set_lexical_binding(generator, identifier, argument, true);
                     }
                 }
             });
@@ -1048,7 +1048,7 @@ impl Generator<'_> {
             self.in_head(|generator| {
                 let identifier = generator.intern_identifier(name);
                 if is_duplicate {
-                    emit_set_lexical_binding(generator, identifier, Operand::argument(index));
+                    emit_set_lexical_binding(generator, identifier, Operand::argument(index), true);
                     return;
                 }
                 generator.create_lexical_binding(identifier, LexicalBindingKind::Mutable);
@@ -1706,7 +1706,7 @@ impl Generator<'_> {
             if is_first_of_name {
                 emit_initialize_lexical_binding(self, identifier, dst);
             } else {
-                emit_set_lexical_binding(self, identifier, dst);
+                emit_set_lexical_binding(self, identifier, dst, true);
             }
             self.end_of_statement();
         }

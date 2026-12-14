@@ -152,5 +152,5 @@ set y$f6bb3941 destructuring-assignment.js:21:26
 
 block0:
   [   0] Enter
-  [   1] SetLexicalBinding `setValue`, src:arg0
+  [   1] SetInitializedBinding `setValue`, src:arg0
   [   6] End value:Undefined

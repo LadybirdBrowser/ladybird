@@ -35,7 +35,7 @@ initializer$352600ce captured-var-creation.js:5:9
 
 block0:
   [   0] Enter
-  [   1] SetLexicalBinding `count`, src:Int32(0)
+  [   1] SetInitializedBinding `count`, src:Int32(0)
   [   6] NewFunction dst:reg5, shared_function_data_index:0
   [   b] Return value:reg5
 

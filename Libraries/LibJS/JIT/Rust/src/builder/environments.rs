@@ -23,6 +23,12 @@ use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::value;
 
+#[derive(PartialEq, Eq)]
+pub(super) enum InitializationCheck {
+    Required,
+    Elided,
+}
+
 impl GraphBuilder<'_, '_> {
     /// `field` of the running execution context. Inlined callees need no
     /// function environment and never change their environments, so their
@@ -115,13 +121,12 @@ impl GraphBuilder<'_, '_> {
     }
 
     /// GetBinding and GetInitializedBinding: the binding at `coordinate` from
-    /// the lexical environment in `dst`. Where the binding is uninitialized
-    /// (unless `initialized` says it never is), the slow path throws.
+    /// the lexical environment in `dst`.
     pub(super) fn build_get_binding(
         &mut self,
         dst: Operand,
         coordinate: EnvironmentCoordinate,
-        initialized: bool,
+        check: InitializationCheck,
     ) -> Result<Flow, CompileFailure> {
         let environment = self.coordinate_environment(FrameField::LexicalEnvironment, coordinate)?;
         let binding = self.emit(
@@ -134,7 +139,7 @@ impl GraphBuilder<'_, '_> {
         // NB: Reading an uninitialized binding of a declarative environment
         //     throws a ReferenceError, so the instruction continues with the
         //     binding's value only.
-        let binding = if initialized {
+        let binding = if check == InitializationCheck::Elided {
             binding
         } else {
             self.check_initialized(binding)?
@@ -151,18 +156,16 @@ impl GraphBuilder<'_, '_> {
         Ok(Flow::Continue)
     }
 
-    /// InitializeLexicalBinding writes the slot for the first time. An assignment
-    /// to a mutable binding instead throws if the slot is still empty.
     pub(super) fn build_store_binding(
         &mut self,
         field: FrameField,
         src: Operand,
         coordinate: EnvironmentCoordinate,
-        initialize: bool,
+        check: InitializationCheck,
     ) -> Result<Flow, CompileFailure> {
         let environment = self.coordinate_environment(field, coordinate)?;
         let value = self.read(src)?;
-        if !initialize {
+        if check == InitializationCheck::Required {
             let binding = self.emit(
                 Op::LoadEnvironmentBinding {
                     index: coordinate.index,

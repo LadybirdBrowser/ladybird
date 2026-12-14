@@ -20,6 +20,28 @@ test("compiled stores to captured var bindings", () => {
     expect(read()).toBe(42);
 });
 
+test("forwarded mapped arguments see stores to initialized parameters", () => {
+    function first(value) {
+        return value;
+    }
+    function forward(parameter) {
+        parameter = 42;
+        return first.apply(null, arguments);
+    }
+    compiled(forward, 1);
+    expect(forward(2)).toBe(42);
+});
+
+test("a closure in a parameter initializer can write to a later parameter only after initialization", () => {
+    function outer(store = value => (later = value), later = store(1)) {
+        return store;
+    }
+    const store = outer(undefined, 0);
+    compiled(store, 1);
+    expect(store(2)).toBe(2);
+    expect(() => outer()).toThrowWithMessage(ReferenceError, "Binding later is not initialized");
+});
+
 test("compiled stores to captured const bindings still throw", () => {
     function outer() {
         const fixed = 1;

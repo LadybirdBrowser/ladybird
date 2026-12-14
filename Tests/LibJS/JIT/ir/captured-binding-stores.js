@@ -1,9 +1,10 @@
-// All closures share the layout. Stores only check that the binding has been initialized.
+// Both the var and the simple parameter are initialized before either closure can run.
 
-function outer() {
+function outer(parameter) {
     var top = 0;
     function store(value) {
         top = value;
+        parameter = value;
     }
     return store;
 }
@@ -18,6 +19,6 @@ jit.compile(store);
 
 // CHECK-FUNCTION: store
 // CHECK-PASS: graph building
-// CHECK: LoadEnvironmentBinding
-// CHECK: BranchTaggedNotEquals
-// CHECK: StoreEnvironmentBinding
+// CHECK-NOT: LoadEnvironmentBinding
+// CHECK-NOT: BranchTaggedNotEquals
+// CHECK-COUNT-2: StoreEnvironmentBinding
