@@ -645,6 +645,7 @@ impl LayoutNodeArena {
                 inline_placement: placed_by_insets,
                 block_placement: placed_by_insets,
                 position_area_original_rect: None,
+                grid_area_original_rect: None,
             },
             resolved_anchor_insets: None,
             resolved_anchor_sizes: Default::default(),

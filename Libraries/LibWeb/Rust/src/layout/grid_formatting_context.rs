@@ -6998,6 +6998,10 @@ impl<'pass> GridFormattingContext<'pass> {
         let (block_offset, block_size) = self.absolute_axis_grid_area(Axis::Row, row_start, row_end, name_raws);
         let (inline_offset, inline_size) =
             self.absolute_axis_grid_area(Axis::Column, column_start, column_end, name_raws);
+        // NB: The original containing block is the one auto lines on both sides give: the padding box of the grid
+        //     container.
+        let (original_block_offset, original_block_size) = self.axis_grid_area(Axis::Row, None);
+        let (original_inline_offset, original_inline_size) = self.axis_grid_area(Axis::Column, None);
         abspos_inputs::AbsposContainingBlockInfo {
             rect: geometry::LogicalRect {
                 offset: geometry::LogicalOffset {
@@ -7012,6 +7016,16 @@ impl<'pass> GridFormattingContext<'pass> {
             inline_placement: self.abspos_item_placement(node, Axis::Column),
             block_placement: self.abspos_item_placement(node, Axis::Row),
             position_area_original_rect: None,
+            grid_area_original_rect: Some(geometry::LogicalRect {
+                offset: geometry::LogicalOffset {
+                    inline_offset: self.physical_offset(Axis::Column, original_inline_offset, original_inline_size),
+                    block_offset: self.physical_offset(Axis::Row, original_block_offset, original_block_size),
+                },
+                size: geometry::LogicalSize {
+                    inline_size: original_inline_size,
+                    block_size: original_block_size,
+                },
+            }),
         }
     }
 }

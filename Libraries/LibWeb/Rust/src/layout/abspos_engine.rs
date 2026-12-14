@@ -3120,11 +3120,47 @@ impl<'pass> AbsposEngine<'pass> {
                 match placement.alignment {
                     None if start.is_auto() => None,
                     Some(AbsposAxisAlignment::Grid(alignment)) if start.is_auto() => {
-                        let edge = match alignment.position_for(available, OverflowSafety::Unsafe) {
+                        let unsafe_alignment = SelfAlignment {
+                            safety: OverflowSafety::Unsafe,
+                            ..alignment
+                        };
+                        let edge = match unsafe_alignment.position_for(available, OverflowSafety::Unsafe) {
                             SelfPosition::Edge(edge) => edge,
                             _ => alignment.container_start,
                         };
-                        Some(start_inset + edge.offset(available))
+                        let offset = start_inset + edge.offset(available);
+                        // https://drafts.csswg.org/css-position-3/#abspos-layout
+                        // NB: A safe alignment shifts a box that overflows its grid area only where it would overflow
+                        //     its original containing block too, to stay within that, or to its start where it can't.
+                        match inputs.containing_block_info.grid_area_original_rect {
+                            Some(original)
+                                if alignment.safety == OverflowSafety::Safe && available < CssPixels::default() =>
+                            {
+                                let rect = inputs.containing_block_info.rect;
+                                let (original_start, original_size) = if inline_axis {
+                                    (
+                                        original.offset.inline_offset - rect.offset.inline_offset,
+                                        original.size.inline_size,
+                                    )
+                                } else {
+                                    (
+                                        original.offset.block_offset - rect.offset.block_offset,
+                                        original.size.block_size,
+                                    )
+                                };
+                                let original_end = original_start + original_size;
+                                if margin_box_size > original_size {
+                                    Some(if alignment.container_start == AxisEdge::Start {
+                                        original_start
+                                    } else {
+                                        original_end - margin_box_size
+                                    })
+                                } else {
+                                    Some(offset.max(original_start).min(original_end - margin_box_size))
+                                }
+                            }
+                            _ => Some(offset),
+                        }
                     }
                     // https://drafts.csswg.org/css-align-3/#valdef-align-self-auto
                     // Behaves as normal if the box has no parent, or when determining the actual position of an

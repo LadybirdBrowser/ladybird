@@ -8511,6 +8511,7 @@ mod tests {
                     alignment: Some(AbsposAxisAlignment::Stretch),
                 },
                 position_area_original_rect: None,
+                grid_area_original_rect: None,
             },
             resolved_anchor_insets: None,
             resolved_anchor_sizes: Default::default(),
