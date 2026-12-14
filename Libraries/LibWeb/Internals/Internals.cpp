@@ -2976,10 +2976,10 @@ GC::Ref<WebIDL::Promise> Internals::hold_tab_placement_for_testing()
     });
 }
 
-GC::Ref<WebIDL::Promise> Internals::release_tab_placement_for_testing()
+GC::Ref<WebIDL::Promise> Internals::release_tab_placement_for_testing(Utf16String const& tab_id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
-        page().client().page_did_request_extension_change_for_testing("tab-placement-release"_string, {}, on_answer);
+        page().client().page_did_request_extension_change_for_testing("tab-placement-release"_string, tab_id.to_utf8(), on_answer);
     });
 }
 

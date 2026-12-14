@@ -11,7 +11,7 @@
 //! An extension sees the URL, the title and the favicon of a tab only if it has the tabs permission or the host
 //! permission for the tab's URL.
 
-use std::cell::Cell;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 
 use liburl_rust::url::ExtensionFlavor;
@@ -25,21 +25,26 @@ use super::parse_url;
 use super::window_model::{Window, WindowState};
 use super::windows::{self, WINDOW_ID_CURRENT};
 
-/// How a request failed: its message, and the tab that it named if the Hub knows no such tab.
+/// How a request failed: its message, and the tabs that it named that the Hub knows no such tab for.
 #[derive(Debug, PartialEq)]
 pub struct RequestError {
     pub message: String,
-    pub unknown_tab_id: Option<u64>,
+    pub unknown_tab_ids: Vec<u64>,
 }
 
 thread_local! {
-    /// The tab ID of the last "Invalid tab ID" error of the request that runs.
-    static UNKNOWN_TAB_ID: Cell<Option<u64>> = const { Cell::new(None) };
+    /// The tab IDs of the "Invalid tab ID" errors of the request that runs, each once.
+    static UNKNOWN_TAB_IDS: RefCell<Vec<u64>> = const { RefCell::new(Vec::new()) };
 }
 
 /// The error of a request that names a tab that the Hub does not know, which it keeps for the RequestError.
 pub(super) fn invalid_tab_id(tab_id: u64) -> String {
-    UNKNOWN_TAB_ID.set(Some(tab_id));
+    UNKNOWN_TAB_IDS.with_borrow_mut(|ids| {
+        // NB: A request names at most MAX_TAB_IDS tabs in a list, and a few more one by one.
+        if !ids.contains(&tab_id) && ids.len() < MAX_TAB_IDS {
+            ids.push(tab_id);
+        }
+    });
     format!("Invalid tab ID: {tab_id}")
 }
 
@@ -776,10 +781,10 @@ impl TabAccess {
         windows: &[Window],
         caller: impl Into<Caller>,
     ) -> Result<Action, RequestError> {
-        UNKNOWN_TAB_ID.set(None);
+        UNKNOWN_TAB_IDS.take();
         let error = |message: String| RequestError {
             message,
-            unknown_tab_id: UNKNOWN_TAB_ID.take(),
+            unknown_tab_ids: UNKNOWN_TAB_IDS.take(),
         };
         if arguments_json.len() > MAX_ARGUMENTS_LENGTH {
             return Err(error("The arguments are too long".to_owned()));
@@ -830,14 +835,18 @@ impl TabAccess {
                 Value::Array(_) => return Err("There are too many tab IDs".to_owned()),
                 id => vec![tab_id_of(id)?],
             };
+            // NB: Every unknown ID is looked up, so that the error names all of them, and the Hub can tell at once
+            //     whether each is a tab that is not placed yet.
             let mut tab_ids = Vec::with_capacity(ids.len());
+            let mut first_error = None;
             for id in ids {
-                find(id)?;
-                if !tab_ids.contains(&id) {
+                if let Err(error) = find(id) {
+                    first_error.get_or_insert(error);
+                } else if !tab_ids.contains(&id) {
                     tab_ids.push(id);
                 }
             }
-            Ok(tab_ids)
+            first_error.map_or(Ok(tab_ids), Err)
         };
         match (function, arguments) {
             ("query", [query_info]) => {
@@ -1328,10 +1337,15 @@ mod tests {
         };
         let unknown = request("get", "[7]");
         assert_eq!(unknown.message, "Invalid tab ID: 7");
-        assert_eq!(unknown.unknown_tab_id, Some(7));
-        assert_eq!(request("move", "[[1, 9], {\"index\": 0}]").unknown_tab_id, Some(9));
+        assert_eq!(unknown.unknown_tab_ids, [7]);
+        assert_eq!(request("move", "[[1, 9], {\"index\": 0}]").unknown_tab_ids, [9]);
+        // NB: A list names each of its unknown tabs, once, though the message names the first.
+        let unknown = request("remove", "[[8, 1, 9, 8]]");
+        assert_eq!(unknown.message, "Invalid tab ID: 8");
+        assert_eq!(unknown.unknown_tab_ids, [8, 9]);
+        assert_eq!(request("move", "[[9, 1, 8], {\"index\": 0}]").unknown_tab_ids, [9, 8]);
         // NB: An error of a later request names no tab that an earlier one named.
-        assert_eq!(request("get", "[\"one\"]").unknown_tab_id, None);
+        assert!(request("get", "[\"one\"]").unknown_tab_ids.is_empty());
     }
 
     #[test]

@@ -21,6 +21,7 @@ browser.tabs.onRemoved.addListener(tabId => {
 });
 
 let opened = null;
+const openedByTabId = new Map();
 let call = null;
 let floods = [];
 const describe = async promise => {
@@ -37,9 +38,11 @@ addEventListener("message", async event => {
         const url = browser.runtime.getURL(`war/exposed.txt?${crypto.randomUUID()}`);
         opened = window.open(url);
         await until(() => targets.some(target => target.url === url));
-        parent.postMessage({ tabId: targets.find(target => target.url === url).tabId }, "*");
+        const openedTabId = targets.find(target => target.url === url).tabId;
+        openedByTabId.set(openedTabId, opened);
+        parent.postMessage({ tabId: openedTabId }, "*");
     } else if (step === "close") {
-        opened.close();
+        (tabId === undefined ? opened : openedByTabId.get(tabId)).close();
         parent.postMessage({}, "*");
     } else if (step === "call") {
         let settled = false;
@@ -51,6 +54,21 @@ addEventListener("message", async event => {
         // NB: The browser answers the calls of a page in order, so the call was taken once a later one is answered.
         await browser.tabs.getCurrent();
         parent.postMessage({ settled }, "*");
+    } else if (step === "call-many") {
+        // NB: A call that names several tabs, with the number of tabs that a move moved.
+        const { tabIds } = event.data;
+        const promise =
+            fn === "move"
+                ? browser.tabs.move(tabIds, { index: -1 }).then(tabs => tabs.length)
+                : browser.tabs.remove(tabIds);
+        call = describe(promise);
+        await browser.tabs.getCurrent();
+        parent.postMessage({ settled: await Promise.race([call, "pending"]) }, "*");
+    } else if (step === "pending") {
+        await browser.tabs.getCurrent();
+        parent.postMessage({ settled: await Promise.race([call, "pending"]) }, "*");
+    } else if (step === "result") {
+        parent.postMessage({ result: await call }, "*");
     } else if (step === "unknown") {
         // NB: A tab that the browser never had is not one that a call waits for.
         const order = [];
