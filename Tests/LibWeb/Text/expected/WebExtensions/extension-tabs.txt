@@ -31,5 +31,12 @@ get removed: error: Invalid tab ID: N
 remove none: undefined
 get not a tab: error: -5 is not a tab ID
 create javascript: error: The extension may not open javascript:void 0
+create from the opener: in the window: false, pinned: false
+create in the window: in the window: false, pinned: false
+create from no tab: error: -5 is not a tab ID
+create in no window: error: Invalid window ID: 999999
+create pinned: in the window: false, pinned: false
+create at an index: in the window: false, pinned: false
+highlight not active: done
 query bad status: error: done is not a status
 TAB_ID_NONE: -1

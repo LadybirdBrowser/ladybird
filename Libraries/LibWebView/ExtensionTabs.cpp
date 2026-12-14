@@ -1238,6 +1238,9 @@ private:
     Vector<OnAnswer> m_waiters;
 };
 
+struct PendingCall;
+static void place_created_tab(PendingCall const&, u64 view_id, u64 window_key, bool pinned, Optional<u32> index);
+
 // A call that answers once the UI did what it asked for.
 struct PendingCall {
     NonnullRefPtr<WebContentPage> page;
@@ -1271,6 +1274,38 @@ struct PendingCall {
             respond(move(action.string));
     }
 };
+
+// Has the UI of the window pin the tab that tabs.create() opened, then move it to the index, and answers with the tab.
+static void place_created_tab(PendingCall const& call, u64 view_id, u64 window_key, bool pinned, Optional<u32> index)
+{
+    // NB: The tab is open even if the UI could not pin or move it, so the call answers with the tab as it stands, and
+    //     the extension does not open it again.
+    auto answer = [call, view_id](Optional<String>) {
+        if (auto view = ViewImplementation::find_view_by_id(view_id); view.has_value())
+            call.answer_with_tab(*view);
+        else
+            call.respond(MUST(String::formatted("Invalid tab ID: {}", view_id)));
+    };
+    auto move_tab = [view_id, window_key, index, answer](Optional<String> error, Optional<u64>) mutable {
+        if (error.has_value() || !index.has_value()) {
+            answer({});
+            return;
+        }
+        WindowRequest request;
+        request.kind = WindowRequest::Kind::MoveTabs;
+        request.moves.append({ view_id, window_key, *index });
+        send_window_request(window_key, move(request), [answer = move(answer)](Optional<String> error, Optional<u64>) { answer(move(error)); });
+    };
+    if (!pinned) {
+        move_tab({}, {});
+        return;
+    }
+    WindowRequest request;
+    request.kind = WindowRequest::Kind::SetTabPinned;
+    request.view_id = view_id;
+    request.pinned = true;
+    send_window_request(window_key, move(request), move(move_tab));
+}
 
 // A call of tabs.remove(). The tab of the page that made the call is checked last, so that the call answers before
 // that tab closes.
@@ -1382,10 +1417,12 @@ void handle_request(WebContentPage& page, Extension const& extension, CanonicalN
             return;
         }
         view->load_from_browser_ui(action.url.value_or(Application::settings().new_tab_page_url()));
-        when_ready(*view, action.active == true, [call, opens_window = action.opens_window](ViewImplementation const& view) {
+        when_ready(*view, action.active == true, [call, opens_window = action.opens_window, window_key = action.window_key, pinned = action.pinned.value_or(false), moves = move(action.moves)](ViewImplementation const& view) {
             auto placement = placement_of(view);
             if (opens_window && placement.has_value())
                 call.answer_with_window(placement->window_id, true);
+            else if (window_key != 0)
+                place_created_tab(call, view.view_id(), window_key, pinned, moves.is_empty() ? Optional<u32> {} : moves.first().index);
             else
                 call.answer_with_tab(view);
         });

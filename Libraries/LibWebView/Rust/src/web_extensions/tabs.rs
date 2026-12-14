@@ -129,6 +129,47 @@ impl From<Option<u64>> for Caller {
     }
 }
 
+/// Where the UI of the window with the key puts a tab that tabs.create() opened, once it is there: pinned, and at the
+/// index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CreatedTabPlacement {
+    pub window_key: u64,
+    pub pinned: bool,
+    pub index: Option<u32>,
+}
+
+/// The index that the properties name, if any.
+fn optional_index(object: &Map<String, Value>) -> Result<Option<u32>, String> {
+    match object.get("index") {
+        None | Some(Value::Null) => Ok(None),
+        Some(index) => Ok(Some(
+            index
+                .as_u64()
+                .ok_or("index is not a position in a window")?
+                .min(u64::from(u32::MAX)) as u32,
+        )),
+    }
+}
+
+/// Where a new tab goes in the window. Only a UI pins and moves tabs, so in a window that no UI reported the tab opens
+/// as it would without the pin and the index.
+// NB: An index past the last tab is the end of the window, which the new tab makes one longer.
+fn created_tab_placement(
+    window_id: u64,
+    pinned: bool,
+    index: Option<u32>,
+    tabs: &[Tab],
+    windows: &[Window],
+) -> Option<CreatedTabPlacement> {
+    let window_key = windows::key_of(window_id, windows)?;
+    let count = tabs.iter().filter(|tab| tab.window_id == window_id).count();
+    Some(CreatedTabPlacement {
+        window_key,
+        pinned,
+        index: index.map(|index| index.min(u32::try_from(count).unwrap_or(u32::MAX))),
+    })
+}
+
 /// What a request asks the Hub to do.
 #[derive(Debug, PartialEq)]
 pub enum Action {
@@ -142,6 +183,7 @@ pub enum Action {
         active: bool,
         source_tab: Option<u64>,
         opens_window: bool,
+        placement: Option<CreatedTabPlacement>,
     },
     /// tabs.update(): loads the URL in the tab, makes it active, or mutes it, and has the UI of the window with the key
     /// pin or unpin it, and resolves with it.
@@ -792,21 +834,60 @@ impl TabAccess {
                     tab.map_or(Value::Null, |tab| self.tab_json(tab)).to_string(),
                 ))
             }
-            // FIXME: Open the tab at the index, pinned, in the window, or with the opener that the properties name.
+            // NB: The tab opens from its opener, or from a tab of the window that it goes into, so that it is in that
+            //     window. Where no UI reports windows, the pin and the index are left out, and the tab tells so.
+            // FIXME: Tell the opener of the tab in its openerTabId.
             ("create", [create_properties]) => {
-                let create_properties = properties(create_properties, "create properties")?;
-                let (url, active) = match create_properties {
-                    Some(object) => (optional_string(object, "url")?, optional_bool(object, "active")?),
-                    None => (None, None),
+                let empty = Map::new();
+                let object = properties(create_properties, "create properties")?.unwrap_or(&empty);
+                let url = optional_string(object, "url")?;
+                let active = optional_bool(object, "active")?;
+                let opener = match object.get("openerTabId") {
+                    None | Some(Value::Null) => None,
+                    Some(id) => Some(find(tab_id_of(id)?)?),
                 };
+                let window = match object.get("windowId") {
+                    None | Some(Value::Null) => None,
+                    Some(id) => Some(windows::find_window(id, tabs, windows, caller)?),
+                };
+                if let (Some(opener), Some(window)) = (opener, window)
+                    && opener.window_id != window.id
+                {
+                    return Err(format!("Tab {} is not in window {}", opener.id, window.id));
+                }
+                let pinned = optional_bool(object, "pinned")?.unwrap_or(false);
+                let index = optional_index(object)?;
+                let needs_ui = pinned || index.is_some() || opener.is_some() || window.is_some();
+                let window_id = match (opener, window) {
+                    (Some(opener), _) => Some(opener.window_id),
+                    (None, Some(window)) => Some(window.id),
+                    (None, None) if needs_ui => windows::current_window_id(tabs, windows, caller),
+                    (None, None) => None,
+                };
+                let source_tab = match (opener, window_id) {
+                    (Some(opener), _) => Some(opener.id),
+                    (None, Some(window_id)) => Some(
+                        tabs.iter()
+                            .filter(|tab| tab.window_id == window_id)
+                            .max_by_key(|tab| tab.active)
+                            .ok_or_else(|| format!("Window {window_id} has no tab to open a tab from"))?
+                            .id,
+                    ),
+                    (None, None) => None,
+                };
+                let placement = window_id
+                    .filter(|_| needs_ui)
+                    .and_then(|window_id| created_tab_placement(window_id, pinned, index, tabs, windows));
                 Ok(Action::Create {
                     url: url.map(|url| self.resolve_url(url)).transpose()?,
                     active: active.unwrap_or(true),
-                    source_tab: None,
+                    source_tab,
                     opens_window: false,
+                    placement,
                 })
             }
-            // FIXME: Highlight the tab if the properties ask for it.
+            // NB: The browser highlights no tab but the active one of each window, so a tab that is highlighted is shown,
+            //     unless the call asks for it not to be active, which as in other browsers is no error.
             ("update", [id, update_properties]) => {
                 let tab = find(tab_or_current(id)?)?;
                 let update_properties = properties(update_properties, "update properties")?
@@ -828,7 +909,11 @@ impl TabAccess {
                 Ok(Action::Update {
                     tab_id: tab.id,
                     url,
-                    active: optional_bool(update_properties, "active")?,
+                    active: optional_bool(update_properties, "active")?.or(optional_bool(
+                        update_properties,
+                        "highlighted",
+                    )?
+                    .filter(|highlighted| *highlighted)),
                     muted: optional_bool(update_properties, "muted")?,
                     pinned,
                 })
@@ -911,13 +996,15 @@ impl TabAccess {
             // NB: The new tab loads the URL that the tab shows, which is not one that the extension chose, so it may be
             //     only a URL that the extension could open itself. The error does not tell the URL, which the extension
             //     may not see.
-            // FIXME: Give the new tab the session history of the tab, and open it at the index that the properties name.
+            // FIXME: Give the new tab the session history of the tab.
             ("duplicate", [id, duplicate_properties]) => {
                 let tab = find(tab_id_of(id)?)?;
-                let active = match properties(duplicate_properties, "duplicate properties")? {
-                    Some(object) => optional_bool(object, "active")?,
-                    None => None,
+                let (active, index) = match properties(duplicate_properties, "duplicate properties")? {
+                    Some(object) => (optional_bool(object, "active")?, optional_index(object)?),
+                    None => (None, None),
                 };
+                let placement =
+                    index.and_then(|index| created_tab_placement(tab.window_id, false, Some(index), tabs, windows));
                 let url = self
                     .resolve_url(tab.url)
                     .map_err(|_| format!("Tab {} cannot be duplicated", tab.id))?;
@@ -926,6 +1013,7 @@ impl TabAccess {
                     active: active.unwrap_or(true),
                     source_tab: Some(tab.id),
                     opens_window: false,
+                    placement,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/tabs/goBack
@@ -1409,6 +1497,7 @@ mod tests {
                 active: false,
                 source_tab: Some(2),
                 opens_window: false,
+                placement: None,
             })
         );
         let file_tab = [Tab {
@@ -1487,6 +1576,7 @@ mod tests {
                 active: true,
                 source_tab: None,
                 opens_window: false,
+                placement: None,
             })
         );
         assert_eq!(
@@ -1496,6 +1586,7 @@ mod tests {
                 active: true,
                 source_tab: None,
                 opens_window: false,
+                placement: None,
             })
         );
         assert!(create("about:blank").is_ok());
@@ -1511,6 +1602,7 @@ mod tests {
                 active: false,
                 source_tab: None,
                 opens_window: false,
+                placement: None,
             })
         );
     }
@@ -1728,6 +1820,90 @@ mod tests {
             ..Window::default()
         };
         (tabs, vec![window(1, Some(10)), window(2, Some(20)), window(3, None)])
+    }
+
+    #[test]
+    fn created_tabs_go_where_the_properties_ask() {
+        let access = access(&[]);
+        let (tabs, windows) = reported_tabs();
+        let create = |properties: Value| access.handle("create", &[properties], &tabs, &windows, Some(2));
+        let created = |source_tab, placement| {
+            Ok(Action::Create {
+                url: None,
+                active: true,
+                source_tab: Some(source_tab),
+                opens_window: false,
+                placement,
+            })
+        };
+        let in_window_2 = Some(CreatedTabPlacement {
+            window_key: 20,
+            pinned: false,
+            index: None,
+        });
+        assert_eq!(create(json!({ "openerTabId": 4 })), created(4, in_window_2));
+        assert_eq!(create(json!({ "windowId": 2 })), created(4, in_window_2));
+        // A window that no UI reported gets the tab, without the pin and the index.
+        assert_eq!(
+            create(json!({ "windowId": 3, "pinned": true, "index": 0 })),
+            created(5, None)
+        );
+        assert_eq!(
+            create(json!({ "windowId": 2, "pinned": true, "index": 0 })),
+            created(
+                4,
+                Some(CreatedTabPlacement {
+                    window_key: 20,
+                    pinned: true,
+                    index: Some(0)
+                })
+            )
+        );
+        // An index past the last tab is the end of the window, and the current window is that of the caller.
+        assert_eq!(
+            create(json!({ "index": 99 })),
+            created(
+                1,
+                Some(CreatedTabPlacement {
+                    window_key: 10,
+                    pinned: false,
+                    index: Some(3)
+                })
+            )
+        );
+        assert_eq!(create(json!({ "openerTabId": 5, "index": 0 })), created(5, None));
+        assert!(create(json!({ "openerTabId": 4, "windowId": 1 })).is_err());
+        assert!(create(json!({ "openerTabId": 9 })).is_err());
+        assert!(create(json!({ "windowId": 9 })).is_err());
+        assert!(create(json!({ "index": -1 })).is_err());
+
+        let duplicate =
+            |id: u64, properties: Value| access.handle("duplicate", &[json!(id), properties], &tabs, &windows, Some(2));
+        let Ok(Action::Create { placement, .. }) = duplicate(4, json!({ "index": 0 })) else {
+            panic!("duplicate() fails");
+        };
+        assert_eq!(
+            placement,
+            Some(CreatedTabPlacement {
+                window_key: 20,
+                pinned: false,
+                index: Some(0)
+            })
+        );
+        let Ok(Action::Create { placement, .. }) = duplicate(5, json!({ "index": 0 })) else {
+            panic!("duplicate() fails");
+        };
+        assert_eq!(placement, None);
+
+        let update = |properties: Value| access.handle("update", &[json!(3), properties], &tabs, &windows, Some(2));
+        let Ok(Action::Update { active, .. }) = update(json!({ "highlighted": true })) else {
+            panic!("update() fails");
+        };
+        assert_eq!(active, Some(true));
+        let Ok(Action::Update { active, .. }) = update(json!({ "highlighted": true, "active": false })) else {
+            panic!("update() fails");
+        };
+        assert_eq!(active, Some(false));
     }
 
     #[test]

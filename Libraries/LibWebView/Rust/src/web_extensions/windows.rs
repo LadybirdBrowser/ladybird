@@ -300,6 +300,7 @@ impl TabAccess {
                     active: true,
                     source_tab: None,
                     opens_window: true,
+                    placement: None,
                 })
             }
             // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/windows/update
