@@ -175,7 +175,7 @@ impl DragEvent {
 
     /// Steps 13 to 15 of firing a DND event, after the event was dispatched.
     /// https://html.spec.whatwg.org/multipage/dnd.html#fire-a-dnd-event
-    pub(super) fn finish(&self) {
+    pub(super) fn finish(&self, vm: &Vm) {
         let data_transfer = self.native_data_transfer();
 
         let store = data_transfer.store().expect("the drag event still has its data store");
@@ -192,7 +192,7 @@ impl DragEvent {
         drop(store);
 
         // 15. Break the association between dataTransfer and the drag data store.
-        data_transfer.disassociate_from_store();
+        data_transfer.disassociate_from_store(vm);
     }
 
     /// The value of the dropEffect attribute of the event's dataTransfer object.
