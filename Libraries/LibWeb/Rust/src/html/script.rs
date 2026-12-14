@@ -63,6 +63,9 @@ use crate::stage::MainThread;
 crate::stage::main_thread_ffi_entries!(without_host);
 
 unsafe extern "C" {
+    /// Tells that the scripts of the parser of `document`, whose script-inserted scripts wait for them, are done or will
+    /// not finish.
+    fn web_html_document_parser_scripts_are_done(document: NonNull<NodeCell>);
     /// Whether the steps of getting the Trusted Type compliant string for `script_text`, which is to run as the script
     /// of `element`, gave a string rather than an exception, with that string in `*compliant_string`, whose reference
     /// passes to the caller. The sink is "HTMLScriptElement text" where `sink_is_html` says so, and otherwise
@@ -539,13 +542,21 @@ fn execute_ready_scripts_in_order(main_thread: &mut MainThread<'_>, scripts: &No
     }
 }
 
+fn tell_parser_scripts_are_done(document: NodeRef, scripts: &DocumentScripts) {
+    if scripts.parser_scripts_are_done.replace(true) || !scripts.script_inserted_scripts_wait_for_parsing.get() {
+        return;
+    }
+    // SAFETY: The document is live.
+    unsafe { web_html_document_parser_scripts_are_done(document.cell().into()) };
+}
+
 /// Marks the scripts of the parser of `document` as done, and executes the script-inserted scripts that waited for
 /// them, in the order their results became ready.
 pub(crate) fn execute_scripts_waiting_for_parsing(main_thread: &mut MainThread<'_>, document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };
-    scripts.parser_scripts_are_done.set(true);
+    tell_parser_scripts_are_done(document, scripts);
     let waiting = &scripts.scripts_waiting_for_parsing;
     while !waiting.is_empty() {
         let element = waiting.get(0);
@@ -567,7 +578,7 @@ pub(crate) fn discard_scripts_waiting_for_parsing(document: NodeRef) {
     let Some(scripts) = document_scripts(document) else {
         return;
     };
-    scripts.parser_scripts_are_done.set(true);
+    tell_parser_scripts_are_done(document, scripts);
     let waiting = &scripts.scripts_waiting_for_parsing;
     while !waiting.is_empty() {
         let element = waiting.get(0);
