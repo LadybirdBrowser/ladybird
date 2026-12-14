@@ -1029,7 +1029,7 @@ impl Reader {
 
         let mut cluster = Cluster::default();
         cluster.set_timestamp(Duration::from_nanoseconds(clamp_to::<i64, _>(
-            timestamp.wrapping_mul(timestamp_scale),
+            timestamp.saturating_mul(timestamp_scale),
         )));
         Ok(cluster)
     }
@@ -2156,7 +2156,9 @@ fn parse_cue_point(
                 // https://github.com/mozilla/nestegg/tree/ec6adfbbf979678e3058cc4695257366f39e290b/src/nestegg.c#L2411-L2416
                 // https://github.com/mozilla/nestegg/tree/ec6adfbbf979678e3058cc4695257366f39e290b/src/nestegg.c#L1383-L1392
                 // Other fields that specify Matroska Ticks may also use Segment Ticks instead, who knows :^(
-                let timestamp = Duration::from_nanoseconds(streamer.read_u64()?.wrapping_mul(timestamp_scale) as i64);
+                let timestamp = Duration::from_nanoseconds(clamp_to::<i64, _>(
+                    streamer.read_u64()?.saturating_mul(timestamp_scale),
+                ));
                 cue_point.set_timestamp(timestamp);
                 if MATROSKA_DEBUG {
                     dbgln!("Read CuePoint timestamp {}ms", cue_point.timestamp().to_milliseconds());
