@@ -58,9 +58,8 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
             continue;
         }
         live[root.index()] = true;
-        pending.push(root);
-        while let Some(node) = pending.pop() {
-            let data = graph.node(node);
+        let mut current = Some(data);
+        while let Some(data) = current {
             for &input in &data.inputs {
                 if !live[input.index()] {
                     live[input.index()] = true;
@@ -82,6 +81,7 @@ fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
                 }
                 frame = state.parent;
             }
+            current = pending.pop().map(|next| graph.node(next));
         }
     }
     for block in &mut graph.blocks {
