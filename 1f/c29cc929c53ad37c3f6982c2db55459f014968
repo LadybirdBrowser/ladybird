@@ -1,0 +1,11 @@
+Ladybird transfers a stretched flex item’s assigned block size through
+its aspect ratio in inline_size_transferred_from_assigned_block_size().
+Blink builds the constraints in BuildSpaceForIntrinsicInlineSize().
+Gecko’s ComputeIntrinsicISize() accounts for stretch before measuring
+the item. Both Chrome 159.0.8154.58 and Firefox 151.0 gave the image the
+same 133px width as Ladybird.
+
+WebKit’s applyStretchedLogicalHeightToFlexItem() assigns the height, but
+computeReplacedLogicalWidth() checks for an intrinsic size when
+using an overriding height. WebKit 26.5 gave the image 300px in
+the two shrink-to-fit rows.
