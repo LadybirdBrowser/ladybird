@@ -51,6 +51,7 @@
     report(`contextMenus.onClicked: ${isEvent(browser.contextMenus.onClicked)}`);
 
     report(`commands.getAll(): ${await settle(browser.commands.getAll())}`);
+    report(`commands.update(): ${await settle(browser.commands.update({ name: "x", shortcut: "Ctrl+Shift+Y" }))}`);
     report(`commands.onCommand: ${isEvent(browser.commands.onCommand)}`);
 
     report(
