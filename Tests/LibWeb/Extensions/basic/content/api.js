@@ -49,7 +49,7 @@
         );
         report(`echo: ${echo.message}`);
         report(
-            `sender: id ${sender.id === browser.runtime.id}, url ${sender.url === location.href}, frameId ${sender.frameId}`
+            `sender: id ${sender.id === browser.runtime.id}, url ${sender.url === location.href}, frameId ${sender.frameId}, origin ${sender.origin === location.origin}`
         );
         report(`sender tab: ${typeof sender.tab.id}, url ${sender.tab.url}`);
         const key = `content-script ${location.href}`;

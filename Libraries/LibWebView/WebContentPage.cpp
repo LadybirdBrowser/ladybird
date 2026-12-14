@@ -1961,6 +1961,7 @@ static JsonObject extension_page_sender(Extension const& extension, WebContentPa
     JsonObject message_sender;
     message_sender.set("id"sv, extension.id());
     message_sender.set("url"sv, sender.url.serialize());
+    message_sender.set("origin"sv, sender.document.origin().serialize());
     if (auto tab = ExtensionTabs::tab_json_of_page(extension, page); tab.has_value()) {
         message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
         message_sender.set("frameId"sv, sender.navigable.extension_frame_id());
@@ -2212,6 +2213,7 @@ void WebContentPage::did_send_content_script_api_request(Web::HTML::CrossProcess
         JsonObject message_sender;
         message_sender.set("id"sv, extension->id());
         message_sender.set("url"sv, sender->url.serialize());
+        message_sender.set("origin"sv, sender->document.origin().serialize());
         message_sender.set("frameId"sv, sender->navigable.extension_frame_id());
         if (auto tab = ExtensionTabs::tab_json_of_page(*extension, *this); tab.has_value())
             message_sender.set("tab"sv, MUST(JsonValue::from_string(*tab)));
