@@ -62,3 +62,27 @@ fn opus_code_3_packets_hold_between_one_frame_and_120ms_of_frames() {
         );
     }
 }
+
+#[test]
+fn opus_packet_durations_follow_the_configuration_and_the_frame_count_code() {
+    let code_0 = 0;
+    let code_1 = 1;
+    let code_2 = 2;
+    // Configurations 0 and 3 hold 10ms and 60ms SILK-only frames, 16 holds 2.5ms CELT-only ones, and 31 holds 20ms
+    // CELT-only ones.
+    assert_eq!(duration_in_samples_of_packet(&[code_0]).unwrap(), 480);
+    assert_eq!(duration_in_samples_of_packet(&[(3 << 3) | code_0]).unwrap(), 2880);
+    assert_eq!(duration_in_samples_of_packet(&[(16 << 3) | code_1]).unwrap(), 240);
+    assert_eq!(duration_in_samples_of_packet(&[(31 << 3) | code_2]).unwrap(), 1920);
+}
+
+#[test]
+fn opus_refuses_packets_too_small_to_hold_their_frame_count() {
+    let code_3 = 3;
+    for packet in [&[][..], &[code_3][..]] {
+        assert_eq!(
+            duration_in_samples_of_packet(packet).unwrap_err().category(),
+            DecoderErrorCategory::Corrupted
+        );
+    }
+}

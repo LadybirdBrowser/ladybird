@@ -99,3 +99,6 @@ impl AudioPacketDurationParser {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
