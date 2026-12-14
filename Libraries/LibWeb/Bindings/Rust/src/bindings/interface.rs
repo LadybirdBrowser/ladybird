@@ -25,9 +25,9 @@ use libjs_rust::api::{
     Attribute, CellHeader, ClassIdRange, DeferGc, DirectGetterClass, DirectGetterFields, DirectGetterFunction,
     DirectGetterValue, EmbedderCell, EmbedderClass, EmbedderValue, ErrorKind, ErrorType, ExternalMemorySize,
     FunctionObject, Gc, HostObject, JS_HOST_OBJECT_HOST_DATA_OFFSET, JS_HOST_OBJECT_WRAPPABLE_OFFSET, JSHostClass,
-    Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction, RawNativeFunctionPointer, Realm,
-    ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperLink, get_function_realm, host_class_of, host_data_of,
-    is_host_instance_of,
+    NativeAccessorFunctions, Object, PrimitiveString, PropertyAttributes, PropertyKey, RawNativeFunction,
+    RawNativeFunctionPointer, Realm, ScriptOrModule, ThrowCompletionOr, Trace, Value, Vm, WrapperLink,
+    get_function_realm, host_class_of, host_data_of, is_host_instance_of,
 };
 
 use libweb_rust::dom::direct_getters::{self, Field};
@@ -1050,20 +1050,14 @@ pub(crate) fn define_direct_getter_attribute(
     realm: Gc<Realm>,
     prototype: Gc<Object>,
     name: &'static str,
-    getter: RawNativeFunctionPointer,
+    getter: fn() -> (RawNativeFunctionPointer, DirectGetterFields),
     setter: RawNativeFunctionPointer,
-    fields: DirectGetterFields,
 ) {
-    let property_key = vm.static_property_key(name);
-    let getter = DirectGetterFunction::create(vm, realm, getter, 0, &property_key, fields, Some("get"));
-    let setter = setter.map(|setter| {
-        RawNativeFunction::create(vm, Some(setter), 1, &property_key, Some(realm), Some("set"), None).upcast()
-    });
-    prototype.define_direct_accessor(
+    prototype.define_native_accessor_with_functions(
         vm,
-        &property_key,
-        Some(getter.upcast()),
-        setter,
+        realm,
+        &vm.static_property_key(name),
+        NativeAccessorFunctions::Direct { getter, setter },
         PropertyAttributes::new(Attribute::ENUMERABLE | Attribute::CONFIGURABLE),
     );
 }

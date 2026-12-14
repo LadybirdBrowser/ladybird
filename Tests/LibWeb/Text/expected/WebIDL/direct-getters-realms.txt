@@ -1,0 +1,8 @@
+separate accessors: true
+other realm: true
+this realm: true
+cross-realm receivers: true, false
+wrappers: true, true
+one replacement: true, 42
+restored: true
+frozen: true, true, true

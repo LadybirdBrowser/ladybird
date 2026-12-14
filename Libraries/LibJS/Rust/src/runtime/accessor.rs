@@ -19,7 +19,7 @@ use crate::layout::cell::{CellHeader, Gc};
 use crate::layout::function_object::FunctionObject;
 use crate::layout::member::NullableMember;
 use crate::layout_forward::RawNativeFunctionPointer;
-use crate::runtime::native_function::RawNativeFunction;
+use crate::runtime::native_function::{DirectGetterFields, DirectGetterFunction, RawNativeFunction};
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
 use crate::runtime::regexp_constructor::is_raw_native_function_running;
@@ -296,11 +296,41 @@ pub enum NativeAccessorFunctions {
         getter: RawNativeFunctionPointer,
         setter: RawNativeFunctionPointer,
     },
+    /// A getter with a field description and an optional ordinary native setter. Build the description only
+    /// when the getter is first requested, without storing it in every native accessor record.
+    Direct {
+        getter: fn() -> (RawNativeFunctionPointer, DirectGetterFields),
+        setter: RawNativeFunctionPointer,
+    },
     /// Functions that an embedder makes, both of which exist.
     Made {
         maker: NativeAccessorFunctionMaker,
         payload: u32,
     },
+}
+
+impl NativeAccessorFunctions {
+    pub(crate) fn make_function(
+        self,
+        vm: &Vm,
+        realm: Gc<Realm>,
+        key: &PropertyKey,
+        part: AccessorPart,
+    ) -> Option<Gc<FunctionObject>> {
+        match (self, part) {
+            (Self::Made { maker, payload }, _) => Some(maker(vm, realm, key, payload, part)),
+            (Self::Direct { getter, .. }, AccessorPart::Getter) => {
+                let (getter, fields) = getter();
+                Some(DirectGetterFunction::create(vm, realm, getter, 0, key, fields, Some("get")).upcast())
+            }
+            (Self::Raw { getter, .. }, AccessorPart::Getter) => getter.map(|getter| {
+                RawNativeFunction::create(vm, Some(getter), 0, key, Some(realm), Some("get"), None).upcast()
+            }),
+            (Self::Raw { setter, .. } | Self::Direct { setter, .. }, AccessorPart::Setter) => setter.map(|setter| {
+                RawNativeFunction::create(vm, Some(setter), 1, key, Some(realm), Some("set"), None).upcast()
+            }),
+        }
+    }
 }
 
 /// What the cells of a record are made from.
@@ -364,6 +394,9 @@ impl NativeAccessorRecords {
             RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => {
                 (key.clone(), address(getter), address(setter), 0)
             }
+            RecordSource::Accessor(NativeAccessorFunctions::Direct { getter, setter }) => {
+                (key.clone(), getter as usize, address(setter), 1)
+            }
             RecordSource::Accessor(NativeAccessorFunctions::Made { maker, payload }) => {
                 (key.clone(), maker as usize, usize::MAX, payload)
             }
@@ -385,25 +418,18 @@ impl NativeAccessorRecords {
 
     /// The flags of the parts that an accessor of the record has, none of which is made yet.
     fn lazy_flags(&self, index: u32) -> u8 {
-        match self.records.borrow()[index as usize].source {
+        let (has_getter, has_setter) = match self.records.borrow()[index as usize].source {
             RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => {
-                (if getter.is_some() {
-                    accessor_flag::LAZY_GETTER
-                } else {
-                    0
-                }) | (if setter.is_some() {
-                    accessor_flag::LAZY_SETTER
-                } else {
-                    0
-                })
+                (getter.is_some(), setter.is_some())
             }
-            RecordSource::Accessor(NativeAccessorFunctions::Made { .. }) => {
-                accessor_flag::LAZY_GETTER | accessor_flag::LAZY_SETTER
-            }
+            RecordSource::Accessor(NativeAccessorFunctions::Direct { setter, .. }) => (true, setter.is_some()),
+            RecordSource::Accessor(NativeAccessorFunctions::Made { .. }) => (true, true),
             // NB: The flag sends the code that finds a placeholder where a cache led it to the lookup without the
             //     cache, which makes the method.
-            RecordSource::Method { .. } => accessor_flag::LAZY_GETTER,
-        }
+            RecordSource::Method { .. } => (true, false),
+        };
+        (if has_getter { accessor_flag::LAZY_GETTER } else { 0 })
+            | (if has_setter { accessor_flag::LAZY_SETTER } else { 0 })
     }
 
     fn shared_accessor(&self, index: u32, of_global_object: bool) -> Option<Gc<NativeAccessor>> {
@@ -432,17 +458,9 @@ impl NativeAccessorRecords {
             (record.key.clone(), record.source)
         };
         match source {
-            RecordSource::Accessor(NativeAccessorFunctions::Raw { getter, setter }) => match part {
-                AccessorPart::Getter => {
-                    RawNativeFunction::create(vm, getter, 0, &key, Some(realm), Some("get"), None).upcast()
-                }
-                AccessorPart::Setter => {
-                    RawNativeFunction::create(vm, setter, 1, &key, Some(realm), Some("set"), None).upcast()
-                }
-            },
-            RecordSource::Accessor(NativeAccessorFunctions::Made { maker, payload }) => {
-                maker(vm, realm, &key, payload, part)
-            }
+            RecordSource::Accessor(functions) => functions
+                .make_function(vm, realm, &key, part)
+                .expect("a lazy accessor part has a function"),
             RecordSource::Method { function, length } => {
                 RawNativeFunction::create(vm, function, length, &key, Some(realm), None, None).upcast()
             }

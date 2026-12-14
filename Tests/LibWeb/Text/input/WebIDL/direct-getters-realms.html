@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function read(node) {
+        return node.firstChild;
+    }
+
+    function set(input, checked) {
+        input.checked = checked;
+    }
+
+    test(() => {
+        const frame = document.createElement("iframe");
+        document.body.append(frame);
+        const other = frame.contentWindow;
+        const local = document.createElement("input");
+        const remote = other.document.createElement("input");
+
+        // Ask for the setter before the getter, first in the other realm.
+        set(remote, true);
+        set(local, false);
+        const descriptor = Object.getOwnPropertyDescriptor;
+        const a = descriptor(other.HTMLInputElement.prototype, "checked");
+        const b = descriptor(HTMLInputElement.prototype, "checked");
+        println(`separate accessors: ${a.get !== b.get && a.set !== b.set}`);
+        println(`other realm: ${a.get instanceof other.Function && a.set instanceof other.Function}`);
+        println(`this realm: ${b.get instanceof Function && b.set instanceof Function}`);
+        println(`cross-realm receivers: ${b.get.call(remote)}, ${a.get.call(local)}`);
+
+        const localChild = local.appendChild(document.createTextNode("a"));
+        const remoteChild = remote.appendChild(other.document.createTextNode("b"));
+        for (let i = 0; i < 1000; ++i)
+            read(i % 2 ? local : remote);
+        println(`wrappers: ${read(local) === localChild}, ${read(remote) === remoteChild}`);
+
+        const prototype = other.Node.prototype;
+        const original = descriptor(prototype, "firstChild");
+        Object.defineProperty(prototype, "firstChild", { get() { return 42; } });
+        println(`one replacement: ${read(local) === localChild}, ${read(remote)}`);
+        Object.defineProperty(prototype, "firstChild", original);
+        println(`restored: ${read(remote) === remoteChild}`);
+
+        // Changing attributes before the first read must retain the getter of the correct realm.
+        Object.freeze(prototype);
+        const last = descriptor(prototype, "lastChild");
+        println(`frozen: ${!last.configurable}, ${last.get instanceof other.Function}, ${last.get.call(local) === localChild}`);
+        frame.remove();
+    });
+</script>
