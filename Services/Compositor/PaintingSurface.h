@@ -100,6 +100,8 @@ public:
     // the surface and bitmaps read from it then hold what the pixels show, as those of any other surface do.
     void set_holds_unpremultiplied_pixels();
 
+    void set_is_drawn_outside_skia();
+
     IntSize size() const;
     PixelRange pixel_range() const;
     IntRect rect() const;
