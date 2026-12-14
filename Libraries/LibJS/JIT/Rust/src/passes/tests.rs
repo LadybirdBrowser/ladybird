@@ -1382,3 +1382,82 @@ fn another_dead_code_sweep_depends_on_changes_to_the_graph() {
     assert!(sweep(&mut graph, Run::EscapeAnalysis, needed));
     assert!(!sweep(&mut graph, Run::DeadCodeElimination, needed));
 }
+
+#[test]
+fn unboxing_phis_keeps_new_checks_of_still_tagged_inputs() {
+    use crate::code::ResumeMode;
+    use crate::ir::{FrameState, value};
+    let (mut graph, _) = diamond();
+    let mut constant = |bits| graph.add(Op::Constant(bits), &[], Some(Repr::Tagged), 0);
+    let half = constant(0.5f64.to_bits());
+    let one = constant(value::int32(1));
+    let yes = constant(value::TRUE);
+    let no = constant(value::FALSE);
+    let number = graph.blocks[3].phis[0];
+    graph.nodes[number.index()].inputs.assign(&[half, one]);
+    let boolean = graph.add(Op::Phi, &[yes, no], Some(Repr::Tagged), 0);
+    graph.blocks[3].phis.push(boolean);
+    let check = graph.add(Op::CheckNumber, &[number], Some(Repr::Float64), 0);
+    graph.blocks[3].body.push(check);
+
+    // One arm passes the still tagged number to a phi that needs an integer.
+    for predecessors in [
+        vec![BlockId(3)],
+        vec![BlockId(3)],
+        vec![BlockId(3)],
+        vec![BlockId(4), BlockId(5)],
+    ] {
+        graph.add_block(Block {
+            predecessors: graph.list(&predecessors),
+            ..Block::default()
+        });
+    }
+    graph.blocks[3].control = Some(graph.add(
+        Op::BranchTruthy {
+            if_true: BlockId(4),
+            if_false: BlockId(5),
+            fallback: BlockId(6),
+        },
+        &[boolean],
+        None,
+        0,
+    ));
+    for index in 4..=5 {
+        graph.blocks[index].control = Some(graph.add(Op::Jump { target: BlockId(7) }, &[], None, 0));
+    }
+    graph.blocks[6].control = Some(graph.add(Op::Return, &[no], None, 0));
+    let integer = graph.add(Op::Phi, &[number, one], Some(Repr::Tagged), 0);
+    graph.blocks[7].phis.push(integer);
+    let frame = graph.add_frame_state(FrameState {
+        executable: 0,
+        pc: 0,
+        mode: ResumeMode::ResumeAt,
+        values: graph.list(&[(0, integer)]),
+        in_frame: graph.list(&[]),
+        parent: None,
+        passed_argument_count: None,
+        legacy_arguments: 0..0,
+    });
+    graph.nodes[check.index()].frame_state = Some(graph.add_frame_state(FrameState {
+        values: graph.list(&[(0, number)]),
+        ..graph.frame_state(frame).clone()
+    }));
+    graph.blocks[7].start_frame_state = Some(frame);
+    let checked = graph.add(Op::CheckInt32, &[integer], Some(Repr::Int32), 0);
+    graph.nodes[checked.index()].frame_state = Some(frame);
+    graph.blocks[7].body.push(checked);
+    graph.blocks[7].control = Some(graph.add(Op::Return, &[integer], None, 0));
+
+    verify(&graph).unwrap();
+    super::representation::run(&mut graph, crate::test_zone());
+    verify(&graph).unwrap();
+    assert_eq!(graph.node(integer).repr, Some(Repr::Int32));
+    assert_eq!(graph.node(boolean).repr, Some(Repr::Bool));
+    assert_eq!(graph.node(number).repr, Some(Repr::Float64));
+    let inserted = graph.node(integer).inputs[0];
+    assert!(graph.blocks[4].body.contains(&inserted));
+    assert_eq!(graph.node(inserted).op, Op::CheckInt32);
+    let boxed = graph.node(inserted).inputs[0];
+    assert_eq!(graph.node(boxed).op, Op::BoxFloat64);
+    assert_eq!(graph.node(boxed).inputs[0], number);
+}
