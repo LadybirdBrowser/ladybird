@@ -1,0 +1,11 @@
+Ladybird exposes onmousewheel on the window, document and elements.
+A trusted wheel event reaches a mousewheel listener when the target
+has no wheel listener. Blink and WebKit expose the same property in
+GlobalEventHandlers. Blink uses LegacyType() in event_target.cc and
+WebKit uses EventTarget::legacyTypeForEvent() for the fallback.
+
+Chrome 159.0.8154.58 and WebKit 26.5 delivered both directions of
+wheel input to the listener the spreadsheet selected in an iframe.
+Firefox 151.0 omitted onmousewheel and delivered DOMMouseScroll
+instead. Gecko lists that event in EventNameList.inc and dispatches
+it from EventStateManager::SendLineScrollEvent().
