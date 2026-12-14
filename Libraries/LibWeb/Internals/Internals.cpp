@@ -3917,12 +3917,9 @@ Utf16String Internals::style_engine_matched_rules()
         u64 identity = 0;
         u8 const* base_url = nullptr;
         size_t base_url_length = 0;
-        if (source_sheet.shares_compiled_style_sheet() && CSS::Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(source_sheet.native_sheet().handle(), &identity, &base_url, &base_url_length)) {
-            auto const* rules = CSS::Parser::ValueParserFFI::rust_style_sheet_shared_compiled_rules(style_computer.style_engine().host(), identity);
-            if (!rules)
-                return;
+        CSS::Parser::ValueParserFFI::NativeRuleList const* rules = nullptr;
+        if (source_sheet.shares_compiled_style_sheet() && CSS::Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(source_sheet.native_sheet().handle(), &identity, &base_url, &base_url_length, &rules))
             sheet = CSS::StyleSheetState::create(CSS::RustRuleList { rules }, &document, CSS::RustMediaList {}, {});
-        }
         for (size_t index = 0; index < sheet->css_rules()->length(); ++index)
             collect_style_engine_rule_names(read, style_computer, *sheet->css_rules()->item(index), rule_names, rule_places, Utf16String::from_utf8(place));
     };

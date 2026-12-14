@@ -1010,10 +1010,11 @@ Optional<StyleEngineRuleTarget> StyleComputer::style_engine_rule_target(Layout::
         return {};
     RustDeclarationBlockSnapshot declaration { static_cast<Parser::ValueParserFFI::DeclarationBlockHeader const*>(target.declarations) };
     RefPtr<StyleSheetState const> source_sheet;
-    if (auto source = m_style_engine_sheet_sources.get(target.source_identity); source.has_value())
+    // NB: The contents of a shared compiled sheet are no sheet of the document, so only one of these names the source.
+    if (target.shared_rules)
+        source_sheet = StyleSheetState::create(RustRuleList { static_cast<Parser::ValueParserFFI::NativeRuleList const*>(target.shared_rules) }, m_document, RustMediaList {}, {});
+    else if (auto source = m_style_engine_sheet_sources.get(target.source_identity); source.has_value())
         source_sheet = *source;
-    else if (auto const* rules = Parser::ValueParserFFI::rust_style_sheet_shared_compiled_rules(m_style_engine.host(), target.source_identity))
-        source_sheet = StyleSheetState::create(RustRuleList { rules }, m_document, RustMediaList {}, {});
     if (!source_sheet)
         return {};
     auto layer_name = Utf16FlyString::from_utf16({ reinterpret_cast<char16_t const*>(target.layer_name), target.layer_name_length });

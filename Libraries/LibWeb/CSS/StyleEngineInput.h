@@ -126,7 +126,12 @@ WEB_API bool stop_sharing_compiled_style_sheet(StyleSheetState&);
 WEB_API void record_stylesheet_conditions(StyleSheetState&, DOM::Node& document_or_shadow_root, bool conditions_hold);
 void publish_user_agent_sheet(StyleSheetState const&, DOM::Document const&);
 WEB_API void record_stylesheet_rule_conditions(StyleSheetState&);
-WEB_API void record_stylesheet_rule_conditions(StyleSheetState&, DOM::Document&);
+// A user-agent or user sheet also gates its rules as a whole with whether its own conditions hold.
+enum class GatesNonAuthorSheet : bool {
+    No,
+    Yes,
+};
+WEB_API void record_stylesheet_rule_conditions(StyleSheetState&, DOM::Document&, GatesNonAuthorSheet = GatesNonAuthorSheet::No);
 
 WEB_API void record_element_id_changed(DOM::Element&, Optional<Utf16FlyString> const& new_value);
 WEB_API void record_element_attribute_changed(DOM::Element&, Utf16FlyString const& name, Optional<Utf16FlyString> const& namespace_uri, Optional<Utf16String> const& old_value, Optional<Utf16String> const& new_value);

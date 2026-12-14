@@ -703,17 +703,13 @@ static void visit_compilation(StyleSheetState const& sheet, u64 rule_identity, D
         .implicit_scope_root = [](void const* source) { return implicit_scope_root_of(static_cast<StyleSheetState const*>(source)).value(); },
         .visit_rule = [](void const* context, void const* source, u64, RustRule::Type rule_type, Parser::ValueParserFFI::NativeCompilationContext const* compilation, Parser::ValueParserFFI::NativeCompilationResult result) { return (*static_cast<CompilationVisitor const*>(context))(rule_type, *static_cast<StyleSheetState const*>(source), *compilation, result); },
     };
-    if (purpose == Parser::ValueParserFFI::NativeCompilationPurpose::Rules)
-        Parser::ValueParserFFI::rust_style_sheet_compile(sheet.native_sheet().handle(), rule_identity, &sheet, environment.ffi_environment(), &callbacks, &publication);
-    else
-        Parser::ValueParserFFI::rust_style_sheet_replace_selectors(sheet.native_sheet().handle(), rule_identity, &sheet, environment.ffi_environment(), &callbacks, &publication);
+    Parser::ValueParserFFI::rust_style_sheet_compile(sheet.native_sheet().handle(), rule_identity, purpose, &sheet, environment.ffi_environment(), &callbacks, &publication);
 }
 
 struct RuleCompilationContext {
-    RuleCompilationContext(StyleEngine& style_engine, SheetID sheet_handle, u64 before_rule_identity, DOM::Document const& document, StyleComputer& style_computer)
+    RuleCompilationContext(StyleEngine& style_engine, SheetID sheet_handle, DOM::Document const& document, StyleComputer& style_computer)
         : style_engine(style_engine)
         , sheet_handle(sheet_handle)
-        , before_rule_identity(before_rule_identity)
         , document(document)
         , style_computer(style_computer)
     {
@@ -721,8 +717,6 @@ struct RuleCompilationContext {
 
     StyleEngine& style_engine;
     SheetID sheet_handle;
-    // The native identity of the compiled rule the rules go before, or 0 for the end of the sheet.
-    u64 before_rule_identity;
     GC::Ref<DOM::Document const> document;
     GC::Ref<StyleComputer> style_computer;
 };
@@ -745,7 +739,6 @@ static void compile_rules_into(RuleCompilationContext const& context, StyleSheet
     Parser::ValueParserFFI::NativeStylePublication publication {
         .host = context.style_engine.host(),
         .sheet = context.sheet_handle.value(),
-        .before = context.before_rule_identity,
     };
     CompilationVisitor visit = [&](RustRule::Type rule_type, StyleSheetState const& source, auto const&, auto const& result) {
         if (purpose == Parser::ValueParserFFI::NativeCompilationPurpose::Selectors && result.published)
@@ -879,13 +872,6 @@ static SheetID share_compiled_style_sheet(StyleSheetState& sheet, TreeScopeID tr
     return sheet_id;
 }
 
-static void forget_shared_compiled_style_sheet(StyleSheetState& sheet)
-{
-    Parser::ValueParserFFI::rust_style_sheet_unshare_compiled(sheet.native_sheet().handle());
-    sheet.set_shares_compiled_style_sheet(false);
-    sheet.set_style_engine_sheet_id(0);
-}
-
 bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
 {
     if (!sheet.shares_compiled_style_sheet())
@@ -896,11 +882,16 @@ bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
         return true;
     sheet.mark_compiled_style_sheet_unshareable();
     GC::RootVector<GC::Ref<DOM::Node>> owners;
-    for (auto const& owner : sheet.owning_documents_or_shadow_roots())
+    Vector<u32, 8> tree_scopes;
+    for (auto const& owner : sheet.owning_documents_or_shadow_roots()) {
         owners.append(*owner);
-    for (auto const& owner : owners)
-        Parser::ValueParserFFI::rust_style_sheet_detach_shared_compiled(owner->document().style_computer().style_engine().host(), sheet.native_sheet().handle(), tree_scope_of(owner).value(), sheet.style_engine_occurrence_id());
-    forget_shared_compiled_style_sheet(sheet);
+        tree_scopes.append(tree_scope_of(*owner).value());
+    }
+    // A sheet that shares a program is not constructed, so its owners are all in one document.
+    auto const* host = owners.is_empty() ? nullptr : owners.first()->document().style_computer().style_engine().host();
+    Parser::ValueParserFFI::rust_style_sheet_detach_occurrences(host, sheet.native_sheet().handle(), tree_scopes.span(), sheet.style_engine_occurrence_id(), false);
+    sheet.set_shares_compiled_style_sheet(false);
+    sheet.set_style_engine_sheet_id(0);
     for (auto const& owner : owners) {
         auto& style_scope = owner->is_shadow_root() ? as<DOM::ShadowRoot>(*owner).style_scope() : owner->document().style_scope();
         style_scope.attach_sheet_to_style_engine(sheet);
@@ -921,13 +912,7 @@ static void record_style_rule_inserted_in(u64 identity, bool changes_environment
     if (changes_environment)
         document.bump_style_environment_version();
 
-    RuleCompilationContext context {
-        style_computer.style_engine(),
-        sheet_id,
-        StyleEngineFFI::style_engine_native_rule_successor(style_computer.style_engine().host(), sheet_id.value(), sheet.native_sheet().handle(), identity),
-        document,
-        style_computer
-    };
+    RuleCompilationContext context { style_computer.style_engine(), sheet_id, document, style_computer };
     compile_rules_into(context, sheet, identity, Parser::ValueParserFFI::NativeCompilationPurpose::Rules, may_name_layers);
 }
 
@@ -1024,7 +1009,7 @@ void record_style_rule_selector_changed(CSSStyleRule& rule)
         auto sheet_id = style_computer.style_engine_sheet_id_for(*sheet);
         if (sheet_id == 0)
             return;
-        RuleCompilationContext context { style_computer.style_engine(), sheet_id, 0, document, style_computer };
+        RuleCompilationContext context { style_computer.style_engine(), sheet_id, document, style_computer };
         compile_rules_into(context, *sheet, rule.native_rule().identity(), Parser::ValueParserFFI::NativeCompilationPurpose::Selectors);
     });
 }
@@ -1074,7 +1059,7 @@ void record_stylesheet_rules_replaced(StyleSheetState& sheet)
             return;
         auto& style_engine = style_computer.style_engine();
         StyleEngineFFI::style_engine_begin_sheet_rules_replacement(style_engine.host(), sheet_id.value());
-        RuleCompilationContext context { style_engine, sheet_id, 0, document, style_computer };
+        RuleCompilationContext context { style_engine, sheet_id, document, style_computer };
         compile_rules_into(context, sheet);
         style_engine.finish_sheet_rules_replacement(sheet_id);
     });
@@ -1137,7 +1122,7 @@ void record_stylesheet_attached(StyleSheetState& sheet, DOM::Node& document_or_s
     // of every rule.
     if (!first_attachment || sheet.shares_compiled_style_sheet())
         return;
-    RuleCompilationContext context { style_engine, sheet_id, 0, document_or_shadow_root.document(), style_computer };
+    RuleCompilationContext context { style_engine, sheet_id, document_or_shadow_root.document(), style_computer };
     compile_rules_into(context, sheet);
 
     // OPTIMIZATION: Until a document's first style update, the render owner has nothing else to do for it, so it takes
@@ -1229,16 +1214,14 @@ void record_non_author_stylesheets(DOM::Document& document)
         // each document only notes what its media leave out of them.
         if (origins[index] == StyleEngineFFI::FfiCascadeOrigin::UserAgent) {
             publish_user_agent_sheet(*sheets[index], document);
-            SheetID sheet_id { StyleEngineFFI::style_engine_add_user_agent_sheet(style_engine.host(), sheets[index]->native_sheet().identity()) };
-            StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, SheetID { successor });
-            style_computer.register_style_engine_sheet_source(*sheets[index]);
             MediaEnvironmentSnapshot environment { document };
-            Parser::ValueParserFFI::rust_style_sheet_publish_failing_conditions(sheets[index]->native_sheet().handle(), style_engine.host(), environment.ffi_environment());
-            return sheet_id.value();
+            auto sheet_id = Parser::ValueParserFFI::rust_user_agent_style_sheet_attach(sheets[index]->native_sheet().handle(), style_engine.host(), successor, environment.ffi_environment());
+            style_computer.register_style_engine_sheet_source(*sheets[index]);
+            return sheet_id;
         }
         auto sheet_id = style_engine.add_sheet(origins[index]);
         StyleEngineFFI::style_engine_attach_sheet(style_engine.host(), sheet_id, document_tree_scope, SheetID { successor });
-        RuleCompilationContext context { style_engine, sheet_id, 0, document, style_computer };
+        RuleCompilationContext context { style_engine, sheet_id, document, style_computer };
         compile_rules_into(context, *sheets[index]);
         return sheet_id.value();
     };
@@ -1255,7 +1238,7 @@ void record_stylesheet_rule_conditions(StyleSheetState& sheet)
     });
 }
 
-void record_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document)
+void record_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document, GatesNonAuthorSheet gates_non_author_sheet)
 {
     auto* engine_sheet = sheet.owner_import() ? owning_compiled_sheet(&sheet) : &sheet;
     if (!engine_sheet)
@@ -1266,7 +1249,7 @@ void record_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& do
     // sheet would lose those gates and could re-enable rules beneath a non-matching import.
     MediaEnvironmentSnapshot environment { document };
     Parser::ValueParserFFI::rust_style_sheet_publish_conditions(
-        engine_sheet->native_sheet().handle(), style_computer.style_engine().host(), environment.ffi_environment());
+        engine_sheet->native_sheet().handle(), style_computer.style_engine().host(), environment.ffi_environment(), gates_non_author_sheet == GatesNonAuthorSheet::Yes);
 }
 
 void record_stylesheet_conditions(StyleSheetState& sheet, DOM::Node& document_or_shadow_root, bool conditions_hold)
@@ -1295,14 +1278,13 @@ void record_stylesheet_detached(StyleSheetState& sheet, DOM::Node& document_or_s
     auto sheet_id = style_computer.style_engine_sheet_id_for(sheet);
     if (sheet_id == 0)
         return;
-    auto tree_scope = tree_scope_of(document_or_shadow_root);
-    if (!sheet.shares_compiled_style_sheet()) {
-        StyleEngineFFI::style_engine_detach_sheet_occurrence(style_computer.style_engine().host(), tree_scope, sheet.style_engine_occurrence_id());
-        return;
+    auto tree_scope = tree_scope_of(document_or_shadow_root).value();
+    auto keeps_sharing = !sheet.owning_documents_or_shadow_roots().is_empty();
+    Parser::ValueParserFFI::rust_style_sheet_detach_occurrences(style_computer.style_engine().host(), sheet.native_sheet().handle(), { &tree_scope, 1 }, sheet.style_engine_occurrence_id(), keeps_sharing);
+    if (sheet.shares_compiled_style_sheet() && !keeps_sharing) {
+        sheet.set_shares_compiled_style_sheet(false);
+        sheet.set_style_engine_sheet_id(0);
     }
-    Parser::ValueParserFFI::rust_style_sheet_detach_shared_compiled(style_computer.style_engine().host(), sheet.native_sheet().handle(), tree_scope.value(), sheet.style_engine_occurrence_id());
-    if (sheet.owning_documents_or_shadow_roots().is_empty())
-        forget_shared_compiled_style_sheet(sheet);
 }
 
 // Every boolean pseudo-class the parser can produce has a fact, so the switch is exhaustive over

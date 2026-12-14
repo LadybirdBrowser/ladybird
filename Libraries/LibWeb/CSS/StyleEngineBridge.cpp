@@ -499,7 +499,7 @@ void collect_style_sheet_resource_context(StyleSheetState& sheet, StyleSheetReso
     u64 identity = 0;
     u8 const* base_url_data = nullptr;
     size_t base_url_length = 0;
-    if (!sheet.shares_compiled_style_sheet() || !Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(sheet.native_sheet().handle(), &identity, &base_url_data, &base_url_length))
+    if (!sheet.shares_compiled_style_sheet() || !Parser::ValueParserFFI::rust_style_sheet_shared_compiled_contents(sheet.native_sheet().handle(), &identity, &base_url_data, &base_url_length, nullptr))
         return;
     if (collection.collected_shared_contents.set(identity) != AK::HashSetResult::InsertedNewEntry)
         return;

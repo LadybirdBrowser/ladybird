@@ -6,6 +6,7 @@
 
 //! The compiled programs a document's style and link element sheets share where they parse to the same contents.
 
+use super::boundary::StyleChange;
 use super::pointer_key::{PointerKey, PointerLookup};
 use super::tree::TreeScopeID;
 use crate::css::media_list::MediaList;
@@ -16,7 +17,7 @@ use crate::css::rule::compilation::compile_shared_contents;
 use crate::css::rule::read::rule_list_has_anonymous_layer;
 use crate::css::style_sheet::{NativeMediaEvaluationState, NativeStyleSheet, write_rule_conditions};
 use crate::fast_hash::FastMap;
-use crate::render_state::DocumentHost;
+use crate::render_state::{ArenaChange, DocumentHost};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::ffi::c_void;
@@ -213,41 +214,48 @@ fn evaluate_media_queries(host: &DocumentHost, shared: &SharedCompiledSheet, env
     write_rule_conditions(host, conditions);
 }
 
-/// Detaches the occurrence `identity` of `sheet`, a sheet that shares a compiled program, from `tree_scope`, and keeps
-/// the program for a while after no tree scope holds it.
+/// Detaches the occurrence `identity` of `sheet` from each of `tree_scopes`. A sheet that shares a compiled program keeps
+/// the program for a while after no tree scope holds it, and stops naming it unless `keeps_sharing`.
 #[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_detach_shared_compiled(
-    host: &DocumentHost,
+pub extern "C" fn rust_style_sheet_detach_occurrences(
+    host: Option<&DocumentHost>,
     sheet: &NativeStyleSheet,
-    tree_scope: u32,
+    tree_scopes: ak::Span<'_, u32>,
     identity: u64,
+    keeps_sharing: bool,
 ) {
-    let tree_scope = TreeScopeID(tree_scope);
-    let shared = sheet.shared_compiled().expect("the sheet shares a compiled program");
-    // SAFETY: The host is live and on its thread.
-    unsafe { super::boundary::detach_sheet_occurrence(host, tree_scope.0, identity) };
-    shared.remove_attachment(tree_scope);
-    if shared.has_attachments() {
-        return;
-    }
+    let shared = sheet.shared_compiled();
+    for &tree_scope in tree_scopes.as_slice() {
+        let host = host.expect("a document holds the sheet");
+        let tree_scope = TreeScopeID(tree_scope);
+        host.queue_change(ArenaChange::Style(StyleChange::DetachSheetOccurrence {
+            tree_scope,
+            identity,
+        }));
+        let Some(shared) = &shared else {
+            continue;
+        };
+        shared.remove_attachment(tree_scope);
+        if shared.has_attachments() {
+            continue;
+        }
 
-    // Pages commonly insert a sheet they removed a moment ago (or a framework re-creates one with the same text).
-    // Keeping the compiled sheet for a while lets that arrival attach it again instead of compiling every rule anew,
-    // and since it holds the parsed contents, the parse cache answers the arriving text without parsing it again.
-    let shared_sheets = host.shared_compiled_sheets();
-    let mut detached = shared_sheets.detached.borrow_mut();
-    detached.push_back(shared);
-    if detached.len() > MAX_DETACHED_SHARED_COMPILED_SHEETS {
-        let released = detached.pop_front().expect("a sheet was detached");
-        drop(detached);
-        shared_sheets.release(host, &released);
+        // Pages commonly insert a sheet they removed a moment ago (or a framework re-creates one with the same text).
+        // Keeping the compiled sheet for a while lets that arrival attach it again instead of compiling every rule
+        // anew, and since it holds the parsed contents, the parse cache answers the arriving text without parsing it
+        // again.
+        let shared_sheets = host.shared_compiled_sheets();
+        let mut detached = shared_sheets.detached.borrow_mut();
+        detached.push_back(shared.clone());
+        if detached.len() > MAX_DETACHED_SHARED_COMPILED_SHEETS {
+            let released = detached.pop_front().expect("a sheet was detached");
+            drop(detached);
+            shared_sheets.release(host, &released);
+        }
     }
-}
-
-/// Has `sheet` stop naming the compiled program it shared.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_unshare_compiled(sheet: &NativeStyleSheet) {
-    sheet.set_shared_compiled(None);
+    if !keeps_sharing {
+        sheet.set_shared_compiled(None);
+    }
 }
 
 /// Evaluates the media queries of the document's shared compiled sheets, each in the environment `with_environment` lends.
@@ -276,14 +284,15 @@ pub unsafe extern "C" fn rust_style_sheets_evaluate_shared_compiled_media(
     }
 }
 
-/// The native identity and base URL of the contents `sheet` takes its compiled program from, if it shares one. The URL
-/// stays valid while the sheet shares the program.
+/// The native identity and base URL of the contents `sheet` takes its compiled program from, if it shares one, and, where
+/// `rules` is given, a reference to their rules. The URL stays valid while the sheet shares the program.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_shared_compiled_contents(
     sheet: &NativeStyleSheet,
     identity: &mut u64,
     base_url: &mut *const u8,
     base_url_length: &mut usize,
+    rules: Option<&mut *const NativeRuleList>,
 ) -> bool {
     let Some(shared) = sheet.shared_compiled() else {
         return false;
@@ -291,12 +300,15 @@ pub extern "C" fn rust_style_sheet_shared_compiled_contents(
     *identity = shared.contents.identity();
     *base_url = shared.base_url.as_ptr();
     *base_url_length = shared.base_url.len();
+    if let Some(rules) = rules {
+        *rules = Rc::into_raw(shared.contents.shared_rules().clone());
+    }
     true
 }
 
-/// The rules of the document's shared compiled sheet whose contents have the native identity `identity`, or null.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_shared_compiled_rules(host: &DocumentHost, identity: u64) -> *const NativeRuleList {
+/// A reference to the rules of the document's shared compiled sheet whose contents have the native identity `identity`,
+/// or null.
+pub(crate) fn shared_compiled_rules(host: &DocumentHost, identity: u64) -> *const NativeRuleList {
     host.shared_compiled_sheets()
         .by_contents
         .borrow()

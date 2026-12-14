@@ -16,6 +16,8 @@ pub struct FfiNativeRuleTarget {
     pub layer_name_length: usize,
     pub has_container_conditions: bool,
     pub origin: FfiCascadeOrigin,
+    /// A reference to the rules of the shared compiled sheet the source identity names, or null.
+    pub shared_rules: *const c_void,
 }
 
 /// Issue a new identity for changed declaration contents, independently of CSSOM wrappers.
@@ -51,18 +53,6 @@ pub unsafe extern "C" fn style_engine_native_rule_declarations_changed(
         .is_some_and(|declarations| declares_transitions(declarations.properties()));
     host.write_rules(RuleWrite::RuleDeclarations { identity, declarations });
     transitions
-}
-
-/// The native identity of the first rule after an inserted native subtree that the host published to the sheet
-/// `sheet`, or 0 for none, without creating CSSOM objects.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_native_rule_successor(
-    host: &DocumentHost,
-    sheet: u32,
-    native: &crate::css::style_sheet::NativeStyleSheet,
-    identity: u64,
-) -> u64 {
-    host.published_rules().successor(sheet, native, identity)
 }
 
 /// Retires a native subtree from the sheet `sheet`, with host callbacks only for document and cascade-cache
@@ -124,7 +114,11 @@ pub extern "C" fn style_engine_native_rule_target(
     rule: u32,
     result: &mut FfiNativeRuleTarget,
 ) -> bool {
-    with_engine(read, host, |engine| native_rule_target(engine, rule, result))
+    if !with_engine(read, host, |engine| native_rule_target(engine, rule, result)) {
+        return false;
+    }
+    result.shared_rules = crate::css::style::shared_sheets::shared_compiled_rules(host, result.source_identity).cast();
+    true
 }
 
 /// [`style_engine_native_rule_target`] on `engine`.
@@ -156,6 +150,7 @@ pub fn native_rule_target(engine: &mut StyleEngine, rule: u32, result: &mut FfiN
             CascadeOrigin::User => FfiCascadeOrigin::User,
             CascadeOrigin::UserAgent => FfiCascadeOrigin::UserAgent,
         },
+        shared_rules: std::ptr::null(),
     };
     true
 }
