@@ -2084,32 +2084,41 @@ impl<'context> InlineFormattingContext<'context> {
         self.hide_placed_atomic_inline_for_line_clamp(node);
     }
 
+    #[inline]
     fn stops_at_line_clamp_point<'builder>(
         &'builder self,
         line_builder: &line_builder::LineBuilder<'builder, 'context>,
         state_at_clamp_point: &mut Option<LineBuildingState<'builder, 'context>>,
     ) -> bool {
-        if line_builder.only_finds_line_breaks() || state_at_clamp_point.is_some() || !self.parent.line_clamp_reached()
+        if !self.parent.line_clamp_reached() || line_builder.only_finds_line_breaks() || state_at_clamp_point.is_some()
         {
             return false;
         }
         if !self.parent.clamped_content_is_scrollable_overflow() || self.run.fragments.is_none() {
             return true;
         }
+        *state_at_clamp_point = Some(self.state_at_line_clamp_point(line_builder));
+        false
+    }
+
+    #[cold]
+    fn state_at_line_clamp_point<'builder>(
+        &'builder self,
+        line_builder: &line_builder::LineBuilder<'builder, 'context>,
+    ) -> LineBuildingState<'builder, 'context> {
         let data = self.line_data();
         let current_line_index = data
             .line_boxes
             .len()
             .checked_sub(1)
             .expect("a clamp point follows a line");
-        *state_at_clamp_point = Some(LineBuildingState {
+        LineBuildingState {
             line_builder: line_builder.clone(),
             current_line_index,
             current_line: data.line_boxes[current_line_index].clone(),
             floating_box_count: self.parent.floating_box_count(),
             text_box_trim_end_of_latest_formatted_line: self.text_box_trim_end_of_latest_formatted_line.get(),
-        });
-        false
+        }
     }
 
     pub(crate) fn prepare_line_for_line_clamp(
