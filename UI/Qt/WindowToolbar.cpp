@@ -52,10 +52,12 @@
 #include <QGraphicsOpacityEffect>
 #include <QHBoxLayout>
 #include <QIcon>
+#include <QKeyEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPixmap>
+#include <QPointer>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QScreen>
@@ -863,6 +865,7 @@ static constexpr int toolbar_right_margin(bool has_custom_window_controls)
 }
 static constexpr int DOWNLOADS_POPOVER_WIDTH = 380;
 static constexpr size_t DOWNLOADS_POPOVER_FULLY_VISIBLE_ROWS = 3;
+static constexpr int DOWNLOAD_LINK_CLICK_GRACE_PERIOD_MS = 1000;
 
 // A small page with the file's extension on it.
 class DownloadFileIcon final : public QWidget {
@@ -1057,8 +1060,12 @@ public:
     AK_ALLOC_WITH_KMALLOC;
 
     explicit DownloadsPopover(QWidget* parent)
-        : Popover(parent)
+        : Popover(parent, Qt::ToolTip)
     {
+        m_close_timer.setSingleShot(true);
+        m_close_timer.setInterval(DOWNLOAD_LINK_CLICK_GRACE_PERIOD_MS);
+        QObject::connect(&m_close_timer, &QTimer::timeout, this, &QWidget::close);
+
         card().setObjectName("LadybirdDownloadsPopover");
         card().setFixedWidth(DOWNLOADS_POPOVER_WIDTH);
 
@@ -1127,6 +1134,9 @@ public:
         setStyleSheet(ChromeStyle::downloads_popover_style_sheet(palette));
     }
 
+    void defer_close() { m_close_timer.start(); }
+    void cancel_deferred_close() { m_close_timer.stop(); }
+
     bool set_downloads(ReadonlySpan<WebView::FileDownloader::Download> downloads)
     {
         bool geometry_changed = false;
@@ -1183,8 +1193,50 @@ public:
     Function<void(u64)> on_show_in_folder;
     Function<void()> on_clear_finished;
     Function<void()> on_open_all_downloads;
+    Function<void()> on_window_geometry_change;
+    Function<void(QPoint global_position)> on_press_outside;
 
 private:
+    virtual void showEvent(QShowEvent* event) override
+    {
+        Popover::showEvent(event);
+        qApp->installEventFilter(this);
+    }
+
+    virtual void hideEvent(QHideEvent* event) override
+    {
+        qApp->removeEventFilter(this);
+        cancel_deferred_close();
+        Popover::hideEvent(event);
+    }
+
+    virtual bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        switch (event->type()) {
+        case QEvent::MouseButtonPress:
+            if (auto* widget = qobject_cast<QWidget*>(watched); widget && widget->window() != this && on_press_outside)
+                on_press_outside(static_cast<QMouseEvent*>(event)->globalPosition().toPoint());
+            break;
+        case QEvent::KeyPress:
+            if (static_cast<QKeyEvent*>(event)->key() == Qt::Key_Escape)
+                close();
+            break;
+        case QEvent::Move:
+        case QEvent::Resize:
+            if (watched == parentWidget()->window() && on_window_geometry_change)
+                on_window_geometry_change();
+            break;
+        case QEvent::WindowDeactivate:
+        case QEvent::Hide:
+            if (watched == parentWidget()->window())
+                close_immediately();
+            break;
+        default:
+            break;
+        }
+        return Popover::eventFilter(watched, event);
+    }
+
     bool rows_match(Vector<WebView::FileDownloader::Download const*> const& downloads) const
     {
         if (m_download_rows.size() != downloads.size())
@@ -1236,6 +1288,7 @@ private:
         m_download_rows.clear();
     }
 
+    QTimer m_close_timer;
     QPushButton* m_clear_button { nullptr };
     QLabel* m_empty_label { nullptr };
     QScrollArea* m_scroll_area { nullptr };
@@ -1268,8 +1321,11 @@ WindowToolbar::WindowToolbar(WebView::IsPrivate is_private, QWidget* parent)
 
     m_downloads_button = new DownloadsButton(m_toolbar);
     QObject::connect(m_downloads_button, &QToolButton::clicked, this, [this] {
-        // NB: The button only stays checked while the list is open, which showing it sees to.
-        m_downloads_button->setChecked(m_downloads_popover && m_downloads_popover->isVisible());
+        if (m_downloads_popover && m_downloads_popover->isVisible()) {
+            m_downloads_popover->close();
+            return;
+        }
+        m_downloads_button->setChecked(false);
         show_downloads_popover();
     });
 
@@ -2610,6 +2666,23 @@ void WindowToolbar::show_downloads_popover()
                 m_downloads_popover->close();
             Application::the().open_downloads_action()->trigger();
         };
+        m_downloads_popover->on_window_geometry_change = [this] {
+            position_downloads_popover();
+        };
+        m_downloads_popover->on_press_outside = [this](QPoint global_position) {
+            // The downloads button opens and closes the popover itself.
+            if (m_downloads_button->rect().contains(m_downloads_button->mapFromGlobal(global_position)))
+                return;
+
+            if (m_tab && m_tab->is_pointer_over_link()) {
+                auto& view = m_tab->view();
+                if (view.rect().contains(view.mapFromGlobal(global_position))) {
+                    m_downloads_popover->defer_close();
+                    return;
+                }
+            }
+            m_downloads_popover->close();
+        };
     }
 
     m_downloads_popover->update_chrome_style(palette());
@@ -2742,6 +2815,9 @@ void WindowToolbar::download_added(WebView::FileDownloader::Download const& down
     if (download.is_private != m_is_private)
         return;
     update_downloads_button();
+
+    if (m_downloads_popover)
+        m_downloads_popover->cancel_deferred_close();
     if (browser_window().isActiveWindow()) {
         show_downloads_popover();
         return;
