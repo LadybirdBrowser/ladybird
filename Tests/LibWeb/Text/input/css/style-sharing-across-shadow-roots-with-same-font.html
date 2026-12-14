@@ -21,8 +21,8 @@ test(() => {
             addShadowTree();
     });
     println(`passes for 20 more shadow trees: ${work.passes().join(", ")}`);
-    // The paragraphs and spans of the trees added after the first one of the pass take their records from it: the
-    // sheets of the trees hold the same rules, which every tree matches the same entries of.
+    // Each host matches its own rules and reuses the first host's record. Their shadow trees
+    // have the same sheets, so the elements inside can share before matching selectors.
     for (const outcome of ["computed", "shared", "reused"]) {
         const counts = new Map();
         for (const event of work.events.filter(event => event.event === "restyle" && event.outcome === outcome)) {

@@ -14,30 +14,47 @@
 //! declarations of their own. Rule entries that read anything beyond that, such as attributes or siblings,
 //! revalidate: they are evaluated for the element and must match exactly as they matched the
 //! candidate.
+//!
+//! The children of two shadow roots can also agree. Selectors in a shadow tree see a featureless
+//! host except through selectors such as `:host()`, which revalidate. Start the same induction
+//! at roots with the same sheets and layers when their children inherit the same style.
 
 use super::super::index::StateSet;
+use super::super::pointer_key::PointerKey;
 use super::super::*;
 use super::invalidation::Trigger;
 use super::matching::ElementMatch;
 use super::projection::ElementFacts;
-use super::records::Record;
-use super::rules::RuleIndex;
+use super::records::{Record, Records};
+use super::rules::{RuleIndex, ScopeGroupID};
 use smallvec::SmallVec;
 use std::sync::Arc;
 
 /// How many recently styled elements each thread keeps to share with.
 const CAPACITY: usize = 16;
 
+#[derive(Clone, PartialEq, Eq)]
+enum Parents {
+    /// The sharing identities of the parent and the inheritance parent. Keep the latter's
+    /// own identity if it composes animations, which two elements sharing a record need not share.
+    Elements {
+        parent: StyleNodeID,
+        inheritance_parent: StyleNodeID,
+        inheritance_parent_composes: bool,
+    },
+    /// Shadow roots have no style of their own. The group identifies the rules that reach
+    /// their children. Keeping the hosts in one tree also keeps the encapsulation depth the same.
+    ShadowRoot {
+        group: ScopeGroupID,
+        host_scope: TreeScopeID,
+        host_record: PointerKey<Arc<Record>>,
+    },
+}
+
 /// What two elements must agree on, besides the class prefix, custom states and parts, to share.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub(super) struct SharingKey {
-    /// The sharing identity of the parent.
-    parent: StyleNodeID,
-    /// The sharing identity of the inheritance parent, or the inheritance parent itself where the
-    /// host composes its animations over its record: elements sharing a record do not share a
-    /// composition.
-    inheritance_parent: StyleNodeID,
-    inheritance_parent_composes: bool,
+    parents: Parents,
     /// The last class tested by a selector and the number of classes preceding it.
     last_class: StyleAtomID,
     class_prefix_len: usize,
@@ -49,7 +66,6 @@ pub(super) struct SharingKey {
     heading_level: u8,
     part_exposure: StyleAtomID,
     adjustment_facts: u32,
-    tree_scope: TreeScopeID,
     assigned_slot: Option<StyleNodeID>,
     /// The records of the highlight pseudo-elements of the inheritance parent, which those of the
     /// element inherit from.
@@ -69,13 +85,57 @@ pub(super) fn revalidation_of(index: &RuleIndex, matches: &[ElementMatch]) -> Re
         .collect()
 }
 
+fn parents_of(
+    state: &RetainedState,
+    index: &RuleIndex,
+    records: &Records<'_>,
+    node: StyleNodeID,
+    inheritance_parent: StyleNodeID,
+) -> Option<Parents> {
+    let parent = state.projection.parent(node)?;
+    let inheritance_parent_composes = records.composition(inheritance_parent).is_some();
+    if let Some(parent) = records.sharing_identity(parent) {
+        return Some(Parents::Elements {
+            parent,
+            inheritance_parent: match inheritance_parent_composes {
+                true => inheritance_parent,
+                false => records.sharing_identity(inheritance_parent)?,
+            },
+            inheritance_parent_composes,
+        });
+    }
+
+    let host = state.projection.host_of(parent)?;
+    let scope = state.projection.tree_scope(node);
+    if inheritance_parent != host
+        || inheritance_parent_composes
+        || records.sampled_custom_properties(host).is_some()
+        || state.scope_root(scope) != Some(parent)
+        || state.rules.scope_uses_document_sheets(scope)
+        || state.font_feature_values_scope(node) != TreeScopeID::DOCUMENT
+        || state.counter_style_environment_identity_of(node) != 0
+    {
+        return None;
+    }
+    // With display:contents we would also need the style of the ancestor that generates the parent box.
+    let record = records.get_shared(host)?;
+    if record.facts().display().is_contents() {
+        return None;
+    }
+    Some(Parents::ShadowRoot {
+        group: index.group_of(scope)?,
+        host_scope: state.projection.tree_scope(host),
+        host_record: PointerKey::new(record, ()),
+    })
+}
+
 /// The key `node` shares under, or none where it cannot share: it has an id a selector tests for,
 /// declarations of its own, a shadow tree or parts, a composition of its animations over its
 /// record, or a parent this pass did not style.
 pub(super) fn key_of(
     state: &RetainedState,
     index: &RuleIndex,
-    records: &super::records::Records<'_>,
+    records: &Records<'_>,
     node: StyleNodeID,
     facts: &ElementFacts,
 ) -> Option<SharingKey> {
@@ -103,9 +163,8 @@ pub(super) fn key_of(
     {
         return None;
     }
-    let identity = |node: Option<StyleNodeID>| records.sharing_identity(node?);
-    let inheritance_parent = state.projection.inheritance_parent(node);
-    let inheritance_parent_composes = inheritance_parent.is_some_and(|parent| records.composition(parent).is_some());
+    let inheritance_parent = state.projection.inheritance_parent(node)?;
+    let parents = parents_of(state, index, records, node, inheritance_parent)?;
     // Ignore trailing classes no selector tests for. Selectors on the class attribute
     // revalidate separately. Keep the last tested class in the key to rule out most
     // mismatches without loading the other element's facts. Compare the preceding classes
@@ -116,12 +175,7 @@ pub(super) fn key_of(
         .rposition(|&class| index.tests_name(Trigger::Class(class)))
         .map_or((StyleAtomID::NONE, 0), |i| (classes[i], i));
     Some(SharingKey {
-        parent: identity(state.projection.parent(node))?,
-        inheritance_parent: match inheritance_parent_composes {
-            true => inheritance_parent?,
-            false => identity(inheritance_parent)?,
-        },
-        inheritance_parent_composes,
+        parents,
         last_class,
         class_prefix_len,
         tag: facts.tag(),
@@ -132,10 +186,9 @@ pub(super) fn key_of(
         heading_level: facts.heading_level(),
         part_exposure: facts.part_exposure(),
         adjustment_facts: state.projection.adjustment_facts(node),
-        tree_scope: state.projection.tree_scope(node),
         assigned_slot: state.projection.assigned_slot_of(node),
         highlight_parents: {
-            let parent_records = inheritance_parent.map_or(&[][..], |parent| records.pseudo_element_records(parent));
+            let parent_records = records.pseudo_element_records(inheritance_parent);
             super::HIGHLIGHT_KINDS.map(|kind| {
                 parent_records
                     .iter()
@@ -169,6 +222,8 @@ impl SharingCache {
     pub(super) fn find(
         &mut self,
         projection: &super::projection::Projection,
+        records: &Records<'_>,
+        node: StyleNodeID,
         key: &SharingKey,
         facts: &ElementFacts,
         mut revalidate: impl FnMut() -> Option<Revalidation>,
@@ -176,6 +231,17 @@ impl SharingCache {
         let mut revalidation = None;
         let position = self.candidates.iter().rposition(|candidate| {
             if candidate.key != *key {
+                return false;
+            }
+            // An animation name or a position fallback can refer to the tree the declaration
+            // came from. A shared record, including one of a pseudo-element, would keep it.
+            if projection.tree_scope(node) != projection.tree_scope(candidate.identity)
+                && (candidate.record.rare().declaration_scopes.name_shadow_tree()
+                    || records
+                        .pseudo_element_records(candidate.identity)
+                        .iter()
+                        .any(|(_, record)| record.rare().declaration_scopes.name_shadow_tree()))
+            {
                 return false;
             }
             let Some(held) = projection.facts(candidate.identity) else {

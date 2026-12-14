@@ -915,16 +915,18 @@ impl<'a> Scratch<'a> {
                 &self.ancestors.filter,
                 &mut self.revalidation_matches,
             );
-            let shared = self.sharing.find(&context.state.projection, key, facts, || {
-                if rematched {
-                    return Some(super::sharing::revalidation_of(context.index, &self.matches));
-                }
-                revalidation_matches.clear();
-                matcher
-                    .match_revalidation_entries(node, facts, filter, revalidation_matches)
-                    .ok()
-                    .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
-            });
+            let shared = self
+                .sharing
+                .find(&state.projection, context.records, node, key, facts, || {
+                    if rematched {
+                        return Some(super::sharing::revalidation_of(context.index, &self.matches));
+                    }
+                    revalidation_matches.clear();
+                    matcher
+                        .match_revalidation_entries(node, facts, filter, revalidation_matches)
+                        .ok()
+                        .map(|()| super::sharing::revalidation_of(context.index, revalidation_matches))
+                });
             if let Some((record, identity)) = shared {
                 let matches = context.records.matches_of(identity).cloned();
                 if let Some(before) = &matched_before {

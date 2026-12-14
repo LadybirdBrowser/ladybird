@@ -1,5 +1,5 @@
 first: rgb(1, 2, 3) 60px 60px rgb(0, 128, 0) 10px
-others: item2 computed, text2 computed, moving2 computed, item3 reused, text3 reused, moving3 computed, item4 reused, text4 reused, moving4 computed, moving1 sampled, moving2 sampled, moving3 sampled, moving4 sampled
+others: item2 computed, text2 computed, moving2 computed, item3 shared, text3 shared, moving3 computed, item4 shared, text4 shared, moving4 computed, moving1 sampled, moving2 sampled, moving3 sampled, moving4 sampled
 other: rgb(1, 2, 3) 60px 60px rgb(0, 128, 0) 10px
 other: rgb(1, 2, 3) 60px 60px rgb(0, 128, 0) 10px
 other: rgb(1, 2, 3) 60px 60px rgb(0, 128, 0) 10px
