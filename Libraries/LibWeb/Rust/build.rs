@@ -3170,6 +3170,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("BegunRead", "Web::Layout::RustFFI::BegunRead"),
         // NB: The row of an image, onto which the areas of its image map are published.
         ("NodeSlotId", "Compositing::RustFFI::NodeSlotId"),
+        // NB: The snap areas a scroll container is snapped to, as the layout header declares them.
+        ("FfiSnapAreaIdentity", "Web::Layout::RustFFI::FfiSnapAreaIdentity"),
         ("CppNodeFlags", "Web::DOM::CppNodeFlags"),
         ("QualifiedNameField", "Web::DOM::QualifiedName"),
         ("QualifiedNameImpl", "Web::DOM::QualifiedName::Impl"),
@@ -3219,7 +3221,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     dom_config.export.exclude.push("ladybird_input_type_facts".to_string());
     expose_css_pixel_types_as_web_types(&mut dom_config);
     dom_config.after_includes.get_or_insert_with(String::new).push_str(
-        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
+        "\nnamespace Web { class EventHandler; }\nnamespace Web::DOM { class AbstractRange; class DOMEventListener; class Document; class Element; class Event; class EventTarget; class IDLEventListener; class MutationObserver; class Node; class ShadowRoot; struct MoveScope; }\nnamespace Web::Bindings { class GCAllocatedWrappable; }\nnamespace Web::HTML { class CustomElementDefinition; class CustomElementRegistry; class Window; }\nnamespace Web::Layout::RustFFI { struct DocumentHost; struct BegunRead; struct FfiSnapAreaIdentity; }\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; }\nnamespace Web::CSS::StyleEngineFFI { struct StyleRuleCache; }",
     );
     generate_ffi_header_strict(
         dom_config,
@@ -3237,6 +3239,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/attributes.rs"),
             manifest_dir.join("src/dom/character_data.rs"),
             manifest_dir.join("src/dom/cssom_view.rs"),
+            manifest_dir.join("src/css/scroll_state.rs"),
             manifest_dir.join("src/dom/queries.rs"),
             manifest_dir.join("src/dom/qualified_name.rs"),
             manifest_dir.join("src/dom/dispatch.rs"),

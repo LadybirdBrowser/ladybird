@@ -59,7 +59,6 @@ void style_engine_release_transition_baselines(DocumentHost const*);
 void style_engine_release_starting_style(DocumentHost const*, StyleNodeID node);
 void style_engine_begin_style_record_view_epoch(DocumentHost const*);
 void style_engine_end_style_record_view_epoch(DocumentHost const*);
-void style_engine_set_element_scroll_state(DocumentHost const*, StyleNodeID node, u8 stuck, u8 snapped, u8 scrollable, u8 scrolled);
 void style_engine_set_element_size_container_query_facts(DocumentHost const*, StyleNodeID node, bool is_queried_container, bool depends_on_size_container_query);
 void style_engine_note_size_container_needs_evaluation_after_layout(DocumentHost const*, StyleNodeID node);
 void style_engine_record_size_container_query_dependents(DocumentHost const*, StyleNodeID container);

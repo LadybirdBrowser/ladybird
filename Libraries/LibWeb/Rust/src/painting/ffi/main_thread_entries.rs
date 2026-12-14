@@ -259,15 +259,17 @@ impl crate::painting::scroll_resnap::SnapAreaDomRelations for SnapAreaDomRelatio
 ///
 /// # Safety
 ///
-/// `host` must be a live document host, on the main thread. `focused_node` and `targeted_element` must each be null or
-/// live, and `receive` must copy what it keeps of the destination synchronously.
+/// `host` must be the live host of the live document `document`, on the main thread. `focused_node` and
+/// `targeted_element` must each be null or live, and `receive` must copy what it keeps of the destination synchronously.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn render_state_select_resnap_destination(
     host: &crate::render_state::DocumentHost,
     snap_container: NodeSlotId,
     current_offset: FfiCssPixelPoint,
-    snapped_areas_x: ak::Span<'_, crate::painting::host::FfiSnapAreaIdentity>,
-    snapped_areas_y: ak::Span<'_, crate::painting::host::FfiSnapAreaIdentity>,
+    document: &crate::dom::node::NodeCell,
+    scroll_container_node_id: i64,
+    scroll_container_kind: u8,
+    scroll_container_pseudo_element_type: u8,
     focused_node: Option<&crate::dom::node::NodeCell>,
     targeted_element: Option<&crate::dom::node::NodeCell>,
     receiver: *mut c_void,
@@ -279,12 +281,16 @@ pub unsafe extern "C" fn render_state_select_resnap_destination(
     if geometry.axes.is_empty() {
         return false;
     }
-    let selection = libcompositing_rust::scrolling::SnappedAreas {
-        x: snapped_areas_x.as_slice().iter().copied().map(Into::into).collect(),
-        y: snapped_areas_y.as_slice().iter().copied().map(Into::into).collect(),
-    };
     // SAFETY: Guaranteed by the caller.
     let mut main_thread = unsafe { main_thread(host) };
+    // SAFETY: The document is live, as the caller guarantees.
+    let document = unsafe { crate::dom::node_ref::NodeRef::from_cell(document, &main_thread) };
+    let scroll_container = crate::dom::box_description::FfiAsyncScrollNodeStableId {
+        node_id: scroll_container_node_id,
+        kind: scroll_container_kind,
+        pseudo_element_type: scroll_container_pseudo_element_type,
+    };
+    let selection = crate::css::scroll_state::snapped_areas_of_scroll_container(document, &scroll_container);
     // SAFETY: The nodes are live, as the caller guarantees.
     let focused_node = focused_node.map(|node| unsafe { crate::dom::node_ref::NodeRef::from_cell(node, &main_thread) });
     // SAFETY: As above.
@@ -678,8 +684,7 @@ pub unsafe extern "C" fn render_state_visual_context_tree_structural_epoch(
 /// # Safety
 ///
 /// `host` must be a live document host, on its document's thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn render_state_sticky_device_offset(
+pub(crate) unsafe fn render_state_sticky_device_offset(
     host: &crate::render_state::DocumentHost,
     paintable: NodeSlotId,
     out: &mut libgfx_rust::FloatPoint,

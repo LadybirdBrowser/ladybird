@@ -1298,7 +1298,7 @@ static void update_style_and_layout_for_rendering(DOM::Document& document, u64 u
             // 1. Run snapshot post-layout state steps for doc.
             // NB: The state these steps snapshot is what scroll-state() container queries read. The content-visibility
             //     steps below are part of them in that change, but they stay where they are until it lands.
-            bool snapshotted_state_changed = document.scroll_state_query_containers().snapshot_post_layout_state(read, document, CSS::ScrollStateQueryContainers::Snapshot::AllContainers);
+            bool snapshotted_state_changed = DOM::RustFFI::rust_css_snapshot_post_layout_state(&document, read, false);
 
             // 2. Set didRunSnapshotPostLayoutStateSteps to true.
             did_run_snapshot_post_layout_state_steps = true;
@@ -1599,7 +1599,7 @@ Layout::RustFFI::FfiFlightBlocker EventLoop::style_flight_blocker(DOM::Document&
         return Blocker::NotInRenderingUpdate;
     if (document.has_active_view_transition())
         return Blocker::ViewTransition;
-    if (document.scroll_state_query_containers().has_containers())
+    if (document.has_scroll_state_query_containers())
         return Blocker::ScrollStateContainer;
     if (document.has_boxes_with_auto_content_visibility())
         return Blocker::ContentVisibilityAuto;

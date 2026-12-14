@@ -1125,7 +1125,6 @@ void Document::visit_edges(Cell::Visitor& visitor)
         if (media_query_list && media_query_list->has_change_listener())
             visitor.visit(media_query_list.ptr());
     }
-    m_scroll_state_query_containers.visit_edges(visitor);
     visitor.visit(m_list_owners_pending_item_renumber);
     visitor.visit(m_list_owners_with_stale_item_counters);
 
@@ -2400,7 +2399,7 @@ GeometryReadConcern Document::geometry_read_concerns(Layout::BegunRead const& re
         concerns |= GeometryReadConcern::TransitionsMayObserveStyleChanges;
     if (document_element && document_element->is_style_query_container())
         concerns |= GeometryReadConcern::RootIsStyleQueryContainer;
-    if (m_scroll_state_query_containers.has_containers())
+    if (has_scroll_state_query_containers())
         concerns |= GeometryReadConcern::ScrollStateQueryContainers;
     if (CSS::StyleEngineFFI::style_engine_may_have_styles_decided_by_size_containers(style_engine.host(), &read))
         concerns |= GeometryReadConcern::StylesDecidedBySizeContainers;
@@ -9436,32 +9435,6 @@ void Document::schedule_accumulated_visual_context_update(Layout::BegunRead cons
         if (auto* pseudo_element_layout_node = pseudo_element.unsafe_layout_node(read))
             schedule_accumulated_visual_context_update(*pseudo_element_layout_node, scope);
     });
-}
-
-Compositing::SnappedAreas const& Document::snapped_areas_of_scroll_container(Web::AsyncScrollNodeStableID const& stable_node_id) const
-{
-    static NeverDestroyed<Compositing::SnappedAreas const> no_snapped_areas;
-    auto snapped_areas = m_scroll_container_snapped_areas.find(stable_node_id);
-    if (snapped_areas == m_scroll_container_snapped_areas.end())
-        return *no_snapped_areas;
-    return snapped_areas->value;
-}
-
-void Document::set_snapped_areas_of_scroll_container(Web::AsyncScrollNodeStableID const& stable_node_id, Compositing::SnappedAreas snapped_areas)
-{
-    if (snapped_areas.is_empty()) {
-        m_scroll_container_snapped_areas.remove(stable_node_id);
-        return;
-    }
-    m_scroll_container_snapped_areas.set(stable_node_id, move(snapped_areas));
-}
-
-void Document::forget_snapped_areas_of_scroll_container(Layout::Node const& scroll_container)
-{
-    if (m_scroll_container_snapped_areas.is_empty())
-        return;
-    if (auto stable_node_id = Painting::async_scroll_node_stable_id(scroll_container); stable_node_id.has_value())
-        m_scroll_container_snapped_areas.remove(*stable_node_id);
 }
 
 Vector<Compositing::RustFFI::NodeSlotId> Document::collect_scroll_snap_containers(Layout::BegunRead const& read)

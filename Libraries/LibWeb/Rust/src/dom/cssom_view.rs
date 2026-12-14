@@ -11,7 +11,7 @@
 //! C++ brings layout up to date for a read and answers the facts of the element's document and its navigable, see
 //! [`hooks::prepare_geometry_read`]. Each algorithm then reads the rows of the document's layout itself.
 
-use core::cell::{Cell, OnceCell, UnsafeCell};
+use core::cell::{Cell, UnsafeCell};
 
 use libgc_api::Trace;
 
@@ -1584,10 +1584,13 @@ fn resize_element(
     }
 }
 
-/// What an element has scrolled to.
+/// What an element has scrolled to, and the edges the most recent relative scroll of its scrolling box went toward, as
+/// scroll-state(scrolled) reads them.
+/// https://drafts.csswg.org/css-conditional-5/#scrolled
 #[derive(Default)]
 pub(crate) struct ElementScrollState {
     offset: Cell<CssPixelPoint>,
+    last_relative_scroll_direction: Cell<u8>,
 }
 
 fn element_scroll_state<'a>(element: NodeRef) -> Option<&'a ElementScrollState> {
@@ -1601,6 +1604,22 @@ fn element_scroll_state<'a>(element: NodeRef) -> Option<&'a ElementScrollState> 
 /// What `element` itself has scrolled to.
 pub(crate) fn element_scroll_offset(element: NodeRef) -> CssPixelPoint {
     element_scroll_state(element).map_or_else(CssPixelPoint::default, |state| state.offset.get())
+}
+
+pub(crate) fn last_relative_scroll_direction(element: NodeRef) -> u8 {
+    element_scroll_state(element).map_or(0, |state| state.last_relative_scroll_direction.get())
+}
+
+pub(crate) fn set_last_relative_scroll_direction(main_thread: &mut MainThread<'_>, element: NodeRef, direction: u8) {
+    if direction == last_relative_scroll_direction(element) {
+        return;
+    }
+    let rarer = ensure_rare_extras(main_thread, element).ensure_rarer();
+    rarer
+        .element_scroll
+        .get_or_init(Box::default)
+        .last_relative_scroll_direction
+        .set(direction);
 }
 
 /// Stores what `element` has scrolled to and publishes it to its document's layout, unless it is there already.
@@ -1698,28 +1717,22 @@ struct PendingScrollEvent {
 // Each Document has an associated list of pending scroll events, which stores pairs of (EventTarget, DOMString),
 // initially empty.
 #[derive(Default)]
-struct PendingScrollEvents {
+pub(crate) struct PendingScrollEvents {
     events: UnsafeCell<Vec<PendingScrollEvent>>,
     /// NB: The events the scroll steps took out of the list stay here while they fire, as a target removed from its
     ///     document may be referenced only by them.
     firing: UnsafeCell<Vec<PendingScrollEvent>>,
 }
 
-/// The field of the rarer extras of a document that holds its pending scroll events.
-#[derive(Default)]
-pub(crate) struct PendingScrollEventsField(OnceCell<Box<PendingScrollEvents>>);
-
 // SAFETY: Visits the targets in place, in memory that the document owns, which only the algorithms here grow, write
 //         and free while it lives, never a finalizer or sweep callback.
-unsafe impl Trace for PendingScrollEventsField {
+unsafe impl Trace for PendingScrollEvents {
     #[inline(always)]
     fn trace<'c>(&'c self, visitor: &mut libgc_api::Visitor<'c>) {
-        if let Some(events) = self.0.get() {
-            // SAFETY: Nothing writes the lists while the collector runs.
-            let (pending, firing) = unsafe { (&*events.events.get(), &*events.firing.get()) };
-            for event in pending.iter().chain(firing) {
-                event.target.trace(visitor);
-            }
+        // SAFETY: Nothing writes the lists while the collector runs.
+        let (pending, firing) = unsafe { (&*self.events.get(), &*self.firing.get()) };
+        for event in pending.iter().chain(firing) {
+            event.target.trace(visitor);
         }
     }
 }
@@ -1735,11 +1748,7 @@ pub fn append_pending_scroll_event(
     let (mut main_thread, document) = crate::dom::bindings::main_thread_and_node(cx, document);
     // SAFETY: The caller keeps the target alive for the call.
     let target = unsafe { EventTargetRef::from_cell(target, &main_thread) };
-    let events = ensure_rare_extras(&mut main_thread, document)
-        .ensure_rarer()
-        .pending_scroll_events
-        .0
-        .get_or_init(Box::default);
+    let events = &crate::css::scroll_state::ensure_scroll_state(&mut main_thread, document).pending_scroll_events;
     // SAFETY: Nothing borrows the list across a call out of this module.
     let pending = unsafe { &mut *events.events.get() };
     if pending
@@ -1758,7 +1767,8 @@ pub fn append_pending_scroll_event(
 
 /// https://drafts.csswg.org/cssom-view-1/#document-run-the-scroll-steps
 fn run_the_scroll_steps(main_thread: &mut MainThread<'_>, document: NodeRef) {
-    let Some(events) = rare_extras(document).and_then(|extras| extras.rarer()?.pending_scroll_events.0.get()) else {
+    let Some(events) = crate::css::scroll_state::scroll_state(document).map(|state| &state.pending_scroll_events)
+    else {
         return;
     };
 

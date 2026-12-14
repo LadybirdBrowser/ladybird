@@ -135,7 +135,7 @@ ScrollHandled scroll_by(Layout::Node& node, double delta_x, double delta_y)
         navigable->extend_user_scroll_gesture_of(*stable_node_id);
         return ScrollHandled::No;
     }
-    node.document().scroll_state_query_containers().did_scroll_relatively(node, scroll_offset(node) - scroll_offset_before_scroll);
+    DOM::RustFFI::rust_css_did_scroll_relatively(&node.document(), node.document_host(), &node.held_read(), committed_row_slot(node), scroll_offset(node) - scroll_offset_before_scroll);
     navigable->note_user_scroll_gesture_of(*stable_node_id, scroll_offset_before_scroll, HTML::LocalNavigable::UserScrollMovedBox::Yes);
     return ScrollHandled::Yes;
 }

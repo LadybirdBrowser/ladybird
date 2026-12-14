@@ -395,7 +395,7 @@ void NodeWithStyle::did_update_style_record()
 
     // A box that does not snap is snapped to no snap areas, so that a scroll it is given while it does not snap is not
     // undone by a re-snap once it snaps again.
-    document().forget_snapped_areas_of_scroll_container(*snap_container);
+    DOM::RustFFI::rust_css_forget_snapped_areas(&document(), snap_container->document_host(), &snap_container->held_read(), slot_id(snap_container));
 }
 
 bool NodeWithStyle::is_scroll_container() const

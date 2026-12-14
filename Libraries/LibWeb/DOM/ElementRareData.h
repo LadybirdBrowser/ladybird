@@ -69,10 +69,6 @@ struct Element::RareData
     u64 animation_style_generation { 0 };
 
     Optional<Utf16FlyString> name;
-    // https://drafts.csswg.org/css-conditional-5/#scrolled
-    // The edges the most recent relative scroll of this element's scrolling box went toward, as scroll-state(scrolled)
-    // reads them.
-    u8 last_relative_scroll_direction { 0 };
 
     // https://w3c.github.io/webappsec-csp/#is-element-nonceable
     // AD-HOC: We need to know the element had a duplicate attribute when it was created from the HTML parser.
