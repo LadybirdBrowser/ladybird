@@ -2227,15 +2227,17 @@ impl<'z> Graph<'z> {
             new_index[block.index()] = Some(BlockId::from_index(index));
         }
         self.remap_block_references(order.iter().map(|block| block.index()), &new_index);
-        // Move each retained block to its destination, carrying the displaced
-        // block's destination with it. Dropped blocks end up past the new end.
+        // Carry only the displaced block through each cycle. The last
+        // move closes the cycle or displaces a dropped block.
         for index in 0..self.blocks.len() {
-            while let Some(target) = new_index[index] {
-                if target.index() == index {
-                    break;
-                }
-                self.blocks.swap(index, target.index());
-                new_index.swap(index, target.index());
+            if new_index[index].is_none_or(|target| target.index() == index) {
+                continue;
+            }
+            let mut current = index;
+            let mut block = core::mem::replace(&mut self.blocks[index], Block::new_in(self.zone));
+            while let Some(target) = new_index[current].take() {
+                current = target.index();
+                core::mem::swap(&mut self.blocks[current], &mut block);
             }
         }
         self.blocks.truncate(order.len());
