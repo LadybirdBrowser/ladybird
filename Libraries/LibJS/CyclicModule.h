@@ -7,20 +7,13 @@
 
 #pragma once
 
-#include <AK/Vector.h>
-#include <LibJS/Embedding/Layout.h>
 #include <LibJS/Export.h>
-#include <LibJS/Forward.h>
 #include <LibJS/Module.h>
-#include <LibJS/Runtime/ModuleRequest.h>
 
 namespace JS {
 
 // 16.2.1.5 Cyclic Module Records, https://tc39.es/ecma262/#cyclic-module-record
 class JS_API CyclicModule : public Module {
-protected:
-    // 16.2.1.7 GetImportedModule ( referrer, request ), https://tc39.es/ecma262/#sec-GetImportedModule
-    [[nodiscard]] GC::Ref<Module> get_imported_module(ModuleRequest const& request);
 };
 
 }

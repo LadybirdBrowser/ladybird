@@ -11,6 +11,7 @@
 #include <LibJS/Forward.h>
 #include <LibJS/Runtime/GlobalObject.h>
 #include <LibJS/Runtime/VM.h>
+#include <LibJS/Script.h>
 #include <errno.h>
 
 #include <stddef.h>

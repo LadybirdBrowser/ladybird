@@ -13,9 +13,8 @@ use core::ops::Deref;
 use ak::Utf16FlyString;
 use libgc_api::Trace;
 
-use crate::embedding::abi_types::{completion_from_abi, optional_cell_from_abi};
+use crate::embedding::abi_types::{completion_from_abi, optional_cell_from_abi, optional_cell_into_abi};
 use crate::embedding::host::registry::runtime_class_and_allocator_of_host_class;
-use crate::embedding::module::promise_capability_into_abi;
 use crate::gc::class::{Class, define_cell};
 use crate::gc::foreign::ForeignCellSlot;
 use crate::interpreter::vm::Vm;
@@ -240,7 +239,7 @@ impl HostModule {
             .hooks()
             .execute_module
             .expect("a host module class has all four hooks");
-        let capability = capability.map_or(core::ptr::null_mut(), promise_capability_into_abi);
+        let capability = optional_cell_into_abi(capability);
         // SAFETY: The hook takes the module and its capability, if it has one.
         completion_from_abi(unsafe { execute_module(self.as_abi(), capability) }).map(|_| ())
     }

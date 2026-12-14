@@ -16,7 +16,6 @@ use crate::interpreter::vm::Vm;
 use crate::layout::cell::{CellHeader, Gc};
 use crate::utf16::{Utf16View, utf16_string_external_memory_size};
 
-/// Mirrors JS::Symbol::Kind.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum Kind {

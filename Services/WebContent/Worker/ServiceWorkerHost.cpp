@@ -10,7 +10,6 @@
 #include <LibFetch/ServiceWorker/ResponseBodyReader.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/HeaderList.h>
-#include <LibJS/HostClassBuilder.h>
 #include <LibWeb/Bindings/MainThreadVM.h>
 #include <LibWeb/Bindings/ServiceWorkerGlobalScope.h>
 #include <LibWeb/Bindings/Wrappable.h>

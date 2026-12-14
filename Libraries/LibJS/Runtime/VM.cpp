@@ -6,14 +6,10 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-#include <LibJS/CyclicModule.h>
 #include <LibJS/EmbeddingABIConversions.h>
-#include <LibJS/Runtime/ArrayBufferABIConversions.h>
 #include <LibJS/Runtime/Environment.h>
 #include <LibJS/Runtime/ExecutionContext.h>
 #include <LibJS/Runtime/JobCallback.h>
-#include <LibJS/Runtime/PrimitiveString.h>
-#include <LibJS/Runtime/PromiseCapability.h>
 #include <LibJS/Runtime/VM.h>
 #include <LibJS/Script.h>
 #include <LibJS/ScriptAndModuleABIConversions.h>
@@ -21,17 +17,6 @@
 namespace JS {
 
 using namespace EmbeddingABI;
-
-static_assert(to_underlying(EngineErrorKind::Error) == JS_ERROR_KIND_ERROR);
-static_assert(to_underlying(EngineErrorKind::EvalError) == JS_ERROR_KIND_EVAL_ERROR);
-static_assert(to_underlying(EngineErrorKind::InternalError) == JS_ERROR_KIND_INTERNAL_ERROR);
-static_assert(to_underlying(EngineErrorKind::RangeError) == JS_ERROR_KIND_RANGE_ERROR);
-static_assert(to_underlying(EngineErrorKind::ReferenceError) == JS_ERROR_KIND_REFERENCE_ERROR);
-static_assert(to_underlying(EngineErrorKind::SyntaxError) == JS_ERROR_KIND_SYNTAX_ERROR);
-static_assert(to_underlying(EngineErrorKind::TypeError) == JS_ERROR_KIND_TYPE_ERROR);
-static_assert(to_underlying(EngineErrorKind::URIError) == JS_ERROR_KIND_URI_ERROR);
-static_assert(to_underlying(EngineErrorKind::AggregateError) == JS_ERROR_KIND_AGGREGATE_ERROR);
-static_assert(to_underlying(EngineErrorKind::SuppressedError) == JS_ERROR_KIND_SUPPRESSED_ERROR);
 
 static_assert(to_underlying(Promise::RejectionOperation::Reject) == JS_PROMISE_REJECTION_OPERATION_REJECT);
 static_assert(to_underlying(Promise::RejectionOperation::Handle) == JS_PROMISE_REJECTION_OPERATION_HANDLE);
@@ -139,14 +124,10 @@ NonnullRefPtr<VM> VM::create()
     //       so we allow recreating the VM as long as the previous one was destroyed.
     VERIFY(!s_the);
 
-    ErrorMessages error_messages {};
-    error_messages[to_underlying(ErrorMessage::OutOfMemory)] = Utf16String::from_utf16(ErrorType::OutOfMemory.message());
-
-    return adopt_ref(*new VM(move(error_messages)));
+    return adopt_ref(*new VM);
 }
 
-VM::VM(ErrorMessages error_messages)
-    : m_error_messages(move(error_messages))
+VM::VM()
 {
     VERIFY(static_cast<void*>(m_engine_storage) == static_cast<void*>(this));
 
@@ -256,106 +237,9 @@ bool VM::is_waiting_on_shared_memory() const
     return js_vm_is_waiting_on_shared_memory(vm_abi(*this));
 }
 
-GC::Ref<Symbol> VM::well_known_symbol(WellKnownSymbol symbol) const
-{
-    static_assert(to_underlying(WellKnownSymbol::async_dispose) == JS_WELL_KNOWN_SYMBOL_ASYNC_DISPOSE);
-    static_assert(to_underlying(WellKnownSymbol::iterator) == JS_WELL_KNOWN_SYMBOL_ITERATOR);
-    static_assert(to_underlying(WellKnownSymbol::to_string_tag) == JS_WELL_KNOWN_SYMBOL_TO_STRING_TAG);
-    static_assert(to_underlying(WellKnownSymbol::unscopables) == JS_WELL_KNOWN_SYMBOL_UNSCOPABLES);
-    auto* well_known_symbol = js_symbol_well_known(vm_abi(*this), to_underlying(symbol));
-    VERIFY(well_known_symbol);
-    return cell_ref_from_abi<Symbol>(well_known_symbol);
-}
-
-PrimitiveString& VM::empty_string()
-{
-    // The runtime hands out the one empty string it keeps.
-    return cell_ref_from_abi<PrimitiveString>(js_string_create_from_utf16_view(vm_abi(*this), utf16_view_to_abi(Utf16View {})));
-}
-
-Realm& VM::empty_realm()
-{
-    return cell_ref_from_abi<Realm>(js_vm_empty_realm(vm_abi(*this)));
-}
-
-Utf16String const& VM::error_message(ErrorMessage type) const
-{
-    VERIFY(type < ErrorMessage::__Count);
-
-    auto const& message = m_error_messages[to_underlying(type)];
-    VERIFY(!message.is_empty());
-
-    return message;
-}
-
 void VM::push_execution_context_growing_the_stack(ExecutionContext& execution_context)
 {
     js_execution_context_push(vm_abi(*this), execution_context_to_abi(execution_context));
-}
-
-ThrowCompletionOr<GC::Ptr<Environment>> VM::resolve_binding(Utf16FlyString const& name, Strict strict, GC::Ptr<Environment> environment)
-{
-    // 1. If env is not present or if env is undefined, then
-    //    a. Set env to the running execution context's LexicalEnvironment.
-    if (!environment)
-        environment = running_execution_context().lexical_environment;
-
-    // 2. Assert: env is an Environment Record.
-    VERIFY(environment);
-
-    // 4. Return ? GetIdentifierReference(env, name, strict).
-    return completion_from_abi<GC::Ptr<Environment>>(js_environment_resolve_binding(vm_abi(*this), utf16_view_to_abi(name.view()), strict == Strict::Yes, cell_to_abi<JSEnvironment>(*environment)));
-}
-
-Completion VM::throw_engine_error(EngineErrorKind kind, Utf16View message)
-{
-    return throw_completion_from_abi(js_error_throw(vm_abi(*this), to_underlying(kind), utf16_view_to_abi(message)));
-}
-
-Completion VM::throw_engine_error(EngineErrorKind kind, Utf16String message)
-{
-    return throw_completion_from_abi(js_error_throw_with_owned_message(vm_abi(*this), to_underlying(kind), owned_utf16_string_to_abi(move(message))));
-}
-
-void VM::set_source_text_syntaxes(StackFrameSyntax stack_frames, NativeFunctionSourceSyntax native_functions)
-{
-    js_vm_set_source_text_syntaxes(to_underlying(stack_frames), to_underlying(native_functions));
-}
-
-void VM::save_execution_context_stack()
-{
-    js_execution_context_save_stack(vm_abi(*this));
-}
-
-void VM::clear_execution_context_stack()
-{
-    js_execution_context_clear_stack(vm_abi(*this));
-}
-
-void VM::restore_execution_context_stack()
-{
-    js_execution_context_restore_stack(vm_abi(*this));
-}
-
-// 9.4.1 GetActiveScriptOrModule ( ), https://tc39.es/ecma262/#sec-getactivescriptormodule
-ScriptOrModule VM::get_active_script_or_module() const
-{
-    // 1. If the execution context stack is empty, return null.
-    if (!running_execution_context_or_null())
-        return Empty {};
-
-    // 2. Let ec be the topmost execution context on the execution context stack whose ScriptOrModule component is not null.
-    ScriptOrModule script_or_module = Empty {};
-    for_each_execution_context_top_to_bottom([&](ExecutionContext const& execution_context) {
-        auto execution_context_script_or_module = execution_context.script_or_module();
-        if (execution_context_script_or_module.has<Empty>())
-            return true;
-        script_or_module = execution_context_script_or_module;
-        return false;
-    });
-
-    // 3. If no such execution context exists, return null. Otherwise, return ec's ScriptOrModule.
-    return script_or_module;
 }
 
 }

@@ -12,30 +12,14 @@
 #include <AK/TypeCasts.h>
 #include <AK/Variant.h>
 #include <LibJS/Export.h>
-#include <LibJS/Runtime/ErrorTypes.h>
 #include <LibJS/Runtime/Value.h>
 
 namespace JS {
-
-#define TRY_OR_THROW_OOM(vm, ...)                                                                                     \
-    ({                                                                                                                \
-        /* Ignore -Wshadow to allow nesting the macro. */                                                             \
-        AK_IGNORE_DIAGNOSTIC("-Wshadow",                                                                              \
-            auto&& _temporary_result = (__VA_ARGS__));                                                                \
-        if (_temporary_result.is_error()) {                                                                           \
-            VERIFY(_temporary_result.error().code() == ENOMEM);                                                       \
-            return (vm).throw_completion<JS::InternalError>((vm).error_message(::JS::VM::ErrorMessage::OutOfMemory)); \
-        }                                                                                                             \
-        static_assert(!::AK::Detail::IsLvalueReference<decltype(_temporary_result.release_value())>,                  \
-            "Do not return a reference from a fallible expression");                                                  \
-        _temporary_result.release_value();                                                                            \
-    })
 
 // 6.2.3 The Completion Record Specification Type, https://tc39.es/ecma262/#sec-completion-record-specification-type
 class [[nodiscard]] JS_API Completion {
 public:
     enum class Type {
-        Empty,
         Normal,
         Break,
         Continue,
@@ -47,11 +31,8 @@ public:
         : m_type(type)
         , m_value(value)
     {
-        ASSERT(type != Type::Empty);
         ASSERT(!value.is_special_empty_value());
     }
-
-    Completion(ThrowCompletionOr<Value> const&);
 
     // 5.2.3.1 Implicit Completion Values, https://tc39.es/ecma262/#sec-implicit-completion-values
     // Not `explicit` on purpose.
@@ -70,16 +51,9 @@ public:
     Completion(Completion&&) = default;
     Completion& operator=(Completion&&) = default;
 
-    [[nodiscard]] constexpr Type type() const
-    {
-        VERIFY(m_type != Type::Empty);
-        return m_type;
-    }
+    [[nodiscard]] constexpr Type type() const { return m_type; }
     [[nodiscard]] constexpr Value& value() { return m_value; }
     [[nodiscard]] constexpr Value const& value() const { return m_value; }
-
-    // "abrupt completion refers to any completion with a [[Type]] value other than normal"
-    [[nodiscard]] constexpr bool is_abrupt() const { return m_type != Type::Normal; }
 
     // These are for compatibility with the TRY() macro in AK.
     [[nodiscard]] constexpr bool is_error() const { return m_type == Type::Throw; }
@@ -96,44 +70,10 @@ public:
     }
 
 private:
-    class EmptyTag {
-    };
-    friend struct AK::SentinelOptionalTraits<Completion>;
-
-    constexpr Completion(EmptyTag)
-        : m_type(Type::Empty)
-    {
-    }
-
-    constexpr bool is_empty() const
-    {
-        return m_type == Type::Empty;
-    }
-
     Type m_type { Type::Normal }; // [[Type]]
     Value m_value;                // [[Value]]
     // NOTE: We don't need the [[Target]] slot since control flow is handled in bytecode.
 };
-
-}
-
-namespace AK {
-
-template<>
-struct SentinelOptionalTraits<JS::Completion> {
-    static constexpr JS::Completion sentinel_value() { return JS::Completion(JS::Completion::EmptyTag {}); }
-    static constexpr bool is_sentinel(JS::Completion const& value) { return value.is_empty(); }
-};
-
-template<>
-class Optional<JS::Completion> : public SentinelOptional<JS::Completion> {
-public:
-    using SentinelOptional::SentinelOptional;
-};
-
-}
-
-namespace JS {
 
 struct ErrorValue {
     Value error;
@@ -277,13 +217,6 @@ public:
 private:
     Value m_value;
 };
-
-// 6.2.4.1 NormalCompletion ( value ), https://tc39.es/ecma262/#sec-normalcompletion
-inline Completion normal_completion(Value value)
-{
-    // 1. Return Completion Record { [[Type]]: normal, [[Value]]: value, [[Target]]: empty }.
-    return { Completion::Type::Normal, move(value) };
-}
 
 // 6.2.4.2 ThrowCompletion ( value ), https://tc39.es/ecma262/#sec-throwcompletion
 JS_API COLD Completion throw_completion(Value);

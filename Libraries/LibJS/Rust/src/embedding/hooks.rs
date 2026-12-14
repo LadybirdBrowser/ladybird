@@ -47,20 +47,19 @@ use crate::runtime::property_key::PropertyKey;
 use crate::runtime::source_text_module::SourceTextModule;
 use crate::utf16::Utf16View;
 
-/// The [[Job]] of a PromiseJob Record, which the embedder runs once with js_promise_job_run(). It is a LibGC cell,
-/// which the embedder keeps alive until then by visiting it from one of its cells or by rooting it.
+/// The [[Job]] of a PromiseJob Record, which runs once. It is a LibGC cell, which the embedder keeps alive
+/// until then by visiting it from one of its cells or by rooting it.
 // NB: Without repr(C), cbindgen declares the type without a definition, which is all C needs.
 pub struct JSPromiseJob {
     _opaque: [u8; 0],
 }
 
-/// A ModuleRequest Record. The runtime lends one to a hook for the duration of its call, and the embedder owns the
-/// ones that js_module_request_create() returns until it destroys them.
+/// A ModuleRequest Record. The runtime lends one to a hook for the duration of its call.
 pub struct JSModuleRequest {
     _opaque: [u8; 0],
 }
 
-/// The compilationType of HostEnsureCanCompileStrings, in the order of LibJS's JS::CompilationType.
+/// The compilationType of HostEnsureCanCompileStrings.
 pub const JS_COMPILATION_TYPE_DIRECT_EVAL: u8 = 0;
 pub const JS_COMPILATION_TYPE_INDIRECT_EVAL: u8 = 1;
 pub const JS_COMPILATION_TYPE_FUNCTION: u8 = 2;
@@ -194,9 +193,8 @@ pub struct JSVmHostHooks {
     /// runtime's own queues it in the VM's own queue.
     pub enqueue_finalization_registry_cleanup_job:
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, finalization_registry: *mut JSObject)>,
-    /// HostEnqueuePromiseJob ( job, realm ), where the realm may be null. The embedder runs the job later with
-    /// js_promise_job_run(), and keeps it alive until then. js_vm_default_host_enqueue_promise_job() is the runtime's
-    /// own.
+    /// HostEnqueuePromiseJob ( job, realm ), where the realm may be null. The embedder keeps the job alive
+    /// until it runs. js_vm_default_host_enqueue_promise_job() is the runtime's own.
     pub enqueue_promise_job:
         Option<unsafe extern "C" fn(data: *mut c_void, vm: *mut JSVM, job: *mut JSPromiseJob, realm: *mut JSRealm)>,
     /// Whether the queue that enqueue_promise_job fills is empty, which an async function asks before it resumes
@@ -418,15 +416,6 @@ pub(crate) fn imported_module_payload_into_abi(payload: ImportedModulePayload) -
 
 pub(crate) fn module_request_into_abi(module_request: &ModuleRequest) -> *const JSModuleRequest {
     core::ptr::from_ref(module_request).cast()
-}
-
-/// # Safety
-///
-/// `module_request` must be one that the runtime lent to load_imported_module, for the duration of that call, or one
-/// that the embedder owns and keeps for `'a`.
-pub unsafe fn module_request_from_abi<'a>(module_request: *const JSModuleRequest) -> &'a ModuleRequest {
-    // SAFETY: The caller passes a module request that the runtime lent it.
-    unsafe { &*module_request.cast::<ModuleRequest>() }
 }
 
 fn handled_by_host_from_abi(completion: JSCompletion) -> ThrowCompletionOr<HandledByHost> {

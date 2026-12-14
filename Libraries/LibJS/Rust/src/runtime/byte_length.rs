@@ -4,12 +4,11 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
-//! Libraries/LibJS/Runtime/ByteLength.h: a byte or element length that is auto (tracks a resizable buffer) or detached.
+//! A byte or element length that is auto (tracks a resizable buffer) or detached.
 
 use crate::layout::object::BYTE_LENGTH_LENGTH_INDEX;
 pub use crate::layout::object::ByteLengthSlot;
 
-/// Mirrors JS::ByteLength.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ByteLength {
     Auto,

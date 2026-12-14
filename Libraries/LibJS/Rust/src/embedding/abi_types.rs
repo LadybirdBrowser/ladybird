@@ -31,20 +31,18 @@ use crate::gc::class::{Extends, GcCell, block_class_pointer_at};
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::host_class::{
-    JS_COMPLETION_NORMAL, JS_COMPLETION_THROW, JSCompletion, JSObject, JSPromiseCapability, JSPropertyKey,
-    JSStringSink, JSVM, JSValue, JSValueSink,
+    JS_COMPLETION_NORMAL, JS_COMPLETION_THROW, JSCompletion, JSModule, JSObject, JSPromiseCapability, JSPropertyKey,
+    JSStringSink, JSVM, JSValue,
 };
 use crate::layout::object::Object;
 use crate::layout::value::Value;
-use crate::runtime::big_int::BigInt;
 use crate::runtime::completion::{Throw, ThrowCompletionOr};
-use crate::runtime::error::ErrorKind;
-use crate::runtime::error_data::{ERROR_DATA_CELL_ERROR_DATA_OFFSET, ErrorData, ErrorDataCell};
-use crate::runtime::primitive_string::PrimitiveString;
+use crate::runtime::environment::Environment;
+use crate::runtime::error_data::{ErrorData, ErrorDataCell};
+use crate::runtime::module::Module;
 use crate::runtime::promise_capability::PromiseCapability;
 use crate::runtime::property_key::PropertyKey;
 use crate::runtime::realm::Realm;
-use crate::runtime::symbol::Symbol;
 use crate::utf16::Utf16View;
 
 // The C types of cells, which the ABI only ever passes behind a pointer. Without #[repr(C)], cbindgen declares each as
@@ -55,28 +53,13 @@ pub struct JSRealm {
     _opaque: [u8; 0],
 }
 
-/// A string value.
-pub struct JSPrimitiveString {
-    _opaque: [u8; 0],
-}
-
-/// A BigInt value.
-pub struct JSBigInt {
-    _opaque: [u8; 0],
-}
-
-/// A Symbol value.
-pub struct JSSymbol {
-    _opaque: [u8; 0],
-}
-
-/// The [[ErrorData]] of a host object that is not an Error, in a cell of its own: C++ ErrorDataCell.
-pub struct JSErrorDataCell {
+/// An Environment Record.
+pub struct JSEnvironment {
     _opaque: [u8; 0],
 }
 
 /// The [[ErrorData]] of an object, the call stack it was created on, which lives in the object if it is an Error and
-/// in a JSErrorDataCell otherwise. It is not a cell, so a pointer to it stays valid for as long as the cell it lives
+/// in an ErrorDataCell otherwise. It is not a cell, so a pointer to it stays valid for as long as the cell it lives
 /// in.
 pub struct JSErrorData {
     _opaque: [u8; 0],
@@ -95,34 +78,16 @@ impl CellAbi for JSRealm {
     type Cell = Realm;
 }
 
-impl CellAbi for JSPrimitiveString {
-    type Cell = PrimitiveString;
+impl CellAbi for JSEnvironment {
+    type Cell = Environment;
 }
 
-impl CellAbi for JSBigInt {
-    type Cell = BigInt;
-}
-
-impl CellAbi for JSSymbol {
-    type Cell = Symbol;
-}
-
-impl CellAbi for JSErrorDataCell {
-    type Cell = ErrorDataCell;
+impl CellAbi for JSModule {
+    type Cell = Module;
 }
 
 impl CellAbi for JSPromiseCapability {
     type Cell = PromiseCapability;
-}
-
-/// The error data of an error data cell goes to the embedder as the cell (see error_data_from_abi).
-pub fn error_data_into_abi(error_data: &ErrorData) -> *const JSErrorData {
-    let address = core::ptr::from_ref(error_data).cast::<u8>();
-    // SAFETY: Error data lives in a cell.
-    if core::ptr::eq(unsafe { block_class_pointer_at(address) }, ErrorDataCell::CLASS) {
-        return address.wrapping_sub(ERROR_DATA_CELL_ERROR_DATA_OFFSET).cast();
-    }
-    address.cast()
 }
 
 /// The error data cell that the embedder passes as a JSErrorData, or none if it passes the error data of an Error (see
@@ -143,9 +108,7 @@ pub unsafe fn error_data_cell_from_abi<'cell>(error_data: *const JSErrorData) ->
 }
 
 /// The error data that the embedder passes as a JSErrorData: the error data of an Error, or an error data cell, whose
-/// address the C++ ErrorDataCell gives as the address of its ErrorData. Error data in an error data cell reaches the
-/// embedder as the cell (see error_data_into_abi), so an address in a block of error data cells is the address of a
-/// cell.
+/// address stands for that of its error data.
 ///
 /// # Safety
 ///
@@ -382,14 +345,6 @@ pub fn owned_utf16_string_into_abi(string: Utf16String) -> JSOwnedUtf16String {
     string.into_raw()
 }
 
-/// # Safety
-///
-/// `string` must be the raw word of an AK::Utf16String whose reference the caller gives up.
-pub unsafe fn owned_utf16_string_from_abi(string: JSOwnedUtf16String) -> Utf16String {
-    // SAFETY: The caller transfers the reference of a valid raw string.
-    unsafe { Utf16String::from_raw_owned(string) }
-}
-
 // A property key and its C form are the same word, so a borrowed one can be viewed as the other.
 const _: () = assert!(size_of::<JSPropertyKey>() == size_of::<PropertyKey>());
 const _: () = assert!(align_of::<JSPropertyKey>() == align_of::<PropertyKey>());
@@ -401,37 +356,6 @@ pub unsafe fn property_key_from_abi<'key>(key: *const JSPropertyKey) -> &'key Pr
     assert!(!key.is_null(), "the embedder passes a property key");
     // SAFETY: The caller guarantees that the word is a live property key, and the two types have the same layout.
     unsafe { &*key.cast::<PropertyKey>() }
-}
-
-/// The constructor of an error that the embedder creates or throws: %Error%, a NativeError constructor, or
-/// %AggregateError% or %SuppressedError%.
-pub type JSErrorKind = u8;
-
-pub const JS_ERROR_KIND_ERROR: JSErrorKind = 0;
-pub const JS_ERROR_KIND_EVAL_ERROR: JSErrorKind = 1;
-pub const JS_ERROR_KIND_INTERNAL_ERROR: JSErrorKind = 2;
-pub const JS_ERROR_KIND_RANGE_ERROR: JSErrorKind = 3;
-pub const JS_ERROR_KIND_REFERENCE_ERROR: JSErrorKind = 4;
-pub const JS_ERROR_KIND_SYNTAX_ERROR: JSErrorKind = 5;
-pub const JS_ERROR_KIND_TYPE_ERROR: JSErrorKind = 6;
-pub const JS_ERROR_KIND_URI_ERROR: JSErrorKind = 7;
-pub const JS_ERROR_KIND_AGGREGATE_ERROR: JSErrorKind = 8;
-pub const JS_ERROR_KIND_SUPPRESSED_ERROR: JSErrorKind = 9;
-
-pub fn error_kind_from_abi(kind: JSErrorKind) -> ErrorKind {
-    match kind {
-        JS_ERROR_KIND_ERROR => ErrorKind::Error,
-        JS_ERROR_KIND_EVAL_ERROR => ErrorKind::EvalError,
-        JS_ERROR_KIND_INTERNAL_ERROR => ErrorKind::InternalError,
-        JS_ERROR_KIND_RANGE_ERROR => ErrorKind::RangeError,
-        JS_ERROR_KIND_REFERENCE_ERROR => ErrorKind::ReferenceError,
-        JS_ERROR_KIND_SYNTAX_ERROR => ErrorKind::SyntaxError,
-        JS_ERROR_KIND_TYPE_ERROR => ErrorKind::TypeError,
-        JS_ERROR_KIND_URI_ERROR => ErrorKind::URIError,
-        JS_ERROR_KIND_AGGREGATE_ERROR => ErrorKind::AggregateError,
-        JS_ERROR_KIND_SUPPRESSED_ERROR => ErrorKind::SuppressedError,
-        kind => panic!("the embedder passed an unknown error kind {kind}"),
-    }
 }
 
 /// Where the runtime writes bytes, such as printed text, which C++ appends to an AK::Stream. `append` returns false
@@ -446,13 +370,6 @@ pub struct JSByteSink {
 /// hands one out returns the same pointer for the same source code.
 pub struct JSSourceCode {
     _opaque: [u8; 0],
-}
-
-/// Hands `value` to the embedder's sink.
-pub fn append_to_value_sink(sink: &JSValueSink, value: Value) {
-    let append = sink.append.expect("a value sink has an append function");
-    // SAFETY: The embedder's sink takes values with the context it came with.
-    unsafe { append(sink.context, value.0) };
 }
 
 /// Hands `string` to the embedder's sink, which takes UTF-16 code units.

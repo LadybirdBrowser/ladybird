@@ -50,25 +50,4 @@ GC::Ref<NativeFunction> NativeFunction::create(Realm& allocating_realm, NativeFu
     return native_function_from_abi(js_function_create_native(vm_to_abi(vm), native_function_to_abi(behaviour), length, property_key_to_abi(name), builtin_function_realm_to_abi(realm), abi_prefix.characters, abi_prefix.length));
 }
 
-GC::Ref<NativeFunction> NativeFunction::create(Realm& realm, Utf16FlyString const& name, GC::Ref<GC::Function<ThrowCompletionOr<Value>(VM&)>> behaviour)
-{
-    auto& vm = realm.vm();
-    auto* behaviour_cell = behaviour_cell_to_abi(behaviour);
-    return native_function_from_abi(js_function_create_closure_with_name(vm_to_abi(vm), cell_to_abi<JSRealm>(realm), utf16_view_to_abi(name.view()), call_behaviour_cell, behaviour_cell));
-}
-
-GC::Ref<DirectGetterFunction> DirectGetterFunction::create(Realm& realm, NativeFunctionPointer behaviour, i32 length, PropertyKey const& name, DirectGetterConfiguration configuration, Optional<StringView> const& prefix)
-{
-    JSDirectGetterConfiguration abi_configuration {
-        .wrapper_implementation_offset = configuration.wrapper_implementation_offset,
-        .implementation_value_offset = configuration.implementation_value_offset.offset,
-        .main_world_wrapper_offset = configuration.main_world_wrapper_offset,
-        .weak_impl_value_offset = configuration.weak_impl_value_offset,
-        .implementation_value_is_compressed = configuration.implementation_value_offset.is_compressed,
-    };
-    PrefixForABI abi_prefix { prefix };
-    auto* function = js_function_create_direct_getter(vm_to_abi(realm.vm()), cell_to_abi<JSRealm>(realm), native_function_to_abi(behaviour), length, property_key_to_abi(name), &abi_configuration, abi_prefix.characters, abi_prefix.length);
-    return static_cast<DirectGetterFunction&>(object_from_abi(function));
-}
-
 }

@@ -12,8 +12,8 @@
 //!
 //! The rules of the boundary:
 //! - Every `extern "C"` function the ABI exports lives under this module, and so does every call through a function
-//!   pointer an embedder supplied: host class hooks, host hooks, sinks, and console callbacks. The rest
-//!   of the crate reaches an embedder only through Rust functions defined here.
+//!   pointer an embedder supplied: host class hooks, host hooks and sinks. The rest of the crate reaches an embedder
+//!   only through Rust functions defined here.
 //! - Exported functions are named js_<area>_<operation>, where the area is the file they live in, as in
 //!   js_object_get in object.rs or js_host_object_create in host/host_object.rs.
 //! - C types are named JS<Name>. The vocabulary types and the host class tables come from LibJS/HostObjectABI.h,
@@ -23,31 +23,16 @@ pub mod abi_types;
 pub mod array;
 pub mod array_buffer;
 pub mod async_wait;
-pub mod bigint;
-pub mod collections;
 pub mod compile;
 pub mod completion;
-pub mod console;
-pub mod date;
-pub mod environment;
 pub mod error;
 pub mod execution_context;
 pub mod function;
 pub mod hooks;
 pub mod host;
-pub mod iterator;
-pub mod json;
-pub mod module;
 pub mod object;
-pub mod primitive_wrapper;
-pub mod promise;
 pub mod realm;
-pub mod regexp;
 pub mod script;
-pub mod source_code;
-pub mod string;
-pub mod symbol;
-pub mod typed_array;
 pub mod value;
 pub mod vm;
 

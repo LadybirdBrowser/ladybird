@@ -20,9 +20,6 @@ namespace JS {
 class JS_API JobCallback final : public EngineCell {
 public:
     [[nodiscard]] static GC::Ref<JobCallback> create(VM&, FunctionObject& callback, GC::Ptr<GC::Cell> custom_data);
-
-    FunctionObject& callback();
-    GC::Ptr<GC::Cell> custom_data() const;
 };
 
 }

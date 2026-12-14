@@ -30,60 +30,18 @@ if (ENABLE_JS_JIT)
 endif()
 
 set(SOURCES
-    Console.cpp
-    CyclicModule.cpp
     Heap/Cell.cpp
-    Module.cpp
-    ParserError.cpp
-    Print.cpp
-    Runtime/AbstractOperations.cpp
-    Runtime/Array.cpp
     Runtime/ArrayBuffer.cpp
-    Runtime/BigInt.cpp
-    Runtime/BigIntObject.cpp
-    Runtime/BooleanObject.cpp
     Runtime/Completion.cpp
-    Runtime/ConsoleObject.cpp
-    Runtime/DataView.cpp
-    Runtime/Date.cpp
-    Runtime/DeclarativeEnvironment.cpp
-    Runtime/Environment.cpp
-    Runtime/Error.cpp
-    Runtime/ErrorData.cpp
-    Runtime/ErrorTypes.cpp
     Runtime/ExecutionContext.cpp
-    Runtime/FunctionEnvironment.cpp
-    Runtime/FunctionObject.cpp
-    Runtime/GlobalEnvironment.cpp
-    Runtime/HostArray.cpp
-    Runtime/HostFunction.cpp
     Runtime/HostObject.cpp
-    Runtime/Intrinsics.cpp
-    Runtime/Iterator.cpp
     Runtime/JobCallback.cpp
-    Runtime/JSONObject.cpp
-    Runtime/Map.cpp
-    Runtime/MapIterator.cpp
     Runtime/NativeFunction.cpp
-    Runtime/NumberObject.cpp
     Runtime/Object.cpp
-    Runtime/ObjectEnvironment.cpp
-    Runtime/PrimitiveString.cpp
-    Runtime/Promise.cpp
-    Runtime/PromiseCapability.cpp
-    Runtime/PromiseJob.cpp
-    Runtime/PropertyDescriptor.cpp
     Runtime/Realm.cpp
-    Runtime/RegExpObject.cpp
-    Runtime/Set.cpp
-    Runtime/SetIterator.cpp
-    Runtime/StringObject.cpp
-    Runtime/Symbol.cpp
-    Runtime/TypedArray.cpp
     Runtime/Value.cpp
     Runtime/VM.cpp
     Script.cpp
-    SourceCode.cpp
     ToolEntryPoints.cpp
 )
 
