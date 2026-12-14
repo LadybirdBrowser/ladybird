@@ -1,0 +1,36 @@
+Ladybird pairs every level with the same bases and stacks readings
+on each side in document order. Firefox 151.0 did the same. Gecko
+measures the columns in nsRubyBaseContainerFrame::ReflowOneColumn()
+and positions the levels in nsRubyFrame::ReflowSegment(). Two 10px
+readings and a 20px base took 40px of block space on opposite sides
+or on the same side. Both engines split a 60px spanning reading
+evenly between two 20px bases. Firefox reported the filled column
+width for each text range and Ladybird reported the glyph width.
+
+Chrome 159.0.8154.58 and WebKit 26.5 rendered the explicit rtc
+containers inline. Blink positions nested ruby annotations in its
+RubyBlockPositionCalculator::ComputeOffsetsFromBase(). WebKit uses
+RubyFormattingContext::placeAnnotationBox() for a single reading.
+Ladybird follows CSS Ruby for explicit levels, and defaults to
+alternate as Firefox does, so the second reading goes below the
+base unless the author specifies another position.
+
+Ladybird lets adjacent lines share the space between the rounded
+font metrics and the outermost glyph bounds. On Linux the system
+font used for 16px Ahem had a 13px ascent and a 4px descent. The
+8px reading measured 7px above the baseline and 2px below it. The
+glyphs fit in 16px and 8px, so both lines fit a 24px line height
+as they do with the same font loaded from a URL.
+
+With ascent and descent overrides reproducing those metrics on
+macOS, Ladybird and WebKit 26.5 kept the lines 24px apart. Chrome
+159.0.8154.58 and Firefox 151.0 placed them 26px apart. Blink uses
+AdjustTextOverUnderOffsetsForEmHeight() to adjust text bounds.
+Ladybird only borrows space outside the font-wide glyph bounds,
+and keeps an atomic reading clear of the line above it.
+
+Ladybird chooses a side for the whole annotation level before it
+drops empty cells. Firefox 151.0 also placed both second-level
+readings 30px below the top of the line when the first level had
+an empty cell over the second base. With the empty cell in the
+second level, both first-level readings stayed at the line top.
