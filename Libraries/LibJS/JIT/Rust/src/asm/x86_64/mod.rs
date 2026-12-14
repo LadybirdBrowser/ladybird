@@ -312,6 +312,10 @@ impl<'a> Assembler<'a> {
 
     // Encoding helpers.
 
+    // OPTIMIZATION: The callers of emit_instruction() generally know the prefix, the length of the
+    //               opcode and which kind of operand they have. Inline the encoding helpers so the
+    //               opcode becomes a fixed-size store and the other addressing modes fall away.
+    #[inline(always)]
     fn emit_rex(&mut self, w: bool, reg: u8, rm: &Rm, byte_registers: ByteRegisters) {
         let mut rex = 0x40;
         if w {
@@ -348,6 +352,7 @@ impl<'a> Assembler<'a> {
         }
     }
 
+    #[inline(always)]
     fn emit_modrm_rm(&mut self, reg: u8, rm: &Rm, trailing_immediate_size: usize) {
         let reg = (reg & 7) << 3;
         match rm {
@@ -403,6 +408,7 @@ impl<'a> Assembler<'a> {
         }
     }
 
+    #[inline(always)]
     #[allow(clippy::too_many_arguments)]
     fn emit_instruction(
         &mut self,
