@@ -242,21 +242,6 @@ fn dissolvable_checks<'w>(graph: &Graph, work: &'w Zone) -> ZoneBitSet<'w> {
     checks
 }
 
-fn fold_int32_compare(comparison: Comparison, lhs: i32, rhs: i32) -> bool {
-    match comparison {
-        Comparison::LessThan => lhs < rhs,
-        Comparison::LessThanEquals => lhs <= rhs,
-        Comparison::GreaterThan => lhs > rhs,
-        Comparison::GreaterThanEquals => lhs >= rhs,
-        Comparison::StrictlyEquals | Comparison::LooselyEquals => lhs == rhs,
-        Comparison::StrictlyInequals | Comparison::LooselyInequals => lhs != rhs,
-        Comparison::Below => lhs.cast_unsigned() < rhs.cast_unsigned(),
-        Comparison::BelowOrEqual => lhs.cast_unsigned() <= rhs.cast_unsigned(),
-        Comparison::Above => lhs.cast_unsigned() > rhs.cast_unsigned(),
-        Comparison::AboveOrEqual => lhs.cast_unsigned() >= rhs.cast_unsigned(),
-    }
-}
-
 /// Whether `condition` holds of the tagged constants `input` (and `other`,
 /// for comparisons), if they are constants.
 fn constant_condition(graph: &Graph, condition: BranchCondition, input: NodeId, other: Option<NodeId>) -> Option<bool> {
@@ -521,11 +506,9 @@ fn simplify(graph: &mut Graph, dissolve_checks: bool, work: &Zone) {
                     }
                 }
                 Op::Int32Compare { comparison } => match (int32_of(graph, inputs[0]), int32_of(graph, inputs[1])) {
-                    (Some(lhs), Some(rhs)) => Some(constants.get_typed(
-                        graph,
-                        u64::from(fold_int32_compare(comparison, lhs, rhs)),
-                        Repr::Bool,
-                    )),
+                    (Some(lhs), Some(rhs)) => {
+                        Some(constants.get_typed(graph, u64::from(comparison.compare_int32(lhs, rhs)), Repr::Bool))
+                    }
                     _ => None,
                 },
                 _ => None,
