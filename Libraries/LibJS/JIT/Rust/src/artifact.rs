@@ -344,6 +344,7 @@ impl<'a, const INDEX_SIZE: usize> Shared<'a, INDEX_SIZE> {
 
     /// Where the run that starts at `start` and ends where the words end now is from now on: at an equal run from
     /// before if one is known, in place of which this run goes away.
+    #[inline]
     fn share(&mut self, start: usize) -> u32 {
         let run = &self.words[start..];
         if run.is_empty() {
@@ -520,6 +521,7 @@ impl<'a> ArtifactWriter<'a> {
     }
 
     /// The word for `location`.
+    #[inline]
     pub fn location(&mut self, location: ValueLocation) -> Result<u32, CompileFailure> {
         let (kind, repr, payload) = match location {
             ValueLocation::Register(register, repr) => (LOCATION_REGISTER, repr, u32::from(register)),
