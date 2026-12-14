@@ -4086,7 +4086,7 @@ impl Object {
         values.iter().any(|value| value.is_accessor())
     }
 
-    // NB: Every write to a named-property slot goes through one of the four methods below, each of which says why
+    // NB: Every write to a named-property slot goes through one of the methods below, each of which says why
     //     the write needs no more than it does, so that what depends on a slot keeping its value is told of each write
     //     that changes it.
     fn write_direct(&self, index: u32, value: Value) {
@@ -4101,6 +4101,19 @@ impl Object {
     pub fn initialize_direct(&self, index: u32, value: Value) {
         debug_assert!(!self.shape().is_slot_watched(index));
         self.write_direct(index, value);
+    }
+
+    /// Initializes a newly created object's named properties in slot order.
+    #[inline]
+    pub(super) fn initialize_direct_values(&self, values: &[Value]) {
+        if let [value] = values {
+            self.initialize_direct(0, *value);
+            return;
+        }
+        assert!(values.len() <= self.named_storage_capacity() as usize);
+        debug_assert!((0..values.len() as u32).all(|offset| !self.shape().is_slot_watched(offset)));
+        // SAFETY: The named storage has room for the values, and the caller has the values in a separate slice.
+        unsafe { core::ptr::copy_nonoverlapping(values.as_ptr(), self.named_properties.get(), values.len()) };
     }
 
     /// Gives the first `count` slots of this object, which just got its shape, the values `from` has in them. Nothing
