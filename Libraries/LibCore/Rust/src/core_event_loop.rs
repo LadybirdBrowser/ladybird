@@ -105,14 +105,14 @@ impl Drop for CoreEventLoop {
 
 impl EventLoop for CoreEventLoop {
     fn post(&self, task: EventLoopTask) {
-        // SAFETY: The reference is alive, and C++ takes ownership of the task.
+        // SAFETY: `self` holds one count of the reference until Drop, and C++ takes ownership of the task.
         unsafe { ladybird_core_event_loop_post(self.reference.as_ptr(), task_to_ffi(task)) };
     }
 
     fn post_after(&self, delay: Duration, task: EventLoopTask) {
         // The loop's timers count whole milliseconds, and the task must not run before the delay has passed.
         let delay_in_milliseconds = delay.to_ceiled_milliseconds().max(0);
-        // SAFETY: The reference is alive, and C++ takes ownership of the task.
+        // SAFETY: `self` holds one count of the reference until Drop, and C++ takes ownership of the task.
         unsafe {
             ladybird_core_event_loop_post_after(self.reference.as_ptr(), delay_in_milliseconds, task_to_ffi(task));
         }
@@ -146,7 +146,7 @@ impl OwnedCoreEventLoop {
 
     // Runs what is ready to run, and returns how many events that was.
     pub fn pump(&self) -> usize {
-        // SAFETY: The event loop is alive, and this is its thread, as the type is not Send.
+        // SAFETY: `self` owns the event loop until Drop, and this is its thread, as the type is not Send.
         unsafe { ladybird_core_event_loop_pump(self.event_loop.as_ptr()) }
     }
 }
