@@ -260,7 +260,7 @@ void Application::send_extension_actions_to_ui()
         has_loaded_extensions = true;
         load_serials.append(extension->load_serial());
         for (bool sidebar : { false, true }) {
-            if (sidebar ? !extension->has_sidebar_action() : !extension->has_browser_action())
+            if (sidebar ? !extension->has_sidebar() : !extension->has_browser_action())
                 continue;
             auto state_of = [&](Optional<u64> tab_id) -> Optional<ExtensionActionState> {
                 auto state = extension->toolbar_state(tab_id, sidebar);

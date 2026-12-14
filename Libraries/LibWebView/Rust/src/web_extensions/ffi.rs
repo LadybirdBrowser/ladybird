@@ -994,6 +994,7 @@ pub struct FfiExtensionInfo {
     pub background_page_url_path: FfiBytes,
     pub has_browser_action: bool,
     pub has_sidebar_action: bool,
+    pub has_sidebar: bool,
     /// The path of the extension URL of the icon that the extension's toolbar button shows, or empty if it has none.
     pub action_icon_url_path: FfiBytes,
     pub sidebar_icon_url_path: FfiBytes,
@@ -1025,6 +1026,7 @@ pub unsafe extern "C" fn web_extensions_extension_info(extension: &FfiExtension)
             background_page_url_path: bytes(extension.background_page_url_path.as_deref().unwrap_or("")),
             has_browser_action: inner.manifest.browser_action.is_some(),
             has_sidebar_action: inner.manifest.sidebar_action.is_some(),
+            has_sidebar: extension.sidebar.is_some(),
             action_icon_url_path: bytes(extension.action_icon_url_path.as_deref().unwrap_or("")),
             sidebar_icon_url_path: bytes(extension.sidebar_icon_url_path.as_deref().unwrap_or("")),
             options_url_path: bytes(extension.options_url_path.as_deref().unwrap_or("")),

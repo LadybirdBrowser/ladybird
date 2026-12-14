@@ -494,6 +494,7 @@ pub struct Manifest {
     // What `content_security_policy()` gives.
     extension_pages_content_security_policy: String,
     pub sidebar_action: Option<SidebarAction>,
+    pub side_panel: Option<String>,
     /// The legacy user scripts of Manifest V2.
     pub user_scripts: Option<UserScripts>,
     /// The keys of the manifest that are not modeled above, as the manifest has them.
@@ -528,6 +529,7 @@ const MODELED_KEYS: &[&str] = &[
     "applications",
     "content_security_policy",
     "sidebar_action",
+    "side_panel",
     "user_scripts",
 ];
 
@@ -816,6 +818,10 @@ impl Manifest {
             content_security_policy_error: None,
             extension_pages_content_security_policy: String::new(),
             sidebar_action: read_sidebar_action(&reader)?,
+            side_panel: reader
+                .object("side_panel")?
+                .map(|panel| panel_path(&panel, "default_path"))
+                .transpose()?,
             user_scripts: if manifest_version >= 3 {
                 None
             } else {
@@ -1920,6 +1926,14 @@ mod tests {
         let mut unrecorded = manifest;
         unrecorded.keep_approved_hosts(None);
         assert_eq!(unrecorded.permissions.hosts, ["https://example.com/*"]);
+    }
+
+    #[test]
+    fn side_panel_requires_a_local_default_path() {
+        for panel in [r#"{}"#, r#"{ "default_path": "//example.org/panel" }"#] {
+            let error = manifest_v3(&format!(r#""side_panel": {panel}"#)).unwrap_err();
+            assert_eq!(error.key, "side_panel.default_path");
+        }
     }
 
     #[test]

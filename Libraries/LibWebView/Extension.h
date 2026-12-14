@@ -387,6 +387,7 @@ public:
 
     bool has_browser_action() const { return m_has_browser_action; }
     bool has_sidebar_action() const { return m_has_sidebar_action; }
+    bool has_sidebar() const { return m_has_sidebar; }
     Optional<String> const& action_icon_url_path() const { return m_action_icon_url_path; }
     Optional<String> const& sidebar_icon_url_path() const { return m_sidebar_icon_url_path; }
     // The URL of the page that the extension's toolbar button opens in a popup for the tab, or for any tab without
@@ -617,6 +618,7 @@ private:
     Optional<URL::URL> m_background_page_url;
     bool m_has_browser_action { false };
     bool m_has_sidebar_action { false };
+    bool m_has_sidebar { false };
     Optional<String> m_action_icon_url_path;
     Optional<String> m_sidebar_icon_url_path;
     Optional<String> m_options_url_path;

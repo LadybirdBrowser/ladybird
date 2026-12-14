@@ -323,7 +323,7 @@ void tab_did_become_shown(u64 tab_id)
         return;
     }
     for (auto const& extension : Application::extension_registry().extensions()) {
-        if (extension->is_loaded() && (extension->has_sidebar_action() || extension->action_tabs().contains_slow(tab_id))) {
+        if (extension->is_loaded() && (extension->has_sidebar() || extension->action_tabs().contains_slow(tab_id))) {
             Application::the().extensions_did_change();
             return;
         }
