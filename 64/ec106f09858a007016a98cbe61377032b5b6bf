@@ -1,0 +1,11 @@
+Ladybird checks the scale at playback when a transform can shrink an
+image. Blink’s ComputeSamplingOptions() lets the scale be unknown
+and FilterQualityToSkSamplingOptions() permits mipmaps in that
+case. Gecko’s PushImageProvider() hands images to WebRender, whose
+update_texture_cache() can use trilinear filtering on eligible textures.
+WebKit’s Skia port uses linear sampling without mipmaps by default
+in toSkSamplingOptions().
+
+Chrome 159.0.8154.58 matched the directly scaled reference exactly.
+Firefox 151.0 and WebKit 26.5 showed small pixel differences between the
+transformed images and the reference.
