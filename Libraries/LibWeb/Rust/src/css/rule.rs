@@ -539,7 +539,7 @@ impl NativeRule {
 }
 
 impl NativeRuleList {
-    fn shared_contents(&self) -> Option<Arc<ParsedStyleSheet>> {
+    pub(super) fn shared_contents(&self) -> Option<Arc<ParsedStyleSheet>> {
         if self.rules.borrow().is_some() || !self.exposed_rules.borrow().is_empty() {
             return None;
         }
