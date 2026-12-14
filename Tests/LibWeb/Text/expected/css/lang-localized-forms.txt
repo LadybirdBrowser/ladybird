@@ -1,0 +1,9 @@
+ru: 20
+sr: 30
+sr-Cyrl: 30
+ru: 20
+zh-Hans: 40
+zh-Hant: 50
+ja: 60
+ko: 70
+zh-Hans: 40
