@@ -1,0 +1,66 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // An extension sees the requests for its own files with webRequest, and cancels those that pages make to probe for
+    // its web accessible files.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own.
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("war-guard"));
+        // NB: An extension sees no requests of file: documents, so the probing page is served over HTTP.
+        const server = httpTestServer();
+        const probe = await server.createEcho("GET", `/own-files-${crypto.randomUUID()}`, {
+            status: 200,
+            headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+            body: `<script>
+                const load = query => new Promise(resolve => {
+                    const script = document.createElement("script");
+                    script.src = "moz-extension://${uuid}/war/probe.js" + query;
+                    script.onload = () => resolve("loaded, runs " + (window.probeRuns ?? 0));
+                    script.onerror = () => resolve("failed, runs " + (window.probeRuns ?? 0));
+                    document.head.appendChild(script);
+                });
+                (async () => {
+                    const results = [await load(""), await load("?secret=open")];
+                    parent.postMessage(results, "*");
+                })();
+            <\/script>`,
+        });
+        const results = new Promise(resolve =>
+            addEventListener("message", event => resolve(event.data), { once: true })
+        );
+        const frame = document.createElement("iframe");
+        frame.src = probe;
+        document.body.appendChild(frame);
+        const [without, withSecret] = await results;
+        println(`without the secret: ${without}`);
+        println(`with the secret: ${withSecret}`);
+
+        // NB: A probe from a document that the extension may not see, such as an about:srcdoc or a blob: frame, is still
+        //     the extension's to see.
+        const probeFrom = async setUp => {
+            const result = new Promise(resolve =>
+                addEventListener("message", event => resolve(event.data), { once: true })
+            );
+            const frame = document.createElement("iframe");
+            setUp(
+                frame,
+                `<script>
+                    const script = document.createElement("script");
+                    script.src = "moz-extension://${uuid}/war/probe.js";
+                    script.onload = () => parent.postMessage("loaded", "*");
+                    script.onerror = () => parent.postMessage("failed", "*");
+                    document.head.appendChild(script);
+                <\/script>`
+            );
+            document.body.appendChild(frame);
+            return result;
+        };
+        println(`from about:srcdoc: ${await probeFrom((frame, html) => (frame.srcdoc = html))}`);
+        println(
+            `from blob: ${await probeFrom(
+                (frame, html) => (frame.src = URL.createObjectURL(new Blob([html], { type: "text/html" })))
+            )}`
+        );
+        println(`unload: "${await internals.unloadExtension(id)}"`);
+    });
+</script>

@@ -1027,6 +1027,23 @@ Optional<String> tab_json_of_page(Extension const& extension, WebContentPage con
     return tab_json(extension, *view);
 }
 
+// NB: A tab that extensions never heard of is none that they see yet.
+static Optional<u64> tab_with_view_id(Optional<u64> view_id)
+{
+    if (!view_id.has_value())
+        return {};
+    auto view = ViewImplementation::find_view_by_id(*view_id);
+    if (!view.has_value() || !is_tab(*view) || !placement_of(*view).has_value())
+        return {};
+    return view_id;
+}
+
+Optional<u64> tab_of_page(WebContentPage const& page)
+{
+    auto const* view = page.view_if_exists();
+    return view ? tab_with_view_id(view->owner_view_id().value_or(view->view_id())) : Optional<u64> {};
+}
+
 Optional<u64> tab_of_request(int client_id, Optional<u64> page_id)
 {
     Optional<u64> view_id;
@@ -1049,13 +1066,7 @@ Optional<u64> tab_of_request(int client_id, Optional<u64> page_id)
             return IterationDecision::Break;
         });
     }
-    if (!view_id.has_value())
-        return {};
-    // NB: A tab that extensions never heard of is none that they see yet.
-    auto view = ViewImplementation::find_view_by_id(*view_id);
-    if (!view.has_value() || !is_tab(*view) || !placement_of(*view).has_value())
-        return {};
-    return view_id;
+    return tab_with_view_id(view_id);
 }
 
 // tabs.onCreated.addListener() and the others tell the Hub which events of the namespace the document listens to, with

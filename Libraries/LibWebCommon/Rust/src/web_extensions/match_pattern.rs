@@ -81,8 +81,8 @@ const PERMITTED_SCHEMES: &[&str] = &["http", "https", "ws", "wss", "ftp", "file"
 const WILDCARD_SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
 
 // INTEROP: The schemes that a URL pattern of a webRequest filter may name besides those of a match pattern: those of
-//          extension pages and of data URLs. The browser tells no extension of a request for such a URL, so a pattern
-//          with one of these schemes is valid and matches nothing.
+//          extension pages and of data URLs. The browser tells no extension of a request for such a URL, other than one of
+//          its own pages, so a pattern with one of these schemes is valid and matches nothing else.
 const REQUEST_FILTER_SCHEMES_WITHOUT_REQUESTS: &[&str] =
     &["data", "moz-extension", "chrome-extension", "uuid-in-package"];
 
@@ -583,7 +583,29 @@ impl MatchPatternSet {
         extension_host: &str,
     ) -> Result<Self, String> {
         let mut set = Self::parse_each(patterns, |_| true, EXTENSION_PAGE_SCHEMES)?;
-        set.patterns.retain_mut(|pattern| {
+        set.keep_only_own_extension_pages(extension_host);
+        Ok(set)
+    }
+
+    /// Parses the URL patterns of a webRequest filter of the extension whose URLs have the host, which may also name
+    /// schemes of URLs whose requests no extension is told of, and fails on the first that is not valid with a message
+    /// that names it. As for tabs.query(), a pattern of the URLs of extension pages matches only those of the extension,
+    /// whose requests it may see.
+    pub fn parse_request_filter<'a>(
+        patterns: impl IntoIterator<Item = &'a str>,
+        extension_host: &str,
+    ) -> Result<Self, String> {
+        let mut set = Self::parse_each(
+            patterns,
+            |pattern| Self::may_match_requests(pattern) || Self::names_extension_pages(pattern),
+            EXTENSION_PAGE_SCHEMES,
+        )?;
+        set.keep_only_own_extension_pages(extension_host);
+        Ok(set)
+    }
+
+    fn keep_only_own_extension_pages(&mut self, extension_host: &str) {
+        self.patterns.retain_mut(|pattern| {
             let Schemes::One(scheme) = pattern.schemes else {
                 return true;
             };
@@ -598,17 +620,17 @@ impl MatchPatternSet {
             pattern.host = HostPattern::Exact(extension_host.to_owned());
             names_extension && pattern.port.is_none()
         });
-        Ok(set)
     }
 
-    /// Parses the URL patterns of a webRequest filter, which may also name schemes of URLs whose requests no extension
-    /// is told of, and fails on the first that is not valid with a message that names it.
-    pub fn parse_request_filter<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<Self, String> {
-        Self::parse_each(patterns, Self::may_match_requests, &[])
+    /// Whether a URL pattern names the URLs of extension pages.
+    pub fn names_extension_pages(pattern: &str) -> bool {
+        pattern
+            .split_once(':')
+            .is_some_and(|(scheme, _)| EXTENSION_PAGE_SCHEMES.contains(&scheme))
     }
 
-    /// Whether a URL pattern of a webRequest filter may match requests, which those of the schemes of URLs whose
-    /// requests no extension is told of never do.
+    /// Whether a URL pattern of a webRequest filter may match the requests of web pages, which those of the schemes of
+    /// URLs whose requests no extension is told of, and those of extension pages, never do.
     pub fn may_match_requests(pattern: &str) -> bool {
         pattern
             .split_once(':')
@@ -1135,22 +1157,34 @@ mod tests {
     }
 
     #[test]
+    fn a_request_filter_matches_the_pages_of_its_own_extension_only() {
+        let own = "c0ffee00-0000-4000-8000-000000000001";
+        let other = "c0ffee00-0000-4000-8000-000000000002";
+        let own_page = url(&format!("moz-extension://{own}/war/a.js"));
+        let other_page = url(&format!("moz-extension://{other}/war/a.js"));
+        let any = MatchPatternSet::parse_request_filter(["moz-extension://*/*"], own).unwrap();
+        assert!(any.matches(&own_page));
+        assert!(!any.matches(&other_page));
+        let named = MatchPatternSet::parse_request_filter([format!("moz-extension://{own}/war/*").as_str()], own).unwrap();
+        assert!(named.matches(&own_page));
+        assert!(!named.matches(&url(&format!("moz-extension://{own}/b.js"))));
+        let of_other =
+            MatchPatternSet::parse_request_filter([format!("moz-extension://{other}/*").as_str()], own).unwrap();
+        assert!(!of_other.matches(&own_page));
+        assert!(!of_other.matches(&other_page));
+    }
+
+    #[test]
     fn a_request_filter_may_name_schemes_of_urls_whose_requests_it_never_sees() {
-        let set = MatchPatternSet::parse_request_filter([
-            "ws://*/*",
-            "wss://*/*",
-            "data:*",
-            "moz-extension://*/*",
-            "chrome-extension://*/*",
-            "https://a.org/*",
-        ])
-        .unwrap();
+        let own = "c0ffee00-0000-4000-8000-000000000001";
+        let set =
+            MatchPatternSet::parse_request_filter(["ws://*/*", "wss://*/*", "data:*", "https://a.org/*"], own).unwrap();
         assert!(set.matches(&url("wss://a.org/")));
         assert!(set.matches(&url("https://a.org/")));
         assert!(!set.matches(&url("data:text/plain,a")));
-        assert!(!set.matches(&url("moz-extension://c0ffee00-0000-4000-8000-000000000001/a.html")));
+        assert!(!set.matches(&url(&format!("moz-extension://{own}/a.html"))));
         assert_eq!(
-            MatchPatternSet::parse_request_filter(["about:*"]).err(),
+            MatchPatternSet::parse_request_filter(["about:*"], own).err(),
             Some(r#"The URL pattern "about:*" is not valid: Match pattern has an unsupported scheme"#.to_owned())
         );
         let long = format!("nope{}", "a".repeat(300));

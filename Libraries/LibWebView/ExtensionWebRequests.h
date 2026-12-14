@@ -62,8 +62,15 @@ struct RequestFrame {
 };
 RequestFrame frame_of_request(int client_id, Optional<u64> page_id, Optional<u64> document_namespace_id, Optional<u64> document_local_id);
 
+// The frame of the tab that the document of the page is in.
+RequestFrame frame_of_document(WebContentPage const&, Web::HTML::CrossProcessId document_id);
+
 // Whether the request of the RequestServer client is of a document in the background page of an extension.
 bool is_request_of_background_page(int client_id, Optional<u64> page_id);
+
+// A process of a session that is not private asks for the file of an extension that the request is for, which the
+// extension's own blocking listeners may cancel first.
+void will_load_extension_resource(ExtensionWebRequest, Function<void(bool may_load)>);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
 void will_start_request(RefPtr<BrowsingSession> const&, int client_id, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);

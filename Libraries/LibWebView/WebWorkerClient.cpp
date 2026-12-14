@@ -11,6 +11,7 @@
 #include <LibWebView/CanonicalEnvironmentSettingsObject.h>
 #include <LibWebView/CookieJar.h>
 #include <LibWebView/ExtensionRegistry.h>
+#include <LibWebView/ExtensionWebRequests.h>
 #include <LibWebView/FileSystemStore.h>
 #include <LibWebView/HSTSStore.h>
 #include <LibWebView/HelperProcess.h>
@@ -265,7 +266,7 @@ Messages::WebWorkerClient::DidRequestBlobUrlEntryResponse WebWorkerClient::did_r
 // A worker of a process that hosts an extension's pages may load each of the extension's files. Any other worker may
 // load only the web-accessible files of extensions. The response does not tell a file the worker may not load from
 // one that does not exist.
-void WebWorkerClient::did_request_extension_resource(URL::URL url, Optional<URL::URL> url_that_redirected, i32 request_id)
+void WebWorkerClient::did_request_extension_resource(URL::URL url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
 {
     if (!m_inside_settings)
         return;
@@ -283,14 +284,25 @@ void WebWorkerClient::did_request_extension_resource(URL::URL url, Optional<URL:
         async_handle_extension_resource_return(request_id, {}, {});
         return;
     }
-    extension->read_resource_in_background(url.serialize_path(), access, requester, [client = NonnullRefPtr { *this }, request_id](Optional<ExtensionResource> resource) {
+    // NB: A worker has no document that the Hub knows, so it is told of as one of no document, as RequestServer tells of
+    //     its other requests.
+    ExtensionWebRequest web_request { .id = 0, .url = url, .method = "GET"sv, .resource_type = move(web_request_type), .document_url = {}, .request_headers = {}, .status_code = {}, .response_headers = {}, .tab_id = {}, .redirect_url = {}, .error = {}, .frame_id = 0, .parent_frame_id = -1, .is_of_background_page = false };
+    ExtensionWebRequests::will_load_extension_resource(move(web_request), [client = NonnullRefPtr { *this }, extension = extension.release_nonnull(), path = url.serialize_path(), access, requester, request_id](bool may_load) {
         if (!client->is_open())
             return;
-        if (!resource.has_value()) {
+        if (!may_load) {
             client->async_handle_extension_resource_return(request_id, {}, {});
             return;
         }
-        client->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+        extension->read_resource_in_background(path, access, requester, [client, request_id](Optional<ExtensionResource> resource) {
+            if (!client->is_open())
+                return;
+            if (!resource.has_value()) {
+                client->async_handle_extension_resource_return(request_id, {}, {});
+                return;
+            }
+            client->async_handle_extension_resource_return(request_id, move(resource->data), move(resource->response_headers));
+        });
     });
 }
 
