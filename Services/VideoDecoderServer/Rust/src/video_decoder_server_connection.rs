@@ -144,9 +144,13 @@ impl DecoderSession {
     }
 
     fn request_exit(&self) {
-        let mut wait_state = self.wait_state.mutex.lock().unwrap();
-        wait_state.exit_requested = true;
-        self.wait_state.condition.notify_all();
+        let abandoned_commands = {
+            let mut wait_state = self.wait_state.mutex.lock().unwrap();
+            wait_state.exit_requested = true;
+            self.wait_state.condition.notify_all();
+            std::mem::take(&mut wait_state.commands)
+        };
+        drop(abandoned_commands);
     }
 }
 
@@ -806,3 +810,6 @@ impl Drop for VideoDecoderServerConnection {
         self.revoke_weak_refs();
     }
 }
+
+#[cfg(test)]
+mod tests;
