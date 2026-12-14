@@ -2579,6 +2579,16 @@ ErrorOr<void> Application::launch_services()
             }));
         }
     }
+#    if defined(LADYBIRD_PGO_GENERATE)
+    // The default action of these signals would skip writing the profile at exit.
+    else {
+        for (auto signal_number : { SIGINT, SIGTERM }) {
+            m_session_signal_handlers.append(Core::EventLoop::register_signal(signal_number, [this](int) {
+                m_event_loop->quit(0);
+            }));
+        }
+    }
+#    endif
 #endif
 
     // No need to monitor the system time zone if the TZ environment variable is set, as it overrides system preferences.
