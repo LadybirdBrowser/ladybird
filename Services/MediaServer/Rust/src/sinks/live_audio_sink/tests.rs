@@ -84,6 +84,25 @@ fn live_audio_sink_skips_audio_that_is_already_late() {
     assert_eq!(first_channel_at(&output, 0), 48_000.0);
 }
 
+// A buffer is filled in whole frames, and what the sink says it wrote leaves out the samples past the last of them.
+#[test]
+fn live_audio_sink_writes_only_whole_frames() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let fixture = LiveSinkFixture::new(
+        &event_loop,
+        milliseconds(1000),
+        &ScriptedAudioProducer::create(&[(48_000, 480)], PipelineStatus::Pending),
+    );
+
+    let mut buffer = vec![-1.0; 480 * FakeDeviceStream::CHANNEL_COUNT + 1];
+    let samples_written = fixture
+        .sink
+        .output_thread_data
+        .fill_output_buffer(&mut buffer, fixture.clock.anchor);
+    assert_eq!(samples_written, 480 * FakeDeviceStream::CHANNEL_COUNT);
+    assert_eq!(first_channel_at(&buffer, 479), 48_479.0);
+}
+
 // The output and the clock run at slightly different rates. A small drift is made up a frame at a time, and a large
 // one at once.
 #[test]

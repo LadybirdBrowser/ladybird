@@ -286,7 +286,7 @@ impl OutputThreadData {
                     data.blocks.advance_front();
                 }
             }
-            buffer.len()
+            frame_count.wrapping_mul(channel_count)
         };
 
         self.signal_while_locked();
