@@ -1835,6 +1835,40 @@ fn block_timestamps_saturate_when_the_timestamp_scale_overflows_them() {
 }
 
 #[test]
+fn cluster_timestamps_saturate_when_the_timestamp_scale_overflows_them() {
+    let mut data = Vec::new();
+    let cluster = begin_ebml_master(&mut data, CLUSTER_ELEMENT_ID);
+    append_ebml_uint(&mut data, TIMESTAMP_ID, 4, 0);
+    finish_ebml_master(&mut data, cluster);
+
+    let cluster = with_streamer_from_bytes(&data, |streamer| {
+        assert_eq!(streamer.read_element_id().unwrap(), CLUSTER_ELEMENT_ID);
+        Reader::parse_cluster_element(streamer, 1u64 << 62)
+    })
+    .unwrap();
+    assert_eq!(cluster.timestamp(), Duration::from_nanoseconds(i64::MAX));
+}
+
+#[test]
+fn cue_point_timestamps_saturate_when_the_timestamp_scale_overflows_them() {
+    let mut data = Vec::new();
+    let cue_point = begin_ebml_master(&mut data, CUE_POINT_ID);
+    append_ebml_uint(&mut data, CUE_TIME_ID, 4, 0);
+    let cue_track_positions = begin_ebml_master(&mut data, CUE_TRACK_POSITIONS_ID);
+    append_ebml_uint(&mut data, CUE_TRACK_ID, 1, 0);
+    append_ebml_uint(&mut data, CUE_CLUSTER_POSITION_ID, 0, 0);
+    finish_ebml_master(&mut data, cue_track_positions);
+    finish_ebml_master(&mut data, cue_point);
+
+    let cue_point = with_streamer_from_bytes(&data, |streamer| {
+        assert_eq!(streamer.read_element_id().unwrap(), CUE_POINT_ID);
+        parse_cue_point(streamer, 1u64 << 62, &InsertionOrderedMap::default())
+    })
+    .unwrap();
+    assert_eq!(cue_point.timestamp(), Duration::from_nanoseconds(i64::MAX));
+}
+
+#[test]
 fn segment_duration_is_truncated_to_nanoseconds_and_ignored_when_nan() {
     let parse_duration = |duration: f64| {
         let data = make_matroska_with_av1_track(WithColorElement::No, None, 1_000_000, Some(duration));
