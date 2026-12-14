@@ -3362,6 +3362,110 @@ fn direct_getters_check_the_receiver_even_when_the_lookup_is_megamorphic() {
 }
 
 #[test]
+fn direct_indexed_getters_check_the_class_bounds_and_cache() {
+    use libjs_abi::direct_getter::{DirectIndexedGetter, FixedUint32, Uint32Cache};
+
+    static GENERATION: u64 = 1 << 32;
+    let first = DirectIndexedGetter {
+        host_class: 0x1234,
+        wrapper_implementation: 80,
+        main_world_wrapper: 0,
+        weak_impl_value: 0,
+        cache: Uint32Cache {
+            generation: 8,
+            current_generation: core::ptr::from_ref(&GENERATION) as u64,
+            extra_state: 16,
+            fixed: Some(FixedUint32 {
+                flags: 17,
+                mask: 8,
+                offset: 24,
+            }),
+        },
+        length: 20,
+        items: 32,
+        fixed_items: 40,
+    };
+    let getters: &'static [DirectIndexedGetter] = Box::leak(Box::new([
+        first,
+        DirectIndexedGetter {
+            host_class: 0x5678,
+            ..first
+        },
+    ]));
+    let program = assemble(|_| {
+        vec![
+            Instruction::Enter,
+            Instruction::GetByValue {
+                keyed_feedback: 0,
+                dst: r(5),
+                base: argument(0),
+                property: argument(1),
+                cache: 0,
+            },
+            Instruction::Return { value: r(5) },
+        ]
+    });
+
+    for fallback in [EXITED, MARKER] {
+        let (snapshot, compiled) = compile_program(&program, |snapshot| {
+            snapshot.runtime.direct_indexed_getters = getters;
+            snapshot.executables[0].feedback.keyed = snapshot.add(&[KeyedFeedbackSnapshot {
+                bits: keyed_feedback_bits::INT32_INDEX | 3 << keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT,
+            }]);
+            if fallback == MARKER {
+                snapshot.executables[0].exit_sites =
+                    snapshot.add(&[(program.offsets[1], crate::code::ExitKind::SlowPath)]);
+            }
+        });
+        let mut object = [0u64; 11];
+        let mut weak = [object.as_ptr() as u64];
+        let result = [0u64; 2];
+        let mut result_weak = [result.as_ptr() as u64];
+        let target = low_cell(&[result_weak.as_ptr() as u64]);
+        let items = [0, compressed(target) as u32];
+        let fixed_items = [target.as_ptr() as u64];
+        let mut implementation = [
+            weak.as_ptr() as u64,
+            GENERATION,
+            2 << 32,
+            1,
+            items.as_ptr() as u64,
+            fixed_items.as_ptr() as u64,
+        ];
+        object[1] = u64::from(FLAG_IS_PLATFORM_OBJECT);
+        object[9] = getters[0].host_class;
+        object[10] = implementation.as_ptr() as u64;
+        let read = |object: &[u64], index| {
+            let arguments = [object_value(object), value::int32(index)];
+            instruction_result(run_compiled_program(&snapshot, &compiled, &arguments, |_| {})).0
+        };
+        assert_eq!(read(&object, 1), object_value(&result));
+        for index in [-1, 0, 2, i32::MAX] {
+            assert_eq!(read(&object, index), fallback);
+        }
+        object[9] = getters[1].host_class;
+        assert_eq!(read(&object, 1), object_value(&result));
+        object[9] += 1;
+        assert_eq!(read(&object, 1), fallback);
+        object[9] -= 1;
+        implementation[2] |= 1;
+        assert_eq!(read(&object, 1), fallback);
+        implementation[2] &= !1;
+        implementation[1] = 0;
+        assert_eq!(read(&object, 1), fallback);
+        implementation[2] |= 8 << 8;
+        assert_eq!(read(&object, 0), object_value(&result));
+        assert_eq!(read(&object, 1), fallback);
+        weak[0] = 0;
+        assert_eq!(read(&object, 0), fallback);
+        weak[0] = object.as_ptr() as u64;
+        result_weak[0] = 0;
+        assert_eq!(read(&object, 0), fallback);
+        std::hint::black_box((&object, &weak, &implementation, &items, &fixed_items, &result_weak));
+    }
+}
+
+#[test]
 fn cached_direct_getters_need_a_current_value_or_a_fixed_field() {
     use crate::snapshot::{DirectGetterFields, DirectGetterValue, PropertyCacheKind};
     use libjs_abi::direct_getter::{FixedUint32, Uint32Cache};

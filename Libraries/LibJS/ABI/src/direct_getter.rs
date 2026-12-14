@@ -68,6 +68,22 @@ pub struct Uint32Cache {
     pub fixed: Option<FixedUint32>,
 }
 
+/// An indexed getter of one exact host class. A current cache holds an optional array of compressed cell
+/// pointers. An implementation with the fixed-length flag instead holds an array of full cell pointers.
+/// A missing index or wrapper must go through the ordinary property lookup.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DirectIndexedGetter {
+    pub host_class: u64,
+    pub wrapper_implementation: u32,
+    pub main_world_wrapper: u32,
+    pub weak_impl_value: u32,
+    pub cache: Uint32Cache,
+    pub length: u32,
+    pub items: u32,
+    /// Only read on implementations selected by `cache.fixed`.
+    pub fixed_items: u32,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DirectGetterValue {
     /// The main world wrapper of a linked cell.

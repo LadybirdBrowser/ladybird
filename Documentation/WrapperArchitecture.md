@@ -151,6 +151,14 @@ different node types to share one fast path while respecting JavaScript
 overrides. For a link, it reuses a live main-world wrapper only when the
 receiver is also its implementation's main-world wrapper.
 
+Indexed getters are independent of named attributes. `NodeList` and
+`HTMLCollection` register the storage for their indexed properties in
+[`install_direct_indexed_getters`](../Libraries/LibWeb/Bindings/Rust/src/bindings/interface.rs).
+The JIT checks the exact host class and the same cache generation as for
+`length` before using a live collection's array. A static list owns a
+fixed vector. Missing indices go through ordinary lookup so inherited
+properties are still visible.
+
 ## Preservation and wrapper state
 
 Any non-default JavaScript state on a platform wrapper preserves that exact

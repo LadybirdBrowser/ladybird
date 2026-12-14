@@ -21,6 +21,7 @@ use crate::ir::ElementsKind;
 use crate::ir::NodeId;
 use crate::ir::Op;
 use crate::ir::TypedArrayElement;
+use crate::snapshot::keyed_feedback_bits::DIRECT_INDEXED_GETTER_SHIFT;
 use crate::snapshot::keyed_feedback_bits::HOLEY;
 use crate::snapshot::keyed_feedback_bits::INT32_INDEX;
 use crate::snapshot::keyed_feedback_bits::KEY_KINDS_MASK;
@@ -30,6 +31,7 @@ use crate::snapshot::keyed_feedback_bits::PACKED;
 use crate::snapshot::keyed_feedback_bits::TYPED_ARRAY_SHIFT;
 
 const PACKED_AND_HOLEY: u32 = PACKED | HOLEY;
+const DIRECT_INDEXED_GETTERS: u32 = u32::MAX << DIRECT_INDEXED_GETTER_SHIFT;
 
 impl GraphBuilder<'_, '_> {
     /// The bits of the keyed feedback of `instruction`, if it has a slot.
@@ -53,7 +55,8 @@ impl GraphBuilder<'_, '_> {
     /// only int32 indices in bounds of one kind.
     fn speculated_elements_kind(&self, instruction: &Instruction) -> Option<ElementsKind> {
         let bits = self.keyed_feedback_bits(instruction)?;
-        if bits & KEY_KINDS_MASK != INT32_INDEX || bits & (OTHER_ELEMENTS | OUT_OF_BOUNDS) != 0 {
+        if bits & KEY_KINDS_MASK != INT32_INDEX || bits & (OTHER_ELEMENTS | OUT_OF_BOUNDS | DIRECT_INDEXED_GETTERS) != 0
+        {
             return None;
         }
         let mut typed_arrays = self.typed_array_elements_seen(bits);
@@ -262,6 +265,28 @@ impl GraphBuilder<'_, '_> {
         base: Operand,
         property: Operand,
     ) -> Result<bool, CompileFailure> {
+        // A host object's indexed getter has no ordinary indexed storage. Try its own bounds and class
+        // checks before falling back to a probe with a slow path at sites that have missed.
+        if let Some(bits) = self.keyed_feedback_bits(instruction)
+            && bits & DIRECT_INDEXED_GETTERS != 0
+            && bits & !DIRECT_INDEXED_GETTERS == INT32_INDEX
+            && self.may_speculate(ExitKind::SlowPath)
+            && self.may_speculate(ExitKind::NotInt32)
+        {
+            let object = self.read(base)?;
+            let index = self.read_value(property)?;
+            let index = self.int32(index);
+            let value = self.emit(
+                Op::ProbeDirectIndexedGetter {
+                    getters: bits >> DIRECT_INDEXED_GETTER_SHIFT,
+                },
+                &[object, index],
+                Some(Repr::Tagged),
+            );
+            let value = self.exit_if_empty(value, ExitKind::SlowPath);
+            self.write(dst, value)?;
+            return Ok(true);
+        }
         let Some(kind) = self.speculated_elements_kind(instruction) else {
             return Ok(false);
         };

@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    function listItem(list, index) {
+        return list[index];
+    }
+
+    function collectionItem(collection, index) {
+        return collection[index];
+    }
+
+    function mixedItem(object) {
+        return object[0];
+    }
+
+    function readAll(list) {
+        let names = "";
+        for (let i = 0; i < list.length; ++i)
+            names += list[i].nodeName;
+        return names;
+    }
+
+    function readElements(collection) {
+        let names = "";
+        for (let i = 0; i < collection.length; ++i)
+            names += collection[i].nodeName;
+        return names;
+    }
+
+    test(() => {
+        const parent = document.createElement("div");
+        parent.innerHTML = 'a<i></i><!--b--><b></b>c<u></u><s></s>d<q></q><a></a>';
+        const live = parent.childNodes;
+        const fixed = parent.querySelectorAll("*");
+        const children = parent.children;
+        const byClass = parent.getElementsByClassName("match");
+        for (const element of fixed)
+            element.className = "match";
+        const first = fixed[0];
+        const third = fixed[2];
+        for (let i = 0; i < 1000; ++i) {
+            readAll(live);
+            readAll(fixed);
+            readElements(children);
+            listItem(fixed, i % fixed.length);
+            collectionItem(byClass, (i * 5 + 2) % byClass.length);
+            mixedItem(fixed);
+            mixedItem(children);
+            mixedItem("string");
+            mixedItem([first]);
+        }
+
+        println(readAll(live));
+        println(readAll(fixed));
+        println(readElements(children));
+        println(collectionItem(byClass, 2) === third);
+        println(listItem(live, 5) === third);
+        third.className = "";
+        println(collectionItem(byClass, 2).nodeName);
+        parent.prepend(document.createElement("p"));
+        first.remove();
+        internals.gc();
+        println(readAll(live));
+        println(readElements(children));
+        println(listItem(fixed, 0) === first);
+        println(listItem(live, 1).nodeName);
+        println(collectionItem(children, 1).nodeName);
+        println(mixedItem(fixed).nodeName + mixedItem(children).nodeName + mixedItem("xyz") + mixedItem(["!"]));
+
+        const select = document.createElement("select");
+        select.multiple = true;
+        select.innerHTML = '<option selected>A</option><option>B</option>';
+        const selected = select.selectedOptions;
+        println(collectionItem(selected, 0).text);
+        select.options[0].selected = false;
+        select.options[1].selected = true;
+        println(collectionItem(selected, 0).text);
+        println(collectionItem(select.options, 0).text);
+
+        Object.defineProperty(NodeList.prototype, "6", {
+            configurable: true,
+            get() { return this === fixed ? "inherited" : "wrong receiver"; },
+        });
+        println(listItem(fixed, 6));
+        println(listItem(live, 6).nodeName);
+        delete NodeList.prototype[6];
+        println(listItem(fixed, 6));
+        println(listItem(fixed, -1));
+        println(listItem(fixed, "0") === first);
+        println(listItem(fixed, 2 ** 32));
+        println(listItem(new Proxy(fixed, { get() { return "proxy"; } }), 0));
+        println(listItem(Object.create(NodeList.prototype), 0));
+        const other = new Event("test");
+        Object.setPrototypeOf(other, NodeList.prototype);
+        println(listItem(other, 0));
+        println(listItem(["array"], 0));
+        parent.replaceChildren();
+        internals.gc();
+        println(listItem(live, 0));
+        println(collectionItem(children, 0));
+        println(readAll(fixed));
+    });
+</script>
