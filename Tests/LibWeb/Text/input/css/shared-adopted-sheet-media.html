@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<body>
+<script>
+test(() => {
+    const sheet = new CSSStyleSheet({ media: "print" });
+    sheet.replaceSync(":host { --state: active } @media print { :host { --state: print } }");
+
+    function addHost() {
+        const host = document.body.appendChild(document.createElement("div"));
+        host.attachShadow({ mode: "open" }).adoptedStyleSheets = [sheet];
+        return host;
+    }
+
+    function state(host) {
+        return getComputedStyle(host).getPropertyValue("--state").trim() || "inactive";
+    }
+
+    const first = addHost();
+    println(state(first));
+    sheet.media.mediaText = "screen";
+    const second = addHost();
+    println([state(first), state(second)].join(" "));
+    sheet.media.mediaText = "print";
+    const third = addHost();
+    println([state(first), state(second), state(third)].join(" "));
+});
+</script>
