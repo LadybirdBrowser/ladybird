@@ -1,0 +1,36 @@
+<!DOCTYPE quirks>
+<script src="../../include.js"></script>
+<style>
+    .row span { padding-left: 1px; }
+</style>
+<main>
+    <div id="One" class="row FIRST"><span></span></div>
+    <div id="Two" class="row SECOND"><span></span></div>
+</main>
+<script>
+    test(() => {
+        const rows = document.querySelectorAll("main div");
+        function checkLabels() {
+            for (const row of rows) {
+                const style = getComputedStyle(row.firstElementChild);
+                println(`${row.id}: ${style.paddingLeft} ${style.paddingRight}`);
+            }
+        }
+
+        checkLabels();
+        const sheet = document.createElement("style");
+        sheet.textContent = ".First span { padding-left: 2px; }";
+        document.head.append(sheet);
+        checkLabels();
+
+        // Both rows now have the same last tested class, but different prefixes.
+        rows[0].className = "FIRST row unused";
+        rows[1].className = "SECOND row other";
+        checkLabels();
+
+        sheet.textContent = ".Second span { padding-left: 3px; } #oNe span { padding-right: 4px; }";
+        checkLabels();
+        sheet.remove();
+        checkLabels();
+    });
+</script>

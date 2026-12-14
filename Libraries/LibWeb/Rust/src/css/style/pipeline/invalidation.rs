@@ -1448,7 +1448,7 @@ fn rebased(dependency: &Dependency, part: usize, first_entry: u32) -> Dependency
 }
 
 /// The dispatch key the bucket of the name `trigger` is of has, where it is an id's or a class's.
-fn name_key_of(trigger: Trigger) -> Option<DispatchKey> {
+pub(super) fn name_key_of(trigger: Trigger) -> Option<DispatchKey> {
     match trigger {
         Trigger::Class(class) => Some(DispatchKey::Class(class)),
         Trigger::Id(id) => Some(DispatchKey::Id(id)),

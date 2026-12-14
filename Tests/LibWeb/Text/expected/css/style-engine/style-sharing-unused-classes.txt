@@ -1,0 +1,13 @@
+Second row shared: true
+first: rgb(0, 0, 0) 1px 0px
+second: rgb(0, 0, 0) 1px 0px
+highlight: rgb(0, 128, 0) 1px 0px
+enabled: rgb(0, 0, 0) 0px 0px
+nested: rgb(0, 0, 0) 1px 2px
+special: rgb(0, 0, 255) 1px 0px
+first selected: rgb(0, 128, 0) 1px 0px
+second: rgb(0, 0, 0) 1px 0px
+highlight: rgb(0, 128, 0) 1px 0px
+enabled: rgb(0, 0, 0) 0px 0px
+nested: rgb(0, 0, 0) 1px 2px
+plain: rgb(0, 0, 0) 1px 0px

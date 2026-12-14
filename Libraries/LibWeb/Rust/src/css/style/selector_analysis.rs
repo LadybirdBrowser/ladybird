@@ -5,12 +5,12 @@
  */
 
 //! What the rule index reads of an entry's selector, from its components: which families of
-//! buckets it is in, whether it revalidates, the ids it tests for, and the key a compound reached
+//! buckets it is in, whether it revalidates, the ids and classes it tests for, and the key a compound reached
 //! by no name is bucketed by.
 
-use super::StyleAtomID;
 use super::component_matching::{CompoundTarget, EntrySelector, compound_target, mentions};
 use super::index::DispatchKey;
+use super::{HashSet, StyleAtomID};
 use crate::css::selector::{
     Combinator, CompoundRef, PseudoClassType, PseudoElementType, PseudoElementValue, Selector, SelectorListView,
     SimpleSelector,
@@ -149,19 +149,15 @@ fn simple_revalidates(simple: &SimpleSelector<'_>) -> bool {
     }
 }
 
-/// Collect the ids `selector`, which does not revalidate, tests for, in each form an element
-/// carries them.
-pub(super) fn collect_tested_ids(selector: Selector<'_>, ids: &mut Vec<StyleAtomID>) {
-    let atoms = super::process_atoms();
+/// Collect the ids and classes tested by a selector that does not revalidate, including the
+/// lowercase forms elements carry in quirks mode.
+pub(super) fn collect_tested_names(selector: Selector<'_>, names: &mut HashSet<DispatchKey>) {
     for current in subject_compound(selector).compounds() {
         for simple in current.simple_selectors.iter() {
             let simple = &simple;
             match simple {
-                SimpleSelector::Id(name) => {
-                    ids.push(name.name);
-                    if !name.is_ascii_lowercase {
-                        ids.push(atoms.ascii_lowercase(name.name));
-                    }
+                SimpleSelector::Id(_) | SimpleSelector::Class(_) => {
+                    names.extend(simple_dispatch_keys(simple).expect("ids and classes have dispatch keys"));
                 }
                 SimpleSelector::PseudoClass(pseudo_class)
                     if matches!(
@@ -170,12 +166,12 @@ pub(super) fn collect_tested_ids(selector: Selector<'_>, ids: &mut Vec<StyleAtom
                     ) =>
                 {
                     for selector in pseudo_class.argument_selector_list {
-                        collect_tested_ids(selector, ids);
+                        collect_tested_names(selector, names);
                     }
                 }
                 SimpleSelector::Nesting(Nesting::Rule(parent)) => {
                     for selector in *parent {
-                        collect_tested_ids(selector, ids);
+                        collect_tested_names(selector, names);
                     }
                 }
                 _ => {}
