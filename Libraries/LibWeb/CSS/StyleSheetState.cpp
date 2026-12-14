@@ -340,61 +340,6 @@ void StyleSheetState::for_each_effective_rule_data(TraversalOrder order, Functio
         });
 }
 
-void StyleSheetState::add_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)
-{
-    VERIFY(document_or_shadow_root.is_document() || document_or_shadow_root.is_shadow_root());
-    // NB: Only a document that becomes an owner asks whether one was, so a sheet's thousandth shadow root does not
-    //     walk the owners before it.
-    auto had_document_owner = document_or_shadow_root.is_document() && has_document_owner();
-    StyleEngineFFI::rust_style_sheet_add_owner(m_native_sheet.handle(), &document_or_shadow_root);
-    document_or_shadow_root.document().note_style_sheet_set_change();
-
-    // CSSOM's "add a CSS style sheet" steps bail out once the disabled flag is set, so ownership alone should not
-    // make a disabled sheet observable in the destination document. Delay its media-query evaluation and
-    // CSS-connected font activation until the sheet actually becomes enabled.
-    if (!disabled() && this->owning_documents_or_shadow_roots().size() == 1)
-        evaluate_media_queries(document_or_shadow_root.document());
-
-    if (!disabled() && document_or_shadow_root.is_document() && !had_document_owner)
-        document_or_shadow_root.document().font_computer().load_fonts_from_sheet(*this);
-    if (!disabled())
-        forget_font_feature_values();
-
-    for (auto const& import_rule : m_import_rules) {
-        if (import_rule->loaded_style_sheet())
-            import_rule->loaded_style_sheet()->add_owning_document_or_shadow_root(document_or_shadow_root);
-    }
-}
-
-void StyleSheetState::remove_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root)
-{
-    bool is_removing_last_document_owner = false;
-    if (document_or_shadow_root.is_document() && StyleEngineFFI::rust_style_sheet_has_owner(m_native_sheet.handle(), &document_or_shadow_root)) {
-        is_removing_last_document_owner = true;
-        for (auto& owner : owning_documents_or_shadow_roots()) {
-            if (owner.ptr() != &document_or_shadow_root && owner->is_document()) {
-                is_removing_last_document_owner = false;
-                break;
-            }
-        }
-    }
-
-    // CSS @font-face rules contribute to the document font source. Shadow-root-only sheets remain CSSOM-visible and
-    // still style their tree, but match other browsers by not contributing shadow-scoped @font-face rules there.
-    if (!disabled() && is_removing_last_document_owner)
-        document_or_shadow_root.document().font_computer().unload_fonts_from_sheet(*this);
-    if (!disabled())
-        forget_font_feature_values();
-
-    StyleEngineFFI::rust_style_sheet_remove_owner(m_native_sheet.handle(), &document_or_shadow_root);
-    document_or_shadow_root.document().note_style_sheet_set_change();
-
-    for (auto const& import_rule : m_import_rules) {
-        if (import_rule->loaded_style_sheet())
-            import_rule->loaded_style_sheet()->remove_owning_document_or_shadow_root(document_or_shadow_root);
-    }
-}
-
 void StyleSheetState::set_disabled(bool disabled)
 {
     StyleEngineFFI::rust_sheet_set_disabled(m_native_sheet.handle(), disabled);

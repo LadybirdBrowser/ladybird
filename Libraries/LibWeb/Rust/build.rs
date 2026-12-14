@@ -3199,6 +3199,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         ("DeclarationBlock", "Web::CSS::Parser::ValueParserFFI::DeclarationBlock"),
         // NB: What a sheet's rules define, which its engine state keeps, as the style engine header declares it.
         ("StyleRuleCache", "Web::CSS::StyleEngineFFI::StyleRuleCache"),
+        // NB: The style sheets of a document or shadow root, which only Rust reads.
+        ("StyleScopeField", "void*"),
     ] {
         dom_config.export.exclude.push(rust_name.to_string());
         dom_config
@@ -3739,6 +3741,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style/rule_cache.rs"),
             manifest_dir.join("src/css/style/rule_writes.rs"),
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
+            manifest_dir.join("src/css/style/scope_sheets.rs"),
             manifest_dir.join("src/css/style/sheet_input.rs"),
             manifest_dir.join("src/css/style/style_job.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),

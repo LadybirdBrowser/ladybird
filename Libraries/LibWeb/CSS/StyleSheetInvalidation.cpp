@@ -7,21 +7,8 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetInvalidation.h>
 #include <LibWeb/CSS/StyleSheetState.h>
-#include <LibWeb/DOM/Document.h>
-#include <LibWeb/DOM/ShadowRoot.h>
 
 namespace Web::CSS {
-
-void invalidate_rule_cache_after_style_sheet_change(DOM::Node& document_or_shadow_root, StyleSheetState const& sheet)
-{
-    if (sheet.native_rules().size() == 0)
-        return;
-
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(document_or_shadow_root))
-        invalidate_rule_cache_after_style_sheet_change(shadow_root->style_scope(), sheet);
-    else
-        invalidate_rule_cache_after_style_sheet_change(document_or_shadow_root.document().style_scope(), sheet);
-}
 
 void invalidate_rule_cache_after_style_sheet_change(StyleScope& style_scope, StyleSheetState const& sheet)
 {

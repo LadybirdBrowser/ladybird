@@ -33,200 +33,47 @@
 #include <LibWeb/Namespace.h>
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/EventLoopPlugin.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWeb/ValueParserRustFFI.h>
 
 namespace Web::CSS {
 
-// https://www.w3.org/TR/cssom/#remove-a-css-style-sheet
-void StyleScope::remove_a_css_style_sheet(CSS::StyleSheetState& sheet, StyleEngineUpdate style_engine_update)
+static void call_with_sheet_state(void* context, void const* companion)
 {
-    NonnullRefPtr keep_alive { sheet };
-    // 1. Remove the CSS style sheet from the list of document or shadow root CSS style sheets.
-    remove_sheet(sheet, style_engine_update);
-
-    // 2. Set the CSS style sheet’s parent CSS style sheet, owner node and owner CSS rule to null.
-    sheet.set_parent_css_style_sheet(nullptr);
-    sheet.set_owner_node(nullptr);
-    sheet.set_owner_import(nullptr);
+    (*static_cast<Function<void(StyleSheetState&)> const*>(context))(*static_cast<StyleSheetState*>(const_cast<void*>(companion)));
 }
 
-// https://www.w3.org/TR/cssom/#add-a-css-style-sheet
-void StyleScope::add_a_css_style_sheet(CSS::StyleSheetState& sheet, StyleEngineUpdate style_engine_update)
+static void for_each_sheet(DOM::Node const& scope, StyleEngineFFI::FfiScopeSheets which, Function<void(StyleSheetState&)> const& callback)
 {
-    // 1. Add the CSS style sheet to the list of document or shadow root CSS style sheets at the appropriate location. The remainder of these steps deal with the disabled flag.
-    add_sheet(sheet, style_engine_update);
-
-    // 2. If the disabled flag is set, then return.
-    if (sheet.disabled())
-        return;
-
-    // 3. If the title is not the empty string, the alternate flag is unset, and preferred CSS style sheet set name is the empty string change the preferred CSS style sheet set name to the title.
-    if (!sheet.title().is_empty() && !sheet.is_alternate() && m_preferred_css_style_sheet_set_name.is_empty()) {
-        m_preferred_css_style_sheet_set_name = sheet.title();
-    }
-
-    // 4. If any of the following is true, then unset the disabled flag and return:
-    //    - The title is the empty string.
-    //    - The last CSS style sheet set name is null and the title is a case-sensitive match for the preferred CSS style sheet set name.
-    //    - The title is a case-sensitive match for the last CSS style sheet set name.
-    // NOTE: We don't enable alternate sheets with an empty title.  This isn't directly mentioned in the algorithm steps, but the
-    // HTML specification says that the title element must be specified with a non-empty value for alternative style sheets.
-    // See: https://html.spec.whatwg.org/multipage/links.html#the-link-is-an-alternative-stylesheet
-    if ((sheet.title().is_empty() && !sheet.is_alternate())
-        || (!sheet.title().is_empty()
-            && ((!m_last_css_style_sheet_set_name.has_value() && sheet.title().equals_ignoring_ascii_case(m_preferred_css_style_sheet_set_name))
-                || (m_last_css_style_sheet_set_name.has_value() && sheet.title().equals_ignoring_ascii_case(m_last_css_style_sheet_set_name.value()))))) {
-        sheet.set_disabled(false);
-        return;
-    }
-
-    // 5. Set the disabled flag.
-    sheet.set_disabled(true);
+    StyleEngineFFI::rust_style_scope_for_each_sheet(&scope, which, const_cast<Function<void(StyleSheetState&)>*>(&callback), call_with_sheet_state);
 }
 
-// https://www.w3.org/TR/cssom/#create-a-css-style-sheet
-NonnullRefPtr<StyleSheetState> StyleScope::create_a_css_style_sheet(Utf16View css_text, DOM::Element* owner_node, Utf16View media, Utf16String title, Alternate alternate, OriginClean origin_clean, Optional<::URL::URL> location, StyleSheetState* parent_style_sheet, StyleSheetImport* owner_import, StyleEngineUpdate style_engine_update)
+void StyleScope::for_each_css_style_sheet(Function<void(StyleSheetState&)> const& callback) const
 {
-    // 1. Create a new CSS style sheet object and set its properties as specified.
-    // AD-HOC: The spec never tells us when to parse this style sheet, but the most logical place is here.
-    auto sheet = parse_css_stylesheet(Parser::ParsingParams { document() }, css_text, location);
-    initialize_a_css_style_sheet(*sheet, owner_node, media, move(title), alternate, origin_clean, parent_style_sheet, owner_import, style_engine_update);
-    return sheet;
+    for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::List, callback);
 }
 
-void StyleScope::initialize_a_css_style_sheet(StyleSheetState& sheet, DOM::Element* owner_node, Utf16View media, Utf16String title, Alternate alternate, OriginClean origin_clean, StyleSheetState* parent_style_sheet, StyleSheetImport* owner_import, StyleEngineUpdate style_engine_update)
+void StyleScope::for_each_css_and_adopted_style_sheet(Function<void(StyleSheetState&)> const& callback) const
 {
-    sheet.set_parent_css_style_sheet(parent_style_sheet);
-    sheet.set_owner_import(owner_import);
-    sheet.set_owner_node(owner_node);
-    sheet.set_media(move(media));
+    for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::ListAndAdopted, callback);
+}
+
+void StyleScope::initialize_a_css_style_sheet(StyleSheetState& sheet, DOM::Element& owner_node, Utf16View media, Utf16String title, Alternate alternate, OriginClean origin_clean, StyleEngineFFI::RecordInEngine record)
+{
+    sheet.set_owner_node(&owner_node);
+    sheet.set_media(media);
     sheet.set_title(move(title));
     sheet.set_alternate(alternate == Alternate::Yes);
     sheet.set_origin_clean(origin_clean == OriginClean::Yes);
 
     // 2. Then run the add a CSS style sheet steps for the newly created CSS style sheet.
-    add_a_css_style_sheet(sheet, style_engine_update);
-}
-
-void StyleScope::add_sheet(StyleSheetState& sheet, StyleEngineUpdate style_engine_update)
-{
-    sheet.add_owning_document_or_shadow_root(node());
-
-    insert_sheet_in_tree_order(sheet);
-    if (m_node->is_document())
-        document().fonts()->synchronize_css_connected_font_order();
-
-    if (style_engine_update == StyleEngineUpdate::Record)
-        record_stylesheet_attached(sheet, node(), following_sheet(sheet));
-
-    // NOTE: We evaluate media queries immediately when adding a new sheet.
-    //       This coalesces the full document style invalidations.
-    //       If we don't do this, we invalidate now, and then again when Document updates media rules.
-    sheet.evaluate_media_queries(document());
-    // A sheet whose media does not match contributes nothing, so its rules can reach no element.
-    if (style_engine_update == StyleEngineUpdate::Record)
-        record_stylesheet_conditions(sheet, node(), !sheet.disabled() && sheet.native_media_list().matches());
-
-    invalidate_rule_cache_after_style_sheet_change(node(), sheet);
-}
-
-void StyleScope::insert_sheet_in_tree_order(StyleSheetState& sheet)
-{
-    if (m_style_sheets.is_empty()) {
-        // This is the first sheet, append it to the list.
-        m_style_sheets.append(sheet);
-    } else {
-        // We have sheets from before. Insert the new sheet in the correct position (DOM tree order).
-        bool did_insert = false;
-        for (ssize_t i = m_style_sheets.size() - 1; i >= 0; --i) {
-            auto& existing_sheet = *m_style_sheets[i];
-            auto position = existing_sheet.owner_node()->compare_document_position(sheet.owner_node());
-            if (position & DOM::Node::DocumentPosition::DOCUMENT_POSITION_FOLLOWING) {
-                m_style_sheets.insert(i + 1, sheet);
-                did_insert = true;
-                break;
-            }
-        }
-        if (!did_insert)
-            m_style_sheets.prepend(sheet);
-    }
-}
-
-StyleSheetState* StyleScope::following_sheet(StyleSheetState& sheet)
-{
-    // The list is kept in DOM tree order, so the sheet that now follows this one is its successor
-    // in cascade order too.
-    auto position = m_style_sheets.find_first_index(sheet);
-    StyleSheetState* following = nullptr;
-    if (position.has_value() && *position + 1 < m_style_sheets.size())
-        following = m_style_sheets[*position + 1].ptr();
-
-    // https://drafts.csswg.org/cssom/#documentorshadowroot-final-css-style-sheets
-    // Adopted sheets cascade after every sheet in the list, whenever either arrived, so the last
-    // sheet of the list is followed by the first adopted one rather than by nothing.
-    if (!following) {
-        auto& scope = node();
-        auto adopted = is<DOM::Document>(scope)
-            ? DOM::AdoptedStyleSheetsAccess::adopted_style_sheets(static_cast<DOM::Document&>(scope))
-            : DOM::AdoptedStyleSheetsAccess::adopted_style_sheets(static_cast<DOM::ShadowRoot&>(scope));
-        DOM::for_each_adopted_style_sheet(adopted, [&](StyleSheetState& adopted_sheet) {
-            if (!following)
-                following = &adopted_sheet;
-        });
-    }
-
-    // Injected author sheets cascade after every sheet of the document, adopted or not.
-    if (!following)
-        following = first_injected_author_style_sheet();
-    return following;
-}
-
-void StyleScope::remove_sheet(StyleSheetState& sheet, StyleEngineUpdate style_engine_update)
-{
-    NonnullRefPtr keep_alive { sheet };
-    sheet.remove_owning_document_or_shadow_root(node());
-    bool did_remove = m_style_sheets.remove_first_matching([&](auto& entry) { return entry.ptr() == &sheet; });
-    VERIFY(did_remove);
-    if (m_node->is_document())
-        document().fonts()->synchronize_css_connected_font_order();
-    if (style_engine_update == StyleEngineUpdate::Record)
-        record_stylesheet_detached(sheet, node());
-
-    invalidate_rule_cache_after_style_sheet_change(node(), sheet);
-}
-
-void StyleScope::move_sheet(StyleSheetState& sheet, StyleScope& destination)
-{
-    NonnullRefPtr keep_alive { sheet };
-    if (this != &destination) {
-        remove_sheet(sheet, StyleEngineUpdate::Record);
-        destination.add_sheet(sheet, StyleEngineUpdate::Record);
-        return;
-    }
-
-    auto position = m_style_sheets.find_first_index(sheet);
-    VERIFY(position.has_value());
-    m_style_sheets.remove(*position);
-    insert_sheet_in_tree_order(sheet);
-    if (m_node->is_document())
-        document().fonts()->synchronize_css_connected_font_order();
-    record_stylesheet_attached(sheet, node(), following_sheet(sheet));
-    invalidate_rule_cache_after_style_sheet_change(node(), sheet);
-}
-
-void StyleScope::attach_sheet_to_style_engine(StyleSheetState& sheet)
-{
-    record_stylesheet_attached(sheet, node(), following_sheet(sheet));
-    record_stylesheet_conditions(sheet, node(), !sheet.disabled() && sheet.native_media_list().matches());
+    StyleEngineFFI::rust_style_scope_add_a_css_style_sheet(m_node.ptr(), sheet.native_sheet().handle(), record);
 }
 
 void StyleScope::visit_edges(GC::Cell::Visitor& visitor)
 {
     visitor.visit(m_node);
     visitor.visit(m_user_style_sheet);
-    visitor.visit(m_style_sheets);
-    for (auto& injected_sheet : m_injected_style_sheets)
-        visitor.visit(injected_sheet.sheet);
 }
 
 StyleScope::StyleScope(GC::Ref<DOM::Node> node)
@@ -260,7 +107,7 @@ void StyleScope::build_rule_cache()
     //               has nothing to publish where it never published anything. That spares a rule cache for every shadow
     //               root without sheets, such as the user-agent shadow tree of each form control. rule_cache() answers
     //               with an empty one, shared by all of them, until a sheet change invalidates this scope's.
-    if (!m_rule_cache.has_value() && !m_node->is_document() && !m_has_published_named_layer_order && !m_has_published_animation_keyframes
+    if (!m_rule_cache.has_value() && !m_node->is_document() && !StyleEngineFFI::rust_style_scope_has_published_named_layer_order(m_node.ptr()) && !m_has_published_animation_keyframes
         && !m_published_position_try_rules && !has_active_author_sheets()) {
         m_has_published_rule_cache = true;
         return;
@@ -324,53 +171,32 @@ u64 StyleScope::add_injected_style_sheet(Utf16String text, CascadeOrigin origin)
     static u64 s_next_handle = 1;
 
     auto sheet = parse_css_stylesheet(Parser::ParsingParams { document() }, text.utf16_view());
-    sheet->set_injected();
     auto handle = s_next_handle++;
-    m_injected_style_sheets.append({ .handle = handle, .origin = origin, .text = move(text), .sheet = sheet });
-
-    if (origin == CascadeOrigin::User) {
+    StyleEngineFFI::rust_style_scope_add_injected_sheet(m_node.ptr(), sheet->native_sheet().handle(), handle,
+        origin == CascadeOrigin::User ? StyleEngineFFI::FfiInjectedOrigin::User : StyleEngineFFI::FfiInjectedOrigin::Author, move(text).into_raw());
+    if (origin == CascadeOrigin::User)
         injected_user_style_sheets_did_change();
-        return handle;
-    }
-
-    // NB: These are the steps of adding a sheet to the list of document CSS style sheets, without the list. As the last
-    //     injected author sheet, the sheet follows every other author sheet of the document.
-    sheet->add_owning_document_or_shadow_root(node());
-    document().fonts()->synchronize_css_connected_font_order();
-    record_stylesheet_attached(*sheet, node(), nullptr);
-    sheet->evaluate_media_queries(document());
-    record_stylesheet_conditions(*sheet, node(), !sheet->disabled() && sheet->native_media_list().matches());
-    invalidate_rule_cache_after_style_sheet_change(node(), *sheet);
     return handle;
 }
 
 bool StyleScope::remove_injected_style_sheet(u64 handle)
 {
-    auto index = m_injected_style_sheets.find_first_index_if([&](auto const& injected_sheet) { return injected_sheet.handle == handle; });
-    if (!index.has_value())
+    auto origin = StyleEngineFFI::FfiInjectedOrigin::None;
+    auto const* sheet = StyleEngineFFI::rust_style_scope_take_injected_sheet(m_node.ptr(), handle, &origin);
+    if (!sheet)
         return false;
-
-    auto injected_sheet = m_injected_style_sheets.take(*index);
-    if (injected_sheet.origin == CascadeOrigin::User) {
+    if (origin == StyleEngineFFI::FfiInjectedOrigin::User)
         injected_user_style_sheets_did_change();
-        return true;
-    }
-
-    auto& sheet = *injected_sheet.sheet;
-    sheet.remove_owning_document_or_shadow_root(node());
-    document().fonts()->synchronize_css_connected_font_order();
-    record_stylesheet_detached(sheet, node());
-    invalidate_rule_cache_after_style_sheet_change(node(), sheet);
+    static_cast<StyleSheetState*>(const_cast<void*>(sheet))->unref();
     return true;
 }
 
 bool StyleScope::remove_injected_style_sheets(Utf16View text, CascadeOrigin origin)
 {
     Vector<u64> handles;
-    for (auto const& injected_sheet : m_injected_style_sheets) {
-        if (injected_sheet.origin == origin && injected_sheet.text == text)
-            handles.append(injected_sheet.handle);
-    }
+    StyleEngineFFI::rust_style_scope_for_each_injected_sheet_handle(m_node.ptr(), Utf16String::from_utf16(text).into_raw(),
+        origin == CascadeOrigin::User ? StyleEngineFFI::FfiInjectedOrigin::User : StyleEngineFFI::FfiInjectedOrigin::Author,
+        &handles, [](void* handles, u64 handle) { static_cast<Vector<u64>*>(handles)->append(handle); });
     for (auto handle : handles)
         remove_injected_style_sheet(handle);
     return !handles.is_empty();
@@ -385,23 +211,6 @@ void StyleScope::injected_user_style_sheets_did_change()
     invalidate_counter_style_cache();
     if (document().style_computer_if_created())
         record_non_author_stylesheets(document());
-}
-
-void StyleScope::for_each_injected_style_sheet(CascadeOrigin origin, Function<void(StyleSheetState&)> const& callback) const
-{
-    for (auto const& injected_sheet : m_injected_style_sheets) {
-        if (injected_sheet.origin == origin)
-            callback(*injected_sheet.sheet);
-    }
-}
-
-StyleSheetState* StyleScope::first_injected_author_style_sheet() const
-{
-    for (auto const& injected_sheet : m_injected_style_sheets) {
-        if (injected_sheet.origin == CascadeOrigin::Author)
-            return injected_sheet.sheet.ptr();
-    }
-    return nullptr;
 }
 
 void StyleScope::build_user_style_sheet_if_needed()
@@ -560,7 +369,7 @@ void StyleScope::for_each_stylesheet(CascadeOrigin cascade_origin, Function<void
         style_scope.build_user_style_sheet_if_needed();
         if (style_scope.m_user_style_sheet)
             callback(*style_scope.m_user_style_sheet);
-        for_each_injected_style_sheet(CascadeOrigin::User, callback);
+        for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::InjectedUser, callback);
     }
     if (cascade_origin == CascadeOrigin::Author) {
         for_each_active_css_style_sheet(move(callback));
@@ -616,25 +425,9 @@ bool StyleRuleCache::has_starting_style_rules() const
     return StyleEngineFFI::style_engine_rule_cache_has_starting_style_rules(m_cache);
 }
 
-void StyleScope::publish_cascade_layer_order(StyleSheetState* pending_attachment)
+void StyleScope::publish_cascade_layer_order()
 {
-    Vector<Parser::ValueParserFFI::NativeStyleSheet const*> sheets;
-    // An adopted sheet is announced before ObservableArray stores it. Include that pending
-    // attachment so its layer order crosses the same transaction boundary as its rules.
-    for_each_stylesheet(CascadeOrigin::Author, [&](auto& sheet) {
-        if (&sheet == pending_attachment)
-            pending_attachment = nullptr;
-        if (!sheet.native_media_list().matches())
-            return;
-        sheets.append(sheet.native_sheet().handle());
-    });
-    if (pending_attachment && !pending_attachment->disabled() && pending_attachment->native_media_list().matches())
-        sheets.append(pending_attachment->native_sheet().handle());
-
-    m_has_published_named_layer_order = Parser::ValueParserFFI::rust_style_sheet_publish_layer_order(
-        sheets.data(), sheets.size(), document().style_computer().style_engine().host(),
-        style_engine_tree_scope().value(), m_has_published_named_layer_order, &document(),
-        [](void* document) { static_cast<DOM::Document*>(document)->flush_deferred_style_change_event(); });
+    StyleEngineFFI::rust_style_scope_publish_cascade_layer_order(m_node.ptr());
 }
 
 void StyleScope::publish_animation_keyframes()
@@ -870,11 +663,7 @@ DOM::Document& StyleScope::document() const
 
 void StyleScope::for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const
 {
-    if (auto* shadow_root = as_if<DOM::ShadowRoot>(*m_node)) {
-        shadow_root->for_each_active_css_style_sheet(callback);
-    } else {
-        m_node->document().for_each_active_css_style_sheet(callback);
-    }
+    for_each_sheet(m_node, StyleEngineFFI::FfiScopeSheets::Active, callback);
 }
 
 }

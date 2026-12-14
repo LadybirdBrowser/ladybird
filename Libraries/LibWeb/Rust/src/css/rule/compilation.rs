@@ -1271,19 +1271,13 @@ mod tests {
         }
         assert_eq!(compiled.get(), 9);
         crate::css::style_sheet::publish_conditions(&source, host.host(), environment, false);
-        unsafe extern "C" fn prepare(_: *mut c_void) {}
-        let sheets = [Rc::as_ptr(&source)];
-        assert!(unsafe {
-            crate::css::style_sheet::rust_style_sheet_publish_layer_order(
-                sheets.as_ptr(),
-                sheets.len(),
-                host.host(),
-                0,
-                false,
-                std::ptr::null_mut(),
-                prepare,
-            )
-        });
+        assert!(crate::css::style_sheet::publish_layer_order(
+            std::slice::from_ref(&source),
+            host.host(),
+            0,
+            false,
+            || {}
+        ));
         let next = host
             .host()
             .published_rules()

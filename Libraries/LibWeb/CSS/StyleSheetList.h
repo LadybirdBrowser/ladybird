@@ -20,7 +20,7 @@ class WEB_API StyleSheetList final : public Bindings::RustInterfaceCell {
     WEB_RUST_INTERFACE(StyleSheetList, style_sheet_list)
 
 public:
-    [[nodiscard]] static GC::Ref<StyleSheetList> create(StyleScope&);
+    [[nodiscard]] static GC::Ref<StyleSheetList> create(DOM::Node& document_or_shadow_root);
 };
 
 }

@@ -508,20 +508,12 @@ pub extern "C" fn web_css_style_sheet_state(sheet: &InterfaceCell) -> *mut c_voi
     sheet.state_cell().as_ptr()
 }
 
-/// A new StyleSheetList of the sheets of `scope`, which belongs to `node`.
-///
-/// # Safety
-///
-/// `scope` must be the live StyleScope owned by the Document or ShadowRoot `node`, which keeps it alive for as long
-/// as the StyleSheetList holds `node`.
+/// A new StyleSheetList of the sheets of `node`, a Document or ShadowRoot.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn web_css_style_sheet_list_create(
-    scope: *mut c_void,
-    node: &LentCppCell<cpp_class::Node>,
-) -> *mut c_void {
+pub extern "C" fn web_css_style_sheet_list_create(node: &LentCppCell<cpp_class::Node>) -> *mut c_void {
     let vm = node.vm();
     let node = CppCell::from_lent(node);
-    cell_into_abi(allocate(vm, |_| StyleSheetList::new(scope, node)))
+    cell_into_abi(allocate(vm, |_| StyleSheetList::new(node)))
 }
 
 /// A new VisualViewport of the document.

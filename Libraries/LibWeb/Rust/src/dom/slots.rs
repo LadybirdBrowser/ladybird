@@ -27,6 +27,7 @@
 //! signal slots of the similar-origin window agent, is done through SlotHooks, whose callbacks fire only where an
 //! assignment changes.
 
+use crate::css::style::scope_sheets::StyleScopeField;
 use core::cell::Cell;
 
 use ak::Utf16StringUnits;
@@ -319,6 +320,8 @@ pub struct ShadowRootCore {
     /// The elements of the shadow tree by their IDs, while it is connected, see id_map.rs.
     #[gc(untraced = "the map holds its elements weakly")]
     ids: IdMapField,
+    /// The style sheets of the shadow root, see css/style/scope_sheets.rs.
+    style_scope: StyleScopeField,
 }
 
 impl ShadowRootCore {
@@ -333,6 +336,7 @@ impl ShadowRootCore {
             flags: Cell::new(0),
             custom_element_registry: CustomElementRegistryMember::null(),
             ids: IdMapField::empty(),
+            style_scope: StyleScopeField::new(),
         }
     }
 
@@ -349,9 +353,14 @@ impl ShadowRootCore {
     ///
     /// The core must be that of a shadow root that is being destroyed, and nothing may read it after.
     pub(super) unsafe fn release(&self, main_thread: &mut MainThread<'_>) {
+        self.style_scope.release();
         self.slots.free();
         self.slots_needing_assignment.free();
         self.ids.release(main_thread);
+    }
+
+    pub(crate) fn style_scope(&self) -> &StyleScopeField {
+        &self.style_scope
     }
 
     /// The field of the custom element registry of the shadow root.

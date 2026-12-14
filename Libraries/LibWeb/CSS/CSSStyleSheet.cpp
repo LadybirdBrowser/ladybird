@@ -62,7 +62,7 @@ GC_DEFINE_ALLOCATOR(StyleSheetStateCell);
 extern "C" {
 void* web_css_style_sheet_create(void* state, Parser::ValueParserFFI::NativeStyleSheet const* native);
 void* web_css_style_sheet_state(void* sheet);
-void* web_css_style_sheet_list_create(void* scope, void* node);
+void* web_css_style_sheet_list_create(void* node);
 }
 
 // NB: What the implementation of the sheets in Rust asks of the C++ code of LibWeb.
@@ -78,8 +78,7 @@ Parser::ValueParserFFI::NativeRule const* web_css_sheet_state_parse_rule(void* s
 void web_css_sheet_state_remove_rule(void* state, u32 index);
 void web_css_sheet_state_replace(void* state, FlatPtr text, WebIDL::Promise* promise);
 void web_css_sheet_state_replace_rules(void* state, FlatPtr text);
-u32 web_css_style_sheet_list_length(void* scope);
-void* web_css_style_sheet_list_item(void* scope, u32 index);
+void* web_css_sheet_state_cssom_sheet(void const* companion);
 }
 
 static StyleSheetStateCell& state_cell_of(void* cell)
@@ -110,9 +109,9 @@ void CSSStyleSheet::update_owner_chain()
     state_cell_of(web_css_style_sheet_state(this)).update_owner_chain();
 }
 
-GC::Ref<StyleSheetList> StyleSheetList::create(StyleScope& scope)
+GC::Ref<StyleSheetList> StyleSheetList::create(DOM::Node& document_or_shadow_root)
 {
-    auto* list = web_css_style_sheet_list_create(&scope, static_cast<GC::Cell*>(&scope.node()));
+    auto* list = web_css_style_sheet_list_create(static_cast<GC::Cell*>(&document_or_shadow_root));
     return *static_cast<StyleSheetList*>(list);
 }
 
@@ -195,17 +194,9 @@ void web_css_sheet_state_replace_rules(void* state, FlatPtr text)
     state_of(state).replace_rules(Utf16String::adopt_raw(text));
 }
 
-u32 web_css_style_sheet_list_length(void* scope)
+void* web_css_sheet_state_cssom_sheet(void const* companion)
 {
-    return static_cast<StyleScope*>(scope)->style_sheets().size();
-}
-
-void* web_css_style_sheet_list_item(void* scope, u32 index)
-{
-    auto const& sheets = static_cast<StyleScope*>(scope)->style_sheets();
-    if (index >= sheets.size())
-        return nullptr;
-    return &sheets[index]->cssom_sheet();
+    return &static_cast<StyleSheetState const*>(companion)->cssom_sheet();
 }
 
 }

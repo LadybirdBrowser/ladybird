@@ -70,12 +70,6 @@ unsafe extern "C" {
     fn web_css_sheet_state_ref(companion: *const c_void);
     fn web_css_sheet_state_unref(companion: *const c_void);
     fn web_css_sheet_state_visit_edges(companion: *const c_void, visitor: *mut c_void);
-    /// Has the style scope of `scope`, a document or shadow root, publish its cascade layer order, counting the sheet
-    /// whose state is `pending_attachment`, if not null, as attached.
-    fn web_css_scope_publish_cascade_layer_order(scope: &NodeCell, pending_attachment: *const c_void);
-    /// The native sheet that follows the sheet whose state is `companion` in the cascade order of the style scope of
-    /// `scope`, or null.
-    fn web_css_scope_following_sheet(scope: &NodeCell, companion: *const c_void) -> *const c_void;
     fn web_css_scope_invalidate_counter_style_cache(scope: &NodeCell);
 }
 
@@ -103,6 +97,19 @@ pub enum FfiSheetFontsChange {
     MediaQueries,
     Enabled,
     Disabled,
+    OwnersChanged,
+    OwnerAddedLoadingFonts,
+    OwnerRemovedUnloadingFonts,
+    /// The order of the sheets of the document changed, whichever sheet the state is of.
+    ConnectedFontOrder,
+}
+
+/// Whether a sheet that joins or leaves a style scope is recorded with the style engine now, or later by the caller.
+#[derive(Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum RecordInEngine {
+    No,
+    Yes,
 }
 
 #[derive(Clone, Copy)]
@@ -126,7 +133,7 @@ impl Drop for SheetInputs {
 
 /// The host of the style engine of `document`, which the document makes where it has none yet. The core of a document
 /// names the host only once the engine tracks its tree.
-fn host_of(document: NodeRef) -> &'static DocumentHost {
+pub(super) fn host_of(document: NodeRef) -> &'static DocumentHost {
     let host = match document.document_core().style_engine_host() {
         Some(host) => std::ptr::from_ref(host),
         // SAFETY: The document is live.
@@ -144,7 +151,7 @@ unsafe fn node(cell: &NodeCell) -> NodeRef {
     unsafe { NodeRef::from_cell(cell, &main_thread()) }
 }
 
-fn flush_deferred_style_change_event(document: NodeRef) {
+pub(super) fn flush_deferred_style_change_event(document: NodeRef) {
     if document.document_core().may_have_deferred_style_change_event() {
         // SAFETY: The document is live.
         unsafe { web_css_flush_deferred_style_change_event(document.cell()) };
@@ -187,7 +194,7 @@ pub(crate) fn attach_sheet(host: &DocumentHost, sheet_id: u32, tree_scope: TreeS
     }
 }
 
-fn tree_scope_of(host: &DocumentHost, document_or_shadow_root: NodeRef) -> TreeScopeID {
+pub(super) fn tree_scope_of(host: &DocumentHost, document_or_shadow_root: NodeRef) -> TreeScopeID {
     host.engine_memo().style_nodes.tree_scope_of(document_or_shadow_root)
 }
 
@@ -280,8 +287,7 @@ fn publish_layer_order_for_sheet(sheet: &NativeStyleSheet, document: NodeRef) {
     while index < sheet.engine.owner_count() {
         let owner = sheet.engine.owner(index);
         if owner.document() == document {
-            // SAFETY: The owner is live.
-            unsafe { web_css_scope_publish_cascade_layer_order(owner.cell(), std::ptr::null()) };
+            super::scope_sheets::publish_cascade_layer_order(owner, None);
         }
         index += 1;
     }
@@ -491,11 +497,8 @@ fn stop_sharing_compiled_style_sheet(main_thread: &mut crate::stage::MainThread<
         sheet.engine.engine_sheet_id.set(0);
         for index in 0..owners.len() {
             let owner = owners.get(index);
-            // SAFETY: The owner and the state of the sheet are live.
-            let following = unsafe { web_css_scope_following_sheet(owner.cell(), sheet.companion()) };
-            // SAFETY: A sheet of a style scope is live.
-            let following = unsafe { following.cast::<NativeStyleSheet>().as_ref() };
-            record_stylesheet_attached(sheet, owner, following, true);
+            let following = super::scope_sheets::following_sheet(owner, sheet);
+            record_stylesheet_attached(sheet, owner, following.as_deref(), true);
             // NB: The sheet shares no program, so it is no imported sheet: its rules are its own.
             record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, owner, sheet.conditions_hold());
         }
@@ -520,7 +523,7 @@ fn for_each_engine_copy(sheet: &NativeStyleSheet, mut change: impl FnMut(&Docume
     });
 }
 
-fn record_stylesheet_attached(
+pub(super) fn record_stylesheet_attached(
     sheet: &NativeStyleSheet,
     document_or_shadow_root: NodeRef,
     before: Option<&NativeStyleSheet>,
@@ -585,8 +588,7 @@ fn record_stylesheet_attached(
     // Layer ranks belong to the attachment's tree scope. Publishing them while attaching keeps the first transaction
     // for a new shadow tree from matching with the document scope's order. The rule-cache build is too late: it can
     // happen while consuming that transaction's answers.
-    // SAFETY: The scope and the state of the sheet are live.
-    unsafe { web_css_scope_publish_cascade_layer_order(document_or_shadow_root.cell(), sheet.companion()) };
+    super::scope_sheets::publish_cascade_layer_order(document_or_shadow_root, Some(sheet));
 
     // A sheet arrives with a condition state, and that state is otherwise only published when it moves. A constructed
     // sheet is built disabled or given media before anything adopts it, with no scope to publish either to, so an
@@ -656,26 +658,73 @@ fn record_stylesheet_conditions(
     );
 }
 
-/// Adds `owner`, a document or shadow root, to the owners of `sheet`, unless it is one already.
-///
+/// Adds `owner`, a document or shadow root, to the owners of `sheet` and of the sheets it imports.
+pub(super) fn add_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
+    // NB: Only a document that becomes an owner asks whether one was, so a sheet's thousandth shadow root does not
+    //     walk the owners before it.
+    let had_document_owner = owner.is_document() && sheet.has_document_owner();
+    sheet.add_owner(owner);
+    let document = owner.document();
+    document.document_core().note_style_sheet_set_change();
+
+    // CSSOM's "add a CSS style sheet" steps bail out once the disabled flag is set, so ownership alone should not
+    // make a disabled sheet observable in the destination document. Delay its media-query evaluation and
+    // CSS-connected font activation until the sheet actually becomes enabled.
+    if !sheet.flag(NativeStyleSheetFlag::Disabled) {
+        if sheet.engine.owner_count() == 1 {
+            evaluate_media_queries(sheet, document);
+        }
+        let change = if owner.is_document() && !had_document_owner {
+            FfiSheetFontsChange::OwnerAddedLoadingFonts
+        } else {
+            FfiSheetFontsChange::OwnersChanged
+        };
+        sheet_fonts(sheet, Some(document), change);
+    }
+    sheet.for_each_loaded_import(|imported| add_owner(imported, owner));
+}
+
+/// Removes `owner` from the owners of `sheet` and of the sheets it imports.
+pub(super) fn remove_owner(sheet: &NativeStyleSheet, owner: NodeRef) {
+    let is_removing_last_document_owner = owner.is_document()
+        && sheet.position_of_owner(owner).is_some()
+        && !(0..sheet.engine.owner_count()).any(|index| {
+            let other = sheet.engine.owner(index);
+            other != owner && other.is_document()
+        });
+
+    // CSS @font-face rules contribute to the document font source. Shadow-root-only sheets remain CSSOM-visible and
+    // still style their tree, but match other browsers by not contributing shadow-scoped @font-face rules there.
+    let document = owner.document();
+    if !sheet.flag(NativeStyleSheetFlag::Disabled) {
+        let change = if is_removing_last_document_owner {
+            FfiSheetFontsChange::OwnerRemovedUnloadingFonts
+        } else {
+            FfiSheetFontsChange::OwnersChanged
+        };
+        sheet_fonts(sheet, Some(document), change);
+    }
+    sheet.remove_owner(owner);
+    document.document_core().note_style_sheet_set_change();
+    sheet.for_each_loaded_import(|imported| remove_owner(imported, owner));
+}
+
 /// # Safety
 ///
 /// `owner` must be a live node, and the call made on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_sheet_add_owner(sheet: &NativeStyleSheet, owner: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    sheet.add_owner(unsafe { node(owner) });
+    add_owner(sheet, unsafe { node(owner) });
 }
 
-/// Removes `owner` from the owners of `sheet`, if it is one.
-///
 /// # Safety
 ///
 /// As for [`rust_style_sheet_add_owner`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_style_sheet_remove_owner(sheet: &NativeStyleSheet, owner: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    sheet.remove_owner(unsafe { node(owner) });
+    remove_owner(sheet, unsafe { node(owner) });
 }
 
 /// The bytes the owners of `sheet` take on the heap.
@@ -684,43 +733,18 @@ pub extern "C" fn rust_style_sheet_owners_external_memory_size(sheet: &NativeSty
     sheet.owners_heap_bytes()
 }
 
-/// Whether `owner` is one of the owners of `sheet`.
-///
-/// # Safety
-///
-/// As for [`rust_style_sheet_add_owner`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_has_owner(sheet: &NativeStyleSheet, owner: &NodeCell) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    sheet.position_of_owner(unsafe { node(owner) }).is_some()
-}
-
-/// Called once `sheet` has taken its place in the sheet list of `document_or_shadow_root`, before `before`, the sheet
-/// that follows it there, if any. `is_in_import_graph` says whether the sheet imports, or is imported by, another.
-///
-/// # Safety
-///
-/// The node must be live, and the sheets must be live sheets of live states, on the main thread.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_attached(
-    sheet: &NativeStyleSheet,
-    document_or_shadow_root: &NodeCell,
-    before: Option<&NativeStyleSheet>,
-) {
-    // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(document_or_shadow_root) };
-    record_stylesheet_attached(sheet, node, before, sheet.is_in_import_graph());
-}
-
 /// Called once `sheet` has left the sheet list of `document_or_shadow_root`.
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// The node must be live, and the sheet a live sheet of a live state, on the main thread.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_record_detached(sheet: &NativeStyleSheet, document_or_shadow_root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(document_or_shadow_root) };
+    record_stylesheet_detached(sheet, unsafe { node(document_or_shadow_root) });
+}
+
+pub(super) fn record_stylesheet_detached(sheet: &NativeStyleSheet, node: NodeRef) {
     let document = node.document();
     flush_deferred_style_change_event(document);
     document.document_core().note_style_sheet_set_change();
@@ -737,21 +761,20 @@ pub unsafe extern "C" fn rust_sheet_record_detached(sheet: &NativeStyleSheet, do
     }
 }
 
-/// Called once the conditions of `sheet` in `document_or_shadow_root` came to hold as `conditions_hold` says.
+/// Records whether the conditions of `sheet` hold in `document_or_shadow_root`.
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_conditions(
-    sheet: &NativeStyleSheet,
-    document_or_shadow_root: &NodeCell,
-    conditions_hold: bool,
-) {
+pub unsafe extern "C" fn rust_sheet_record_conditions(sheet: &NativeStyleSheet, document_or_shadow_root: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
-    let node = unsafe { node(document_or_shadow_root) };
+    record_stylesheet_conditions_in_scope(sheet, unsafe { node(document_or_shadow_root) });
+}
+
+pub(super) fn record_stylesheet_conditions_in_scope(sheet: &NativeStyleSheet, node: NodeRef) {
     flush_deferred_style_change_event(node.document());
-    record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, node, conditions_hold);
+    record_stylesheet_conditions(sheet.compiled_sheet().as_deref(), sheet, node, sheet.conditions_hold());
 }
 
 // A sheet whose conditions stopped holding contributes nothing, so its declarations have to be taken back wherever they
@@ -778,7 +801,7 @@ fn record_conditions_for_owners(sheet: &NativeStyleSheet) {
 
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_record_conditions_for_owners(sheet: &NativeStyleSheet) {
     record_conditions_for_owners(sheet);
@@ -786,7 +809,7 @@ pub unsafe extern "C" fn rust_sheet_record_conditions_for_owners(sheet: &NativeS
 
 /// Evaluates the media queries of `sheet` and of the sheets it imports in `document`, and answers how what they hold
 /// changed.
-fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef) -> NativeStyleSheetMediaEvaluation {
+pub(super) fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef) -> NativeStyleSheetMediaEvaluation {
     let sheet = &*sheet.retained();
     flush_deferred_style_change_event(document);
     let host = host_of(document);
@@ -814,9 +837,14 @@ fn evaluate_media_queries(sheet: &NativeStyleSheet, document: NodeRef) -> Native
     result
 }
 
-fn sheet_fonts(sheet: &NativeStyleSheet, document: Option<NodeRef>, change: FfiSheetFontsChange) {
+pub(super) fn sheet_fonts(sheet: &NativeStyleSheet, document: Option<NodeRef>, change: FfiSheetFontsChange) {
     // SAFETY: The state of a sheet that changes is live, as is the document.
     unsafe { web_css_sheet_fonts(sheet.companion(), document.as_ref().map(NodeRef::cell), change) };
+}
+
+pub(super) fn sheet_fonts_of_document(document: NodeRef, change: FfiSheetFontsChange) {
+    // SAFETY: The document is live.
+    unsafe { web_css_sheet_fonts(std::ptr::null(), Some(document.cell()), change) };
 }
 
 /// Has the owners of `sheet` take in what it now says, as its media or its rules changed.
@@ -863,7 +891,7 @@ pub fn set_disabled(_: impl OnMainThread, sheet: &NativeStyleSheet, disabled: bo
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_evaluate_media_queries(
     sheet: &NativeStyleSheet,
@@ -876,7 +904,7 @@ pub unsafe extern "C" fn rust_sheet_evaluate_media_queries(
 
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_invalidate_owners(sheet: &NativeStyleSheet) {
     invalidate_owners(sheet);
@@ -884,7 +912,7 @@ pub unsafe extern "C" fn rust_sheet_invalidate_owners(sheet: &NativeStyleSheet) 
 
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_set_disabled(sheet: &NativeStyleSheet, disabled: bool) {
     // SAFETY: Guaranteed by the caller.
@@ -899,7 +927,7 @@ pub unsafe extern "C" fn rust_sheet_set_disabled(sheet: &NativeStyleSheet, disab
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_record_rule_conditions(sheet: &NativeStyleSheet, document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
@@ -1051,7 +1079,7 @@ fn record_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule)
 
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`], and the rule and the import must be live.
+/// As for [`rust_sheet_record_detached`], and the rule and the import must be live.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_record_rule_inserted(
     sheet: &NativeStyleSheet,
@@ -1268,7 +1296,7 @@ pub fn counter_style_rule_changed(_: impl OnMainThread, sheet: &NativeStyleSheet
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_record_rules_replaced(sheet: &NativeStyleSheet) {
     record_rules_replaced(sheet);
@@ -1304,7 +1332,7 @@ fn record_rules_replaced(sheet: &NativeStyleSheet) {
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_flush_deferred_style_change_events(sheet: &NativeStyleSheet) {
     if let Some(sheet) = sheet.compiled_sheet() {
@@ -1316,7 +1344,7 @@ pub unsafe extern "C" fn rust_sheet_flush_deferred_style_change_events(sheet: &N
 ///
 /// # Safety
 ///
-/// As for [`rust_sheet_record_attached`].
+/// As for [`rust_sheet_record_detached`].
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn rust_sheet_publish_user_agent_sheet(sheet: &NativeStyleSheet, document: &NodeCell) {
     // SAFETY: Guaranteed by the caller.
@@ -1468,11 +1496,7 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_state_visit_edges(_: *const c_void, _: *mut c_void) {}
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_scope_publish_cascade_layer_order(_: &NodeCell, _: *const c_void) {}
-    #[unsafe(no_mangle)]
-    extern "C" fn web_css_scope_following_sheet(_: &NodeCell, _: *const c_void) -> *const c_void {
-        std::ptr::null()
-    }
-    #[unsafe(no_mangle)]
     extern "C" fn web_css_scope_invalidate_counter_style_cache(_: &NodeCell) {}
+    #[unsafe(no_mangle)]
+    extern "C" fn web_css_scope_sheet_changed(_: &NodeCell, _: bool) {}
 }

@@ -114,12 +114,11 @@ public:
     void record_conditions_for_owners();
 
     ReadonlySpan<GC::Member<DOM::Node>> owning_documents_or_shadow_roots() const;
-    void add_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root);
-    void remove_owning_document_or_shadow_root(DOM::Node& document_or_shadow_root);
     void invalidate_owners();
     GC::Ptr<DOM::Document> owning_document() const;
     void set_disabled(bool);
     void synchronize_fonts_after_disabled_change(GC::Ptr<DOM::Document>);
+    void forget_font_feature_values();
     void for_each_owning_style_scope(Function<void(StyleScope&)> const&) const;
     // What this constructed sheet's rules define, collected once for every scope that adopts it.
     StyleEngineFFI::StyleRuleCache const* rule_cache();
@@ -148,7 +147,6 @@ public:
 
     // Whether the sheet was injected into its document from outside of it, as by a WebExtension. See StyleScope.
     bool is_injected() const { return m_native_sheet.flag(RustStyleSheet::Flag::Injected); }
-    void set_injected() { m_native_sheet.set_flag(RustStyleSheet::Flag::Injected, true); }
 
     GC::Ptr<DOM::Document const> constructor_document() const;
     void set_constructor_document(GC::Ptr<DOM::Document const>);
@@ -212,7 +210,6 @@ private:
 
     void set_rules(RustRuleList);
     bool has_document_owner() const;
-    void forget_font_feature_values();
 
     void set_constructed(bool constructed) { m_native_sheet.set_flag(RustStyleSheet::Flag::Constructed, constructed); }
     void set_disallow_modification(bool disallow_modification) { m_native_sheet.set_flag(RustStyleSheet::Flag::DisallowModification, disallow_modification); }

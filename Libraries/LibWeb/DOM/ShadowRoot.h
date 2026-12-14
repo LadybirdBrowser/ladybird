@@ -55,9 +55,6 @@ public:
     CSS::StyleSheetList& style_sheets();
     CSS::StyleSheetList const& style_sheets() const;
 
-    void for_each_css_style_sheet(Function<void(CSS::StyleSheetState&)>&& callback) const;
-    void for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const;
-
     AnchorNameMap& anchor_name_map() { return m_anchor_name_map; }
     AnchorNameMap const& anchor_name_map() const { return m_anchor_name_map; }
 

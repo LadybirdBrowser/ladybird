@@ -25,6 +25,7 @@
 #include <LibWeb/DOM/DocumentLoadEventDelayer.h>
 #include <LibWeb/Fetch/Infrastructure/HTTP/ResponseView.h>
 #include <LibWeb/HTML/Window.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::CSS {
@@ -184,7 +185,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
         m_parent_style_sheet->native_sheet().set_import(m_identity, nullptr);
         if (m_style_sheet && m_parent_style_sheet.ptr() != parent_style_sheet) {
             for (auto owner : m_parent_style_sheet->owning_documents_or_shadow_roots())
-                m_style_sheet->remove_owning_document_or_shadow_root(*owner);
+                StyleEngineFFI::rust_style_sheet_remove_owner(m_style_sheet->native_sheet().handle(), owner.ptr());
         }
         m_parent_style_sheet->remove_critical_subresource(*this);
     }
@@ -199,7 +200,7 @@ void StyleSheetImport::set_parent_style_sheet(StyleSheetState* parent_style_shee
     if (m_style_sheet && parent_style_sheet) {
         parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
         for (auto owning_document_or_shadow_root : parent_style_sheet->owning_documents_or_shadow_roots())
-            m_style_sheet->add_owning_document_or_shadow_root(*owning_document_or_shadow_root);
+            StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }
 
     if (loading_state() != StyleSheetState::LoadingState::Unloaded)
@@ -356,7 +357,7 @@ void StyleSheetImport::set_style_sheet(NonnullRefPtr<StyleSheetState> style_shee
     if (m_parent_style_sheet) {
         m_parent_style_sheet->native_sheet().set_import(m_identity, &m_style_sheet->native_sheet());
         for (auto owning_document_or_shadow_root : m_parent_style_sheet->owning_documents_or_shadow_roots())
-            m_style_sheet->add_owning_document_or_shadow_root(*owning_document_or_shadow_root);
+            StyleEngineFFI::rust_style_sheet_add_owner(m_style_sheet->native_sheet().handle(), owning_document_or_shadow_root.ptr());
     }
 
     // The rules the import brings in arrive now, at the position the import already holds.

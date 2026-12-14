@@ -43,6 +43,7 @@
 #include <LibWeb/Page/Page.h>
 #include <LibWeb/Platform/ImageCodecPlugin.h>
 #include <LibWeb/SVG/SVGDecodedImageData.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 #include <LibWebCommon/Fetch/Infrastructure/HTTP/MIME.h>
 
 namespace Web::HTML {
@@ -114,13 +115,7 @@ void HTMLLinkElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ance
         auto const& owning_roots = m_loaded_style_sheet->owning_documents_or_shadow_roots();
         VERIFY(owning_roots.size() == 1);
         auto& owning_root = **owning_roots.begin();
-        auto& style_scope = [&owning_root] -> CSS::StyleScope& {
-            if (auto* shadow_root = as_if<DOM::ShadowRoot>(owning_root))
-                return shadow_root->style_scope();
-            return as<DOM::Document>(owning_root).style_scope();
-        }();
-
-        style_scope.remove_a_css_style_sheet(*m_loaded_style_sheet);
+        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&owning_root, m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
         m_loaded_style_sheet = nullptr;
     }
 }
@@ -135,12 +130,7 @@ void HTMLLinkElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<Node> ol
     auto const& owning_roots = m_loaded_style_sheet->owning_documents_or_shadow_roots();
     VERIFY(owning_roots.size() == 1);
     auto& owning_root = **owning_roots.begin();
-    auto& source = [&owning_root] -> CSS::StyleScope& {
-        if (auto* shadow_root = as_if<DOM::ShadowRoot>(owning_root))
-            return shadow_root->style_scope();
-        return as<DOM::Document>(owning_root).style_scope();
-    }();
-    source.move_sheet(*m_loaded_style_sheet, document_or_shadow_root_style_scope());
+    CSS::StyleEngineFFI::rust_style_scope_move_sheet(&owning_root, m_loaded_style_sheet->native_sheet().handle(), &document_or_shadow_root_style_scope().node());
 }
 
 Utf16String HTMLLinkElement::media() const
@@ -243,7 +233,7 @@ bool HTMLLinkElement::rust_link_step(DOM::Node* node, DOM::RustFFI::LinkStep ste
     case RemoveStyleSheetOfDisabledLink:
         if (!link.m_loaded_style_sheet)
             return false;
-        link.document_or_shadow_root_style_scope().remove_a_css_style_sheet(*link.m_loaded_style_sheet);
+        CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&link.document_or_shadow_root_style_scope().node(), link.m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
         // AD-HOC: The link keeps the sheet aside while it's disabled, so that enabling it again before anything
         //         else about it changes puts the sheet back at once, rather than leaving the link without a sheet
         //         until a new fetch completes. Only a sheet from the link's latest fetch is kept.
@@ -668,7 +658,7 @@ void HTMLLinkElement::remove_associated_css_style_sheet()
 {
     if (!m_loaded_style_sheet)
         return;
-    document_or_shadow_root_style_scope().remove_a_css_style_sheet(*m_loaded_style_sheet);
+    CSS::StyleEngineFFI::rust_style_scope_remove_sheet(&document_or_shadow_root_style_scope().node(), m_loaded_style_sheet->native_sheet().handle(), CSS::StyleEngineFFI::RecordInEngine::Yes);
     m_loaded_style_sheet = nullptr;
 }
 
@@ -677,10 +667,10 @@ void HTMLLinkElement::associate_style_sheet(CSS::StyleSheetState& sheet, CSS::St
     auto media = attribute(HTML::AttributeNames::media);
     auto title = in_a_document_tree() ? attribute(HTML::AttributeNames::title) : Optional<Utf16String> {};
     document_or_shadow_root_style_scope().initialize_a_css_style_sheet(
-        sheet, this, media.has_value() ? media->utf16_view() : u""sv,
+        sheet, *this, media.has_value() ? media->utf16_view() : u""sv,
         title.has_value() ? title.release_value() : Utf16String {},
         (has_link_type(DOM::RustFFI::LINK_TYPE_ALTERNATE) && !(m_link_core.flags & DOM::RustFFI::LINK_EXPLICITLY_ENABLED)) ? CSS::StyleScope::Alternate::Yes : CSS::StyleScope::Alternate::No,
-        origin_clean, nullptr, nullptr);
+        origin_clean, CSS::StyleEngineFFI::RecordInEngine::Yes);
     m_loaded_style_sheet = sheet;
     m_loaded_style_sheet_fetch_generation = m_link_core.current_fetch_generation;
 

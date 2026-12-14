@@ -15,17 +15,17 @@ use crate::bindings::WebIdlResult;
 use crate::bindings::cpp_cell::CppCell;
 use crate::bindings::interface::{Ref, Wrappable, cell_from_abi};
 use crate::bindings::world::BrandedCallContext;
+use libweb_rust::dom::bindings::OnMainThreadByContract;
+use libweb_rust::dom::node::NodeCell;
+use libweb_rust::scope_sheets;
 
 unsafe extern "C" {
-    fn web_css_style_sheet_list_length(scope: *mut c_void) -> u32;
-    fn web_css_style_sheet_list_item(scope: *mut c_void, index: u32) -> *mut c_void;
+    /// The CSS::CSSStyleSheet of the CSS::StyleSheetState, which it makes the first time.
+    fn web_css_sheet_state_cssom_sheet(companion: *const c_void) -> *mut c_void;
 }
 
 #[derive(Trace)]
 pub(crate) struct StyleSheetList {
-    /// The Web::CSS::StyleScope whose sheets the list represents, which belongs to the node.
-    #[gc(untraced)]
-    scope: *mut c_void,
     /// The cell of the Document or ShadowRoot.
     node: CppCell,
 }
@@ -33,21 +33,31 @@ pub(crate) struct StyleSheetList {
 impl Wrappable for StyleSheetList {}
 
 impl StyleSheetList {
-    pub(crate) fn new(scope: *mut c_void, node: CppCell) -> Self {
-        Self { scope, node }
+    pub(crate) fn new(node: CppCell) -> Self {
+        Self { node }
+    }
+
+    fn node(&self) -> &NodeCell {
+        // SAFETY: The list holds its Document or ShadowRoot.
+        unsafe { &*self.node.as_ptr().cast::<NodeCell>() }
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-length
     pub(crate) fn length(&self, _: &BrandedCallContext<'_>) -> WebIdlResult<u32> {
-        // SAFETY: The node keeps its scope alive.
-        Ok(unsafe { web_css_style_sheet_list_length(self.scope) })
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        Ok(scope_sheets::list_length(cx, self.node()) as u32)
     }
 
     // https://drafts.csswg.org/cssom/#dom-stylesheetlist-item
     pub(crate) fn item(&self, _: &BrandedCallContext<'_>, index: u32) -> WebIdlResult<Option<Ref<CSSStyleSheet>>> {
-        // SAFETY: The node keeps its scope alive.
-        let sheet = unsafe { web_css_style_sheet_list_item(self.scope, index) };
-        // SAFETY: LibWeb returns the live cell of a CSSStyleSheet, or null.
-        Ok((!sheet.is_null()).then(|| unsafe { cell_from_abi(sheet) }))
+        // SAFETY: The bindings run on the main thread.
+        let cx = unsafe { OnMainThreadByContract::new() };
+        let sheet = scope_sheets::list_sheet_at(cx, self.node(), index as usize);
+        if sheet.is_null() {
+            return Ok(None);
+        }
+        // SAFETY: A sheet of the list has a live state, whose CSSStyleSheet LibWeb returns.
+        Ok(Some(unsafe { cell_from_abi(web_css_sheet_state_cssom_sheet(sheet)) }))
     }
 }

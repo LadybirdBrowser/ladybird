@@ -5,7 +5,6 @@
  */
 
 #include <LibGC/Heap.h>
-#include <LibWeb/CSS/Invalidation/AdoptedStyleSheetInvalidator.h>
 #include <LibWeb/CSS/StyleComputer.h>
 #include <LibWeb/CSS/StyleEngineInput.h>
 #include <LibWeb/CSS/StyleSheetList.h>
@@ -133,7 +132,7 @@ GC::Ptr<Element> ShadowRoot::active_element()
 CSS::StyleSheetList& ShadowRoot::style_sheets()
 {
     if (!m_style_sheets)
-        m_style_sheets = CSS::StyleSheetList::create(m_style_scope);
+        m_style_sheets = CSS::StyleSheetList::create(*this);
     return *m_style_sheets;
 }
 
@@ -160,33 +159,6 @@ GC::Ref<GC::ForeignCell> ShadowRoot::adopted_style_sheets() const
     if (!m_adopted_style_sheets)
         m_adopted_style_sheets = create_adopted_style_sheets_list(const_cast<ShadowRoot&>(*this));
     return *m_adopted_style_sheets;
-}
-
-void ShadowRoot::for_each_css_style_sheet(Function<void(CSS::StyleSheetState&)>&& callback) const
-{
-    for (auto& style_sheet : m_style_scope.style_sheets())
-        callback(*style_sheet);
-
-    if (m_adopted_style_sheets) {
-        for_each_adopted_style_sheet(*m_adopted_style_sheets, [&](auto& style_sheet) {
-            callback(style_sheet);
-        });
-    }
-}
-
-void ShadowRoot::for_each_active_css_style_sheet(Function<void(CSS::StyleSheetState&)> const& callback) const
-{
-    for (auto& style_sheet : m_style_scope.style_sheets()) {
-        if (!style_sheet->disabled())
-            callback(*style_sheet);
-    }
-
-    if (m_adopted_style_sheets) {
-        for_each_adopted_style_sheet(*m_adopted_style_sheets, [&](auto& style_sheet) {
-            if (!style_sheet.disabled())
-                callback(style_sheet);
-        });
-    }
 }
 
 void ShadowRoot::did_start_needing_slot_assignment()
@@ -275,21 +247,6 @@ GC::Ptr<HTML::CustomElementRegistry> ShadowRoot::custom_element_registry() const
 void RustFFI::web_dom_shadow_root_clear_adopted_style_sheets(Node* shadow_root)
 {
     clear_adopted_style_sheets(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)));
-}
-
-void RustFFI::web_dom_shadow_root_detach_adopted_style_sheets(Node* shadow_root)
-{
-    for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)), [&](CSS::StyleSheetState& sheet) {
-        CSS::record_stylesheet_detached(sheet, *shadow_root);
-    });
-}
-
-void RustFFI::web_dom_shadow_root_attach_adopted_style_sheets(Node* shadow_root)
-{
-    for_each_adopted_style_sheet(AdoptedStyleSheetsAccess::adopted_style_sheets(as<ShadowRoot>(*shadow_root)), [&](CSS::StyleSheetState& sheet) {
-        CSS::record_stylesheet_attached(sheet, *shadow_root, nullptr);
-        CSS::Invalidation::invalidate_style_after_adopting_style_sheet(*shadow_root, sheet);
-    });
 }
 
 }
