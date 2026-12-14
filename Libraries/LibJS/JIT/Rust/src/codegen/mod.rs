@@ -1641,7 +1641,9 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         }
         let node = self.graph.node(node_id);
         self.emit_stress_exit(node_id);
-        self.find_virtual_arguments_slots(node_id);
+        if self.graph.has_virtual_arguments {
+            self.find_virtual_arguments_slots(node_id);
+        }
         self.leave_frame = self.leave_frame_of(node_id).map(|node| LeaveFrame {
             node,
             restore: RegisterList::new(),

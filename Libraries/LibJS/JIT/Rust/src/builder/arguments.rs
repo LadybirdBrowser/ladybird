@@ -138,6 +138,9 @@ pub(super) fn reads_argument_not_passed(function: &super::Function<'_>, passed_a
 /// Whether a node of `graph` takes a virtual arguments object as an input,
 /// which only a real object can be.
 pub(super) fn uses_virtual_arguments(graph: &Graph) -> bool {
+    if !graph.has_virtual_arguments {
+        return false;
+    }
     graph.nodes.iter().any(|node| {
         node.inputs.iter().any(|input| {
             graph
@@ -151,10 +154,12 @@ pub(super) fn uses_virtual_arguments(graph: &Graph) -> bool {
 impl<'a> GraphBuilder<'a, '_> {
     /// Whether `node` is the virtual arguments object.
     pub(super) fn is_virtual_arguments(&self, node: NodeId) -> bool {
-        self.graph
-            .constant_value(node)
-            .and_then(value::virtual_arguments_kind)
-            .is_some()
+        self.graph.has_virtual_arguments
+            && self
+                .graph
+                .constant_value(node)
+                .and_then(value::virtual_arguments_kind)
+                .is_some()
     }
 
     /// Whether `operand` holds the virtual arguments object, without
