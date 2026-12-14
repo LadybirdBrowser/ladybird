@@ -38,26 +38,12 @@ pub fn constant_to_boolean(value: &ConstantValue) -> Option<bool> {
     }
 }
 
-/// JS ToInt32 conversion (ECMA-262 7.1.6).
+/// 7.1.6 ToInt32 ( argument ), https://tc39.es/ecma262/#sec-toint32
 pub(super) fn to_int32(n: f64) -> i32 {
-    if n.is_nan() || n.is_infinite() || n == 0.0 {
-        return 0;
-    }
-    let int_val = n.signum() * n.abs().floor();
-    let int32bit = int_val % 4294967296.0; // 2^32
-    let int32bit = if int32bit < 0.0 {
-        int32bit + 4294967296.0
-    } else {
-        int32bit
-    };
-    if int32bit >= 2147483648.0 {
-        (int32bit - 4294967296.0) as i32
-    } else {
-        int32bit as i32
-    }
+    to_u32(n) as i32
 }
 
-/// JS ToUint32 conversion (ECMA-262 7.1.7).
+/// 7.1.7 ToUint32 ( argument ), https://tc39.es/ecma262/#sec-touint32
 pub(super) fn to_u32(n: f64) -> u32 {
     if n.is_nan() || n.is_infinite() || n == 0.0 {
         return 0;
