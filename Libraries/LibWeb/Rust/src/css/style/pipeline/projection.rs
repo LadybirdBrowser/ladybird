@@ -811,8 +811,10 @@ pub(in crate::css::style) struct Projection {
     /// Each write since the last barrier, which whether a written row changes the committed
     /// generation is asked of at most once, as long as it is not written again.
     pending_change_scan: PendingChangeScan,
-    /// The elements whose rows were written since the last barrier or geometry read seal, whichever
-    /// came last: those whose changes the pending transaction has not yet been asked about.
+    /// Until the first geometry read of a transaction, `written` already lists every element
+    /// to check. A read starts a separate list of later writes, even if it found no changes
+    /// to keep in `sealed`.
+    tracking_writes_since_seal: bool,
     written_since_seal: WrittenRows,
     /// The rows as the latest geometry read sealed them, where it sealed a change the next
     /// transaction has yet to take: the style change event a geometry read established without
@@ -971,7 +973,9 @@ impl Projection {
     /// Note that the row of `node`, at `slot`, is written in the transaction to come.
     fn note_written(&mut self, node: StyleNodeID, slot: usize) {
         self.written.insert(node, slot);
-        self.written_since_seal.insert(node, slot);
+        if self.tracking_writes_since_seal {
+            self.written_since_seal.insert(node, slot);
+        }
     }
 
     /// The links of `node` as the last transaction committed them.
@@ -1053,8 +1057,9 @@ impl Projection {
                 self.written.insert(node, node.element_slot());
                 self.pending_change_scan.writes.push(node);
             }
-        } else {
+        } else if self.tracking_writes_since_seal {
             self.forget_written_since_seal();
+            self.tracking_writes_since_seal = false;
         }
     }
 
@@ -1135,6 +1140,7 @@ impl Projection {
     pub(in crate::css::style) fn seal_for_geometry_read(&mut self) {
         debug_assert!(!self.flushing_seal);
         self.forget_written_since_seal();
+        self.tracking_writes_since_seal = true;
         self.sealed = self.has_pending_changes().then(|| self.rows.clone());
         self.hover.sealed = self.sealed.is_some().then(|| self.hover.placed.clone());
     }
@@ -1236,7 +1242,12 @@ impl Projection {
         mut test: impl FnMut(StyleNodeID, ElementChange) -> bool,
     ) -> bool {
         let mut changes = Vec::new();
-        self.written_since_seal.nodes.iter().any(|&node| {
+        let written = if self.tracking_writes_since_seal {
+            &self.written_since_seal
+        } else {
+            &self.written
+        };
+        written.nodes.iter().any(|&node| {
             let slot = node.element_slot();
             let (committed, now) = (self.committed.get(slot), self.rows.get(slot));
             let hovered = (self.hover.committed.contains(node), self.hover.placed.contains(&node));
@@ -2941,6 +2952,50 @@ mod tests {
         let mut atoms = HashSet::default();
         projection.collect_atoms(&mut atoms);
         assert!(atoms.is_empty());
+    }
+
+    #[test]
+    fn only_writes_after_the_last_geometry_read_survive_flushing_its_seal() {
+        let mut projection = document();
+        let changed = |projection: &Projection, element| projection.any_change_since_seal(|node, _| node == element);
+
+        projection.set_class(element(2), ITEM, false);
+        assert!(changed(&projection, element(2)));
+        projection.seal_for_geometry_read();
+        assert!(!changed(&projection, element(2)));
+
+        projection.set_class(element(3), ITEM, false);
+        assert!(changed(&projection, element(3)));
+        projection.seal_for_geometry_read();
+        assert!(!changed(&projection, element(3)));
+
+        // A write can restore a class the seal removed. It still belongs
+        // to the next transaction, even though it cancels an earlier write.
+        projection.set_class(element(2), ITEM, true);
+        projection.set_class(element(4), ITEM, true);
+        projection.begin_flushing_seal();
+        projection.commit();
+        // One style update can commit more than once while flushing the same seal.
+        projection.commit();
+        projection.end_flushing_seal();
+
+        assert!(changed(&projection, element(2)));
+        assert!(!changed(&projection, element(3)));
+        assert!(changed(&projection, element(4)));
+        assert_eq!(
+            projection.pending_change_nodes().collect::<Vec<_>>(),
+            [element(2), element(4)]
+        );
+        projection.commit();
+        assert!(!projection.has_pending_changes());
+
+        projection.set_class(element(4), ITEM, false);
+        assert!(changed(&projection, element(4)));
+        projection.set_class(element(4), ITEM, true);
+        projection.seal_for_geometry_read();
+        assert!(!projection.has_sealed_changes());
+        projection.set_class(element(2), ITEM, false);
+        assert!(changed(&projection, element(2)));
     }
 
     #[test]
