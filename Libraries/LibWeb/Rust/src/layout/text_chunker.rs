@@ -10,8 +10,7 @@ use std::borrow::Cow;
 
 use ak::character_types::is_ascii_space;
 use ak::unicode_utils::{
-    code_point_at, code_unit_length_for_code_point, is_utf16_high_surrogate, is_utf16_low_surrogate,
-    previous_code_point_at,
+    code_point_at, code_unit_length_for_code_point, is_utf16_low_surrogate, previous_code_point_at,
 };
 
 use libgfx_rust::font::{EmojiPresentation, FontHandle, FrozenFontList, emoji_presentation_for_code_point};
@@ -706,7 +705,7 @@ struct LineSegmenter<'text> {
     mode: LineBreakMode,
     text_is_broken_with_ascii_rules: std::cell::OnceCell<bool>,
     handle: std::cell::OnceCell<IcuSegmenterHandle>,
-    /// Where the last search for a boundary started, and the boundary it found, so that no boundary lies before it.
+    /// An interval of offsets whose first boundary is the end of the interval.
     last_search: std::cell::Cell<Option<(usize, usize)>>,
 }
 
@@ -749,31 +748,31 @@ impl<'text> LineSegmenter<'text> {
             debug_assert_eq!(is_boundary, self.handle().next_boundary(index, true) == Some(index));
             return is_boundary;
         }
-        self.next_boundary(index, true) == Some(index)
-    }
-
-    fn next_boundary(&self, index: usize, inclusive: bool) -> Option<usize> {
-        // NB: The segmenter moves a search that starts inside a surrogate pair to the start of the pair, which can
-        //     find a boundary before where the search started.
-        let starts_inside_surrogate_pair = index > 0
-            && index < self.text.len()
-            && is_utf16_low_surrogate(self.text[index])
-            && is_utf16_high_surrogate(self.text[index - 1]);
-        if starts_inside_surrogate_pair {
-            return self.handle().next_boundary(index, inclusive);
-        }
-        // OPTIMIZATION: The chunker asks about every position from the start of the text to its end. A search finds
-        //               the first boundary at or after where it starts, so the boundary the last search found answers
-        //               every search that starts between the two.
-        let search_start = if inclusive { index } else { index + 1 };
-        if let Some((last_search_start, boundary)) = self.last_search.get()
-            && (last_search_start..=boundary).contains(&search_start)
+        // The chunker visits the text in order. Walk the breaks in order too, even
+        // when an ASCII fast path answers some of the queries in between. Asking ICU
+        // to seek to each new offset can make it rescan the start of the paragraph.
+        if let Some((start, mut boundary)) = self.last_search.get()
+            && index >= start
         {
-            return Some(boundary);
+            while boundary < index {
+                let Some(next) = self.handle().next_boundary(boundary, false) else {
+                    return false;
+                };
+                self.last_search.set(Some((boundary + 1, next)));
+                boundary = next;
+            }
+            return boundary == index;
         }
-        let boundary = self.handle().next_boundary(index, inclusive)?;
-        self.last_search.set(Some((search_start, boundary)));
-        Some(boundary)
+
+        // A search that starts inside a surrogate pair can find a boundary before
+        // the requested offset. Such a result doesn't give us an interval to reuse.
+        let boundary = self.handle().next_boundary(index, true);
+        if let Some(end) = boundary
+            && end >= index
+        {
+            self.last_search.set(Some((index, end)));
+        }
+        boundary == Some(index)
     }
 }
 
