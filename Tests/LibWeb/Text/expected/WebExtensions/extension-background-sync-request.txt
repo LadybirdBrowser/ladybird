@@ -1,0 +1,9 @@
+loaded
+restart: ""
+start: ""
+background page: ""
+page: page
+earlier request: cancelled
+extension page: done
+page after it: page
+unload: ""

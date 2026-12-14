@@ -10,6 +10,7 @@
 
 #include <AK/ByteBuffer.h>
 #include <AK/Debug.h>
+#include <AK/NeverDestroyed.h>
 #include <LibFetch/Fetch/Infrastructure/HTTP/Requests.h>
 #include <LibGC/Heap.h>
 #include <LibHTTP/Header.h>
@@ -174,6 +175,22 @@ Fetch::Infrastructure::Request* web_xhr_create_request(HTML::EnvironmentSettings
     return &request.leak_ref();
 }
 
+// The requests that the synchronous send() calls of the thread wait for, by the state of each call.
+static HashMap<GC::Cell const*, NonnullRefPtr<Fetch::Infrastructure::Request>>& synchronous_requests()
+{
+    static thread_local NeverDestroyed<HashMap<GC::Cell const*, NonnullRefPtr<Fetch::Infrastructure::Request>>> requests;
+    return *requests;
+}
+
+bool is_synchronous_request_in_progress(URL::URL const& url, StringView method)
+{
+    for (auto const& [sync_send, request] : synchronous_requests()) {
+        if (request->current_url() == url && request->method() == method)
+            return true;
+    }
+    return false;
+}
+
 // https://xhr.spec.whatwg.org/#dom-xmlhttprequest-send
 Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsObject& settings_object, Fetch::Infrastructure::Request* request, void* xhr, void* sync_send, u64 request_body_length)
 {
@@ -222,6 +239,7 @@ Fetch::Infrastructure::FetchController* web_xhr_fetch(HTML::EnvironmentSettingsO
 
     // 12. Otherwise, if this’s synchronous flag is set:
     GC::Ref<GC::Cell> sync_send_cell = *static_cast<GC::Cell*>(sync_send);
+    synchronous_requests().set(sync_send_cell.ptr(), *request);
 
     // 2. Let processResponseConsumeBody, given a response and nullOrFailureOrBytes, be these steps:
     auto process_response_consume_body = GC::create_function(GC::Heap::the(), GC::captures(xhr_cell, sync_send_cell), [](auto& xhr, auto& sync_send, GC::Ref<Fetch::Infrastructure::ResponseView> response, Fetch::Infrastructure::FetchAlgorithms::BodyBytes null_or_failure_or_bytes) {
@@ -284,6 +302,7 @@ void web_xhr_pause_until_sync_send_is_over(void* sync_send)
     Platform::EventLoopPlugin::the().spin_until(GC::create_function(GC::Heap::the(), GC::captures(sync_send_cell), [](auto& sync_send) {
         return web_rust_xhr_sync_send_is_over(sync_send.ptr());
     }));
+    synchronous_requests().remove(sync_send_cell.ptr());
 }
 
 // https://xhr.spec.whatwg.org/#document-response

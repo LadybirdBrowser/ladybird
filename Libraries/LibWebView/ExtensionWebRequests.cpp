@@ -477,7 +477,19 @@ static void dispatch(StringView event_name, ExtensionWebRequest const& request, 
                 awaited.unanswered_tokens.append(delivery_token);
                 event_tokens_of_deliveries().set(delivery_token, token);
             }
-            (*page)->async_deliver_extension_event(document_id, {}, delivery_token, event_type, move(arguments_json));
+            // NB: The receiving process is told whether it made the request itself, as only the Hub knows who did.
+            bool is_request_of_this_process = false;
+            if (request.child_id_of_requester.has_value()) {
+                is_request_of_this_process = *request.child_id_of_requester != 0 && *request.child_id_of_requester == (*page)->client().child_id();
+            } else if (requester.has_value()) {
+                (*page)->client().for_each_page([&](WebContentPage& candidate) {
+                    if (candidate.resource_requester_id() != *requester)
+                        return IterationDecision::Continue;
+                    is_request_of_this_process = true;
+                    return IterationDecision::Break;
+                });
+            }
+            (*page)->async_deliver_extension_web_request_event(document_id, delivery_token, event_type, move(arguments_json), is_request_of_this_process);
         });
     }
     // NB: Finding the recipients forgot the listeners of the documents that went away.
@@ -599,7 +611,7 @@ static void dispatch_for_request_server(StringView event_name, DecisionID web_re
 
 // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/webRequest/onBeforeRequest
 // The child ID of the process that a RequestServer client is for, which is 0 for the Hub's own clients.
-static Optional<u64> child_id_of_client(int client_id)
+Optional<u64> child_id_of_client(int client_id)
 {
     if (auto instance = RequestServerManager::the().instance_for_client(client_id); instance && instance->has_navigation_client(client_id))
         return 0;
