@@ -813,6 +813,29 @@ fn float64_operations_write_over_their_first_input_where_it_dies() {
     );
 }
 
+fn exit_artifact(graph: &Graph, allocation: &Allocation, exit: NodeId) -> crate::artifact::ArtifactWriter<'static> {
+    let work = crate::test_zone();
+    let mut sites = crate::codegen::sites::SiteScratch::new_in(graph, work).unwrap();
+    let mut artifact = crate::artifact::ArtifactWriter::new_in(work);
+    SiteSource {
+        graph,
+        allocation,
+        node: exit,
+        kind: SiteKind::Exit(ExitKind::NoFeedback),
+        stack_slot_offset: &|slot| -8 * (i32::try_from(slot).unwrap() + 1),
+        saves: &[],
+        work,
+        embedded: &crate::relocation::EmbeddedCells::new_in(
+            &[],
+            crate::codegen::cell_encoding(&crate::snapshot::RuntimeInfo::default()),
+            work,
+        ),
+    }
+    .write(&mut sites, &mut artifact)
+    .unwrap();
+    artifact
+}
+
 #[test]
 fn exits_find_constants_registers_and_spilled_values() {
     let program = assemble(|_| {
@@ -831,25 +854,7 @@ fn exits_find_constants_registers_and_spilled_values() {
     let graph = build_with_layout(&program, test_layout(), &[2]);
     let allocation = allocate_and_verify(&graph);
     let exit = find_node(&graph, |node| matches!(node.op, Op::Exit { .. }));
-    let work = crate::test_work();
-    let mut sites = crate::codegen::sites::SiteScratch::new_in(&graph, &work).unwrap();
-    let mut artifact = crate::artifact::ArtifactWriter::new_in(&work);
-    SiteSource {
-        graph: &graph,
-        allocation: &allocation,
-        node: exit,
-        kind: SiteKind::Exit(ExitKind::NoFeedback),
-        stack_slot_offset: &|slot| -8 * (i32::try_from(slot).unwrap() + 1),
-        saves: &[],
-        work: crate::test_zone(),
-        embedded: &crate::relocation::EmbeddedCells::new_in(
-            &[],
-            crate::codegen::cell_encoding(&crate::snapshot::RuntimeInfo::default()),
-            &work,
-        ),
-    }
-    .write(&mut sites, &mut artifact)
-    .unwrap();
+    let mut artifact = exit_artifact(&graph, &allocation, exit);
     let mut words = ak::Column::new(crate::artifact::MAX_WORDS, c"test");
     let layout = artifact.finish(&Tail::default(), &mut words).unwrap();
     let artifact = Artifact::new(&words, &layout);
@@ -877,6 +882,64 @@ fn exits_find_constants_registers_and_spilled_values() {
     assert!(frame.in_frame().is_empty());
     assert_eq!(frame.passed_argument_count(), None);
     assert_eq!(frame.legacy_arguments(), 0..0);
+}
+
+#[test]
+fn exit_locations_are_sorted_separately_for_each_frame() {
+    use crate::code::{CALLEE_SLOT, ResumeMode};
+    use crate::ir::{Block, FrameState};
+
+    let mut graph = Graph::default();
+    graph.add_block(Block::default());
+    let mut constant = |n| graph.add(Op::Constant(value::int32(n)), &[], Some(Repr::Tagged), 0);
+    let first = constant(1);
+    let second = constant(2);
+    let callee = constant(3);
+    let caller = graph.add_frame_state(FrameState {
+        executable: 0,
+        pc: 0,
+        mode: ResumeMode::ResumeAt,
+        values: graph.list(&[(0, first), (1, second)]),
+        in_frame: graph.list(&[]),
+        parent: None,
+        passed_argument_count: None,
+        legacy_arguments: 0..0,
+    });
+    let inner = graph.add_frame_state(FrameState {
+        executable: 1,
+        pc: 0,
+        mode: ResumeMode::ResumeAt,
+        values: graph.list(&[(1, first), (CALLEE_SLOT, callee), (0, second)]),
+        in_frame: graph.list(&[]),
+        parent: Some(caller),
+        passed_argument_count: Some(1),
+        legacy_arguments: 0..1,
+    });
+    let exit = graph.add(
+        Op::Exit {
+            kind: ExitKind::NoFeedback,
+        },
+        &[],
+        None,
+        0,
+    );
+    graph.nodes[exit.index()].frame_state = Some(inner);
+    graph.blocks[0].control = Some(exit);
+    let allocation = allocate_and_verify(&graph);
+    let mut artifact = exit_artifact(&graph, &allocation, exit);
+    let mut words = ak::Column::new(crate::artifact::MAX_WORDS, c"test");
+    let layout = artifact.finish(&Tail::default(), &mut words).unwrap();
+    let site = Artifact::new(&words, &layout).site(0);
+    let location = |n| ValueLocation::Constant(value::int32(n));
+    assert_eq!(
+        site.frame(0).values().collect::<Vec<_>>(),
+        [(0, location(2)), (1, location(1)), (CALLEE_SLOT, location(3))]
+    );
+    assert_eq!(site.frame(0).callee(), Some(location(3)));
+    assert_eq!(
+        site.frame(1).values().collect::<Vec<_>>(),
+        [(0, location(1)), (1, location(2))]
+    );
 }
 
 #[test]
