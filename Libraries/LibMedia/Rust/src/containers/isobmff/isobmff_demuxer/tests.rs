@@ -2011,6 +2011,86 @@ fn rejects_a_configuration_box_that_disagrees_with_the_sample_entry_format() {
 }
 
 #[test]
+fn rejects_audio_configuration_boxes_under_sample_entries_of_another_format() {
+    let append_aac_elementary_stream_descriptor_box = |bytes: &mut Vec<u8>| {
+        let esds = begin_box(bytes, b"esds");
+        append_full_box_header(bytes, 0, 0);
+        bytes.push(3); // ES_Descriptor
+        bytes.push(22);
+        append_u16(bytes, 1); // ES_ID
+        bytes.push(0); // flags
+        bytes.push(4); // DecoderConfigDescriptor
+        bytes.push(17);
+        bytes.push(0x40); // MPEG-4 Audio
+        bytes.push(0x15); // audio stream type, reserved bit
+        bytes.push(0);
+        append_u16(bytes, 0); // bufferSizeDB
+        append_u32(bytes, 160_000);
+        append_u32(bytes, 160_000);
+        bytes.push(5); // DecoderSpecificInfo
+        bytes.push(2);
+        bytes.push(0x11);
+        bytes.push(0x90);
+        finish_box(bytes, esds);
+    };
+    let mut avc_entry_with_elementary_stream_descriptor = Vec::new();
+    append_video_movie(
+        &mut avc_entry_with_elementary_stream_descriptor,
+        b"avc1",
+        &append_aac_elementary_stream_descriptor_box,
+        ColourBoxOrder::None,
+        None,
+        false,
+    );
+    assert!(parse_movie(&avc_entry_with_elementary_stream_descriptor).is_err());
+
+    let mut aac_entry_with_opus_configuration = Vec::new();
+    append_audio_movie(
+        &mut aac_entry_with_opus_configuration,
+        48_000,
+        48_000,
+        2,
+        Some(&|bytes: &mut Vec<u8>| {
+            let configuration = begin_box(bytes, b"dOps");
+            bytes.push(0); // version
+            bytes.push(2); // channel count
+            append_u16(bytes, 312); // pre-skip
+            append_u32(bytes, 48_000);
+            append_u16(bytes, 0); // output gain
+            bytes.push(0); // channel mapping family
+            finish_box(bytes, configuration);
+        }),
+    );
+    assert!(parse_movie(&aac_entry_with_opus_configuration).is_err());
+
+    let mut aac_entry_with_flac_configuration = Vec::new();
+    append_audio_movie(
+        &mut aac_entry_with_flac_configuration,
+        48_000,
+        48_000,
+        2,
+        Some(&|bytes: &mut Vec<u8>| {
+            let configuration = begin_box(bytes, b"dfLa");
+            append_full_box_header(bytes, 0, 0);
+            finish_box(bytes, configuration);
+        }),
+    );
+    assert!(parse_movie(&aac_entry_with_flac_configuration).is_err());
+
+    let mut aac_entry_with_elementary_stream_descriptor = Vec::new();
+    append_audio_movie(
+        &mut aac_entry_with_elementary_stream_descriptor,
+        48_000,
+        48_000,
+        2,
+        Some(&append_aac_elementary_stream_descriptor_box),
+    );
+    let movie = parse_movie(&aac_entry_with_elementary_stream_descriptor).unwrap();
+    let entry = movie.tracks.get(1).unwrap().sample_entries.first().unwrap();
+    assert_eq!(entry.codec_id, CodecID::AAC);
+}
+
+#[test]
 fn accepts_a_vp_configuration_box_under_a_vp8_sample_entry() {
     // The VP configuration box is shared by VP8 and VP9, so it is not a mismatch under either.
     let mut bytes = Vec::new();
