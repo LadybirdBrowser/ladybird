@@ -128,6 +128,8 @@ struct TabSettings {
     // means that tabs are kept however long they are hidden.
     u32 discard_hidden_tabs_after_minutes { 120 };
     TabProcesses tab_processes { TabProcesses::PerOrigin };
+    // A WebContent process is launched ahead of time, so the next new tab opens faster. The waiting process uses memory.
+    bool keep_spare_web_content_process { false };
 };
 
 struct SearchEngineSettings {
