@@ -410,7 +410,13 @@ fn asm_dynamic_initialize_or_set_binding(
         pc,
         vm.resolve_binding(&get_identifier(vm, identifier_index), strict, Some(environment))
     );
-    cache.update(environment, reference.environment_coordinate());
+    // A cached assignment only needs to check initialization. Initialization
+    // itself can cache any declarative binding, including a const.
+    let coordinate = reference.environment_coordinate().filter(|coordinate| {
+        initialization_mode == BindingInitializationMode::Initialize
+            || as_declarative(&reference.base_environment()).binding_is_mutable(coordinate.index as usize)
+    });
+    cache.update(environment, coordinate);
     match initialization_mode {
         BindingInitializationMode::Initialize => {
             asm_try!(
@@ -720,10 +726,12 @@ pub fn set_global(vm: &Vm, pc: u32, instruction: &op::SetGlobal, values: &mut op
     let mut offset = None;
     if asm_try!(vm, pc, declarative_record.has_binding(&identifier, Some(&mut offset))) {
         let offset = offset.expect("the global declarative record reports the index of its bindings");
-        // NB: Fast paths assign the binding through the cache from now on, without telling the environment.
-        declarative_record.note_binding_assignment(vm, offset);
-        cache().environment_binding_index.set(offset as u32);
-        cache().has_environment_binding_index.set(true);
+        // NB: SetGlobal cache hits assign directly, without checking mutability or notifying the environment.
+        if declarative_record.binding_is_mutable(offset) {
+            declarative_record.note_binding_assignment(vm, offset);
+            cache().environment_binding_index.set(offset as u32);
+            cache().has_environment_binding_index.set(true);
+        }
         asm_try!(
             vm,
             pc,

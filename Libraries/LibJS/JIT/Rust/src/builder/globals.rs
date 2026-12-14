@@ -165,9 +165,7 @@ impl GraphBuilder<'_, '_> {
             return Ok(false);
         }
         match global {
-            GlobalCacheSnapshot::Binding {
-                index, mutable: true, ..
-            } => {
+            GlobalCacheSnapshot::Binding { index, .. } => {
                 let environment = globals.declarative_environment;
                 self.embed(environment);
                 let value = self.read(src)?;

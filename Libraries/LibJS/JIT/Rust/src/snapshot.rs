@@ -2404,16 +2404,6 @@ pub struct RuntimeLayout {
     pub proxy_object_class: u64,
     /// `DeclarativeEnvironment::binding_values`, the pointer to the first `Value`.
     pub declarative_environment_binding_values: u32,
-    /// `DeclarativeEnvironment::shape` (cell pointer, may be null).
-    pub declarative_environment_shape: u32,
-    /// `DeclarativeEnvironment::rare_data` (compressed pointer).
-    pub declarative_environment_rare_data: u32,
-    /// `DeclarativeEnvironmentRareData::binding_flags.data`, the pointer to the first flag byte.
-    pub rare_data_binding_flags: u32,
-    /// `EnvironmentShape::binding_flags_size` (u32).
-    pub environment_shape_binding_flags_size: u32,
-    /// `EnvironmentShape::binding_flags`, the pointer to the first flag byte.
-    pub environment_shape_binding_flags: u32,
     /// `DeclarativeEnvironment::serial_number` (u64).
     pub declarative_environment_serial: u32,
     /// `Realm::global_object` (cell pointer).
@@ -2438,8 +2428,6 @@ pub struct RuntimeLayout {
     pub global_variable_cache_property_offset: u32,
     /// Whether the cache entry writes a data property (bool).
     pub global_variable_cache_writes_data_property: u32,
-    /// The flag bit of a mutable binding.
-    pub binding_flag_mutable: u8,
     /// `ObjectPropertyIteratorCacheData::fast_path` (u8).
     pub property_iterator_fast_path: u32,
     /// `ObjectPropertyIteratorCacheData::shape` (cell pointer).

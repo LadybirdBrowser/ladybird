@@ -211,8 +211,6 @@ define_named_types! {
         Environment => "Environment", Some(8), true;
         PrivateEnvironment => "PrivateEnvironment", Some(8), true;
         DeclarativeEnvironment => "DeclarativeEnvironment", Some(8), true;
-        EnvironmentShape => "EnvironmentShape", Some(8), true;
-        DeclarativeEnvironmentRareData => "DeclarativeEnvironmentRareData", Some(8), true;
         GlobalVariableCache => "GlobalVariableCache", Some(8), true;
         ObjectShapeCache => "ObjectShapeCache", Some(8), true;
         CallCache => "CallCache", Some(8), true;
@@ -358,7 +356,6 @@ impl Type {
             return Self::from_layout_type_name(element).map(|element| Self::Sequence(Box::new(element)));
         }
         Some(match name {
-            "BindingFlags" => Self::Sequence(Box::new(Self::U8)),
             "IndexedElements" | "BindingValues" => Self::Sequence(Box::new(Self::Value)),
             "GlobalVariableCaches" => Self::Sequence(Box::new(Self::GlobalVariableCache)),
             "PropertyLookupCaches" => Self::Sequence(Box::new(Self::PropertyLookupCache)),

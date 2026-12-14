@@ -44,15 +44,13 @@ impl EnvironmentShape {
         vm.heap().allocate(|_| Self {
             inline_undefined_mask,
             header: CellHeader::for_class(Self::CLASS),
-            // The Arc keeps the flags at a stable address, including across moving collections.
-            binding_flags: layout.flags.as_ptr(),
-            binding_flags_size: u32_from_usize(layout.flags.len()),
+            binding_count: u32_from_usize(layout.flags.len()),
             storage: layout.clone(),
         })
     }
 
     pub fn size(&self) -> usize {
-        self.binding_flags_size as usize
+        self.binding_count as usize
     }
 
     pub fn binding_name(&self, index: usize) -> &Utf16FlyString {

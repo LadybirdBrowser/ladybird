@@ -75,7 +75,7 @@ impl BindingAndIndex {
     }
 }
 
-/// The part of DeclarativeEnvironment::RareData that the interpreter does not read.
+/// Extra state for dynamic bindings, disposal and JIT dependencies.
 #[derive(Default, Trace)]
 pub struct DeclarativeEnvironmentRareDataStorage {
     #[gc(untraced)]
@@ -265,7 +265,7 @@ pub fn allocate_environment<T: GcCell>(
     let Some(shape) = shape else {
         return heap.allocate(|_| environment);
     };
-    let count = shape.binding_flags_size;
+    let count = shape.binding_count;
     let environment = if let Some(size_class) = inline_binding_size_class(shape.size()) {
         let environment = heap.allocate_with_size_class(
             heap.size_classes(T::CLASS, cell_sizes)[size_class],
