@@ -259,6 +259,7 @@ struct RecordingAudioProducerState {
 pub struct RecordingAudioProducer {
     mutex: Mutex<RecordingAudioProducerState>,
     wake_handler: SynchronizedWakeHandler,
+    pub refuses_sample_specifications: AtomicBool,
 }
 
 impl RecordingAudioProducer {
@@ -274,6 +275,7 @@ impl RecordingAudioProducer {
                 seeks: Vec::new(),
             }),
             wake_handler: SynchronizedWakeHandler::new(),
+            refuses_sample_specifications: AtomicBool::new(false),
         })
     }
 
@@ -314,6 +316,11 @@ impl AudioProducer for RecordingAudioProducer {
     fn start(&self) {}
 
     fn set_output_sample_specification(&self, sample_specification: SampleSpecification) -> ErrorOr<()> {
+        if self.refuses_sample_specifications.load(Ordering::SeqCst) {
+            return Err(Error::from_string_literal(
+                "The recording audio producer refused the sample specification",
+            ));
+        }
         self.mutex.lock().unwrap().sample_specification = sample_specification;
         Ok(())
     }
