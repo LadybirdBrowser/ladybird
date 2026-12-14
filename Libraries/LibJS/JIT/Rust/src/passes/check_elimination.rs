@@ -107,6 +107,9 @@ impl Decisions<'_> {
         let mut value = self.replacements.resolve(value);
         loop {
             let unrefined = graph.unrefined(value);
+            if unrefined == value {
+                return value;
+            }
             let replaced = self.replacements.resolve(unrefined);
             if replaced == value {
                 return value;
