@@ -276,7 +276,6 @@ define_error_types! {
     TypedArrayPrototypeOneArg => "TypedArray.prototype.{}() requires at least one argument",
     TypedArrayTypeIsNot => "Typed array {} element type is not {}",
     UnknownIdentifier => "'{}' is not defined",
-    UnsupportedDeleteSuperProperty => "Can't delete a property on 'super'",
     URIMalformed => "URI malformed",
     WrappedFunctionCallThrowCompletion => "Call of wrapped target function did not complete normally",
     WrappedFunctionCopyNameAndLengthThrowCompletion => "Trying to copy target name and length did not complete normally",

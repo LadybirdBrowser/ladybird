@@ -672,7 +672,7 @@ pub fn delete_by_id(
     let result = asm_try!(
         vm,
         pc,
-        Reference::with_base_value(values.base, property_key, None, strict_at(vm, pc)).delete_(vm)
+        Reference::with_base_value(values.base, property_key, strict_at(vm, pc)).delete_(vm)
     );
     values.dst = Value::from_bool(result);
     SlowPathControl::continue_at(pc + op::DeleteById::LENGTH)
@@ -692,7 +692,7 @@ pub fn delete_by_value(
     let result = asm_try!(
         vm,
         pc,
-        Reference::with_base_value(values.base, property_key, None, strict_at(vm, pc)).delete_(vm)
+        Reference::with_base_value(values.base, property_key, strict_at(vm, pc)).delete_(vm)
     );
     values.dst = Value::from_bool(result);
     SlowPathControl::continue_at(pc + op::DeleteByValue::LENGTH)

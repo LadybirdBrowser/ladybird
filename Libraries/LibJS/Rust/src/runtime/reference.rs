@@ -16,7 +16,7 @@ use crate::runtime::environment::{Environment, InitializeBindingHint};
 use crate::runtime::environment_coordinate::EnvironmentCoordinate;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::object::{Object, PropertyLookupPhase, ShouldThrowExceptions};
+use crate::runtime::object::ShouldThrowExceptions;
 use crate::runtime::property_key::PropertyKey;
 
 /// Mirrors Reference::BaseType.
@@ -34,13 +34,12 @@ pub struct Reference {
     /// The [[Base]] of a reference whose base type is Value.
     base_value: Value,
     base_environment: Option<Gc<Environment>>,
-    this_value: Option<Value>,
     environment_coordinate: Option<EnvironmentCoordinate>,
     base_type: BaseType,
     strict: Strict,
 }
 
-// SAFETY: Visits the base, the name and the this value, as Reference::visit_edges does.
+// SAFETY: Visits the base and the name, as Reference::visit_edges does.
 unsafe impl Trace for Reference {
     fn trace<'c>(&'c self, visitor: &mut Visitor<'c>) {
         match self.base_type {
@@ -49,7 +48,6 @@ unsafe impl Trace for Reference {
             BaseType::Unresolvable => {}
         }
         self.name.trace(visitor);
-        self.this_value.trace(visitor);
     }
 }
 
@@ -59,19 +57,17 @@ impl Reference {
             name,
             base_value: Value::UNDEFINED,
             base_environment: None,
-            this_value: None,
             environment_coordinate: None,
             base_type,
             strict,
         }
     }
 
-    pub fn with_base_value(base: Value, name: PropertyKey, this_value: Option<Value>, strict: Strict) -> Self {
+    pub fn with_base_value(base: Value, name: PropertyKey, strict: Strict) -> Self {
         Self {
             name,
             base_value: base,
             base_environment: None,
-            this_value,
             environment_coordinate: None,
             base_type: BaseType::Value,
             strict,
@@ -88,16 +84,10 @@ impl Reference {
             name: PropertyKey::from(referenced_name),
             base_value: Value::UNDEFINED,
             base_environment: Some(base),
-            this_value: None,
             environment_coordinate,
             base_type: BaseType::Environment,
             strict,
         }
-    }
-
-    pub fn base(&self) -> Value {
-        assert!(self.base_type == BaseType::Value);
-        self.base_value
     }
 
     pub fn base_environment(&self) -> Gc<Environment> {
@@ -128,20 +118,6 @@ impl Reference {
             return false;
         }
         true
-    }
-
-    // 6.2.4.7 GetThisValue ( V ), https://tc39.es/ecma262/#sec-getthisvalue
-    pub fn get_this_value(&self) -> Value {
-        assert!(self.is_property_reference());
-        if let Some(this_value) = self.this_value {
-            return this_value;
-        }
-        self.base_value
-    }
-
-    // 6.2.4.3 IsSuperReference ( V ), https://tc39.es/ecma262/#sec-issuperreference
-    pub fn is_super_reference(&self) -> bool {
-        self.this_value.is_some()
     }
 
     // Note: Non-standard helper.
@@ -205,36 +181,7 @@ impl Reference {
         }
 
         // 5. If IsPropertyReference(V) is true, then
-        if self.is_property_reference() {
-            // a. Let baseObj be ? ToObject(V.[[Base]]).
-            let base_obj = self.base_value.to_object(vm)?;
-
-            // b. If IsPrivateReference(V) is true, then
-            // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
-            // NB: The PutPrivateById instruction does this.
-
-            // c. Let succeeded be ? baseObj.[[Set]](V.[[ReferencedName]], W, GetThisValue(V)).
-            let succeeded = base_obj.internal_set(
-                vm,
-                self.name(),
-                value,
-                self.get_this_value(),
-                None,
-                PropertyLookupPhase::OwnProperty,
-            )?;
-
-            // d. If succeeded is false and V.[[Strict]] is true, throw a TypeError exception.
-            if !succeeded && self.strict == Strict::Yes {
-                return vm.throw_completion(
-                    ErrorKind::TypeError,
-                    ErrorType::ReferenceNullishSetProperty,
-                    &[self.name(), &self.base_value],
-                );
-            }
-
-            // e. Return unused.
-            return Ok(());
-        }
+        // NB: Property accesses have instructions of their own, so V is not a property reference here.
 
         // 6. Else,
         // a. Let base be V.[[Base]].
@@ -270,46 +217,7 @@ impl Reference {
         }
 
         // 4. If IsPropertyReference(V) is true, then
-        if self.is_property_reference() {
-            // a. Let baseObj be ? ToObject(V.[[Base]]).
-            // NOTE: Deferred as an optimization; we might not actually need to create an object.
-
-            // b. If IsPrivateReference(V) is true, then
-            // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
-            // NB: The GetPrivateById instruction does this.
-
-            // OPTIMIZATION: For various primitives we can avoid actually creating a new object for them.
-            let realm = || {
-                vm.current_realm()
-                    .expect("GetValue runs in an execution context with a realm")
-            };
-            let base_obj: Gc<Object> = if self.base_value.is_string() {
-                let string_value = self.base_value.as_string().get(vm, self.name())?;
-                if let Some(string_value) = string_value {
-                    return Ok(string_value);
-                }
-                realm().string_prototype(vm)
-            } else if self.base_value.is_number() {
-                realm().number_prototype(vm)
-            } else if self.base_value.is_boolean() {
-                realm().boolean_prototype(vm)
-            } else if self.base_value.is_bigint() {
-                realm().bigint_prototype(vm)
-            } else if self.base_value.is_symbol() {
-                realm().symbol_prototype(vm)
-            } else {
-                self.base_value.to_object(vm)?
-            };
-
-            // c. Return ? baseObj.[[Get]](V.[[ReferencedName]], GetThisValue(V)).
-            return base_obj.internal_get(
-                vm,
-                self.name(),
-                self.get_this_value(),
-                None,
-                PropertyLookupPhase::OwnProperty,
-            );
-        }
+        // NB: Property accesses have instructions of their own, so V is not a property reference here.
 
         // 5. Else,
         // a. Let base be V.[[Base]].
@@ -351,13 +259,7 @@ impl Reference {
             // NB: Private references are never represented as a Reference.
 
             // b. If IsSuperReference(ref) is true, throw a ReferenceError exception.
-            if self.is_super_reference() {
-                return vm.throw_completion(
-                    ErrorKind::ReferenceError,
-                    ErrorType::UnsupportedDeleteSuperProperty,
-                    &[],
-                );
-            }
+            // NB: The bytecode generator emits the throw.
 
             // c. Let baseObj be ? ToObject(ref.[[Base]]).
             let base_obj = self.base_value.to_object(vm)?;

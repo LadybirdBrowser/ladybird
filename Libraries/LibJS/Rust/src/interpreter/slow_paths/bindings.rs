@@ -266,9 +266,7 @@ fn asm_dynamic_get_callee_and_this_from_environment(
     let callee = asm_try!(vm, pc, reference.get_value(vm));
 
     let mut this_value = Value::UNDEFINED;
-    if reference.is_property_reference() {
-        this_value = reference.get_this_value();
-    } else if reference.is_environment_reference()
+    if reference.is_environment_reference()
         && let Some(base_object) = reference.base_environment().with_base_object()
     {
         this_value = Value::from_object(base_object);
