@@ -1,0 +1,10 @@
+Ladybird resolves a positioned box’s percentage height against its
+containing block before transferring the height through its ratio.
+Blink’s ComputeOofInlineDimensions() checks if it can resolve the block
+length. WebKit’s shouldComputeLogicalWidthFromAspectRatio() handles
+percentage heights on out-of-flow boxes. Gecko uses the ratio in
+ComputeISizeValueFromAspectRatio().
+
+Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5 gave the empty box a
+square border box. Ladybird follows Chrome and Firefox in vertical
+writing too. WebKit gave that box a width of 8px instead of 24px.
