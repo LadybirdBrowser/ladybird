@@ -783,7 +783,8 @@ if ((LINUX OR BSD) AND NOT BUILD_SHARED_LIBS)
     target_link_options(LibWeb INTERFACE LINKER:--allow-multiple-definition)
 endif()
 
-if(NOT BUILD_SHARED_LIBS)
+# MSVC-style linkers resolve the circular references between this library and its crate without a merged archive.
+if(NOT BUILD_SHARED_LIBS AND NOT MSVC)
     add_custom_command(TARGET LibWeb POST_BUILD
         COMMAND ${CMAKE_AR} -x $<TARGET_FILE:libweb_bindings_rust>
         COMMAND ${CMAKE_AR} -qS $<TARGET_FILE:LibWeb> *.o
