@@ -733,9 +733,9 @@ impl Utf16StringBuilder {
             (BuilderStorage::Latin1(bytes), Utf16View::Utf16(units)) if units.iter().all(|&unit| unit <= 0xff) => {
                 bytes.extend(units.iter().map(|&unit| unit as u8));
             }
-            _ => {
-                let code_units = self.utf16_code_units(view.length_in_code_units());
-                view.append_to(code_units);
+            (BuilderStorage::Utf16(code_units), _) => view.append_to(code_units),
+            (BuilderStorage::Latin1(_), Utf16View::Utf16(units)) => {
+                self.utf16_code_units(units.len()).extend_from_slice(units);
             }
         }
     }
