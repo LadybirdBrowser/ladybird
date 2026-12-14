@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use serde_json::{Map, Value, json};
 
 use super::extension_uuids::{generate_uuid, is_valid_uuid};
-use super::manifest::{MAX_VERSION_LENGTH, Manifest, is_valid_extension_id};
+use super::manifest::{MAX_MATCH_PATTERNS, MAX_VERSION_LENGTH, Manifest, is_valid_extension_id};
 use super::permission_text::{Grants, PermissionGroup, describe_permissions, describe_update, has_all_websites};
 use super::profile_files::{self, MissingDirectory};
 use super::ui_text::{MAX_NAME_LENGTH, sanitize_ui_text};
@@ -50,6 +50,8 @@ pub struct InstalledExtension {
     /// The version that last ran before the extension was updated, if the update has not loaded since, so that it is
     /// told it was updated when it first loads, even if that is at the next start.
     pub previous_version: Option<String>,
+    /// The host permissions that the user approved as the extension was last installed, if the install recorded them.
+    pub approved_hosts: Option<Vec<String>>,
 }
 
 impl InstalledExtension {
@@ -65,6 +67,7 @@ impl InstalledExtension {
             "removed": self.removed,
             "firstLoadPending": self.first_load_pending,
             "previousVersion": self.previous_version,
+            "approvedHosts": self.approved_hosts,
         })
     }
 
@@ -108,6 +111,16 @@ impl InstalledExtension {
         // NB: The versions are kept as the manifests have them, as the extension is told them, and are made fit to show
         //     where they are shown. One longer than a manifest may have is not told.
         let is_version = |version: &String| version.len() <= MAX_VERSION_LENGTH;
+        // NB: A manifest has no more match patterns than this, so a longer list is not one that an install recorded.
+        let hosts = |value: &Value| match value {
+            Value::Null => Some(None),
+            Value::Array(hosts) if hosts.len() <= MAX_MATCH_PATTERNS => hosts
+                .iter()
+                .map(|host| host.as_str().map(str::to_owned))
+                .collect::<Option<Vec<_>>>()
+                .map(Some),
+            _ => None,
+        };
         Ok(Self {
             name: sanitize_ui_text(&name, MAX_NAME_LENGTH),
             version: Some(version).filter(is_version).unwrap_or_default(),
@@ -117,6 +130,7 @@ impl InstalledExtension {
             removed: field(object, &id, "removed", Value::as_bool, false)?,
             first_load_pending: field(object, &id, "firstLoadPending", Value::as_bool, false)?,
             previous_version: field(object, &id, "previousVersion", optional_text, None)?.filter(is_version),
+            approved_hosts: field(object, &id, "approvedHosts", hosts, None)?,
             id,
             uuid,
         })
@@ -144,6 +158,8 @@ pub struct InstallPrompt {
     /// Whether the extension replaces one with the same ID that is loaded from a directory, as for development, whose
     /// data is deleted.
     pub replaces_folder_copy: bool,
+    /// The host permissions of the extension, which the install records as what the user approved.
+    pub hosts: Vec<String>,
 }
 
 /// The text of the install prompt, other than what the extension may do, which the browser's UI lays out.
@@ -239,6 +255,7 @@ pub fn install_prompt(
         all_websites,
         installed_version: installed.map(|installed| installed.version.clone()),
         replaces_folder_copy: false,
+        hosts: manifest.permissions.hosts.clone(),
     })
 }
 
@@ -514,6 +531,7 @@ impl InstalledExtensions {
                         removed: false,
                         first_load_pending: true,
                         previous_version: None,
+                        approved_hosts: None,
                     });
                     entries.last_mut().expect("an entry was just added")
                 }
@@ -529,6 +547,7 @@ impl InstalledExtensions {
             }
             entry.name = prompt.name.clone();
             entry.version = prompt.version.clone();
+            entry.approved_hosts = Some(prompt.hosts.clone());
             entry.update_time = now;
             // NB: The user installed the extension, so it is wanted, even if it was removed or disabled before.
             entry.enabled = true;
@@ -663,6 +682,7 @@ pub(crate) mod tests {
             all_websites: false,
             installed_version: None,
             replaces_folder_copy: false,
+            hosts: vec!["https://example.com/*".to_owned()],
         }
     }
 
@@ -705,6 +725,7 @@ pub(crate) mod tests {
             removed: false,
             first_load_pending: false,
             previous_version: None,
+            approved_hosts: None,
         };
         let installed_grants = Grants::of_manifest(&manifest_of(
             r#"{ "manifest_version": 2, "name": "T", "version": "1", "permissions": ["storage"] }"#,
@@ -851,10 +872,19 @@ pub(crate) mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"version 2");
         assert_eq!((updated.install_time, updated.update_time), (10, 20));
         assert!(updated.enabled);
+        assert_eq!(updated.approved_hosts, Some(vec!["https://example.com/*".to_owned()]));
 
         let (reopened, warnings) = InstalledExtensions::open(Some(&profile.path));
         assert!(warnings.is_empty());
         assert_eq!(reopened.entries(), [updated]);
+    }
+
+    #[test]
+    fn an_install_from_before_approved_hosts_were_recorded_has_none() {
+        let entry = json!({ "id": "t@example.com", "uuid": generate_uuid() });
+        assert_eq!(InstalledExtension::from_json(&entry).unwrap().approved_hosts, None);
+        let entry = json!({ "id": "t@example.com", "uuid": generate_uuid(), "approvedHosts": [1] });
+        assert!(InstalledExtension::from_json(&entry).is_err());
     }
 
     #[test]

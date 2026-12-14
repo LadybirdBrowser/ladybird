@@ -1128,8 +1128,10 @@ impl ExtensionRegistry {
         let update_time = extension.update_time;
         let first_load_pending = extension.first_load_pending;
         let previous_version = extension.previous_version.clone();
+        let approved_hosts = extension.approved_hosts.clone();
         // NB: The package in the profile was installed with this ID, so another one means it was changed since.
         let mut loaded = self.load_with(&path, UndeclaredId::Installed(id))?;
+        loaded.manifest.keep_approved_hosts(approved_hosts.as_deref());
         self.loaded_installed.insert(id.to_owned(), update_time);
         // NB: The UUID of an installed extension is bound as the user accepts the install, before it first loads, so the
         //     list tells whether it is new to the profile, or updated. Only the browser that owns the profile installs,
@@ -1321,7 +1323,9 @@ impl ExtensionRegistry {
             None,
         )
         .map_err(|error| error.to_string())?;
-        let grants = Grants::of_manifest(&extension.manifest);
+        let mut manifest = extension.manifest;
+        manifest.keep_approved_hosts(installed.approved_hosts.as_deref());
+        let grants = Grants::of_manifest(&manifest);
         self.installed_grants.borrow_mut().insert(
             installed.id.clone(),
             InstalledGrants {
