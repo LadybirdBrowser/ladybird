@@ -298,7 +298,7 @@ if (HAS_DIRECTX)
 endif()
 
 if (WIN32)
-    target_sources(ladybird_impl PRIVATE DefaultBrowserWindows.cpp)
+    target_sources(ladybird_impl PRIVATE DefaultBrowserWindows.cpp SpellCheckerWindows.cpp)
     target_link_libraries(ladybird_impl PRIVATE dwmapi shlwapi)
 endif()
 
