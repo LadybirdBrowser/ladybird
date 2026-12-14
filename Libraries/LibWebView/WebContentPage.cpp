@@ -1869,7 +1869,7 @@ void WebContentPage::did_request_file(ByteString path, i32 request_id)
 
 // A process that hosts an extension's pages may load each of its files, and any other only the web-accessible files of
 // extensions. The response does not tell a file the process may not load from one that does not exist.
-void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
+void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::HTML::CrossProcessId> client_document_id, Optional<URL::URL> document_url, Optional<URL::URL> url_that_redirected, ByteString web_request_type, i32 request_id)
 {
     auto extension = Application::extension_registry().extension_for_url(url);
     // FIXME: Let extensions run in private sessions once the user can allow them to.
@@ -1888,7 +1888,14 @@ void WebContentPage::did_request_extension_resource(URL::URL url, Optional<Web::
     if (client_document_id.has_value()) {
         if (auto document = hosted_document_with_id(*client_document_id)) {
             requester.origin = document->origin();
-            web_request.document_url = document->creation_url();
+            // NB: The document's URL may have changed since it was created, by pushState(), which the Hub may not have
+            //     heard of yet. The process can name only a URL of the document's origin, as pushState() can. What it
+            //     names is the fallback base URL, which for an about:srcdoc or about:blank document is its parent's, so
+            //     such a document keeps its own.
+            if (document_url.has_value() && document->creation_url().scheme() != "about"sv && document_url->origin().is_same_origin(document->origin()))
+                web_request.document_url = move(document_url);
+            else
+                web_request.document_url = document->creation_url();
             auto frame = ExtensionWebRequests::frame_of_document(*this, *client_document_id);
             web_request.frame_id = frame.frame_id;
             web_request.parent_frame_id = frame.parent_frame_id;
