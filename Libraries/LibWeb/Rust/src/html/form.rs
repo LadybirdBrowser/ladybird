@@ -661,6 +661,10 @@ pub(crate) fn submit_form(
             Some(crate::html::input_extras::selected_coordinate_string(submitter))
         } else if is_submit_button(main_thread, submitter) {
             optional_value(main_thread, submitter)
+        } else if submitter == form {
+            // INTEROP: A form submitted from itself, as by its submit() method, closes the dialog with the empty string
+            //          as its result rather than null, as in other engines.
+            Some(ak::Utf16String::default())
         } else {
             None
         };
