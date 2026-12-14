@@ -526,17 +526,8 @@ impl Op<'_> {
                 ..OpInfo::pure(I::Exactly(condition.input_reprs()))
             },
             Op::CallSlowPath {
-                saves_registers: false,
-                opcode,
-                ..
-            } => OpInfo::pure(I::TAGGED_ANY).with_properties(
-                Op::Generic {
-                    opcode: *opcode,
-                    executable: 0,
-                    pc: 0,
-                }
-                .properties(),
-            ),
+                saves_registers: false, ..
+            } => OpInfo::pure(I::TAGGED_ANY).with_properties(P::RUNS_ANYTHING),
             // NB: The slow path saves the registers it clobbers, so the node
             //     is not a call for the register allocator.
             Op::CallSlowPath { .. } => OpInfo::pure(I::TAGGED_ANY).with_properties(P {
