@@ -23,6 +23,7 @@ extern "C" {
 
 #include <AK/HashMap.h>
 #include <AK/OwnPtr.h>
+#include <AK/ScopeGuard.h>
 #include <AK/String.h>
 #include <Compositor/PaintingSurface.h>
 #include <LibGfx/Bitmap.h>
@@ -76,6 +77,18 @@ struct D3DDrawingBufferSync {
     SharedFence compositing_finished;
     u64 value { 0 };
 };
+#endif
+
+#ifdef ENABLE_WEBGL
+static size_t s_context_count = 0;
+
+static void terminate_display_without_contexts(EGLDisplay display)
+{
+    if (s_context_count > 0)
+        return;
+    if (!eglTerminate(display))
+        dbgln("Compositor: Failed to terminate the EGL display: {:#x}", eglGetError());
+}
 #endif
 
 struct OpenGLContext::ColorBuffer {
@@ -145,6 +158,9 @@ OpenGLContext::OpenGLContext(RefPtr<Gfx::SkiaBackendContext> skia_backend_contex
     , m_webgl_version(webgl_version)
     , m_drawing_buffer_options(drawing_buffer_options)
 {
+#ifdef ENABLE_WEBGL
+    ++s_context_count;
+#endif
 #ifdef USE_DIRECTX
     if (!m_impl->uses_cpu_painting_surface)
         m_impl->drawing_buffer_sync = D3DDrawingBufferSync::create(m_impl->display, *m_skia_backend_context->direct3d_context().device());
@@ -157,6 +173,11 @@ OpenGLContext::~OpenGLContext()
     free_surface_resources();
     eglMakeCurrent(m_impl->display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     eglDestroyContext(m_impl->display, m_impl->context);
+#    ifdef USE_DIRECTX
+    m_impl->drawing_buffer_sync.clear();
+#    endif
+    --s_context_count;
+    terminate_display_without_contexts(m_impl->display);
 #endif
 }
 
@@ -374,6 +395,7 @@ OwnPtr<OpenGLContext> OpenGLContext::create(RefPtr<Gfx::SkiaBackendContext> skia
         dbgln("Failed to initialize EGL");
         return {};
     }
+    ScopeGuard terminate_display_unless_it_got_a_context = [&] { terminate_display_without_contexts(display); };
 
     auto* config = get_egl_config(display);
     if (config == EGL_NO_CONFIG_KHR) {
