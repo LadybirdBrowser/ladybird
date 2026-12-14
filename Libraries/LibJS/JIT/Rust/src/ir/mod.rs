@@ -2128,6 +2128,41 @@ impl<'z> Graph<'z> {
             .map_successors(zone, |successor| if successor == from { to } else { successor });
     }
 
+    /// Update the edges of the retained blocks and the OSR entries to refer to the new block numbers.
+    fn remap_block_references(&mut self, retained: impl Iterator<Item = usize>, new_index: &[Option<BlockId>]) {
+        let new_id = |block: BlockId| new_index[block.index()].expect("reordering keeps every referenced block");
+        let zone = self.zone;
+        for index in retained {
+            let block = &mut self.blocks[index];
+            for predecessor in &mut block.predecessors {
+                *predecessor = new_id(*predecessor);
+            }
+            if let Some(control) = block.control {
+                self.nodes[control.index()].op.map_successors(zone, new_id);
+            }
+        }
+        for (_, block) in &mut self.osr_entries {
+            *block = new_id(*block);
+        }
+    }
+
+    /// Drops the blocks `keep` rejects without changing the order of the rest.
+    /// No retained block may refer to a dropped block.
+    pub fn retain_blocks(&mut self, keep: impl Fn(BlockId) -> bool, work: &Zone) {
+        let mut new_index = ZoneVec::with_capacity_in(self.blocks.len(), work);
+        let mut next = 0;
+        self.blocks.retain(|_| {
+            let retained = keep(BlockId::from_index(new_index.len()));
+            new_index.push(retained.then(|| {
+                let id = BlockId::from_index(next);
+                next += 1;
+                id
+            }));
+            retained
+        });
+        self.remap_block_references(0..self.blocks.len(), &new_index);
+    }
+
     /// Reorders the blocks so that `order[i]` becomes block `i`. Blocks not
     /// in `order` are dropped; nothing may refer to them.
     pub fn reorder_blocks(&mut self, order: &[BlockId], work: &Zone) {
@@ -2139,20 +2174,7 @@ impl<'z> Graph<'z> {
             assert!(new_index[block.index()].is_none(), "blocks appear once in the order");
             new_index[block.index()] = Some(BlockId::from_index(index));
         }
-        let new_id = |block: BlockId| new_index[block.index()].expect("reordering keeps every referenced block");
-        let zone = self.zone;
-        for block in order {
-            let block = &mut self.blocks[block.index()];
-            for predecessor in &mut block.predecessors {
-                *predecessor = new_id(*predecessor);
-            }
-            if let Some(control) = block.control {
-                self.nodes[control.index()].op.map_successors(zone, new_id);
-            }
-        }
-        for (_, block) in &mut self.osr_entries {
-            *block = new_id(*block);
-        }
+        self.remap_block_references(order.iter().map(|block| block.index()), &new_index);
         // Move each retained block to its destination, carrying the displaced
         // block's destination with it. Dropped blocks end up past the new end.
         for index in 0..self.blocks.len() {
@@ -2266,6 +2288,34 @@ mod tests {
             passed_argument_count: None,
             legacy_arguments: 0..0,
         })
+    }
+
+    #[test]
+    fn retaining_blocks_renumbers_edges_and_osr_entries_in_place() {
+        let mut graph = Graph::default();
+        for index in 0..6 {
+            graph.add_block(Block {
+                bytecode_start: Some(index),
+                ..Block::default()
+            });
+        }
+        let control = graph.add(Op::Jump { target: BlockId(4) }, &[], None, 2);
+        graph.blocks[2].control = Some(control);
+        graph.blocks[4].predecessors.push(BlockId(2));
+        graph.osr_entries.push((2, BlockId(2)));
+
+        let storage = graph.blocks.as_ptr();
+        graph.retain_blocks(|id| id.0.is_multiple_of(2), crate::test_zone());
+
+        assert_eq!(graph.blocks.as_ptr(), storage);
+        assert_eq!(graph.blocks.len(), 3);
+        for (index, block) in graph.blocks.iter().enumerate() {
+            assert_eq!(block.bytecode_start, Some(index as u32 * 2));
+        }
+        assert_eq!(graph.blocks[1].control, Some(control));
+        assert_eq!(graph.blocks[2].predecessors, [BlockId(1)]);
+        assert!(matches!(graph.node(control).op, Op::Jump { target: BlockId(2) }));
+        assert_eq!(graph.osr_entries, [(2, BlockId(1))]);
     }
 
     #[test]
