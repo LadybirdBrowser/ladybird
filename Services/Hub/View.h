@@ -33,6 +33,7 @@ public:
         bool is_tab { true };
         bool scales_frames_to_fit { false };
         bool is_extension_popup { false };
+        Optional<u64> extension_sidebar_window {};
     };
 
     explicit View(InitialState);

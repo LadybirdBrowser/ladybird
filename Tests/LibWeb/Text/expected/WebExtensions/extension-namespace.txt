@@ -10,7 +10,7 @@ runtime.getBackgroundPage(): true
 getViews() has the background page: true
 getViews() has this frame: false
 getViews({ windowId: -2 }) has the background page: false
-getViews({ type: "sidebar" }): error: sidebar is not a view type
+getViews({ type: "sidebar" }): 0
 tab views: /war/views-tab.html
 views of the tab: /war/views-tab.html
 popups of the tab: 0

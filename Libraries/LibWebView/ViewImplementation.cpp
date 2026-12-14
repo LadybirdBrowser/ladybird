@@ -4696,6 +4696,8 @@ void ViewImplementation::prepare_page_for_tab(WebContentPage& page)
         page.async_set_top_level_traversable_is_closable_by_script(false);
     if (m_is_extension_background_page)
         page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::BackgroundPage, {}, ExtensionTabs::window_id_of(*this));
+    else if (m_extension_sidebar_window.has_value())
+        page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Sidebar, {}, m_extension_sidebar_window);
     else if (m_is_extension_popup)
         page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::Popup, {}, ExtensionTabs::window_id_of(*this));
     else if (ExtensionTabs::is_tab(*this))

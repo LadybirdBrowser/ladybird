@@ -102,6 +102,7 @@ public:
     // no page while the shown view has such an overlay.
     void overlays_of_view_may_have_changed(WebContentView&);
     void update_remote_layer_window_position();
+    void set_clip_page_window_to_widget(bool);
 #endif
 
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW
@@ -198,6 +199,8 @@ private:
     void* m_remote_layer_window { nullptr };
     WId m_remote_layer_window_parent { 0 };
     Optional<QPoint> m_remote_layer_window_position;
+    bool m_clip_page_window_to_widget { false };
+    Optional<QSize> m_page_window_clip;
 #endif
 
 #ifdef LADYBIRD_QT_USE_VULKAN_WINDOW

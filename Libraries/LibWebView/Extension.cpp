@@ -368,6 +368,17 @@ Optional<String> Extension::uninstall_url() const
     return result;
 }
 
+Optional<ExtensionSidebarState> Extension::sidebar_state(u64 tab_id) const
+{
+    Optional<ExtensionSidebarState> result;
+    if (m_extension) {
+        FFI::web_extensions_extension_sidebar_state(m_extension, tab_id, &result, [](void* context, FFI::FfiBytes title, FFI::FfiBytes path) {
+            *static_cast<Optional<ExtensionSidebarState>*>(context) = ExtensionSidebarState { string_of(title), string_of(path) };
+        });
+    }
+    return result;
+}
+
 Optional<ExtensionActionState> Extension::action_state(Optional<u64> tab_id) const
 {
     if (!m_extension)

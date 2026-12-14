@@ -409,7 +409,7 @@ void web_extensions_views(ExtensionContext& context, u8 raw_type, i64 tab_id, i6
 {
     using enum ExtensionViewType;
     auto type = static_cast<ExtensionViewType>(raw_type);
-    VERIFY(type == None || type == Tab || type == Popup || type == BackgroundPage);
+    VERIFY(type == None || type == Tab || type == Popup || type == BackgroundPage || type == Sidebar);
     if (context.content_script_extension_uuid().has_value())
         return;
     auto const& origin = context.document().origin();

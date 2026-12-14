@@ -44,6 +44,7 @@ class QDragLeaveEvent;
 class QDragMoveEvent;
 class QDropEvent;
 class QEvent;
+class QHBoxLayout;
 class QIcon;
 class QLabel;
 class QMenu;
@@ -64,6 +65,7 @@ class LadybirdButton;
 
 class TabBarButton;
 class TabCaptureIndicator;
+class ExtensionSidePanel;
 class TabWidget;
 class WindowControlsReveal;
 
@@ -380,6 +382,9 @@ public:
     void update_window_button_icons();
     void set_vertical_tabs_enabled(bool);
     void set_everything_in_sidebar(bool);
+    QWidget& page_column() const { return *m_page_column; }
+    ExtensionSidePanel* extension_side_panel() const { return m_extension_side_panel; }
+    void set_extension_side_panel(ExtensionSidePanel*);
     void set_vertical_tabs_expanded(bool);
     void set_vertical_tabs_expand_on_hover(bool);
     Function<void()> on_vertical_tabs_toggle_requested;
@@ -490,6 +495,8 @@ private:
     void size_hidden_pages_like_the_current_one();
 
     QStackedWidget* m_stacked_widget { nullptr };
+    QHBoxLayout* m_page_row { nullptr };
+    ExtensionSidePanel* m_extension_side_panel { nullptr };
     // Covers the page area with the page of one of the tabs.
     OwnPtr<PageHost> m_page_host;
     void did_get_view_of(Tab&);

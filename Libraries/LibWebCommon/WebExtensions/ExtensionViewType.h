@@ -17,6 +17,7 @@ enum class ExtensionViewType : u8 {
     Tab,
     Popup,
     BackgroundPage,
+    Sidebar,
 };
 
 }

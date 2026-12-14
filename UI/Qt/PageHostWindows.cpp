@@ -66,6 +66,7 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
     m_remote_layer_window = nullptr;
     m_remote_layer_window_parent = 0;
     m_remote_layer_window_position = {};
+    m_page_window_clip = {};
     // A window that arrives after the host stopped showing the page in one stays where the Compositor keeps it until it
     // goes.
     if (m_exists_in_hub && m_covered_widget && host_handle.kind == Compositing::RemoteLayerHostKind::Win32ChildWindow && m_covered_widget->window()->internalWinId() != 0) {
@@ -81,6 +82,14 @@ void PageHost::remote_layer_changed(Compositing::RemoteLayerHostHandle host_hand
     }
     if (m_shown_view)
         m_shown_view->schedule_repaint();
+}
+
+void PageHost::set_clip_page_window_to_widget(bool clip)
+{
+    if (m_clip_page_window_to_widget == clip)
+        return;
+    m_clip_page_window_to_widget = clip;
+    update_remote_layer_window_position();
 }
 
 // The page's window moves in the same update as the layers over it, once the layout has settled, as a layout can place
@@ -103,6 +112,16 @@ void PageHost::place_remote_layer_window(LayerUpdateStage stage)
     if (!m_remote_layer_window || !m_covered_widget)
         return;
     auto device_pixel_ratio = m_shown_view ? m_shown_view->device_pixel_ratio() : m_covered_widget->devicePixelRatioF();
+    auto clip = m_clip_page_window_to_widget ? Optional<QSize> { m_covered_widget->size() * device_pixel_ratio } : Optional<QSize> {};
+    if (clip != m_page_window_clip) {
+        auto region = clip.has_value() ? CreateRectRgn(0, 0, clip->width(), clip->height()) : nullptr;
+        if (!clip.has_value() || region) {
+            if (SetWindowRgn(static_cast<HWND>(m_remote_layer_window), region, TRUE))
+                m_page_window_clip = clip;
+            else if (region)
+                DeleteObject(region);
+        }
+    }
     auto position = m_covered_widget->mapTo(m_covered_widget->window(), QPoint { 0, 0 }) * device_pixel_ratio;
     // Placing a window of another process waits for that process, so the page's window is only placed when it moves.
     if (m_remote_layer_window_position == position)

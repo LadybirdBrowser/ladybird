@@ -108,6 +108,7 @@ Vector<u64> tab_ids();
 
 // The window of the view that extensions see: the window of a tab or of the tab of an extension's popup, or for a
 // background page, the window that had the focus last, which it acts from.
+Optional<ViewImplementation&> active_tab_of(u64 window_id);
 Optional<u64> window_id_of(ViewImplementation const&);
 
 // The UI reported one of its windows. Returns whether the Hub took the report.

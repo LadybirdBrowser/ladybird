@@ -382,6 +382,8 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
 {
     schedule_tick();
     for (auto const& event : events) {
+        if (event.kind == FFI::FfiPlacementEventKind::WindowRemoved)
+            Application::the().close_extension_sidebar(event.window_id);
         if (event.kind == FFI::FfiPlacementEventKind::TabRemoved) {
             tab_states().remove(event.tab_id);
             continue;
@@ -840,8 +842,19 @@ void play_ui_for_testing(ViewImplementation& view, StringView action, StringView
     answer({});
 }
 
+Optional<ViewImplementation&> active_tab_of(u64 window_id)
+{
+    for (auto const& placed : placed_tab_views()) {
+        if (placed.placement.window_id == window_id && placed.placement.active)
+            return *placed.view;
+    }
+    return {};
+}
+
 Optional<u64> window_id_of(ViewImplementation const& view)
 {
+    if (view.extension_sidebar_window().has_value())
+        return view.extension_sidebar_window();
     if (view.is_extension_background_page())
         return last_focused_window();
     // NB: A popup is in the window of the tab that it opened for.
@@ -1518,7 +1531,7 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
     Optional<u64> sender_window_id;
     if (sender_view.has_value() && is_tab(*sender_view))
         sender_tab_id = sender_view->view_id();
-    else if (sender_view.has_value() && sender_view->is_extension_popup())
+    else if (sender_view.has_value() && (sender_view->is_extension_popup() || sender_view->extension_sidebar_window().has_value()))
         sender_window_id = window_id_of(*sender_view);
 
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);

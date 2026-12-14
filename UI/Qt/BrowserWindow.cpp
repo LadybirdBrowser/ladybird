@@ -26,6 +26,7 @@
 #include <UI/Qt/ChromeLayout.h>
 #include <UI/Qt/ChromeStyle.h>
 #include <UI/Qt/DevToolsBanner.h>
+#include <UI/Qt/ExtensionSidePanel.h>
 #include <UI/Qt/HubConnection.h>
 #include <UI/Qt/Icon.h>
 #include <UI/Qt/LadybirdButton.h>
@@ -458,11 +459,15 @@ BrowserWindow::BrowserWindow(Vector<URL::URL> const& initial_urls, IsPopupWindow
 
     m_screen_observer = new WindowScreenObserver(*this);
     m_screen_observer->on_device_pixel_ratio_change = [this] {
+        for (auto const& [_, panel] : m_extension_side_panels)
+            panel->view().set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
         for_each_tab([this](auto& tab) {
             tab.view().set_device_pixel_ratio(m_screen_observer->device_pixel_ratio());
         });
     };
     m_screen_observer->on_display_metadata_change = [this] {
+        for (auto const& [_, panel] : m_extension_side_panels)
+            panel->view().set_display_metadata(display_id(), refresh_rate(), high_dynamic_range_headroom());
         for_each_tab([this](auto& tab) {
             tab.view().set_display_metadata(m_screen_observer->display_id(), m_screen_observer->refresh_rate(), m_screen_observer->high_dynamic_range_headroom());
         });
@@ -1741,6 +1746,8 @@ void BrowserWindow::tab_favicon_changed(int index, QIcon const& icon)
 
 void BrowserWindow::update_chrome_style()
 {
+    if (auto* panel = m_tabs_container->extension_side_panel())
+        panel->update_chrome_style();
     menuBar()->setStyleSheet(ChromeStyle::menu_bar_style_sheet(Theme::chrome_palette(*this)));
     if (m_ladybird_menu_zoom_row)
         m_ladybird_menu_zoom_row->update_style();
@@ -2471,14 +2478,44 @@ void BrowserWindow::clear_resize_cursor()
     m_resize_cursor_active = false;
 }
 
+ExtensionSidePanel& BrowserWindow::open_extension_side_panel(Optional<u64> hub_view_id, String extension_id)
+{
+    auto* panel = new ExtensionSidePanel(*this, hub_view_id, AK::move(extension_id));
+    m_extension_side_panels.set(panel->view().view_id(), panel);
+    set_extension_side_panel_visible(*panel, true);
+    return *panel;
+}
+
+void BrowserWindow::set_extension_side_panel_visible(ExtensionSidePanel& panel, bool visible)
+{
+    if (visible) {
+        panel.set_panel_width(Application::settings().tab_settings().extension_side_panel_width.value_or(ExtensionSidePanel::default_width));
+        panel.update_chrome_style();
+        m_tabs_container->set_extension_side_panel(&panel);
+    } else if (m_tabs_container->extension_side_panel() == &panel) {
+        m_tabs_container->set_extension_side_panel(nullptr);
+    }
+}
+
+void BrowserWindow::close_extension_side_panel(ExtensionSidePanel& panel)
+{
+    m_extension_side_panels.remove(panel.view().view_id());
+    set_extension_side_panel_visible(panel, false);
+    panel.deleteLater();
+}
+
 void BrowserWindow::resizeEvent(QResizeEvent* event)
 {
+    if (auto* panel = m_tabs_container->extension_side_panel())
+        panel->update_width();
     QWidget::resizeEvent(event);
     update_window_border();
 
     for_each_tab([&](auto& tab) {
         tab.view().set_window_size({ width(), height() });
     });
+    for (auto const& [_, panel] : m_extension_side_panels)
+        panel->view().set_window_size({ width(), height() });
 
     report_session_window_geometry();
     report_window_to_hub();
@@ -2674,6 +2711,8 @@ void BrowserWindow::moveEvent(QMoveEvent* event)
     for_each_tab([&](auto& tab) {
         tab.view().set_window_position({ x(), y() });
     });
+    for (auto const& [_, panel] : m_extension_side_panels)
+        panel->view().set_window_position({ x(), y() });
 
     report_session_window_geometry();
     report_window_to_hub();

@@ -79,7 +79,7 @@ unsafe extern "C" {
 }
 
 /// The types of views that web_extensions_views() takes, as Web::WebExtensions::ExtensionViewType: 0 is any.
-const MAX_VIEW_TYPE: f64 = 3.0;
+const MAX_VIEW_TYPE: f64 = 4.0;
 
 /// The largest integer that a Number holds exactly, 2^53 - 1.
 const MAX_SAFE_INTEGER: f64 = 9_007_199_254_740_991.0;

@@ -23,8 +23,13 @@
 #include <UI/Qt/SessionStore.h>
 #include <UI/Qt/StringUtils.h>
 #include <UI/Qt/Tab.h>
+#include <UI/Qt/WebContentView.h>
 #include <UI/Qt/WebUIPage.h>
+#include <UI/Qt/WindowScreenObserver.h>
 #include <UI/Qt/WindowToolbar.h>
+
+#include <QDockWidget>
+#include <QPointer>
 
 namespace Ladybird {
 
@@ -561,6 +566,54 @@ void HubConnection::extension_actions_changed(Vector<Hub::ExtensionAction> actio
         if (auto* window = as_if<BrowserWindow>(widget))
             window->toolbar().update_extensions_button();
     }
+}
+
+static HashMap<u64, QPointer<QDockWidget>> s_extension_sidebars;
+
+void HubConnection::extension_sidebar_open(u64 view_id, u64 tab_id)
+{
+    auto* window = Application::the().window_of_view(tab_id);
+    auto* tab = RemoteView::find(tab_id);
+    if (!window || !tab) {
+        async_destroy_view(view_id);
+        return;
+    }
+    auto* dock = new QDockWidget(window);
+    dock->setFeatures(QDockWidget::DockWidgetClosable);
+    dock->setAttribute(Qt::WA_DeleteOnClose);
+    auto* screen = new WindowScreenObserver(*dock);
+    auto* view = new WebContentView(dock, view_id, WebContentViewInitialState {
+                                                       .is_private = tab->is_private(),
+                                                       .maximum_frames_per_second = screen->refresh_rate(),
+                                                       .display_id = screen->display_id(),
+                                                       .high_dynamic_range_headroom = screen->high_dynamic_range_headroom(),
+                                                       .owner_view_id = {},
+                                                       .id_of_page_host_in_hub = {},
+                                                       .is_tab = false,
+                                                   });
+    view->show_in_page_host_of_its_own();
+    screen->on_device_pixel_ratio_change = [view, screen] { view->set_device_pixel_ratio(screen->device_pixel_ratio()); };
+    screen->on_display_metadata_change = [view, screen] {
+        view->set_display_metadata(screen->display_id(), screen->refresh_rate(), screen->high_dynamic_range_headroom());
+    };
+    s_extension_sidebars.set(view_id, dock);
+    QObject::connect(dock, &QObject::destroyed, [view_id] { s_extension_sidebars.remove(view_id); });
+    dock->setWidget(view);
+    window->addDockWidget(Qt::RightDockWidgetArea, dock);
+    window->resizeDocks({ dock }, { 320 }, Qt::Horizontal);
+    dock->show();
+}
+
+void HubConnection::extension_sidebar_title(u64 view_id, String title)
+{
+    if (auto dock = s_extension_sidebars.get(view_id); dock.has_value() && *dock)
+        (*dock)->setWindowTitle(qstring_from_ak_string(title));
+}
+
+void HubConnection::extension_sidebar_close(u64 view_id)
+{
+    if (auto dock = s_extension_sidebars.take(view_id); dock.has_value() && *dock)
+        (*dock)->close();
 }
 
 // The popup shows in the window of the tab that it is part of, while that window shows the tab. Otherwise, the user has
