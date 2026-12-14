@@ -23,6 +23,7 @@
 #include <LibCore/AccessBroker.h>
 #include <LibCore/EventLoop.h>
 #include <LibCore/EventLoopImplementationWindows.h>
+#include <LibCore/EventLoopTimer.h>
 #include <LibCore/Notifier.h>
 #include <LibCore/Process.h>
 #include <LibCore/System.h>
@@ -183,33 +184,6 @@ struct EventLoopMasterTimer final : CompletionPacket {
     OwnHandle timer;
     OwnHandle wait_packet;
     bool wait_packet_associated { false };
-};
-
-class EventLoopTimer final : public EventLoopTimeout {
-public:
-    AK_ALLOC_WITH_KMALLOC;
-
-    EventLoopTimer() = default;
-
-    void reload(MonotonicTime const& now) { m_fire_time = now + interval; }
-
-    virtual void fire(TimeoutSet& timeout_set, MonotonicTime current_time) override
-    {
-        auto strong_owner = owner.strong_ref();
-
-        if (!strong_owner)
-            return;
-
-        if (should_reload)
-            schedule_next_repetition(timeout_set, interval, current_time);
-
-        ThreadEventQueue::current().post_timer_event(strong_owner, generation);
-    }
-
-    AK::Duration interval;
-    bool should_reload { false };
-    WeakPtr<EventReceiver> owner;
-    u64 generation { 0 };
 };
 
 // The Ancillary Function Driver's poll request, which select() and WSAPoll() are built on, is not in the Windows SDK.
