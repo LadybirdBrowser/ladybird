@@ -777,20 +777,40 @@ fn branches_on_whether_values_of_known_kinds_are_empty_fold() {
 /// what b4 knows must not stay what b0 checked.
 #[test]
 fn check_elimination_keeps_checks_that_a_later_entry_reaches_blocks_before_it() {
+    check_across_back_edges([Some(4), Some(3), Some(4), Some(2), None]);
+}
+
+/// The first visit of b3 sees only the check from b0. The next one
+/// sees that b4 can reach b3 from the on-stack replacement entry b1
+/// without the check. The edge from b3 to b2 is still there but brings
+/// different facts, so it takes a third round to keep the check in b2.
+#[test]
+fn check_elimination_revisits_a_block_when_a_back_edge_brings_fewer_facts() {
+    check_across_back_edges([Some(3), Some(4), None, Some(2), Some(3)]);
+}
+
+/// Each block jumps to the given target, except the one that returns.
+/// Check an object at the normal entry and again just before returning.
+fn check_across_back_edges(targets: [Option<usize>; 5]) {
     let mut graph = Graph::default();
-    for predecessors in [
-        vec![],
-        vec![],
-        vec![BlockId(3)],
-        vec![BlockId(1)],
-        vec![BlockId(0), BlockId(2)],
-    ] {
-        graph.add_block(Block {
-            predecessors: graph.list(&predecessors),
-            ..Block::default()
-        });
+    for _ in targets {
+        graph.add_block(Block::default());
     }
-    graph.blocks[2].is_loop_header = true;
+    let exit = targets.iter().position(Option::is_none).unwrap();
+    for (block, target) in targets.into_iter().enumerate() {
+        let Some(target) = target else { continue };
+        graph.blocks[target].predecessors.push(BlockId::from_index(block));
+        graph.blocks[target].is_loop_header |= block >= target;
+        let jump = node(
+            &mut graph,
+            Op::Jump {
+                target: BlockId::from_index(target),
+            },
+            vec![],
+            None,
+        );
+        graph.blocks[block].control = Some(jump);
+    }
     graph.osr_entries.push((0, BlockId(1)));
     let constant = node(&mut graph, Op::Constant(0x1234), vec![], Some(Repr::Tagged));
     let frame_state = graph.add_frame_state(crate::ir::FrameState {
@@ -806,27 +826,16 @@ fn check_elimination_keeps_checks_that_a_later_entry_reaches_blocks_before_it() 
     let first = node(&mut graph, Op::CheckObject, vec![constant], Some(Repr::Tagged));
     graph.nodes[first.index()].frame_state = Some(frame_state);
     graph.blocks[0].body.push(first);
-    for (block, target) in [(0, 4), (1, 3), (2, 4), (3, 2)] {
-        let jump = node(
-            &mut graph,
-            Op::Jump {
-                target: BlockId(target),
-            },
-            vec![],
-            None,
-        );
-        graph.blocks[block].control = Some(jump);
-    }
     let second = node(&mut graph, Op::CheckObject, vec![constant], Some(Repr::Tagged));
     graph.nodes[second.index()].frame_state = Some(frame_state);
     let ret = node(&mut graph, Op::Return, vec![second], None);
-    graph.blocks[4].body.push(second);
-    graph.blocks[4].control = Some(ret);
+    graph.blocks[exit].body.push(second);
+    graph.blocks[exit].control = Some(ret);
     verify(&graph).unwrap();
 
     super::check_elimination::run(&mut graph, crate::test_zone(), &mut crate::test_steps());
     verify(&graph).unwrap();
-    assert_eq!(graph.blocks[4].body, vec![second]);
+    assert_eq!(graph.blocks[exit].body, vec![second]);
 }
 
 #[test]
