@@ -157,6 +157,7 @@ public:
     // How much the page is dimmed under a page dialog, from 0 to 1, where the page is presented above anything Qt paints
     // over it.
     void set_page_dim(qreal);
+    qreal page_dim() const { return m_page_dim; }
     // A card that floats over the page, such as the find bar. Qt paints it above the page, so whatever presents the
     // page above Qt's painting steps aside while it shows.
     enum class FloatingSurfaceStay : u8 {
@@ -417,6 +418,7 @@ private:
     friend class PageHost;
     void did_change_whether_page_host_shows_view();
     PageHost* m_page_host { nullptr };
+    qreal m_page_dim { 0 };
     OwnPtr<PageHost> m_page_host_of_its_own;
 
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER

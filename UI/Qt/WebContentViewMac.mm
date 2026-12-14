@@ -13,6 +13,7 @@
 #include <qpa/qwindowsysteminterface.h>
 
 #import <AppKit/AppKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 namespace Ladybird {
 
@@ -116,21 +117,28 @@ void WebContentView::track_scroll_gesture_as_swipe(Web::MouseEvent const& wheel_
                                 }];
 }
 
-// While the page layer covers the view, the view paints on screen, so Qt neither paints it into the window's backing
-// store nor copies it into a backing store of the view's own native view. All of that would lie under the layer, and
-// on every step of a window resize it is a fill and a copy of the whole view into freshly allocated surfaces. Once made,
-// that backing store of the native view stays for as long as the view, so Qt must not paint the view before it has a
-// frame either: until then the layer shows the color Qt would paint. Qt paints the view only while the layer is not
-// attached yet, and while an overlay, which Qt paints into the view, hides the layer.
+// The page layer lies under the view's native view, so the view shows nothing of its own while that layer shows its
+// page. The view paints on screen then, so Qt neither paints it into the window's backing store nor copies it into a
+// backing store of the view's own native view: on every step of a window resize, that is a fill and a copy of the whole
+// view into freshly allocated surfaces. Once made, that backing store of the native view stays for as long as the view,
+// and what Qt last painted into it would lie over the page, so the layer that shows it is transparent meanwhile. Qt
+// paints the view only while the page layer does not show its page: while its page host shows another view, and while
+// an overlay, which Qt paints into the view, hides the layer.
 void WebContentView::update_whether_qt_paints_view()
 {
-    bool page_layer_covers_view = is_shown_by_page_host() && m_page_host->page_layer_covers_widget();
-    if (testAttribute(Qt::WA_PaintOnScreen) == page_layer_covers_view)
+    bool page_layer_shows_page_of_view = is_shown_by_page_host() && m_page_host->page_layer_covers_widget();
+    if (auto* layer_that_qt_paints_view_into = static_cast<CALayer*>(appkit_content_layer(*this))) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        layer_that_qt_paints_view_into.opacity = page_layer_shows_page_of_view ? 0 : 1;
+        [CATransaction commit];
+    }
+    if (testAttribute(Qt::WA_PaintOnScreen) == page_layer_shows_page_of_view)
         return;
-    setAttribute(Qt::WA_PaintOnScreen, page_layer_covers_view);
-    // What Qt last painted of the view is from before the layer covered it. Painting now puts the view as it is into
-    // the same window update in which the layer stops covering it.
-    if (!page_layer_covers_view)
+    setAttribute(Qt::WA_PaintOnScreen, page_layer_shows_page_of_view);
+    // What Qt last painted of the view is from before the layer showed its page. Painting now puts the view as it is
+    // into the same window update in which the layer stops showing it.
+    if (!page_layer_shows_page_of_view)
         repaint();
 }
 

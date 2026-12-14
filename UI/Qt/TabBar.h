@@ -21,6 +21,7 @@
 #include <LibWebView/Settings.h>
 #include <UI/Qt/BookmarksBar.h>
 #include <UI/Qt/NotificationBar.h>
+#include <UI/Qt/PageHost.h>
 #include <UI/Qt/PlainText.h>
 #include <UI/Qt/Tab.h>
 #include <UI/Qt/WindowToolbar.h>
@@ -348,6 +349,9 @@ public:
 
     Tab* tab(int index) const { return as<Tab>(m_stacked_widget->widget(index)); }
     void set_current_tab(Tab*);
+    // Has the page area show the page of a tab, or nothing. Until that page has a frame, the page area goes on
+    // showing the page it shows now, for a short time.
+    void show_page_of(Tab*);
 
     WindowToolbar& toolbar() const { return *m_toolbar; }
     BookmarksBar& bookmarks_bar() const { return m_bookmarks_bar->bar(); }
@@ -485,6 +489,10 @@ private:
     void size_hidden_pages_like_the_current_one();
 
     QStackedWidget* m_stacked_widget { nullptr };
+    // Covers the page area with the page of one of the tabs, where the tabs of a window share a page host.
+    OwnPtr<PageHost> m_page_host;
+    void did_get_view_of(Tab&);
+    void forget_view_of(Tab&);
     QToolButton* m_new_tab_button { nullptr };
     QToolButton* m_all_tabs_button { nullptr };
     bool m_show_all_tabs_button { true };

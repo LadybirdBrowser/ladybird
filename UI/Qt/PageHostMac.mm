@@ -15,6 +15,8 @@
 #include <UI/Qt/Theme.h>
 #include <UI/Qt/WebContentView.h>
 
+#include <QEvent>
+#include <QPlatformSurfaceEvent>
 #include <QScreen>
 #include <QWindow>
 
@@ -63,6 +65,55 @@ static Class core_animation_layer_host_class()
 bool PageHost::can_host_remote_layers()
 {
     return core_animation_layer_host_class() != nil;
+}
+
+// The page layer lies in the native view that the host's widget is painted into, under every native view in it, so the
+// host places the layer itself wherever that widget goes.
+void PageHost::watch_widgets_that_place_the_page()
+{
+    for (auto& widget : m_widgets_that_place_the_page) {
+        if (widget)
+            widget->removeEventFilter(this);
+    }
+    m_widgets_that_place_the_page.clear();
+    for (QWidget* widget = m_covered_widget; widget; widget = widget->parentWidget()) {
+        widget->installEventFilter(this);
+        m_widgets_that_place_the_page.append(widget);
+        if (widget->isWindow())
+            break;
+    }
+}
+
+bool PageHost::eventFilter(QObject* watched, QEvent* event)
+{
+    switch (event->type()) {
+    case QEvent::Move:
+    case QEvent::Resize:
+        update_layer_frames();
+        break;
+    case QEvent::ParentChange:
+        watch_widgets_that_place_the_page();
+        present_frame_of_shown_view();
+        break;
+    case QEvent::Show:
+    case QEvent::Hide:
+    case QEvent::WinIdChange:
+        present_frame_of_shown_view();
+        break;
+    case QEvent::PlatformSurface:
+        if (static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed && m_covered_widget && watched == m_covered_widget->nativeParentWidget())
+            detach_page_layer_from_native_view();
+        break;
+    default:
+        break;
+    }
+    return QObject::eventFilter(watched, event);
+}
+
+static void have_window_display_with_its_next_commit(QWidget& covered_widget)
+{
+    if (auto* native_parent = covered_widget.nativeParentWidget())
+        appkit_view_of(*native_parent).window.viewsNeedDisplay = YES;
 }
 
 // A resize commits the window's new size before the page has a frame of that size, unless the commit waits for it. The
@@ -310,7 +361,7 @@ void PageHost::show_swipe_indicator(bool swipes_back, qreal progress)
     indicator.opacity = progress;
 
     [CATransaction commit];
-    appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+    have_window_display_with_its_next_commit(*m_covered_widget);
 }
 
 // The activated indicator holds a moment once the swipe navigates and leaves, rather than along with the rest of
@@ -333,7 +384,22 @@ void PageHost::confirm_swipe_indicator()
     indicator.opacity = 0;
     [indicator addAnimation:fade forKey:@"opacity"];
     [CATransaction commit];
-    appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+    have_window_display_with_its_next_commit(*m_covered_widget);
+}
+
+// The indicator is of a swipe over the view that the host showed until now.
+void PageHost::hide_swipe_indicator_at_once()
+{
+    if (!m_swipe_indicator_layer || m_swipe_indicator_state == SwipeIndicatorState::Hidden)
+        return;
+    auto* indicator = as_layer(m_swipe_indicator_layer);
+    m_swipe_indicator_state = SwipeIndicatorState::Hidden;
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    [indicator removeAllAnimations];
+    indicator.opacity = 0;
+    [CATransaction commit];
 }
 
 // An indicator let go of before it is activated goes back the way it came.
@@ -350,21 +416,20 @@ void PageHost::hide_swipe_indicator(bool swipes_back)
     indicator.position = swipe_indicator_position(*m_covered_widget, swipes_back, 0);
     indicator.opacity = 0;
     [CATransaction commit];
-    appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+    have_window_display_with_its_next_commit(*m_covered_widget);
 }
 
+// Qt puts every native view of a window above the layer that it paints the window into, so the page layer, as a
+// sublayer of that layer, lies above what Qt paints and under the native views: those of the tabs, which show nothing
+// of their own over a page, and those of the chrome that floats over the page.
 bool PageHost::ensure_page_layer_attached_to_native_view()
 {
     if (!m_covered_widget)
         return false;
-    auto* content_layer = as_layer(appkit_content_layer(*m_covered_widget));
+    auto* native_parent = m_covered_widget->nativeParentWidget();
+    auto* content_layer = native_parent ? as_layer(appkit_content_layer(*native_parent)) : nil;
     if (!content_layer)
         return false;
-
-    // NB: Qt restores the native view's exposed state from the content layer's display callback after it is unhidden.
-    //     Presenting our own sublayer may leave that layer clean, which keeps Qt from routing mouse events to the view.
-    if (m_covered_widget->isVisible() && !m_covered_widget->windowHandle()->isExposed())
-        [content_layer setNeedsDisplay];
 
     if (!m_page_layer) {
         auto* layer = [[CALayer alloc] init];
@@ -397,8 +462,11 @@ bool PageHost::ensure_page_layer_attached_to_native_view()
     }
     update_layer_frames();
     update_page_layer_background_color();
-    // Overlays are child widgets that Qt paints into the content layer, underneath this one.
-    layer.hidden = m_shown_view && m_shown_view->is_page_covered_by_overlay();
+    // Overlays are child widgets that Qt paints into the native view of the shown view, which lies above this layer
+    // and shows nothing while the layer shows the page.
+    layer.hidden = !m_covered_widget->isVisible() || (m_shown_view && m_shown_view->is_page_covered_by_overlay());
+    if (m_page_dim_layer)
+        as_layer(m_page_dim_layer).hidden = layer.hidden || as_layer(m_page_dim_layer).opacity <= 0;
     if (m_shown_view)
         m_shown_view->update_whether_qt_paints_view();
     return true;
@@ -420,14 +488,16 @@ void PageHost::present_frame_of_shown_view()
 
     auto paintable = m_shown_view ? m_shown_view->current_paintable() : Optional<WebContentView::Paintable> {};
     if (!paintable.has_value()) {
-        layer.contents = nil;
+        if (!m_time_left_to_keep_frame_of_view_shown_before.isActive())
+            layer.contents = nil;
         return;
     }
+    m_time_left_to_keep_frame_of_view_shown_before.stop();
     // The Compositor showed the frame in the remote layer, which the host shows over this layer.
     if (!paintable->shared_image_buffer) {
         if (layer.contents != nil) {
             layer.contents = nil;
-            appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+            have_window_display_with_its_next_commit(*m_covered_widget);
         }
         return;
     }
@@ -458,14 +528,16 @@ void PageHost::present_frame_of_shown_view()
 
     // Committing along with the window's display cycle keeps the page in the same transaction as any chrome Qt paints
     // in this turn of the event loop, the way Qt's own backing store flushes do.
-    appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+    have_window_display_with_its_next_commit(*m_covered_widget);
 }
 
 void PageHost::update_layer_frames()
 {
-    if (!m_page_layer || !m_covered_widget)
+    auto* native_parent = m_covered_widget ? m_covered_widget->nativeParentWidget() : nullptr;
+    if (!m_page_layer || !native_parent)
         return;
-    as_layer(m_page_layer).frame = CGRectMake(0, 0, m_covered_widget->width(), m_covered_widget->height());
+    auto position = m_covered_widget->mapTo(native_parent, QPoint { 0, 0 });
+    as_layer(m_page_layer).frame = CGRectMake(position.x(), position.y(), m_covered_widget->width(), m_covered_widget->height());
     if (m_remote_layer_host)
         as_layer(m_remote_layer_host).frame = as_layer(m_page_layer).bounds;
     if (m_page_dim_layer)
@@ -474,8 +546,9 @@ void PageHost::update_layer_frames()
 
 // The dim is a layer of its own right above the page, under the native views of the dialog and the other floating
 // surfaces.
-void PageHost::set_page_dim(qreal dim)
+void PageHost::update_page_dim()
 {
+    auto dim = m_shown_view ? m_shown_view->page_dim() : 0;
     if (!m_page_dim_layer && dim <= 0)
         return;
     if (!ensure_page_layer_attached_to_native_view())
@@ -502,8 +575,8 @@ void PageHost::set_page_dim(qreal dim)
     }
     layer.frame = page_layer.frame;
     layer.opacity = dim;
-    layer.hidden = dim <= 0;
-    appkit_view_of(*m_covered_widget).window.viewsNeedDisplay = YES;
+    layer.hidden = page_layer.hidden || dim <= 0;
+    have_window_display_with_its_next_commit(*m_covered_widget);
 }
 
 void PageHost::update_page_layer_background_color()

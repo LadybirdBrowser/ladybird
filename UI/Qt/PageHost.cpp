@@ -22,12 +22,23 @@ PageHost* PageHost::find(u64 id)
     return all_page_hosts().get(id).value_or(nullptr);
 }
 
+static constexpr int TIME_TO_KEEP_FRAME_OF_VIEW_SHOWN_BEFORE_MS = 150;
+
 PageHost::PageHost(QWidget& covered_widget)
     : m_covered_widget(&covered_widget)
 {
     static u64 s_next_id = 1;
     m_id = s_next_id++;
     all_page_hosts().set(m_id, this);
+
+    m_time_left_to_keep_frame_of_view_shown_before.setSingleShot(true);
+    m_time_left_to_keep_frame_of_view_shown_before.setInterval(TIME_TO_KEEP_FRAME_OF_VIEW_SHOWN_BEFORE_MS);
+#ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    QObject::connect(&m_time_left_to_keep_frame_of_view_shown_before, &QTimer::timeout, this, [this] {
+        present_frame_of_shown_view();
+    });
+    watch_widgets_that_place_the_page();
+#endif
 }
 
 PageHost::~PageHost()
@@ -73,12 +84,18 @@ void PageHost::show_view(WebContentView* view)
     auto* view_shown_before = exchange(m_shown_view, view);
     if (m_exists_in_hub)
         HubConnection::the().async_page_host_show_view(m_id, view ? Optional<u64> { view->view_id() } : Optional<u64> {});
+    if (view && view_shown_before)
+        m_time_left_to_keep_frame_of_view_shown_before.start();
+    else
+        m_time_left_to_keep_frame_of_view_shown_before.stop();
     if (view_shown_before)
         view_shown_before->did_change_whether_page_host_shows_view();
     if (view)
         view->did_change_whether_page_host_shows_view();
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    hide_swipe_indicator_at_once();
     present_frame_of_shown_view();
+    update_page_dim();
 #endif
 }
 

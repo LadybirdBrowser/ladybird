@@ -160,8 +160,8 @@ WebContentView::WebContentView(QWidget* window, Optional<u64> hub_view_id, WebCo
           })
 {
 #if defined(LADYBIRD_QT_USE_IOSURFACE_LAYER)
-    // The page is shown by a layer that the view's page host puts into this widget's own native view, and Qt paints the
-    // widget only while that layer does not cover it (see update_whether_qt_paints_view()).
+    // The page is shown by a layer that the view's page host puts under this widget's own native view, and Qt paints the
+    // widget only while that layer does not show the page (see update_whether_qt_paints_view()).
     setAttribute(Qt::WA_DontCreateNativeAncestors);
     setAttribute(Qt::WA_NativeWindow);
     setAttribute(Qt::WA_OpaquePaintEvent);
@@ -2279,12 +2279,13 @@ void WebContentView::set_vertical_tab_overlay_insets([[maybe_unused]] int left, 
 #endif
 }
 
-void WebContentView::set_page_dim([[maybe_unused]] qreal dim)
+void WebContentView::set_page_dim(qreal dim)
 {
+    m_page_dim = dim;
     // NB: Elsewhere, the dialog dims the page by painting over it.
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     if (is_shown_by_page_host())
-        m_page_host->set_page_dim(dim);
+        m_page_host->update_page_dim();
 #endif
 }
 
@@ -3284,10 +3285,9 @@ bool WebContentView::event(QEvent* event)
         m_page_host->update_remote_layer_window_position();
 #endif
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
+    // The view has another native view, in which nothing of its own is to show over the page.
     if (event->type() == QEvent::WinIdChange)
-        schedule_repaint();
-    if (event->type() == QEvent::PlatformSurface && static_cast<QPlatformSurfaceEvent*>(event)->surfaceEventType() == QPlatformSurfaceEvent::SurfaceAboutToBeDestroyed && is_shown_by_page_host())
-        m_page_host->detach_page_layer_from_native_view();
+        update_whether_qt_paints_view();
 #endif
 
     return WebContentViewBase::event(event);
