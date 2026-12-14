@@ -1157,16 +1157,6 @@ public:
     Utf16String domain() const;
     WebIDL::ExceptionOr<void> set_domain(Utf16View);
 
-    struct PendingScrollEvent {
-        GC::Ref<EventTarget> event_target;
-        Utf16FlyString event_type;
-        bool operator==(PendingScrollEvent const&) const = default;
-
-        void visit_edges(GC::Cell::Visitor&) const;
-    };
-    bool append_pending_scroll_event(PendingScrollEvent);
-    Vector<PendingScrollEvent>& pending_scroll_events() { return m_pending_scroll_events; }
-
     // https://html.spec.whatwg.org/multipage/document-lifecycle.html#completely-loaded
     bool is_completely_loaded() const;
 
@@ -2093,10 +2083,6 @@ private:
     Optional<VisualViewportState> m_last_visual_viewport_state;
 
     HashTable<ViewportClient*> m_viewport_clients;
-
-    // https://drafts.csswg.org/cssom-view-1/#document-pending-scroll-events
-    // Each Document has an associated list of pending scroll events, which stores pairs of (EventTarget, DOMString), initially empty.
-    Vector<PendingScrollEvent> m_pending_scroll_events;
 
     // Used by evaluate_media_queries_and_report_changes().
     bool m_needs_media_query_list_evaluation { false };

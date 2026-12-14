@@ -29,7 +29,7 @@ use core::ffi::c_void;
 use libgc_api::Trace;
 
 use super::collection::CachedCollections;
-use super::cssom_view::ElementScrollState;
+use super::cssom_view::{ElementScrollState, PendingScrollEventsField};
 use super::fullscreen::PendingFullscreenEventsField;
 use super::hooks;
 use super::node_ref::NodeRef;
@@ -134,6 +134,8 @@ pub(crate) struct RarerExtras {
     pub(crate) speculative_fetch_urls: SpeculativeFetchUrlsField,
     /// What an element has scrolled to.
     pub(crate) element_scroll: OnceCell<Box<ElementScrollState>>,
+    /// The pending scroll events of a document.
+    pub(crate) pending_scroll_events: PendingScrollEventsField,
 }
 
 impl RareExtras {
@@ -173,6 +175,7 @@ unsafe impl Trace for RareExtrasField {
                 rarer.svg_script_core.trace(visitor);
                 rarer.document_scripts.trace(visitor);
                 rarer.document_focus.trace(visitor);
+                rarer.pending_scroll_events.trace(visitor);
             }
         }
     }

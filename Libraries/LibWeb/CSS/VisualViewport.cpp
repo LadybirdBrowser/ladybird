@@ -72,7 +72,6 @@ void web_visual_viewport_reset(void* viewport);
 // Declared in Bindings/Rust/src/css/visual_viewport.rs.
 bool web_css_visual_viewport_document_is_fully_active(void* document);
 FFIPixelRect web_css_visual_viewport_document_viewport_rect(void* document);
-void web_css_visual_viewport_append_pending_scroll_event(void* document, void* event_target, ReadonlyBytes type);
 void web_css_visual_viewport_did_change_offset_or_scale(void* document);
 }
 
@@ -95,12 +94,6 @@ FFIPixelRect web_css_visual_viewport_document_viewport_rect(void* document)
 {
     auto rect = document_from_abi(document).viewport_rect();
     return { rect.x().raw_value(), rect.y().raw_value(), rect.width().raw_value(), rect.height().raw_value() };
-}
-
-void web_css_visual_viewport_append_pending_scroll_event(void* document, void* event_target, ReadonlyBytes type)
-{
-    auto& target = *static_cast<DOM::EventTarget*>(static_cast<GC::Cell*>(event_target));
-    document_from_abi(document).append_pending_scroll_event({ target, Utf16FlyString::from_utf8_without_validation(type) });
 }
 
 void web_css_visual_viewport_did_change_offset_or_scale(void* document)
