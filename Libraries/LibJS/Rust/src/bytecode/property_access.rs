@@ -58,9 +58,18 @@ pub fn get_cached_property_value(vm: &Vm, value: Value, this_value: Value) -> Th
         return Ok(value);
     }
 
+    call_cached_getter(vm, value.as_accessor().getter(vm), this_value)
+}
+
+#[inline]
+pub(crate) fn call_cached_getter(
+    vm: &Vm,
+    getter: Option<Gc<FunctionObject>>,
+    this_value: Value,
+) -> ThrowCompletionOr<Value> {
     // https://tc39.es/ecma262/#sec-ordinaryget
     // If _getter_ is *undefined*, return *undefined*.
-    let Some(getter) = value.as_accessor().getter(vm) else {
+    let Some(getter) = getter else {
         return Ok(Value::UNDEFINED);
     };
     call_getter(vm, getter, accessor_this_value(&getter, this_value))
