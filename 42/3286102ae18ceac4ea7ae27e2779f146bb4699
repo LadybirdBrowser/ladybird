@@ -1,0 +1,17 @@
+Ladybird inlinifies blocks through inline descendants of ruby boxes.
+A block under an inline-block keeps its block display, as does a
+float. Firefox 151.0 did both in the dynamic display test. Gecko
+propagates SHOULD_SUPPRESS_LINEBREAK in adjust_for_ruby().
+
+Chrome 159.0.8154.58 also inlinified recursively, but suppressed the
+float. Blink checks InlinifiesChildren() and sets the float to none
+in StyleAdjuster. WebKit 26.5 kept the nested block on its own line.
+Its shouldInlinifyForRuby() checks the immediate parent box. Ladybird
+follows CSS Display for recursive inlinification and gives floats
+the same blockification as absolutely positioned elements.
+
+Ladybird and Chrome 159.0.8154.58 inlinified the child of a box
+animated from inline-block to inline in a ruby. Firefox 151.0 and
+WebKit 26.5 kept the child block-level. Ladybird checks the parent
+box’s effective display so CSS Display’s recursive rule applies to
+the same inline boxes however they got their display.
