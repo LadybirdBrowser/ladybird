@@ -908,16 +908,24 @@ fn forget_with(
         Some(root) => storage::delete_directory(&root.join(uuid)),
         None => Ok(()),
     };
+    let origin_of = |uuid: &str| format!("{}://{uuid}", ExtensionFlavor::Firefox.scheme());
+    // NB: An ID with a pinned UUID may be bound in the file too, as before it was pinned, and both are forgotten.
+    let unpinned = match binding {
+        ForgetBinding::Any => uuids.unpin(id, delete_storage)?,
+        _ => None,
+    };
+    if let Some(uuid) = &unpinned {
+        forgotten_origins.push(origin_of(uuid));
+    }
     let forgotten = match binding {
         ForgetBinding::Any => uuids.forget(id, delete_storage)?,
         ForgetBinding::BoundTo(directory) => uuids.forget_if_bound_to(id, directory, delete_storage)?,
         ForgetBinding::Is(uuid, directory) => uuids.forget_if_binding_is(id, uuid, directory, delete_storage)?,
     };
-    let Some(uuid) = forgotten else {
-        return Ok(false);
-    };
-    forgotten_origins.push(format!("{}://{uuid}", ExtensionFlavor::Firefox.scheme()));
-    Ok(true)
+    if let Some(uuid) = &forgotten {
+        forgotten_origins.push(origin_of(uuid));
+    }
+    Ok(unpinned.is_some() || forgotten.is_some())
 }
 
 impl ExtensionRegistry {
@@ -2778,6 +2786,31 @@ mod tests {
         std::fs::write(&list_path, "{").unwrap();
         assert!(owner.find_orphaned_origins(&storage_keys).is_err());
         assert!(owner.take_forgotten_origins().is_empty());
+    }
+
+    #[test]
+    fn forgetting_an_id_with_a_pinned_uuid_forgets_what_the_file_binds_too() {
+        let profile = TemporaryDirectory::new("profile");
+        let development = extension_directory(INSTALLED_V1);
+        let mut registry = profile_registry(&profile);
+        let bound = registry.load(&development.path).unwrap();
+        registry.did_unload(&bound.id);
+        let pinned_uuid = "00000000-0000-4000-8000-0000000000aa";
+        registry.pin_uuid(&bound.id, pinned_uuid).unwrap();
+
+        assert_eq!(registry.forget(&bound.id), Ok(true));
+        let mut forgotten = registry.take_forgotten_origins();
+        forgotten.sort();
+        assert_eq!(
+            forgotten,
+            [
+                format!("moz-extension://{pinned_uuid}"),
+                format!("moz-extension://{}", bound.uuid)
+            ]
+        );
+        let reloaded = registry.load(&development.path).unwrap();
+        assert_ne!(reloaded.uuid, bound.uuid);
+        assert_ne!(reloaded.uuid, pinned_uuid);
     }
 
     #[test]
