@@ -605,6 +605,68 @@ fn seek_head_skips_unknown_children() {
 }
 
 #[test]
+fn seek_entry_positions_past_the_representable_size_are_corrupted() {
+    let mut data = Vec::new();
+    let seek_head = begin_ebml_master(&mut data, SEEK_HEAD_ELEMENT_ID);
+    let seek = begin_ebml_master(&mut data, SEEK_ELEMENT_ID);
+    append_ebml_uint(&mut data, SEEK_ID_ELEMENT_ID, u64::from(CUES_ID), 4);
+    append_ebml_uint(&mut data, SEEK_POSITION_ELEMENT_ID, u64::MAX, 8);
+    finish_ebml_master(&mut data, seek);
+    finish_ebml_master(&mut data, seek_head);
+
+    let mut reader = Reader::new();
+    reader.segment_contents_position = 16;
+    let result = with_streamer_from_bytes(&data, |streamer| {
+        assert_eq!(streamer.read_element_id().unwrap(), SEEK_HEAD_ELEMENT_ID);
+        reader.parse_seek_head(streamer, &mut HashSet::new())
+    });
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
+    assert!(reader.seek_entries.is_empty());
+}
+
+fn cue_point_with_cluster_position(cluster_position: usize) -> TrackCuePoint {
+    let mut position = document::CueTrackPosition::default();
+    position.set_track_number(1);
+    position.set_cluster_position(cluster_position);
+    TrackCuePoint {
+        timestamp: Duration::zero(),
+        position,
+    }
+}
+
+#[test]
+fn cue_cluster_positions_past_the_representable_size_are_corrupted() {
+    let mut reader = Reader::new();
+    reader.segment_contents_position = 16;
+    reader.cues.insert(1, vec![cue_point_with_cluster_position(usize::MAX)]);
+    let result = reader.create_sample_iterator_at_byte_position(100, Some(1));
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
+
+    // A cluster at the position that the sum would wrap around to.
+    let mut data = vec![0; 15];
+    let cluster = begin_ebml_master(&mut data, CLUSTER_ELEMENT_ID);
+    append_ebml_uint(&mut data, TIMESTAMP_ID, 0, 0);
+    finish_ebml_master(&mut data, cluster);
+    let mut cursor = ReadonlyBytesCursor::new(&data);
+    let mut iterator = SampleIterator::new(Some(1), TrackBlockContexts::new(), 1_000_000, 16, 0);
+    let result = iterator.seek_to_cue_point(
+        &mut cursor,
+        &cue_point_with_cluster_position(usize::MAX),
+        CuePointTarget::Cluster,
+    );
+    assert_eq!(
+        result.err().map(|error| error.category()),
+        Some(DecoderErrorCategory::Corrupted)
+    );
+}
+
+#[test]
 fn reader_ignores_cue_positions_for_undeclared_tracks() {
     let stream = IncrementallyPopulatedStream::create_from_data(&make_matroska_with_cue_points_for_tracks(&[
         vec![1, 2],
