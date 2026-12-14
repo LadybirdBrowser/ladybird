@@ -15,6 +15,7 @@
 #include <QObject>
 #include <QPoint>
 #include <QPointer>
+#include <QTimer>
 #include <QWidget>
 
 #ifdef AK_OS_MACOS
@@ -34,9 +35,20 @@ enum class LayerUpdateStage : u8;
 // views. Where the Compositor has remote layers, the Hub gives the host one, which the Compositor commits the frames of
 // the shown view into, so the host only has to place it. Elsewhere, the host shows the frames that the shown view is
 // given in backing stores.
+//
+// A host that is given another view to show keeps the frame it shows until that view has one, so the page area is never
+// empty between two tabs. It keeps that frame only briefly, as it is of another tab than the selected one.
 class PageHost final : public QObject {
 public:
     AK_ALLOC_WITH_KMALLOC;
+
+    // Whether the tabs of a window belong to one host, which covers the page area of the window, rather than each to
+    // a host of its own.
+#ifdef AK_OS_MACOS
+    static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = true;
+#else
+    static constexpr bool IS_SHARED_BY_TABS_OF_A_WINDOW = false;
+#endif
 
     // The host covers the widget, and follows where it lies in its window.
     explicit PageHost(QWidget& covered_widget);
@@ -57,12 +69,10 @@ public:
     void present_frame_of_shown_view();
     void update_layer_frames();
     void update_page_layer_background_color();
-    void detach_page_layer_from_native_view();
     bool page_layer_covers_widget() const;
     void synchronize_resize_with_remote_layer();
-
-    // How much the page is dimmed under a page dialog, from 0 to 1.
-    void set_page_dim(qreal);
+    // The page is dimmed under a page dialog by as much as the shown view says.
+    void update_page_dim();
 
     void show_swipe_indicator(bool swipes_back, qreal progress);
     void confirm_swipe_indicator();
@@ -87,15 +97,23 @@ private:
     Vector<WebContentView*> m_views;
     WebContentView* m_shown_view { nullptr };
     bool m_exists_in_hub { false };
+    // Runs while the host keeps a frame of the view it showed before, where the host shows backing stores. The
+    // Compositor does the same for a remote layer.
+    QTimer m_time_left_to_keep_frame_of_view_shown_before;
 
 #ifdef LADYBIRD_QT_USE_IOSURFACE_LAYER
     static bool can_host_remote_layers();
+    virtual bool eventFilter(QObject*, QEvent*) override;
+    void watch_widgets_that_place_the_page();
+    void detach_page_layer_from_native_view();
     bool ensure_page_layer_attached_to_native_view();
     void update_remote_layer_host();
+    void hide_swipe_indicator_at_once();
     void await_resized_frame_before_commit(u64 token);
     void release_resized_frame_with_commit(u64 token);
     void destroy_layers();
 
+    Vector<QPointer<QWidget>> m_widgets_that_place_the_page;
     void* m_page_layer { nullptr };
     void* m_page_dim_layer { nullptr };
     void* m_swipe_indicator_layer { nullptr };

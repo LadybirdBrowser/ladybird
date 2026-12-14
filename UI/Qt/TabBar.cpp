@@ -3493,6 +3493,8 @@ TabWidget::TabWidget(WebView::IsPrivate is_private, QWidget* parent)
     m_toolbar->installEventFilter(this);
     m_toolbar->sidebar_footer().installEventFilter(this);
     m_stacked_widget = new QStackedWidget(this);
+    if (PageHost::IS_SHARED_BY_TABS_OF_A_WINDOW)
+        m_page_host = make<PageHost>(*m_stacked_widget);
     m_page_column = new QWidget(this);
     m_page_column->installEventFilter(this);
     m_toolbar_placeholder = new QWidget(m_page_column);
@@ -3803,13 +3805,9 @@ void TabWidget::insert_tab(int index, Tab* widget, QString const& label)
         // sees the real viewport.
         if (auto* current = as_if<Tab>(m_stacked_widget->currentWidget()); current && current != widget && current->is_loaded())
             size_page_like(*widget, *current);
-        widget->view().installEventFilter(this);
+        did_get_view_of(*widget);
     } else {
-        // A tab that hasn't loaded gets the filter for its view once it has one.
-        auto did_load = [this, widget] {
-            widget->view().installEventFilter(this);
-        };
-        connect(widget, &Tab::loaded, this, did_load, Qt::SingleShotConnection);
+        connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
     }
 
     m_stacked_widget->insertWidget(index, widget);
@@ -3833,19 +3831,13 @@ Tab* TabWidget::replace_tab(int index, Tab* widget)
     update_all_tabs_entries_soon();
 
     m_stacked_widget->removeWidget(old_widget);
-    if (old_widget->is_loaded())
-        old_widget->view().removeEventFilter(this);
-    disconnect(old_widget, &Tab::loaded, this, nullptr);
+    forget_view_of(*old_widget);
     m_toolbar->release_location_edit(*old_widget);
 
-    if (widget->is_loaded()) {
-        widget->view().installEventFilter(this);
-    } else {
-        auto did_load = [this, widget] {
-            widget->view().installEventFilter(this);
-        };
-        connect(widget, &Tab::loaded, this, did_load, Qt::SingleShotConnection);
-    }
+    if (widget->is_loaded())
+        did_get_view_of(*widget);
+    else
+        connect(widget, &Tab::loaded, this, [this, widget] { did_get_view_of(*widget); }, Qt::SingleShotConnection);
     m_stacked_widget->insertWidget(index, widget);
     if (m_tab_bar->currentIndex() >= 0)
         m_stacked_widget->setCurrentIndex(m_tab_bar->currentIndex());
@@ -3871,10 +3863,7 @@ Tab* TabWidget::take_tab(int index)
 
     m_tab_bar->prepare_for_tab_removal(index);
     m_stacked_widget->removeWidget(widget);
-    if (as<Tab>(widget)->is_loaded()) {
-        as<Tab>(widget)->view().removeEventFilter(this);
-    }
-    disconnect(as<Tab>(widget), &Tab::loaded, this, nullptr);
+    forget_view_of(*as<Tab>(widget));
     m_toolbar->release_location_edit(*as<Tab>(widget));
 
     m_tab_bar->set_tab_close_button(index, nullptr);
@@ -3893,6 +3882,35 @@ void TabWidget::set_current_tab(Tab* widget)
 {
     if (auto index = m_stacked_widget->indexOf(widget); index >= 0)
         set_current_index(index);
+}
+
+// A tab that hasn't loaded has no view, and gets one once it loads.
+void TabWidget::did_get_view_of(Tab& tab)
+{
+    tab.view().installEventFilter(this);
+    if (m_page_host)
+        m_page_host->add_view(tab.view());
+}
+
+// NB: The view of a tab that leaves stays in the page host, which may still show its page, until it joins the page
+//     host of another window or goes away. The page area would be empty otherwise until another tab is shown in it.
+void TabWidget::forget_view_of(Tab& tab)
+{
+    if (tab.is_loaded())
+        tab.view().removeEventFilter(this);
+    disconnect(&tab, &Tab::loaded, this, nullptr);
+}
+
+void TabWidget::show_page_of(Tab* tab)
+{
+    if (!m_page_host)
+        return;
+    if (!tab || !tab->is_loaded()) {
+        m_page_host->show_view(nullptr);
+        return;
+    }
+    m_page_host->add_view(tab->view());
+    m_page_host->show_view(&tab->view());
 }
 
 int TabWidget::index_of(Tab* widget) const
