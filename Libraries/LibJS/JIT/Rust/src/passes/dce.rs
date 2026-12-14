@@ -30,13 +30,16 @@ fn is_removable(op: &Op) -> bool {
         && !properties.runs_code
 }
 
-pub fn run(graph: &mut Graph, work: &Zone) {
+/// Returns whether folding branches may have exposed more branches to fold.
+pub fn run(graph: &mut Graph, work: &Zone) -> bool {
     remove_dead_nodes(graph, work);
     // NB: Branches whose edges did the same are left jumping where they go,
     //     which leaves what only they used dead.
     if edit::fold_branches_to_one_target(graph, work) {
         remove_dead_nodes(graph, work);
+        return true;
     }
+    false
 }
 
 fn remove_dead_nodes(graph: &mut Graph, work: &Zone) {
