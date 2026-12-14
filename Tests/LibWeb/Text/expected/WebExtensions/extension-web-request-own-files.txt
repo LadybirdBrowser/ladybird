@@ -1,5 +1,7 @@
 without the secret: failed, runs 0
 with the secret: loaded, runs 1
+from the URL that pushState() set: loaded, runs 2
+from about:srcdoc in that document: failed
 from about:srcdoc: failed
 from blob: failed
 navigation: frame navigation done

@@ -21,6 +21,22 @@
                 });
                 (async () => {
                     const results = [await load(""), await load("?secret=open")];
+                    history.pushState(null, "", "pushed-state");
+                    results.push(await load(""));
+                    // NB: An about:srcdoc frame keeps its own URL, which is not the one that pushState() set.
+                    results.push(
+                        await new Promise(resolve => {
+                            addEventListener("message", event => resolve(event.data), { once: true });
+                            const frame = document.createElement("iframe");
+                            frame.srcdoc =
+                                '<script>const script = document.createElement("script");' +
+                                'script.src = "moz-extension://${uuid}/war/probe.js";' +
+                                'script.onload = () => parent.postMessage("loaded", "*");' +
+                                'script.onerror = () => parent.postMessage("failed", "*");' +
+                                "document.head.appendChild(script);<\\/script>";
+                            document.documentElement.appendChild(frame);
+                        })
+                    );
                     parent.postMessage(results, "*");
                 })();
             <\/script>`,
@@ -31,9 +47,11 @@
         const frame = document.createElement("iframe");
         frame.src = probe;
         document.body.appendChild(frame);
-        const [without, withSecret] = await results;
+        const [without, withSecret, afterPushState, srcdocAfterPushState] = await results;
         println(`without the secret: ${without}`);
         println(`with the secret: ${withSecret}`);
+        println(`from the URL that pushState() set: ${afterPushState}`);
+        println(`from about:srcdoc in that document: ${srcdocAfterPushState}`);
 
         // NB: A probe from a document that the extension may not see, such as an about:srcdoc or a blob: frame, is still
         //     the extension's to see.
