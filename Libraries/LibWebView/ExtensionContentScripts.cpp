@@ -295,6 +295,19 @@ void inject(WebContentPage& requester_page, Extension const& extension, Web::HTM
     // NB: The top-level frame comes first, as the frames of a page come before those of another.
     quick_sort(targets, [](auto const& a, auto const& b) { return !a.navigable->parent() && b.navigable->parent(); });
 
+    // NB: An injection waits for its documents for as long as they take to reach its time, so the Hub holds a bounded
+    //     number of them for each extension.
+    static constexpr size_t max_pending_injections_per_extension = 1024;
+    size_t pending_injections_of_extension = 0;
+    for (auto const& [token, pending] : pending_injections()) {
+        if (pending.extension_load_serial == extension.load_serial())
+            ++pending_injections_of_extension;
+    }
+    if (pending_injections_of_extension >= max_pending_injections_per_extension) {
+        reject("Too many injections are pending"_string);
+        return;
+    }
+
     auto is_script = action.kind == ExtensionTabsAction::Kind::ExecuteScript;
     Web::WebExtensions::ContentInjection injection {
         .kind = is_script                                         ? Web::WebExtensions::ContentInjectionKind::Script
