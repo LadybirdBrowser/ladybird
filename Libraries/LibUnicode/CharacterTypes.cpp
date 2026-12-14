@@ -13,6 +13,7 @@
 #include <AK/NonnullOwnPtr.h>
 #include <AK/String.h>
 #include <AK/Traits.h>
+#include <AK/UnicodeUtils.h>
 #include <LibUnicode/CharacterTypes.h>
 #include <LibUnicode/ICU.h>
 
@@ -567,18 +568,28 @@ BidiClass bidirectional_class(u32 code_point)
 size_t find_forced_line_break(Utf16View const& text, bool preserve_line_feeds)
 {
     // https://drafts.csswg.org/css-text-3/#line-break-details
-    for (auto iterator = text.begin(); iterator != text.end(); ++iterator) {
-        auto code_point = *iterator;
-        if (code_point == '\n' && preserve_line_feeds)
-            return text.iterator_offset(iterator);
-        // BK and NL have no printable ASCII members.
-        if (code_point >= 0x20 && code_point < 0x7f)
-            continue;
-        auto line_break = u_getIntPropertyValue(static_cast<UChar32>(code_point), UCHAR_LINE_BREAK);
-        if (line_break == U_LB_MANDATORY_BREAK || line_break == U_LB_NEXT_LINE)
-            return text.iterator_offset(iterator);
-    }
-    return text.length_in_code_units();
+    auto scan = [&](auto units) {
+        for (size_t offset = 0; offset < units.size();) {
+            u32 code_point = units[offset];
+            // BK and NL have no printable ASCII members.
+            if (is_ascii_printable(code_point)) {
+                ++offset;
+                continue;
+            }
+            if (AK::UnicodeUtils::is_utf16_high_surrogate(code_point))
+                code_point = text.code_point_at(offset);
+            if (code_point == '\n' && preserve_line_feeds)
+                return offset;
+            auto line_break = u_getIntPropertyValue(static_cast<UChar32>(code_point), UCHAR_LINE_BREAK);
+            if (line_break == U_LB_MANDATORY_BREAK || line_break == U_LB_NEXT_LINE)
+                return offset;
+            offset += AK::UnicodeUtils::code_unit_length_for_code_point(code_point);
+        }
+        return units.size();
+    };
+    if (text.has_latin1_storage())
+        return scan(text.latin1_span());
+    return scan(text.utf16_span());
 }
 
 LineBreakClass line_break_class(u32 code_point)
