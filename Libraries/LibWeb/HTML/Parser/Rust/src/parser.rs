@@ -5305,7 +5305,7 @@ fn adjusted_foreign_tag_name(tag_name: &HtmlName, namespace_: RustFfiHtmlNamespa
     // If the adjusted current node is an element in the SVG namespace, and the token's tag name is one of the ones in
     // the first column of the following table, change the tag name to the name given in the corresponding cell in the
     // second column.
-    let adjustments = [
+    static ADJUSTMENTS: &[(&str, &str)] = &[
         ("altglyph", "altGlyph"),
         ("altglyphdef", "altGlyphDef"),
         ("altglyphitem", "altGlyphItem"),
@@ -5344,7 +5344,7 @@ fn adjusted_foreign_tag_name(tag_name: &HtmlName, namespace_: RustFfiHtmlNamespa
         ("radialgradient", "radialGradient"),
         ("textpath", "textPath"),
     ];
-    adjustments
+    ADJUSTMENTS
         .iter()
         .find_map(|(name, adjusted_name)| tag_name.equals(name).then(|| HtmlName::from_utf8(adjusted_name)))
         .unwrap_or_else(|| tag_name.clone())
@@ -5365,7 +5365,7 @@ fn adjusted_foreign_attribute_name(
     let adjusted_name = if namespace_ == RustFfiHtmlNamespace::MathMl && attribute_name.equals("definitionurl") {
         HtmlName::from_utf8("definitionURL")
     } else if namespace_ == RustFfiHtmlNamespace::Svg {
-        let adjustments = [
+        static ADJUSTMENTS: &[(&str, &str)] = &[
             ("attributename", "attributeName"),
             ("attributetype", "attributeType"),
             ("basefrequency", "baseFrequency"),
@@ -5425,7 +5425,7 @@ fn adjusted_foreign_attribute_name(
             ("ychannelselector", "yChannelSelector"),
             ("zoomandpan", "zoomAndPan"),
         ];
-        adjustments
+        ADJUSTMENTS
             .iter()
             .find_map(|(name, adjusted_name)| attribute_name.equals(name).then(|| HtmlName::from_utf8(adjusted_name)))
             .unwrap_or_else(|| attribute_name.clone())
