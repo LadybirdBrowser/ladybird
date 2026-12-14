@@ -15,8 +15,11 @@ use crate::layout_forward::{
     DeclarativeEnvironmentRareDataStorage, EnvironmentShapeStorage, ObjectEnvironment, PrivateEnvironmentStorage,
 };
 
+/// Set in an immutable binding's flags when assigning to it throws in sloppy mode code too.
+pub const BINDING_FLAG_STRICT: u8 = 1 << 0;
 /// Set in a binding's flags when the binding can be assigned to.
 pub const BINDING_FLAG_MUTABLE: u8 = 1 << 1;
+pub const BINDING_FLAG_CAN_BE_DELETED: u8 = 1 << 2;
 
 #[repr(C)]
 pub struct Environment {

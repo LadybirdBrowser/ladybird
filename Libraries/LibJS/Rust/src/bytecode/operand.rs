@@ -4,6 +4,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+use crate::layout::executable::WIDE_NAME_INDEX_MARK;
+
 /// Why the length of the encoded instruction at some offset cannot be told.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstructionLengthError {
@@ -40,10 +42,6 @@ pub fn narrow_index(index: u32) -> u16 {
     }
     u16::try_from(index).expect("cache indices fit in 16 bits")
 }
-
-/// The first value of a name table index field that is not an index itself. From there up to `NO_NAME_INDEX`, the field
-/// holds how many bytes back from it the index is, in the WideNameIndices right before the instruction.
-pub const WIDE_NAME_INDEX_MARK: u16 = 0xff00;
 
 /// What an optional name table index field holds if it holds none.
 pub const NO_NAME_INDEX: u16 = u16::MAX;

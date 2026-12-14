@@ -1449,7 +1449,7 @@ pub struct Executable {
 }
 
 // NB: Every function that was called has these bytes.
-const _: () = assert!(size_of::<Executable>() == 200);
+const _: () = assert!(size_of::<Executable>() == 208);
 
 define_cell!(Executable, Other, external_memory_size: external_memory_size);
 
@@ -1640,6 +1640,7 @@ impl Executable {
             call_caches: Cell::new(core::ptr::null()),
             call_metadata: Cell::new(0),
             object_shape_caches: tables.slice((0..cache_counts.object_shape).map(|_| ObjectShapeCache::default())),
+            identifier_table: Cell::new(code.identifier_table.as_ptr().cast()),
         };
         Self {
             head,

@@ -789,6 +789,8 @@ impl DeclarativeEnvironment {
     fn set_environment_shape(&self, shape: Gc<EnvironmentShape>) {
         assert!(self.shape.get().is_none());
         assert!(self.binding_values().size() <= shape.size());
+        // NB: A module environment finds bindings its shape would not have.
+        debug_assert!(self.class().id != ClassId::ModuleEnvironment);
 
         self.shape.set(Some(shape));
         if let Some(rare_data) = self.rare_data() {

@@ -15,8 +15,8 @@ use crate::gc::visitor::Visitor;
 use crate::interpreter::vm::Vm;
 use crate::layout::buffer::InterpreterBuffer;
 use crate::layout::cell::{CellHeader, Gc};
-use crate::layout::environment::BINDING_FLAG_MUTABLE;
 pub use crate::layout::environment::EnvironmentShape;
+use crate::layout::environment::{BINDING_FLAG_CAN_BE_DELETED, BINDING_FLAG_MUTABLE, BINDING_FLAG_STRICT};
 use crate::layout::member::NullableMember;
 use crate::runtime::shared_function_instance_data::SharedFunctionInstanceData;
 
@@ -40,9 +40,9 @@ impl Finalize for EnvironmentShape {
 }
 
 impl EnvironmentShape {
-    pub const BINDING_FLAG_STRICT: u8 = 1 << 0;
+    pub const BINDING_FLAG_STRICT: u8 = BINDING_FLAG_STRICT;
     pub const BINDING_FLAG_MUTABLE: u8 = BINDING_FLAG_MUTABLE;
-    pub const BINDING_FLAG_CAN_BE_DELETED: u8 = 1 << 2;
+    pub const BINDING_FLAG_CAN_BE_DELETED: u8 = BINDING_FLAG_CAN_BE_DELETED;
 
     fn new(
         binding_names: Vec<Utf16FlyString>,
