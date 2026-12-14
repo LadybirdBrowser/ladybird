@@ -12,7 +12,7 @@ block0:
   [  13] End value:reg5
 
 
-f$55be387d var-env-capacity-with-param-expressions.js:1:12
+f$d45c3ff5 var-env-capacity-with-param-expressions.js:1:12
   Registers: 10
   Blocks:    3
   Constants:
@@ -33,18 +33,18 @@ block1:
 
 block2:
   [  27] InitializeLexicalBinding `x`, src:arg0
-  [  2e] CreateVariableEnvironment capacity:3
-  [  33] GetLexicalEnvironment dst:reg6
-  [  35] CreateLexicalEnvironment dst:reg7, parent:reg6, capacity:3, is_catch_environment:false
-  [  41] CreateVariable `a`, is_immutable:false, is_strict:false
-  [  47] InitializeVariableBinding `a`, src:Undefined
-  [  4e] CreateVariable `b`, is_immutable:false, is_strict:false
-  [  54] InitializeVariableBinding `b`, src:Undefined
-  [  5b] CreateVariable `c`, is_immutable:false, is_strict:false
-  [  61] InitializeVariableBinding `c`, src:Undefined
-  [  68] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg8, this_value:reg9, `eval`
-  [  71] CallDirectEval call_feedback:0, dst:reg8, callee:reg8, this_value:reg9, arguments:[String("")]
-  [  79] End value:Undefined
+  [  2c] CreateVariableEnvironment capacity:3
+  [  31] GetLexicalEnvironment dst:reg6
+  [  33] CreateLexicalEnvironment dst:reg7, parent:reg6, capacity:3, is_catch_environment:false
+  [  3f] CreateVariable `a`, is_immutable:false, is_strict:false
+  [  45] InitializeVariableBinding `a`, src:Undefined
+  [  4a] CreateVariable `b`, is_immutable:false, is_strict:false
+  [  50] InitializeVariableBinding `b`, src:Undefined
+  [  55] CreateVariable `c`, is_immutable:false, is_strict:false
+  [  5b] InitializeVariableBinding `c`, src:Undefined
+  [  60] DynamicGetCalleeAndThisFromEnvironment value_feedback:0, callee:reg8, this_value:reg9, `eval`
+  [  69] CallDirectEval call_feedback:0, dst:reg8, callee:reg8, this_value:reg9, arguments:[String("")]
+  [  71] End value:Undefined
 
 
 eval$d8dbb89d

@@ -2013,6 +2013,7 @@ impl Generator<'_> {
             self.cache_counts,
             identifier_table,
             string_table,
+            assembled.binding_names,
             variable_names,
             local_variable_metadata,
             property_key_table,

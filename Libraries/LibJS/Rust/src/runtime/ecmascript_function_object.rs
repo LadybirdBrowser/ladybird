@@ -11,13 +11,13 @@ use core::ptr::NonNull;
 use ak::{Utf16FlyString, Utf16String};
 use libgc_api::Trace;
 
+use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable::Executable;
 use crate::gc::class::{Extends, GcCell, cast_ref, define_cell};
 use crate::gc::defer_gc::{DeferGc, Deferred};
 use crate::gc::gc_ref_cell::GcRefCell;
 use crate::gc::root::MarkedVec;
 use crate::gc::visitor::Visitor;
-use crate::interpreter::run::should_dump_bytecode;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::environment::{Environment, PrivateEnvironment};

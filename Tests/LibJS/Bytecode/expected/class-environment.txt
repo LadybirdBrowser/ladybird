@@ -46,14 +46,14 @@ block0:
   [   1] End value:Undefined
 
 
-method$ab5ff047 class-environment.js:4:13
+method$ca5675e1 class-environment.js:4:13
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `Foo`
-  [   a] Return value:reg5
+  [   8] Return value:reg5
 
 
 true

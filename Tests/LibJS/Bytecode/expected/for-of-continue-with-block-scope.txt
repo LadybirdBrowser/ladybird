@@ -13,7 +13,7 @@ block0:
   [  17] End value:reg5
 
 
-f$871b152c for-of-continue-with-block-scope.js:2:15
+f$65609e82 for-of-continue-with-block-scope.js:2:15
   Registers: 12
   Blocks:    7
   Locals:    t~0, o~1
@@ -36,33 +36,33 @@ block2:
   [  31] CreateLexicalEnvironment dst:reg9, parent:reg4, capacity:1, is_catch_environment:false
   [  3d] CreateVariable `r`, is_immutable:true, is_strict:true
   [  43] InitializeLexicalBinding `r`, src:reg5
-  [  4a] GetBinding value_feedback:0, dst:reg10, `r`
-  [  53] Not dst:reg10, src:reg10
-  [  56] JumpFalse condition:reg10, target:block4
+  [  48] GetBinding value_feedback:0, dst:reg10, `r`
+  [  4f] Not dst:reg10, src:reg10
+  [  52] JumpFalse condition:reg10, target:block4
 
 block3:
-  [  5c] GetById dst:reg10, base:t~0, `push`
-  [  63] GetBinding value_feedback:1, dst:reg11, `r`
-  [  6c] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  74] SetLexicalEnvironment environment:reg4
-  [  76] JumpLoop target:block1
+  [  58] GetById dst:reg10, base:t~0, `push`
+  [  5f] GetBinding value_feedback:1, dst:reg11, `r`
+  [  66] Call call_feedback:0, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  6e] SetLexicalEnvironment environment:reg4
+  [  70] JumpLoop target:block1
 
 block4:
-  [  7b] GetById dst:reg10, base:t~0, `find`
-  [  82] NewFunction dst:reg11, shared_function_data_index:0
-  [  87] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
-  [  8f] Mov dst:o~1, src:reg10
-  [  92] SetLexicalEnvironment environment:reg4
-  [  94] JumpLoop target:block1
+  [  75] GetById dst:reg10, base:t~0, `find`
+  [  7c] NewFunction dst:reg11, shared_function_data_index:0
+  [  81] Call call_feedback:1, dst:reg10, callee:reg10, this_value:t~0, arguments:[reg11]
+  [  89] Mov dst:o~1, src:reg10
+  [  8c] SetLexicalEnvironment environment:reg4
+  [  8e] JumpLoop target:block1
 
 block5:
-  [  99] Catch value_feedback:2, dst:reg9
-  [  9d] SetLexicalEnvironment environment:reg4
-  [  9f] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
-  [  a6] Throw src:reg9
+  [  93] Catch value_feedback:2, dst:reg9
+  [  97] SetLexicalEnvironment environment:reg4
+  [  99] IteratorClose iterator_object:reg6, iterator_next:reg7, completion_value:reg9
+  [  a0] Throw src:reg9
 
 block6:
-  [  a8] Return value:t~0
+  [  a2] Return value:t~0
 
 Exception handlers:
-  [  31 ..   99] => handler block5
+  [  31 ..   93] => handler block5

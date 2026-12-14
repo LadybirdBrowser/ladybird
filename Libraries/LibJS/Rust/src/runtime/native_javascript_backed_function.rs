@@ -9,9 +9,9 @@ use core::ops::Deref;
 
 use libgc_api::Trace;
 
+use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable::Executable;
 use crate::gc::class::{GcCell, cast_ref, define_cell};
-use crate::interpreter::run::should_dump_bytecode;
 use crate::interpreter::vm::Vm;
 use crate::layout::cell::Gc;
 use crate::layout::object::Object;

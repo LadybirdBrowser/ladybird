@@ -2309,7 +2309,6 @@ handler SetLexicalEnvironment(
 handler GetBinding(
     value_feedback: ValueFeedbackIndex,
     dst: out Operand,
-    identifier: IdentifierTableIndex,
     cache: EnvironmentCoordinate
 ) {
     let [environment, binding_index] =
@@ -2346,7 +2345,6 @@ handler DynamicGetBinding(
 handler GetInitializedBinding(
     value_feedback: ValueFeedbackIndex,
     dst: out Operand,
-    identifier: IdentifierTableIndex,
     cache: EnvironmentCoordinate
 ) {
     let [environment, binding_index] =
@@ -2379,15 +2377,13 @@ handler DynamicGetInitializedBinding(
 }
 
 handler InitializeLexicalBinding(
-    identifier: IdentifierTableIndex,
-    src: in Operand,
-    cache: EnvironmentCoordinate
+    cache: EnvironmentCoordinate,
+    src: in Operand
 ) = initialize_binding(src, cache, exec_ctx.lexical_environment);
 
 handler InitializeVariableBinding(
-    identifier: IdentifierTableIndex,
-    src: in Operand,
-    cache: EnvironmentCoordinate
+    cache: EnvironmentCoordinate,
+    src: in Operand
 ) = initialize_binding(src, cache, exec_ctx.variable_environment);
 
 handler DynamicInitializeLexicalBinding(
@@ -2427,15 +2423,13 @@ handler DynamicInitializeVariableBinding(
 }
 
 handler SetLexicalBinding(
-    identifier: IdentifierTableIndex,
-    src: in Operand,
-    cache: EnvironmentCoordinate
+    cache: EnvironmentCoordinate,
+    src: in Operand
 ) = set_binding(src, cache, exec_ctx.lexical_environment, set_lexical_binding);
 
 handler SetVariableBinding(
-    identifier: IdentifierTableIndex,
-    src: in Operand,
-    cache: EnvironmentCoordinate
+    cache: EnvironmentCoordinate,
+    src: in Operand
 ) = set_binding(src, cache, exec_ctx.variable_environment, set_variable_binding);
 
 handler DynamicSetLexicalBinding(

@@ -13,6 +13,7 @@ use libjs_abi::ClassElementKind;
 
 use super::constant::AbstractOperationKind;
 use super::constant::WellKnownSymbolKind;
+use super::operand::IdentifierTableIndex;
 use super::source_map::{SourceMapEntries, SourceOffset};
 use crate::compile::SharedFunctionDescription;
 use crate::compile::utf16_string_memory_size;
@@ -238,6 +239,7 @@ struct RareExecutableData {
     /// Sorted by start offset. Where a class body makes the code strict, if the function is not.
     strict_ranges: Box<[StrictRange]>,
     string_table: Box<[ak::Utf16FlyString]>,
+    binding_names: Box<[IdentifierTableIndex]>,
     template_object_caches: u32,
     object_property_iterator_caches: u32,
     environment_shape_caches: u32,
@@ -302,6 +304,7 @@ impl ExecutableData {
         cache_counts: ExecutableCacheCounts,
         identifier_table: BlockSlice<ak::Utf16FlyString>,
         string_table: Box<[ak::Utf16FlyString]>,
+        binding_names: Box<[IdentifierTableIndex]>,
         variable_names: BlockSlice<ak::Utf16FlyString>,
         local_variable_metadata: BlockSlice<LocalVariableMetadata>,
         property_key_table: BlockSlice<ak::Utf16FlyString>,
@@ -316,6 +319,7 @@ impl ExecutableData {
             exception_handlers,
             strict_ranges,
             string_table,
+            binding_names,
             template_object_caches: cache_counts.template_object,
             object_property_iterator_caches: cache_counts.object_property_iterator,
             environment_shape_caches: cache_counts.environment_shape,
@@ -323,6 +327,7 @@ impl ExecutableData {
         let has_rare_data = !rare_data.exception_handlers.is_empty()
             || !rare_data.strict_ranges.is_empty()
             || !rare_data.string_table.is_empty()
+            || !rare_data.binding_names.is_empty()
             || rare_data.template_object_caches != 0
             || rare_data.object_property_iterator_caches != 0
             || rare_data.environment_shape_caches != 0;
@@ -396,6 +401,14 @@ impl ExecutableData {
             .map_or(&[], |rare_data| &rare_data.string_table)
     }
 
+    /// The names of the bindings that instructions have the coordinates of, in the order of those instructions, if
+    /// bytecode gets dumped.
+    pub fn binding_names(&self) -> &[IdentifierTableIndex] {
+        self.rare_data
+            .as_deref()
+            .map_or(&[], |rare_data| &rare_data.binding_names)
+    }
+
     /// The entries of the source map, with the lines and columns that they stand for, which get worked out when something
     /// asks.
     pub fn source_positions(&self) -> impl Iterator<Item = crate::bytecode::source_map::SourceMapEntry> + '_ {
@@ -427,6 +440,7 @@ impl ExecutableData {
                     + size_of_val(&*rare_data.exception_handlers)
                     + size_of_val(&*rare_data.strict_ranges)
                     + size_of_val(&*rare_data.string_table)
+                    + size_of_val(&*rare_data.binding_names)
             })
             + size_of_val(&*self.source_map)
             + size_of_val(&*self.identifier_table)

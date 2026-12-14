@@ -14,7 +14,7 @@ block0:
   [  22] End value:reg5
 
 
-var_access$98e7097a var-binding-access.js:5:9
+var_access$79f083e0 var-binding-access.js:5:9
   Registers: 6
   Blocks:    1
   Constants:
@@ -25,13 +25,13 @@ block0:
   [   0] Enter
   [   1] CreateVariable `x`, is_immutable:false, is_strict:false
   [   7] InitializeVariableBinding `x`, src:Undefined
-  [   e] SetLexicalBinding `x`, src:Int32(1)
-  [  15] NewFunction dst:reg5, shared_function_data_index:0
-  [  1a] GetInitializedBinding value_feedback:0, dst:reg5, `x`
-  [  23] Return value:reg5
+  [   c] SetLexicalBinding `x`, src:Int32(1)
+  [  11] NewFunction dst:reg5, shared_function_data_index:0
+  [  16] GetInitializedBinding value_feedback:0, dst:reg5, `x`
+  [  1d] Return value:reg5
 
 
-let_access$9331e742 var-binding-access.js:14:9
+let_access$d3e2e386 var-binding-access.js:14:9
   Registers: 6
   Blocks:    1
   Constants:
@@ -41,6 +41,6 @@ block0:
   [   0] Enter
   [   1] CreateVariable `x`, is_immutable:false, is_strict:false
   [   7] InitializeLexicalBinding `x`, src:Int32(1)
-  [   e] NewFunction dst:reg5, shared_function_data_index:0
-  [  13] GetBinding value_feedback:0, dst:reg5, `x`
-  [  1c] Return value:reg5
+  [   c] NewFunction dst:reg5, shared_function_data_index:0
+  [  11] GetBinding value_feedback:0, dst:reg5, `x`
+  [  18] Return value:reg5

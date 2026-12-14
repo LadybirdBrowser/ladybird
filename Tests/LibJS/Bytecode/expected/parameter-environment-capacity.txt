@@ -22,7 +22,7 @@ block0:
   [  59] End value:reg5
 
 
-sloppy$7cba7d14 parameter-environment-capacity.js:6:17
+sloppy$1d12fb36 parameter-environment-capacity.js:6:17
   Registers: 6
   Blocks:    3
   Constants:
@@ -39,8 +39,8 @@ block1:
 
 block2:
   [  19] InitializeLexicalBinding `a`, src:arg0
-  [  20] NewFunction dst:reg5, shared_function_data_index:0
-  [  25] Return value:reg5
+  [  1e] NewFunction dst:reg5, shared_function_data_index:0
+  [  23] Return value:reg5
 
 
 Strict$3395ae05
@@ -54,7 +54,7 @@ block0:
   [   1] End value:Undefined
 
 
-method$eb6c9e01 parameter-environment-capacity.js:11:12
+method$6a0aa579 parameter-environment-capacity.js:11:12
   Registers: 7
   Blocks:    3
   Constants:
@@ -73,12 +73,12 @@ block1:
 
 block2:
   [  1c] InitializeLexicalBinding `mode`, src:arg0
-  [  23] InitializeLexicalBinding `index`, src:arg1
-  [  2a] CreateVariableEnvironment capacity:1
-  [  2f] GetLexicalEnvironment dst:reg5
-  [  31] CreateVariable `active`, is_immutable:true, is_strict:true
-  [  37] GetBinding value_feedback:0, dst:reg6, `mode`
-  [  40] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
-  [  46] InitializeLexicalBinding `active`, src:reg6
-  [  4d] NewFunction dst:reg6, shared_function_data_index:0
-  [  52] Return value:reg6
+  [  21] InitializeLexicalBinding `index`, src:arg1
+  [  26] CreateVariableEnvironment capacity:1
+  [  2b] GetLexicalEnvironment dst:reg5
+  [  2d] CreateVariable `active`, is_immutable:true, is_strict:true
+  [  33] GetBinding value_feedback:0, dst:reg6, `mode`
+  [  3a] StrictlyEquals arith_feedback:0, dst:reg6, lhs:reg6, rhs:String("a")
+  [  40] InitializeLexicalBinding `active`, src:reg6
+  [  45] NewFunction dst:reg6, shared_function_data_index:0
+  [  4a] Return value:reg6

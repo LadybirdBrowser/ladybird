@@ -26,6 +26,7 @@ use crate::ast::UpdateOp;
 use crate::bytecode::constant_fold::constant_to_boolean;
 use crate::bytecode::constant_fold::try_constant_fold_binary;
 use crate::bytecode::constant_fold::try_constant_fold_unary;
+use crate::bytecode::dump_options::should_dump_bytecode;
 use crate::bytecode::executable_data::ConstantValue;
 use crate::bytecode::executable_data::ExceptionHandler;
 use crate::bytecode::executable_data::StrictRange;
@@ -311,10 +312,12 @@ impl Stream {
                 end_offset: start_of(range.end_offset),
             })
             .collect();
+        let binding_names = [&*self.head.binding_names, &*self.current.binding_names].concat();
         self.head.clear();
         self.current.bytes = result;
         self.current.operand_positions.clear();
         self.current.source_entries = source_entries;
+        self.current.binding_names = binding_names;
         self.current.strict_ranges = strict_ranges;
         FrameLayout {
             register_count: frame.register_count + temporaries,
@@ -545,6 +548,7 @@ struct BodyStart {
     label_positions: usize,
     strict_ranges: usize,
     source_entries: usize,
+    binding_names: usize,
     labels: usize,
     handler_changes: usize,
 }
@@ -559,6 +563,8 @@ pub(super) struct Segment {
     /// (offset of the first instruction from there on, where in the source that came from)
     source_entries: Vec<(u32, SourceOffset)>,
     last_source_offset: Option<SourceOffset>,
+    /// See `ExecutableData::binding_names()`.
+    binding_names: Vec<IdentifierTableIndex>,
     dead: bool,
 }
 
@@ -570,6 +576,7 @@ impl Segment {
         self.label_positions.clear();
         self.source_entries.clear();
         self.last_source_offset = None;
+        self.binding_names.clear();
         self.dead = false;
     }
 }
@@ -809,6 +816,7 @@ impl Generator<'_> {
             label_positions: stream.current.label_positions.len(),
             strict_ranges: stream.current.strict_ranges.len(),
             source_entries: stream.current.source_entries.len(),
+            binding_names: stream.current.binding_names.len(),
             labels: stream.labels.len(),
             handler_changes: stream.handler_changes.len(),
         });
@@ -863,6 +871,10 @@ impl Generator<'_> {
                 .iter()
                 .map(|&(offset, source)| (offset + start.offset, source)),
         );
+        current.binding_names.splice(
+            start.binding_names..start.binding_names,
+            head.binding_names.iter().copied(),
+        );
         for label in &mut stream.labels[start.labels..] {
             if *label != UNBOUND {
                 *label += size;
@@ -910,6 +922,13 @@ impl Generator<'_> {
         );
         instruction.encode(&mut encoder);
         encoder.watched_position
+    }
+
+    /// Notes the name of the binding of the instruction about to be emitted, for the dump of the bytecode.
+    pub(super) fn note_binding_name(&mut self, identifier: IdentifierTableIndex) {
+        if should_dump_bytecode() && !self.is_stream_dead() {
+            self.context.stream.current.binding_names.push(identifier);
+        }
     }
 
     /// Emits an instruction.
@@ -3998,6 +4017,9 @@ impl Generator<'_> {
             bytecode,
             strict_ranges,
             source_map,
+            binding_names: [&*head.binding_names, &*segment.binding_names]
+                .concat()
+                .into_boxed_slice(),
             exception_handlers: exception_handlers.into_boxed_slice(),
             number_of_registers: frame.register_count,
             number_of_arguments: stream.number_of_arguments,

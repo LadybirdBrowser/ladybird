@@ -488,7 +488,6 @@ mod tests {
             Instruction::GetBinding {
                 value_feedback: 0,
                 dst: operand(5),
-                identifier: IdentifierTableIndex(3),
                 cache: EnvironmentCoordinate { hops: 1, index: 2 },
             },
             Instruction::CreateArguments {

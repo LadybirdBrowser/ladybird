@@ -15,7 +15,7 @@ block0:
   [  2a] End value:reg5
 
 
-forLetClosure$612e1ebe for-loop-scoping.js:2:15
+forLetClosure$58e24b8e for-loop-scoping.js:2:15
   Registers: 8
   Blocks:    4
   Locals:    fns~0
@@ -29,34 +29,34 @@ block0:
   [   6] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
   [  12] CreateVariable `i`, is_immutable:false, is_strict:false
   [  18] InitializeLexicalBinding `i`, src:Int32(0)
-  [  1f] GetBinding value_feedback:0, dst:reg6, `i`
-  [  28] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  34] CreateVariable `i`, is_immutable:false, is_strict:false
-  [  3a] InitializeLexicalBinding `i`, src:reg6
-  [  41] Jump target:block2
+  [  1d] GetBinding value_feedback:0, dst:reg6, `i`
+  [  24] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
+  [  30] CreateVariable `i`, is_immutable:false, is_strict:false
+  [  36] InitializeLexicalBinding `i`, src:reg6
+  [  3b] Jump target:block2
 
 block1:
-  [  46] GetById dst:reg6, base:fns~0, `push`
-  [  4d] NewFunction dst:reg7, shared_function_data_index:0
-  [  52] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
-  [  5a] GetBinding value_feedback:1, dst:reg6, `i`
-  [  63] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
-  [  6f] CreateVariable `i`, is_immutable:false, is_strict:false
-  [  75] InitializeLexicalBinding `i`, src:reg6
-  [  7c] GetBinding value_feedback:2, dst:reg6, `i`
-  [  85] Increment arith_feedback:0, dst:reg6
-  [  89] SetLexicalBinding `i`, src:reg6
+  [  40] GetById dst:reg6, base:fns~0, `push`
+  [  47] NewFunction dst:reg7, shared_function_data_index:0
+  [  4c] Call call_feedback:0, dst:reg6, callee:reg6, this_value:fns~0, arguments:[reg7]
+  [  54] GetBinding value_feedback:1, dst:reg6, `i`
+  [  5b] CreateLexicalEnvironment dst:reg5, parent:reg4, capacity:1, is_catch_environment:false
+  [  67] CreateVariable `i`, is_immutable:false, is_strict:false
+  [  6d] InitializeLexicalBinding `i`, src:reg6
+  [  72] GetBinding value_feedback:2, dst:reg6, `i`
+  [  79] Increment arith_feedback:0, dst:reg6
+  [  7d] SetLexicalBinding `i`, src:reg6
 
 block2:
-  [  90] GetBinding value_feedback:3, dst:reg6, `i`
-  [  99] JumpLessThanLoopRhsInt32 arith_feedback:1, lhs:reg6, rhs:3, true_target:block1, false_target:block3
+  [  82] GetBinding value_feedback:3, dst:reg6, `i`
+  [  89] JumpLessThanLoopRhsInt32 arith_feedback:1, lhs:reg6, rhs:3, true_target:block1, false_target:block3
 
 block3:
-  [  a9] SetLexicalEnvironment environment:reg4
-  [  ab] GetById dst:reg5, base:fns~0, `map`
-  [  b2] NewFunction dst:reg6, shared_function_data_index:1
-  [  b7] Call call_feedback:1, dst:reg5, callee:reg5, this_value:fns~0, arguments:[reg6]
-  [  bf] Return value:reg5
+  [  99] SetLexicalEnvironment environment:reg4
+  [  9b] GetById dst:reg5, base:fns~0, `map`
+  [  a2] NewFunction dst:reg6, shared_function_data_index:1
+  [  a7] Call call_feedback:1, dst:reg5, callee:reg5, this_value:fns~0, arguments:[reg6]
+  [  af] Return value:reg5
 
 
 map$21f2fe02 BuiltinFile:275:11
@@ -120,14 +120,14 @@ block0:
   [   8] Return value:reg5
 
 
-$3aca62ef for-loop-scoping.js:4:18
+$59c0e889 for-loop-scoping.js:4:18
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `i`
-  [   a] Return value:reg5
+  [   8] Return value:reg5
 
 
 Array [0, 1, 2]

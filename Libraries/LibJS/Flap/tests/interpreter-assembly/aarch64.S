@@ -3654,7 +3654,7 @@ asm_handler_SetLexicalEnvironment_hot_end:
 .p2align 4
 asm_handler_GetBinding:
     ldr x0, [x28, #32]
-    add x2, x21, #6
+    add x2, x21, #4
     ldrb w1, [x2]
     ldurh w2, [x2, #1]
     cbz x0, .Lasm_GetBinding.assert_predicate_failure_11
@@ -3677,8 +3677,8 @@ asm_handler_GetBinding:
     b.eq .Lasm_GetBinding.ssa_block_1
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
-    ldrb w9, [x21, #9]
-    add x21, x21, #9
+    ldrb w9, [x21, #7]
+    add x21, x21, #7
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_GetBinding_hot_end:
@@ -3731,7 +3731,7 @@ asm_handler_DynamicGetBinding_hot_end:
 .p2align 4
 asm_handler_GetInitializedBinding:
     ldr x0, [x28, #32]
-    add x2, x21, #6
+    add x2, x21, #4
     ldrb w1, [x2]
     ldurh w2, [x2, #1]
     cbz x0, .Lasm_GetInitializedBinding.assert_predicate_failure_11
@@ -3751,8 +3751,8 @@ asm_handler_GetInitializedBinding:
     ldr x0, [x0, x2, lsl #3]
     ldrb w9, [x21, #3]
     str x0, [x27, x9, lsl #3]
-    ldrb w9, [x21, #9]
-    add x21, x21, #9
+    ldrb w9, [x21, #7]
+    add x21, x21, #7
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_GetInitializedBinding_hot_end:
@@ -3802,7 +3802,7 @@ asm_handler_DynamicGetInitializedBinding_hot_end:
 .p2align 4
 asm_handler_InitializeLexicalBinding:
     ldr x0, [x28, #32]
-    add x2, x21, #4
+    add x2, x21, #1
     ldrb w1, [x2]
     ldurh w2, [x2, #1]
     cbz x0, .Lasm_InitializeLexicalBinding.assert_predicate_failure_11
@@ -3819,11 +3819,11 @@ asm_handler_InitializeLexicalBinding:
     cbz x0, .Lasm_InitializeLexicalBinding.assert_predicate_failure_14
     ldr x0, [x0, #24]
     cbz x0, .Lasm_InitializeLexicalBinding.assert_failure_0
-    ldrb w1, [x21, #3]
+    ldrb w1, [x21, #4]
     ldr x1, [x27, x1, lsl #3]
     str x1, [x0, x2, lsl #3]
-    ldrb w9, [x21, #7]
-    add x21, x21, #7
+    ldrb w9, [x21, #5]
+    add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_InitializeLexicalBinding_hot_end:
@@ -3831,7 +3831,7 @@ asm_handler_InitializeLexicalBinding_hot_end:
 .p2align 4
 asm_handler_InitializeVariableBinding:
     ldr x0, [x28, #40]
-    add x2, x21, #4
+    add x2, x21, #1
     ldrb w1, [x2]
     ldurh w2, [x2, #1]
     cbz x0, .Lasm_InitializeVariableBinding.assert_predicate_failure_11
@@ -3848,11 +3848,11 @@ asm_handler_InitializeVariableBinding:
     cbz x0, .Lasm_InitializeVariableBinding.assert_predicate_failure_14
     ldr x0, [x0, #24]
     cbz x0, .Lasm_InitializeVariableBinding.assert_failure_0
-    ldrb w1, [x21, #3]
+    ldrb w1, [x21, #4]
     ldr x1, [x27, x1, lsl #3]
     str x1, [x0, x2, lsl #3]
-    ldrb w9, [x21, #7]
-    add x21, x21, #7
+    ldrb w9, [x21, #5]
+    add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_InitializeVariableBinding_hot_end:
@@ -3944,7 +3944,7 @@ asm_handler_DynamicInitializeVariableBinding_hot_end:
 .p2align 4
 asm_handler_SetLexicalBinding:
     ldr x1, [x28, #32]
-    add x0, x21, #4
+    add x0, x21, #1
     ldrb w2, [x0]
     ldurh w0, [x0, #1]
     cbz x1, .Lasm_SetLexicalBinding.assert_predicate_failure_11
@@ -4000,11 +4000,11 @@ asm_handler_SetLexicalBinding:
     tbnz x1, #1, 1f
     b .Lasm_SetLexicalBinding.ssa_block_1
 1:
-    ldrb w1, [x21, #3]
+    ldrb w1, [x21, #4]
     ldr x1, [x27, x1, lsl #3]
     str x1, [x3, x0, lsl #3]
-    ldrb w9, [x21, #7]
-    add x21, x21, #7
+    ldrb w9, [x21, #5]
+    add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_SetLexicalBinding_hot_end:
@@ -4012,7 +4012,7 @@ asm_handler_SetLexicalBinding_hot_end:
 .p2align 4
 asm_handler_SetVariableBinding:
     ldr x1, [x28, #40]
-    add x0, x21, #4
+    add x0, x21, #1
     ldrb w2, [x0]
     ldurh w0, [x0, #1]
     cbz x1, .Lasm_SetVariableBinding.assert_predicate_failure_11
@@ -4068,11 +4068,11 @@ asm_handler_SetVariableBinding:
     tbnz x1, #1, 1f
     b .Lasm_SetVariableBinding.ssa_block_1
 1:
-    ldrb w1, [x21, #3]
+    ldrb w1, [x21, #4]
     ldr x1, [x27, x1, lsl #3]
     str x1, [x3, x0, lsl #3]
-    ldrb w9, [x21, #7]
-    add x21, x21, #7
+    ldrb w9, [x21, #5]
+    add x21, x21, #5
     ldr x10, [x19, x9, lsl #3]
     br x10
 asm_handler_SetVariableBinding_hot_end:
@@ -11466,7 +11466,7 @@ asm_handler_SetLexicalBinding_cold:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #3]
+    ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
 .Lasm_SetLexicalBinding.scalar_value_ready_4:
     mov x3, x10
@@ -11511,7 +11511,7 @@ asm_handler_SetVariableBinding_cold:
     mov x0, x20
     sub w1, w21, w26
     str w1, [x28, #64]
-    ldrb w9, [x21, #3]
+    ldrb w9, [x21, #4]
     ldr x10, [x27, x9, lsl #3]
 .Lasm_SetVariableBinding.scalar_value_ready_4:
     mov x3, x10

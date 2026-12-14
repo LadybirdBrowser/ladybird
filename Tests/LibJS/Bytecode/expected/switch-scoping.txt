@@ -22,7 +22,7 @@ block0:
   [  52] End value:reg5
 
 
-switchWithBlockDecl$b90e31e0 switch-scoping.js:2:9
+switchWithBlockDecl$7b2126ac switch-scoping.js:2:9
   Registers: 8
   Blocks:    5
   Locals:    result~0
@@ -46,37 +46,37 @@ block1:
 
 block2:
   [  41] InitializeLexicalBinding `a`, src:String("one")
-  [  48] NewFunction dst:result~0, shared_function_data_index:0 (result)
-  [  4d] Jump target:block4
+  [  46] NewFunction dst:result~0, shared_function_data_index:0 (result)
+  [  4b] Jump target:block4
 
 block3:
-  [  52] InitializeLexicalBinding `b`, src:String("two")
-  [  59] NewFunction dst:result~0, shared_function_data_index:1 (result)
+  [  50] InitializeLexicalBinding `b`, src:String("two")
+  [  55] NewFunction dst:result~0, shared_function_data_index:1 (result)
 
 block4:
-  [  5e] SetLexicalEnvironment environment:reg4
-  [  60] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
-  [  67] Return value:reg5
+  [  5a] SetLexicalEnvironment environment:reg4
+  [  5c] Call call_feedback:0, dst:reg5, callee:result~0, this_value:Undefined
+  [  63] Return value:reg5
 
 
-result$7c25c1e0 switch-scoping.js:6:22
+result$5d2f3c46 switch-scoping.js:6:22
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `a`
-  [   a] Return value:reg5
+  [   8] Return value:reg5
 
 
-result$c70ef1ac switch-scoping.js:10:22
+result$26b6738a switch-scoping.js:10:22
   Registers: 6
   Blocks:    1
 
 block0:
   [   0] Enter
   [   1] GetBinding value_feedback:0, dst:reg5, `b`
-  [   a] Return value:reg5
+  [   8] Return value:reg5
 
 
 "one"
