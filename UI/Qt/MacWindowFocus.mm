@@ -21,7 +21,7 @@ void make_appkit_window_first_responder(QWidget& widget)
     if (!window_widget)
         return;
 
-    auto* view = reinterpret_cast<NSView*>(window_widget->winId());
+    auto* view = appkit_view_of(*window_widget);
     if (!view)
         return;
 
@@ -46,7 +46,7 @@ void install_appkit_first_responder_repair()
                                                   return event;
                                               auto* focus_widget = QApplication::focusWidget();
                                               auto* window_widget = focus_widget ? focus_widget->window() : nullptr;
-                                              auto* view = window_widget ? reinterpret_cast<NSView*>(window_widget->internalWinId()) : nil;
+                                              auto* view = window_widget ? appkit_view_of(*window_widget) : nil;
                                               if (view && view.window == window)
                                                   [window makeFirstResponder:view];
                                               return event;

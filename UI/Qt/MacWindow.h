@@ -20,6 +20,7 @@
 
 class QDrag;
 class QMargins;
+class QTimer;
 class QWheelEvent;
 class QWidget;
 
@@ -30,11 +31,11 @@ class QWidget;
 namespace Ladybird {
 
 #if defined(AK_OS_MACOS)
-// The CGDirectDisplayID of the screen the widget's window is on, or of the main screen while it has no window yet.
+// The CGDirectDisplayID of the screen the widget's window is on.
 Optional<u64> appkit_display_id_for_window(QWidget&);
 // Whether the screen the widget's window is on can show content brighter than SDR white, at its brightest setting.
 Optional<float> appkit_window_screen_high_dynamic_range_headroom(QWidget&);
-Function<void()> observe_appkit_screen_parameters_changes(QObject&, void (*)(QObject&));
+Function<void()> observe_appkit_screen_parameters_changes(QTimer&);
 void hide_appkit_window_title(QWidget&);
 void make_appkit_window_resizable(QWidget&);
 void keep_appkit_window_visible_while_inactive(QWidget&);
@@ -62,8 +63,6 @@ enum class AppKitScrollMomentumTransition {
 Optional<AppKitScrollMomentumTransition> take_appkit_scroll_momentum_transition_for(QWheelEvent const&);
 u64 appkit_scroll_gesture_of(QWheelEvent const&);
 void* latest_appkit_scroll_event_of_fingers_in(u64 gesture);
-// The NSView of the widget, made at once. Only the cocoa platform backs a widget with one: under another, as the offscreen
-// platform, the window ID is no view at all, and this is nil.
 #    ifdef __OBJC__
 NSView* appkit_view_of(QWidget&);
 #    endif
