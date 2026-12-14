@@ -197,8 +197,7 @@ impl NativeStyleSheet {
     /// The sheet whose program the rules of this one are compiled in: an imported sheet's rules cascade in the program
     /// of the outermost sheet importing it. A constructed sheet keeps its numbers per document, so it is its own.
     pub(super) fn compiled_sheet(&self) -> Option<Rc<NativeStyleSheet>> {
-        // SAFETY: Every native sheet is one an Rc owns.
-        let mut sheet = unsafe { NativeStyleSheet::retained_from_raw(self) };
+        let mut sheet = self.retained();
         while !sheet.constructed() && sheet.engine.engine_sheet_id.get() == 0 {
             sheet = sheet.parent()?;
         }

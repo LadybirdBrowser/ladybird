@@ -825,11 +825,6 @@ void record_non_author_stylesheets(DOM::Document& document)
     });
 }
 
-void record_stylesheet_rule_conditions(StyleSheetState& sheet)
-{
-    StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), nullptr);
-}
-
 void record_non_author_stylesheet_rule_conditions(StyleSheetState& sheet, DOM::Document& document)
 {
     StyleEngineFFI::rust_sheet_record_rule_conditions(native_of(&sheet), &document);
