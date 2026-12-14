@@ -1443,6 +1443,8 @@ pub(crate) struct BlockFormattingContext<'pass> {
     parent_last_placed_in: Cell<Option<(Node, bool)>>,
     /// The margin states of the block containers whose contents this flow is laying out, the innermost last.
     margin_states: RefCell<Vec<BlockMarginState>>,
+    /// The adjustment for the last box we measured, until any margin state changes.
+    last_margin_adjustment: Cell<Option<(Node, CssPixels)>>,
     /// The outside markers of the list items whose first line box is yet to be laid out.
     outside_marker_line: Cell<Option<OutsideMarkerLine>>,
     /// The block size of the line box that the outside marker of the root creates, where its contents hold no line
@@ -1667,6 +1669,7 @@ impl<'pass> BlockFormattingContext<'pass> {
                 .filter(|_| !aligns_content_in_block_axis(&NodeFacts::new(&run.pass, run.box_))),
             block_offset_of_current_block_container: Cell::new(None),
             children_stamp: Cell::new(None),
+            last_margin_adjustment: Cell::new(None),
             margin_states: RefCell::new(vec![BlockMarginState::of_flow_root(run.box_).ignoring_quirky_margins(
                 NodeFacts::new(&run.pass, run.box_).ignores_quirky_margins_at_its_edges(),
             )]),
@@ -1839,8 +1842,13 @@ impl<'pass> BlockFormattingContext<'pass> {
         })
     }
 
+    fn margin_states_mut(&self) -> std::cell::RefMut<'_, Vec<BlockMarginState>> {
+        self.last_margin_adjustment.set(None);
+        self.margin_states.borrow_mut()
+    }
+
     fn margin_state_mut(&self) -> std::cell::RefMut<'_, BlockMarginState> {
-        std::cell::RefMut::map(self.margin_states.borrow_mut(), |states| {
+        std::cell::RefMut::map(self.margin_states_mut(), |states| {
             states
                 .last_mut()
                 .expect("the flow of the run's root has a margin state")
@@ -1848,12 +1856,12 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     fn enter_margin_state_of_contents(&self, contents: BlockMarginState) {
-        self.margin_states.borrow_mut().push(contents);
+        self.margin_states_mut().push(contents);
     }
 
     /// Leaves the margin state of the contents of `block_container`, and returns what they left in it.
     fn leave_margin_state_of_contents(&self, block_container: Node) -> BlockMarginState {
-        let mut states = self.margin_states.borrow_mut();
+        let mut states = self.margin_states_mut();
         assert!(states.len() > 1, "the flow of the run's root keeps its margin state");
         let contents = states.pop().expect("a block container's contents have a margin state");
         debug_assert!(contents.block_container == block_container);
@@ -1958,7 +1966,7 @@ impl<'pass> BlockFormattingContext<'pass> {
     /// Takes out the top margin group of the innermost margin state, whose margins collapse into the block-start margin
     /// of its block container, and returns it with that margin, collapsed with the margins before the container.
     fn resolve_own_top_margin_group(&self) -> (TopMarginGroup, CssPixels) {
-        let mut states = self.margin_states.borrow_mut();
+        let mut states = self.margin_states_mut();
         let [.., enclosing, contents] = states.as_mut_slice() else {
             panic!("a block container's contents have a margin state of their own");
         };
@@ -3718,7 +3726,17 @@ impl<'pass> BlockFormattingContext<'pass> {
     }
 
     pub(crate) fn block_offset_adjustment_from_pending_ancestor_block_start_margins(&self, node: Node) -> CssPixels {
-        self.block_offset_adjustment_from_pending_ancestor_block_start_margins_where_innermost_group_holds(node, None)
+        // A line asks about floats several times at the same position in the flow.
+        // Its block container keeps the same adjustment even across lines until a margin changes.
+        if let Some((previous, adjustment)) = self.last_margin_adjustment.get()
+            && previous == node
+        {
+            return adjustment;
+        }
+        let adjustment = self
+            .block_offset_adjustment_from_pending_ancestor_block_start_margins_where_innermost_group_holds(node, None);
+        self.last_margin_adjustment.set(Some((node, adjustment)));
+        adjustment
     }
 
     /// As [`Self::block_offset_adjustment_from_pending_ancestor_block_start_margins`], with
