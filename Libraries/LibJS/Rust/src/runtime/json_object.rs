@@ -1857,18 +1857,12 @@ impl JSONObject {
                     if value.is_undefined() {
                         continue;
                     }
-                    if value.is_string() || value.is_number() || value.is_boolean() || value.is_null() {
-                        append_json_property_prefix::<HAS_GAP>(state, property, first);
-                        append_json_primitive(&mut state.builder, value);
-                        first = false;
-                        continue;
-                    }
-
                     let mark = state.builder.len();
                     append_json_property_prefix::<HAS_GAP>(state, property, first);
 
-                    let wrote_value = Self::serialize_json_value(vm, state, &property.property, Some(object), value)?;
-                    if wrote_value {
+                    if append_json_primitive(&mut state.builder, value)
+                        || Self::serialize_json_value(vm, state, &property.property, Some(object), value)?
+                    {
                         first = false;
                     } else {
                         state.builder.truncate(mark);

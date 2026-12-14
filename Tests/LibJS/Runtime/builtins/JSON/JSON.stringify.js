@@ -3,6 +3,16 @@ describe("correct behavior", () => {
         expect(JSON.stringify).toHaveLength(3);
     });
 
+    test("omitted properties after the output widens to UTF-16", () => {
+        const omitted = {
+            toJSON() {
+                return undefined;
+            },
+        };
+        const value = { first: "東京", omitted, second: 42, third: "Москва", last: omitted };
+        expect(JSON.stringify(value)).toBe('{"first":"東京","second":42,"third":"Москва"}');
+    });
+
     test("basic functionality", () => {
         [
             [5, "5"],
