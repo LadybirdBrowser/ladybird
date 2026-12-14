@@ -80,8 +80,5 @@ browser.runtime.onMessage.addListener(token => {
     for (const error of errors) {
         if (error.includes(token)) lines.push(`error: ${error.replace(/[a-z-]+:\/\/\S*/, "<url>")}`);
     }
-    // NB: This error names no request, so the copies of the test that run at the same time cannot tell theirs apart.
-    const withoutBody = "A redirect to a data: URL without a body is not allowed";
-    lines.push(`error without a body: ${errors.includes(withoutBody)}`);
     return Promise.resolve(lines);
 });

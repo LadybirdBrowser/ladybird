@@ -394,7 +394,7 @@
         let message = `A redirect to a data: URL is not allowed for this ${type} request: ${url}`;
         if (reason === "length")
             message = `A redirect to a data: URL of more than ${maxDataRedirectLength} bytes is not allowed: ${url}`;
-        else if (reason === "body") message = "A redirect to a data: URL without a body is not allowed";
+        else if (reason === "body") message = `A redirect to a data: URL without a body is not allowed: ${url}`;
         else if (reason === "decode")
             message = `A redirect to a data: URL that cannot be decoded is not allowed: ${url}`;
         report(new ErrorConstructor(message));
