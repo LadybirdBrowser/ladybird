@@ -701,9 +701,17 @@ void StyleEngineFFI::web_css_sheet_recalculate_rule_caches(void const* companion
     state_of(companion).recalculate_rule_caches();
 }
 
-void StyleEngineFFI::web_css_sheet_invalidate_rule_caches_of_owners(void const* companion)
+void StyleEngineFFI::web_css_sheet_rule_caches_of_owners(void const* companion, FfiOwnerRuleCaches action)
 {
-    invalidate_rule_cache_for_style_sheet_owners(state_of(companion));
+    switch (action) {
+    case FfiOwnerRuleCaches::Invalidate:
+        invalidate_rule_cache_for_style_sheet_owners(state_of(companion));
+        return;
+    case FfiOwnerRuleCaches::Build:
+        state_of(companion).for_each_owning_style_scope([](StyleScope& style_scope) { style_scope.build_rule_cache_if_needed(); });
+        return;
+    }
+    VERIFY_NOT_REACHED();
 }
 
 void StyleEngineFFI::web_css_sheet_state_ref(void const* companion)
@@ -748,11 +756,6 @@ void flush_deferred_style_change_events_for_rule(CSSRule& rule)
         StyleEngineFFI::rust_sheet_flush_deferred_style_change_events(native_of(sheet));
 }
 
-bool stop_sharing_compiled_style_sheet(StyleSheetState& sheet)
-{
-    return sheet.shares_compiled_style_sheet() && StyleEngineFFI::rust_sheet_stop_sharing_compiled_style_sheet(native_of(&sheet));
-}
-
 void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetState& source_sheet)
 {
     StyleEngineFFI::rust_sheet_record_rule_inserted(native_of(&source_sheet), nullptr, import_rule_identity);
@@ -760,22 +763,6 @@ void record_imported_style_sheet_loaded(u64 import_rule_identity, StyleSheetStat
 
 // The sheet is named rather than asked for, because removing a rule from its list detaches it: by
 // the time this runs the rule no longer knows where it was.
-void record_style_rule_removed(StyleSheetState& sheet_it_left, RustRule const& rule, StyleSheetState const* detached_import)
-{
-    StyleEngineFFI::rust_sheet_record_rule_removed(native_of(&sheet_it_left), rule.handle(), native_of(detached_import));
-}
-
-void record_style_rule_selector_changed(CSSStyleRule& rule)
-{
-    StyleEngineFFI::rust_sheet_record_rule_selector_changed(native_of(rule.parent_style_sheet()), rule.native_rule().handle());
-}
-
-void record_style_rule_declarations_changed(CSSRule& rule)
-{
-    if (auto* sheet = rule.parent_style_sheet())
-        StyleEngineFFI::rust_sheet_record_rule_declarations_changed(native_of(sheet), rule.native_rule().handle());
-}
-
 void record_stylesheet_rules_replaced(StyleSheetState& sheet)
 {
     StyleEngineFFI::rust_sheet_record_rules_replaced(native_of(&sheet));

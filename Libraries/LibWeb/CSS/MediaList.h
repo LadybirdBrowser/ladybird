@@ -30,6 +30,4 @@ public:
     void set_associated_rule(GC::Ref<CSSRule>);
 };
 
-void invalidate_style_sheet_for_media_change(StyleSheetState&);
-
 }

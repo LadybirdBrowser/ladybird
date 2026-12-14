@@ -15,9 +15,6 @@ namespace Web::CSS {
 // NB: Implemented in Libraries/LibWeb/Bindings/Rust/src/css/exports.rs.
 extern "C" void web_css_style_rule_set_selector_text(void* rule, FlatPtr text);
 
-// NB: What the implementation of CSSStyleRule in Rust asks of the C++ code of LibWeb.
-extern "C" void web_css_style_rule_selector_changed(void* rule);
-
 SelectorList CSSStyleRule::selectors() const
 {
     return selector_list_from_rust(static_cast<SelectorFFI::RustParsedSelectorList const*>(Parser::ValueParserFFI::rust_rule_selectors(native_rule().handle())));
@@ -48,13 +45,6 @@ void CSSStyleRule::set_selector_text(Utf16View selector_text)
 GC::Ref<CSSStyleProperties> CSSStyleRule::style() const
 {
     return static_cast<CSSStyleProperties&>(*declarations());
-}
-
-void web_css_style_rule_selector_changed(void* cell)
-{
-    auto& rule = *static_cast<CSSStyleRule*>(cell);
-    record_style_rule_selector_changed(rule);
-    rule.parent_style_sheet()->invalidate_owners();
 }
 
 }

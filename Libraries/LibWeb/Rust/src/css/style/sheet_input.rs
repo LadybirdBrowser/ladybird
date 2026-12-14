@@ -64,8 +64,9 @@ unsafe extern "C" {
     /// change of the sheet.
     fn web_css_sheet_fonts(companion: *const c_void, document: Option<&NodeCell>, change: FfiSheetFontsChange);
     fn web_css_sheet_recalculate_rule_caches(companion: *const c_void);
-    /// Drops what the style scopes that own the sheet whose state is `companion` collected from their sheets.
-    fn web_css_sheet_invalidate_rule_caches_of_owners(companion: *const c_void);
+    /// Drops, or builds if it is missing, what the style scopes that own the sheet whose state is `companion` collected
+    /// from their sheets.
+    fn web_css_sheet_rule_caches_of_owners(companion: *const c_void, action: FfiOwnerRuleCaches);
     fn web_css_sheet_state_ref(companion: *const c_void);
     fn web_css_sheet_state_unref(companion: *const c_void);
     fn web_css_sheet_state_visit_edges(companion: *const c_void, visitor: *mut c_void);
@@ -102,6 +103,13 @@ pub enum FfiSheetFontsChange {
     MediaQueries,
     Enabled,
     Disabled,
+}
+
+#[derive(Clone, Copy)]
+#[repr(u8)]
+pub enum FfiOwnerRuleCaches {
+    Invalidate,
+    Build,
 }
 
 impl Drop for SheetInputs {
@@ -845,7 +853,7 @@ pub(crate) fn invalidate_owners(sheet: &NativeStyleSheet) {
         }
     }
     // SAFETY: The state of a sheet that changes is live.
-    unsafe { web_css_sheet_invalidate_rule_caches_of_owners(sheet.companion()) };
+    unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Invalidate) };
 }
 
 /// Sets the disabled flag of `sheet`.
@@ -925,6 +933,12 @@ pub unsafe extern "C" fn rust_sheet_record_rule_conditions(sheet: &NativeStyleSh
         record_stylesheet_rule_conditions(sheet, document, true);
         return;
     }
+    record_rule_conditions_in_engine_copies(sheet);
+}
+
+// Records the conditions of the rules of the sheet whose program the rules of `sheet` are in, in each document whose
+// engine holds a copy of it.
+fn record_rule_conditions_in_engine_copies(sheet: &NativeStyleSheet) {
     let Some(engine_sheet) = sheet.compiled_sheet() else {
         return;
     };
@@ -1010,14 +1024,16 @@ fn record_rule_removed(
     });
 }
 
-/// A rule of `sheet`, or null, kept its place and its declarations, and changed what it selects.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_attached`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rule_selector_changed(sheet: Option<&NativeStyleSheet>, rule: &NativeRule) {
-    let Some(sheet) = sheet.and_then(NativeStyleSheet::compiled_sheet) else {
+/// `rule`, a style rule of `sheet`, kept its place and its declarations, and changed what it selects.
+pub fn style_rule_selector_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &NativeRule) {
+    // SAFETY: Every native sheet is one an Rc owns.
+    let sheet = &*unsafe { NativeStyleSheet::retained_from_raw(sheet) };
+    record_rule_selector_changed(sheet, rule);
+    invalidate_owners(sheet);
+}
+
+fn record_rule_selector_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
+    let Some(sheet) = sheet.compiled_sheet() else {
         return;
     };
     let sheet = &*sheet;
@@ -1076,24 +1092,96 @@ pub unsafe extern "C" fn rust_sheet_record_rule_inserted(
     record_rule_inserted(sheet, rule, identity);
 }
 
+/// `rule` left the rules of `sheet`, which detached `detached_import` as it did.
+///
 /// # Safety
 ///
 /// As for [`rust_sheet_record_rule_inserted`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rule_removed(
-    sheet_it_left: &NativeStyleSheet,
+pub unsafe extern "C" fn rust_sheet_rule_removed(
+    sheet: &NativeStyleSheet,
     rule: &NativeRule,
     detached_import: Option<&NativeStyleSheet>,
 ) {
-    record_rule_removed(sheet_it_left, rule, detached_import);
+    // SAFETY: Every native sheet is one an Rc owns.
+    let sheet = &*unsafe { NativeStyleSheet::retained_from_raw(sheet) };
+    record_rule_removed(sheet, rule, detached_import);
+    invalidate_owners(sheet);
+    sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+}
+
+/// What `rule`, a rule of `sheet`, declares changed.
+///
+/// # Safety
+///
+/// As for [`rust_sheet_record_rule_inserted`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_sheet_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
+    // SAFETY: Every native sheet is one an Rc owns.
+    let sheet = &*unsafe { NativeStyleSheet::retained_from_raw(sheet) };
+    record_rule_declarations_changed(sheet, rule);
+    // What a style rule's declarations say is published for the rule itself, so the scope's rule cache is still good:
+    // the rules it holds have not moved. Any other rule kind can change what the cascade builds from, and the sheet has
+    // to say so.
+    let rule_type = RuleRef::Materialized(rule).rule_type();
+    if matches!(rule_type, NativeRuleType::Style | NativeRuleType::NestedDeclarations) {
+        return;
+    }
+    invalidate_owners(sheet);
+    if rule_type == NativeRuleType::FontFace {
+        sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+    }
+    // NB: The position options of boxes are made from the @position-try rules a scope publishes as it builds its rule
+    //     cache, and a change to a rule's declarations leaves no other style work that would build it.
+    if rule_type == NativeRuleType::PositionTry {
+        // SAFETY: The state of a sheet that changes is live.
+        unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Build) };
+    }
+}
+
+/// The rules of `sheet` were replaced, by `replace()` or `replaceSync()`.
+///
+/// # Safety
+///
+/// As for [`rust_sheet_record_rule_inserted`].
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn rust_sheet_rules_replaced(sheet: &NativeStyleSheet) {
+    // SAFETY: Every native sheet is one an Rc owns.
+    let sheet = &*unsafe { NativeStyleSheet::retained_from_raw(sheet) };
+    // SAFETY: Guaranteed by the caller.
+    unsafe { rust_sheet_record_rules_replaced(sheet) };
+    invalidate_owners(sheet);
+    sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+}
+
+/// The media list of `sheet`, or of one of its rules when `rule_media` says so, changed.
+pub fn media_changed(_: impl OnMainThread, sheet: &NativeStyleSheet, rule_media: bool) {
+    // SAFETY: Every native sheet is one an Rc owns.
+    let sheet = &*unsafe { NativeStyleSheet::retained_from_raw(sheet) };
+    if rule_media {
+        // SAFETY: The bindings run on the main thread.
+        stop_sharing_compiled_style_sheet(&mut unsafe { main_thread() }, sheet);
+    }
+    invalidate_owners(sheet);
+    sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
+    // Which of the sheet's rules are gated is published from here rather than from the transition
+    // `evaluate_media_queries` reports, because a list that has just been reparsed has evaluated nothing: a freshly
+    // parsed query reads as not matching, so turning a condition off looks like no change at all. Saying the state
+    // outright leaves it to the engine to reject what did not move, which it does.
+    record_rule_conditions_in_engine_copies(sheet);
 }
 
 /// # Safety
 ///
 /// As for [`rust_sheet_record_rule_inserted`].
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_record_rule_declarations_changed(sheet: &NativeStyleSheet, rule: &NativeRule) {
-    record_rule_declarations_changed(sheet, rule);
+pub unsafe extern "C" fn rust_sheet_media_changed(sheet: &NativeStyleSheet) {
+    // SAFETY: Guaranteed by the caller.
+    media_changed(
+        unsafe { crate::dom::bindings::OnMainThreadByContract::new() },
+        sheet,
+        false,
+    );
 }
 
 /// Drops what the sheet collected of its rules, and has C++ collect its imports anew where it collected some before,
@@ -1149,7 +1237,7 @@ pub fn rule_inserted(_: impl OnMainThread, sheet: &NativeStyleSheet, rule: &Nati
         invalidate_owners(sheet);
     } else if !crate::css::rule::is_style_rule_without_child_rules(rule) {
         // SAFETY: The state of a sheet that changes is live.
-        unsafe { web_css_sheet_invalidate_rule_caches_of_owners(sheet.companion()) };
+        unsafe { web_css_sheet_rule_caches_of_owners(sheet.companion(), FfiOwnerRuleCaches::Invalidate) };
     }
     sheet_fonts(sheet, None, FfiSheetFontsChange::Rules);
 }
@@ -1243,18 +1331,6 @@ pub unsafe extern "C" fn rust_sheet_record_rules_replaced(sheet: &NativeStyleShe
             );
         }
     });
-}
-
-/// Stops sharing the program of `sheet` for good, as its rules are about to change, and answers whether it shared one.
-///
-/// # Safety
-///
-/// As for [`rust_sheet_record_attached`].
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_sheet_stop_sharing_compiled_style_sheet(sheet: &NativeStyleSheet) -> bool {
-    // SAFETY: Guaranteed by the caller.
-    let mut main_thread = unsafe { main_thread() };
-    stop_sharing_compiled_style_sheet(&mut main_thread, sheet)
 }
 
 /// Settles a style-change boundary deferred by a geometry read in each document whose engine holds a copy of the rules of
@@ -1420,7 +1496,7 @@ mod ffi_test_stubs {
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_fonts(_: *const c_void, _: Option<&NodeCell>, _: FfiSheetFontsChange) {}
     #[unsafe(no_mangle)]
-    extern "C" fn web_css_sheet_invalidate_rule_caches_of_owners(_: *const c_void) {}
+    extern "C" fn web_css_sheet_rule_caches_of_owners(_: *const c_void, _: super::FfiOwnerRuleCaches) {}
     #[unsafe(no_mangle)]
     extern "C" fn web_css_sheet_recalculate_rule_caches(_: *const c_void) {}
     #[unsafe(no_mangle)]

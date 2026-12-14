@@ -20,6 +20,7 @@
 #include <LibWeb/CSS/StyleScope.h>
 #include <LibWeb/CSS/StyleSheetImport.h>
 #include <LibWeb/CSS/StyleSheetState.h>
+#include <LibWeb/StyleEngineRustFFI.h>
 
 namespace Web::CSS {
 
@@ -54,10 +55,8 @@ void web_css_rule_descriptors_changed(void* cell, bool src_changed, bool affects
     }
     if (rule.type() != CSSRule::Type::FunctionDeclarations)
         return;
-    if (auto* sheet = rule.parent_style_sheet()) {
-        record_style_rule_declarations_changed(rule);
-        sheet->invalidate_owners();
-    }
+    if (auto* sheet = rule.parent_style_sheet())
+        StyleEngineFFI::rust_sheet_rule_declarations_changed(sheet->native_sheet().handle(), rule.native_rule().handle());
 }
 
 FlatPtr web_css_selector_list_text(void const* selectors, void* sheet);
