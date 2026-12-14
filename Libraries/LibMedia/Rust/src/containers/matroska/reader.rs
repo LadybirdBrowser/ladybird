@@ -1440,8 +1440,8 @@ impl Reader {
         if timestamp > Duration::zero() {
             warnln!(
                 "Seeking track {} to {}s required restarting the sample iterator from the start, streaming may be broken for this file.",
-                timestamp,
-                iterator.track_number.unwrap()
+                track_number,
+                timestamp
             );
         }
         iterator = self.create_sample_iterator(iterator.track_number)?;
