@@ -638,32 +638,44 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             facts.expose(decisions.value(graph, value));
         }
     }
+    // The checks below can both tell us something about their input and refine
+    // it for later uses. Resolve the input only once for both.
+    let mut refined = None;
+    let mut checked_input = || {
+        let value = input(0);
+        debug_assert_eq!(node.op.refined_input(), Some(0));
+        refined = node.repr.map(|_| value);
+        value
+    };
     // NB: A check known to pass is replaced by what refined its input
     //     before (see `Facts::refinement()`), and stays where nothing did.
-    let refined = (node.op.refined_input().is_some() && node.repr.is_some()).then(|| input(0));
-    let anchor = refined.and_then(|value| {
-        facts
+    let mut anchor = None;
+    let mut can_remove_check = |facts: &Facts, value| {
+        if node.repr.is_none() {
+            return true;
+        }
+        anchor = facts
             .refinement(value)
-            .or_else(|| graph.constant_value(value).map(|_| value))
-    });
-    let removable = refined.is_none() || anchor.is_some();
+            .or_else(|| graph.constant_value(value).map(|_| value));
+        anchor.is_some()
+    };
     let mut remove = false;
     let mut becomes_assumption = false;
     match node.op {
         Op::CheckObject => {
-            let value = input(0);
+            let value = checked_input();
             let is_object_constant = graph
                 .constant_value(value)
                 .is_some_and(|bits| crate::ir::value::tag(bits) == crate::ir::value::OBJECT_TAG);
-            remove = removable && (is_object_constant || facts.is_object(value));
+            remove = (is_object_constant || facts.is_object(value)) && can_remove_check(facts, value);
             facts.set_object(value);
         }
         Op::CheckShape { shapes } => {
-            let object = input(0);
-            remove = removable
-                && facts
-                    .shapes(object)
-                    .is_some_and(|known| known.iter().all(|shape| shapes.contains(shape)));
+            let object = checked_input();
+            remove = facts
+                .shapes(object)
+                .is_some_and(|known| known.iter().all(|shape| shapes.contains(shape)))
+                && can_remove_check(facts, object);
             if remove && facts.is_unvalidated(object) {
                 // The object still has its stable shape if the code is still
                 // valid, and so do all objects with known shapes after this.
@@ -697,9 +709,9 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             facts.set_prototype_chain_valid(validity);
         }
         Op::CheckValue { expected, .. } => {
-            let value = input(0);
-            remove =
-                removable && (graph.constant_value(value) == Some(expected) || facts.is_checked_value(value, expected));
+            let value = checked_input();
+            remove = (graph.constant_value(value) == Some(expected) || facts.is_checked_value(value, expected))
+                && can_remove_check(facts, value);
             if !remove {
                 facts.set_checked_value(value, expected);
                 // A checked load of a property or a global binding makes it
@@ -762,15 +774,15 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
             facts.set_contents(Location::Named { object, offset }, input(1));
         }
         Op::CheckElements { kind } => {
-            let object = input(0);
+            let object = checked_input();
             // NB: A holey access takes packed elements too.
-            remove = removable
-                && graph
-                    .constant_value(object)
-                    .and_then(|bits| graph.typed_array_constants.iter().find(|(value, _)| *value == bits))
-                    .map(|(_, array)| ElementsKind::TypedArray(array.element))
-                    .or_else(|| facts.elements_kind(object))
-                    .is_some_and(|known| elements_kind_implies(known, kind) == Some(true));
+            remove = graph
+                .constant_value(object)
+                .and_then(|bits| graph.typed_array_constants.iter().find(|(value, _)| *value == bits))
+                .map(|(_, array)| ElementsKind::TypedArray(array.element))
+                .or_else(|| facts.elements_kind(object))
+                .is_some_and(|known| elements_kind_implies(known, kind) == Some(true))
+                && can_remove_check(facts, object);
             facts.set_object(object);
             if !remove {
                 facts.set_elements_kind(object, kind);
@@ -823,12 +835,17 @@ fn visit_node(graph: &mut Graph, node_id: NodeId, facts: &mut Facts, decisions: 
         }
         Op::CheckAppendableArray | Op::CheckArray => {
             // It exits for anything but arrays.
-            facts.set_object(input(0));
+            facts.set_object(checked_input());
         }
         ref op => {
+            refined = node.repr.and_then(|_| op.refined_input()).map(input);
             facts.apply(&op.properties(), &graph.stable_shapes);
         }
     }
+    debug_assert_eq!(
+        refined.is_some(),
+        graph.node(node_id).repr.is_some() && graph.node(node_id).op.refined_input().is_some()
+    );
     if remove {
         if let Some(anchor) = anchor {
             decisions.replacements.replace(node_id, anchor);
