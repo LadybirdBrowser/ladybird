@@ -206,11 +206,14 @@ jobs:
         run: |
           git fetch --no-tags --depth=2 origin "$(git rev-parse HEAD)"
           "${{ env.pythonLocation }}/bin/python" Meta/check-test-flakiness.py \
-            --test-web-binary Build/bin/test-web \
+            --build-dir Build \
             --base-ref HEAD^1 \
             --deadline-seconds 1200 \
             --python-executable "${{ env.pythonLocation }}/bin/python" \
             | tee -a "$GITHUB_STEP_SUMMARY"
+        env:
+          ASAN_OPTIONS: 'strict_string_checks=1:check_initialization_order=1:strict_init_order=1:detect_stack_use_after_return=1:allocator_may_return_null=1'
+          UBSAN_OPTIONS: 'print_stacktrace=1:print_summary=1:halt_on_error=1'
 
       # Cloning WPT normally takes well under a minute, but now and then a clone stalls. Cut a stalled clone off and
       # start over, in a step of its own, so it can't use up the time the smoke tests have.

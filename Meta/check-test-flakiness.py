@@ -9,37 +9,48 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from dataclasses import field
 from pathlib import Path
+from typing import Optional
 
-TEST_ROOT_RELATIVE = Path("Tests") / "LibWeb"
+TEST_ROOT_RELATIVE = Path("Tests")
+WEB_TEST_ROOT_RELATIVE = TEST_ROOT_RELATIVE / "LibWeb"
 HARNESS_STATUS_POLL_INTERVAL_SECONDS = 0.1
 PROCESS_TERMINATION_TIMEOUT_SECONDS = 5
+SUITE_LIST_TIMEOUT_SECONDS = 60
+WEB_DRY_RUN_TIMEOUT_SECONDS = 300
 
 
 @dataclass
 class LevelResult:
     level: int
+    repeat: int
+    runs: Optional[int]
     failures: int
     timed_out: bool = False
+    error: Optional[str] = None
 
 
 @dataclass
 class CandidateReport:
-    relative_path: str
+    name: str
     levels: list = field(default_factory=list)
 
-    def status(self, repeat):
+    def status(self):
+        if any(level.error for level in self.levels):
+            return "error"
         if any(level.timed_out for level in self.levels):
             return "timeout"
         total_failures = sum(level.failures for level in self.levels)
         if total_failures == 0:
             return "reliable"
-        total_passes = len(self.levels) * repeat - total_failures
-        return "flaky" if total_passes > 0 else "fail"
+        known_passes = sum(level.runs - level.failures for level in self.levels if level.runs is not None)
+        return "flaky" if known_passes > 0 else "fail"
 
 
 def log(message):
@@ -55,6 +66,44 @@ def run_git(repo_root, *args):
     ).stdout
 
 
+def run_git_paths(repo_root, *args):
+    output = subprocess.run(["git", "-C", str(repo_root), *args], check=True, capture_output=True).stdout
+    return [os.fsdecode(record) for record in output.split(b"\0") if record]
+
+
+class DeadlineReached(Exception):
+    pass
+
+
+def remaining_seconds(deadline):
+    return None if deadline is None else max(deadline - time.monotonic(), 0)
+
+
+# Like subprocess.run() with captured output, but a process that runs out of time gets SIGTERM before SIGKILL, so that
+# a test-web can tear down its fixtures.
+def run_before_deadline(command, deadline, timeout=None, check=False, **kwargs):
+    remaining = remaining_seconds(deadline)
+    if remaining == 0:
+        raise DeadlineReached
+    deadline_comes_first = remaining is not None and (timeout is None or remaining < timeout)
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, start_new_session=True, **kwargs
+    )
+    try:
+        stdout, stderr = process.communicate(timeout=remaining if deadline_comes_first else timeout)
+    except subprocess.TimeoutExpired:
+        terminate_process(process)
+        if deadline_comes_first:
+            raise DeadlineReached from None
+        raise
+    except BaseException:
+        terminate_process(process)
+        raise
+    if check and process.returncode != 0:
+        raise subprocess.CalledProcessError(process.returncode, command, stdout, stderr)
+    return subprocess.CompletedProcess(command, process.returncode, stdout, stderr)
+
+
 def install_signal_handlers():
     def handle_termination(signum, _frame):
         log(f"Received signal {signum}: cleaning up...")
@@ -64,18 +113,62 @@ def install_signal_handlers():
     signal.signal(signal.SIGTERM, handle_termination)
 
 
-def cleanup_worktree(repo_root, worktree_path, scratch_dir):
+def remove_worktree(repo_root, worktree_path):
     try:
+        records = run_git_paths(repo_root, "worktree", "list", "--porcelain", "-z")
+        registered = [Path(record.removeprefix("worktree ")) for record in records if record.startswith("worktree ")]
+        if Path(worktree_path) not in registered:
+            return
         run_git(repo_root, "worktree", "remove", "--force", "--force", str(worktree_path))
-    except (subprocess.CalledProcessError, OSError):
-        pass
+        return
+    except (subprocess.CalledProcessError, OSError) as error:
+        log(f"Warning: could not remove the worktree at {worktree_path}: {error}")
 
-    shutil.rmtree(scratch_dir, ignore_errors=True)
+    shutil.rmtree(worktree_path, ignore_errors=True)
 
     try:
         run_git(repo_root, "worktree", "prune")
     except (subprocess.CalledProcessError, OSError):
         pass
+
+
+def stop_process_group(process, force=False):
+    if os.name == "nt":
+        if process.poll() is None:
+            process.kill()
+        return
+    try:
+        os.killpg(process.pid, signal.SIGKILL if force else signal.SIGTERM)
+    except (ProcessLookupError, PermissionError):
+        pass
+
+
+def terminate_process(process):
+    # Members of the process group can outlive its leader, so the group is killed once the leader has exited.
+    stop_process_group(process)
+    try:
+        output = process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
+    except subprocess.TimeoutExpired:
+        stop_process_group(process, force=True)
+        try:
+            return process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            # A process outside the group still holds the output pipes open.
+            process.wait()
+            return None, None
+    stop_process_group(process, force=True)
+    return output
+
+
+def changed_test_files(repo_root, base_ref):
+    test_root = TEST_ROOT_RELATIVE.as_posix()
+    changed = run_git_paths(repo_root, "diff", "--name-only", "-z", "--no-renames", base_ref, "--", test_root)
+    untracked = run_git_paths(repo_root, "ls-files", "--others", "--exclude-standard", "-z", "--", test_root)
+    return changed + untracked
+
+
+def is_suite_source(path):
+    return "?" not in path and path.endswith(".cpp")
 
 
 def parse_dry_run_output(output):
@@ -87,35 +180,26 @@ def parse_dry_run_output(output):
     return tests
 
 
-def changed_files_in_test_root(repo_root, base_ref):
-    output = run_git(repo_root, "diff", "--name-only", base_ref, "--", TEST_ROOT_RELATIVE.as_posix())
-    prefix = TEST_ROOT_RELATIVE.as_posix() + "/"
-    return [line[len(prefix) :] for line in output.splitlines() if line.startswith(prefix)]
-
-
-def find_modified_tests(repo_root, base_ref, pr_tests):
-    tests_by_input_path = {}
-    for test in pr_tests:
-        tests_by_input_path.setdefault(test.partition("?")[0], set()).add(test)
-
-    modified_tests = set()
-    for relative_path in changed_files_in_test_root(repo_root, base_ref):
-        modified_tests.update(tests_by_input_path.get(relative_path, ()))
-    return modified_tests
-
-
-def dry_run_tests(test_web_binary, test_root, python_executable, results_dir):
+def dry_run_web_tests(args, test_root, results_dir, deadline):
     command = [
-        str(test_web_binary),
+        str(args.test_web_binary),
         "--dry-run",
         "--test-path",
         str(test_root),
         "--python-executable",
-        python_executable,
+        args.python_executable,
         "--results-dir",
         str(results_dir),
     ]
-    completed = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    environment = None
+    if os.name == "nt":
+        # On Windows, test-web keeps its fixture files in TEMP, which a dry run cut off by the deadline leaves behind.
+        temp_dir = results_dir.with_name(f"{results_dir.name}-temp")
+        temp_dir.mkdir(parents=True, exist_ok=True)
+        environment = dict(os.environ, TEMP=str(temp_dir))
+    completed = run_before_deadline(
+        command, deadline, WEB_DRY_RUN_TIMEOUT_SECONDS, env=environment, text=True, errors="replace"
+    )
     if completed.returncode != 0:
         log(completed.stdout)
         log(completed.stderr)
@@ -123,22 +207,45 @@ def dry_run_tests(test_web_binary, test_root, python_executable, results_dir):
     return parse_dry_run_output(completed.stdout)
 
 
-def discover_candidates(args, repo_root, test_web_binary, base_worktree, scratch_dir):
-    working_tree_test_root = repo_root / TEST_ROOT_RELATIVE
-    base_test_root = base_worktree / TEST_ROOT_RELATIVE
+def find_modified_web_tests(changed_files, pr_tests):
+    tests_by_input_path = {}
+    for test in pr_tests:
+        tests_by_input_path.setdefault(test.partition("?")[0], set()).add(test)
 
-    log(f"Discovering tests in working tree ({working_tree_test_root})...")
-    pr_tests = dry_run_tests(
-        test_web_binary, working_tree_test_root, args.python_executable, scratch_dir / "dry-run-pr"
-    )
-    log(f"  {len(pr_tests)} tests discovered.")
+    prefix = WEB_TEST_ROOT_RELATIVE.as_posix() + "/"
+    modified_tests = set()
+    for path in changed_files:
+        if path.startswith(prefix):
+            modified_tests.update(tests_by_input_path.get(path[len(prefix) :], ()))
+    return modified_tests
 
-    log(f"Discovering tests in base revision ({args.base_ref})...")
-    base_tests = dry_run_tests(test_web_binary, base_test_root, args.python_executable, scratch_dir / "dry-run-base")
-    log(f"  {len(base_tests)} tests discovered.")
+
+def discover_changed_web_tests(args, changed_files, scratch_dir, deadline):
+    base_worktree = scratch_dir / "base-worktree"
+    try:
+        log(f"Adding base worktree for {args.base_ref}...")
+        run_before_deadline(
+            ["git", "-C", str(args.source_dir), "worktree", "add", "--detach", str(base_worktree), args.base_ref],
+            deadline,
+            check=True,
+            text=True,
+        )
+
+        working_tree_test_root = args.source_dir / WEB_TEST_ROOT_RELATIVE
+        log(f"Discovering tests in working tree ({working_tree_test_root})...")
+        pr_tests = dry_run_web_tests(args, working_tree_test_root, scratch_dir / "dry-run-pr", deadline)
+        log(f"  {len(pr_tests)} tests discovered.")
+
+        log(f"Discovering tests in base revision ({args.base_ref})...")
+        base_tests = dry_run_web_tests(
+            args, base_worktree / WEB_TEST_ROOT_RELATIVE, scratch_dir / "dry-run-base", deadline
+        )
+        log(f"  {len(base_tests)} tests discovered.")
+    finally:
+        remove_worktree(args.source_dir, base_worktree)
 
     new_tests = pr_tests - base_tests
-    modified_tests = find_modified_tests(repo_root, args.base_ref, pr_tests) - new_tests
+    modified_tests = find_modified_web_tests(changed_files, pr_tests) - new_tests
     log(f"  {len(new_tests)} new and {len(modified_tests)} modified test(s) found.")
 
     return sorted(new_tests) + sorted(modified_tests)
@@ -150,7 +257,7 @@ def normalize_requested_test_path(repo_root, requested_path):
     while path.startswith("./"):
         path = path[2:]
 
-    test_root = (repo_root / TEST_ROOT_RELATIVE).resolve()
+    test_root = (repo_root / WEB_TEST_ROOT_RELATIVE).resolve()
     requested = Path(path)
     if requested.is_absolute():
         try:
@@ -158,27 +265,25 @@ def normalize_requested_test_path(repo_root, requested_path):
         except ValueError:
             pass
     else:
-        prefix = TEST_ROOT_RELATIVE.as_posix() + "/"
+        prefix = WEB_TEST_ROOT_RELATIVE.as_posix() + "/"
         if path.startswith(prefix):
             path = path[len(prefix) :]
-        elif path == TEST_ROOT_RELATIVE.as_posix():
+        elif path == WEB_TEST_ROOT_RELATIVE.as_posix():
             path = ""
 
     return path.rstrip("/") + separator + query
 
 
-def discover_requested_candidates(args, repo_root, test_web_binary, scratch_dir):
-    test_root = repo_root / TEST_ROOT_RELATIVE
+def discover_requested_web_tests(args, requested_paths, scratch_dir, deadline):
+    test_root = args.source_dir / WEB_TEST_ROOT_RELATIVE
     log(f"Discovering tests in working tree ({test_root})...")
-    discovered_tests = dry_run_tests(
-        test_web_binary, test_root, args.python_executable, scratch_dir / "dry-run-requested"
-    )
+    discovered_tests = dry_run_web_tests(args, test_root, scratch_dir / "dry-run-requested", deadline)
     log(f"  {len(discovered_tests)} tests discovered.")
 
     candidates = set()
     all_paths_matched = True
-    for requested_path in args.test_paths:
-        normalized_path = normalize_requested_test_path(repo_root, requested_path)
+    for requested_path in requested_paths:
+        normalized_path = normalize_requested_test_path(args.source_dir, requested_path)
         base_path, separator, _query = normalized_path.partition("?")
         if separator:
             matches = {normalized_path} & discovered_tests
@@ -203,132 +308,434 @@ def discover_requested_candidates(args, repo_root, test_web_binary, scratch_dir)
     return sorted(candidates)
 
 
+def load_results(results_js_path):
+    try:
+        text = results_js_path.read_text()
+        # FIXME: Having a results json file would be preferable to this approach.
+        text = re.sub(r"^\s*const\s+RESULTS_DATA\s*=\s*", "", text).strip().rstrip(";").strip()
+        results = json.loads(text)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    if not isinstance(results, dict):
+        return None
+    tests = results.get("tests", [])
+    if not isinstance(tests, list) or not all(isinstance(test, dict) for test in tests):
+        return None
+    return results
+
+
+def harness_status_count(harness_status_path, name):
+    try:
+        status = harness_status_path.read_text(errors="replace")
+    except OSError:
+        return None
+
+    match = re.search(rf"^{name}:\s+(\d+)\b", status, re.MULTILINE)
+    return None if match is None else int(match.group(1))
+
+
+def harness_status_completed_runs(harness_status_path, repeat):
+    try:
+        status = harness_status_path.read_text(errors="replace")
+    except OSError:
+        return None
+
+    # The counts cover every test that the filter selected, so a partial count is only used if it selected nothing else.
+    match = re.search(r"^completed:\s+(\d+)/(\d+)\b", status, re.MULTILINE)
+    if match is None:
+        return None
+    completed, total = int(match.group(1)), int(match.group(2))
+    if completed == total:
+        return repeat
+    return completed if total == repeat else None
+
+
+def harness_status_has_timeout(harness_status_path):
+    return (harness_status_count(harness_status_path, "timeout") or 0) > 0
+
+
+@dataclass
+class WebTest:
+    name: str
+    args: argparse.Namespace
+    results_root: Path
+
+    @property
+    def repeat(self):
+        return self.args.repeat
+
+    def run(self, level, deadline):
+        results_dir = self.results_root / f"j{level}"
+        command = [
+            str(self.args.test_web_binary),
+            "--test-path",
+            str(self.args.source_dir / WEB_TEST_ROOT_RELATIVE),
+            "--filter",
+            self.name,
+            "--repeat",
+            str(self.repeat),
+            "--test-concurrency",
+            str(level),
+            "--per-test-timeout",
+            str(self.args.per_test_timeout),
+            "--python-executable",
+            self.args.python_executable,
+            "--results-dir",
+            str(results_dir),
+        ]
+
+        remaining = None if deadline is None else deadline - time.monotonic()
+        if remaining is not None and remaining <= 0:
+            return None
+
+        process = subprocess.Popen(
+            command,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            start_new_session=True,
+        )
+        detected_timeout = False
+        try:
+            while True:
+                remaining = None if deadline is None else deadline - time.monotonic()
+                if remaining is not None and remaining <= 0:
+                    terminate_process(process)
+                    log(f"  {self.name} at -j{level}: deadline reached, skipped.")
+                    return None
+
+                poll_timeout = HARNESS_STATUS_POLL_INTERVAL_SECONDS
+                if remaining is not None:
+                    poll_timeout = min(poll_timeout, remaining)
+
+                try:
+                    stdout, stderr = process.communicate(timeout=poll_timeout)
+                    break
+                except subprocess.TimeoutExpired:
+                    if harness_status_has_timeout(results_dir / "harness-status.txt"):
+                        detected_timeout = True
+                        stdout, stderr = terminate_process(process)
+                        break
+        except BaseException:
+            if process.returncode is None:
+                terminate_process(process)
+            else:
+                stop_process_group(process, force=True)
+            raise
+
+        runs = harness_status_completed_runs(results_dir / "harness-status.txt", self.repeat)
+
+        results_path = results_dir / "results.js"
+        results = load_results(results_path)
+        if results is None:
+            if detected_timeout:
+                return LevelResult(level=level, repeat=self.repeat, runs=None, failures=1, timed_out=True)
+            log(stdout)
+            log(stderr)
+            raise RuntimeError(f"Could not parse {results_path} for {self.name} at -j{level}")
+
+        # The results name a variant with an @ where the test name has a ?.
+        result_name = self.name.replace("?", "@", 1)
+        failures = 0
+        timed_out = detected_timeout
+        for entry in results.get("tests", []):
+            if entry.get("result") == "Skipped":
+                continue
+            name = re.sub(r"^run-\d+/", "", entry.get("name", ""))
+            if name == result_name or ("?" not in self.name and name.startswith(result_name + "@")):
+                failures += 1
+                timed_out = timed_out or entry.get("result") == "Timeout"
+        return LevelResult(level=level, repeat=self.repeat, runs=runs, failures=failures, timed_out=timed_out)
+
+
+@dataclass
+class Suite:
+    suite_name: str
+    executable: str
+    working_directory: str
+    environment: dict
+    args: argparse.Namespace
+
+    @property
+    def name(self):
+        return f"{Path(self.executable).name} --suite {self.suite_name}"
+
+    @property
+    def repeat(self):
+        return self.args.suite_repeat
+
+    def run(self, level, deadline):
+        if deadline is not None and time.monotonic() >= deadline:
+            return None
+
+        lock = threading.Lock()
+        processes = []
+        stopping = False
+
+        with tempfile.TemporaryDirectory(prefix="flaky-suite-runs-") as logs_dir:
+            log_paths = [Path(logs_dir) / f"run-{index}.log" for index in range(self.repeat)]
+
+            # Returns whether the run failed and whether it timed out, or None if the deadline cut it off. The output
+            # goes to a file, since a pipe that nobody reads would block a run that prints a lot.
+            def run_once(index):
+                with open(log_paths[index], "wb") as output:
+                    with lock:
+                        if stopping or (deadline is not None and time.monotonic() >= deadline):
+                            return None
+                        process = subprocess.Popen(
+                            [self.executable, "--suite", self.suite_name],
+                            cwd=self.working_directory,
+                            env=self.environment,
+                            stdout=output,
+                            stderr=subprocess.STDOUT,
+                            start_new_session=True,
+                        )
+                        processes.append(process)
+                    timeout = self.args.per_suite_timeout
+                    cut_off_by_deadline = False
+                    if deadline is not None and deadline - time.monotonic() < timeout:
+                        timeout = max(deadline - time.monotonic(), 0)
+                        cut_off_by_deadline = True
+                    timed_out = False
+                    try:
+                        process.wait(timeout=timeout)
+                    except subprocess.TimeoutExpired:
+                        if process.poll() is None:
+                            terminate_process(process)
+                            if cut_off_by_deadline:
+                                return None
+                            timed_out = True
+                    finally:
+                        with lock:
+                            stop_process_group(process, force=True)
+                            processes.remove(process)
+                    return timed_out or process.returncode != 0, timed_out
+
+            with ThreadPoolExecutor(max_workers=level) as pool:
+                try:
+                    runs = list(pool.map(run_once, range(self.repeat)))
+                except BaseException:
+                    with lock:
+                        stopping = True
+                        for process in processes:
+                            stop_process_group(process, force=True)
+                    raise
+
+            finished_runs = [run for run in runs if run is not None]
+            failed_indices = [index for index, run in enumerate(runs) if run is not None and run[0]]
+            if not finished_runs:
+                log(f"  {self.name} at -j{level}: deadline reached, skipped.")
+                return None
+            if len(finished_runs) < self.repeat:
+                log(f"  {self.name} at -j{level}: deadline reached after {len(finished_runs)} of {self.repeat} runs.")
+            if failed_indices:
+                log(f"  Output of the first failing run of {self.name} at -j{level}:")
+                log(log_paths[failed_indices[0]].read_bytes().decode(errors="replace"))
+            return LevelResult(
+                level=level,
+                repeat=self.repeat,
+                runs=len(finished_runs),
+                failures=len(failed_indices),
+                timed_out=any(timed_out for _, timed_out in finished_runs),
+            )
+
+
+def ctest_executables(build_dir, deadline):
+    completed = run_before_deadline(
+        ["ctest", "--test-dir", str(build_dir), "--show-only=json-v1"],
+        deadline,
+        check=True,
+        text=True,
+    )
+    for test in json.loads(completed.stdout).get("tests", []):
+        # A LibTest executable runs all of its suites when it is given no arguments. A test that is not built has no
+        # command.
+        command = test.get("command")
+        if command is not None and len(command) != 1:
+            continue
+        properties = {entry["name"]: entry["value"] for entry in test.get("properties", [])}
+        environment = dict(os.environ)
+        for assignment in properties.get("ENVIRONMENT", []):
+            name, _, value = assignment.partition("=")
+            environment[name] = value
+        working_directory = properties.get("WORKING_DIRECTORY", str(build_dir))
+        yield test.get("name"), None if command is None else command[0], working_directory, environment
+
+
+def list_suite_names(executable, working_directory, environment, deadline):
+    try:
+        completed = run_before_deadline(
+            [executable, "--list"],
+            deadline,
+            SUITE_LIST_TIMEOUT_SECONDS,
+            cwd=working_directory,
+            env=environment,
+            text=True,
+            errors="replace",
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        log(f"Error: could not list the cases of {executable}: {error}")
+        return None
+    lines = completed.stdout.splitlines()
+    if completed.returncode != 0 or not lines or not lines[0].startswith("Available cases for"):
+        log(f"Error: could not list the cases of {executable} (exit {completed.returncode}):")
+        log(completed.stdout + completed.stderr)
+        return None
+    return {line.strip().partition("::")[0] for line in lines[1:]}
+
+
+# Returns the suites named after the sources, the sources without a suite, descriptions of the searches that could not
+# be made, and whether discovery failed.
+def find_suites(args, sources, deadline):
+    # A source can be built into more than one executable, so each executable in a directory that holds it is asked.
+    suites = {}
+    matched_sources = set()
+    unsearched = []
+    unsearched_sources = set()
+    failed_sources = set()
+    try:
+        executables = list(ctest_executables(args.build_dir, deadline))
+    except DeadlineReached:
+        return [], [], [os.path.relpath(source, args.source_dir) for source in sources], False
+    except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as error:
+        log(f"Error: could not list the ctest tests of {args.build_dir}: {error}")
+        return [], [], [], True
+    if not executables:
+        log(f"Error: {args.build_dir} has no ctest tests")
+        return [], [], [], True
+    for name, executable, working_directory, environment in executables:
+        working_directory_path = Path(working_directory).resolve()
+        candidate_sources = [source for source in sources if source.is_relative_to(working_directory_path)]
+        if not candidate_sources:
+            continue
+        if executable is None:
+            unsearched_sources.update(candidate_sources)
+            unsearched += [
+                f"{os.path.relpath(source, args.source_dir)} ({name} is not built)" for source in candidate_sources
+            ]
+            continue
+        try:
+            suite_names = list_suite_names(executable, working_directory, environment, deadline)
+        except DeadlineReached:
+            unsearched_sources.update(candidate_sources)
+            unsearched += [
+                f"{os.path.relpath(source, args.source_dir)} in {Path(executable).name}" for source in candidate_sources
+            ]
+            continue
+        if suite_names is None:
+            failed_sources.update(candidate_sources)
+            continue
+        for source in candidate_sources:
+            if source.stem in suite_names and (executable, source.stem) not in suites:
+                suites[(executable, source.stem)] = Suite(source.stem, executable, working_directory, environment, args)
+                matched_sources.add(source)
+    searched_sources = matched_sources | unsearched_sources | failed_sources
+    unmatched_sources = [source for source in sources if source not in searched_sources]
+    return list(suites.values()), unmatched_sources, unsearched, bool(failed_sources)
+
+
 def parse_concurrency_levels(spec):
     levels = []
     for level_string in spec.split(","):
         level_string = level_string.strip()
         if not level_string:
             continue
-        level = int(level_string)
+        level = positive_int(level_string)
         if level not in levels:
             levels.append(level)
+    if not levels:
+        raise argparse.ArgumentTypeError("no concurrency levels specified")
     return levels
 
 
-def load_results(results_js_path):
+def positive_int(value):
     try:
-        text = results_js_path.read_text()
-        # FIXME: Having a results json file would be preferable to this approach.
-        text = re.sub(r"^\s*const\s+RESULTS_DATA\s*=\s*", "", text).strip().rstrip(";").strip()
-        return json.loads(text)
-    except (OSError, json.JSONDecodeError):
-        return None
+        number = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"invalid number: {value!r}") from None
+    if number < 1:
+        raise argparse.ArgumentTypeError(f"must be at least 1, not {number}")
+    return number
 
 
-def harness_status_has_timeout(harness_status_path):
-    try:
-        status = harness_status_path.read_text()
-    except OSError:
-        return False
-
-    match = re.search(r"^timeout:\s+(\d+)\s*$", status, re.MULTILINE)
-    return match is not None and int(match.group(1)) > 0
-
-
-def terminate_process(process):
-    process.terminate()
-    try:
-        return process.communicate(timeout=PROCESS_TERMINATION_TIMEOUT_SECONDS)
-    except subprocess.TimeoutExpired:
-        process.kill()
-        return process.communicate()
-
-
-def run_candidate(args, test_web_binary, test_root, candidate, level, deadline, results_root):
-    safe_name = candidate.replace("/", "_")
-    results_dir = results_root / safe_name / f"j{level}"
-    command = [
-        str(test_web_binary),
-        "--test-path",
-        str(test_root),
-        "--filter",
-        candidate,
-        "--repeat",
-        str(args.repeat),
-        "--test-concurrency",
-        str(level),
-        "--per-test-timeout",
-        str(args.per_test_timeout),
-        "--python-executable",
-        args.python_executable,
-        "--results-dir",
-        str(results_dir),
-    ]
-
-    remaining = None if deadline is None else deadline - time.monotonic()
-    if remaining is not None and remaining <= 0:
-        return None
-
-    process = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
-    detected_timeout = False
-    try:
-        while True:
-            remaining = None if deadline is None else deadline - time.monotonic()
-            if remaining is not None and remaining <= 0:
-                terminate_process(process)
-                log(f"  {candidate} at -j{level}: deadline reached, skipped.")
-                return None
-
-            poll_timeout = HARNESS_STATUS_POLL_INTERVAL_SECONDS
-            if remaining is not None:
-                poll_timeout = min(poll_timeout, remaining)
-
+def check_candidates(candidates, levels, deadline):
+    reports = []
+    skipped = []
+    for index, candidate in enumerate(candidates):
+        if deadline is not None and time.monotonic() >= deadline:
+            skipped.extend(candidate.name for candidate in candidates[index:])
+            break
+        log(f"Checking {candidate.name} ({candidate.repeat}x each at -j{','.join(map(str, levels))})...")
+        report = CandidateReport(name=candidate.name)
+        saw_pass = False
+        saw_fail = False
+        for level in levels:
             try:
-                stdout, stderr = process.communicate(timeout=poll_timeout)
+                level_result = candidate.run(level, deadline)
+            except (RuntimeError, OSError) as error:
+                level_result = LevelResult(
+                    level=level, repeat=candidate.repeat, runs=None, failures=0, error=str(error)
+                )
+            if level_result is None:
                 break
-            except subprocess.TimeoutExpired:
-                if harness_status_has_timeout(results_dir / "harness-status.txt"):
-                    detected_timeout = True
-                    stdout, stderr = terminate_process(process)
-                    break
-    except BaseException:
-        if process.poll() is None:
-            terminate_process(process)
-        raise
-
-    results_path = results_dir / "results.js"
-    results = load_results(results_path)
-    if results is None:
-        if detected_timeout:
-            return LevelResult(level=level, failures=1, timed_out=True)
-        log(stdout)
-        log(stderr)
-        raise RuntimeError(f"Could not parse {results_path} for {candidate} at -j{level}")
-
-    failures = 0
-    timed_out = detected_timeout
-    for entry in results.get("tests", []):
-        if entry.get("result") == "Skipped":
+            report.levels.append(level_result)
+            if level_result.error:
+                break
+            saw_pass = saw_pass or (level_result.runs is not None and level_result.failures < level_result.runs)
+            saw_fail = saw_fail or level_result.failures > 0
+            if level_result.timed_out or (saw_pass and saw_fail):
+                break
+        status = report.status()
+        # Without failures, a candidate whose runs did not all finish has not been checked.
+        cut_short = len(report.levels) < len(levels) or any(
+            result.runs is None or result.runs < result.repeat for result in report.levels
+        )
+        if not report.levels or (status == "reliable" and cut_short):
+            skipped.append(candidate.name)
             continue
-        name = re.sub(r"^run-\d+/", "", entry.get("name", ""))
-        if name == candidate or name.startswith(candidate + "@"):
-            failures += 1
-            timed_out = timed_out or entry.get("result") == "Timeout"
-    return LevelResult(level=level, failures=failures, timed_out=timed_out)
+        reports.append(report)
+        if status == "flaky":
+            log(f"  FLAKY: {candidate.name} ({format_levels(report)})")
+        elif status == "fail":
+            log(f"  FAIL: {candidate.name}")
+        elif status == "timeout":
+            log(f"  TIMEOUT: {candidate.name}")
+        elif status == "error":
+            log(f"  ERROR: {candidate.name} ({format_levels(report)})")
+    return reports, skipped
 
 
-def format_levels(report, repeat):
-    return "; ".join(f"-j{result.level}: {result.failures}/{repeat} failed" for result in report.levels)
+def format_levels(report):
+    parts = []
+    for result in report.levels:
+        if result.error:
+            parts.append(f"-j{result.level}: {result.error}")
+            continue
+        if result.runs is None:
+            part = f"-j{result.level}: {result.failures} failed, number of runs unknown"
+            if result.timed_out:
+                part += ", timed out"
+            parts.append(part)
+            continue
+        part = f"-j{result.level}: {result.failures}/{result.runs} failed"
+        if result.timed_out:
+            part += ", timed out"
+        if result.runs < result.repeat:
+            part += f", stopped after {result.runs} of {result.repeat} runs"
+        parts.append(part)
+    return "; ".join(parts)
 
 
-def write_summary(reports, skipped, levels, repeat):
-    flaky = [report for report in reports if report.status(repeat) == "flaky"]
-    failing = [report for report in reports if report.status(repeat) == "fail"]
-    timed_out = [report for report in reports if report.status(repeat) == "timeout"]
+def write_summary(reports, skipped, levels):
+    flaky = [report for report in reports if report.status() == "flaky"]
+    failing = [report for report in reports if report.status() == "fail"]
+    timed_out = [report for report in reports if report.status() == "timeout"]
+    errors = [report for report in reports if report.status() == "error"]
 
     lines = [
         f"Checked {len(reports)} candidate test(s) at parallelism levels {levels}: "
-        f"{len(flaky)} flaky, {len(failing)} always failing, {len(timed_out)} timed out.",
+        f"{len(flaky)} flaky, {len(failing)} always failing, {len(timed_out)} timed out, {len(errors)} could not run.",
         "",
     ]
 
@@ -336,38 +743,54 @@ def write_summary(reports, skipped, levels, repeat):
         lines.append("Flaky tests")
         lines.append("")
         for report in flaky:
-            lines.append(f"- {report.relative_path} at {format_levels(report, repeat)}")
+            lines.append(f"- {report.name} at {format_levels(report)}")
         lines.append("")
 
     if failing:
         lines.append("Tests that always fail")
         lines.append("")
         for report in failing:
-            lines.append(f"- {report.relative_path}")
+            lines.append(f"- {report.name} at {format_levels(report)}")
         lines.append("")
 
     if timed_out:
         lines.append("Tests that timed out")
         lines.append("")
         for report in timed_out:
-            timeout_levels = ", ".join(f"-j{result.level}" for result in report.levels if result.timed_out)
-            lines.append(f"- {report.relative_path} at {timeout_levels}")
+            lines.append(f"- {report.name} at {format_levels(report)}")
+        lines.append("")
+
+    if errors:
+        lines.append("Tests that could not run")
+        lines.append("")
+        for report in errors:
+            lines.append(f"- {report.name} at {format_levels(report)}")
         lines.append("")
 
     if skipped:
-        lines.append("Not checked (time budget exhausted)")
+        lines.append("Not checked")
         lines.append("")
         for candidate in skipped:
             lines.append(f"- {candidate}")
         lines.append("")
 
     print("\n".join(lines))
-    return flaky + failing + timed_out
+    return flaky + failing + timed_out + errors
 
 
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--test-web-binary", required=True, type=Path, help="Path to the built test-web binary")
+    parser.add_argument(
+        "--build-dir",
+        required=True,
+        type=Path,
+        help="Build directory with the built test-web binary and the ctest tests of LibTest suites",
+    )
+    parser.add_argument(
+        "--test-web-binary",
+        type=Path,
+        help="Path to the test-web binary (default: bin/test-web in the build directory)",
+    )
     parser.add_argument("--base-ref", default="HEAD", help="Base revision to diff against (default: HEAD)")
     parser.add_argument(
         "--source-dir",
@@ -376,15 +799,31 @@ def parse_args(argv):
         help="Repository root of the working tree (default: LADYBIRD_SOURCE_DIR or .)",
     )
     parser.add_argument(
-        "--repeat", type=int, default=100, help="Number of times to repeat each candidate (default: 100)"
+        "--repeat", type=positive_int, default=100, help="Number of times to repeat each candidate (default: 100)"
+    )
+    parser.add_argument(
+        "--suite-repeat",
+        type=positive_int,
+        default=20,
+        help="Number of times to repeat each LibTest suite (default: 20)",
     )
     parser.add_argument(
         "--concurrency-levels",
+        type=parse_concurrency_levels,
         default=f"1,{os.cpu_count() or 1}",
         help="Comma-separated --test-concurrency levels to run (default: 1,<nproc>)",
     )
     parser.add_argument(
-        "--per-test-timeout", type=int, default=30, help="Per-test timeout in seconds passed to test-web (default: 30)"
+        "--per-test-timeout",
+        type=positive_int,
+        default=30,
+        help="Per-test timeout in seconds passed to test-web (default: 30)",
+    )
+    parser.add_argument(
+        "--per-suite-timeout",
+        type=positive_int,
+        default=120,
+        help="Timeout in seconds for one run of a LibTest suite (default: 120)",
     )
     parser.add_argument(
         "--deadline-seconds", type=int, default=0, help="Overall wall-clock budget in seconds (default: 0, no limit) "
@@ -396,7 +835,8 @@ def parse_args(argv):
         "test_paths",
         nargs="*",
         metavar="TEST_PATH",
-        help="Specific test files or directories to check instead of discovering new and modified tests",
+        help="Specific test files or directories, or C++ sources of LibTest suites, to check instead of discovering "
+        "new and modified tests",
     )
     return parser.parse_args(argv)
 
@@ -405,84 +845,86 @@ def main(argv):
     args = parse_args(argv)
     install_signal_handlers()
 
-    repo_root = args.source_dir.resolve()
-    test_web_binary = args.test_web_binary.resolve()
-    if not test_web_binary.exists():
-        log(f"Error: test-web binary not found at {test_web_binary}")
-        return 2
-
-    levels = parse_concurrency_levels(args.concurrency_levels)
-    if not levels:
-        log("Error: no valid concurrency levels specified")
-        return 2
-
+    args.source_dir = args.source_dir.resolve()
+    args.build_dir = args.build_dir.resolve()
+    if args.test_web_binary is None:
+        args.test_web_binary = args.build_dir / "bin" / ("test-web.exe" if os.name == "nt" else "test-web")
+    args.test_web_binary = args.test_web_binary.resolve()
+    levels = args.concurrency_levels
     deadline = None if args.deadline_seconds <= 0 else time.monotonic() + args.deadline_seconds
 
-    scratch_dir = Path(tempfile.mkdtemp(prefix="flaky-tests-check-")).resolve()
+    changed_files = []
     if args.test_paths:
-        try:
-            candidates = discover_requested_candidates(args, repo_root, test_web_binary, scratch_dir)
-        finally:
-            shutil.rmtree(scratch_dir, ignore_errors=True)
-        if candidates is None:
+        web_paths = [path for path in args.test_paths if not is_suite_source(path)]
+        suite_sources = [(args.source_dir / path).resolve() for path in args.test_paths if is_suite_source(path)]
+        missing_sources = [source for source in suite_sources if not source.is_file()]
+        for source in missing_sources:
+            log(f"Error: no such C++ test source: {source}")
+        if missing_sources:
             return 2
     else:
-        base_worktree_path = scratch_dir / "base-worktree"
-        try:
-            log(f"Adding base worktree for {args.base_ref}...")
-            run_git(repo_root, "worktree", "add", "--detach", str(base_worktree_path), args.base_ref)
-            candidates = discover_candidates(args, repo_root, test_web_binary, base_worktree_path, scratch_dir)
-        finally:
-            cleanup_worktree(repo_root, base_worktree_path, scratch_dir)
+        changed_files = changed_test_files(args.source_dir, args.base_ref)
+        web_paths = [path for path in changed_files if path.startswith(WEB_TEST_ROOT_RELATIVE.as_posix() + "/")]
+        suite_sources = [(args.source_dir / path).resolve() for path in changed_files if is_suite_source(path)]
+        suite_sources = [source for source in suite_sources if source.is_file()]
 
-    if not candidates:
-        log("No new or modified tests: nothing to check.")
-        return 0
+    with tempfile.TemporaryDirectory(prefix="flaky-tests-check-") as scratch:
+        scratch_dir = Path(scratch).resolve()
 
-    log(f"{len(candidates)} candidate test(s) to check at parallelism levels {levels}.")
+        suites = []
+        unsearched = []
+        discovery_failed = False
+        if suite_sources:
+            log(f"Finding the LibTest suites of {len(suite_sources)} C++ test source(s) in {args.build_dir}...")
+            suites, unmatched, unsearched, discovery_failed = find_suites(args, suite_sources, deadline)
+            log(f"  {len(suites)} suite(s) found.")
+            if args.test_paths and unmatched:
+                for source in unmatched:
+                    log(f"Error: no suite is named after {source}")
+                return 2
+            for source in unmatched:
+                log(f"  No suite is named after {os.path.relpath(source, args.source_dir)}.")
 
-    skipped = []
-    pr_test_root = repo_root / TEST_ROOT_RELATIVE
-    reports = []
-    results_root = Path(tempfile.mkdtemp(prefix="flaky-tests-results-"))
-    try:
-        for index, candidate in enumerate(candidates):
-            if deadline is not None and time.monotonic() >= deadline:
-                skipped.extend(candidates[index:])
-                break
-            log(f"Checking {candidate} ({args.repeat}x each at -j{','.join(map(str, levels))})...")
-            report = CandidateReport(relative_path=candidate)
-            saw_pass = False
-            saw_fail = False
-            for level in levels:
-                level_result = run_candidate(
-                    args, test_web_binary, pr_test_root, candidate, level, deadline, results_root
-                )
-                if level_result is None:
-                    break
-                report.levels.append(level_result)
-                saw_pass = saw_pass or level_result.failures < args.repeat
-                saw_fail = saw_fail or level_result.failures > 0
-                if level_result.timed_out or (saw_pass and saw_fail):
-                    break
-            if not report.levels:
-                skipped.append(candidate)
-                continue
-            reports.append(report)
-            status = report.status(args.repeat)
-            if status == "flaky":
-                log(f"  FLAKY: {candidate} ({format_levels(report, args.repeat)})")
-            elif status == "fail":
-                log(f"  FAIL: {candidate}")
-            elif status == "timeout":
-                log(f"  TIMEOUT: {candidate}")
-    finally:
-        shutil.rmtree(results_root, ignore_errors=True)
+        web_tests = []
+        if web_paths and not args.test_web_binary.exists():
+            log(f"Error: test-web binary not found at {args.test_web_binary}")
+            discovery_failed = True
+        elif web_paths:
+            try:
+                if args.test_paths:
+                    requested_tests = discover_requested_web_tests(args, web_paths, scratch_dir, deadline)
+                    if requested_tests is None:
+                        return 2
+                    web_tests = requested_tests
+                else:
+                    web_tests = discover_changed_web_tests(args, changed_files, scratch_dir, deadline)
+            except DeadlineReached:
+                log("  Deadline reached while discovering web tests.")
+                unsearched += web_paths
+            except (RuntimeError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:
+                log(f"Error: could not discover the web tests: {error}")
+                discovery_failed = True
 
-    problems = write_summary(reports, skipped, levels, args.repeat)
+        candidates = [
+            WebTest(name, args, scratch_dir / "results" / str(index)) for index, name in enumerate(web_tests)
+        ] + suites
+        if not candidates and not unsearched:
+            if discovery_failed:
+                return 2
+            log("No new or modified tests: nothing to check.")
+            return 0
+
+        log(f"{len(candidates)} candidate test(s) to check at parallelism levels {levels}.")
+        reports, skipped = check_candidates(candidates, levels, deadline)
+        skipped += unsearched
+
+    problems = write_summary(reports, skipped, levels)
 
     if skipped:
-        log(f"Warning: {len(skipped)} candidate(s) were not checked due to the time budget.")
+        log(f"Warning: {len(skipped)} candidate(s) were not checked.")
+    if discovery_failed:
+        log("Error: not all candidate tests could be discovered.")
+        return 2
     return 1 if problems else 0
 
 
