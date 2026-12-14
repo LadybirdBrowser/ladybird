@@ -62,6 +62,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QStyleOptionToolButton>
 #include <QStylePainter>
 #include <QTimer>
@@ -1168,6 +1169,11 @@ public:
         }
 
         return geometry_changed;
+    }
+
+    void scroll_to_top()
+    {
+        m_scroll_area->verticalScrollBar()->setValue(0);
     }
 
     // The list grows with its downloads up to three of them. Past that, it scrolls with half of the next one in view.
@@ -2818,11 +2824,13 @@ void WindowToolbar::download_added(WebView::FileDownloader::Download const& down
 
     if (m_downloads_popover)
         m_downloads_popover->cancel_deferred_close();
-    if (browser_window().isActiveWindow()) {
+    if (browser_window().isActiveWindow())
         show_downloads_popover();
-        return;
-    }
-    update_downloads_popover();
+    else
+        update_downloads_popover();
+
+    if (m_downloads_popover)
+        m_downloads_popover->scroll_to_top();
 }
 
 void WindowToolbar::download_updated(WebView::FileDownloader::Download const& download)
