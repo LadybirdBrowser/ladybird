@@ -86,12 +86,13 @@ impl<'a> StyleRecordView<'a> {
 #[derive(Clone, Copy)]
 pub(crate) struct ViewLonghands<'a>(&'a super::pipeline::Record);
 
-/// The longhands two records hold the very same computed values of, being in groups the records
-/// share.
+/// The longhands whose computed values are known to agree from the records' groups and bit fields.
 #[derive(Clone, Copy)]
 pub(crate) struct SharedLonghands {
     /// The groups the records share, one bit per group.
     shared_groups: u32,
+    /// Whether both words of longhands stored outside those groups are equal.
+    shared_bits: bool,
 }
 
 impl SharedLonghands {
@@ -100,17 +101,22 @@ impl SharedLonghands {
         let layout = crate::css::computed_values::GroupValueLayout::get();
         let longhand = crate::css::computed_values::LonghandID::new(property);
         let place = layout.place(longhand);
-        // NB: The inherited bits are no group's: the records' values of them compare by value.
-        layout.holds_value(longhand) && place.bit_field().is_none() && self.shared_groups & (1 << place.group()) != 0
+        if place.bit_field().is_some() {
+            return self.shared_bits;
+        }
+        layout.holds_value(longhand) && self.shared_groups & (1 << place.group()) != 0
     }
 
-    /// The longhands whose values the records may hold differently, one bit per longhand from the
-    /// first: those in a group they do not share, and those that map elsewhere or hold no value of a
-    /// group.
+    /// The longhands still to compare, one bit per longhand from the first. Logical aliases
+    /// still need to be mapped to the physical longhands whose values they take.
     pub(crate) fn longhands_to_compare(self) -> [u64; crate::css::property_metadata::LONGHAND_WORD_COUNT] {
         use crate::css::property_metadata::LONGHAND_WORD_COUNT;
         let group_longhands = crate::css::computed_values::GroupValueLayout::group_longhands();
-        let mut longhands = [u64::MAX; LONGHAND_WORD_COUNT];
+        let mut longhands = if self.shared_bits {
+            crate::css::computed_values::StyleBitField::LONGHANDS.map(|word| !word)
+        } else {
+            [u64::MAX; LONGHAND_WORD_COUNT]
+        };
         for (group, group_words) in group_longhands.iter().enumerate() {
             if self.shared_groups & (1 << group) != 0 {
                 for (word, group_word) in longhands.iter_mut().zip(group_words) {
@@ -151,11 +157,16 @@ impl<'a> ViewLonghands<'a> {
         std::ptr::eq(self.0, other.0)
     }
 
-    /// The longhands whose computed values these and `other` hold as one, where both are the engine
-    /// records sharing any group.
+    /// The longhands whose computed values these and `other` hold in common.
     pub(crate) fn shared_with(self, other: Self) -> Option<SharedLonghands> {
-        let shared_groups = self.0.value_groups().shared_group_mask(other.0.value_groups());
-        (shared_groups != 0).then_some(SharedLonghands { shared_groups })
+        let (first, second) = (self.0.value_groups(), other.0.value_groups());
+        let shared_groups = first.shared_group_mask(second);
+        let shared_bits =
+            first.inherited_bits() == second.inherited_bits() && first.reset_bits() == second.reset_bits();
+        (shared_groups != 0 || shared_bits).then_some(SharedLonghands {
+            shared_groups,
+            shared_bits,
+        })
     }
 
     /// Whether these are the longhands of `record`.
@@ -1984,6 +1995,38 @@ mod tests {
         std::sync::Arc::new(super::super::pipeline::Record::of_test_values(|property| {
             crate::css::style_compute::initial_value_handle(property).clone()
         }))
+    }
+
+    #[test]
+    fn compares_a_packed_longhand_when_its_word_changes() {
+        use crate::css::css_enums::keyword;
+        use crate::css::property_metadata::{FIRST_LONGHAND_PROPERTY_ID, property_id};
+
+        let old = initial_record();
+        let same = initial_record();
+        let old = ViewLonghands::of_record(&old);
+        for (property, keyword) in [
+            (property_id::VISIBILITY, keyword::HIDDEN),
+            (property_id::POSITION, keyword::RELATIVE),
+        ] {
+            let index = usize::from(property - FIRST_LONGHAND_PROPERTY_ID);
+            let skipped = |other| {
+                old.shared_with(other).is_some_and(|shared| {
+                    let compares = shared.longhands_to_compare()[index / 64] & (1 << (index % 64)) != 0;
+                    assert_eq!(shared.holds(property), !compares);
+                    !compares
+                })
+            };
+            assert!(skipped(ViewLonghands::of_record(&same)));
+            let changed = super::super::pipeline::Record::of_test_values(|id| {
+                if id == property {
+                    RetainedStyleValueData::shared_keyword(keyword).clone()
+                } else {
+                    crate::css::style_compute::initial_value_handle(id).clone()
+                }
+            });
+            assert!(!skipped(ViewLonghands::of_record(&changed)));
+        }
     }
 
     /// Installs a record of the initial values told apart by `pseudo_element_styles`, whose view
