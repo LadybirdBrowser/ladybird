@@ -66,53 +66,6 @@ use super::operators::emit_binary_op;
 
 const UNBOUND: u32 = u32::MAX;
 
-/// Where a binary operator's instruction holds its destination. It is the first operand, behind the
-/// arithmetic feedback index of the operators that have one.
-fn destination_offset_of_binary_operator(operator: BinaryOp) -> u32 {
-    match operator {
-        BinaryOp::In | BinaryOp::InstanceOf => BINARY_OPERATOR_DESTINATION_OFFSET,
-        _ => ARITHMETIC_OPERATOR_DESTINATION_OFFSET,
-    }
-}
-
-const BINARY_OPERATOR_DESTINATION_OFFSET: u32 = 1;
-const ARITHMETIC_OPERATOR_DESTINATION_OFFSET: u32 = 3;
-
-#[cfg(not(test))]
-const _: () = {
-    use crate::bytecode::op as view;
-    use core::mem::offset_of;
-    assert!(offset_of!(view::In, dst) == BINARY_OPERATOR_DESTINATION_OFFSET as usize);
-    assert!(offset_of!(view::InstanceOf, dst) == BINARY_OPERATOR_DESTINATION_OFFSET as usize);
-    macro_rules! assert_arithmetic_destination {
-        ($($name:ident),*) => {
-            $(assert!(offset_of!(view::$name, dst) == ARITHMETIC_OPERATOR_DESTINATION_OFFSET as usize);)*
-        };
-    }
-    assert_arithmetic_destination!(
-        Add,
-        Sub,
-        Mul,
-        Div,
-        Mod,
-        Exp,
-        StrictlyEquals,
-        StrictlyInequals,
-        LooselyEquals,
-        LooselyInequals,
-        GreaterThan,
-        GreaterThanEquals,
-        LessThan,
-        LessThanEquals,
-        BitwiseAnd,
-        BitwiseOr,
-        BitwiseXor,
-        LeftShift,
-        RightShift,
-        UnsignedRightShift
-    );
-};
-
 /// What an evaluated expression is, for whatever consumes it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum ValKind {
@@ -2575,20 +2528,11 @@ impl Generator<'_> {
         let operand_position_count = u32_from_usize(stream.current.operand_positions.len());
         let arith_feedback_before = self.cache_counts.arith_feedback;
         emit_binary_op(self, operator, dst, lhs, rhs);
-        let stream = &mut self.context.stream;
-        let end = u32_from_usize(stream.current.bytes.len());
-        if !stream.current.dead {
-            // NB: Every operator writes its destination, and that is the first operand.
-            stream.last_destination = Some(LastDestination {
-                end,
-                position: start + destination_offset_of_binary_operator(operator),
-                dst,
-            });
-        }
         if is_comparison {
+            let stream = &mut self.context.stream;
             stream.last_comparison = Some(LastComparison {
                 start,
-                end,
+                end: u32_from_usize(stream.current.bytes.len()),
                 operand_position_count,
                 dst,
                 comparison: Comparison {
