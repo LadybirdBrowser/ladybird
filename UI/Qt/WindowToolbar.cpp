@@ -2348,6 +2348,17 @@ void WindowToolbar::show_extension_button_menu(String const& extension_id)
     QObject::connect(menu->addAction("Manage Extensions"), &QAction::triggered, this, [this] {
         open_extensions_page();
     });
+    // NB: As in other browsers, the browser has its own entry for the options page, so extensions do not add one. No
+    //     extension runs in private windows yet, so there is none there.
+    auto has_options_page = any_of(extension_actions(), [&](auto const& action) {
+        return action.extension_id == extension_id && action.has_options_page;
+    });
+    if (has_options_page && m_is_private == WebView::IsPrivate::No && m_tab && m_tab->is_loaded()) {
+        QObject::connect(menu->addAction("Options"), &QAction::triggered, this, [this, extension_id] {
+            if (m_tab && m_tab->is_loaded())
+                HubConnection::the().async_open_extension_options_page(m_tab->view().view_id(), extension_id);
+        });
+    }
     // NB: The items that the extension made for the menu of its button come after those of the browser, in the menu
     //     itself, as other browsers show them.
     if (m_tab && m_tab->is_loaded()) {

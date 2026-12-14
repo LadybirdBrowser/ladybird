@@ -6,25 +6,25 @@ badge colors: [255,0,0,255], [1,2,3,255]
 not a color: error: The color is not a color
 user settings: {"isOnToolbar":true}
 enabled: false, true
-state: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":false,"popup":null}
+state: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":false,"hasOptionsPage":true,"popup":null}
 click while disabled: ""
 click: ""
 onClicked: tab true, button 0
 set: undefined
-with image data: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"2x2","iconFirstPixel":[0,255,0,255]}
+with image data: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"2x2","iconFirstPixel":[0,255,0,255]}
 set: undefined
 outside: error: The icon's path is not a file of the extension
-with an icon file: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"3x3","iconFirstPixel":[0,0,255,255]}
+with an icon file: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"3x3","iconFirstPixel":[0,0,255,255]}
 set: undefined
-with a large icon: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null,"icon":"64x32","iconFirstPixel":[255,255,255,255]}
+with a large icon: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null,"icon":"64x32","iconFirstPixel":[255,255,255,255]}
 null: undefined
 empty: undefined
-with the icon of the manifest: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null}
+with the icon of the manifest: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[255,0,0,255],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null}
 rgb(255 0 0): undefined, [255,0,0,255]
 rgba(0, 0, 255, 0.5): undefined, [0,0,255,128]
 transparent: undefined, [0,0,0,0]
 nope: error: The color is not a color, [0,0,0,0]
-with a transparent badge: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"popup":null}
+with a transparent badge: {"title":"Tab","badgeText":"7","badgeBackgroundColor":[0,0,0,0],"badgeTextColor":[1,2,3,255],"enabled":true,"hasOptionsPage":true,"popup":null}
 popup: ""
 popup of the tab: "<base>/war/action-page.html?popup"
 global popup: ""
@@ -48,3 +48,4 @@ shown: false
 shown after show(): true
 title: "Page action"
 page action: true
+page action has an options page: false

@@ -316,6 +316,15 @@ Messages::HubServer::ExtensionButtonMenuItemsResponse ConnectionFromUI::extensio
     return WebView::ExtensionMenus::button_menu_for(*view, extension_id);
 }
 
+void ConnectionFromUI::open_extension_options_page(u64 owner_view_id, String extension_id)
+{
+    auto* view = find_view(owner_view_id);
+    if (!view || !view->is_tab())
+        return;
+    if (auto result = WebView::ExtensionActions::open_options_page(*view, extension_id); result.is_error())
+        dbgln("Hub: Unable to open the options page of the extension {}: {}", extension_id, result.error());
+}
+
 // The popup takes input once the user sees it, so that no input meant for what was there before lands on it as it
 // appears. As it resizes, it is the extension's page that changes, which the user already sees.
 void ConnectionFromUI::extension_popup_did_show(u64 view_id)

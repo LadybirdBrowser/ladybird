@@ -173,6 +173,23 @@ ErrorOr<void, String> click(ViewImplementation& tab, StringView extension_id)
     return {};
 }
 
+// NB: An extension that may not see the tab, as one in a private window that it does not run in, has no entry there.
+static RefPtr<Extension> extension_with_options_page_for(ViewImplementation const& tab, StringView extension_id)
+{
+    auto extension = loaded_extension(extension_id);
+    if (!extension || !extension->options_url().has_value() || !ExtensionTabs::tab_json(*extension, tab).has_value())
+        return {};
+    return extension;
+}
+
+ErrorOr<void, String> open_options_page(ViewImplementation& tab, StringView extension_id)
+{
+    auto extension = extension_with_options_page_for(tab, extension_id);
+    if (!extension)
+        return "No extension with an options page for the tab has this ID"_string;
+    return ExtensionTabs::open_options_page(*extension, tab);
+}
+
 String click_for_testing(ViewImplementation& tab, StringView extension_id)
 {
     auto result = click(tab, extension_id);
@@ -199,6 +216,7 @@ String state_for_testing(ViewImplementation const& tab, StringView extension_id)
     json.set("badgeBackgroundColor"sv, color(state->badge_background_color));
     json.set("badgeTextColor"sv, color(state->badge_text_color));
     json.set("enabled"sv, state->enabled);
+    json.set("hasOptionsPage"sv, extension_with_options_page_for(tab, extension_id) != nullptr);
     auto popup_url = extension->popup_url(tab.view_id());
     json.set("popup"sv, popup_url.is_error() ? JsonValue {} : JsonValue { popup_url.value().serialize() });
     if (state->icon_serial != 0) {

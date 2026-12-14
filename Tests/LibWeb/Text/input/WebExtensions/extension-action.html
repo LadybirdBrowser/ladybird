@@ -67,6 +67,7 @@
             );
             for (const line of pageActionReport.lines) println(line);
             println(`page action: ${JSON.parse(await internals.extensionActionState(pageAction.id)).enabled}`);
+            println(`page action has an options page: ${JSON.parse(await internals.extensionActionState(pageAction.id)).hasOptionsPage}`);
         } finally {
             await internals.unloadExtension(id);
             if (pageAction) await internals.unloadExtension(pageAction.id);
