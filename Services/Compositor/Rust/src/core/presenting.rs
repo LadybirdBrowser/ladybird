@@ -1060,20 +1060,35 @@ impl CompositorCore {
         if context.borrow().visibility() == ContextVisibility::Visible || !presenting.borrow().presents_to_client {
             return;
         }
-        // Where the window server shows layers by itself, no store holds the frame to show meanwhile, and the window
-        // server goes on holding the surfaces of the tiles.
-        let keeps_tiles = presenting.borrow().window_server_shows_layers_of_latest_frame();
+        // A remote layer that shows the context shows its layers from the surfaces of the tiles, with no store that
+        // holds the frame, so the tiles stay for as long as the layer shows them. A layer that shows another of its
+        // contexts holds nothing of this one. Once it shows this one again, it keeps the frame of the other until this
+        // one has rastered its tiles anew.
+        let window_server_shows_tiles = presenting.borrow().window_server_shows_layers_of_latest_frame()
+            && self.remote_layers.borrow().layer_showing(context_id).is_some();
         for (id, hidden_context) in &self.contexts {
             if *id != context_id && !self.is_nested_in(context_id, hidden_context) {
                 continue;
             }
             self.raster.forget_images_of_image_frames(*id);
-            if !keeps_tiles && let Some(presenting) = self.presenting_of(*id) {
+            if !window_server_shows_tiles && let Some(presenting) = self.presenting_of(*id) {
                 presenting.borrow_mut().drop_tiles_while_hidden();
             }
         }
         // Skia keeps the surfaces of the tiles for the surfaces made next, and only lets go of them after a flush.
         self.raster.purge_unused_gpu_resources_once_idle();
+    }
+
+    /// A hidden context kept its tiles for as long as the layer showed them, so it drops them once it has stayed hidden
+    /// for as long again as a context is before it drops its tiles.
+    pub(super) fn remote_layer_stopped_showing_context(&self, context_id: CompositorContextId) {
+        let (Some(context), Some(presenting)) = (self.context_if_present(context_id), self.presenting_of(context_id))
+        else {
+            return;
+        };
+        if context.borrow().visibility() == ContextVisibility::Hidden {
+            presenting.borrow().schedule_hidden_tile_drop(context_id, &self.host);
+        }
     }
 
     /// Gives a context that is shown again the stores it retired while it was hidden, before it presents.

@@ -62,8 +62,8 @@ const HIDDEN_STORE_RETIREMENT_RETRY_DELAY: Duration = Duration::from_millisecond
 // up the store that holds its latest frame too. Until the frame it presents once it is shown again, whoever shows the
 // tab shows the background color of its page.
 const TIME_HIDDEN_BEFORE_RETIRING_LAST_STORE: Duration = Duration::from_milliseconds(5 * 60 * 1000);
-// The tiles go when the stores do. The store that is kept shows the latest frame while the tab that is shown again
-// rasters its tiles anew, which takes a few milliseconds.
+// The tiles go when the stores do. While the tab that is shown again rasters its tiles anew, the store that is kept
+// shows its latest frame, or the remote layer that shows it goes on showing the frame of the tab it showed before.
 const TIME_HIDDEN_BEFORE_DROPPING_TILES: Duration = TIME_HIDDEN_BEFORE_RETIRING_STORES;
 
 pub trait NestedContexts: CompositedContexts {
@@ -731,9 +731,18 @@ impl ContextPresenting {
                 .is_some_and(|painted_frame| painted_frame.layers.shown_by_window_server())
     }
 
-    /// Drops the tiles, and the surface the parent draws a nested context from, which the next frame rasters again.
+    /// Drops the surfaces the context holds besides its stores: the tiles, those it precomposited effects and painted
+    /// overlays into for a window server to show, and the one the parent draws a nested context from. The next frame
+    /// makes each of them again.
     pub fn drop_tiles_while_hidden(&mut self) {
+        if let Some(painted_frame) = &mut self.painted_frame {
+            painted_frame.tiles_were_dropped_while_hidden = true;
+        }
         self.layers.tiles = Default::default();
+        self.layers.surfaces_of_precomposited_effects = Default::default();
+        self.layers.window_server = Default::default();
+        // The sublayers hold the surfaces of the tiles they show.
+        self.sublayers_of_latest_frame = Vec::new();
         self.surface_drawn_by_parent = None;
     }
 
@@ -1546,6 +1555,13 @@ impl ContextPresenting {
             .painted_frame
             .as_ref()
             .filter(|painted_frame| painted_frame.layers.shown_by_window_server());
+        // The layers that the window server showed are composited in from their tiles, so without the tiles there is
+        // no frame to snapshot until the next one is painted.
+        if painted_frame_shown_by_window_server
+            .is_some_and(|painted_frame| painted_frame.tiles_were_dropped_while_hidden)
+        {
+            return None;
+        }
         let composite_layers_shown_by_window_server =
             |composited: &Rc<PaintingSurface>, painted_frame: &PaintedFrame| {
                 let frame = FrameToPaint {
