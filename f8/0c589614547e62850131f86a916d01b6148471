@@ -1,0 +1,7 @@
+Ladybird gives a block-level text field or textarea with
+“field-sizing: content” and an auto width its fit-content width, and
+lets a flex or grid container stretch it. Chrome 159 and WebKit 26.5
+do the same in every case of the test: a native field, one with
+“appearance: none”, a textarea, a width of 100%, and a stretched
+flex item. Firefox 151 doesn’t support field-sizing, and keeps such a
+field at its default width, rather than stretching it.
