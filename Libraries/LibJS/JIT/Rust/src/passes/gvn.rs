@@ -29,14 +29,14 @@ use core::hash::Hasher;
 use core::mem::discriminant;
 
 fn is_numbered(op: &Op) -> bool {
+    // Only the body of a block is numbered. Constants, phis and control nodes aren't in it.
+    debug_assert!(!matches!(op, Op::Constant(_) | Op::Phi) && !op.is_control());
     let properties = op.properties();
     properties.reads.is_empty()
         && properties.writes.is_empty()
         && !properties.allocates
         && !properties.runs_code
         && !properties.can_lazy_exit
-        && !matches!(op, Op::Constant(_) | Op::Phi)
-        && !op.is_control()
 }
 
 pub fn run(graph: &mut Graph, work: &Zone) {
