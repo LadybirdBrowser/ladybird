@@ -7227,6 +7227,128 @@ asm_handler_ResolveThisBinding:
 asm_handler_ResolveThisBinding_hot_end:
 
 .p2align 6
+asm_handler_GetPrivateById:
+    movzx eax, BYTE PTR [r14 + r13 + 2]
+    mov rdx, QWORD PTR [rbx + rax * 8]
+    mov r11, rdx
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_GetPrivateById.ssa_block_1
+    mov rax, QWORD PTR [rbx - 48]
+    test rax, rax
+    jz .Lasm_GetPrivateById.assert_predicate_failure_9
+    mov rax, QWORD PTR [rax + 152]
+    test rax, rax
+    jz .Lasm_GetPrivateById.assert_failure_0
+    movzx ecx, WORD PTR [r14 + r13 + 5]
+    mov rax, QWORD PTR [rax + rcx * 8]
+    test rax, rax
+    jz .Lasm_GetPrivateById.ssa_block_1
+    cmp rax, 3
+    je .Lasm_GetPrivateById.ssa_block_1
+    and rax, -4
+    movabs r11, 34359738367
+    and rdx, r11
+    add rdx, r15
+    mov ecx, DWORD PTR [rdx + 20]
+    test rcx, rcx
+    jz .Lasm_GetPrivateById.assert_failure_1
+    lea rcx, [r15 + rcx * 8]
+    cmp QWORD PTR [rax + 24], rcx
+    jne .Lasm_GetPrivateById.ssa_block_1
+    mov esi, DWORD PTR [rax + 8]
+    cmp DWORD PTR [rcx + 40], esi
+    jne .Lasm_GetPrivateById.ssa_block_1
+    mov rcx, QWORD PTR [rbx - 136]
+    test rcx, rcx
+    jz .Lasm_GetPrivateById.assert_predicate_failure_24
+    test BYTE PTR [rcx + 15], 8
+    jz .Lasm_GetPrivateById.ssa_block_1
+    mov ecx, DWORD PTR [rcx + 76]
+    lea r11, [r15 + rcx * 8]
+    test ecx, ecx
+    cmovnz rcx, r11
+    mov rsi, QWORD PTR [rax + 48]
+    movabs rdi, 34359738367
+    and rcx, rdi
+    movabs rdi, -2251799813685248
+    or rcx, rdi
+    cmp rsi, rcx
+    jne .Lasm_GetPrivateById.ssa_block_1
+    mov rcx, QWORD PTR [rdx + 24]
+    test rcx, rcx
+    jz .Lasm_GetPrivateById.assert_failure_2
+    mov eax, DWORD PTR [rax + 4]
+    mov rax, QWORD PTR [rcx + rax * 8]
+    movzx r11d, BYTE PTR [r14 + r13 + 1]
+    mov QWORD PTR [rbx + r11 * 8], rax
+    add r13d, 7
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_GetPrivateById_hot_end:
+
+.p2align 6
+asm_handler_PutPrivateById:
+    movzx eax, BYTE PTR [r14 + r13 + 1]
+    mov rdx, QWORD PTR [rbx + rax * 8]
+    mov r11, rdx
+    shr r11, 48
+    cmp r11w, 65529
+    jne .Lasm_PutPrivateById.ssa_block_1
+    mov rax, QWORD PTR [rbx - 48]
+    test rax, rax
+    jz .Lasm_PutPrivateById.assert_predicate_failure_8
+    mov rax, QWORD PTR [rax + 152]
+    test rax, rax
+    jz .Lasm_PutPrivateById.assert_failure_0
+    movzx ecx, WORD PTR [r14 + r13 + 5]
+    mov rax, QWORD PTR [rax + rcx * 8]
+    test rax, rax
+    jz .Lasm_PutPrivateById.ssa_block_1
+    cmp rax, 3
+    je .Lasm_PutPrivateById.ssa_block_1
+    and rax, -4
+    movabs r11, 34359738367
+    and rdx, r11
+    add rdx, r15
+    mov ecx, DWORD PTR [rdx + 20]
+    test rcx, rcx
+    jz .Lasm_PutPrivateById.assert_failure_1
+    lea rcx, [r15 + rcx * 8]
+    cmp QWORD PTR [rax + 24], rcx
+    jne .Lasm_PutPrivateById.ssa_block_1
+    mov esi, DWORD PTR [rax + 8]
+    cmp DWORD PTR [rcx + 40], esi
+    jne .Lasm_PutPrivateById.ssa_block_1
+    mov rcx, QWORD PTR [rbx - 136]
+    test rcx, rcx
+    jz .Lasm_PutPrivateById.assert_predicate_failure_23
+    test BYTE PTR [rcx + 15], 8
+    jz .Lasm_PutPrivateById.ssa_block_1
+    mov ecx, DWORD PTR [rcx + 76]
+    lea r11, [r15 + rcx * 8]
+    test ecx, ecx
+    cmovnz rcx, r11
+    mov rsi, QWORD PTR [rax + 48]
+    movabs rdi, 34359738367
+    and rcx, rdi
+    movabs rdi, -2251799813685248
+    or rcx, rdi
+    cmp rsi, rcx
+    jne .Lasm_PutPrivateById.ssa_block_1
+    mov rcx, QWORD PTR [rdx + 24]
+    test rcx, rcx
+    jz .Lasm_PutPrivateById.assert_failure_2
+    mov eax, DWORD PTR [rax + 4]
+    movzx edx, BYTE PTR [r14 + r13 + 4]
+    mov rdx, QWORD PTR [rbx + rdx * 8]
+    mov QWORD PTR [rcx + rax * 8], rdx
+    add r13d, 7
+    movzx eax, BYTE PTR [r14 + r13]
+    jmp [r12 + rax * 8]
+asm_handler_PutPrivateById_hot_end:
+
+.p2align 6
 asm_handler_MovSrcUndefined:
     movabs r11, 9222809086901354496
     movzx eax, BYTE PTR [r14 + r13 + 1]
@@ -18339,37 +18461,38 @@ asm_handler_ResolveThisBinding_cold:
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
 asm_handler_ResolveThisBinding_cold_end:
-.p2align 4
-asm_handler_GetPrivateById:
+asm_handler_GetPrivateById_cold:
+# Cold paths for GetPrivateById
+.Lasm_GetPrivateById.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 2]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_GetPrivateById.scalar_value_ready_0:
+.Lasm_GetPrivateById.scalar_value_ready_3:
     mov rcx, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_get_private_by_id)
     test rax, rax
-    js .Lasm_GetPrivateById.scalar_result_done_1
+    js .Lasm_GetPrivateById.scalar_result_done_4
     bt rax, 32
-    jnc .Lasm_GetPrivateById.scalar_result_done_1
+    jnc .Lasm_GetPrivateById.scalar_result_done_4
     lea rcx, [r14 + r13]
     movzx r10d, BYTE PTR [rcx + 1]
     mov QWORD PTR [rbx + r10 * 8], rdx
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetPrivateById.scalar_result_done_1:
+.Lasm_GetPrivateById.scalar_result_done_4:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_GetPrivateById.slow_path_transfer_2
+    jnc .Lasm_GetPrivateById.slow_path_transfer_5
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_GetPrivateById.slow_path_transfer_2:
+.Lasm_GetPrivateById.slow_path_transfer_5:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -18378,42 +18501,40 @@ asm_handler_GetPrivateById:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_GetPrivateById_hot_end:
-asm_handler_GetPrivateById_cold:
 asm_handler_GetPrivateById_cold_end:
-
-.p2align 4
-asm_handler_PutPrivateById:
+asm_handler_PutPrivateById_cold:
+# Cold paths for PutPrivateById
+.Lasm_PutPrivateById.ssa_block_1:
     mov DWORD PTR [rbx + -72], r13d
     lea r11, [r14 + r13]
     movzx r10d, BYTE PTR [r11 + 1]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutPrivateById.scalar_value_ready_0:
+.Lasm_PutPrivateById.scalar_value_ready_3:
     mov rcx, rax
     movzx r10d, BYTE PTR [r11 + 4]
     mov rax, QWORD PTR [rbx + r10 * 8]
-.Lasm_PutPrivateById.scalar_value_ready_1:
+.Lasm_PutPrivateById.scalar_value_ready_4:
     mov r8, rax
     mov rdi, QWORD PTR [rbp - 48]
     mov esi, r13d
     lea rdx, [r14 + r13]
     call CSYM(asm_slow_path_put_private_by_id)
     test rax, rax
-    js .Lasm_PutPrivateById.scalar_result_done_2
+    js .Lasm_PutPrivateById.scalar_result_done_5
     bt rax, 32
-    jnc .Lasm_PutPrivateById.scalar_result_done_2
+    jnc .Lasm_PutPrivateById.scalar_result_done_5
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_PutPrivateById.scalar_result_done_2:
+.Lasm_PutPrivateById.scalar_result_done_5:
     test rax, rax
     js .Lexit
     bt rax, 32
-    jnc .Lasm_PutPrivateById.slow_path_transfer_3
+    jnc .Lasm_PutPrivateById.slow_path_transfer_6
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-.Lasm_PutPrivateById.slow_path_transfer_3:
+.Lasm_PutPrivateById.slow_path_transfer_6:
     mov rcx, QWORD PTR [rbp - 48]
     mov rbx, QWORD PTR [rcx]
     add rbx, 136
@@ -18422,10 +18543,7 @@ asm_handler_PutPrivateById:
     mov r13d, eax
     movzx eax, BYTE PTR [r14 + r13]
     jmp [r12 + rax * 8]
-asm_handler_PutPrivateById_hot_end:
-asm_handler_PutPrivateById_cold:
 asm_handler_PutPrivateById_cold_end:
-
 asm_handler_MovSrcUndefined_cold:
 asm_handler_MovSrcUndefined_cold_end:
 asm_handler_AddLhsInt32_cold:
@@ -21246,6 +21364,26 @@ asm_assertion_failure_traps:
 .Lasm_InitObjectLiteralProperty.assert_failure_2:
     ud2
 .Lasm_LeavePrivateEnvironment.assert_predicate_failure_3:
+    ud2
+.Lasm_GetPrivateById.assert_predicate_failure_9:
+    ud2
+.Lasm_GetPrivateById.assert_failure_0:
+    ud2
+.Lasm_GetPrivateById.assert_failure_1:
+    ud2
+.Lasm_GetPrivateById.assert_predicate_failure_24:
+    ud2
+.Lasm_GetPrivateById.assert_failure_2:
+    ud2
+.Lasm_PutPrivateById.assert_predicate_failure_8:
+    ud2
+.Lasm_PutPrivateById.assert_failure_0:
+    ud2
+.Lasm_PutPrivateById.assert_failure_1:
+    ud2
+.Lasm_PutPrivateById.assert_predicate_failure_23:
+    ud2
+.Lasm_PutPrivateById.assert_failure_2:
     ud2
 .Lexit:
     add rsp, 8

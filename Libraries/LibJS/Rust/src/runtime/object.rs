@@ -1997,7 +1997,12 @@ impl Object {
     }
 
     // 7.3.31 PrivateGet ( O, P ), https://tc39.es/ecma262/#sec-privateget
-    pub fn private_get(&self, vm: &Vm, name: &PrivateName) -> ThrowCompletionOr<Value> {
+    pub fn private_get(
+        &self,
+        vm: &Vm,
+        name: &PrivateName,
+        cacheable_metadata: &mut CacheableGetPropertyMetadata,
+    ) -> ThrowCompletionOr<Value> {
         // 1. Let entry be PrivateElementFind(O, P).
         let entry = self.private_element_find(name);
 
@@ -2012,6 +2017,9 @@ impl Object {
 
         // 3. If entry.[[Kind]] is either field or method, then
         if !entry.value.is_accessor() {
+            cacheable_metadata.r#type = CacheableGetPropertyMetadataType::GetOwnProperty;
+            cacheable_metadata.property_offset = entry.property_offset;
+
             // a. Return entry.[[Value]].
             return Ok(entry.value);
         }
@@ -2035,7 +2043,13 @@ impl Object {
     }
 
     // 7.3.32 PrivateSet ( O, P, value ), https://tc39.es/ecma262/#sec-privateset
-    pub fn private_set(&self, vm: &Vm, name: &PrivateName, value: Value) -> ThrowCompletionOr<()> {
+    pub fn private_set(
+        &self,
+        vm: &Vm,
+        name: &PrivateName,
+        value: Value,
+        cacheable_metadata: &mut CacheableSetPropertyMetadata,
+    ) -> ThrowCompletionOr<()> {
         // 1. Let entry be PrivateElementFind(O, P).
         let entry = self.private_element_find(name);
 
@@ -2053,6 +2067,14 @@ impl Object {
             // a. Set entry.[[Value]] to value.
             let offset = entry.property_offset.expect("a private element is a named property");
             self.replace_direct(vm, offset, value);
+
+            // NB: Caches write to slots without noting it, which those of a global object need.
+            if !self.has_global_object_flag() {
+                self.shape().note_slot_written_by_caches(vm, offset);
+                cacheable_metadata.r#type = CacheableSetPropertyMetadataType::ChangeOwnProperty;
+                cacheable_metadata.property_offset = Some(offset);
+                cacheable_metadata.writes_data_property = true;
+            }
             return Ok(());
         }
         // 4. Else if entry.[[Kind]] is method, then

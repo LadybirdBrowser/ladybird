@@ -773,7 +773,8 @@ impl RuntimeFunctions for Runtime {
         instruction: &op::GetPrivateById,
         values: &mut op::GetPrivateByIdValues,
     ) -> SlowPathControl {
-        property_access::get_private_by_id(vm, pc, instruction, values)
+        let control = property_access::get_private_by_id(vm, pc, instruction, values);
+        feedback::record_cache_value_after(vm, control, instruction.cache, || values.dst)
     }
 
     fn put_private_by_id(

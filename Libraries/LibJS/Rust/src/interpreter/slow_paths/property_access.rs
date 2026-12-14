@@ -40,7 +40,10 @@ use crate::runtime::completion::ThrowCompletionOr;
 use crate::runtime::ecmascript_function_object::as_ecmascript_function_object;
 use crate::runtime::error::ErrorKind;
 use crate::runtime::error_types::ErrorType;
-use crate::runtime::object::{IndexedStorageKind, Object, SeenObjects, WantedAccessorParts};
+use crate::runtime::object::{
+    CacheableGetPropertyMetadata, CacheableGetPropertyMetadataType, CacheableSetPropertyMetadata,
+    CacheableSetPropertyMetadataType, IndexedStorageKind, Object, SeenObjects, WantedAccessorParts,
+};
 use crate::runtime::private_environment::PrivateEnvironment;
 use crate::runtime::property_attributes::{Attribute, DEFAULT_ATTRIBUTES, PropertyAttributes};
 use crate::runtime::property_key::{NonSymbolPropertyKey, PropertyKey};
@@ -74,6 +77,13 @@ fn running_private_environment(vm: &Vm) -> Gc<PrivateEnvironment> {
         .expect("private names are used in an execution context")
         .private_environment()
         .expect("private names are used where a private environment is active")
+}
+
+/// The key of cache entries for private accesses of the running code (see PropertyLookupCacheEntry::key), or nothing if
+/// its frames keep their own private environment, where the interpreter does not look.
+fn private_access_cache_key(vm: &Vm, private_environment: Gc<PrivateEnvironment>) -> Option<u64> {
+    (!vm.running_execution_context_ref().keeps_private_environment())
+        .then(|| Value::with_cell_tag(nan_box::IS_CELL_BIT, private_environment).0)
 }
 
 #[cold]
@@ -843,9 +853,20 @@ pub fn get_private_by_id(
     // 2. Assert: privEnv is not null.
     let private_environment = running_private_environment(vm);
 
+    // OPTIMIZATION: Try the entries of the cache that the interpreter does not look at.
+    let executable = vm.current_executable();
+    let cache = executable.property_lookup_cache(instruction.cache as usize);
+    let cache_key = private_access_cache_key(vm, private_environment);
+    if let Some(key) = cache_key
+        && values.base.is_object()
+        && let Some(value) = property_access::cached_property_slot(values.base.as_object(), cache, key)
+    {
+        values.dst = value;
+        return SlowPathControl::continue_at(pc + op::GetPrivateById::LENGTH);
+    }
+
     // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
-    let private_name =
-        private_environment.resolve_private_identifier(vm.current_executable().get_identifier(&instruction.property));
+    let private_name = private_environment.resolve_private_identifier(executable.get_identifier(&instruction.property));
 
     // 6.2.4.5 GetValue ( V ), https://tc39.es/ecma262/#sec-getvalue
     // 4. If IsPropertyReference(V) is true, then
@@ -854,7 +875,20 @@ pub fn get_private_by_id(
 
     // b. If IsPrivateReference(V) is true, then
     // i. Return ? PrivateGet(baseObj, V.[[ReferencedName]]).
-    values.dst = asm_try!(vm, pc, base_obj.private_get(vm, &private_name));
+    let mut cacheable_metadata = CacheableGetPropertyMetadata::default();
+    values.dst = asm_try!(vm, pc, base_obj.private_get(vm, &private_name, &mut cacheable_metadata));
+
+    if cacheable_metadata.r#type == CacheableGetPropertyMetadataType::GetOwnProperty
+        && let Some(key) = cache_key
+    {
+        cache.update(PropertyLookupCacheEntryType::GetOwnProperty, |entry| {
+            entry.key = key;
+            entry.shape = Some(ShapeKey::of(base_obj.shape()));
+            entry.property_offset = cacheable_metadata
+                .property_offset
+                .expect("cacheable metadata has an offset");
+        });
+    }
     SlowPathControl::continue_at(pc + op::GetPrivateById::LENGTH)
 }
 
@@ -869,9 +903,19 @@ pub fn put_private_by_id(
     // 2. Assert: privEnv is not null.
     let private_environment = running_private_environment(vm);
 
+    // OPTIMIZATION: Try the entries of the cache that the interpreter does not look at.
+    let executable = vm.current_executable();
+    let cache = executable.property_lookup_cache(instruction.cache as usize);
+    let cache_key = private_access_cache_key(vm, private_environment);
+    if let Some(key) = cache_key
+        && values.base.is_object()
+        && try_put_by_property_lookup_cache(vm, values.base.as_object(), values.src, cache, key, None)
+    {
+        return SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH);
+    }
+
     // 3. Let privateName be ResolvePrivateIdentifier(privEnv, privateIdentifier).
-    let private_name =
-        private_environment.resolve_private_identifier(vm.current_executable().get_identifier(&instruction.property));
+    let private_name = private_environment.resolve_private_identifier(executable.get_identifier(&instruction.property));
 
     // 6.2.4.6 PutValue ( V, W ), https://tc39.es/ecma262/#sec-putvalue
     // 5. If IsPropertyReference(V) is true, then
@@ -880,7 +924,25 @@ pub fn put_private_by_id(
 
     // b. If IsPrivateReference(V) is true, then
     // i. Return ? PrivateSet(baseObj, V.[[ReferencedName]], W).
-    asm_try!(vm, pc, base_obj.private_set(vm, &private_name, values.src));
+    let mut cacheable_metadata = CacheableSetPropertyMetadata::default();
+    asm_try!(
+        vm,
+        pc,
+        base_obj.private_set(vm, &private_name, values.src, &mut cacheable_metadata)
+    );
+
+    if cacheable_metadata.r#type == CacheableSetPropertyMetadataType::ChangeOwnProperty
+        && let Some(key) = cache_key
+    {
+        cache.update(PropertyLookupCacheEntryType::ChangeOwnProperty, |entry| {
+            entry.key = key;
+            entry.shape = Some(ShapeKey::of(base_obj.shape()));
+            entry.property_offset = cacheable_metadata
+                .property_offset
+                .expect("cacheable metadata has an offset");
+            entry.writes_data_property = cacheable_metadata.writes_data_property;
+        });
+    }
     SlowPathControl::continue_at(pc + op::PutPrivateById::LENGTH)
 }
 

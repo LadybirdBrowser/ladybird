@@ -2080,17 +2080,25 @@ impl Generator<'_> {
     pub(super) fn value_of_private_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
         let property = intern_private_name(self, name);
-        self.push_result_of(first_temporary, |dst| op::GetPrivateById { dst, base, property });
+        let cache = self.next_property_lookup_cache();
+        self.push_result_of(first_temporary, |dst| op::GetPrivateById {
+            dst,
+            base,
+            property,
+            cache,
+        });
     }
 
     pub(super) fn callee_of_private_member(&mut self, name: Name) {
         let (base, first_temporary) = self.pop_operand();
         let callee = self.temporary();
         let property = intern_private_name(self, name);
+        let cache = self.next_property_lookup_cache();
         self.put(op::GetPrivateById {
             dst: callee,
             base,
             property,
+            cache,
         });
         self.push_callee(callee, base, first_temporary);
     }
@@ -3017,10 +3025,12 @@ impl Generator<'_> {
             }
             ValKind::PrivateTarget => {
                 let property = intern_private_name(self, Name(target.name));
+                let cache = self.next_property_lookup_cache();
                 self.put(op::PutPrivateById {
                     base: target.a,
                     property,
                     src: value,
+                    cache,
                 });
             }
             ValKind::InvalidTarget => {}
@@ -3138,10 +3148,12 @@ impl Generator<'_> {
             }
             ValKind::PrivateTarget => self.push_result(first_temporary, |generator, dst| {
                 let property = intern_private_name(generator, Name(target.name));
+                let cache = generator.next_property_lookup_cache();
                 generator.put(op::GetPrivateById {
                     dst,
                     base: target.a,
                     property,
+                    cache,
                 });
             }),
             ValKind::InvalidTarget

@@ -44,8 +44,9 @@ pub struct PropertyLookupCacheEntry {
     pub prototype: Cell<Option<Gc<Object>>>,
     pub prototype_chain_validity: Cell<Option<Gc<WatchpointSet>>>,
     /// The encoded string or symbol Value whose property this entry describes, for the caches of keyed accesses like
-    /// GetByValue, or 0 for the caches of named accesses like GetById, whose instruction determines the property. Like
-    /// the cells above, the key is not kept alive by the cache.
+    /// GetByValue, the encoded private environment for the caches of private accesses like GetPrivateById, or 0 for
+    /// the caches of named accesses like GetById, whose instruction determines the property. Like the cells above, the
+    /// key is not kept alive by the cache.
     pub key: Cell<u64>,
     /// For an own accessor property, the getter the interpreter last saw, for JIT code to speculate on.
     /// Not kept alive either, and forgotten when it dies. It also makes entries 64 bytes, so that JIT code finds
