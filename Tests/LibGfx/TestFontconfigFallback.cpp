@@ -77,14 +77,16 @@ TEST_CASE(emoji_fallback_uses_the_bundled_font_only_for_missing_glyphs)
     auto match = [](u32 code_point, bool emoji) {
         return Gfx::SystemFontMatcher::match_code_point(code_point, {}, 400, Gfx::FontWidth::Normal, 0, emoji);
     };
-    auto beetle = match(0x1f41e, true);
-    EXPECT(beetle.has_value());
-    if (beetle.has_value()) {
-        auto font = MUST(Gfx::SystemFontMatcher::load(*beetle))->font(12);
-        EXPECT(font->is_emoji_font());
-        EXPECT(font->horizontal_advance_of_code_point(0x1f41e).has_value());
+    for (auto code_point : { 0x1f41eu, 0x1f537u, 0x1f539u }) {
+        auto glyph = match(code_point, true);
+        EXPECT(glyph.has_value());
+        if (glyph.has_value()) {
+            auto font = MUST(Gfx::SystemFontMatcher::load(*glyph))->font(12);
+            EXPECT(font->is_emoji_font());
+            EXPECT(font->horizontal_advance_of_code_point(code_point).has_value());
+        }
+        EXPECT(!match(code_point, false).has_value());
     }
-    EXPECT(!match(0x1f41e, false).has_value());
     EXPECT(!match(0x10ffff, true).has_value());
 
     auto grin = match(0x1f600, true);
