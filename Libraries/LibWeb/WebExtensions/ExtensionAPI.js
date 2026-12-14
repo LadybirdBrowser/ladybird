@@ -1589,7 +1589,7 @@
         }
 
         // https://developer.mozilla.org/en-US/docs/Mozilla/Add-ons/WebExtensions/API/commands
-        // NB: A stub. The commands of the manifest have no shortcuts, so none is ever run.
+        // NB: A stub. The commands of the manifest have no shortcuts, so none is ever run, and none can be given one.
         if (manifest.commands !== null && typeof manifest.commands === "object") {
             const commands = ObjectEntries(manifest.commands);
             api.commands = {
@@ -1606,7 +1606,7 @@
                     }
                     return result;
                 }),
-                update: stubFunction(takesCallbacks, nothing),
+                update: notSupported(takesCallbacks, "commands.update"),
                 reset: stubFunction(takesCallbacks, nothing),
                 onCommand: makeEvent().event,
                 onChanged: makeEvent().event,
