@@ -308,6 +308,28 @@ fn pending_video_edges_wait_for_their_handle_to_be_registered() {
     assert!(manager.track_is_enabled(unregistered_handle));
 }
 
+#[test]
+fn pending_video_edges_are_not_created_after_the_connection_dies() {
+    let manager = TestPlaybackManager::create();
+    let mut channel = TestChannel::create(&manager);
+
+    let unregistered_handle = allocate_video_sink_handle();
+    channel.client.create_edge(unregistered_handle).unwrap();
+    assert!(channel.spin_until(|channel| channel.server.state.pending_edge_handles_by_edge_id.len() == 1));
+    channel.server.shutdown();
+
+    manager.state.lock().unwrap().tracks.insert(
+        unregistered_handle,
+        TestVideoTrack {
+            producer: ScriptedVideoProducer::create(),
+            ticking: VideoSinkTicking::Undecided,
+            video_sink: None,
+        },
+    );
+    channel.server.retry_pending_video_edges();
+    assert!(!manager.track_is_enabled(unregistered_handle));
+}
+
 // Frames cross the channel to the sink that shows them, the sink's size and status come back to the pump under the
 // requested seek ID that the pump last sent, and the frames stay lent past the release of their edge, until the last
 // of them is dropped, on whichever thread.

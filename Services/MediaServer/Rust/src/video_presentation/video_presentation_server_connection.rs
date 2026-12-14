@@ -133,6 +133,7 @@ impl ConnectionState {
         }
         drop(edge_states);
         self.released_edge_pumps_with_lent_frames.clear();
+        self.pending_edge_handles_by_edge_id.clear();
     }
 
     fn pump(&self, edge_id: u64) -> Option<Arc<RemoteVideoSink>> {
