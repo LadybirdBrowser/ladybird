@@ -5248,8 +5248,8 @@ pub(crate) fn input_type_name(main_thread: &mut MainThread<'_>, input_type: Inpu
     unsafe { (hooks(main_thread).key_input.input_type_name)(input_type) }
 }
 
-/// Runs Editing::replace_word_after_typing() for the InputEventsTarget whose node is `target`, which asks the page for
-/// a replacement of the word that typing `typed_code_point` ended. Runs no script.
+/// Runs Editing::replace_word_after_typing() for the InputEventsTarget whose node is `target`, the active one of its
+/// document, which asks the page for a replacement of the word that typing `typed_code_point` ended. Runs no script.
 pub(crate) fn replace_word_after_typing(main_thread: &mut MainThread<'_>, target: NodeRef, typed_code_point: u32) {
     // SAFETY: The callback is called on the main thread with a live node.
     unsafe { (hooks(main_thread).key_input.replace_word_after_typing)(target.document(), target, typed_code_point) }
