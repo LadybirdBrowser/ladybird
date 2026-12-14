@@ -1465,7 +1465,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         // Phis in registers that need their spill slots get them here.
         for phi in &block_data.phis {
             if let (Some(Location::Register(register)), Some(slot)) = (
-                self.allocation.node(*phi).output,
+                self.allocation.output(*phi),
                 crate::regalloc::phi_spill_store(self.graph, self.allocation, *phi),
             ) {
                 self.emit_move(&Move {
@@ -1554,7 +1554,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     fn input(&self, node: NodeId, index: usize) -> Gpr {
-        match self.allocation.node(node).inputs[index] {
+        match self.allocation.inputs(node)[index] {
             Location::Register(register) => match register_of(register) {
                 Register::General(register) => register,
                 Register::Float(_) => unreachable!("float64 inputs are read with `float_input()`"),
@@ -1565,7 +1565,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     /// Input `index` of `node`, a `Repr::Float64` value.
     fn float_input(&self, node: NodeId, index: usize) -> Fpr {
-        match self.allocation.node(node).inputs[index] {
+        match self.allocation.inputs(node)[index] {
             Location::Register(register) => match register_of(register) {
                 Register::Float(register) => register,
                 Register::General(_) => unreachable!("only float64 inputs are in floating point registers"),
@@ -1576,7 +1576,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
 
     /// The output register of `node`, a `Repr::Float64` value.
     fn float_output(&self, node: NodeId) -> Fpr {
-        match self.allocation.node(node).output {
+        match self.allocation.output(node) {
             Some(Location::Register(register)) => match register_of(register) {
                 Register::Float(register) => register,
                 Register::General(_) => unreachable!("only float64 values are in floating point registers"),
@@ -1588,7 +1588,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// Input `index` of `node`: in a register, or a constant for inputs that
     /// may be immediates.
     fn input_value(&self, node: NodeId, index: usize) -> InputValue {
-        match self.allocation.node(node).inputs[index] {
+        match self.allocation.inputs(node)[index] {
             Location::Register(register) => match register_of(register) {
                 Register::General(register) => InputValue::Register(register),
                 Register::Float(_) => unreachable!("float64 inputs are read with `float_input()`"),
@@ -1599,7 +1599,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     }
 
     fn output(&self, node: NodeId) -> Gpr {
-        match self.allocation.node(node).output {
+        match self.allocation.output(node) {
             Some(Location::Register(register)) => match register_of(register) {
                 Register::General(register) => register,
                 Register::Float(_) => unreachable!("float64 outputs are written with `float_output()`"),
@@ -2342,7 +2342,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     /// `slot`.
     fn emit_store_slot(&mut self, node_id: NodeId, slot: u32) -> Result<(), CompileFailure> {
         let address = self.slot_address(slot)?;
-        let Location::Register(value) = self.allocation.node(node_id).inputs[0] else {
+        let Location::Register(value) = self.allocation.inputs(node_id)[0] else {
             unreachable!("inputs are in registers");
         };
         match self.graph.node(self.graph.node(node_id).inputs[0]).repr {
@@ -3096,7 +3096,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
             self.emit_store_operand_inputs(node, &operands, &registers)?;
             self.emit_generic(opcode, executable, pc)?;
             if let (Some(destination), Some(Location::Register(output))) =
-                (ssa_outputs.first(), self.allocation.node(node).output)
+                (ssa_outputs.first(), self.allocation.output(node))
             {
                 let address = self.slot_address(*destination)?;
                 self.masm.load64(Gpr(output), &address);
@@ -3115,7 +3115,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
         let source = source?;
         // NB: The value of a conditional jump is the control word, which is
         //     in the output register already.
-        if let (Some(source), Some(Location::Register(output))) = (source, self.allocation.node(node).output) {
+        if let (Some(source), Some(Location::Register(output))) = (source, self.allocation.output(node)) {
             let output = Gpr(output);
             match source {
                 OutputSource::Register(register) => self.masm.move64(output, register),
@@ -3138,7 +3138,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     fn save_input_registers(&mut self, node: NodeId) -> RegisterList<Gpr> {
         let clobbered = slow_path_calls::slow_path_saved_registers::<M>();
         let mut saved = RegisterList::new();
-        for location in self.allocation.node(node).inputs {
+        for location in self.allocation.inputs(node) {
             if let Location::Register(register) = *location
                 && let Register::General(register) = register_of(register)
                 && clobbered.contains(register)
@@ -3257,7 +3257,7 @@ impl<'a, M: PortableMacroAssembler> Codegen<'a, '_, M> {
     fn load_input(&mut self, dst: Gpr, node: NodeId, index: usize, registers: &InputRegisters) {
         let input = self.graph.node(node).inputs[index];
         let repr = self.graph.node(input).repr.unwrap_or(crate::code::Repr::Tagged);
-        match self.allocation.node(node).inputs[index] {
+        match self.allocation.inputs(node)[index] {
             Location::Register(register) => {
                 let saved_at = match (registers, register_of(register)) {
                     (InputRegisters::Saved(saved), Register::General(gpr)) => saved
