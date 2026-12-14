@@ -119,8 +119,16 @@ impl Reader {
 
         let mut first_element = true;
         let first_element_position = streamer.position();
-        let element_data_end: Option<u64> =
-            element_data_size.map(|element_data_size| first_element_position.wrapping_add(element_data_size) as u64);
+        let mut element_data_end: Option<u64> = None;
+        if let Some(element_data_size) = element_data_size {
+            let Some(end) = first_element_position.checked_add(element_data_size) else {
+                return Err(DecoderError::format(
+                    DecoderErrorCategory::Corrupted,
+                    format_args!("{element_name} extends past the representable size"),
+                ));
+            };
+            element_data_end = Some(end as u64);
+        }
 
         loop {
             if let Some(element_data_end) = element_data_end {
@@ -358,7 +366,11 @@ impl Reader {
                     return Err(DecoderError::corrupted("Seek entry's element ID is too large"));
                 }
 
-                let element_position = self.segment_contents_position.wrapping_add(seek_position as usize);
+                let Some(element_position) = self.segment_contents_position.checked_add(seek_position as usize) else {
+                    return Err(DecoderError::corrupted(
+                        "Seek entry's position extends past the representable size",
+                    ));
+                };
                 if MATROSKA_TRACE_DEBUG {
                     dbgln!(
                         "Seek entry found with ID {:#010x} and position {} offset from Segment contents at {}",
@@ -474,9 +486,13 @@ impl Reader {
         }
 
         let mut position: Option<usize> = None;
-        let segment_contents_end: Option<usize> = self
-            .segment_contents_size
-            .map(|segment_contents_size| self.segment_contents_position.wrapping_add(segment_contents_size));
+        let mut segment_contents_end: Option<usize> = None;
+        if let Some(segment_contents_size) = self.segment_contents_size {
+            let Some(end) = self.segment_contents_position.checked_add(segment_contents_size) else {
+                return Err(DecoderError::corrupted("Segment extends past the representable size"));
+            };
+            segment_contents_end = Some(end);
+        }
 
         while segment_contents_end.is_none_or(|segment_contents_end| streamer.position() < segment_contents_end) {
             let found_element_position = streamer.position();
@@ -1215,9 +1231,14 @@ impl Reader {
                     continue;
                 }
                 for cue_point in cue_points {
-                    let cue_cluster_position = self
+                    let Some(cue_cluster_position) = self
                         .segment_contents_position
-                        .wrapping_add(cue_point.position.cluster_position());
+                        .checked_add(cue_point.position.cluster_position())
+                    else {
+                        return Err(DecoderError::corrupted(
+                            "Cue point's cluster position extends past the representable size",
+                        ));
+                    };
                     if cue_cluster_position < position {
                         continue;
                     }

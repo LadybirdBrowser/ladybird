@@ -284,11 +284,16 @@ impl SampleIterator {
         // This is a private function. The position getter can return optional, but the caller should already know that
         // this track has a position.
         let cue_position = &cue_point.position;
+        let Some(cluster_position) = self
+            .segment_contents_position
+            .checked_add(cue_position.cluster_position())
+        else {
+            return Err(DecoderError::corrupted(
+                "Cue point's cluster position extends past the representable size",
+            ));
+        };
         let mut streamer = Streamer::new(stream_cursor);
-        streamer.seek_to_position(
-            self.segment_contents_position
-                .wrapping_add(cue_position.cluster_position()),
-        )?;
+        streamer.seek_to_position(cluster_position)?;
 
         let element_id = streamer.read_element_id()?;
         if element_id != CLUSTER_ELEMENT_ID {
