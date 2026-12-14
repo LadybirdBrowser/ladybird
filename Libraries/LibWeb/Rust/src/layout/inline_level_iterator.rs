@@ -236,7 +236,7 @@ pub(crate) fn hyphen_inline_size_after(
     if !text_chunker::breaks_at_soft_hyphen(&text_content.text, item.offset_in_node + item.length_in_node) {
         return CssPixels::default();
     }
-    let style = context.style(context.style_source(item.node));
+    let style = item.text_style(context);
     if !soft_hyphen_hyphenates(style) {
         return CssPixels::default();
     }
@@ -636,6 +636,12 @@ impl Item {
             || self.margin_end != none
             || self.entered_right_to_left_end_margin != none
             || self.exited_right_to_left_end_margin != none
+    }
+
+    /// A text item always takes its style from the text node's parent.
+    fn text_style<'a>(&self, context: &inline_formatting_context::InlineFormattingContext<'a>) -> StyleValues<'a> {
+        debug_assert_eq!(self.type_, ItemType::Text);
+        context.style(context.parent_node(self.node))
     }
 
     pub(crate) fn is_ascii_whitespace(&self, context: &inline_formatting_context::InlineFormattingContext<'_>) -> bool {
@@ -3621,11 +3627,12 @@ fn sequence_length<'item>(
         }
         match item.type_ {
             ItemType::Text => {
-                if context.style(context.style_source(item.node)).text_wrap_mode() == text_wrap_mode::WRAP {
+                let style = item.text_style(context);
+                if style.text_wrap_mode() == text_wrap_mode::WRAP {
                     if item.is_collapsible_whitespace || item.is_ascii_whitespace(context) {
                         return (length, SequenceEnd::Whitespace);
                     }
-                    if stop_at_overflow_breakable_text && context.overflow_break_applies(item.node) {
+                    if stop_at_overflow_breakable_text && context.overflow_break_applies_to_style(style) {
                         return (length, SequenceEnd::OverflowBreakableText);
                     }
                 }
@@ -3652,7 +3659,7 @@ fn first_breakable_segment(
     item: &Item,
     end: SequenceEnd,
 ) -> Item {
-    let style = context.style(context.style_source(item.node));
+    let style = item.text_style(context);
     let text_content = context.pass.text_content(item.node);
     if end == SequenceEnd::SoftWrapInText {
         let end = item
@@ -3712,7 +3719,7 @@ fn sequence_inline_extent<'item>(
         }
         let is_collapsible = item.is_collapsible_whitespace
             || matches!(
-                context.style(context.style_source(item.node)).white_space_collapse(),
+                item.text_style(context).white_space_collapse(),
                 white_space_collapse::COLLAPSE | white_space_collapse::PRESERVE_BREAKS
             );
         if !is_collapsible {
@@ -3726,8 +3733,7 @@ fn sequence_inline_extent<'item>(
     //     hangs and carries no box edges adds nothing, so it's left out of the measurement altogether.
     let whitespace_after = whitespace_after.and_then(|item| {
         let hangs = item.is_collapsible_whitespace
-            || context.style(context.style_source(item.node)).white_space_collapse()
-                != white_space_collapse::BREAK_SPACES;
+            || item.text_style(context).white_space_collapse() != white_space_collapse::BREAK_SPACES;
         (!hangs || item.carries_inline_box_edges())
             .then(|| (item, if hangs { item.inline_size } else { CssPixels::default() }))
     });
