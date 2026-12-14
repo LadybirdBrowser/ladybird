@@ -14,7 +14,8 @@ use std::ffi::c_void;
 use std::rc::Rc;
 
 mod publication;
-use publication::{NativeCompilationResult, NativeStylePublication, Publisher, SelectorInputs};
+pub(crate) use publication::{NativeCompilationResult, NativeStylePublication};
+use publication::{Publisher, SelectorInputs};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
@@ -337,8 +338,7 @@ pub(crate) unsafe fn style_sheet_visit_compilation(
 /// The graph and callback requirements of style_sheet_visit_compilation apply. Publication
 /// must name a live document host, on its document's thread, and a sheet of its style engine. No
 /// engine borrow may span a host callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_style_sheet_compile(
+pub(crate) unsafe fn style_sheet_compile(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
     purpose: NativeCompilationPurpose,
@@ -434,9 +434,8 @@ pub(crate) fn compile_shared_contents(
 ///
 /// # Safety
 ///
-/// As for rust_style_sheet_compile, which `source`, `environment` and `callbacks` are given to.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn rust_user_agent_style_sheet_publish(
+/// As for style_sheet_compile, which `source`, `environment` and `callbacks` are given to.
+pub(crate) unsafe fn user_agent_style_sheet_publish(
     sheet: &NativeStyleSheet,
     source: *const c_void,
     environment: FfiMediaEnvironment<'_>,
@@ -465,7 +464,7 @@ pub unsafe extern "C" fn rust_user_agent_style_sheet_publish(
 /// Update the selectors of a style rule and its native descendants without materializing CSSOM.
 ///
 /// # Safety
-/// The graph, callback, and publication requirements of rust_style_sheet_compile apply.
+/// The graph, callback, and publication requirements of style_sheet_compile apply.
 unsafe fn replace_selectors(
     sheet: &NativeStyleSheet,
     rule_identity: u64,
@@ -1374,6 +1373,7 @@ mod tests {
                 Rc::from_raw(rust_style_sheet_create(
                     crate::css::ffi_support::RcRef::new(parsed_child.shared_rules()),
                     &media,
+                    std::ptr::null(),
                 ))
             };
             source.set_import(rule.identity(), Some(child.clone()));
@@ -1384,10 +1384,7 @@ mod tests {
         let child = loaded_child.unwrap();
         let host = crate::render_state::TestHost::new();
         let add_sheet = |host: &crate::render_state::TestHost| {
-            crate::css::style::rule_writes::style_engine_add_sheet(
-                host.host(),
-                crate::css::style::bridge::FfiCascadeOrigin::Author,
-            )
+            crate::css::style::rule_writes::add_sheet(host.host(), crate::css::style::bridge::FfiCascadeOrigin::Author)
         };
         let compiled_sheet = add_sheet(&host);
         let compiled = std::cell::Cell::new(0_usize);
@@ -1430,7 +1427,7 @@ mod tests {
         });
         assert!(conditions > 9);
         unsafe {
-            rust_style_sheet_compile(
+            style_sheet_compile(
                 &source,
                 0,
                 NativeCompilationPurpose::Rules,
@@ -1441,7 +1438,7 @@ mod tests {
             );
         }
         assert_eq!(compiled.get(), 9);
-        crate::css::style_sheet::rust_style_sheet_publish_conditions(&source, host.host(), environment, false);
+        crate::css::style_sheet::publish_conditions(&source, host.host(), environment, false);
         unsafe extern "C" fn prepare(_: *mut c_void) {}
         let sheets = [Rc::as_ptr(&source)];
         assert!(unsafe {
@@ -1474,7 +1471,7 @@ mod tests {
             ..publication
         };
         unsafe {
-            rust_style_sheet_compile(
+            style_sheet_compile(
                 &source,
                 import_identity,
                 NativeCompilationPurpose::Rules,
@@ -1595,7 +1592,7 @@ mod tests {
         };
         compiled.set(0);
         unsafe {
-            rust_style_sheet_compile(
+            style_sheet_compile(
                 &source,
                 0,
                 NativeCompilationPurpose::Rules,

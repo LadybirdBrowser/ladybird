@@ -318,22 +318,12 @@ style_boundary! {
             nodes: Box<[StyleNodeID]>, names: Box<[StyleAtomID]>
         } => engine.set_custom_highlight_observing_elements(&nodes, &names);
         set_fold_id_and_class_name_case => SetFoldIdAndClassNameCase { fold: bool };
-        set_html_element_namespace => SetHtmlElementNamespace { namespace_atom: StyleAtomID };
         mark_relation_only_style_node => MarkRelationOnlyStyleNode { node: StyleNodeID };
         set_node_dom_paint_facts => SetNodeDomPaintFacts { node: StyleNodeID, facts: u8 };
         set_element_unique_node_id => SetElementUniqueNodeId { node: StyleNodeID, unique_node_id: i64 };
         record_environment_change => RecordEnvironmentChange { changes: u8 };
         record_custom_property_registration_change => RecordCustomPropertyRegistrationChange => engine.record_custom_property_registration_change();
         flush => Flush => engine.flush_without_document_root();
-        finish_sheet_rules_replacement => FinishSheetRulesReplacement { sheet: SheetID, declaration_block: u32 };
-        attach_sheet => AttachSheet { sheet: SheetID, tree_scope: TreeScopeID, before_sheet: Option<SheetID> } =>
-            engine.attach_sheet_before_sheet(sheet, before_sheet, tree_scope);
-        attach_sheet_occurrence => AttachSheetOccurrence {
-            sheet: SheetID, tree_scope: TreeScopeID, identity: u64, before: u64, conditions_hold: bool
-        };
-        set_sheet_occurrence_conditions => SetSheetOccurrenceConditions {
-            tree_scope: TreeScopeID, identity: u64, conditions_hold: bool
-        };
         end_deferred_geometry_transaction_flush => EndDeferredGeometryTransactionFlush;
         record_container_query_input => RecordContainerQueryInput { node: StyleNodeID };
         record_derived_element_style_input => RecordDerivedElementStyleInput {
@@ -384,6 +374,15 @@ style_boundary! {
 
     // NB: The writes that only Rust makes, which the host has no entry for.
     rust_writes {
+        SetHtmlElementNamespace { namespace_atom: StyleAtomID } => engine.set_html_element_namespace(namespace_atom);
+        FinishSheetRulesReplacement { sheet: SheetID, declaration_block: u32 } =>
+            engine.finish_sheet_rules_replacement(sheet, declaration_block);
+        AttachSheet { sheet: SheetID, tree_scope: TreeScopeID, before_sheet: Option<SheetID> } =>
+            engine.attach_sheet_before_sheet(sheet, before_sheet, tree_scope);
+        AttachSheetOccurrence { sheet: SheetID, tree_scope: TreeScopeID, identity: u64, before: u64, conditions_hold: bool } =>
+            engine.attach_sheet_occurrence(sheet, tree_scope, identity, before, conditions_hold);
+        SetSheetOccurrenceConditions { tree_scope: TreeScopeID, identity: u64, conditions_hold: bool } =>
+            engine.set_sheet_occurrence_conditions(tree_scope, identity, conditions_hold);
         DetachSheet { sheet: SheetID, tree_scope: TreeScopeID } => engine.detach_sheet(sheet, tree_scope);
         DetachSheetOccurrence { tree_scope: TreeScopeID, identity: u64 } =>
             engine.detach_sheet_occurrence(tree_scope, identity);

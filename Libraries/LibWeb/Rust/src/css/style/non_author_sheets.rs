@@ -65,9 +65,6 @@ impl NonAuthorSheets {
 /// Flushes what the document defers and answers the sheet number of its first author sheet, or 0.
 pub type FfiPrepareNonAuthorSheets = unsafe extern "C" fn(*mut c_void) -> u32;
 
-/// Attaches the collected sheet at an index before the sheet number given, and answers the sheet number it took.
-pub type FfiAttachNonAuthorSheet = unsafe extern "C" fn(*mut c_void, usize, u32) -> u32;
-
 /// Whether the document's recorded sheets were collected under `key`.
 #[unsafe(no_mangle)]
 pub extern "C" fn style_engine_non_author_sheets_are_recorded(
@@ -83,18 +80,17 @@ pub extern "C" fn style_engine_non_author_sheets_are_recorded(
 ///
 /// # Safety
 ///
-/// `prepare` and `attach` must be safe to call with `context` for the duration of the call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_record_non_author_sheets(
+/// `prepare` must be safe to call with `context` for the duration of the call. `attach` attaches the collected sheet at
+/// an index before the sheet number given, and answers the sheet number it took.
+pub(crate) unsafe fn record_non_author_sheets(
     host: &DocumentHost,
     key: &FfiNonAuthorSheetsKey,
-    identities: ak::Span<'_, u64>,
+    identities: &[u64],
     context: *mut c_void,
     prepare: FfiPrepareNonAuthorSheets,
-    attach: FfiAttachNonAuthorSheet,
+    attach: &mut dyn FnMut(usize, u32) -> u32,
 ) {
     let records = host.non_author_sheets();
-    let identities = identities.as_slice();
     // SAFETY: Guaranteed by the caller.
     unsafe { record(host, records, identities, context, prepare, attach) };
     records.key.set(Some(*key));
@@ -102,14 +98,14 @@ pub unsafe extern "C" fn style_engine_record_non_author_sheets(
 
 /// # Safety
 ///
-/// As for [`style_engine_record_non_author_sheets`].
+/// As for [`record_non_author_sheets`].
 unsafe fn record(
     host: &DocumentHost,
     records: &NonAuthorSheets,
     identities: &[u64],
     context: *mut c_void,
     prepare: FfiPrepareNonAuthorSheets,
-    attach: FfiAttachNonAuthorSheet,
+    attach: &mut dyn FnMut(usize, u32) -> u32,
 ) {
     if records.match_identities(identities) {
         return;
@@ -155,8 +151,7 @@ unsafe fn record(
                 .iter()
                 .find_map(|&next| recorded_index_of(next))
                 .map_or(first_author_sheet, |recorded_index| recorded[recorded_index].sheet);
-            // SAFETY: Guaranteed by the caller.
-            let sheet = unsafe { attach(context, index, successor) };
+            let sheet = attach(index, successor);
             updated.push(RecordedSheet { identity, sheet });
         }
         *records.recorded.borrow_mut() = updated;
@@ -168,8 +163,7 @@ unsafe fn record(
     }
     records.recorded.borrow_mut().clear();
     for (index, &identity) in identities.iter().enumerate() {
-        // SAFETY: Guaranteed by the caller.
-        let sheet = unsafe { attach(context, index, first_author_sheet) };
+        let sheet = attach(index, first_author_sheet);
         records.recorded.borrow_mut().push(RecordedSheet { identity, sheet });
     }
 }

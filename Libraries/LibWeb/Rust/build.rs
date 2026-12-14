@@ -3045,6 +3045,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     ];
     dom_config.export.include = vec![
         "NodeCore".to_string(),
+        "SheetEngineState".to_string(),
         "ImageProviderCore".to_string(),
         "TreeVersions".to_string(),
         "CharacterDataCore".to_string(),
@@ -3265,6 +3266,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/dom/clone.rs"),
             manifest_dir.join("src/dom/rooted_nodes.rs"),
             manifest_dir.join("src/dom/slots.rs"),
+            manifest_dir.join("src/css/style/sheet_owners.rs"),
             manifest_dir.join("src/dom/top_layer.rs"),
             manifest_dir.join("src/dom/id_map.rs"),
             manifest_dir.join("src/dom/language.rs"),
@@ -3533,6 +3535,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .after_includes
         .get_or_insert_with(String::new)
         .push_str("\nnamespace Web::CSS::StyleValueFFI { union StyleValueData; }");
+    // C++ reads only the engine state that starts a native sheet, through the DOM header.
+    value_parser_config.export.exclude.push("NativeStyleSheet".to_string());
+    value_parser_config
+        .after_includes
+        .get_or_insert_with(String::new)
+        .push_str("\nnamespace Web::CSS::Parser::ValueParserFFI { struct NativeStyleSheet; }");
 
     generate_ffi_header(
         value_parser_config,
@@ -3660,7 +3668,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         .push_str("\nnamespace GC { template<class T> class Ref; }\nnamespace Web::DOM { class Element; class Node; }\nnamespace Web::CSS { struct StyleReactionApplication; }");
     // The native sheets, rules and declaration blocks the host publishes are named as the value parser header declares
     // them.
-    for name in ["DeclarationBlock", "NativeRule", "NativeStyleSheet"] {
+    for name in [
+        "DeclarationBlock",
+        "NativeRule",
+        "NativeStyleSheet",
+        "FfiMediaEnvironment",
+    ] {
         style_engine_config
             .export
             .rename
@@ -3670,7 +3683,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         .after_includes
         .get_or_insert_with(String::new)
         .push_str(
-            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; }",
+            "\nnamespace Web::CSS::Parser::ValueParserFFI { struct DeclarationBlock; struct NativeRule; struct NativeStyleSheet; struct FfiMediaEnvironment; }",
         );
 
     // An element's style record and the sizer of a memory report are opaque to C++, which holds each by pointer, and so
@@ -3719,6 +3732,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             manifest_dir.join("src/css/style/rule_cache.rs"),
             manifest_dir.join("src/css/style/rule_writes.rs"),
             manifest_dir.join("src/css/style/non_author_sheets.rs"),
+            manifest_dir.join("src/css/style/sheet_input.rs"),
             manifest_dir.join("src/css/style/style_job.rs"),
             manifest_dir.join("src/css/ffi_support.rs"),
             manifest_dir.join("src/css/style/hover_lane.rs"),

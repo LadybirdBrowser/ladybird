@@ -912,6 +912,17 @@ impl DocumentCore {
             .set(self.registered_observer_appends.get().wrapping_add(1));
     }
 
+    pub(crate) fn note_style_sheet_set_change(&self) {
+        self.style_sheet_set_generation
+            .set(self.style_sheet_set_generation.get() + 1);
+    }
+
+    pub(crate) fn bump_style_environment_version(&self) {
+        self.style_environment_version
+            .set(self.style_environment_version.get() + 1);
+        crate::animations::rendering_trace::note_rendering_trace_event("style environment changed");
+    }
+
     /// Whether the document's style engine may have a deferred style change event to consume, see
     /// DOCUMENT_STYLE_MAY_HAVE_DEFERRED_STYLE_CHANGE_EVENT.
     #[inline(always)]

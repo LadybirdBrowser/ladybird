@@ -94,6 +94,10 @@ impl NodeListField {
         self.0.len()
     }
 
+    pub(crate) fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
+
     #[inline(always)]
     pub fn is_empty(&self) -> bool {
         self.0.len() == 0
@@ -166,6 +170,18 @@ impl NodeListField {
         unsafe {
             let items = self.0.as_ptr();
             core::ptr::copy(items.add(index + 1), items.add(index), size - index - 1);
+            self.0.set_len(size - 1);
+        }
+    }
+
+    /// Removes the node at `index`, which the last node takes the place of.
+    pub(crate) fn swap_remove(&self, index: usize) {
+        let size = self.len();
+        assert!(index < size);
+        // SAFETY: The buffer holds `size` nodes, the last of which moves onto `index`.
+        unsafe {
+            let items = self.0.as_ptr();
+            (*items.add(index)).set((*items.add(size - 1)).get());
             self.0.set_len(size - 1);
         }
     }

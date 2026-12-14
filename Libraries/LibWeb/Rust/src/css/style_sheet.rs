@@ -11,6 +11,8 @@ use crate::css::parser::query_parser::{FfiMediaEnvironment, MediaEnvironment};
 use crate::css::rule::read::{NativeRuleView, RuleRef};
 use crate::css::rule::{FfiRuleTraversalOrder, NativeRuleList, NativeRuleType};
 use crate::css::style::shared_sheets::SharedCompiledSheet;
+use crate::css::style::sheet_owners::SheetEngineState;
+use crate::fast_hash::FastMap;
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::ffi::c_void;
@@ -83,15 +85,24 @@ impl std::ops::Deref for RuleSheet<'_> {
 
 // Document-local state. The rule and media owners retain their immutable parsed data separately,
 // so CSSOM edits detach that data without changing another sheet or the worker's parsed result.
+// C++ reads the engine state in place at the start of the sheet.
+#[repr(C)]
 pub struct NativeStyleSheet {
+    pub(crate) engine: SheetEngineState,
     identity: u64,
     rules: Rc<NativeRuleList>,
     media: MediaList,
+    imports: RefCell<FastMap<u64, Rc<NativeStyleSheet>>>,
+    shared_compiled: Cell<Option<Rc<SharedCompiledSheet>>>,
+    /// The position of each owner in the list of them, by its compressed pointer, once the sheet has many owners.
+    pub(crate) owner_positions: Cell<Option<Box<FastMap<u32, u32>>>>,
+    /// The CSS::StyleSheetState of the sheet, or null for a sheet C++ does not know or once the state died.
+    companion: Cell<*const c_void>,
     flags: Cell<u8>,
     media_state: Cell<NativeStyleSheetMediaState>,
-    imports: RefCell<HashMap<u64, Rc<NativeStyleSheet>>>,
-    shared_compiled: Cell<Option<Rc<SharedCompiledSheet>>>,
 }
+
+const _: () = assert!(std::mem::offset_of!(NativeStyleSheet, engine) == 0);
 
 impl NativeStyleSheet {
     /// The sheet that the pointer points to, which keeps its reference.
@@ -148,6 +159,14 @@ impl NativeStyleSheet {
 
     pub(crate) fn identity(&self) -> u64 {
         self.identity
+    }
+
+    pub(crate) fn companion(&self) -> *const c_void {
+        self.companion.get()
+    }
+
+    pub(crate) fn media_matches(&self) -> bool {
+        self.media.matches()
     }
 
     pub(super) fn rules(&self) -> &NativeRuleList {
@@ -472,16 +491,20 @@ impl NativeStyleSheet {
     }
 
     pub(crate) fn new(rules: Rc<NativeRuleList>, media: MediaList) -> Rc<Self> {
+        let identity = NEXT_SHEET_IDENTITY
+            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
+            .expect("stylesheet identity overflow");
         Rc::new(Self {
-            identity: NEXT_SHEET_IDENTITY
-                .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |value| value.checked_add(1))
-                .expect("stylesheet identity overflow"),
+            identity,
             rules,
             media,
             flags: Cell::new(NativeStyleSheetFlag::OriginClean as u8),
             media_state: Cell::new(NativeStyleSheetMediaState::Unevaluated),
             imports: RefCell::default(),
             shared_compiled: Cell::new(None),
+            engine: SheetEngineState::new(identity),
+            owner_positions: Cell::new(None),
+            companion: Cell::new(std::ptr::null()),
         })
     }
 }
@@ -524,17 +547,27 @@ impl Drop for NativeStyleSheet {
     }
 }
 
+/// Makes the native sheet of `companion`, a CSS::StyleSheetState, and points `engine` at the state it keeps of how its
+/// documents hold it, a DOM::RustFFI::SheetEngineState.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_create(
     rules: crate::css::ffi_support::RcRef<'_, NativeRuleList>,
     media: &MediaList,
+    companion: *const c_void,
 ) -> *const NativeStyleSheet {
-    Rc::into_raw(NativeStyleSheet::new(rules.to_rc(), media.clone()))
+    let sheet = NativeStyleSheet::new(rules.to_rc(), media.clone());
+    sheet.companion.set(companion);
+    Rc::into_raw(sheet)
 }
 
+/// Lets go of the sheet as its CSS::StyleSheetState dies.
 #[unsafe(no_mangle)]
 pub extern "C" fn rust_style_sheet_release(sheet: OwnedRc<NativeStyleSheet>) {
-    drop(sheet);
+    if let Some(sheet) = sheet.get() {
+        sheet.companion.set(std::ptr::null());
+        sheet.owner_positions.take();
+        sheet.engine.release();
+    }
 }
 
 #[unsafe(no_mangle)]
@@ -605,8 +638,7 @@ pub extern "C" fn rust_style_sheet_evaluate_media_queries(
 
 /// Queue inherited condition gates for the document engine, and, where `gates_non_author_sheet`, whether the conditions of
 /// the sheet, a user-agent or user sheet, hold.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_style_sheet_publish_conditions(
+pub(crate) fn publish_conditions(
     sheet: &NativeStyleSheet,
     host: &crate::render_state::DocumentHost,
     environment: FfiMediaEnvironment<'_>,
@@ -626,23 +658,19 @@ pub extern "C" fn rust_style_sheet_publish_conditions(
 /// Adds a sheet to the document's style engine standing for `sheet`, a user agent sheet the process published, attaches
 /// it to the document before the sheet number `successor`, and answers the number the host gave it. The rules whose
 /// conditions do not hold in the document are queued as such: those of the others hold until it hears otherwise.
-#[unsafe(no_mangle)]
-pub extern "C" fn rust_user_agent_style_sheet_attach(
+pub(crate) fn user_agent_style_sheet_attach(
     sheet: &NativeStyleSheet,
     host: &crate::render_state::DocumentHost,
     successor: u32,
     environment: FfiMediaEnvironment<'_>,
 ) -> u32 {
     let sheet_id = crate::css::style::rule_writes::add_user_agent_sheet(host, sheet.identity);
-    // SAFETY: The host is live and on its thread.
-    unsafe {
-        crate::css::style::boundary::attach_sheet(
-            host,
-            sheet_id,
-            crate::css::style::tree::TreeScopeID::DOCUMENT.0,
-            successor,
-        );
-    }
+    crate::css::style::sheet_input::attach_sheet(
+        host,
+        sheet_id,
+        crate::css::style::tree::TreeScopeID::DOCUMENT,
+        successor,
+    );
     let mut conditions = Vec::new();
     sheet.visit_conditions(environment.borrow(), true, &mut |identity, holds| {
         if !holds {

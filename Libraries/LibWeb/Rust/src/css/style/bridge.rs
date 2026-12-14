@@ -64,7 +64,6 @@ mod native_rules;
 mod records;
 pub(crate) use animations::*;
 pub(crate) use container_effects::*;
-#[cfg(test)]
 pub(crate) use native_rules::*;
 pub(crate) use records::*;
 

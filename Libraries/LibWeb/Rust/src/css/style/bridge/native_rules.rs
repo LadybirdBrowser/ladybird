@@ -20,24 +20,13 @@ pub struct FfiNativeRuleTarget {
     pub shared_rules: *const c_void,
 }
 
-/// Issue a new identity for changed declaration contents, independently of CSSOM wrappers.
-#[unsafe(no_mangle)]
-pub extern "C" fn style_engine_next_declaration_block_version(host: &DocumentHost) -> u32 {
-    host.next_declaration_block_version()
-}
-
 /// Queues a native declaration edit for the rule that owns the declarations, where the host published that rule to the
-/// sheet `sheet`, and answers whether they declare transitions. The host is told first, with no engine borrowed.
-///
-/// # Safety
-/// The callback must not mutate the native rule graph, and must remain valid for this call.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_native_rule_declarations_changed(
+/// sheet `sheet`, and answers whether they declare transitions. `notify` hears of it first, with no engine borrowed.
+pub(crate) fn native_rule_declarations_changed(
     host: &DocumentHost,
     sheet: u32,
     rule: &crate::css::rule::NativeRule,
-    context: *mut c_void,
-    notify: unsafe extern "C" fn(*mut c_void),
+    notify: impl FnOnce(),
 ) -> bool {
     let Some(identity) = rule
         .declaration_owner_identity()
@@ -45,8 +34,7 @@ pub unsafe extern "C" fn style_engine_native_rule_declarations_changed(
     else {
         return false;
     };
-    // SAFETY: Guaranteed by the caller.
-    unsafe { notify(context) };
+    notify();
     let declarations = rule.cascade_declarations();
     let transitions = declarations
         .as_ref()
@@ -55,43 +43,29 @@ pub unsafe extern "C" fn style_engine_native_rule_declarations_changed(
     transitions
 }
 
-/// Retires a native subtree from the sheet `sheet`, with host callbacks only for document and cascade-cache
-/// notifications, and queues the removal of the rules the host published there.
-///
-/// # Safety
-/// `host` must be a live document host, on its document's thread, and the native sheet, rule, callbacks, and any
-/// non-null detached import must be live. Native rules must belong to Rc allocations. No graph borrow spans a host
-/// callback.
-#[unsafe(no_mangle)]
-pub unsafe extern "C" fn style_engine_remove_native_rule(
+/// Retires a native subtree from the sheet `sheet`, and queues the removal of the rules the host published there.
+/// `begin` hears whether the change bumps the style environment and removes a counter style, and `notify` whether each
+/// removed rule declares a layer, with no graph borrowed.
+pub(crate) fn remove_native_rule(
     host: &DocumentHost,
-    native: *const c_void,
-    rule: *const c_void,
-    detached_import: *const c_void,
+    native: &crate::css::style_sheet::NativeStyleSheet,
+    rule: &crate::css::rule::NativeRule,
+    detached_import: Option<&crate::css::style_sheet::NativeStyleSheet>,
     sheet: u32,
-    context: *mut c_void,
-    begin: unsafe extern "C" fn(*mut c_void, bool, bool),
-    notify: unsafe extern "C" fn(*mut c_void, bool),
+    begin: impl FnOnce(bool, bool),
+    mut notify: impl FnMut(bool),
 ) {
-    use crate::css::rule::{NativeRule, NativeRuleType, mutation, read::RuleRef};
-    use crate::css::style_sheet::NativeStyleSheet;
-    // SAFETY: Guaranteed by the caller.
-    let removed = unsafe {
-        mutation::removed_rules(
-            &*rule.cast::<NativeRule>(),
-            &*native.cast::<NativeStyleSheet>(),
-            detached_import.cast::<NativeStyleSheet>().as_ref(),
-        )
-    };
-    let changes_environment =
-        RuleRef::Materialized(unsafe { &*rule.cast::<NativeRule>() }).change_needs_style_environment_bump();
+    use crate::css::rule::{NativeRuleType, mutation, read::RuleRef};
+    // SAFETY: Native rules belong to Rc allocations.
+    let removed = unsafe { mutation::removed_rules(rule, native, detached_import) };
+    let changes_environment = RuleRef::Materialized(rule).change_needs_style_environment_bump();
     let has_counter_style = removed
         .iter()
         .any(|rule| RuleRef::Materialized(rule).rule_type() == NativeRuleType::CounterStyle);
-    unsafe { begin(context, changes_environment, has_counter_style) };
+    begin(changes_environment, has_counter_style);
     let mut published = Vec::new();
     for rule in removed {
-        unsafe { notify(context, mutation::declares_layer(&rule)) };
+        notify(mutation::declares_layer(&rule));
         let identity = RuleRef::Materialized(&rule).identity();
         if host.published_rules().remove(sheet, identity) {
             published.push(identity);

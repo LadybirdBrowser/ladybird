@@ -67,7 +67,6 @@ public:
     // it sits in. Rust owns the rule data and per-document identities; this side resolves only
     // the source's document/loading state.
     // DevTools resolves native identities to CSSOM wrappers only when requested.
-    void register_style_engine_sheet_source(StyleSheetState const&);
     [[nodiscard]] Optional<StyleEngineRuleTarget> style_engine_rule_target(Layout::BegunRead const& read, StyleEngineRuleID rule_id) const;
 
     // Computes, for script reading the keyframes of a CSS animation, what the declarations `properties` of
@@ -225,11 +224,7 @@ public:
     [[nodiscard]] StyleEngine& style_engine() { return m_style_engine; }
     [[nodiscard]] StyleEngine const& style_engine() const { return m_style_engine; }
 
-    // The user-agent and user sheets attached to this document's StyleEngine. User-agent sheets are
-    // shared between documents, so a per-document identity cannot live on the sheet itself.
     [[nodiscard]] StyleEngineRuleID style_engine_rule_id_for(Layout::BegunRead const& read, RustRule const&) const;
-    [[nodiscard]] SheetID style_engine_sheet_id_for(StyleSheetState const&) const;
-    void set_style_engine_sheet_id_for(StyleSheetState&, SheetID);
 
     // The node a style node identity names, which the document's style engine host keeps.
     [[nodiscard]] GC::Ptr<DOM::Node> node_for_style_node(StyleNodeID style_node_id) const { return StyleEngineFFI::style_engine_node_for_style_node(m_style_engine.host(), style_node_id.value()); }
@@ -279,8 +274,6 @@ private:
     u64 m_subtree_style_generation { 0 };
     u64 m_installation_subtree_style_generation { 0 };
     mutable HashMap<u64, NonnullRefPtr<CustomPropertyData const>> m_custom_property_environments_noted_during_installation;
-    HashMap<RefPtr<StyleSheetState const>, SheetID> m_constructed_sheet_ids;
-    HashMap<u64, WeakPtr<StyleSheetState const>> m_style_engine_sheet_sources;
 };
 
 }

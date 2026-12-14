@@ -108,6 +108,8 @@ public:
     void remove_a_css_style_sheet(StyleSheetState&, StyleEngineUpdate = StyleEngineUpdate::Record);
     void move_sheet(StyleSheetState&, StyleScope& destination);
     void attach_sheet_to_style_engine(StyleSheetState&);
+    // The sheet that follows the sheet in cascade order, or null.
+    StyleSheetState* following_sheet(StyleSheetState&);
     enum class Alternate : u8 {
         No,
         Yes,
@@ -232,7 +234,6 @@ private:
     void add_sheet(StyleSheetState&, StyleEngineUpdate);
     void remove_sheet(StyleSheetState&, StyleEngineUpdate);
     void insert_sheet_in_tree_order(StyleSheetState&);
-    StyleSheetState* following_sheet(StyleSheetState&);
 
     Vector<NonnullRefPtr<StyleSheetState>> m_style_sheets;
     Vector<InjectedStyleSheet> m_injected_style_sheets;

@@ -483,6 +483,13 @@ pub extern "C" fn web_css_style_rule_set_selector_text(rule: &InterfaceCell, tex
 ///
 /// `native` must point to the live native sheet of the state.
 #[unsafe(no_mangle)]
+#[cfg_attr(
+    ladybird_gc_lints,
+    expect(
+        gc_container_on_stack,
+        reason = "the CSS::StyleSheetState of the sheet traces the nodes it holds"
+    )
+)]
 pub unsafe extern "C" fn web_css_style_sheet_create(
     state: &LentCppCell<cpp_class::StyleSheetStateCell>,
     native: *const NativeStyleSheet,

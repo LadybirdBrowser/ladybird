@@ -142,9 +142,7 @@ public:
             Parser::ValueParserFFI::rust_rule_list_release(m_list);
     }
     size_t size() const { return Parser::ValueParserFFI::rust_rule_list_count(m_list); }
-    bool has_implicit_scope() const { return Parser::ValueParserFFI::rust_rule_list_has_implicit_scope(m_list); }
     bool has_counter_style_rules() const { return Parser::ValueParserFFI::rust_rule_list_has_counter_style_rules(m_list); }
-    FlatPtr shared_contents_identity() const { return Parser::ValueParserFFI::rust_rule_list_shared_contents_identity(m_list); }
     void for_each_rule(Function<bool(RustRuleView const&)> const& callback) const
     {
         Parser::ValueParserFFI::rust_rule_list_visit_rule_data(m_list, &callback, [](void const* context, Parser::ValueParserFFI::NativeRuleView const* rule) {

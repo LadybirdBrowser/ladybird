@@ -167,7 +167,7 @@ impl StringField {
 impl StringField {
     /// A field that holds `value`, whose reference passes to it.
     #[inline(always)]
-    pub(super) fn from_owned(value: ak::Utf16String) -> Self {
+    pub(crate) fn from_owned(value: ak::Utf16String) -> Self {
         Self(UnsafeCell::new(value.into_raw()))
     }
 
@@ -178,7 +178,7 @@ impl StringField {
     ///
     /// The field must hold a live AK::Utf16String, which nothing reads after this.
     #[inline(always)]
-    pub(super) unsafe fn take(&self) -> ak::Utf16String {
+    pub(crate) unsafe fn take(&self) -> ak::Utf16String {
         // SAFETY: Guaranteed by the caller.
         unsafe { ak::Utf16String::from_raw_owned(*self.0.get()) }
     }
