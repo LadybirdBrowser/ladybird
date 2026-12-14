@@ -1985,6 +1985,19 @@ mod tests {
     }
 
     #[test]
+    fn assigning_a_first_identity_clears_old_marks_without_rebinding_rows() {
+        let (host, _) = host_with_fresh_layout();
+        let id = StyleNodeID::element(5);
+        host.write_marks(LayoutTreeUpdateMarkWrite::Merge(id, true, 0));
+        assert!(host.read_marks(|marks| marks.needs(id)));
+
+        crate::layout::layout_changes::style_node_changed(&host, None, Some(id), &[]);
+        assert!(!host.read_marks(|marks| marks.needs(id)));
+        assert!(host.changes.is_empty());
+        assert_eq!(host.known_layout_up_to_date_unless_built(), Some(true));
+    }
+
+    #[test]
     fn writes_of_the_paint_state_alone_leave_fresh_layout_known() {
         use crate::layout::layout_changes::LayoutChange;
         use crate::painting::paint_changes::PaintChange;
