@@ -182,6 +182,8 @@ struct Hub::ExtensionAction {
     bool pinned;
     // Whether the button is a page action, which shows only for the tabs that it is enabled for.
     bool is_page_action;
+    // Whether the extension has an options page, which the menu of the button opens.
+    bool has_options_page;
 }
 
 // A group of what an extension may do, with its heading. See LibWebView/ExtensionRegistry.h.

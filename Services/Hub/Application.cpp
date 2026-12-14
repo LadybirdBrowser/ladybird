@@ -274,6 +274,7 @@ void Application::send_extension_actions_to_ui()
             .tabs = move(tabs),
             .pinned = extension_registry().is_pinned_to_toolbar(extension->id()),
             .is_page_action = extension->action_namespace() == "pageAction"sv,
+            .has_options_page = extension->options_url().has_value(),
         });
     }
     m_extension_toolbar_icons.keep_only(load_serials);
