@@ -435,10 +435,8 @@ void HTMLElement::attribute_changed(Utf16FlyString const& name, Optional<Utf16St
                 CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
         }
     } else if (name == HTML::AttributeNames::inert) {
-        // https://html.spec.whatwg.org/multipage/interaction.html#the-inert-attribute
-        // The inert attribute is a boolean attribute that indicates, by its presence, that the element and all its flat tree descendants which don't otherwise escape inertness
-        // (such as modal dialogs) are to be made inert by the user agent.
-        update_inertness(*this, blocking_modal_dialog(document()));
+        // NB: libweb_rust updates the inertness, see Rust/src/html/inertness.rs.
+        DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InertAttributeChanged);
     }
 
     // 1. If namespace is not null, or localName is not the name of an event handler content attribute on element, then return.
@@ -479,21 +477,6 @@ void HTMLElement::disabled_state_may_have_changed()
         CSS::Invalidation::invalidate_style_after_validity_change(*this);
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-// NB: Inertness reaches into shadow trees, so this looks past a shadow root to its host.
-static bool nearest_html_element_is_inert(DOM::Node const* node)
-{
-    for (; node; node = node->parent_or_shadow_host_node()) {
-        if (auto const* html_element = as_if<HTMLElement>(*node))
-            return html_element->is_inert();
-        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
-        //     it, as in a document whose document element is an svg element.
-        if (auto const* document = as_if<DOM::Document>(*node))
-            return HTMLElement::blocking_modal_dialog(*document);
-    }
-    return false;
-}
-
 // https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
 // NB: A document is blocked by the topmost modal dialog in its top layer.
 HTMLElement const* HTMLElement::blocking_modal_dialog(DOM::Document const& document)
@@ -506,131 +489,17 @@ HTMLElement const* HTMLElement::blocking_modal_dialog(DOM::Document const& docum
     return nullptr;
 }
 
-// https://html.spec.whatwg.org/multipage/interaction.html#inert-subtrees
-static bool inherits_inertness(HTMLElement const& element, HTMLElement const* blocking_modal_dialog)
+void HTMLElement::rust_inertness_step(DOM::Node* node, DOM::RustFFI::InertnessStep step)
 {
-    // While a document is blocked by a modal dialog, every node connected to it is inert, except the dialog
-    // and its flat tree descendants, which escape inertness.
-    if (&element == blocking_modal_dialog)
-        return false;
-    // NB: Inertness passes down the flat tree, so an element a slot in the dialog shows escapes inertness with it.
-    // OPTIMIZATION: The nearest HTML element above has its inertness worked out already, as update_inertness() visits
-    //               shadow trees, and so slots, before the children of their hosts, and ancestors first.
-    for (auto const* node = element.flat_tree_parent(); node; node = node->flat_tree_parent()) {
-        if (auto const* html_element = as_if<HTMLElement>(*node))
-            return html_element->is_inert();
-    }
-    return blocking_modal_dialog && element.is_connected();
-}
-
-static bool should_be_inert(HTMLElement const& element, HTMLElement const* blocking_modal_dialog)
-{
-    return element.has_attribute(HTML::AttributeNames::inert) || inherits_inertness(element, blocking_modal_dialog);
-}
-
-static bool inertness_changes_with_parent(HTMLElement const& element, HTMLElement const* blocking_modal_dialog)
-{
-    // An element with the inert attribute stays inert wherever it goes. For an element that isn't
-    // inert, first check whether the new parent would make it so.
-    if (element.is_inert())
-        return !should_be_inert(element, blocking_modal_dialog);
-    return inherits_inertness(element, blocking_modal_dialog) && !element.has_attribute(HTML::AttributeNames::inert);
-}
-
-void HTMLElement::update_inertness_after_modal_blocking_change(HTMLElement& dialog)
-{
-    // NB: The top layer is up to date with the dialog's is modal flag, so the non-HTML nodes whose inertness the walk
-    //     publishes read the same blocking dialog from it. The document element may be no HTML element, as in an SVG
-    //     document, so the walk starts at the document.
-    auto& document = dialog.document();
-    update_inertness(document, blocking_modal_dialog(document));
-}
-
-void HTMLElement::update_inertness_after_assigned_slot_change(DOM::Node& slottable, DOM::Node* old_slot, DOM::Node* new_slot)
-{
-    // NB: Inertness passes down the flat tree, so a slottable takes the inertness of the slot it is assigned to, or of
-    //     its host where it has none. The children of a slot are its fallback content, which is in the flat tree below
-    //     the slot only while no slottable is assigned to it, so their inertness follows its assignment too.
-    auto const* blocking_dialog = blocking_modal_dialog(slottable.document());
-    update_inertness_where_stale(slottable, blocking_dialog);
-    for (auto* slot : { old_slot, new_slot }) {
-        if (!slot)
-            continue;
-        for (auto* child = slot->first_child(); child; child = child->next_sibling())
-            update_inertness_where_stale(*child, blocking_dialog);
-    }
-}
-
-// Updates the inertness of node, a node whose flat tree parent may have changed or changed its inertness, and of its
-// flat tree descendants.
-void HTMLElement::update_inertness_where_stale(DOM::Node& node, HTMLElement const* blocking_modal_dialog)
-{
-    // NB: Text takes the inertness of its flat tree parent when asked, but the paint facts it published keep it.
-    if (is<DOM::Text>(node)) {
-        node.publish_dom_paint_facts();
+    switch (step) {
+    case DOM::RustFFI::InertnessStep::PublishDomPaintFacts:
+        node->publish_dom_paint_facts();
+        return;
+    case DOM::RustFFI::InertnessStep::KeyboardScrollEditabilityChanged:
+        node->document().page().keyboard_scroll_editability_changed(as<DOM::Document>(*node));
         return;
     }
-    if (!is<DOM::Element>(node))
-        return;
-    // OPTIMIZATION: An HTML element whose inertness stays as it is keeps that of its flat tree descendants as it is too.
-    if (auto* html_element = as_if<HTMLElement>(node); html_element && html_element->is_inert() == should_be_inert(*html_element, blocking_modal_dialog))
-        return;
-    update_inertness(node, blocking_modal_dialog);
-}
-
-// Updates the inertness of the HTML elements among the shadow-including inclusive descendants of root.
-void HTMLElement::update_inertness(DOM::Node& root, HTMLElement const* blocking_modal_dialog)
-{
-    // NB: An inert element behaves as if it were not editable, which :read-write and :read-only tell.
-    struct PreviousReadWriteState {
-        GC::Ptr<DOM::Element> element;
-        bool value;
-
-        void visit_edges(GC::Cell::Visitor& visitor) { visitor.visit(element); }
-    };
-    GC::RootVector<PreviousReadWriteState> previous_read_write_states;
-    root.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
-        if (auto* element = as_if<DOM::Element>(node))
-            previous_read_write_states.append({ *element, CSS::StyleEngineFFI::style_engine_element_matches_state(element, CSS::StyleEngineFFI::FfiStateFact::ReadWrite) });
-        return TraversalDecision::Continue;
-    });
-
-    // NB: The nodes assigned to a slot in the walk are in the flat tree below it, but outside the walk where the walk
-    //     starts in the shadow tree, so they are updated once the slot is. The walk visits them itself where it visits
-    //     the slot's host.
-    GC::RootHashTable<HTMLSlotElement const*> walked_slots;
-    GC::RootHashTable<DOM::ShadowRoot const*> seen_shadow_roots;
-    GC::RootVector<GC::Ref<DOM::Element>> hosts_outside_walk;
-    root.for_each_shadow_including_inclusive_descendant([&](DOM::Node& node) {
-        auto* element = as_if<HTMLElement>(node);
-        if (!element) {
-            node.publish_dom_paint_facts();
-            return TraversalDecision::Continue;
-        }
-        if (auto* slot = as_if<HTMLSlotElement>(*element)) {
-            walked_slots.set(slot);
-            if (auto* shadow_root = as_if<DOM::ShadowRoot>(slot->root()); shadow_root && shadow_root->host()
-                && seen_shadow_roots.set(shadow_root) == HashSetResult::InsertedNewEntry
-                && !root.is_shadow_including_inclusive_ancestor_of(*shadow_root->host())) {
-                hosts_outside_walk.append(*shadow_root->host());
-            }
-        }
-        auto is_inert = should_be_inert(*element, blocking_modal_dialog);
-        if (element->is_inert() != is_inert) {
-            element->set_inert(is_inert);
-            element->publish_dom_paint_facts();
-        }
-        return TraversalDecision::Continue;
-    });
-    for (auto const& host : hosts_outside_walk) {
-        for (auto* child = host->first_child(); child; child = child->next_sibling()) {
-            if (auto slot = DOM::assigned_slot_for_node(*child); slot && walked_slots.contains(slot.ptr()))
-                update_inertness_where_stale(*child, blocking_modal_dialog);
-        }
-    }
-    for (auto const& state : previous_read_write_states)
-        CSS::StyleEngineFFI::style_engine_record_element_state_moved(state.element.ptr(), CSS::StyleEngineFFI::FfiStateFact::ReadWrite, state.value);
-    root.document().page().keyboard_scroll_editability_changed(root.document());
+    VERIFY_NOT_REACHED();
 }
 
 WebIDL::ExceptionOr<void> HTMLElement::cloned(Web::DOM::Node& copy, bool clone_children) const
@@ -648,11 +517,7 @@ void HTMLElement::inserted()
     Base::inserted();
     HTMLOrSVGOrMathMLElement::inserted();
 
-    // OPTIMIZATION: The inserted descendants of an element that this update reached already have the inertness they
-    //               should, so they skip the walk over their own subtrees.
-    auto const* blocking_modal_dialog = HTMLElement::blocking_modal_dialog(document());
-    if (inertness_changes_with_parent(*this, blocking_modal_dialog))
-        update_inertness(*this, blocking_modal_dialog);
+    DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InsertedOrMoved);
 
     if (is_form_associated_element()) {
         // NB: libweb_rust runs the insertion steps of a form-associated element, see Rust/src/html/form_owner.rs.
@@ -1060,11 +925,7 @@ void HTMLElement::removed_from(IsSubtreeRoot is_subtree_root, Node* old_ancestor
         DOM::RustFFI::rust_html_popover_removing_steps(this);
 
     // AD-HOC: Update inertness
-    // NB: The topmost inert element of the removed subtree that has no inert attribute took its inertness from where it
-    //     was, or from a modal dialog, which no longer blocks it. The removing steps of the document element find no
-    //     HTML element above it either.
-    if (is_inert() && !has_attribute(HTML::AttributeNames::inert) && !nearest_html_element_is_inert(parent_or_shadow_host_node()))
-        update_inertness(*this, blocking_modal_dialog(document()));
+    DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::Removed);
 }
 
 // https://html.spec.whatwg.org/multipage/infrastructure.html#dom-trees:concept-node-move-ext
@@ -1091,11 +952,7 @@ void HTMLElement::moved_from(IsSubtreeRoot is_subtree_root, GC::Ptr<DOM::Node> o
     }
 
     // AD-HOC: Update inertness
-    // NB: The element's inertness follows the flat tree, where a slot can place it inside a modal dialog its DOM
-    //     ancestors are outside of, so it is compared with what it should be rather than with its DOM parent's.
-    auto const* blocking_modal_dialog = HTMLElement::blocking_modal_dialog(document());
-    if (inertness_changes_with_parent(*this, blocking_modal_dialog))
-        update_inertness(*this, blocking_modal_dialog);
+    DOM::RustFFI::rust_html_update_inertness(this, DOM::RustFFI::InertnessUpdate::InsertedOrMoved);
 }
 
 bool HTMLElement::spellcheck() const

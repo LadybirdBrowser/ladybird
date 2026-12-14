@@ -826,6 +826,8 @@ pub struct ElementStepHooks {
     pub fullscreen_node: unsafe extern "C" fn(node: RawNodeRef, which: FullscreenNode) -> RawNullableNodeRef,
     /// See [`dialog_step`].
     pub dialog_step: unsafe extern "C" fn(dialog: RawNodeRef, step: DialogStep),
+    /// See [`inertness_step`].
+    pub inertness_step: unsafe extern "C" fn(node: RawNodeRef, step: InertnessStep),
     /// See [`top_layer_step`].
     pub top_layer_step: unsafe extern "C" fn(node: RawNodeRef, step: TopLayerStep) -> bool,
     /// See [`details_step`].
@@ -2554,13 +2556,29 @@ pub(crate) fn source_step(
     unsafe { (hooks(main_thread).element_steps.source_step)(element, step, source) }
 }
 
+/// A step that C++ takes as the inertness of nodes changes, see [`inertness_step`].
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InertnessStep {
+    /// Publishes the facts about the node that a box built for it paints, as DOM::Node::publish_dom_paint_facts() does.
+    PublishDomPaintFacts,
+    /// Tells the page that the editability of the node, a document, may have changed for keyboard scrolling.
+    KeyboardScrollEditabilityChanged,
+}
+
+/// Runs `step` for `node`.
+///
+/// Can allocate. Runs no script, and leaves the tree as it is.
+#[inline]
+pub(crate) fn inertness_step(main_thread: &mut MainThread<'_>, node: NodeRef, step: InertnessStep) {
+    // SAFETY: The callback is called on the main thread with a live node.
+    unsafe { (hooks(main_thread).element_steps.inertness_step)(node, step) }
+}
+
 /// A step that C++ takes for a dialog element, see [`dialog_step`].
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DialogStep {
-    /// Updates the inertness that a modal dialog blocking the element's node document gives, as the element's is modal
-    /// flag changed, once the top layer of the document is up to date with it.
-    BlockingChanged,
     /// Queues an element task on the user interaction task source given the element to fire an event named close at it.
     QueueCloseEventTask,
 }

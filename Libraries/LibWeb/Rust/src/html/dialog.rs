@@ -52,6 +52,7 @@ use crate::html::focus;
 use crate::html::focus::FocusTrigger;
 use crate::html::focus::RequestedFocusVisibility;
 use crate::html::focus::ScrollIntoViewOnFocus;
+use crate::html::inertness;
 use crate::html::popover;
 use crate::html::popover::LightDismissEventType;
 use crate::html::presentational_hints::attribute;
@@ -224,10 +225,7 @@ pub(crate) fn is_modal(dialog: NodeRef) -> bool {
 /// Whether `document` is blocked by a modal dialog: whether its top layer contains a modal dialog element.
 /// https://html.spec.whatwg.org/multipage/interactive-elements.html#blocked-by-a-modal-dialog
 pub(crate) fn document_is_blocked_by_a_modal_dialog(document: NodeRef) -> bool {
-    (0..top_layer::top_layer_len(document)).rev().any(|index| {
-        let element = top_layer::top_layer_element(document, index);
-        element.class_id().is_a(NodeClassId::HTMLDialogElement) && is_modal(element)
-    })
+    inertness::blocking_modal_dialog(document).is_some()
 }
 
 /// Sets the is modal flag of `dialog` to `is_modal`, and tells the style engine where it changes. Returns whether it
@@ -460,7 +458,7 @@ fn show_a_modal_dialog(
         top_layer::add_an_element_to_the_top_layer(main_thread, subject);
     }
     if modal_state_changed {
-        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged);
+        inertness::update_inertness_after_modal_blocking_change(main_thread, subject);
     }
 
     // 16. Set subject's previously focused element to the focused element.
@@ -610,7 +608,7 @@ pub(crate) fn close_the_dialog(
     // 8. Set is modal of subject to false.
     // NB: The document is no longer blocked by subject, which only a pending removal keeps in the top layer.
     if set_is_modal(subject, false) {
-        hooks::dialog_step(main_thread, subject, DialogStep::BlockingChanged);
+        inertness::update_inertness_after_modal_blocking_change(main_thread, subject);
     }
 
     // 9. If result is not null, then set subject's returnValue attribute to result.
@@ -949,7 +947,7 @@ pub(crate) fn removing_steps(
 
     // 3. Set is modal of removedNode to false.
     if set_is_modal(removed_node, false) {
-        hooks::dialog_step(main_thread, removed_node, DialogStep::BlockingChanged);
+        inertness::update_inertness_after_modal_blocking_change(main_thread, removed_node);
     }
 }
 

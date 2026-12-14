@@ -68,6 +68,7 @@ use super::prefix::CUSTOM_ELEMENT_STATE_UNCUSTOMIZED;
 use super::qualified_name::LOCAL_NAME_IS_BDI;
 use super::qualified_name::LOCAL_NAME_IS_READ_BY_CONNECTING_ELEMENT;
 use crate::html::directionality::has_auto_directionality;
+use crate::html::inertness::nearest_html_element_is_inert;
 use crate::stage::MainThread;
 
 /// Whether the node's class has no insertion or removing steps beyond those of every node, which is so for the nodes
@@ -82,25 +83,6 @@ fn is_character_data_or_doctype(node: NodeRef) -> bool {
             | NodeType::COMMENT_NODE
             | NodeType::DOCUMENT_TYPE_NODE
     )
-}
-
-/// Whether the nearest inclusive ancestor of `node` that is an HTML element, looking past a shadow root to its host, is
-/// inert, as nearest_html_element_is_inert() in HTMLElement.cpp works it out.
-fn nearest_html_element_is_inert(node: NodeRef) -> bool {
-    let mut current = Some(node);
-    while let Some(node) = current {
-        if node.class_id().is_a(NodeClassId::HTMLElement) {
-            let core = node.element_core().expect("an HTML element is an element");
-            return core.flags() & ELEMENT_IS_INERT != 0;
-        }
-        // NB: A node connected to a document blocked by a modal dialog is inert, whether or not an HTML element is above
-        //     it.
-        if node.node_type() == NodeType::DOCUMENT_NODE {
-            return crate::html::dialog::document_is_blocked_by_a_modal_dialog(node);
-        }
-        current = node.parent_or_shadow_host();
-    }
-    false
 }
 
 /// Whether `element`, which is not connected, has none of the steps `class_steps` beyond those of every element and

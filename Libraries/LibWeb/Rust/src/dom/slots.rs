@@ -58,6 +58,7 @@ use super::strings::raw_strings_equal;
 use super::strings::units_equal;
 use crate::css::style::slot_assignment;
 use crate::html::custom_element_registry::CustomElementRegistryMember;
+use crate::html::inertness;
 use crate::stage::MainThread;
 
 crate::stage::main_thread_ffi_entries!(without_host);
@@ -413,6 +414,17 @@ impl ShadowRootCore {
     }
 }
 
+/// Has `slottable`'s assigned slot go from `old_slot` to `new_slot`, and its inertness follow.
+fn assigned_slot_changed(
+    main_thread: &mut MainThread<'_>,
+    slottable: NodeRef,
+    old_slot: Option<NodeRef>,
+    new_slot: Option<NodeRef>,
+) {
+    hooks::assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
+    inertness::update_inertness_after_assigned_slot_change(main_thread, slottable, old_slot, new_slot);
+}
+
 /// Whether `node` is a slot: an HTML slot element.
 #[inline(always)]
 pub(super) fn is_slot(node: NodeRef) -> bool {
@@ -709,7 +721,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
                 && old_slottable.parent() == root.host()
                 && find_a_slot(old_slottable, false) == Some(slot);
             if !still_assigned {
-                hooks::assigned_slot_changed(main_thread, old_slottable, Some(slot), None);
+                assigned_slot_changed(main_thread, old_slottable, Some(slot), None);
             }
         }
 
@@ -719,7 +731,7 @@ pub(super) fn assign_slottables(main_thread: &mut MainThread<'_>, slot: NodeRef)
             let slottable = unsafe { NodeRef::from_pointer(pointer) };
             let old_slot = slottable.assigned_slot();
             if old_slot != Some(slot) {
-                hooks::assigned_slot_changed(main_thread, slottable, old_slot, Some(slot));
+                assigned_slot_changed(main_thread, slottable, old_slot, Some(slot));
             }
         }
 
@@ -828,7 +840,7 @@ fn change_assigned_slot(
     if old_slot == new_slot {
         return;
     }
-    hooks::assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
+    assigned_slot_changed(main_thread, slottable, old_slot, new_slot);
     set_needs_assignment(main_thread, changed_slot, shadow_root);
     hooks::slot_changed(main_thread, changed_slot, SLOT_CHANGE_SIGNAL | SLOT_CHANGE_INVALIDATE);
 }

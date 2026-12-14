@@ -168,7 +168,11 @@ pub(crate) fn invalidate_after_default_state_change(main_thread: &MainThread<'_>
 
 /// Has the style engine hear whether `element` matches `:read-write` and `:read-only` now, where `:read-write` moved
 /// from `was_read_write`.
-fn invalidate_after_read_write_state_change(main_thread: &MainThread<'_>, element: NodeRef, was_read_write: bool) {
+pub(crate) fn invalidate_after_read_write_state_change(
+    main_thread: &MainThread<'_>,
+    element: NodeRef,
+    was_read_write: bool,
+) {
     let is_read_write = element_matches_state(main_thread, element, StateFact::ReadWrite);
     if was_read_write == is_read_write {
         return;
