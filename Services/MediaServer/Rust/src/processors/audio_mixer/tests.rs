@@ -122,6 +122,100 @@ impl AudioProducer for WaitingAudioProducer {
     }
 }
 
+struct SeekHoldingAudioProducerState {
+    specification: SampleSpecification,
+    next_frame: i64,
+    block: AudioBlock,
+    holds_seeks: bool,
+    seek_is_held: bool,
+}
+
+// An input whose blocks of ones follow on from where it was last seeked to, and whose seeks the test can hold up.
+struct SeekHoldingAudioProducer {
+    state: Mutex<SeekHoldingAudioProducerState>,
+    condition: std::sync::Condvar,
+}
+
+impl SeekHoldingAudioProducer {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            state: Mutex::new(SeekHoldingAudioProducerState {
+                specification: SampleSpecification::default(),
+                next_frame: 0,
+                block: AudioBlock::default(),
+                holds_seeks: false,
+                seek_is_held: false,
+            }),
+            condition: std::sync::Condvar::new(),
+        })
+    }
+
+    fn hold_seeks(&self) {
+        self.state.lock().unwrap().holds_seeks = true;
+    }
+
+    fn wait_until_a_seek_is_held(&self) {
+        let mut state = self.state.lock().unwrap();
+        while !state.seek_is_held {
+            state = self.condition.wait(state).unwrap();
+        }
+    }
+
+    fn release_seeks(&self) {
+        self.state.lock().unwrap().holds_seeks = false;
+        self.condition.notify_all();
+    }
+}
+
+impl MediaPipelineNode for SeekHoldingAudioProducer {}
+
+impl AudioProducer for SeekHoldingAudioProducer {
+    fn start(&self) {}
+
+    fn consume(&self) {
+        let mut state = self.state.lock().unwrap();
+        state.next_frame += state.block.frame_count() as i64;
+        state.block.clear();
+    }
+
+    fn set_wake_handler(&self, _: Option<PipelineWakeHandler>) {}
+
+    fn seek(&self, timestamp: Duration) {
+        let mut state = self.state.lock().unwrap();
+        while state.holds_seeks {
+            state.seek_is_held = true;
+            self.condition.notify_all();
+            state = self.condition.wait(state).unwrap();
+        }
+        state.seek_is_held = false;
+        state.next_frame = timestamp.to_time_units(1, state.specification.sample_rate());
+        state.block.clear();
+    }
+
+    fn set_output_sample_specification(&self, specification: SampleSpecification) -> ErrorOr<()> {
+        self.state.lock().unwrap().specification = specification;
+        Ok(())
+    }
+
+    fn peek(&self, callback: &mut dyn FnMut(AudioProducerOutput<'_>)) {
+        let mut state = self.state.lock().unwrap();
+        let state = &mut *state;
+        if state.block.is_empty() {
+            state
+                .block
+                .initialize_at_frame_index(state.specification, state.next_frame, 128);
+            for channel in 0..usize::from(state.specification.channel_count()) {
+                state.block.channel_data_mut(channel).fill(1.0);
+            }
+        }
+        callback(AudioProducerOutput {
+            block: Some(&state.block),
+            status: PipelineStatus::HaveData,
+            checkpoint: 0,
+        });
+    }
+}
+
 struct PeekedOutput {
     has_block: bool,
     status: PipelineStatus,
@@ -238,6 +332,44 @@ fn the_oldest_checkpoint_among_the_inputs_is_passed_on() {
     output = peek(&mixer);
     assert_eq!(output.status, PipelineStatus::Pending);
     assert_eq!(output.checkpoint, 3);
+}
+
+// Until a seek has reached every input, an input still holds audio for where it was before. Mixed at the new position,
+// audio from further on would come out as silence there.
+#[test]
+fn a_pull_during_a_seek_waits_for_the_inputs_to_be_seeked() {
+    let event_loop = ManuallyPumpedEventLoop::create();
+    let mixer = AudioMixer::create(event_loop.handle());
+    let producer = SeekHoldingAudioProducer::new();
+    mixer
+        .connect_input(&(producer.clone() as Arc<dyn AudioProducer>))
+        .unwrap();
+    mixer
+        .set_output_sample_specification(SampleSpecification::new(48_000, ChannelMap::stereo()))
+        .unwrap();
+    mixer.seek(Duration::from_seconds(2));
+    mixer.start();
+
+    producer.hold_seeks();
+    let mixer = &*mixer;
+    std::thread::scope(|scope| {
+        scope.spawn(|| mixer.seek(Duration::zero()));
+        producer.wait_until_a_seek_is_held();
+
+        let (first_sample_sender, first_sample_receiver) = std::sync::mpsc::channel();
+        scope.spawn(move || {
+            let mut first_sample = None;
+            mixer.peek(&mut |output| first_sample = output.block.map(|block| block.channel_data(0)[0]));
+            first_sample_sender.send(first_sample).unwrap();
+        });
+
+        let first_sample_pulled_during_the_seek = first_sample_receiver
+            .recv_timeout(std::time::Duration::from_millis(100))
+            .ok();
+        producer.release_seeks();
+        let first_sample = first_sample_pulled_during_the_seek.unwrap_or_else(|| first_sample_receiver.recv().unwrap());
+        assert_eq!(first_sample, Some(1.0));
+    });
 }
 
 fn peek_first_frame_index_and_sample_rate(mixer: &AudioMixer) -> Option<(i64, u32)> {
