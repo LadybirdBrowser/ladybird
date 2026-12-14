@@ -297,7 +297,6 @@ private:
     virtual void set_focused_navigable(Web::PageId page_id, Web::HTML::CrossProcessId navigable_id) override;
     virtual void consume_user_activation(Web::PageId page_id, Web::HTML::UserActivationConsumption) override;
     virtual void notify_about_user_activation(Web::PageId page_id, Web::HTML::CrossProcessId document_id) override;
-    virtual void set_is_scripting_enabled(Web::PageId page_id, bool) override;
     virtual void set_top_level_traversable_is_closable_by_script(Web::PageId page_id, bool) override;
     virtual void set_page_is_never_rendered(Web::PageId page_id, bool) override;
     virtual void set_extension_view(Web::PageId page_id, Web::WebExtensions::ExtensionViewType, Optional<u64> tab_id, Optional<u64> window_id) override;
