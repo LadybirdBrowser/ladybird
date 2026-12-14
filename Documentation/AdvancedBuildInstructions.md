@@ -203,7 +203,7 @@ cd Build\release
 cpack -G INNOSETUP
 ```
 
-This writes `ladybird-Windows-AMD64.exe`, which installs Ladybird for the current user without administrator rights,
+This writes `ladybird-Windows-x64.exe`, which installs Ladybird for the current user without administrator rights,
 or for all users with them. It adds Ladybird to the Start menu, to the list of installed apps, and to the browsers that
 can be chosen as the default under Default apps in the Windows settings. The installer is not signed, so Windows
 SmartScreen warns before it runs a downloaded copy.
@@ -214,7 +214,7 @@ The same files also fit in an archive, which runs from wherever it is unpacked:
 cpack -G ZIP -D CPACK_COMPONENTS_ALL=ladybird_Runtime -D CPACK_COMPONENT_INCLUDE_TOPLEVEL_DIRECTORY=ON
 ```
 
-The symbols go into an archive of their own, `ladybird-symbols-Windows-AMD64.zip`, which holds each binary that the
+The symbols go into an archive of their own, `ladybird-symbols-Windows-x64.zip`, which holds each binary that the
 browser installs together with its PDB. Keep it for every build that is handed out, as described in
 [Crash reports](CrashReports.md):
 
