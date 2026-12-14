@@ -81,10 +81,6 @@ pub(super) struct ValueLiveness<'w> {
     live: ZoneVec<'w, u32>,
     /// The values that were live at some place of the block that is walked.
     touched: ZoneVec<'w, NodeId>,
-    /// The values the node that is walked uses.
-    used: ZoneVec<'w, NodeId>,
-    /// For each value, the node (plus one) that was last noted as its death.
-    last_death: ZoneVec<'w, u32>,
     live_since: ZoneVec<'w, Option<(BlockId, Clobbers)>>,
 }
 
@@ -187,8 +183,6 @@ impl<'w> ValueLiveness<'w> {
             frame_uses: ZoneVec::new_in(work),
             live: ZoneVec::from_elem_in(0, size.nodes, work),
             touched: ZoneVec::new_in(work),
-            used: ZoneVec::new_in(work),
-            last_death: ZoneVec::from_elem_in(0, size.nodes, work),
             live_since: ZoneVec::from_elem_in(None, size.nodes, work),
         };
         liveness.fill(graph, work)?;
@@ -247,23 +241,17 @@ impl<'w> ValueLiveness<'w> {
         if !flows_out && self.blocks[value.index()] as usize == block {
             return Ok(());
         }
-        // NB: `live` and `last_death` are unused until the backwards walk below, so we reuse them here to deduplicate
-        //     per-block seeds (frame states in the same block reference the same live locals repeatedly).
-        let mark = block as u32 + 1;
-        let seen = if flows_out {
-            &mut self.last_death[value.index()]
-        } else {
-            &mut self.live[value.index()]
-        };
-        if *seen == mark {
+        // A block visits all local uses before its outgoing phi inputs. Remember only
+        // the latest seed for each value in `live`, which is unused until the scatter.
+        let seed = (block as u32) << 1 | u32::from(flows_out);
+        if self.live[value.index()] == seed + 1 {
             return Ok(());
         }
-        *seen = mark;
+        self.live[value.index()] = seed + 1;
         // NB: The frame states of the nodes give a block seeds that its inputs do not tell, so the seeds of one
         //     block alone can be past the limit.
         check_items(self.seeds.len() + 1)?;
-        self.seeds
-            .push(pair(value.0, (block as u32) << 1 | u32::from(flows_out)));
+        self.seeds.push(pair(value.0, seed));
         Ok(())
     }
 
@@ -320,7 +308,6 @@ impl<'w> ValueLiveness<'w> {
         // Scatter `use_pairs` into per-value runs in O(N). Because blocks were walked in linear order, positions for
         // each value are already non-decreasing, so no sort is needed. Reuse `live` as temporary counts / write cursors.
         self.live.fill(0);
-        self.last_death.fill(0);
         for &entry in &self.use_pairs {
             self.live[high(entry) as usize] += 1;
         }
@@ -430,19 +417,8 @@ impl<'w> ValueLiveness<'w> {
             }
             for node_id in block.body.iter().chain(&block.control).rev() {
                 let node = graph.node(*node_id);
-                self.used.clear();
-                for input in &node.inputs {
-                    if is_allocated_value(graph, *input) {
-                        self.used.push(*input);
-                    }
-                }
-                let frame_uses = match node.frame_state {
-                    Some(frame) => self.frame_runs[frame.index()].range(),
-                    None => 0..0,
-                };
-                self.used.extend_from_slice(&self.frame_uses[frame_uses.clone()]);
-
-                if self.live[node_id.index()] == mark {
+                let output_was_live = self.live[node_id.index()] == mark;
+                if output_was_live {
                     check_spill(
                         &mut self.flags,
                         since(&self.live_since, node_id.index()),
@@ -461,30 +437,42 @@ impl<'w> ValueLiveness<'w> {
                 if is_call || clobbers_floats {
                     clobbers.float_clobbers += 1;
                     clobbers.calls += u32::from(is_call);
-                    for value in &self.frame_uses[frame_uses] {
-                        let is_float = graph.nodes[value.index()].repr == Some(crate::code::Repr::Float64);
-                        if value != node_id && (is_call || is_float) {
-                            self.flags[value.index()] |= NEEDS_SPILL;
-                        }
+                }
+
+                // A use makes the value live immediately, so another use at this node (including
+                // in its frame state) cannot record a second death. A frame state can use the
+                // output itself. In that case its last use may already be later in this block.
+                let deaths = self.dying.len();
+                self.live[node_id.index()] = 0;
+                let mut use_value = |value: NodeId| {
+                    if self.live[value.index()] == mark {
+                        return;
+                    }
+                    self.live[value.index()] = mark;
+                    self.touched.push(value);
+                    if value != *node_id || !output_was_live {
+                        self.dying.push(value);
+                        self.live_since[value.index()] = Some((block_id, clobbers));
+                    }
+                };
+                for &input in &node.inputs {
+                    if is_allocated_value(graph, input) {
+                        use_value(input);
                     }
                 }
-                let deaths = self.dying.len();
-                for value in &self.used {
-                    if self.live[value.index()] != mark && self.last_death[value.index()] != node_id.0 + 1 {
-                        self.last_death[value.index()] = node_id.0 + 1;
-                        self.dying.push(*value);
-                        self.live_since[value.index()] = Some((block_id, clobbers));
+                if let Some(frame) = node.frame_state {
+                    for &value in &self.frame_uses[self.frame_runs[frame.index()].range()] {
+                        if value != *node_id
+                            && (is_call
+                                || (clobbers_floats
+                                    && graph.nodes[value.index()].repr == Some(crate::code::Repr::Float64)))
+                        {
+                            self.flags[value.index()] |= NEEDS_SPILL;
+                        }
+                        use_value(value);
                     }
                 }
                 self.deaths[node_id.index()] = Run::new(deaths, self.dying.len());
-
-                self.live[node_id.index()] = 0;
-                for value in &self.used {
-                    if self.live[value.index()] != mark {
-                        self.live[value.index()] = mark;
-                        self.touched.push(*value);
-                    }
-                }
             }
             for phi in &block.phis {
                 self.live[phi.index()] = 0;
@@ -568,6 +556,32 @@ mod tests {
         assert_eq!(liveness.dies_at(checks[1]), [value]);
         assert!(!liveness.is_dead_output(value));
         assert!(liveness.live_in.get(0).is_empty());
+    }
+
+    #[test]
+    fn frame_state_referencing_the_output_preserves_its_later_last_use() {
+        let mut graph = Graph::default();
+        graph.add_block(Block::default());
+        let value = graph.add(Op::LoadSlot { slot: 0 }, &[], Some(Repr::Tagged), 0);
+        graph.blocks[0].body.push(value);
+        let frame = graph.add_frame_state(FrameState {
+            executable: 0,
+            pc: 0,
+            mode: ResumeMode::ResumeAfter { dst: 0 },
+            values: ak::ZoneVec::from_slice_in(&[(0, value)], crate::test_zone()),
+            in_frame: ak::ZoneVec::new_in(crate::test_zone()),
+            parent: None,
+            passed_argument_count: None,
+            legacy_arguments: 0..0,
+        });
+        graph.nodes[value.index()].frame_state = Some(frame);
+        let returned = graph.add(Op::Return, &[value], None, 0);
+        graph.blocks[0].control = Some(returned);
+
+        let size = Size::of(&graph).unwrap();
+        let liveness = ValueLiveness::compute(&graph, &size, crate::test_zone()).unwrap();
+        assert!(liveness.dies_at(value).is_empty());
+        assert_eq!(liveness.dies_at(returned), [value]);
     }
 
     #[test]
