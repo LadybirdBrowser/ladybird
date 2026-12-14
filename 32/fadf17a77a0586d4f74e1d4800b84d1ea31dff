@@ -1,0 +1,10 @@
+Ladybird dispatches one click on the SVG or its painted child and
+bubbles it to the button. The SVG and the button each call the same
+listener once. Chrome 159.0.8154.58, Firefox 151.0 and WebKit 26.5
+did the same in a reduction of the volume control. Toggling the
+volume twice left it unchanged in all four browsers.
+
+Each engine visits the target and its ancestors in turn as the click
+bubbles. Blink does so in EventDispatcher::DispatchEventAtBubbling(),
+WebKit in dispatchEventInDOM() and Gecko in EventTargetChainItem::
+HandleEventTargetChain(). Each target invokes its own listeners.
