@@ -4883,7 +4883,9 @@ impl<'pass> BlockFormattingContext<'pass> {
             node,
             input.containing_block_constraints,
         ));
-        let sized_child = if formatting_context::formatting_context_type_created_by_box(facts).is_some() {
+        let has_independent_formatting_context =
+            formatting_context::formatting_context_type_created_by_box(facts).is_some();
+        let sized_child = if has_independent_formatting_context {
             ChildSizedHere::ahead_of_its_run(node, &cells_of_child)
         } else {
             ChildSizedHere::laid_out_in(node, &cells_of_child)
@@ -5038,7 +5040,7 @@ impl<'pass> BlockFormattingContext<'pass> {
         let block_size_is_definite_from_aspect_ratio =
             self.resolve_block_size_known_ahead_of_contents(sized_child, &input);
 
-        if formatting_context::formatting_context_type_created_by_box(facts).is_none() && !facts.is_block_container() {
+        if !has_independent_formatting_context && !facts.is_block_container() {
             // Keep the C++ behavior: diagnose and skip this unsupported box after its
             // vertical metrics have been resolved.
             ak::warnln!("FIXME: Block-level box is not BlockContainer but does not create formatting context");
@@ -5240,8 +5242,9 @@ impl<'pass> BlockFormattingContext<'pass> {
         let available_space = input.available_space;
         let facts = self.facts(node);
         let style = self.style(node);
-        let independent_type = formatting_context::formatting_context_type_created_by_box(facts);
-        let has_independent_formatting_context = independent_type.is_some();
+        // We set aside cells ahead of a child's run exactly when it has a formatting
+        // context of its own. A child laid out ahead of the walk is always in this flow.
+        let has_independent_formatting_context = sized_child.cells_laid_out_here().is_none();
         let block_offset = self
             .block_offset_of_current_block_container
             .get()
@@ -5733,8 +5736,7 @@ impl<'pass> BlockFormattingContext<'pass> {
             margins_after_clearance,
         } = unplaced;
         let node = sized_child.node;
-        let has_independent_formatting_context =
-            formatting_context::formatting_context_type_created_by_box(self.facts(node)).is_some();
+        let has_independent_formatting_context = laid_out_box_handed_back_by_its_run.is_some();
         let margins_collapse_through_without_clearance = !has_independent_formatting_context
             && self.margins_collapse_through(sized_child, false, summary_of_children_laid_out_in_this_flow.as_ref());
         // NB: Clearance separates the margins of a box, whatever its contents left of theirs.
