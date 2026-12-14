@@ -596,6 +596,31 @@ impl Item {
         self.atomic_mut().box_cells = Some(box_cells);
     }
 
+    fn from_text(item_index: usize, prepared_item: &PreparedItem, inline_size: CssPixels) -> Self {
+        debug_assert_eq!(prepared_item.type_(), ItemType::Text);
+        let mut item = Self::new(ItemType::Text, prepared_item.node(), item_index);
+        item.offset_in_node = prepared_item.offset_in_node();
+        item.length_in_node = prepared_item.length_in_node();
+        item.inline_size = inline_size;
+        item.trailing_whitespace = if prepared_item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM) {
+            line_box_fragment::TrailingWhitespace {
+                length_in_code_units: item.length_in_node,
+                inline_size,
+                ascii_inline_size: inline_size,
+            }
+        } else {
+            let shape = prepared_item.shape();
+            line_box_fragment::TrailingWhitespace {
+                length_in_code_units: shape.trailing_whitespace_length_in_code_units(),
+                inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
+                ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
+            }
+        };
+        item.is_collapsible_whitespace = prepared_item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
+        item.can_break_before = prepared_item.has(PreparedItem::CAN_BREAK_BEFORE);
+        item
+    }
+
     pub(crate) fn border_box_inline_size(&self) -> CssPixels {
         self.border_start + self.padding_start + self.inline_size + self.padding_end + self.border_end
     }
@@ -2315,6 +2340,19 @@ impl<'context> RunItemResolver<'_, 'context> {
         for (index, prepared_item) in prepared.items.iter().enumerate() {
             self.item_count = items.len();
             self.apply_inline_box_events_at(index, false);
+            // Between inline box edges, text already has its final metrics. Once past the last tab
+            // stop there's no need to accumulate an advance for later items either.
+            if prepared_item.type_() == ItemType::Text
+                && self.pending_inline_edges.is_empty()
+                && self.closed_bidi_empty_boxes.is_empty()
+                && self.next_tab_stop == prepared.tab_stops.len()
+            {
+                self.in_flow_item_count += 1;
+                self.inline_boxes_ending_with_item.clear();
+                let width = CssPixels::nearest_value_for_f32(prepared_item.shape().width());
+                items.push(Item::from_text(index, prepared_item, width));
+                continue;
+            }
             if !self.pending_inline_edges.is_empty()
                 && prepared_item.type_() == ItemType::Text
                 && prepared_item.has(PreparedItem::COLLAPSIBLE_WHITESPACE)
@@ -2806,29 +2844,12 @@ impl<'context> RunItemResolver<'_, 'context> {
                 is_upright: prepared_item.has(PreparedItem::UPRIGHT),
             }));
         }
-        let shaped_trailing_whitespace = line_box_fragment::TrailingWhitespace {
-            length_in_code_units: shape.trailing_whitespace_length_in_code_units(),
-            inline_size: CssPixels::nearest_value_for_f32(shape.trailing_whitespace_advance()),
-            ascii_inline_size: CssPixels::nearest_value_for_f32(shape.trailing_ascii_whitespace_advance()),
-        };
-        let chunk_inline_size = CssPixels::nearest_value_for_f32(width + inline_offset);
-        let length_in_node = prepared_item.length_in_node();
-        let mut item = Item::new(ItemType::Text, prepared_item.node(), item_index);
+        let mut item = Item::from_text(
+            item_index,
+            prepared_item,
+            CssPixels::nearest_value_for_f32(width + inline_offset),
+        );
         item.owned_glyph_run = owned_glyph_run;
-        item.offset_in_node = prepared_item.offset_in_node();
-        item.length_in_node = length_in_node;
-        item.inline_size = chunk_inline_size;
-        item.trailing_whitespace = if prepared_item.has(PreparedItem::TRAILING_WHITESPACE_IS_WHOLE_ITEM) {
-            line_box_fragment::TrailingWhitespace {
-                length_in_code_units: length_in_node,
-                inline_size: chunk_inline_size,
-                ascii_inline_size: chunk_inline_size,
-            }
-        } else {
-            shaped_trailing_whitespace
-        };
-        item.is_collapsible_whitespace = prepared_item.has(PreparedItem::COLLAPSIBLE_WHITESPACE);
-        item.can_break_before = prepared_item.has(PreparedItem::CAN_BREAK_BEFORE);
         self.add_extra_box_model_metrics_to_item(
             &mut item,
             prepared_item.has(PreparedItem::TAKES_LEADING_EDGES),
