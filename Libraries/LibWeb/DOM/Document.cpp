@@ -1028,7 +1028,7 @@ Layout::NodeArena& Document::layout_node_arena()
 
 void Document::bump_style_environment_version()
 {
-    ++m_style_environment_version;
+    ++m_document_core.style_environment_version;
     HTML::note_rendering_trace_event("style environment changed"sv);
 }
 
@@ -8655,7 +8655,7 @@ void Document::register_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot& sha
 
 void Document::note_counter_style_scope_to_settle(ShadowRoot& shadow_root)
 {
-    m_counter_style_scopes_need_update = true;
+    set_counter_style_scopes_need_update(true);
     if (!m_shadow_roots_with_counter_styles_to_settle.contains(shadow_root))
         m_shadow_roots_with_counter_styles_to_settle.append(shadow_root);
 }
@@ -8669,7 +8669,7 @@ void Document::settle_counter_style_scopes(Layout::BegunRead const& read)
         m_shadow_roots_with_counter_styles_to_settle.remove(*shadow_root);
         (void)shadow_root->style_scope().counter_style_environment_identity(read);
     }
-    m_counter_style_scopes_need_update = false;
+    set_counter_style_scopes_need_update(false);
 }
 
 void Document::note_element_assigned_slot_changed(Element& element)
@@ -8721,10 +8721,10 @@ void Document::unregister_shadow_root(Badge<DOM::ShadowRoot>, DOM::ShadowRoot& s
 // set, as is a shadow root's departure, so without one since the last transaction every row is current.
 void Document::publish_animation_keyframes_for_style_update()
 {
-    if (m_animation_keyframes_published_generation == m_style_sheet_set_generation)
+    if (m_animation_keyframes_published_generation == style_sheet_set_generation())
         return;
     // NB: Read before the walk, so that a change the walk itself makes walks again next time.
-    m_animation_keyframes_published_generation = m_style_sheet_set_generation;
+    m_animation_keyframes_published_generation = style_sheet_set_generation();
     auto* host = style_computer().style_engine().host();
     for (auto const& departed : m_departed_animation_keyframes) {
         if (departed.has_animation_keyframes)
@@ -10181,9 +10181,9 @@ void Document::build_registered_properties_cache()
 {
     // The set of effective @property rules can only change when the active stylesheet rule set changes, which also
     // invalidates the document's style cache. Skip the rebuild until that happens.
-    if (!m_needs_registered_properties_cache_update)
+    if (!(m_document_core.extra_flags & RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE))
         return;
-    m_needs_registered_properties_cache_update = false;
+    set_extra_flag(RustFFI::DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE, false);
 
     HTML::note_rendering_trace_event("registered properties cache rebuilt"sv);
 

@@ -493,6 +493,10 @@ const DOCUMENT_EXTRA_IMAGE_MAP_AREAS_NEED_PUBLICATION: u8 = 1 << 2;
 /// which C++ sets as it creates it. It never changes.
 /// https://html.spec.whatwg.org/multipage/scripting.html#appropriate-template-contents-owner-document
 pub const DOCUMENT_EXTRA_CREATED_FOR_APPROPRIATE_TEMPLATE_CONTENTS: u8 = 1 << 3;
+/// Whether the registered properties of the @property rules of the document's sheets need to be collected again.
+pub const DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE: u8 = 1 << 4;
+/// Whether the counter style registries of the document's style scopes need to be settled again.
+pub const DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE: u8 = 1 << 5;
 
 // The flags of a document's core that concern its style engine, a bit each in its style flags byte, which C++ keeps but
 // where noted.
@@ -647,6 +651,10 @@ pub struct DocumentCore {
     /// The language the Content-Language header of the response the document was created from gave, which C++ sets as
     /// it creates the document.
     http_content_language: OptionalStringField,
+    /// The stamp of the last change to the set of style sheets of the document or of any of its shadow roots.
+    style_sheet_set_generation: Cell<u64>,
+    /// The stamp of the last change to what the style environment of the document gives the rules of its sheets.
+    style_environment_version: Cell<u64>,
 }
 
 /// The number of attribute types whose changes DocumentCore counts for the collections.
@@ -669,7 +677,10 @@ impl DocumentCore {
     pub(super) fn new(heap: *mut GCHeap) -> Self {
         Self {
             flags: Cell::new(0),
-            extra_flags: Cell::new(0),
+            extra_flags: Cell::new(
+                DOCUMENT_EXTRA_NEEDS_REGISTERED_PROPERTIES_CACHE_UPDATE
+                    | DOCUMENT_EXTRA_COUNTER_STYLE_SCOPES_NEED_UPDATE,
+            ),
             style_flags: Cell::new(0),
             editing_flags: Cell::new(0),
             window: WindowMember(EventTargetMember::null()),
@@ -705,6 +716,8 @@ impl DocumentCore {
             parser: HtmlParserMember::null(),
             pragma_set_default_language: OptionalStringField::none(),
             http_content_language: OptionalStringField::none(),
+            style_sheet_set_generation: Cell::new(0),
+            style_environment_version: Cell::new(0),
         }
     }
 
