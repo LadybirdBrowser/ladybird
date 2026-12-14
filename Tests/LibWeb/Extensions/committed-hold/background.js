@@ -2,7 +2,8 @@
 // script at document_start into the frame, from code or from a file, or one that adds a script element to it, removes
 // the frame from its parent, has the parent open the frame's document and write into it, or reloads the extension. A
 // listener added first throws for the paths that ask for it. On another host, a listener whose filter is a regular
-// expression injects, and one whose regular expression matches no navigation of the test is never called.
+// expression injects, and one whose regular expression matches no navigation of the test is never called. An
+// about:srcdoc frame gets a script through the page that it inherits its origin from.
 browser.webNavigation.onCommitted.addListener(
     details => {
         if (new URL(details.url).pathname.includes("throw")) throw new Error("The listener threw");
@@ -73,4 +74,15 @@ browser.webNavigation.onCommitted.addListener(
         });
     },
     { url: [{ urlMatches: "regexphold\\.localhost/never-" }] }
+);
+browser.webNavigation.onCommitted.addListener(
+    details => {
+        browser.tabs.executeScript(details.tabId, {
+            frameId: details.frameId,
+            runAt: "document_start",
+            matchAboutBlank: true,
+            code: `window.name = "srcdoc";`,
+        });
+    },
+    { url: [{ urlEquals: "about:srcdoc" }] }
 );
