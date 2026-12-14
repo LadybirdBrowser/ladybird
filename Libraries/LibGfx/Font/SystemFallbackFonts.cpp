@@ -11,6 +11,7 @@
 #include <LibGfx/Font/FontDatabase.h>
 #include <LibGfx/Font/SystemFallbackFonts.h>
 #include <LibGfx/Font/SystemFontMatcher.h>
+#include <LibGfx/RustFFI.h>
 
 namespace Gfx {
 
@@ -44,23 +45,22 @@ SystemFallbackFontCache& system_fallback_font_cache()
 
 }
 
-RefPtr<Font const> system_fallback_font(SystemFallbackFontKey const& key, float point_size, ShapeFeatures const& shape_features, FontSynthesis synthesis)
+RefPtr<Font const> system_fallback_font(SystemFallbackFontKey const& key, float point_size, ShapeFeatures const& shape_features, FontVariationSettings const& variations, FontSynthesisRequest const& synthesis_request)
 {
     auto& cache = system_fallback_font_cache();
     // NB: The lookup runs under the lock rather than beside it, so one code point is matched once
     //     even when several threads want it. The cost falls on misses only.
     MutexLocker locker(cache.mutex);
-    if (auto cached = cache.typefaces.get(key); cached.has_value()) {
-        if (!*cached)
+    auto const& typeface = cache.typefaces.ensure(key, [&]() -> RefPtr<Typeface const> {
+        auto font = FontDatabase::the().get_font_for_code_point(
+            key.code_point, key.base_family, point_size, key.weight, key.width, key.slope, key.prefer_color_emoji);
+        if (!font)
             return nullptr;
-        return (*cached)->font(point_size, {}, shape_features, synthesis);
-    }
-    RefPtr<Font const> font = FontDatabase::the().get_font_for_code_point(
-        key.code_point, key.base_family, point_size, key.weight, key.width, key.slope, key.prefer_color_emoji);
-    cache.typefaces.set(key, font ? &font->typeface() : nullptr);
-    if (font && (!shape_features.is_empty() || synthesis != FontSynthesis {}))
-        return font->typeface().font(point_size, {}, shape_features, synthesis);
-    return font;
+        return &font->typeface();
+    });
+    if (!typeface)
+        return nullptr;
+    return typeface->font(point_size, variations, shape_features, typeface->synthesis_for(synthesis_request, variations));
 }
 
 void clear_system_fallback_font_cache()
@@ -80,16 +80,19 @@ size_t system_fallback_font_cache_size()
 }
 
 extern "C" {
-void const* ladybird_gfx_system_fallback_font(u32, void const*, u16, u16, u8, bool, float, Gfx::ShapeFeature const*, size_t, bool);
+void const* ladybird_gfx_system_fallback_font(u32, void const*, u16, u16, u8, bool, float, Gfx::FFI::FfiShapeFeature const*, size_t, Gfx::FFI::FfiVariationAxis const*, size_t, Gfx::FFI::FfiFallbackSynthesis);
 void const* ladybird_gfx_font_invisible_variant(void const*);
 }
 
 // Transfers one reference to the caller, or answers null where no installed font covers the code point. The fallback
 // fonts of the base font's family are searched first, where the platform keeps fallback fonts per family.
-extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, void const* base_font, u16 weight, u16 width, u8 slope, bool prefer_color_emoji, float point_size, Gfx::ShapeFeature const* features, size_t feature_count, bool allows_small_caps_synthesis)
+extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, void const* base_font, u16 weight, u16 width, u8 slope, bool prefer_color_emoji, float point_size, Gfx::FFI::FfiShapeFeature const* features, size_t feature_count, Gfx::FFI::FfiVariationAxis const* axes, size_t axis_count, Gfx::FFI::FfiFallbackSynthesis synthesis)
 {
     Gfx::ShapeFeatures shape_features;
-    shape_features.append(features, feature_count);
+    shape_features.append(reinterpret_cast<Gfx::ShapeFeature const*>(features), feature_count);
+    Gfx::FontVariationSettings variations;
+    for (size_t i = 0; i < axis_count; ++i)
+        variations.axes.set(Gfx::FourCC::from_u32(axes[i].tag), axes[i].value);
     String base_family;
     if (base_font && Gfx::SystemFontMatcher::code_point_match_depends_on_base_family())
         base_family = MUST(static_cast<Gfx::Font const*>(base_font)->typeface().family().view().to_utf8());
@@ -102,7 +105,14 @@ extern "C" void const* ladybird_gfx_system_fallback_font(u32 code_point, void co
             .slope = slope,
             .prefer_color_emoji = prefer_color_emoji,
         },
-        point_size, shape_features, { .allows_small_caps = allows_small_caps_synthesis });
+        point_size, shape_features, variations, {
+                                                    .weight = weight,
+                                                    .slope = slope,
+                                                    .oblique_angle = synthesis.oblique_angle,
+                                                    .allows_weight = synthesis.allows_weight,
+                                                    .allows_style = synthesis.allows_style,
+                                                    .allows_small_caps = synthesis.allows_small_caps,
+                                                });
     return font ? font.leak_ref() : nullptr;
 }
 

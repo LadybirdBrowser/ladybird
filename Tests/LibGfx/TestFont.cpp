@@ -675,3 +675,46 @@ TEST_CASE(frozen_cascade_comparison_includes_fallback_fonts)
     EXPECT(!build(first_font)->equals(*build(second_font)));
     EXPECT(build(first_font)->equals(*build(first_font)));
 }
+
+TEST_CASE(system_fallback_applies_variations_and_synthesis_on_each_lookup)
+{
+    Gfx::clear_system_fallback_font_cache();
+    auto last_resort = load_text_font(16);
+    auto make_cascade = [&](bool allow_style, float angle, float weight) {
+        auto builder = Gfx::FontCascadeListBuilder::create();
+        builder->add(last_resort, { { 'a', 'a' } });
+        builder->set_last_resort_font(last_resort);
+        Gfx::FontCascadeListBuilder::SystemFallbackRequest request {
+            .point_size = 12,
+            .weight = 400,
+            .width = Gfx::FontWidth::Normal,
+            .slope = 2,
+            .shape_features = {},
+            .oblique_angle = angle,
+            .allows_style_synthesis = allow_style,
+        };
+        request.variations.set_weight(weight);
+        builder->set_system_fallback_request(move(request));
+        return builder->build();
+    };
+
+    auto oblique = make_cascade(true, -20, 450);
+    auto upright = make_cascade(false, -20, 450);
+    auto heavier = make_cascade(true, -20, 630);
+    EXPECT(!oblique->equals(*upright));
+    EXPECT(!oblique->equals(*heavier));
+
+    for (auto lookup : { Gfx::FontCascadeList::Lookup::Frozen, Gfx::FontCascadeList::Lookup::Live }) {
+        for (auto code_point : { 0x65e5u, 0x41u }) {
+            auto const& font = oblique->font_for_code_point(code_point, {}, lookup);
+            if (&font == last_resort.ptr())
+                continue;
+            EXPECT_EQ(font.variation_settings().axes.get(Gfx::FourCC("wght")).value_or(0), 450.0f);
+            EXPECT_EQ(heavier->font_for_code_point(code_point, {}, lookup).variation_settings().axes.get(Gfx::FourCC("wght")).value_or(0), 630.0f);
+            EXPECT_EQ(upright->font_for_code_point(code_point, {}, lookup).synthesis().oblique_angle, 0.0f);
+            auto const& face = font.typeface();
+            if (face.slope() == 0 && !face.description().has_axis(Gfx::FourCC("ital").to_u32()) && !face.description().has_axis(Gfx::FourCC("slnt").to_u32()))
+                EXPECT_EQ(font.synthesis().oblique_angle, -20.0f);
+        }
+    }
+}
