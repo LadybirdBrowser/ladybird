@@ -2,6 +2,17 @@ set_property(GLOBAL PROPERTY JOB_POOLS "${JOB_POOLS};cargo=1")
 
 include(rust_toolchain)
 
+# Cargo on Windows ends every process it started when it exits, so the build starts the sccache server that the cargo
+# builds share.
+set(RUST_COMPILER_CACHE_SERVER "")
+if (WIN32 AND RUSTC_WRAPPER MATCHES "sccache")
+    add_custom_target(rust_compiler_cache_server
+        COMMAND ${CMAKE_COMMAND} "-DSCCACHE=${RUSTC_WRAPPER}" -P "${CMAKE_CURRENT_LIST_DIR}/start_sccache_server.cmake"
+        COMMENT "Starting the sccache server"
+    )
+    set(RUST_COMPILER_CACHE_SERVER rust_compiler_cache_server)
+endif()
+
 # Compiler flags shared by Rust libraries, binaries, and tests.
 set(RUSTC_TARGET_FLAGS -Dwarnings -Csymbol-mangling-version=v0 ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS} ${RUSTC_TARGET_PGO_FLAGS})
 if (LADYBIRD_ENABLE_LTO AND LAGOM_USE_LINKER STREQUAL "lld" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND NOT WIN32)
@@ -141,6 +152,7 @@ function(_rust_crate_build_command)
         DEPENDS "${manifest_path}"
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
             "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+            ${RUST_COMPILER_CACHE_SERVER}
         DEPFILE "${ARG_DEPFILE}"
         COMMENT "Building Rust crate ${ARG_CRATE_NAME}"
         JOB_POOL cargo
@@ -278,6 +290,7 @@ function(build_rust_binary)
         DEPENDS "${manifest_path}"
             "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
             "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+            ${RUST_COMPILER_CACHE_SERVER}
         DEPFILE "${depfile}"
         COMMENT "Building Rust binary ${ARG_BINARY_NAME}"
         JOB_POOL cargo

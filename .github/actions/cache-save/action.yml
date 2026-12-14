@@ -50,7 +50,7 @@ runs:
         ccache -s
 
     # Stopping the server gives its in-flight requests up to 10 seconds to finish, and prints the stats for the job's
-    # Rust compiles. It isn't running if nothing invoked it, or on Windows, where it doesn't outlive the build step.
+    # Rust compiles. It isn't running if nothing invoked it.
     - name: 'Stop the Rust compiler cache server'
       shell: bash
       run: |
