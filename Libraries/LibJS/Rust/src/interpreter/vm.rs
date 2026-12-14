@@ -88,7 +88,7 @@ use crate::runtime::object::NativeIntrinsicAccessor;
 use crate::runtime::primitive_string::PrimitiveString;
 use crate::runtime::promise::{Promise, PromiseState, RejectionOperation};
 use crate::runtime::property_key::PropertyKey;
-use crate::runtime::reference::{BaseType, Reference};
+use crate::runtime::reference::Reference;
 use crate::runtime::regexp_prototype::RegexCache;
 use crate::runtime::shape::{ConstructShapeCache, PrototypeTransitionCache};
 use crate::runtime::source_text_module::SourceTextModule;
@@ -2735,11 +2735,7 @@ impl Vm {
             // 1. If envRecord is null, then
             let Some(current) = environment else {
                 // a. Return the Reference Record { [[Base]]: unresolvable, [[ReferencedName]]: name, [[Strict]]: strict, [[ThisValue]]: empty }.
-                return Ok(Reference::with_base_type(
-                    BaseType::Unresolvable,
-                    PropertyKey::from(name),
-                    strict,
-                ));
+                return Ok(Reference::new(None, name, strict, None));
             };
 
             // 2. Let exists be ? envRecord.HasBinding(name).
@@ -2755,12 +2751,7 @@ impl Vm {
                 });
 
                 // a. Return the Reference Record { [[Base]]: envRecord, [[ReferencedName]]: name, [[Strict]]: strict, [[ThisValue]]: empty }.
-                return Ok(Reference::with_base_environment(
-                    current,
-                    name,
-                    strict,
-                    environment_coordinate,
-                ));
+                return Ok(Reference::new(Some(current), name, strict, environment_coordinate));
             }
 
             // 4. Let outer be envRecord.[[OuterEnv]].
