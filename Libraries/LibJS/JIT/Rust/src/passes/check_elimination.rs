@@ -390,11 +390,23 @@ fn facts_at_entry<'f>(
     decisions: &Decisions,
 ) -> Option<Facts<'f>> {
     let zone = store.zone;
-    let predecessors = &graph.block(block).predecessors;
+    let data = graph.block(block);
+    let predecessors = &data.predecessors[..];
+    let phis = &data.phis;
     if predecessors.is_empty() {
         let mut facts = Facts::new_in(zone);
         facts.assume_code_valid();
         return Some(facts);
+    }
+    // With just one predecessor on a forward edge and no phis, there's nothing to merge.
+    if let [predecessor] = predecessors
+        && predecessor.index() < block.index()
+        && phis.is_empty()
+    {
+        let edges = &mut edges[predecessor.index()];
+        let index = edges.iter().position(|(target, _)| *target == block)?;
+        let (_, slot) = edges.remove(index);
+        return Some(store.take(slot, free));
     }
     let mut has_back_edge = false;
     for predecessor in predecessors {
@@ -422,7 +434,6 @@ fn facts_at_entry<'f>(
             }
         }
     }
-    let phis = &graph.block(block).phis;
     // NB: Each predecessor brings the facts along its one edge here.
     let knows_phi_inputs = !has_back_edge
         && !phis.is_empty()
