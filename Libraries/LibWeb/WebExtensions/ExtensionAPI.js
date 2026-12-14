@@ -919,8 +919,14 @@
             return;
         }
         if (call(StringPrototypeStartsWith, text, "webNavigation.")) {
-            const idsAndDetails = JSONParse(json);
-            dispatchWebNavigationEvent(idsAndDetails[0], idsAndDetails[1], idsAndDetails[2], idsAndDetails[3]);
+            // NB: An event with a token holds the parser start of the page until the listeners returned. The calls that
+            //     they made went to the Hub before this answer, which nothing that throws may keep from being sent.
+            try {
+                const idsAndDetails = JSONParse(json);
+                dispatchWebNavigationEvent(idsAndDetails[0], idsAndDetails[1], idsAndDetails[2], idsAndDetails[3]);
+            } finally {
+                if (id !== 0) reply(id, true, false, null, null);
+            }
             return;
         }
         if (text === "runtime.onConnect") {
@@ -1210,11 +1216,15 @@
         const scriptingFunction = hubFunctions("scripting", takesCallbacks);
         return {
             executeScript: promiseFunction(takesCallbacks, args => {
-                const details = new PromiseConstructor(resolve => resolve(scriptInjectionDetails(args[0])));
-                const results = call(PromisePrototypeThen, details, details =>
-                    request("scripting", "executeScript", [details])
-                );
-                return call(PromisePrototypeThen, results, scriptingResults);
+                // NB: The request goes to the Hub as the function is called, as a listener of webNavigation.onCommitted
+                //     that calls it holds the parser start of the page only until it returns.
+                let details;
+                try {
+                    details = scriptInjectionDetails(args[0]);
+                } catch (error) {
+                    return new PromiseConstructor((resolve, reject) => reject(error));
+                }
+                return call(PromisePrototypeThen, request("scripting", "executeScript", [details]), scriptingResults);
             }),
             insertCSS: scriptingFunction("insertCSS", firstArgument, nothing),
             removeCSS: scriptingFunction("removeCSS", firstArgument, nothing),

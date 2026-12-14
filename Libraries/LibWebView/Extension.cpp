@@ -688,6 +688,20 @@ void Extension::for_each_web_request_recipient(StringView event_name, ExtensionW
     });
 }
 
+bool Extension::holds_parser_start(URL::URL const& url, u64 tab_id, ReadonlySpan<Web::HTML::CrossProcessId> documents)
+{
+    if (!m_extension)
+        return false;
+    Vector<u64> document_ids;
+    document_ids.ensure_capacity(documents.size() * 2);
+    for (auto const& document : documents) {
+        document_ids.unchecked_append(document.namespace_id);
+        document_ids.unchecked_append(document.local_id);
+    }
+    auto serialized_url = url.serialize();
+    return FFI::web_extensions_extension_holds_parser_start(m_extension, bytes_of(serialized_url.bytes_as_string_view()), tab_id, document_ids.data(), documents.size());
+}
+
 void Extension::for_each_web_navigation_recipient(StringView event_name, ExtensionNavigation const& navigation, ReadonlySpan<Web::HTML::CrossProcessId> documents, Function<void(Web::HTML::CrossProcessId, String)> const& callback)
 {
     if (!m_extension)

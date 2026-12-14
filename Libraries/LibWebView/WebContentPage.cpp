@@ -795,6 +795,7 @@ void WebContentPage::close()
     ExtensionPorts::page_did_close(*this);
     ExtensionContentScripts::page_did_close(*this);
     ExtensionWebRequests::page_did_close(*this);
+    ExtensionWebNavigation::page_did_close(*this);
     // NB: What the user is being asked for a request of this page goes away with the page.
     // NB: A prompt that goes away can end its request, which takes the request out of the map.
     Vector<NonnullRefPtr<AuthenticatorManager::CeremonyCancellation>> cancellations;
@@ -2505,6 +2506,8 @@ void WebContentPage::did_check_responsiveness(u64 token)
 void WebContentPage::did_reply_to_extension_event(Web::HTML::CrossProcessId document_id, Optional<String> content_script_extension_uuid, u64 token, bool has_listeners, bool has_response, Optional<String> response_json, Optional<String> error)
 {
     if (!content_script_extension_uuid.has_value() && ExtensionWebRequests::did_reply_to_event(*this, document_id, token, has_response, response_json))
+        return;
+    if (!content_script_extension_uuid.has_value() && ExtensionWebNavigation::did_reply_to_commit(*this, document_id, token))
         return;
     if (ExtensionPorts::did_reply_to_connect(*this, document_id, content_script_extension_uuid, token, has_listeners))
         return;

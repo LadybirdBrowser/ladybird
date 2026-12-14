@@ -1,0 +1,43 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A page whose navigation an onCommitted listener of an extension sees loads while the extension's page that has
+    // the listener reloads, as that page stops being waited for once it is gone.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
+        //     only on the navigations that name its ID, and uses paths of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("committed-hold-reload"));
+        const copy = crypto.randomUUID();
+
+        const waiters = new Map();
+        addEventListener("message", event => {
+            if (event.data?.copy === copy) waiters.get(event.data.step)?.(event.data.value);
+        });
+
+        const server = httpTestServer();
+        const load = async step => {
+            const url = new URL(
+                await server.createEcho("GET", `/committed-hold-reload-${step}-${copy}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><script>
+                        opener.postMessage({ copy: "${copy}", step: "${step}", value: "loaded" }, "*");
+                    <\/script>`,
+                })
+            );
+            url.hostname = "page.committedhold.localhost";
+            url.searchParams.set("id", id);
+            const loaded = new Promise(resolve => waiters.set(step, resolve));
+            const popup = window.open(url.href);
+            const value = await loaded;
+            popup.close();
+            return value;
+        };
+
+        // NB: The second page starts to load while the extension's page reloads, or after.
+        const [first, second] = await Promise.all([load("restart"), load("after")]);
+        println(`page that made the extension's page reload: ${first}`);
+        println(`page that loaded meanwhile: ${second}`);
+        await internals.unloadExtension(id);
+    });
+</script>

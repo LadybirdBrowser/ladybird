@@ -1,0 +1,62 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script>
+    // A script that a listener of webNavigation.onCommitted injects at once with scripting.executeScript(), from a
+    // function or from a file, runs before the first script of the page, in a tab and in a frame.
+    promiseTest(async () => {
+        // NB: Other copies of this test may run at the same time, so each loads an extension of its own, which acts
+        //     only on the navigations that name its ID, and uses paths of its own.
+        const { id } = JSON.parse(await internals.loadTestExtension("committed-hold-v3"));
+        const copy = crypto.randomUUID();
+
+        const reports = new Map();
+        const waiters = new Map();
+        addEventListener("message", event => {
+            if (event.data?.copy !== copy) return;
+            reports.set(event.data.step, event.data.value);
+            waiters.get(event.data.step)?.(event.data.value);
+        });
+        const report = step =>
+            new Promise(resolve => {
+                if (reports.has(step)) resolve(reports.get(step));
+                else waiters.set(step, resolve);
+            });
+
+        const server = httpTestServer();
+        const page = async step => {
+            const url = new URL(
+                await server.createEcho("GET", `/committed-hold-v3-${step}-${copy}`, {
+                    status: 200,
+                    headers: { "Cache-Control": "no-store", "Content-Type": "text/html" },
+                    body: `<!DOCTYPE html><html><head><script>
+                        (opener ?? parent).postMessage({ copy: "${copy}", step: "${step}", value: window.name }, "*");
+                    <\/script></head></html>`,
+                })
+            );
+            url.hostname = "page.committedhold.localhost";
+            url.searchParams.set("id", id);
+            return url.href;
+        };
+
+        const popup = window.open(await page("tab"));
+        println(`tab: "${await report("tab")}"`);
+        popup.close();
+
+        const iframe = document.createElement("iframe");
+        iframe.src = await page("frame");
+        document.body.appendChild(iframe);
+        println(`frame: "${await report("frame")}"`);
+        iframe.remove();
+
+        const filePopup = window.open(await page("file-tab"));
+        println(`file in tab: "${await report("file-tab")}"`);
+        filePopup.close();
+
+        const fileFrame = document.createElement("iframe");
+        fileFrame.src = await page("file-frame");
+        document.body.appendChild(fileFrame);
+        println(`file in frame: "${await report("file-frame")}"`);
+        fileFrame.remove();
+        await internals.unloadExtension(id);
+    });
+</script>
