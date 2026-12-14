@@ -6,6 +6,9 @@ sendKey Left from 2 to 11: 11 11
 sendKey Right from 2 to 11: 2 2
 sendKey Left from 11 to 2: 11 11
 sendKey Right from 11 to 2: 2 2
+sendKey Right exit: 4 beside y: true
+sendKey Left exit: 1 beside x: true
+sendKey Right exit at wrap: 4 before y's line: true
 sendKey extend Left: 2 1
 sendKey extend Right: 2 3
 modify Right from 0: hp:2
@@ -16,5 +19,8 @@ modify Left from 2 to 11: 11 11
 modify Right from 2 to 11: 2 2
 modify Left from 11 to 2: 11 11
 modify Right from 11 to 2: 2 2
+modify Right exit: 4 beside y: true
+modify Left exit: 1 beside x: true
+modify Right exit at wrap: 4 before y's line: true
 modify extend Left: 2 1
 modify extend Right: 2 3

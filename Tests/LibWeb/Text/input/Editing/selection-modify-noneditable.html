@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<p id="ltr">ab<span>cd</span>ef</p>
+<p id="rtl" dir="rtl">&#1488;&#1489;<span>&#1490;&#1491;</span>&#1492;&#1493;</p>
+<p id="mixed">ab<span>&#1488;&#1489;&#1490;</span>cd</p>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const selection = getSelection();
+        for (const p of document.querySelectorAll("p")) {
+            const first = p.firstChild;
+            const middle = p.querySelector("span").firstChild;
+            const last = p.lastChild;
+            const forward = p.dir === "rtl" ? "left" : "right";
+            const backward = p.dir === "rtl" ? "right" : "left";
+            function position(node, offset) {
+                const name = node === first ? "first" : node === middle ? "middle" : node === last ? "last" : node.nodeName;
+                return `${name}:${offset}`;
+            }
+            function walk(node, offset, direction, steps = 1) {
+                selection.collapse(node, offset);
+                const stops = [position(node, offset)];
+                for (let i = 0; i < steps; ++i) {
+                    selection.modify("move", direction, "character");
+                    stops.push(position(selection.focusNode, selection.focusOffset));
+                }
+                println(`${p.id} ${direction}: ${stops.join(" ")}`);
+            }
+            walk(first, 2, forward, middle.length + 1);
+            walk(first, 1, forward);
+            walk(middle, 0, backward);
+            walk(middle, middle.length, forward);
+            walk(last, 0, backward, middle.length + 1);
+        }
+    });
+</script>

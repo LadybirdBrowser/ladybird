@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<div contenteditable dir="ltr"><p dir="ltr" style="direction: rtl">abc</p></div>
+<script src="../include.js"></script>
+<script>
+    test(() => {
+        const p = document.querySelector("p");
+        p.parentNode.focus();
+        const selection = getSelection();
+        for (const node of [p, p.firstChild]) {
+            for (const direction of ["left", "right"]) {
+                selection.collapse(node, 0);
+                selection.modify("move", direction, "character");
+                println(`${node.nodeName} ${direction}: ${selection.focusNode.nodeName} ${selection.focusOffset}`);
+            }
+        }
+    });
+</script>

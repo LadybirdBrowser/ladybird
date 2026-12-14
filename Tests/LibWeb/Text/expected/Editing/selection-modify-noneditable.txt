@@ -1,0 +1,15 @@
+ltr right: first:2 middle:1 middle:2 last:1
+ltr right: first:1 first:2
+ltr left: middle:0 first:1
+ltr right: middle:2 last:1
+ltr left: last:0 middle:1 middle:0 first:1
+rtl left: first:2 middle:1 middle:2 last:1
+rtl left: first:1 first:2
+rtl right: middle:0 first:1
+rtl left: middle:2 last:1
+rtl right: last:0 middle:1 middle:0 first:1
+mixed right: first:2 middle:2 middle:1 middle:3 last:1
+mixed right: first:1 first:2
+mixed left: middle:0 first:1
+mixed right: middle:3 last:1
+mixed left: last:0 middle:1 middle:2 middle:0 first:1

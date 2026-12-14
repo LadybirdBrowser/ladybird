@@ -26,3 +26,23 @@ ltr mixed Right from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
 ltr mixed Left from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
 ltr mixed Right from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
 ltr mixed Left from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+ltr unsplit Right from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+ltr unsplit Left from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+ltr unsplit Right from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
+ltr unsplit Left from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+ltr mixed 3+1 Right from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+ltr mixed 3+1 Left from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+ltr mixed 3+1 Right from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
+ltr mixed 3+1 Left from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+ltr split text Right from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+ltr split text Left from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+ltr split text Right from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
+ltr split text Left from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+rtl mixed Right from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+rtl mixed Left from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+rtl mixed Right from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+rtl mixed Left from end: 10 10 10 10 10 10 10 10 10 10 10 10 10
+rtl unsplit Right from start: 0 0 0 0 0 0 0 0 0 0 0 0 0
+rtl unsplit Left from start: 0 1 2 3 6 5 4 7 8 9 10 10 10
+rtl unsplit Right from end: 10 9 8 7 4 5 6 3 2 1 0 0 0
+rtl unsplit Left from end: 10 10 10 10 10 10 10 10 10 10 10 10 10

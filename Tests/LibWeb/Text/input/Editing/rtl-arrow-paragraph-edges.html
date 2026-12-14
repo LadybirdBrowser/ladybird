@@ -3,6 +3,7 @@
 <div id="host" contenteditable dir="ltr"><p id="hp">&#1488;&#1489;&#1490;</p><p contenteditable="false">pre <span id="inner" contenteditable="true">xyz</span> post</p><p>tail</p></div>
 <div id="mixed" contenteditable dir="ltr">x&#1488;&#1489;&#1490; abc &#1491;&#1492;&#1493;y</div>
 <div id="hebrew" contenteditable dir="ltr">&#1488;&#1489;&#1490;&#1491;</div>
+<div id="exit" contenteditable dir="ltr" style="word-break: break-all; font: 24px/2 monospace">x&#1488;&#1489;&#1490;y</div>
 <script src="../include.js"></script>
 <script>
     test(() => {
@@ -39,6 +40,32 @@
                     println(`${method} ${key} from ${anchor} to ${focus}: ${selection.anchorOffset} ${selection.focusOffset}`);
                 }
             }
+
+            const editor = document.getElementById("exit");
+            editor.focus();
+            const text = editor.firstChild;
+            const range = document.createRange();
+            for (const [key, start, letter] of [["Right", 2, 4], ["Left", 3, 0]]) {
+                selection.collapse(text, start);
+                step(editor, key);
+                range.setStart(text, letter);
+                range.setEnd(text, letter + 1);
+                const rect = range.getBoundingClientRect();
+                const edge = key === "Right" ? rect.left : rect.right;
+                const besideLetter = Math.abs(internals.currentCaretRect().left - edge) < 1;
+                println(`${method} ${key} exit: ${selection.focusOffset} beside ${range}: ${besideLetter}`);
+            }
+
+            range.setStart(text, 0);
+            range.setEnd(text, 4);
+            editor.style.width = Math.ceil(range.getBoundingClientRect().width) + 1 + "px";
+            selection.collapse(text, 2);
+            step(editor, "Right");
+            range.setStart(text, 4);
+            range.setEnd(text, 5);
+            const beforeWrap = internals.currentCaretRect().top < range.getBoundingClientRect().top;
+            println(`${method} Right exit at wrap: ${selection.focusOffset} before y's line: ${beforeWrap}`);
+            editor.style.width = "";
 
             hebrew.focus();
             for (const key of ["Left", "Right"]) {

@@ -38,6 +38,7 @@ pub(crate) enum RunExtent {
 pub(crate) struct OppositeRun {
     pub(crate) entry: (NodeSlotId, usize),
     pub(crate) exit: (NodeSlotId, usize),
+    pub(crate) exit_at_line_edge: bool,
     pub(crate) caret: (NodeSlotId, usize),
     pub(crate) extent: RunExtent,
 }
@@ -595,7 +596,9 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         let end = extend(true);
         let (entry, exit) = if forward { (start, end) } else { (end, start) };
         let wraps = |line: &LineRecord| line.has_break && !line.has_forced_break;
-        let extent = if start != edge(0, false) || end != edge(fragments.len() - 1, true) {
+        let starts_line = start == edge(0, false);
+        let ends_line = end == edge(fragments.len() - 1, true);
+        let extent = if !starts_line || !ends_line {
             RunExtent::PartOfLine
         } else if wraps(line) || (index > 0 && wraps(&side.lines()[index - 1])) {
             RunExtent::Line
@@ -609,6 +612,7 @@ impl<'a, A: PaintRead> InlineCursor<'a, A> {
         Some(OppositeRun {
             entry: point(entry),
             exit: point(exit),
+            exit_at_line_edge: if forward { ends_line } else { starts_line },
             caret: point(caret),
             extent,
         })

@@ -1,0 +1,20 @@
+separate 1 to 4 left: 4 4
+separate 1 to 4 right: 1 1
+separate 4 to 1 left: 4 4
+separate 4 to 1 right: 1 1
+single 1 to 4 left: 1 1
+single 1 to 4 right: 4 4
+single 4 to 1 left: 1 1
+single 4 to 1 right: 4 4
+rtl extend right: 1 0 "a"
+rtl extend right: 1 0 "a"
+rtl extend left: 1 1 ""
+rtl extend left: 1 2 "b"
+rtl extend left: 1 3 "bc"
+ltr extend right: 1 2 "b"
+ltr extend right: 1 3 "bc"
+ltr extend left: 1 2 "b"
+ltr extend left: 1 1 ""
+ltr extend left: 1 0 "a"
+mixed extend left: 2 1
+mixed extend right: 2 2
