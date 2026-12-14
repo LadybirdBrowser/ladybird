@@ -39,7 +39,30 @@
             await run("open", true);
             await loaded();
             await run("close", true);
+            await report({ window: key, tabs, current: 0, focused: true });
+            await run(["open", "close"], true);
+            await run(["toggle", "toggle"], true);
+            await run("background");
+            const checkClick = async error => {
+                if (error) throw new Error(error);
+                const { background } = await nextMessage(message => "background" in message);
+                println(JSON.stringify(background));
+                if (background[1] === true) await loaded();
+            };
+            await checkClick(await internals.clickExtensionAction(id));
+            await checkClick(await internals.clickExtensionAction(id));
+            const items = JSON.parse(await internals.extensionMenuItemsForTesting(JSON.stringify({ buttonOf: id })));
+            await checkClick(await internals.extensionMenuItemClickForTesting(items[0].id, 0));
+            await checkClick(await internals.clickExtensionAction(id));
             await run("navigate");
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            iframe.scrollIntoView();
+            const rect = iframe.getBoundingClientRect();
+            const x = rect.left + iframe.clientLeft + 5;
+            const y = rect.top + iframe.clientTop + 5;
+            await internals.mouseEventThroughUIProcess("mousedown", x, y);
+            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+            println(JSON.stringify((await nextMessage(message => "result" in message)).result));
         } finally {
             await internals.unloadExtension(id);
         }

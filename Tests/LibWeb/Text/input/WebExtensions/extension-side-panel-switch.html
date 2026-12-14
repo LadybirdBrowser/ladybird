@@ -1,0 +1,37 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("side-panel"));
+        try {
+            const { nextMessage } = messageQueue();
+            const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+            const { window: key, tabs } = await report({ tabs: ["this", "new"], current: 0 });
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/switch.html`;
+            document.body.appendChild(iframe);
+            const take = async key => {
+                const message = await nextMessage(message => key in message || "error" in message);
+                if (message.error) throw new Error(message.error);
+                return message;
+            };
+            const check = async (current, command = "state") => {
+                await report({ window: key, tabs, current });
+                iframe.contentWindow.postMessage(command, "*");
+                println(JSON.stringify(await take("open")));
+            };
+            println(JSON.stringify(await take("ready")));
+            const error = await internals.clickExtensionAction(id);
+            if (error) throw new Error(error);
+            await take("panel");
+            await check(0);
+            await check(1);
+            await check(0);
+            await check(1, "close");
+            await check(0);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

@@ -1,5 +1,5 @@
 browser.runtime.onMessage.addListener(message => parent.postMessage(message, "*"));
-parent.postMessage({ ready: true }, "*");
+browser.tabs.getCurrent().then(tab => parent.postMessage({ ready: true, windowId: tab.windowId }, "*"));
 addEventListener("message", async event => {
     if (event.source !== parent) return;
     if (event.data === "open-link") {

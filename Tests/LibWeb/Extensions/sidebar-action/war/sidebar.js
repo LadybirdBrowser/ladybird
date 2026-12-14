@@ -11,8 +11,10 @@ const rejection = async promise => {
 };
 let command;
 browser.action.onClicked.addListener(async () => {
+    if (!command) return;
     try {
-        await api[command]();
+        if (Array.isArray(command)) await Promise.all(command.map(name => api[name]()));
+        else await api[command]();
         send({ result: [command, await api.isOpen({})] });
     } catch (error) {
         send({ result: error.message });
@@ -49,6 +51,9 @@ addEventListener("message", async event => {
                 )
             );
             send({ result });
+        } else if (event.data === "background") {
+            command = undefined;
+            send({ result: await browser.runtime.sendMessage("background") });
         } else if (event.data === "navigate") {
             const loaded = url =>
                 new Promise(resolve => {
@@ -80,6 +85,29 @@ addEventListener("message", async event => {
             command = event.data;
             send({ armed: true });
         }
+    } catch (error) {
+        send({ result: error.message });
+    }
+});
+document.addEventListener("click", async () => {
+    try {
+        const permission = { permissions: ["sidePanel"] };
+        const granted = await browser.permissions.request(permission);
+        const panel = browser.sidePanel;
+        await panel.setOptions({ path: "panel.html?optional" });
+        const path = (await panel.getOptions({})).path;
+        const removed = await browser.permissions.remove(permission);
+        send({
+            result: [
+                granted,
+                path,
+                removed,
+                typeof browser.sidePanel,
+                await rejection(panel.getOptions({})),
+                new URL(await api.getPanel({})).search,
+                await api.getTitle({}),
+            ],
+        });
     } catch (error) {
         send({ result: error.message });
     }

@@ -1,0 +1,20 @@
+optional-side-panel
+{"api":"undefined"}
+Sidebar button: false
+{"granted":true,"path":"page.html?chosen"}
+Sidebar button: true
+{"opened":"?chosen"}
+{"removed":true,"api":"object","failure":"'sidePanel.getOptions' is not available in this context.","sameDocument":true}
+Sidebar button: false
+{"granted":true,"path":"page.html?chosen","openPanelOnActionClick":true,"sameDocument":true}
+Sidebar button: true
+optional-manifest-panel
+{"api":"undefined"}
+Sidebar button: false
+{"granted":true,"path":"page.html?default"}
+Sidebar button: true
+{"opened":"?default"}
+{"removed":true,"open":["?default"]}
+Sidebar button: false
+{"granted":true,"path":"page.html?default"}
+Sidebar button: true

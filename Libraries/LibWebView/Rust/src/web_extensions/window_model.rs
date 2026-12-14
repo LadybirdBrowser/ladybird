@@ -376,6 +376,14 @@ impl WindowModel {
         self.derived.windows.iter().find(|window| window.key == Some(key))
     }
 
+    pub fn last_focused_window_in(&self, owns: impl Fn(u64) -> bool) -> Option<u64> {
+        self.focus_order
+            .iter()
+            .copied()
+            .chain(self.windows().iter().map(|window| window.id))
+            .find(|id| self.key_of(*id).is_some_and(&owns))
+    }
+
     /// The UI's name for the window with the ID, if the UI reported it.
     pub fn key_of(&self, window_id: u64) -> Option<u64> {
         self.ui_windows
@@ -771,6 +779,21 @@ mod tests {
         model.tab_opened(2, true, 0);
         model.report(report(10, &[1, 2], Some(0), true), true, 0).unwrap();
         model
+    }
+
+    #[test]
+    fn parallel_test_uis_keep_their_own_last_focused_window() {
+        let mut model = model_with_window();
+        model.tab_opened(3, true, 0);
+        model.report(report(20, &[3], Some(0), true), true, 0).unwrap();
+        model.tab_opened(4, true, 0);
+        model.report(report(30, &[4], Some(0), true), true, 0).unwrap();
+        let first_ui = |key| matches!(key, 10 | 20);
+        assert_eq!(model.last_focused_window_in(first_ui), Some(2));
+        assert_eq!(model.last_focused_window_in(|key| key == 30), Some(3));
+        model.forget_window(20, true, 0);
+        assert_eq!(model.last_focused_window_in(first_ui), Some(1));
+        assert_eq!(model.last_focused_window_in(|key| key == 20), None);
     }
 
     #[test]

@@ -1,0 +1,18 @@
+{"initial":[{"side":"right"},{"openPanelOnActionClick":false},["panel.html?first",true,false],"Reading list","`sidePanel.open()` may only be called in response to a user gesture.","At least one of `tabId` and `windowId` must be provided",[null,false,true],["panel.html?first",true,false],["panel.html?tab",true,true],["panel.html?global",true,false]]}
+{"opened":"ok"}
+{"event":"onOpened","path":"/panel.html","own":true}
+{"panel":"?tab","onlyView":true,"outsideTabs":true}
+{"close":["no tab panel",true,"ok",true,"ok",true,true,true,"ok",false,"ok"]}
+{"event":"onClosed","path":"/panel.html","own":true}
+{"opened":"ok"}
+{"event":"onOpened","path":"/panel.html","own":true}
+{"panel":"?global","onlyView":true,"outsideTabs":true}
+{"global":["ok",true,"ok",false]}
+{"event":"onClosed","path":"/panel.html","own":true}
+{"behavior":{"openPanelOnActionClick":true}}
+{"event":"onOpened","path":"/panel.html","own":true}
+{"panel":"?tab","onlyView":true,"outsideTabs":true}
+{"event":"onClosed","path":"/panel.html","own":true}
+{"event":"onOpened","path":"/panel.html","own":true}
+{"panel":"?tab","onlyView":true,"outsideTabs":true}
+{"event":"onClosed","path":"/panel.html","own":true}

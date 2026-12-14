@@ -1,0 +1,67 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("optional-action-panel"));
+        const { nextMessage } = messageQueue();
+        const frame = document.createElement("iframe");
+        const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+        const take = async key => {
+            const message = await nextMessage(message => key in message || message.error);
+            if (message.error) throw new Error(message.error);
+            return message[key];
+        };
+        const configure = async data => {
+            frame.contentWindow.postMessage(data, "*");
+            await take("ready");
+        };
+        const click = async () => {
+            frame.scrollIntoView();
+            const rect = frame.getBoundingClientRect();
+            const x = rect.left + frame.clientLeft + 5;
+            const y = rect.top + frame.clientTop + 5;
+            await internals.mouseEventThroughUIProcess("mousedown", x, y);
+            await internals.mouseEventThroughUIProcess("mouseup", x, y);
+        };
+        const toggle = async () => {
+            const error = await internals.clickExtensionAction(id);
+            if (error) throw new Error(error);
+        };
+        try {
+            frame.src = `moz-extension://${uuid}/page.html`;
+            document.body.appendChild(frame);
+            await take("ready");
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            await click();
+            await take("granted");
+            const { window: key, tabs } = await report({ tabs: ["this", "new"], current: 0 });
+            await configure({ tabId: tabs[1] });
+            await click();
+            println(`Removed: ${await take("removed")}`);
+            await toggle();
+            println(`Existing window: ${await take("loaded")}`);
+            frame.contentWindow.postMessage("access", "*");
+            println(`Tab URL after toggle: ${await take("access")}`);
+            await toggle();
+            await report({ window: key, tabs, current: 1 });
+            await report({ tabs: ["this"], current: 0 });
+            await configure("disable");
+            println(`Disabled action enabled: ${JSON.parse(await internals.extensionActionState(id)).enabled}`);
+            await configure("enable");
+            await toggle();
+            frame.contentWindow.postMessage("access", "*");
+            const access = await take("access");
+            println(`Tab URL after ordinary click: ${access}`);
+            if (access) println(`Tab URL in onClicked: ${await take("clicked")}`);
+            await configure("popup");
+            await toggle();
+            println(`Popup open: ${internals.extensionPopupState() !== "null"}`);
+            await internals.answerNextExtensionPermissionPrompt(id, "allow");
+            await click();
+            println(`Panels closed in the new window: ${JSON.stringify(await take("closed"))}`);
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

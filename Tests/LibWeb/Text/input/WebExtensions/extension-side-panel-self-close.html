@@ -1,0 +1,26 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("side-panel"));
+        try {
+            const { nextMessage } = messageQueue();
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/self-close.html`;
+            document.body.appendChild(iframe);
+            for (;;) {
+                const message = await nextMessage(() => true);
+                if (message.click) {
+                    const error = await internals.clickExtensionAction(id);
+                    if (error) throw new Error(error);
+                    continue;
+                }
+                println(JSON.stringify(message));
+                if (message.error || message.done) break;
+            }
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>

@@ -1,0 +1,20 @@
+{
+    "manifest_version": 3,
+    "name": "Sidebar",
+    "version": "1",
+    "sidebar_action": {
+        "default_panel": "panel.html?fallback",
+        "default_title": "Reading list"
+    },
+    "web_accessible_resources": [
+        {
+            "resources": ["war/*"],
+            "matches": ["<all_urls>"]
+        }
+    ],
+    "action": {},
+    "permissions": ["sidePanel", "webNavigation"],
+    "side_panel": {
+        "default_path": "panel.html?first"
+    }
+}

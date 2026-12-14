@@ -6,6 +6,7 @@
 
 #include <AK/AnyOf.h>
 #include <AK/Array.h>
+#include <AK/GenericShorthands.h>
 #include <AK/HashMap.h>
 #include <AK/HashTable.h>
 #include <AK/JsonArray.h>
@@ -210,13 +211,17 @@ static Vector<PlacedView> placed_tab_views()
 
 // NB: The tabs that are open as the first extension loads, as when the user installs one while browsing, are known from
 //     then on too, so that their changes reach extensions as those of tabs opened later do.
-void extension_did_load()
+void extension_did_load(Extension& extension)
 {
-    if (s_an_extension_is_loaded)
+    if (s_an_extension_is_loaded && !extension.has_side_panel_permission())
         return;
+    for (auto const& placed : placed_tab_views()) {
+        if (!s_an_extension_is_loaded)
+            tab_states().set(placed.view->view_id(), state_of(*placed.view));
+        if (extension.has_side_panel_permission())
+            extension.register_side_panel(placed.placement.window_id, placed.view->view_id());
+    }
     s_an_extension_is_loaded = true;
-    for (auto const& placed : placed_tab_views())
-        tab_states().set(placed.view->view_id(), state_of(*placed.view));
 }
 
 static ExtensionTab tab_of(ViewImplementation const& view, FFI::FfiPlacement placement)
@@ -364,13 +369,15 @@ static void send_window_to_background_pages()
 {
     static Optional<u64> s_sent_window_id;
     auto current = last_focused_window();
-    if (current == s_sent_window_id)
+    auto testing = Application::web_content_options().is_test_mode == IsTestMode::Yes;
+    if (!testing && current == s_sent_window_id)
         return;
     s_sent_window_id = current;
     ViewImplementation::for_each_view([&](ViewImplementation& view) {
         if (view.is_extension_background_page() && view.has_traversable()) {
+            auto window = testing ? window_id_of(view) : current;
             view.traversable().for_each_hosting_page([&](WebContentPage& page) {
-                page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::BackgroundPage, {}, current);
+                page.async_set_extension_view(Web::WebExtensions::ExtensionViewType::BackgroundPage, {}, window);
             });
         }
         return IterationDecision::Continue;
@@ -382,11 +389,19 @@ static void placement_did_change(Vector<FFI::FfiPlacementEvent> events, DeliverE
 {
     schedule_tick();
     for (auto const& event : events) {
+        using Kind = FFI::FfiPlacementEventKind;
+        if (s_an_extension_is_loaded && first_is_one_of(event.kind, Kind::WindowCreated, Kind::WindowRemoved, Kind::TabCreated, Kind::TabRemoved)) {
+            for (auto const& extension : Application::extension_registry().extensions())
+                extension->update_side_panel_registration(event);
+        }
+        if (event.kind == FFI::FfiPlacementEventKind::TabDetached)
+            Application::the().close_extension_sidebar_for_tab(event.other_id, event.tab_id);
         if (event.kind == FFI::FfiPlacementEventKind::TabActivated)
-            Application::the().refresh_extension_sidebar(event.window_id);
+            Application::the().refresh_extension_sidebar(event.window_id, true);
         if (event.kind == FFI::FfiPlacementEventKind::WindowRemoved)
-            Application::the().close_extension_sidebar(event.window_id);
+            Application::the().close_extension_sidebars_in_window(event.window_id);
         if (event.kind == FFI::FfiPlacementEventKind::TabRemoved) {
+            Application::the().close_extension_sidebar_for_tab(event.window_id, event.tab_id);
             tab_states().remove(event.tab_id);
             continue;
         }
@@ -510,6 +525,7 @@ static HashMap<u64, u64>& test_window_owners()
 
 // The requests that the page of a test plays the UI for and did not ask for yet, and its question for the next one.
 struct TestUi {
+    HashTable<String> extension_uuids;
     Vector<String> requests;
     Function<void(String)> waiting;
     // NB: The tabs that the page opens wait for their place in a window until it releases them, as tabs wait for the UI.
@@ -521,6 +537,30 @@ static HashMap<u64, TestUi>& test_uis()
 {
     static NeverDestroyed<HashMap<u64, TestUi>> uis;
     return *uis;
+}
+
+void register_extension_for_testing(u64 test_view_id, String const& uuid)
+{
+    test_uis().ensure(test_view_id).extension_uuids.set(uuid);
+}
+
+static Optional<u64> last_focused_window_for_testing(ViewImplementation const& view)
+{
+    if (!view.has_traversable())
+        return {};
+    auto const& uuid = view.traversable().active_document().extension_uuid();
+    if (!uuid.has_value())
+        return {};
+    for (auto const& [test_view_id, ui] : test_uis()) {
+        if (!ui.extension_uuids.contains(*uuid))
+            continue;
+        auto window_id = FFI::web_extensions_window_model_last_focused_window_for_testing(&window_model(), test_view_id, [](u64 owner, u64 key) {
+            return test_window_owners().get(key) == owner;
+        });
+        if (window_id != 0)
+            return window_id;
+    }
+    return {};
 }
 
 static String window_request_json(WindowRequest const& request)
@@ -853,12 +893,23 @@ Optional<ViewImplementation&> active_tab_of(u64 window_id)
     return {};
 }
 
+Optional<u64> window_key_of(u64 window_id)
+{
+    auto key = FFI::web_extensions_window_model_key_of(&window_model(), window_id);
+    return key ? Optional<u64> { key } : Optional<u64> {};
+}
+
 Optional<u64> window_id_of(ViewImplementation const& view)
 {
     if (view.extension_sidebar_window().has_value())
         return view.extension_sidebar_window();
-    if (view.is_extension_background_page())
+    if (view.is_extension_background_page()) {
+        if (Application::web_content_options().is_test_mode == IsTestMode::Yes) {
+            if (auto window = last_focused_window_for_testing(view); window.has_value())
+                return window;
+        }
         return last_focused_window();
+    }
     // NB: A popup is in the window of the tab that it opened for.
     if (view.is_extension_popup()) {
         auto owner = view.owner_view_id().has_value() ? ViewImplementation::find_view_by_id(*view.owner_view_id()) : Optional<ViewImplementation&> {};
@@ -1026,7 +1077,7 @@ static void settle_awaited_tabs(Optional<u64> closing_view_id)
 
 // Calls the callback once each tab with one of the IDs is placed or gone, if each is a tab that is not placed yet, and
 // the page may have one more call wait. Returns whether it waits.
-static bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void()> callback)
+bool when_placed(WebContentPage& page, ReadonlySpan<u64> tab_ids, Function<void()> callback)
 {
     if (tab_ids.is_empty())
         return false;
@@ -1535,6 +1586,8 @@ static void handle_request(WebContentPage& page, Extension const& extension, Can
         sender_tab_id = sender_view->view_id();
     else if (sender_view.has_value() && (sender_view->is_extension_popup() || sender_view->extension_sidebar_window().has_value()))
         sender_window_id = window_id_of(*sender_view);
+    else if (sender_view.has_value() && sender_view->is_extension_background_page() && Application::web_content_options().is_test_mode == IsTestMode::Yes)
+        sender_window_id = last_focused_window_for_testing(*sender_view);
 
     auto action = extension.handle_tabs_request(function_name, arguments_json, placed_tabs(), window_model(), sender_tab_id, sender_window_id);
     // NB: A tab that a page opened is named in other events, as of webNavigation, before the UI reports its window, so a

@@ -1,0 +1,41 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="contextual-panel.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+        const { window: key, tabs } = await report({ tabs: ["this", "new", "new"], current: 0 });
+        const select = current => report({ window: key, tabs, current });
+        const a = await loadPanel("A", nextMessage);
+        const b = await loadPanel("B", nextMessage);
+        try {
+            const check = async () => println(JSON.stringify([await a.state(), await b.state()]));
+            const open = async (panel, tabId) => {
+                const options = tabId === undefined ? { path: "global.html" } : { tabId, path: "tab.html" };
+                await panel.state({ options, open: tabId === undefined ? "window" : { tabId } });
+                await panel.click();
+                await check();
+            };
+            await open(a, tabs[0]);
+            await select(1);
+            await open(b, tabs[1]);
+            await select(0);
+            await check();
+            await b.state({ close: { tabId: tabs[1] } });
+            await select(2);
+            await open(a);
+            await select(1);
+            await open(b, tabs[1]);
+            await select(2);
+            await check();
+            await open(b);
+            await select(0);
+            await check();
+        } finally {
+            await b.unload();
+            await a.unload();
+        }
+    });
+</script>

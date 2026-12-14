@@ -1,0 +1,9 @@
+{
+    "manifest_version": 3,
+    "name": "Optional action panel",
+    "version": "1",
+    "action": {},
+    "permissions": ["activeTab"],
+    "optional_permissions": ["sidePanel"],
+    "web_accessible_resources": [{ "resources": ["page.html"], "matches": ["<all_urls>"] }]
+}

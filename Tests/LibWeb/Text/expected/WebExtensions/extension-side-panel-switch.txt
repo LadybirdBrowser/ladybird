@@ -1,0 +1,6 @@
+{"ready":true,"global":false,"tab":{"enabled":true,"path":"panel.html?first","own":true}}
+{"open":true,"states":[["visible",0]],"events":[["onOpened","tab"]]}
+{"open":false,"states":[["hidden",1]],"events":[]}
+{"open":true,"states":[["visible",1]],"events":[]}
+{"open":false,"states":[],"events":[["onClosed","tab",0]]}
+{"open":false,"states":[],"events":[]}

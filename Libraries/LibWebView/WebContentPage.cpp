@@ -2115,13 +2115,35 @@ void WebContentPage::did_send_extension_api_request(Web::HTML::CrossProcessId do
         return;
     }
 
-    if (namespace_name == "sidebarAction"sv) {
-        auto view = sender->navigable.top_level_traversable().view();
-        auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, has_extension_user_activation(document_id), namespace_name, function_name, arguments_json);
-        if (result.is_error())
-            async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
-        else
-            async_deliver_extension_api_response(document_id, {}, request_id, {}, result.release_value());
+    if (namespace_name.is_one_of("sidebarAction"sv, "sidePanel"sv)) {
+        auto run = [extension, document_id, request_id, namespace_name, function_name, arguments_json, activated = has_extension_user_activation(document_id)](WebContentPage& page, CanonicalNavigable const& source) {
+            auto view = source.top_level_traversable().view();
+            auto result = ExtensionActions::handle_sidebar_request(*extension, view.has_value() ? ExtensionTabs::window_id_of(*view) : Optional<u64> {}, activated, namespace_name, function_name, arguments_json);
+            if (result.is_error())
+                page.async_deliver_extension_api_response(document_id, {}, request_id, result.release_error(), {});
+            else
+                page.async_deliver_extension_api_response(document_id, {}, request_id, {}, result.release_value());
+        };
+        Optional<u64> tab_id;
+        if (auto arguments = JsonValue::from_string(arguments_json); !arguments.is_error() && arguments.value().is_array()) {
+            auto const& array = arguments.value().as_array();
+            if (array.size() == 1 && array[0].is_object())
+                tab_id = array[0].as_object().get_u64("tabId"sv);
+        }
+        if (tab_id.has_value()) {
+            auto after_placement = [page = NonnullRefPtr { *this }, document_id, request_id, run, source = sender->navigable.make_weak_ptr()] {
+                if (!page->is_open())
+                    return;
+                if (!source || !page->hosted_document_with_id(document_id)) {
+                    page->async_deliver_extension_api_response(document_id, {}, request_id, "The document cannot use the API of the extension"_string, {});
+                    return;
+                }
+                run(*page, *source);
+            };
+            if (ExtensionTabs::when_placed(*this, { &*tab_id, 1 }, move(after_placement)))
+                return;
+        }
+        run(*this, sender->navigable);
         return;
     }
 

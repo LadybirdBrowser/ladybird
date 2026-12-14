@@ -1,0 +1,6 @@
+{"open":true,"states":[["visible",0]],"events":[["onOpened","tab"]]}
+{"open":true,"states":[["hidden",1],["visible",0]],"events":[["onOpened","window"]]}
+{"open":true,"states":[["hidden",1],["visible",1]],"events":[]}
+{"open":true,"states":[["hidden",2],["visible",1]],"events":[]}
+{"open":true,"states":[["visible",2]],"events":[["onClosed","tab",1]]}
+{"open":true,"states":[["visible",3]],"events":[]}

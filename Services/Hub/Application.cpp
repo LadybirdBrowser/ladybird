@@ -285,7 +285,7 @@ void Application::send_extension_actions_to_ui()
                 continue;
             Vector<ExtensionActionTab> tabs;
             // NB: The UI gets the values of only the tabs that windows show, and those of another tab once one shows it.
-            for (auto tab_id : sidebar ? WebView::ExtensionTabs::tab_ids() : extension->action_tabs()) {
+            for (auto tab_id : sidebar || extension->opens_sidebar_on_click() ? WebView::ExtensionTabs::tab_ids() : extension->action_tabs()) {
                 auto view = WebView::ViewImplementation::find_view_by_id(tab_id);
                 if (!view.has_value() || !view->is_current_tab_of_window())
                     continue;
@@ -572,8 +572,8 @@ void Application::destroy_view(u64 view_id)
         return;
     }
     if (auto view = m_views.get(view_id); view.has_value()) {
-        if (auto window = (*view)->extension_sidebar_window(); window.has_value()) {
-            close_extension_sidebar(*window);
+        if ((*view)->extension_sidebar_window().has_value()) {
+            close_extension_sidebar_view(view_id);
             return;
         }
     }
@@ -701,10 +701,10 @@ public:
 
     virtual WebView::ViewImplementation& view() override { return m_view; }
 
-    virtual void set_title(String const& title) override
+    virtual void set_view_visible(bool visible) override
     {
         if (auto* ui = ConnectionFromUI::the())
-            ui->async_extension_sidebar_title(m_view.view_id(), title);
+            ui->async_extension_sidebar_visibility(m_view.view_id(), visible);
     }
 
 private:
@@ -718,6 +718,9 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     if (!ui)
         return WebView::Application::create_extension_sidebar(tab, window_id, move(extension_id));
 
+    auto key = WebView::ExtensionTabs::window_key_of(window_id);
+    if (!key.has_value())
+        return {};
     auto initial_state = static_cast<View&>(tab).initial_state_for_related_view();
     initial_state.page_host_id = {};
     initial_state.is_tab = false;
@@ -725,7 +728,7 @@ OwnPtr<WebView::ExtensionSidebar> Application::create_extension_sidebar(WebView:
     auto* view = create_view_for_new_tab(move(initial_state));
     if (!view)
         return {};
-    ui->async_extension_sidebar_open(view->view_id(), tab.view_id());
+    ui->async_extension_sidebar_open(view->view_id(), *key, extension_id);
     return make<SidebarInUI>(*view, move(extension_id), [this, id = view->view_id()] { m_views.remove(id); });
 }
 

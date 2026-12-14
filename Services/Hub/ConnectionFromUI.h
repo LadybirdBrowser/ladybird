@@ -130,6 +130,7 @@ private:
     virtual void finish_prepared_close(u64 close_id) override;
     virtual void pip_did_resize(u64 view_id, Gfx::IntSize size) override;
     virtual void pip_did_close(u64 view_id, bool video_keeps_playing) override;
+    virtual void extension_sidebar_opened(u64 view_id) override;
     virtual void extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar) override;
     virtual Messages::HubServer::ExtensionButtonMenuItemsResponse extension_button_menu_items(u64 owner_view_id, String extension_id) override;
     virtual void open_extension_options_page(u64 owner_view_id, String extension_id) override;

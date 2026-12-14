@@ -1,0 +1,34 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script src="contextual-panel.js"></script>
+<script>
+    promiseTest(async () => {
+        const { nextMessage } = messageQueue();
+        const report = async data => JSON.parse(await internals.reportWindowForTesting(JSON.stringify(data)));
+        const { window: key, tabs } = await report({ tabs: ["this", "new"], current: 0 });
+        const panel = await loadPanel("A", nextMessage);
+        try {
+            const tabId = tabs[1];
+            await panel.state({ options: { tabId, path: "tab.html" }, open: { tabId } });
+            const open = async () => {
+                const error = await internals.clickExtensionAction(panel.id);
+                if (error) throw new Error(error);
+                const result = await nextMessage(message => message.opened || message.error);
+                if (result.error) throw new Error(result.error);
+                println(JSON.stringify(await panel.state()));
+            };
+            await open();
+            await panel.state({ close: { tabId } });
+            await report({ window: key, tabs, current: 1 });
+            println(JSON.stringify(await panel.state()));
+            await report({ window: key, tabs, current: 0 });
+            await open();
+            await report({ window: key, tabs, current: 1 });
+            println(`Selected tab loaded ${await panel.loaded()}`);
+            println(JSON.stringify(await panel.state()));
+        } finally {
+            await panel.unload();
+        }
+    });
+</script>

@@ -477,6 +477,10 @@ fn arguments_limit(namespace: &str, function: &str) -> Option<usize> {
             "sidebarAction",
             "getPanel" | "setPanel" | "getTitle" | "setTitle" | "isOpen" | "open" | "close" | "toggle",
         ) => Some(MAX_ACTION_ARGUMENTS_LENGTH),
+        (
+            "sidePanel",
+            "setOptions" | "getOptions" | "getPanelBehavior" | "setPanelBehavior" | "open" | "close" | "getLayout",
+        ) => Some(MAX_ACTION_ARGUMENTS_LENGTH),
         ("action" | "browserAction" | "pageAction" | "sidebarAction", "setIcon") => Some(MAX_SET_ICON_ARGUMENTS_LENGTH),
         (
             "action" | "browserAction" | "pageAction",

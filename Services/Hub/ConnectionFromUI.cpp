@@ -360,6 +360,11 @@ void ConnectionFromUI::set_extension_pinned(String extension_id, bool pinned)
     Application::the().set_extension_pinned(extension_id, pinned);
 }
 
+void ConnectionFromUI::extension_sidebar_opened(u64 view_id)
+{
+    Application::the().extension_sidebar_opened(view_id);
+}
+
 void ConnectionFromUI::extension_action_clicked(u64 owner_view_id, String extension_id, bool sidebar)
 {
     // NB: The UI shows the toolbar buttons of extensions in the windows of tabs.

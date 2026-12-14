@@ -232,8 +232,8 @@ bool CanonicalNavigable::is_navigation_refused_by_extension_popup(URL::URL const
     auto view = top_level_traversable().view();
     if (!view.has_value())
         return false;
-    if (auto window = view->extension_sidebar_window(); window.has_value())
-        return !Application::the().extension_sidebar_may_show(*window, url);
+    if (view->extension_sidebar_window().has_value())
+        return !Application::the().extension_sidebar_may_show(view->view_id(), url);
     return view->is_extension_popup() && !Application::the().extension_popup_may_show(view->view_id(), url);
 }
 

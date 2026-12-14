@@ -1,0 +1,5 @@
+{"mode":"window","ofTab":false,"open":false,"views":0}
+{"mode":"close","ofTab":false,"open":false,"views":0}
+{"mode":"toggle","ofTab":false,"open":false,"views":0}
+{"mode":"tab","ofTab":true,"open":false,"views":0}
+{"done":true}

@@ -1,0 +1,55 @@
+<!doctype html>
+<script src="../include.js"></script>
+<script src="message-queue.js"></script>
+<script>
+    promiseTest(async () => {
+        const { id, uuid } = JSON.parse(await internals.loadTestExtension("side-panel"));
+        try {
+            const { nextMessage } = messageQueue();
+            const { tabs } = JSON.parse(
+                await internals.reportWindowForTesting(JSON.stringify({ tabs: ["this", "new"], current: 0 }))
+            );
+            const iframe = document.createElement("iframe");
+            iframe.src = `moz-extension://${uuid}/war/sidebar.html`;
+            document.body.appendChild(iframe);
+            const take = async key => {
+                const message = await nextMessage(message => key in message);
+                println(JSON.stringify(message));
+                return message[key];
+            };
+            const click = async () => {
+                const error = await internals.clickExtensionAction(id);
+                if (error) throw new Error(error);
+            };
+            const initial = await take("initial");
+            if (!Array.isArray(initial)) throw new Error(`Unexpected side panel values: ${JSON.stringify(initial)}`);
+            await click();
+            await take("opened");
+            await take("event");
+            await take("panel");
+            iframe.contentWindow.postMessage({ otherTab: tabs[1] }, "*");
+            await take("close");
+            await take("event");
+            await click();
+            await take("opened");
+            await take("event");
+            await take("panel");
+            iframe.contentWindow.postMessage("close", "*");
+            await take("global");
+            await take("event");
+            await take("behavior");
+            await click();
+            await take("event");
+            await take("panel");
+            await click();
+            await take("event");
+            await click();
+            await take("event");
+            await take("panel");
+            iframe.contentWindow.postMessage("disable", "*");
+            await take("event");
+        } finally {
+            await internals.unloadExtension(id);
+        }
+    });
+</script>
