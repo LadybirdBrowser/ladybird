@@ -315,14 +315,16 @@ def direct_getter_fields(
 def rust_attribute_definition(interface: Interface, attribute: RustAttribute, context: GenerationContext) -> str:
     """Define an attribute with Rust bindings, whether the interface is implemented in C++ or Rust."""
     name = attribute.attribute.name
+    extended_attributes = attribute.attribute.extended_attributes
     getter = f"web_native!({attribute.getter_function})"
     setter = f"web_native!({attribute.setter_function})" if attribute.has_setter else "None"
-    if "DirectGetter" in attribute.attribute.extended_attributes:
+    if "DirectGetter" in extended_attributes:
         fields = direct_getter_fields(interface, attribute.attribute, context)
-        if "LegacyUnforgeable" in attribute.attribute.extended_attributes:
+        if "LegacyUnforgeable" in extended_attributes:
+            cached = "true" if "CachedAttribute" in extended_attributes else "false"
             return (
                 f"crate::bindings::intrinsics::define_unforgeable_attribute(vm, realm, prototype, "
-                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, false, Some({fields}));'
+                f'{cpp_interface_name_constant(interface)}, "{name}", {getter}, {setter}, {cached}, Some({fields}));'
             )
         return f'define_direct_getter_attribute(vm, realm, prototype, "{name}", || ({getter}, {fields}), {setter});'
     if attribute.is_cached:
