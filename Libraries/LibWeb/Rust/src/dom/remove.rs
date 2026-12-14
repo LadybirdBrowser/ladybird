@@ -318,8 +318,9 @@ fn run_removing_steps_for_subtree(
             id_map::element_disconnected(main_thread, inclusive_descendant, parent_root);
         });
     }
-    // OPTIMIZATION: What the tests read that is the same for every node of the subtree is read once, and again after
-    //               each call into C++, which can change it.
+    // OPTIMIZATION: Read the parent's connectivity and document only for nodes that need them. Of the facts
+    //               about the parent, only its inertness takes a walk. Cache it between calls into C++, which
+    //               can change it.
     let mut facts = RemovalSubtreeFacts::of(parent, parent_root);
     if steps_may_do_something(node, &facts) {
         hooks::run_removing_steps(
@@ -332,7 +333,7 @@ fn run_removing_steps_for_subtree(
         );
         // NB: For node, isParentConnected is read after its removing steps.
         enqueue_disconnected_callback_reaction(main_thread, node, parent.is_connected());
-        facts = RemovalSubtreeFacts::of(parent, parent_root);
+        facts.forget_inertness();
     }
     let is_parent_connected = parent.is_connected();
 
@@ -353,7 +354,7 @@ fn run_removing_steps_for_subtree(
             was_tracked_by_style_engine,
         );
         enqueue_disconnected_callback_reaction(main_thread, descendant, is_parent_connected);
-        facts = RemovalSubtreeFacts::of(parent, parent_root);
+        facts.forget_inertness();
     });
 }
 

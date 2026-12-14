@@ -352,23 +352,16 @@ pub(super) fn connecting_element_insertion_steps_do_nothing(
     facts.is_in_no_shadow_tree(node) && !nearest_html_element_is_inert(parent)
 }
 
-/// What the tests for the nodes of a subtree that has just left its parent read that is the same for every node of the
-/// subtree: whether the tree it left is connected, the inertness of the nearest HTML element of the parent, and a fact
-/// of the document of the parent, whose dir=auto elements the removal of a Text node in the subtree concerns. Script
-/// that the removing steps run can adopt the subtree into another document, whose facts would not tell.
-///
-/// NB: Only C++ changes these, so the walk over the subtree works them out again after each call it makes into C++, see
-///     run_removing_steps_for_subtree() in remove.rs.
+/// The parent and tree a subtree just left. A Text node's removal concerns the dir=auto elements of that parent's
+/// document. Script run by the removing steps can adopt the subtree into another document.
 pub(super) struct RemovalSubtreeFacts {
     /// The parent the subtree left.
     parent: NodeRef,
-    /// Whether the parent the subtree left, or the root of the parent, is connected.
-    parent_or_parent_root_is_connected: bool,
+    /// The root of the tree the subtree left.
+    parent_root: NodeRef,
     /// Whether the nearest HTML element of the parent is inert, which is only worked out the first time an element of
     /// the subtree reads it, as character data and doctypes never do.
     nearest_html_element_of_parent_is_inert: OnceCell<bool>,
-    /// Whether an element with auto directionality has ever been connected in the document of the parent.
-    document_has_element_with_auto_directionality: bool,
 }
 
 impl RemovalSubtreeFacts {
@@ -376,12 +369,14 @@ impl RemovalSubtreeFacts {
     pub(super) fn of(parent: NodeRef, parent_root: NodeRef) -> Self {
         Self {
             parent,
-            parent_or_parent_root_is_connected: parent.is_connected() || parent_root.is_connected(),
+            parent_root,
             nearest_html_element_of_parent_is_inert: OnceCell::new(),
-            document_has_element_with_auto_directionality: parent
-                .document_core()
-                .has_element_with_auto_directionality(),
         }
+    }
+
+    /// A call into C++ can change the inertness of the tree the subtree left.
+    pub(super) fn forget_inertness(&mut self) {
+        self.nearest_html_element_of_parent_is_inert.take();
     }
 
     /// Whether the nearest HTML element of the parent the subtree left is inert.
@@ -398,7 +393,7 @@ impl RemovalSubtreeFacts {
 /// documentation.
 /// https://dom.spec.whatwg.org/#concept-node-remove-ext
 pub(super) fn removing_steps_do_nothing(node: NodeRef, facts: &RemovalSubtreeFacts) -> bool {
-    if node.is_connected() || facts.parent_or_parent_root_is_connected {
+    if node.is_connected() || facts.parent.is_connected() || facts.parent_root.is_connected() {
         return false;
     }
     if node.core().style_node_id().is_some() {
@@ -436,7 +431,7 @@ pub(super) fn character_data_removing_steps_do_nothing(node: NodeRef, facts: &Re
         return false;
     }
     if matches!(node.node_type(), NodeType::TEXT_NODE | NodeType::CDATA_SECTION_NODE)
-        && facts.document_has_element_with_auto_directionality
+        && facts.parent.document_core().has_element_with_auto_directionality()
     {
         return false;
     }
