@@ -455,7 +455,6 @@ public:
     virtual void read_clipboard_text(ClipboardType, Function<void(Utf16String)>) const;
     virtual void read_clipboard_item(Function<void(Web::Clipboard::SystemClipboardItem)>) const;
     virtual void insert_clipboard_item(Web::Clipboard::SystemClipboardItem item) { m_clipboard = move(item); }
-    void insert_clipboard_entry(Web::Clipboard::SystemClipboardRepresentation);
 
     struct BrowsingDataSizes {
         u64 cache_size_since_requested_time { 0 };

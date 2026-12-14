@@ -114,7 +114,6 @@ struct FileDownloader::ActiveDownload {
     }
 
     Vector<Segment> segments;
-    Function<void()> on_cancel;
     RefPtr<AdoptedResponseObserver> response_observer;
     OwnPtr<Core::File> file;
     RefPtr<Core::Timer> stall_timer;
@@ -1602,12 +1601,6 @@ FileDownloader::ActiveDownload* FileDownloader::active_download(u64 id)
     return nullptr;
 }
 
-void FileDownloader::set_cancel_callback(u64 id, Function<void()> on_cancel)
-{
-    if (auto* active = active_download(id))
-        active->on_cancel = move(on_cancel);
-}
-
 void FileDownloader::discard_active_download(u64 id)
 {
     auto* active = active_download(id);
@@ -1617,8 +1610,6 @@ void FileDownloader::discard_active_download(u64 id)
     active->stopped = true;
     for (size_t segment_index = 0; segment_index < active->segments.size(); ++segment_index)
         stop_segment_request(*active, segment_index);
-    if (active->on_cancel)
-        active->on_cancel();
 
     active->file = nullptr;
     (void)FileSystem::remove(active->temporary_destination.string(), FileSystem::RecursionMode::Disallowed);
