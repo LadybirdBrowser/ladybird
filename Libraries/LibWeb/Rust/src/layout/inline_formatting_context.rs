@@ -5344,23 +5344,23 @@ impl ContentSizingLines {
                 } else {
                     CssPixels::default()
                 };
-                // NB: Min-content breaks at every soft wrap opportunity, so content that ends in a soft hyphen ends
-                //     its line in a hyphen wherever the content after it can start a line. And min-content breaks
-                //     before every atomic inline that a line can break before, as append_atomic_inline() does.
-                let next_content = remaining_items.iter().find(|next| {
-                    !matches!(
-                        next.type_,
-                        inline_level_iterator::ItemType::InlineEdge
-                            | inline_level_iterator::ItemType::AbsolutelyPositionedElement
-                            | inline_level_iterator::ItemType::FloatingElement
-                    )
-                });
-                let breaks_after_item = next_content.is_some_and(|next| match next.type_ {
-                    inline_level_iterator::ItemType::Text
-                    | inline_level_iterator::ItemType::Element
-                    | inline_level_iterator::ItemType::Ruby => next.can_break_before,
-                    _ => false,
-                });
+                // Max-content never takes a soft wrap. Whether the text ends in space matters only
+                // when the entire advance can join a preceding sequence of trailing whitespace.
+                if !self.measures_min_content() {
+                    let joins_trailing_whitespace = border_box_inline_size == trailing_whitespace_inline_size
+                        && ((style.text_wrap_mode() == text_wrap_mode::WRAP
+                            && (item.is_collapsible_whitespace || item.is_ascii_whitespace(context)))
+                            || item.ends_in_ascii_space(context));
+                    self.lines.append(
+                        border_box_inline_size,
+                        joins_trailing_whitespace,
+                        trailing_whitespace_inline_size,
+                    );
+                    return;
+                }
+                // Min-content breaks at every soft wrap opportunity. Where the next content can
+                // start a line, a soft hyphen at the end of this item adds a visible hyphen.
+                let breaks_after_item = || inline_level_iterator::starts_line_content(remaining_items.iter());
                 if style.text_wrap_mode() == text_wrap_mode::WRAP {
                     let is_whitespace = item.is_collapsible_whitespace || item.is_ascii_whitespace(context);
                     let breaks_between_graphemes = !is_whitespace && breaks_between_graphemes(style);
@@ -5392,7 +5392,7 @@ impl ContentSizingLines {
                             .append(border_box_inline_size, true, trailing_whitespace_inline_size);
                         return;
                     }
-                    if breaks_between_graphemes && self.measures_min_content() {
+                    if breaks_between_graphemes {
                         self.previous_text_item_breaks_between_graphemes = true;
                         self.append_text_broken_between_graphemes(
                             context,
@@ -5408,7 +5408,7 @@ impl ContentSizingLines {
                     if opportunity == TextItemWrapOpportunity::BeforeText {
                         self.lines.finish();
                     }
-                    if self.measures_min_content() && item.has_soft_wraps(prepared) {
+                    if item.has_soft_wraps(prepared) {
                         let text = context.pass.text_content(item.node);
                         let sizes = item.soft_wrap_segment_inline_sizes(
                             prepared,
@@ -5416,7 +5416,7 @@ impl ContentSizingLines {
                             style.letter_spacing().to_double() as f32,
                             style.word_spacing().to_double() as f32,
                             inline_level_iterator::soft_hyphen_hyphenates(style),
-                            breaks_after_item,
+                            breaks_after_item(),
                         );
                         let last_index = sizes.len() - 1;
                         for (index, size) in sizes.into_iter().enumerate() {
@@ -5443,7 +5443,7 @@ impl ContentSizingLines {
                 {
                     self.lines.finish();
                 }
-                let hyphen = if self.measures_min_content() && breaks_after_item {
+                let hyphen = if breaks_after_item() {
                     inline_level_iterator::hyphen_inline_size_after(context, prepared, item)
                 } else {
                     CssPixels::default()
