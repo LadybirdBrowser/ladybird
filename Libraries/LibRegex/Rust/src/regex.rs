@@ -124,6 +124,7 @@ impl Regex {
         let hints = vm::analyze_pattern(
             &program,
             required_literal_hint.as_ref().map(copy_out::required_literal_hint),
+            literal_fast_path.is_none().then_some(&parsed),
         );
 
         Ok(Self {
