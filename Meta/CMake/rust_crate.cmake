@@ -13,6 +13,22 @@ if (WIN32 AND RUSTC_WRAPPER MATCHES "sccache")
     set(RUST_COMPILER_CACHE_SERVER rust_compiler_cache_server)
 endif()
 
+# LADYBIRD_CARGO_REPLAY builds the Rust crates by running the compiler commands of a recording of cargo's builds, all in
+# the one build graph, rather than by running cargo. See Meta/CargoReplay/record.py.
+option(LADYBIRD_CARGO_REPLAY "Build Rust crates from a recording of cargo's builds rather than with cargo" OFF)
+if (LADYBIRD_CARGO_REPLAY)
+    if (WIN32)
+        message(FATAL_ERROR "LADYBIRD_CARGO_REPLAY isn't supported on Windows")
+    endif()
+    set(CARGO_REPLAY_DIR "${CMAKE_BINARY_DIR}/cargo/replay")
+    file(REMOVE_RECURSE "${CARGO_REPLAY_DIR}/invocations")
+    set_property(GLOBAL PROPERTY CARGO_REPLAY_PACKAGES "")
+    # CMake writes the rule of a command for the first target of its directory that needs what it makes, and orders
+    # the rule after what that target depends on. This target, which depends on nothing, has to be that one.
+    add_custom_target(cargo-replay)
+    cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _cargo_replay_generate)
+endif()
+
 # Compiler flags shared by Rust libraries, binaries, and tests.
 set(RUSTC_TARGET_FLAGS -Dwarnings -Csymbol-mangling-version=v0 ${RUSTC_TARGET_CPU_FLAGS} ${RUSTC_TARGET_FRAME_POINTER_FLAGS})
 if (BUILD_SHARED_LIBS)
@@ -120,7 +136,8 @@ function(import_rust_crate)
         set(depfile "${cargo_output_dir}/lib${ARG_CRATE_NAME}.d")
     endif()
 
-    _rust_crate_build_command(OUTPUT "${output_lib}" DEPFILE "${depfile}" GENERATED_SOURCES ${ARG_GENERATED_SOURCES})
+    _rust_crate_build_command(OUTPUT "${output_lib}" DEPFILE "${depfile}" BUILD_TARGET ${ARG_CRATE_NAME}-build
+        GENERATED_SOURCES ${ARG_GENERATED_SOURCES})
 
     set(ffi_output "")
     if (ffi_headers)
@@ -189,9 +206,22 @@ function(import_rust_crate)
 endfunction()
 
 # The cargo invocation that builds the library of the crate _rust_crate_common_setup() was called for, as the custom
-# command that produces OUTPUT with the dependencies cargo lists in DEPFILE.
+# command that produces OUTPUT with the dependencies cargo lists in DEPFILE. BUILD_TARGET names the target that depends
+# on OUTPUT, whose dependencies LADYBIRD_CARGO_REPLAY builds the crate after.
 function(_rust_crate_build_command)
-    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "OUTPUT;DEPFILE" "GENERATED_SOURCES")
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "OUTPUT;DEPFILE;BUILD_TARGET" "GENERATED_SOURCES")
+
+    if (LADYBIRD_CARGO_REPLAY)
+        _cargo_replay_add_invocation(
+            PACKAGE ${ARG_CRATE_NAME}
+            BUILD_TARGET ${ARG_BUILD_TARGET}
+            OUTPUT "${ARG_OUTPUT}"
+            ENVIRONMENT ${cargo_env}
+            DEPENDS ${ARG_GENERATED_SOURCES}
+            COMMAND "${RUST_CARGO}" rustc --lib ${cargo_feature_flags} ${cargo_common_flags}
+        )
+        return()
+    endif()
 
     add_custom_command(
         OUTPUT "${ARG_OUTPUT}"
@@ -216,6 +246,98 @@ function(_rust_crate_build_command)
         ${cargo_job_pool}
         COMMAND_EXPAND_LISTS
     )
+endfunction()
+
+# Saves a cargo invocation for _cargo_replay_generate() to record. The commands of PACKAGE depend on what BUILD_TARGET
+# depends on, and on the files DEPENDS names.
+function(_cargo_replay_add_invocation)
+    cmake_parse_arguments(PARSE_ARGV 0 ARG "" "PACKAGE;BUILD_TARGET;OUTPUT" "ENVIRONMENT;DEPENDS;COMMAND")
+
+    get_property(packages GLOBAL PROPERTY CARGO_REPLAY_PACKAGES)
+    list(LENGTH packages index)
+    string(LENGTH "000${index}" length)
+    math(EXPR start "${length} - 4")
+    string(SUBSTRING "000${index}" ${start} 4 index)
+    set_property(GLOBAL APPEND PROPERTY CARGO_REPLAY_PACKAGES "${ARG_PACKAGE}=${ARG_BUILD_TARGET}")
+
+    list(JOIN ARG_ENVIRONMENT "\n" environment)
+    list(JOIN ARG_DEPENDS "\n" dependencies)
+    list(JOIN ARG_COMMAND "\n" command)
+    file(WRITE "${CARGO_REPLAY_DIR}/invocations/${index}.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}\n${ARG_OUTPUT}\nenv\n${environment}\ndepends\n${dependencies}\nargs\n${command}\n")
+endfunction()
+
+# Records the cargo invocations of the build and adds the commands that build what they would.
+function(_cargo_replay_generate)
+    set(script_dir "${LADYBIRD_SOURCE_DIR}/Meta/CargoReplay")
+    set(records "${CARGO_REPLAY_DIR}/records.jsonl")
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${script_dir}/record.py" "${CARGO_REPLAY_DIR}/invocations" "${records}"
+            "${CMAKE_BINARY_DIR}"
+        RESULT_VARIABLE result
+    )
+    if (NOT result EQUAL 0)
+        message(FATAL_ERROR "Recording the cargo builds failed; -DLADYBIRD_CARGO_REPLAY=OFF builds with cargo")
+    endif()
+    # What runs the recorded commands, built with the toolchain of the build.
+    set(driver "${CARGO_REPLAY_DIR}/driver")
+    if (NOT EXISTS "${driver}" OR "${script_dir}/driver.rs" IS_NEWER_THAN "${driver}")
+        execute_process(
+            COMMAND "${RUST_RUSTC}" --edition=2024 -O "${script_dir}/driver.rs" -o "${driver}"
+            WORKING_DIRECTORY "${CMAKE_SOURCE_DIR}"
+            RESULT_VARIABLE result
+        )
+        if (NOT result EQUAL 0)
+            message(FATAL_ERROR "Building ${script_dir}/driver.rs failed")
+        endif()
+    endif()
+    execute_process(
+        COMMAND "${Python3_EXECUTABLE}" "${script_dir}/generate.py" "${records}" "${CARGO_REPLAY_DIR}/invocations"
+            "${CARGO_REPLAY_DIR}/commands.cmake" "${CARGO_REPLAY_DIR}/commands" "${driver}"
+            # What a build script that gets it reads.
+            "--file-variable=LADYBIRD_STATIC_FLY_STRINGS"
+        RESULT_VARIABLE result
+    )
+    if (NOT result EQUAL 0)
+        message(FATAL_ERROR "Generating the commands of the recorded cargo builds failed")
+    endif()
+
+    # Changes to what was recorded need recording again: to the manifests, and to a build script beside one, which
+    # cargo finds there.
+    file(STRINGS "${records}.manifests" manifests)
+    file(GLOB scripts "${script_dir}/*.py" "${script_dir}/*.rs")
+    set(build_script_globs)
+    foreach (manifest IN LISTS manifests)
+        get_filename_component(manifest_dir "${manifest}" DIRECTORY)
+        list(APPEND build_script_globs "${manifest_dir}/build.rs")
+    endforeach()
+    file(GLOB build_scripts CONFIGURE_DEPENDS ${build_script_globs})
+    set_property(DIRECTORY "${CMAKE_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
+        ${manifests} ${scripts} "${CMAKE_SOURCE_DIR}/Cargo.lock" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml")
+
+    include("${CARGO_REPLAY_DIR}/commands.cmake")
+
+    # A package whose build target depends on others, for what they generate that the package reads, gets a target
+    # of its own for its commands, which orders all of its commands after what it depends on.
+    set(packages_with_dependencies "")
+    get_property(invocations GLOBAL PROPERTY CARGO_REPLAY_PACKAGES)
+    foreach(entry IN LISTS invocations)
+        string(REPLACE "=" ";" entry "${entry}")
+        list(GET entry 0 package)
+        list(GET entry 1 build_target)
+        get_target_property(dependencies ${build_target} MANUALLY_ADDED_DEPENDENCIES)
+        if (dependencies AND CARGO_REPLAY_OUTPUTS_${package})
+            add_custom_target(cargo-replay-${package})
+            add_dependencies(cargo-replay-${package} ${dependencies})
+            target_sources(cargo-replay-${package} PRIVATE ${CARGO_REPLAY_OUTPUTS_${package}})
+            list(APPEND packages_with_dependencies ${package})
+        endif()
+    endforeach()
+    foreach(package IN LISTS CARGO_REPLAY_PACKAGE_NAMES)
+        if (NOT package IN_LIST packages_with_dependencies)
+            target_sources(cargo-replay PRIVATE ${CARGO_REPLAY_OUTPUTS_${package}})
+        endif()
+    endforeach()
 endfunction()
 
 # add_rust_crate_initializer(crate)
@@ -298,7 +420,8 @@ function(generate_rust_ffi_headers)
     )
     set(cargo_feature_flags "")
     set(output_lib "${cargo_output_dir}/lib${ARG_CRATE_NAME}.rlib")
-    _rust_crate_build_command(OUTPUT "${output_lib}" DEPFILE "${cargo_output_dir}/lib${ARG_CRATE_NAME}.d")
+    _rust_crate_build_command(OUTPUT "${output_lib}" DEPFILE "${cargo_output_dir}/lib${ARG_CRATE_NAME}.d"
+        BUILD_TARGET ${ARG_CRATE_NAME}-ffi-headers)
 
     _rust_crate_sync_ffi_headers(
         CRATE_NAME ${ARG_CRATE_NAME}
@@ -356,30 +479,42 @@ function(build_rust_binary)
     set(depfile "${cargo_output_dir}/${ARG_BINARY_NAME}.d")
     set(output_binary "${CMAKE_BINARY_DIR}/bin/${ARG_OUTPUT_NAME}${CMAKE_EXECUTABLE_SUFFIX}")
 
-    add_custom_command(
-        OUTPUT "${cargo_binary}"
-        COMMAND ${CMAKE_COMMAND}
-            -DLOG=${cargo_output_dir}/cargo-${ARG_CRATE_NAME}.log
-            -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_quiet.cmake"
-            --
-            ${CMAKE_COMMAND} -E env ${cargo_env} CARGO_TERM_PROGRESS_WHEN=never TERM=dumb
-            "${RUST_CARGO}"
-                rustc
-                --bin ${ARG_BINARY_NAME}
-                ${cargo_feature_flags}
-                ${cargo_common_flags}
+    if (LADYBIRD_CARGO_REPLAY)
+        _cargo_replay_add_invocation(
+            PACKAGE ${ARG_CRATE_NAME}
+            BUILD_TARGET ${ARG_BINARY_NAME}-build
+            OUTPUT "${cargo_binary}"
+            ENVIRONMENT ${cargo_env}
+            DEPENDS ${import_libraries}
+            COMMAND "${RUST_CARGO}" rustc --bin ${ARG_BINARY_NAME} ${cargo_feature_flags} ${cargo_common_flags}
                 ${import_library_flags}
-        DEPENDS "${manifest_path}"
-            "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
-            "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
-            ${RUST_COMPILER_CACHE_SERVER}
-            "${LADYBIRD_STATIC_FLY_STRINGS}"
-            ${import_libraries}
-        DEPFILE "${depfile}"
-        COMMENT "Building Rust binary ${ARG_BINARY_NAME}"
-        JOB_POOL cargo
-        COMMAND_EXPAND_LISTS
-    )
+        )
+    else()
+        add_custom_command(
+            OUTPUT "${cargo_binary}"
+            COMMAND ${CMAKE_COMMAND}
+                -DLOG=${cargo_output_dir}/cargo-${ARG_CRATE_NAME}.log
+                -P "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/run_quiet.cmake"
+                --
+                ${CMAKE_COMMAND} -E env ${cargo_env} CARGO_TERM_PROGRESS_WHEN=never TERM=dumb
+                "${RUST_CARGO}"
+                    rustc
+                    --bin ${ARG_BINARY_NAME}
+                    ${cargo_feature_flags}
+                    ${cargo_common_flags}
+                    ${import_library_flags}
+            DEPENDS "${manifest_path}"
+                "${workspace_dir}/Cargo.lock" "${workspace_dir}/Cargo.toml"
+                "${RUST_RUSTC}" "${CMAKE_SOURCE_DIR}/rust-toolchain.toml"
+                ${RUST_COMPILER_CACHE_SERVER}
+                "${LADYBIRD_STATIC_FLY_STRINGS}"
+                ${import_libraries}
+            DEPFILE "${depfile}"
+            COMMENT "Building Rust binary ${ARG_BINARY_NAME}"
+            JOB_POOL cargo
+            COMMAND_EXPAND_LISTS
+        )
+    endif()
 
     # See the corresponding comment in import_rust_crate(). In addition to avoiding misleading restat timestamps, this
     # lets copy_if_different suppress downstream rebuilds when Cargo recreates an identical binary.
