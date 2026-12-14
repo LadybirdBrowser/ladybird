@@ -97,6 +97,10 @@ ErrorOr<void> configure_runtime()
     char symbolized_pc[64];
     __sanitizer_symbolize_pc(__builtin_return_address(0), "%p %F", symbolized_pc, sizeof(symbolized_pc));
 #endif
+#if defined(LADYBIRD_PGO_GENERATE)
+    // A sandboxed process cannot write its profile, and on Linux the seccomp filter kills one that tries.
+    Core::Process::stop_writing_profile_counters();
+#endif
     return {};
 }
 
