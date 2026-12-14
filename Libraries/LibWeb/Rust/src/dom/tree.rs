@@ -202,6 +202,7 @@ pub(crate) fn for_each_shadow_including_inclusive_descendant(node: NodeRef, call
 /// DOM::Node::for_each_shadow_including_descendant() does: an element's shadow root and its shadow-including
 /// descendants come before the element's children.
 /// https://dom.spec.whatwg.org/#concept-shadow-including-descendant
+#[inline(always)]
 pub(crate) fn for_each_shadow_including_descendant(node: NodeRef, callback: &mut impl FnMut(NodeRef)) {
     // NB: The walk recurses, as the C++ one does, so that the nodes it holds stay on the stack.
     if let Some(shadow_root) = node.shadow_root() {
