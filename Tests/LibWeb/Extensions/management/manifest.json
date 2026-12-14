@@ -1,0 +1,11 @@
+{
+    "manifest_version": 2,
+    "name": "Management test extension",
+    "short_name": "Management",
+    "description": "Lists the extensions",
+    "version": "1.2",
+    "homepage_url": "https://example.com/management",
+    "permissions": ["management"],
+    "options_ui": { "page": "options.html" },
+    "web_accessible_resources": ["war/*"]
+}
