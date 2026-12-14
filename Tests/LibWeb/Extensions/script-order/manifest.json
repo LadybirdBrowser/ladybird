@@ -1,0 +1,9 @@
+{
+    "manifest_version": 2,
+    "name": "Script order test extension",
+    "version": "1.0",
+    "background": {
+        "scripts": ["a.js", "b.js", "d.js"]
+    },
+    "web_accessible_resources": ["war/*"]
+}

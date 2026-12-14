@@ -427,6 +427,11 @@ void document_was_created(DOM::Document& document)
     if (!window || &window->associated_document() != &document)
         return;
 
+    // NB: The page that the Hub generates from background.scripts runs them in order, and a script that one of them
+    //     inserts runs after them all, as in other browsers.
+    if (document.url().serialize_path() == "/_generated_background_page.html"sv)
+        DOM::RustFFI::rust_html_document_make_script_inserted_scripts_wait_for_parsing(&document);
+
     // NB: A document that takes over the Window of the initial about:blank document replaces that document's context,
     //     as the surface script replaces its API objects.
     for (auto& [document_id, document_contexts] : contexts()) {

@@ -722,12 +722,15 @@ impl Extension {
         access: ResourceAccess,
         requester: &Requester,
     ) -> Result<LocatedResource, ResourcePathError> {
-        if url_path == GENERATED_BACKGROUND_PAGE_PATH
-            && let Some(page) = self.generated_background_page()
-        {
-            if access != ResourceAccess::All {
+        // NB: The path is reserved for the generated page, which renderers treat in a way of its own, so a file of the
+        //     package never takes its place.
+        if url_path == GENERATED_BACKGROUND_PAGE_PATH {
+            let Some(page) = self
+                .generated_background_page()
+                .filter(|_| access == ResourceAccess::All)
+            else {
                 return Err(ResourcePathError::NotFound);
-            }
+            };
             return Ok(LocatedResource {
                 source: ResourceSource::Contents(page.into_bytes()),
                 relative_path: GENERATED_BACKGROUND_PAGE_PATH[1..].to_owned(),
@@ -1784,6 +1787,22 @@ mod tests {
         assert_eq!(
             extension
                 .read_resource(GENERATED_BACKGROUND_PAGE_PATH, web)
+                .unwrap_err(),
+            ResourcePathError::NotFound
+        );
+    }
+
+    #[test]
+    fn no_file_of_the_package_takes_the_path_of_the_generated_background_page() {
+        let directory = extension_directory(
+            r#"{ "manifest_version": 2, "name": "T", "version": "1",
+                 "background": { "page": "_generated_background_page.html" } }"#,
+        );
+        directory.write("_generated_background_page.html", "authored");
+        let extension = registry().load(&directory.path).unwrap();
+        assert_eq!(
+            extension
+                .read_resource(GENERATED_BACKGROUND_PAGE_PATH, ResourceAccess::All)
                 .unwrap_err(),
             ResourcePathError::NotFound
         );
