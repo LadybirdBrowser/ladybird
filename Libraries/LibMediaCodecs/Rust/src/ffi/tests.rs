@@ -152,7 +152,7 @@ fn a_frame_pool_lends_slots_that_frames_made_in_rust_hold() {
         8,
         Subsampling::yuv420(),
         ColorMetadata::default(),
-        slot.storage.clone(),
+        slot.storage().clone(),
         None,
     ));
     drop(slot);
@@ -177,7 +177,7 @@ fn a_frame_pool_lends_slots_that_frames_made_in_rust_hold() {
 
     // The slot is lent again with the buffer it had, which the frame that held it did not close.
     let reused_slot = pool.try_acquire(layout.total_byte_count).unwrap();
-    let mapping = reused_slot.storage.pixel_buffer().unwrap().map_read_only().unwrap();
+    let mapping = reused_slot.storage().pixel_buffer().unwrap().map_read_only().unwrap();
     mapping.copy_to(0, &mut pixels).unwrap();
     assert_eq!(pixels[..16], luma);
     drop(reused_slot);

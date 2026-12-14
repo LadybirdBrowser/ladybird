@@ -1108,7 +1108,7 @@ impl WindowsMediaFoundationVideoDecoder {
             format.bit_depth,
             subsampling,
             color_metadata,
-            acquired_slot.storage,
+            acquired_slot.into_storage(),
             None,
         )))
     }

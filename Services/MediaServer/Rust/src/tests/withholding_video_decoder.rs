@@ -292,7 +292,7 @@ impl VideoDecoder for WithholdingVideoDecoder {
             8,
             Subsampling::yuv420(),
             *container_color_metadata,
-            acquired_buffer.storage,
+            acquired_buffer.into_storage(),
             None,
         )))
     }

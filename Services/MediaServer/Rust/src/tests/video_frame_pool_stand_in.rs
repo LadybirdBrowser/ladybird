@@ -30,11 +30,15 @@ pub struct VideoFramePoolStandIn {
 }
 
 pub struct AcquiredSlotStandIn {
-    pub storage: Arc<VideoFrameStorage>,
+    storage: Arc<VideoFrameStorage>,
     bytes: WritableSharedMemoryMapping,
 }
 
 impl AcquiredSlotStandIn {
+    pub fn into_storage(self) -> Arc<VideoFrameStorage> {
+        self.storage
+    }
+
     pub fn as_mut_ptr(&mut self) -> *mut u8 {
         self.bytes.as_mut_ptr()
     }

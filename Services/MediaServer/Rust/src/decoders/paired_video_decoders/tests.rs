@@ -143,7 +143,7 @@ impl VideoDecoder for ScriptedVideoDecoder {
             8,
             Subsampling::yuv420(),
             *container_color_metadata,
-            buffer.storage,
+            buffer.into_storage(),
             None,
         )))
     }
