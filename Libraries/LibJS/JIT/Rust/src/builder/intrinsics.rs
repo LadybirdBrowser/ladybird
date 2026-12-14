@@ -1366,7 +1366,7 @@ impl<'a> GraphBuilder<'a, '_> {
                 return Ok(None);
             }
         }
-        if !self.instruction_has_run(next[skip - 1].pc)
+        if !self.instruction_has_run(&next[skip - 1])
             || self.holds_virtual_arguments(this_value)
             || self.holds_virtual_arguments(*object)
             || !self.may_speculate(ExitKind::Overflow)

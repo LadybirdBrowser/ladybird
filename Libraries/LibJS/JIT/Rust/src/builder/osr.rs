@@ -78,15 +78,15 @@ pub(crate) fn is_loop_back_edge(opcode: OpCode) -> bool {
 impl<'a> GraphBuilder<'a, '_> {
     /// Whether the instruction with the given index is a back edge that an on-stack replacement entry can be built at.
     pub(super) fn can_build_osr_entry(&self, index: usize) -> bool {
-        let pc = self.function.instructions[index].pc;
+        let decoded = &self.function.instructions[index];
         // NB: Back edges in unreachable code lead to blocks that are
         //     never built.
-        is_loop_back_edge(self.function.instructions[index].instruction.opcode())
-            && (self.has_run)(pc)
+        is_loop_back_edge(decoded.instruction.opcode())
+            && self.instruction_has_run(decoded)
             && self
                 .function
                 .cfg
-                .block_for_pc(pc)
+                .block_for_pc(decoded.pc)
                 .is_some_and(|block| self.function.cfg.blocks[block].rpo_number.is_some())
     }
 
@@ -207,7 +207,7 @@ impl<'a> GraphBuilder<'a, '_> {
             if !reachable || catch.instruction.opcode() != OpCode::Catch {
                 continue;
             }
-            if !(self.has_run)(catch.pc) {
+            if !self.instruction_has_run(catch) {
                 self.graph.uncaught_handlers.push(catch.pc);
                 continue;
             }
