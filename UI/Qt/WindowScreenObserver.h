@@ -13,6 +13,7 @@
 
 #include <QObject>
 #include <QPointer>
+#include <QTimer>
 #include <QWindow>
 
 class QScreen;
@@ -48,7 +49,7 @@ private:
     void update_display_metadata(Optional<u64> display_id, double refresh_rate, Optional<float> high_dynamic_range_headroom);
 
     QWidget& m_window;
-    QScreen* m_current_screen { nullptr };
+    QPointer<QScreen> m_current_screen;
     // Qt replaces the native window of a widget whose surface type changes, deleting the QWindow it had.
     QPointer<QWindow> m_window_screen_changed_signal_window;
     Optional<u64> m_display_id;
@@ -56,6 +57,7 @@ private:
     double m_refresh_rate { 60.0 };
     Optional<float> m_high_dynamic_range_headroom;
 #if defined(AK_OS_MACOS)
+    QTimer m_screen_change_timer;
     Function<void()> m_remove_screen_parameters_observer;
 #endif
 };

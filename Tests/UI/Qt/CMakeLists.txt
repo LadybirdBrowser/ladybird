@@ -108,6 +108,9 @@ if (TARGET Qt6::QOffscreenIntegrationPlugin)
 endif()
 
 if (APPLE)
+    target_sources(TestUIQt PRIVATE TestMacWindow.mm)
+    ladybird_test("TestAppKitView.mm" UI/Qt LIBS ladybird_impl)
+
     add_library(NativeTextEditingTestMain OBJECT
         NativeTextEditingTestMain.mm
         "${LADYBIRD_SOURCE_DIR}/Libraries/LibTest/AssertionHandler.cpp"
@@ -131,7 +134,7 @@ if (APPLE AND LADYBIRD_ENABLE_SPARKLE)
     find_package(unofficial-sparkle CONFIG REQUIRED)
     get_target_property(sparkle_framework unofficial::sparkle::Sparkle IMPORTED_LOCATION)
     get_filename_component(sparkle_frameworks_directory "${sparkle_framework}" DIRECTORY)
-    set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce
+    set_property(TARGET TestUIQt TestEventLoopImplementation TestFullscreenDebounce TestAppKitView
         APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")
     if (TARGET TestBrowserUI)
         set_property(TARGET TestBrowserUI APPEND PROPERTY BUILD_RPATH "${sparkle_frameworks_directory}")

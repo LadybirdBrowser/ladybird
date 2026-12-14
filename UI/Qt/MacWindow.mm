@@ -21,6 +21,7 @@
 #include <QMetaObject>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QTimer>
 #include <QWheelEvent>
 #include <QWidget>
 #include <QWindow>
@@ -209,14 +210,10 @@ NSView* appkit_view_of(QWidget& widget)
 {
     if (QGuiApplication::platformName() != "cocoa")
         return nil;
-    return reinterpret_cast<NSView*>(widget.winId());
-}
-
-static NSView* existing_appkit_view_of(QWidget& widget)
-{
-    if (QGuiApplication::platformName() != "cocoa")
+    auto* window = widget.windowHandle();
+    if (!window || !window->handle())
         return nil;
-    return reinterpret_cast<NSView*>(widget.internalWinId());
+    return reinterpret_cast<NSView*>(window->winId());
 }
 
 static NSPoint widget_position_to_ns_point(QWidget& widget, Gfx::IntPoint position)
@@ -532,10 +529,7 @@ void install_appkit_event_capture()
 
 static NSWindow* appkit_window_for(QWidget& widget)
 {
-    if (QGuiApplication::platformName() != "cocoa")
-        return nil;
-    auto* view = existing_appkit_view_of(widget);
-    return view.window;
+    return appkit_view_of(widget).window;
 }
 
 // A popup is a window of its own, placed by what it hangs from when it opens. Dragging that window by its title bar
@@ -609,15 +603,12 @@ void install_appkit_popup_attachment()
 
 static NSScreen* appkit_screen_of_window(QWidget& widget)
 {
-    NSScreen* screen = nil;
-    // winId() would create the native window, so only a window that already has one is asked for its screen.
-    if (auto* window_widget = widget.window(); window_widget && window_widget->windowHandle()) {
-        if (auto* view = appkit_view_of(*window_widget))
-            screen = view.window.screen;
-    }
-    if (screen == nil)
-        screen = NSScreen.mainScreen;
-    return screen;
+    auto* window_widget = widget.window();
+    auto* window = window_widget ? appkit_window_for(*window_widget) : nil;
+    if (!window)
+        return nil;
+    auto* screen = window.screen;
+    return screen ? screen : NSScreen.mainScreen;
 }
 
 Optional<float> appkit_window_screen_high_dynamic_range_headroom(QWidget& widget)
@@ -628,15 +619,16 @@ Optional<float> appkit_window_screen_high_dynamic_range_headroom(QWidget& widget
     return max(1.f, static_cast<float>(screen.maximumExtendedDynamicRangeColorComponentValue));
 }
 
-Function<void()> observe_appkit_screen_parameters_changes(QObject& object, void (*callback)(QObject&))
+Function<void()> observe_appkit_screen_parameters_changes(QTimer& timer)
 {
-    QPointer<QObject> receiver(&object);
+    timer.setSingleShot(true);
+    QPointer<QTimer> receiver(&timer);
     auto observer = [NSNotificationCenter.defaultCenter addObserverForName:NSApplicationDidChangeScreenParametersNotification
-                                                                    object:nil
+                                                                    object:NSApp
                                                                      queue:NSOperationQueue.mainQueue
                                                                 usingBlock:^(NSNotification*) {
-                                                                    if (receiver)
-                                                                        callback(*receiver);
+                                                                    if (receiver && !receiver->isActive())
+                                                                        receiver->start(0);
                                                                 }];
     return [observer] { [NSNotificationCenter.defaultCenter removeObserver:observer]; };
 }
@@ -754,11 +746,11 @@ void offset_appkit_window_controls(QWidget& widget, int x_offset, int y_offset)
 
 void reapply_appkit_window_control_offsets(QWidget& widget)
 {
-    auto* view = existing_appkit_view_of(widget);
-    if (!view || !view.window)
+    auto* window = appkit_window_for(widget);
+    if (!window)
         return;
 
-    LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(view.window, &s_window_control_offset_observer_key);
+    LadybirdWindowControlOffsetObserver* observer = objc_getAssociatedObject(window, &s_window_control_offset_observer_key);
     [observer applyWindowControlOffsets];
 }
 
@@ -834,7 +826,9 @@ void show_appkit_dictionary_lookup(QWidget& widget, WebView::DictionaryLookup co
 void* appkit_content_layer(QWidget& widget)
 {
     auto* window_handle = widget.windowHandle();
-    auto* cocoa_window = window_handle ? window_handle->nativeInterface<QNativeInterface::Private::QCocoaWindow>() : nullptr;
+    if (!window_handle || !window_handle->handle())
+        return nullptr;
+    auto* cocoa_window = window_handle->nativeInterface<QNativeInterface::Private::QCocoaWindow>();
     return cocoa_window ? cocoa_window->contentLayer() : nullptr;
 }
 
