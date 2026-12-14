@@ -58,6 +58,9 @@ public:
     struct WebRequestDecision {
         bool cancel { false };
         Optional<URL::URL> redirect_url;
+        // The body and the MIME type that answer the request in place of the network, for a redirect to a data: URL.
+        Optional<ByteBuffer> response_body;
+        ByteString response_content_type;
         Optional<Vector<HTTP::Header>> headers;
         // What the UI process names the request with, which it gets back with the headers of the response.
         u64 extension_request_id { 0 };
