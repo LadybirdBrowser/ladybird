@@ -1,0 +1,4 @@
+10px 0px none, 0px 20px none, 0px 0px none, 10px 0px none, 0px 20px none, 0px 0px none
+20px 0px "odd", 0px 40px none, 0px 0px "odd", 20px 0px none, 0px 40px "odd", 0px 0px none
+0px 0px none, 10px 0px none, 0px 20px none, 10px 0px none, 0px 20px none, 0px 0px none
+0px 0px "odd", 0px 0px none, 20px 0px "odd", 0px 40px none, 20px 0px "odd", 0px 40px none, 0px 0px "odd"
