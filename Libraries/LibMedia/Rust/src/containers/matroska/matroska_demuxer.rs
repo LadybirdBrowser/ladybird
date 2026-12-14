@@ -65,7 +65,7 @@ impl MatroskaDemuxer {
 
         let mut demuxer = MatroskaDemuxer::new(stream.clone(), Reader::from_stream(&mut *stream.create_cursor())?);
         demuxer.earliest_possible_position = demuxer.reader.earliest_possible_position(&mut *stream.create_cursor());
-        demuxer.start_buffered_scan_thread(Reader::from_stream(&mut *stream.create_cursor())?);
+        demuxer.start_buffered_scan_thread(Reader::from_stream(&mut *stream.create_cursor())?)?;
         Ok(Arc::new(demuxer))
     }
 
@@ -79,7 +79,7 @@ impl MatroskaDemuxer {
         }
     }
 
-    fn start_buffered_scan_thread(&mut self, mut scan_reader: Reader) {
+    fn start_buffered_scan_thread(&mut self, mut scan_reader: Reader) -> DecoderErrorOr<()> {
         let mut scan_cursor = self.stream.create_cursor();
         scan_cursor.set_is_blocking(false);
 
@@ -102,7 +102,8 @@ impl MatroskaDemuxer {
                     availability.closing_bytes_are_available(),
                 )
             }),
-        ));
+        )?);
+        Ok(())
     }
 
     fn scan_thread(&self) -> &Arc<DemuxerScanThread> {

@@ -134,7 +134,7 @@ impl MP3Demuxer {
         };
 
         let mut demuxer = MP3Demuxer::new(stream, reader, create_track(&reader));
-        demuxer.start_buffered_scan_thread();
+        demuxer.start_buffered_scan_thread()?;
         Ok(Arc::new(demuxer))
     }
 
@@ -164,7 +164,7 @@ impl MP3Demuxer {
         }
     }
 
-    fn start_buffered_scan_thread(&mut self) {
+    fn start_buffered_scan_thread(&mut self) -> DecoderErrorOr<()> {
         let mut scan_cursor = self.stream.create_cursor();
         scan_cursor.set_is_blocking(false);
 
@@ -189,7 +189,8 @@ impl MP3Demuxer {
                     availability.closing_bytes_are_available(),
                 )
             }),
-        ));
+        )?);
+        Ok(())
     }
 
     fn buffered_scan_thread(&self) -> &Arc<DemuxerScanThread> {

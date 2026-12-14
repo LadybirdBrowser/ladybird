@@ -531,7 +531,7 @@ impl OggDemuxer {
             tracks,
             tail.duration,
             tail_anchor,
-        )))
+        )?))
     }
 
     fn new(
@@ -540,11 +540,11 @@ impl OggDemuxer {
         tracks: Vec<TrackDescription>,
         duration: Duration,
         tail_anchor: Option<PageAnchor>,
-    ) -> Self {
+    ) -> DecoderErrorOr<Self> {
         let published_scan = Arc::new(Mutex::new(PublishedScan::default()));
-        let buffered_scan_thread = start_buffered_scan_thread(stream, &first_link, &tracks, duration, &published_scan);
+        let buffered_scan_thread = start_buffered_scan_thread(stream, &first_link, &tracks, duration, &published_scan)?;
         let track_count = tracks.len();
-        Self {
+        Ok(Self {
             stream: stream.clone(),
             first_link: Arc::new(first_link),
             tracks,
@@ -553,7 +553,7 @@ impl OggDemuxer {
             published_scan,
             buffered_scan_thread,
             track_statuses: Mutex::new(vec![false; track_count]),
-        }
+        })
     }
 
     fn track_description(&self, track: &Track) -> &TrackDescription {
@@ -957,7 +957,7 @@ fn start_buffered_scan_thread(
     tracks: &[TrackDescription],
     duration: Duration,
     published_scan: &Arc<Mutex<PublishedScan>>,
-) -> Arc<DemuxerScanThread> {
+) -> DecoderErrorOr<Arc<DemuxerScanThread>> {
     let mut streams: HashMap<u32, ScannedStream> = HashMap::new();
     let mut preceding_page: Option<PageHeader> = None;
     for stream in &first_link.streams {
