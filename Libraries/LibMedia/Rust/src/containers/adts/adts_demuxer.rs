@@ -88,7 +88,12 @@ fn channel_map_from_channel_count(channel_count: u8) -> ChannelMap {
         1 => ChannelMap::mono(),
         2 => ChannelMap::stereo(),
         3 => ChannelMap::new([Channel::FrontLeft, Channel::FrontRight, Channel::FrontCenter]),
-        4 => ChannelMap::quadrophonic(),
+        4 => ChannelMap::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::BackCenter,
+        ]),
         5 => ChannelMap::new([
             Channel::FrontLeft,
             Channel::FrontRight,

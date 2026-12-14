@@ -284,6 +284,23 @@ fn demuxer_gives_every_channel_configuration_a_channel_map_of_its_channel_count(
 }
 
 #[test]
+fn demuxer_places_the_channels_of_channel_configuration_4_at_the_front_and_back_center() {
+    let mut bytes = Vec::new();
+    append_frames_with_channel_configuration(&mut bytes, 4, 4);
+    let demuxer = create_demuxer_for(&bytes);
+    let track = demuxer.get_preferred_track_for_type(TrackType::Audio).unwrap().unwrap();
+    assert_eq!(
+        *track.audio_data().sample_specification.channel_map(),
+        ChannelMap::new([
+            Channel::FrontLeft,
+            Channel::FrontRight,
+            Channel::FrontCenter,
+            Channel::BackCenter,
+        ])
+    );
+}
+
+#[test]
 fn demuxer_reads_every_frame_of_the_stream() {
     let demuxer = create_demuxer("bbb.adts");
     let (_, mut reader) = audio_track(&*demuxer);
