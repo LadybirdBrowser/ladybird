@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // An event that a blocking listener holds without end waits for nothing once its request is stopped.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const url = new URL(
+            await server.createEcho("GET", `/stopped-${crypto.randomUUID()}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: "body",
+            })
+        );
+        url.hostname = "a.webrequest.localhost";
+        const messages = [];
+        let wake;
+        addEventListener("message", event => {
+            messages.push(event.data);
+            wake?.();
+        });
+        const until = async message => {
+            while (!messages.includes(message)) await new Promise(resolve => (wake = resolve));
+        };
+        const page = window.open(
+            `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/hold-page.html#${encodeURIComponent(url.href)}`
+        );
+        await until("ready");
+        const controller = new AbortController();
+        const request = fetch(url.href, { mode: "no-cors", signal: controller.signal }).catch(error => error.name);
+        await until("held");
+        controller.abort();
+        println(`request: ${await request}`);
+        await internals.noExtensionEventWaitsForRequest(url.href);
+        println("no event waits");
+        page.close();
+    });
+</script>

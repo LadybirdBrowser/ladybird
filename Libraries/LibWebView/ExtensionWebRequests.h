@@ -6,9 +6,11 @@
 
 #pragma once
 
+#include <AK/HashFunctions.h>
 #include <AK/Optional.h>
 #include <AK/RefPtr.h>
 #include <AK/String.h>
+#include <AK/Traits.h>
 #include <LibRequests/NetworkError.h>
 #include <LibRequests/RequestControlClient.h>
 #include <LibWebCommon/HTML/CrossProcessId.h>
@@ -23,6 +25,15 @@
 // for them until they answer or cannot: their document went away, their extension unloaded, or their process stopped
 // responding.
 namespace WebView::ExtensionWebRequests {
+
+// The ID of a decision that a RequestServer awaits. Each RequestServer counts its own, so an ID names a decision only
+// together with its server. An ID of 0 names none.
+struct DecisionID {
+    u64 server_id { 0 };
+    u64 id { 0 };
+
+    bool operator==(DecisionID const&) const = default;
+};
 
 // The events of requests that the RequestServers of a session ask the Hub about: those that a page of an extension has a
 // webRequest listener for, and none in a private session.
@@ -46,6 +57,7 @@ void listeners_may_have_changed();
 void start_hold_may_have_ended();
 // Calls the callback once an event of a request is held for that, at once if one is.
 void when_request_held_for_testing(Function<void()>);
+void when_no_event_waits_for_testing(URL::URL, Function<void()>);
 // A document of an extension may have gone away, whose webRequest listeners, and content scripts that it registered
 // with contentScripts.register(), are forgotten once the current task ends.
 void documents_may_have_gone_away();
@@ -73,15 +85,15 @@ bool is_request_of_background_page(int client_id, Optional<u64> page_id);
 void will_load_extension_resource(ExtensionWebRequest, Function<void(bool may_load)>);
 
 // The request of a RequestServer client of the session is about to start, and waits for the decision.
-void will_start_request(RefPtr<BrowsingSession> const&, int client_id, u64 web_request_id, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void will_start_request(RefPtr<BrowsingSession> const&, int client_id, DecisionID, u64 web_request_chain_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The request, with the ID that the Hub gave it if it saw it before, is about to go out with its headers, and waits for
 // the decision.
-void will_send_headers(RefPtr<BrowsingSession> const&, u64 web_request_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void will_send_headers(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The headers of the response to the request, with the ID that the Hub gave it if it saw it before, arrived, and the
 // response waits for the decision.
-void headers_received(RefPtr<BrowsingSession> const&, u64 web_request_id, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
+void headers_received(RefPtr<BrowsingSession> const&, DecisionID, ExtensionWebRequest, Requests::RequestControlClient::DecideWebRequest);
 
 // The request, with the ID that the Hub gave it if it saw it before, finished, failed with the error, or was stopped by
 // its client, while RequestServer waited for the decision with the ID, if any.
@@ -89,7 +101,7 @@ enum class WasStopped : u8 {
     No,
     Yes,
 };
-void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>, WasStopped, u64 awaited_web_request_id);
+void request_did_finish(RefPtr<BrowsingSession> const&, ExtensionWebRequest, Optional<Requests::NetworkError>, WasStopped, DecisionID awaited);
 
 // The documents of the page answer none of the events they got.
 void page_did_close(WebContentPage&);
@@ -104,3 +116,8 @@ void extension_did_unload(Extension const&);
 bool did_reply_to_event(WebContentPage&, Web::HTML::CrossProcessId document_id, u64 token, bool has_response, Optional<String> const& response_json);
 
 }
+
+template<>
+struct AK::Traits<WebView::ExtensionWebRequests::DecisionID> : public AK::DefaultTraits<WebView::ExtensionWebRequests::DecisionID> {
+    static unsigned hash(WebView::ExtensionWebRequests::DecisionID const& id) { return pair_int_hash(u64_hash(id.server_id), u64_hash(id.id)); }
+};

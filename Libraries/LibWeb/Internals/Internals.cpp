@@ -2901,6 +2901,13 @@ GC::Ref<WebIDL::Promise> Internals::extension_request_held_at_start()
     });
 }
 
+GC::Ref<WebIDL::Promise> Internals::no_extension_event_waits_for_request(Utf16String const& url)
+{
+    return promise_for_extension_popup_answer(window(), [&](auto on_answer) {
+        page().client().page_did_request_extension_change_for_testing("wait-no-event"_string, url.to_utf8(), on_answer);
+    });
+}
+
 GC::Ref<WebIDL::Promise> Internals::click_extension_action(Utf16String const& id)
 {
     return promise_for_extension_popup_answer(window(), [&](auto on_answer) {

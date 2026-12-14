@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<script src="../include.js"></script>
+<script>
+    // A blocking listener that cancels the target of a redirect cancels it, also when the request that redirected ends
+    // while the listener holds the target, as each hop of the chain has the same request ID.
+    promiseTest(async () => {
+        const server = httpTestServer();
+        const id = crypto.randomUUID();
+        const target = new URL(
+            await server.createEcho("GET", `/redirect-target-${id}`, {
+                status: 200,
+                headers: { "Cache-Control": "no-store", "Content-Type": "text/plain" },
+                body: "target",
+            })
+        );
+        target.hostname = "a.webrequest.localhost";
+        const redirecting = new URL(
+            await server.createEcho("GET", `/redirecting-${id}`, {
+                status: 302,
+                headers: { "Cache-Control": "no-store", Location: target.href },
+            })
+        );
+        redirecting.hostname = "a.webrequest.localhost";
+        const ready = new Promise(resolve =>
+            addEventListener("message", event => event.data === "ready" && resolve(), { once: true })
+        );
+        const page = window.open(
+            `moz-extension://c0ffee00-0000-4000-8000-000000000001/war/redirect-cancel-page.html#${encodeURIComponent(`${redirecting.href} ${target.href}`)}`
+        );
+        await ready;
+        const result = await fetch(redirecting.href, { mode: "no-cors" }).then(
+            () => "loaded",
+            error => error.name
+        );
+        println(`target: ${result}`);
+        page.close();
+    });
+</script>
