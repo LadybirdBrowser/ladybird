@@ -15,7 +15,7 @@ use crate::test_support::{
     ScriptedVideoProducer, create_test_frame, create_test_frame_pixels, create_test_frame_with_release_callback,
 };
 use crate::video_frame_metadata::VideoFrameMetadata;
-use crate::video_frame_pool::{VideoFrameReleaseCallback, create_received_video_frame};
+use crate::video_frame_pool::{VideoFrameReleaseCallback, VideoFrameStorage, create_received_video_frame};
 use libcore_rust::test_support::ManuallyPumpedEventLoop;
 use std::sync::atomic::AtomicUsize;
 
@@ -1461,6 +1461,64 @@ fn the_owner_may_call_the_sink_from_every_effect() {
             assert_eq!(sink.dispatch_deferred_status(seek_id), None);
         }
     }
+}
+
+fn create_test_frame_of_size(timestamp: Duration, size: Size<u32>) -> Arc<VideoFrame> {
+    let storage = Arc::new(VideoFrameStorage::new(create_test_frame_pixels(), 0, None));
+    Arc::new(VideoFrame::new(
+        timestamp,
+        Duration::from_milliseconds(40),
+        size,
+        8,
+        Subsampling::yuv420(),
+        ColorMetadata::default(),
+        storage,
+        None,
+    ))
+}
+
+// The owner is told of the size of the frames that are presented, and a late frame that is passed over is not one.
+#[test]
+fn a_late_frame_that_is_passed_over_does_not_resize() {
+    let clock = MonotonicMediaClock::try_create().unwrap();
+    clock.seek(Duration::from_milliseconds(1000));
+    let sink = DisplayingVideoSink::try_create(clock.time_reader()).unwrap();
+    let producer = ScriptedVideoProducer::create();
+    sink.connect_input(&as_input(&producer)).unwrap();
+    sink.set_ticking(true);
+
+    producer.append_frame(create_test_frame_of_size(
+        Duration::from_milliseconds(1000),
+        Size::new(2, 2),
+    ));
+    let result = sink.update(MonotonicTime::now());
+    assert!(
+        result
+            .effects
+            .contains(&DisplayingVideoSinkEffect::Resize(Size::new(2, 2)))
+    );
+
+    clock.seek(Duration::from_milliseconds(1200));
+    producer.append_frame(create_test_frame_of_size(
+        Duration::from_milliseconds(1040),
+        Size::new(4, 4),
+    ));
+    producer.append_frame(create_test_frame_of_size(
+        Duration::from_milliseconds(1180),
+        Size::new(2, 2),
+    ));
+    let result = sink.update(MonotonicTime::now());
+    assert!(result.new_frame_available);
+    assert_eq!(
+        sink.current_frame().unwrap().timestamp(),
+        Duration::from_milliseconds(1180)
+    );
+    assert!(
+        !result
+            .effects
+            .iter()
+            .any(|effect| matches!(effect, DisplayingVideoSinkEffect::Resize(_)))
+    );
 }
 
 // An input that wakes the sink from within the sink's call into it is not called back into: the wake is handled once

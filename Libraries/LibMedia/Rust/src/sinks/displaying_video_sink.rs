@@ -530,12 +530,6 @@ impl State {
                 continue;
             }
 
-            let frame_size = next_frame.size();
-            if frame_size != self.last_dispatched_size {
-                self.last_dispatched_size = frame_size;
-                self.effects.push(DisplayingVideoSinkEffect::Resize(frame_size));
-            }
-
             // Skip presenting frames that are late, unless we're resolving a seek. Seeks should always resolve with a
             // frame regardless of whether it is late.
             if !seek_resolved_during_this_update && current_time > next_frame.conservative_end() {
@@ -562,6 +556,11 @@ impl State {
                         break;
                     }
                 }
+            }
+            let frame_size = next_frame.size();
+            if frame_size != self.last_dispatched_size {
+                self.last_dispatched_size = frame_size;
+                self.effects.push(DisplayingVideoSinkEffect::Resize(frame_size));
             }
             self.next_frame = None;
             last_passed_timestamp = Some(next_frame.timestamp());
